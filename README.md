@@ -526,6 +526,35 @@ on all operating-system threads or memory. The original fixed mode remains the
 default if no hybrid budget is supplied. Coordinator-only final evaluation
 and export continue to use the configured `--n-jobs` behavior.
 
+**Dynamic RF job redistribution (10-job budget)**
+
+<p align="center">
+  <img src=".assets/Images/ga-hybrid-rf-job-redistribution.svg" alt="Hybrid GA job allocation: as active mask slots decrease from ten to one, RF jobs per fit increase from one to ten; gray slots are unallocated." width="1100" />
+</p>
+
+Each colored group represents one active feature-mask slot. Outlined gray slots
+are unallocated jobs in the current budget. The diagram shows the target
+allocation for the next estimator fit, not measured CPU utilization or an
+instantaneous change to fits already running.
+
+| Active mask slots | RF jobs per fit | Allocated RF jobs | Unallocated jobs |
+| ---: | ---: | ---: | ---: |
+| 10 | 1 | 10 / 10 | 0 |
+| 9 | 1 | 9 / 10 | 1 |
+| 8 | 1 | 8 / 10 | 2 |
+| 7 | 1 | 7 / 10 | 3 |
+| 6 | 1 | 6 / 10 | 4 |
+| 5 | 2 | 10 / 10 | 0 |
+| 4 | 2 | 8 / 10 | 2 |
+| 3 | 3 | 9 / 10 | 1 |
+| 2 | 5 | 10 / 10 | 0 |
+| 1 | 10 | 10 / 10 | 0 |
+
+For example, with three active mask slots, each can use three RF jobs at its
+next CV fold, allocating nine of the ten available jobs. When only one remains,
+its next fit can use all ten. Cached masks require no new fit and do not occupy
+a slot. With more than ten uncached masks, extra masks wait for a worker.
+
 Batch summaries now include `new_unique` and `batch_seconds`; completed-run
 summaries include generations and `session_seconds` (time in the current
 invocation, not cumulative time before a restart). These supplement the

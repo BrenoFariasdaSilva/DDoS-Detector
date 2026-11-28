@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="692" viewBox="0 0 1200 692" role="img" aria-labelledby="title desc">
+  <title id="title">Dynamic hybrid GA parallelism — RF job redistribution</title>
+  <desc id="desc">Ten CPU job slots per row. For ten through six active masks, one job per fit; five or four masks, two; three masks, three; two masks, five; one mask, ten. Solid colored groups denote active mask allocations and outlined gray blocks denote unallocated budget. Allocation applies to the next Random Forest fit.</desc>
+  <rect x="1" y="1" width="1198" height="690" rx="20" fill="#202020" stroke="#525252" stroke-width="2"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#F5F5F5">
+    <text x="32" y="42" font-size="26" font-weight="bold">Dynamic hybrid GA parallelism</text>
+    <text x="32" y="70" font-size="17" fill="#D4D4D4">10-job CPU budget · allocation for the next Random Forest fit</text>
+    <text x="32" y="107" font-size="16" font-weight="bold">Active masks</text>
+    <text x="192" y="107" font-size="16" font-weight="bold">CPU job slots</text>
+    <text x="1148" y="107" text-anchor="end" font-size="16" font-weight="bold">Jobs / RF fit</text>
+    <text x="32" y="148" font-size="20">10 masks</text>
+    <rect x="192" y="124" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="124" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="364" y="124" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="450" y="124" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="536" y="124" width="80" height="32" rx="8" fill="#0891B2"/>
+    <rect x="622" y="124" width="80" height="32" rx="8" fill="#DB2777"/>
+    <rect x="708" y="124" width="80" height="32" rx="8" fill="#84CC16"/>
+    <rect x="794" y="124" width="80" height="32" rx="8" fill="#4F46E5"/>
+    <rect x="880" y="124" width="80" height="32" rx="8" fill="#DC2626"/>
+    <rect x="966" y="124" width="80" height="32" rx="8" fill="#0D9488"/>
+    <text x="1148" y="147" font-size="20" text-anchor="end">1</text>
+    <text x="32" y="196" font-size="20">9 masks</text>
+    <rect x="192" y="172" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="172" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="364" y="172" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="450" y="172" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="536" y="172" width="80" height="32" rx="8" fill="#0891B2"/>
+    <rect x="622" y="172" width="80" height="32" rx="8" fill="#DB2777"/>
+    <rect x="708" y="172" width="80" height="32" rx="8" fill="#84CC16"/>
+    <rect x="794" y="172" width="80" height="32" rx="8" fill="#4F46E5"/>
+    <rect x="880" y="172" width="80" height="32" rx="8" fill="#DC2626"/>
+    <rect x="966" y="172" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="1148" y="195" font-size="20" text-anchor="end">1</text>
+    <text x="32" y="244" font-size="20">8 masks</text>
+    <rect x="192" y="220" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="220" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="364" y="220" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="450" y="220" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="536" y="220" width="80" height="32" rx="8" fill="#0891B2"/>
+    <rect x="622" y="220" width="80" height="32" rx="8" fill="#DB2777"/>
+    <rect x="708" y="220" width="80" height="32" rx="8" fill="#84CC16"/>
+    <rect x="794" y="220" width="80" height="32" rx="8" fill="#4F46E5"/>
+    <rect x="880" y="220" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="966" y="220" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="1148" y="243" font-size="20" text-anchor="end">1</text>
+    <text x="32" y="292" font-size="20">7 masks</text>
+    <rect x="192" y="268" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="268" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="364" y="268" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="450" y="268" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="536" y="268" width="80" height="32" rx="8" fill="#0891B2"/>
+    <rect x="622" y="268" width="80" height="32" rx="8" fill="#DB2777"/>
+    <rect x="708" y="268" width="80" height="32" rx="8" fill="#84CC16"/>
+    <rect x="794" y="268" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="880" y="268" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="966" y="268" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="1148" y="291" font-size="20" text-anchor="end">1</text>
+    <text x="32" y="340" font-size="20">6 masks</text>
+    <rect x="192" y="316" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="316" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="364" y="316" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="450" y="316" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="536" y="316" width="80" height="32" rx="8" fill="#0891B2"/>
+    <rect x="622" y="316" width="80" height="32" rx="8" fill="#DB2777"/>
+    <rect x="708" y="316" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="794" y="316" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="880" y="316" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="966" y="316" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="1148" y="339" font-size="20" text-anchor="end">1</text>
+    <text x="32" y="388" font-size="20">5 masks</text>
+    <rect x="192" y="364" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="364" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="364" y="364" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="450" y="364" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="536" y="364" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="622" y="364" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="708" y="364" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="794" y="364" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="880" y="364" width="80" height="32" rx="8" fill="#0891B2"/>
+    <rect x="966" y="364" width="80" height="32" rx="8" fill="#0891B2"/>
+    <text x="1148" y="387" font-size="20" text-anchor="end">2</text>
+    <text x="32" y="436" font-size="20">4 masks</text>
+    <rect x="192" y="412" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="412" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="364" y="412" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="450" y="412" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="536" y="412" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="622" y="412" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="708" y="412" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="794" y="412" width="80" height="32" rx="8" fill="#D97706"/>
+    <rect x="880" y="412" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <rect x="966" y="412" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="1148" y="435" font-size="20" text-anchor="end">2</text>
+    <text x="32" y="484" font-size="20">3 masks</text>
+    <rect x="192" y="460" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="460" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="364" y="460" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="450" y="460" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="536" y="460" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="622" y="460" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="708" y="460" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="794" y="460" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="880" y="460" width="80" height="32" rx="8" fill="#9333EA"/>
+    <rect x="966" y="460" width="80" height="32" rx="8" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="1148" y="483" font-size="20" text-anchor="end">3</text>
+    <text x="32" y="532" font-size="20">2 masks</text>
+    <rect x="192" y="508" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="508" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="364" y="508" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="450" y="508" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="536" y="508" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="622" y="508" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="708" y="508" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="794" y="508" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="880" y="508" width="80" height="32" rx="8" fill="#16A34A"/>
+    <rect x="966" y="508" width="80" height="32" rx="8" fill="#16A34A"/>
+    <text x="1148" y="531" font-size="20" text-anchor="end">5</text>
+    <text x="32" y="580" font-size="20">1 mask</text>
+    <rect x="192" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="278" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="364" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="450" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="536" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="622" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="708" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="794" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="880" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <rect x="966" y="556" width="80" height="32" rx="8" fill="#2563EB"/>
+    <text x="1148" y="579" font-size="20" text-anchor="end">10</text>
+    <rect x="32" y="622" width="24" height="18" rx="4" fill="#2563EB"/>
+    <text x="64" y="636" font-size="16" fill="#E5E5E5">Colored group = one active mask</text>
+    <rect x="412" y="622" width="24" height="18" rx="4" fill="#2A2A2A" stroke="#737373" stroke-width="1.5" stroke-dasharray="4 4"/>
+    <text x="444" y="636" font-size="16" fill="#E5E5E5">Outlined gray = unallocated job</text>
+    <text x="32" y="666" font-size="16" fill="#D4D4D4">Jobs per fit = floor(10 / active mask slots). Fits already running are not resized.</text>
+  </g>
+</svg>
