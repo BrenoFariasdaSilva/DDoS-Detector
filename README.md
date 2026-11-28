@@ -505,3 +505,61 @@ scratch directory only after all workers using it have exited. Do not delete the
 fitness cache or compatible checkpoint files when resuming. Runtime estimates depend on
 unique uncached masks, resource contention and the dataset; no specific speedup or
 bitwise agreement across different library/hardware versions is guaranteed.
+
+
+#### Hybrid CPU scheduling (opt-in)
+
+Use `--cpu-processes 10 --hybrid-cpu-budget 10 --n-jobs 1 --no-monitor`
+for a sweep with up to ten mask processes and a total budget of ten RF training
+jobs. The budget and worker count are capped by the process CPU affinity (or
+CPU count on platforms without affinity support). Uncached unique masks are
+counted after cache lookup. At the start of a batch and after each durable
+completion, the coordinator publishes the number of active-mask slots. Each
+worker reads this number at the next estimator construction, including between
+CV folds, and uses `floor(budget / active_slots)` jobs. For ten, five, three,
+two or one remaining active mask(s) this is one, two, three, five or ten jobs
+per fit, respectively. Integer remainders are deliberately left unallocated;
+a fit already in progress is not interrupted or resized. This bounds aggregate
+RF training jobs without changing mask order, CV folds, estimator seed, tree
+count, early stopping or serial probability accumulation. It is not a hard cap
+on all operating-system threads or memory. The original fixed mode remains the
+default if no hybrid budget is supplied. Coordinator-only final evaluation
+and export continue to use the configured `--n-jobs` behavior.
+
+Batch summaries now include `new_unique` and `batch_seconds`; completed-run
+summaries include generations and `session_seconds` (time in the current
+invocation, not cumulative time before a restart). These supplement the
+existing per-mask and checkpoint-recovery messages.
+
+#### Recovering the preceding parallel-GA release after this source update
+
+A one-time `--migrate-ga-v2-from /absolute/path/to/stopped-backup` accepts only
+source snapshots matching the approved pre-hybrid GA release (archive commit
+`724215b35e0a58cc982d5ed926d6cdccd31861f6`). The directory must contain
+`genetic_algorithm.py`, `utils/ga_execution.py`, `ga_progress/` with SQLite
+online-backup copies and atomic checkpoints, and optionally `preprocessed/`
+with the exact old split cache. Run it with unchanged scientific settings,
+original CSV path/content, Python and scientific package versions. The old
+namespace is recomputed from these inputs, including the prepared array hashes.
+An exact existing old split cache is reused if available; otherwise the split
+must reproduce the identity. Migration copies only matching fitness and run
+state files to the new source-specific namespace under the exclusive sweep
+lock, checks database integrity and fitness entries, and refuses conflicting
+or missing recovery data. Original files are retained. A completion marker
+makes repeat attempts safe and prevents overwriting newer progress. After the
+first successful migration, ordinary restarts may omit the migration argument
+while retaining the same updated source and scientific settings. For safety,
+use the migration argument only with this tested update, not future source
+changes. Never use recovery pickles from an untrusted source.
+
+For the specific LATAM delta host, `Scripts/upgrade_latam_ga_hybrid.sh` can be
+copied before updating the repository. `--backup-only` creates a live snapshot
+without stopping GA; `--upgrade COORDINATOR_PID` verifies the exact old/new
+source revisions, checks the isolated GA process group, takes live and stopped
+backups, fast-forwards the server, tests the existing venv without installing
+packages, and launches the ten-worker hybrid run with migration. It refuses
+unexpected upstream changes, duplicate GA processes, ambiguous PIDs, missing
+recovery identities or unsuccessful shutdown. It does not signal WGAN-GP.
+Wait for a generation boundary if practical to reduce lost in-flight work;
+completed and committed masks do not need to be recomputed. These are local
+backups on delta, not protection against loss of the entire disk.
