@@ -72,7 +72,8 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
-from utils.ga_execution import FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity
+from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
+                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources)
 import multiprocessing  # For parallel fitness evaluation
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
@@ -152,6 +153,8 @@ GA_WORKER_DATA = None
 GA_CV_SPLITS = None
 GA_ACTIVE_WORKERS = None
 GA_WORKER_LIMIT = None
+GA_HYBRID_BUDGET = None
+GA_HYBRID_TARGET = None
 
 LAST_RESOLVED_N_JOBS = None  # Cache the last resolved n_jobs to avoid noisy repeated prints during GA loops
 
@@ -218,6 +221,8 @@ def parse_cli_args():
 
         parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")  # N jobs argument
         parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")  # CPU processes argument
+        parser.add_argument("--hybrid-cpu-budget", type=int, help="Total RF job budget across concurrent GA masks; reallocate between folds")
+        parser.add_argument("--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress")
 
         parser.add_argument(
             "--telegram-progress-pct",
@@ -268,6 +273,8 @@ def build_genetic_algorithm_defaults():
             "multiprocessing": {
                 "n_jobs": -1,  # Number of parallel jobs for the estimator (-1 uses all processors)
                 "cpu_processes": None,  # Initial number of GA worker processes; None uses all available CPUs
+                "hybrid_cpu_budget": None,  # Opt-in bounded hybrid parallelism
+                "migrate_v2_from": None,  # Explicit one-time compatible recovery migration
             },  # Parallelism settings for GA and estimator
             "resource_monitor": build_resource_monitor_defaults(),  # Default resource monitor configuration
             "model": {
@@ -347,7 +354,11 @@ def build_resource_monitor_defaults():
 
 
 def resolve_n_jobs(log=False):
-    """Use one RF job per mask worker; never multiply worker and RF counts."""
+    """Choose RF training jobs without changing prediction accumulation order."""
+    if GA_HYBRID_TARGET is not None:
+        # Target only decreases while a batch is running. Previously started
+        # fits have <= the current allocation; no aggregate oversubscription.
+        return hybrid_jobs(GA_HYBRID_BUDGET, max(1, GA_HYBRID_TARGET.value))
     configured = int(CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("n_jobs", -1))
     if configured == 0 or configured < -1:
         raise ValueError("--n-jobs must be -1 or positive")
@@ -565,6 +576,11 @@ def apply_cli_infrastructure_overrides(config, cli_args):
 
         if cli_args.cpu_processes is not None:  # If CPU processes specified
             config["genetic_algorithm"]["multiprocessing"]["cpu_processes"] = cli_args.cpu_processes  # Override CPU processes
+
+        if getattr(cli_args, "hybrid_cpu_budget", None) is not None:
+            config["genetic_algorithm"]["multiprocessing"]["hybrid_cpu_budget"] = cli_args.hybrid_cpu_budget
+        if getattr(cli_args, "migrate_ga_v2_from", None) is not None:
+            config["genetic_algorithm"]["multiprocessing"]["migrate_v2_from"] = cli_args.migrate_ga_v2_from
 
         if cli_args.no_monitor:  # If no monitor flag set
             config["genetic_algorithm"]["resource_monitor"]["enabled"] = False  # Disable resource monitor
@@ -1825,6 +1841,19 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
             with open(cache_file, "rb") as f:  # Open cache file
                 return pickle.load(f)  # Load and return cached data
 
+        migration = CONFIG["genetic_algorithm"]["multiprocessing"].get("migrate_v2_from")
+        if migration:
+            old_split_id = identity(source_digest, CONFIG["dataset"], test_size, ga_v2_software_identity(migration))
+            old_cache = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_{old_split_id}.pkl"
+            if not os.path.isfile(old_cache):
+                old_cache = str(Path(migration) / "preprocessed" / Path(old_cache).name)
+            if os.path.isfile(old_cache):
+                with open(old_cache, "rb") as stream:
+                    result = pickle.load(stream)
+                cache_preprocessed_data(result, cache_file, csv_path)
+                print(f"[GA] Reused exact v2 preprocessing snapshot: {old_cache}", flush=True)
+                return result
+
         X = df.iloc[:, :-1].select_dtypes(include=["number"])  # Select only numeric features
         y = df.iloc[:, -1]  # Target variable
         if y.dtype == object or y.dtype == "category":  # If the target variable is categorical
@@ -2002,20 +2031,29 @@ def compute_progress_state(min_pop, max_pop, n_generations, runs, progress_bar, 
         raise  # Re-raise to preserve original failure semantics
 
 
-@lru_cache(maxsize=1)
-def ga_software_identity():
-    return identity(Path(__file__).read_text(encoding="utf-8"),
-                    Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
-                    sys.version, platform.system(), platform.machine(),
+def ga_identity_for_sources(sources):
+    return identity(*sources, sys.version, platform.system(), platform.machine(),
                     {name: package_version(name) for name in ("numpy", "pandas", "scikit-learn", "scipy", "deap", "joblib", "threadpoolctl")})
 
 
-def ga_worker_init(config, runtime_name, x_path, y_path, expected_software):
+@lru_cache(maxsize=1)
+def ga_software_identity():
+    return ga_identity_for_sources((Path(__file__).read_text(encoding="utf-8"),
+                    Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8")))
+
+
+def ga_v2_software_identity(backup):
+    return ga_identity_for_sources(verified_v2_sources(backup))
+
+
+def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None):
     global CONFIG, GA_WORKER_DATA, GA_ACTIVE_WORKERS, GA_WORKER_LIMIT, GA_CV_SPLITS
+    global GA_HYBRID_BUDGET, GA_HYBRID_TARGET
     if ga_software_identity() != expected_software:
         raise RuntimeError("GA source or dependencies changed before worker startup; restart the sweep")
     CONFIG = config
-    GA_ACTIVE_WORKERS = 2  # resolve_n_jobs always returns one in a mask worker
+    GA_ACTIVE_WORKERS = 2  # Fixed mode uses one RF job per worker.
+    GA_HYBRID_BUDGET, GA_HYBRID_TARGET = hybrid_budget, hybrid_target
     GA_WORKER_LIMIT = threadpool_limits(limits=1)
     GA_WORKER_DATA = (np.load(x_path, mmap_mode="r"), np.load(y_path, mmap_mode="r"))
     GA_CV_SPLITS = None
@@ -2029,11 +2067,11 @@ def ga_worker_evaluate(mask):
         fitness_cache.clear()
 
 
-def ga_sweep_identity(data, csv_path):
+def ga_sweep_identity(data, csv_path, software=None):
     X_train, X_test, y_train, y_test, features = data
     ga = CONFIG["genetic_algorithm"]
     # Exclude scheduling/logging options: same fixed estimator seed and CV calculation.
-    fitness_id = identity(ga_software_identity(), file_digest(csv_path),
+    fitness_id = identity(software or ga_software_identity(), file_digest(csv_path),
                           list(features), array_digest(X_train), array_digest(y_train),
                           ga["cross_validation"], ga["early_stop"]["acc_threshold"], ga["early_stop"]["folds"])
     run_id = identity(fitness_id, array_digest(X_test), array_digest(y_test), ga["early_stop"]["generations"])
@@ -2059,10 +2097,7 @@ def compute_state_id(csv_path, pop_size, n_generations, cxpb, mutpb, run, folds,
         try:  # Attempt to compute the state id
             if GA_RUN_ID is None:  # Standalone calls lack a verified dataset identity.
                 return None
-            key = f"v2|{GA_RUN_ID}|{Path(csv_path).resolve()}|pop{pop_size}|gens{n_generations}|cx{cxpb}|mut{mutpb}|run{run}|folds{folds}"  # Create a unique key string from run parameters
-            return hashlib.sha256(
-                key.encode("utf-8")
-            ).hexdigest()  # Compute SHA256 hash of the key and return as hex string
+            return run_state_id(GA_RUN_ID, csv_path, pop_size, n_generations, cxpb, mutpb, run, folds)
         except Exception:  # If any error occurs during computation
             return None  # Return None to indicate failure
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2827,6 +2862,8 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
     total = len(invalid_feature_masks)
     completed_count = 0
     recovered_count = 0
+    computed_unique = 0
+    batch_start = time.perf_counter()
     with tqdm(total=total, desc=context + " Evaluating masks", unit="mask", disable=not verbose, leave=False) as bar:
         def cached(mask):
             if GA_FITNESS_ID is None:
@@ -2844,7 +2881,8 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
             fitness_cache[mask] = result
 
         def completed(mask, fit, count, recovered):
-            nonlocal completed_count, recovered_count
+            nonlocal completed_count, recovered_count, computed_unique
+            computed_unique += int(not recovered)
             completed_count += count
             recovered_count += count if recovered else 0
             bar.update(count)
@@ -2855,8 +2893,19 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
 
         executor = getattr(toolbox, "ga_executor", None)
         evaluator = ga_worker_evaluate if executor is not None else toolbox.ga_metrics
-        results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor)
-    print(f"{context} completed={total}, recovered={recovered_count}, unique={len(set(map(tuple, invalid_feature_masks)))}", flush=True)
+        target = getattr(executor, "ga_hybrid_target", None)
+        budget = getattr(executor, "ga_hybrid_budget", None)
+        def pending_changed(remaining):
+            active = min(GA_ACTIVE_WORKERS, remaining)
+            previous = target.value
+            target.value = active
+            if previous != active and active:
+                print(f"{context} Hybrid: {active} active-mask slots, up to {hybrid_jobs(budget, active)} RF jobs per next fit, {remaining} uncached remaining", flush=True)
+
+        results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor,
+                                 pending_changed if target is not None else None)
+    print(f"{context} completed={total}, recovered={recovered_count}, unique={len(set(map(tuple, invalid_feature_masks)))}, "
+          f"new_unique={computed_unique}, batch_seconds={time.perf_counter() - batch_start:.3f}", flush=True)
     return results
 
 
@@ -7154,16 +7203,28 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
         raise ValueError("--cpu-processes must be positive")
     if os.name == "nt":  # ProcessPoolExecutor Windows limit.
         available = min(available, 61)
-    GA_ACTIVE_WORKERS = min(requested or available, available, max_pop)
-    print(f"[GA] Mask workers={GA_ACTIVE_WORKERS}, RF n_jobs={resolve_n_jobs()}, verbose={CONFIG['execution']['verbose']}", flush=True)
-    if GA_ACTIVE_WORKERS == 1:
+    budget = CONFIG["genetic_algorithm"]["multiprocessing"].get("hybrid_cpu_budget")
+    if budget is not None:
+        if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
+            raise ValueError("--hybrid-cpu-budget must be positive")
+        budget = min(budget, available)
+    GA_ACTIVE_WORKERS = min(requested or available, available, max_pop, budget or available)
+    print(f"[GA] Mask workers={GA_ACTIVE_WORKERS}, RF n_jobs={resolve_n_jobs()}, verbose={CONFIG['execution']['verbose']}, hybrid_budget={budget}", flush=True)
+    if GA_ACTIVE_WORKERS == 1 and budget is None:
         return results, None
     x_path, y_path = Path(scratch) / "X.npy", Path(scratch) / "y.npy"
     np.save(x_path, data[0], allow_pickle=False)
     np.save(y_path, data[2], allow_pickle=False)
+    ctx = multiprocessing.get_context("spawn")
+    # Parent updates only after cache resolution or durable completion; within
+    # a batch the target is nonincreasing, even with queued work. Workers read
+    # the new target at the next estimator construction, not during a fit.
+    target = ctx.Value("i", 0) if budget is not None else None
     executor = ProcessPoolExecutor(max_workers=GA_ACTIVE_WORKERS,
-        mp_context=multiprocessing.get_context("spawn"), initializer=ga_worker_init,
-        initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity()))
+        mp_context=ctx, initializer=ga_worker_init,
+        initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target))
+    executor.ga_hybrid_target = target
+    executor.ga_hybrid_budget = budget
     return results, executor
 
 
@@ -7248,6 +7309,9 @@ def execute_sweep_iteration_loop(
 
                 f1_score = result.get("metrics", [None] * 4)[3] if result else None  # Extract F1-Score from metrics if available
                 f1_msg = f" - F1: {f1_score:.4f}" if f1_score is not None else ""  # Prepare F1 score message if available
+                if result:
+                    print(f"[GA][RUN {run + 1}/{runs}][POP {pop_size}] run_complete "
+                          f"generations={result.get('gens_ran', 0)}, session_seconds={elapsed_pop_time:.3f}{f1_msg}", flush=True)
                 send_telegram_message(
                     TELEGRAM_BOT,
                     f"Completed run {run + 1}/{runs} - population size {pop_size}/{max_pop} {f1_msg} in {calculate_execution_time(elapsed_pop_time)}"
@@ -7374,6 +7438,14 @@ def run_population_sweep(
         from filelock import FileLock
         try:
             with FileLock(str(state_dir / "ga-sweep.lock"), timeout=0):
+                migration = CONFIG["genetic_algorithm"]["multiprocessing"].get("migrate_v2_from")
+                if migration:
+                    if not (CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]):
+                        raise RuntimeError("GA migration requires resume and caching to be enabled")
+                    old_fitness, old_run = ga_sweep_identity(data, csv_path, ga_v2_software_identity(migration))
+                    old_run = identity(old_run, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
+                    migrate_v2_recovery(migration, state_dir, old_fitness, GA_FITNESS_ID, old_run, GA_RUN_ID,
+                                        csv_path, min_pop, max_pop, n_generations, cxpb, mutpb, runs, folds, len(feature_names))
                 if CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]:
                     GA_STORE = FitnessStore(state_dir / f"fitness-{GA_FITNESS_ID}.sqlite3")
                 with tempfile.TemporaryDirectory(prefix="ga-worker-", dir=state_dir) as scratch:

@@ -1,5 +1,6 @@
 """Deterministic GA evaluation scheduling and durable, identity-scoped storage."""
 from collections import defaultdict
+from contextlib import closing
 from concurrent.futures import as_completed
 import hashlib
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import pickle
 import sqlite3
+import shutil
 import tempfile
 
 import numpy as np
@@ -91,7 +93,14 @@ class FitnessStore:
         self.connection.close()
 
 
-def evaluate_batch(masks, evaluate, cached, save, completed, executor=None):
+def hybrid_jobs(budget, active):
+    """A conservative per-fit allocation; every active mask gets at least one job."""
+    if budget < 1 or not 1 <= active <= budget:
+        raise ValueError('Invalid GA hybrid CPU budget or active mask count')
+    return budget // active
+
+
+def evaluate_batch(masks, evaluate, cached, save, completed, executor=None, pending_changed=None):
     """Deduplicate before submission; report completion order, return original order."""
     positions = defaultdict(list)
     for index, mask in enumerate(masks):
@@ -113,16 +122,138 @@ def evaluate_batch(masks, evaluate, cached, save, completed, executor=None):
             pending.append(mask)
         else:
             finish(mask, result, True)
+    remaining = len(pending)
+    if pending_changed is not None:
+        pending_changed(remaining)
+
+    def computed(mask, metrics):
+        nonlocal remaining
+        finish(mask, metrics, False)
+        remaining -= 1
+        if pending_changed is not None:
+            pending_changed(remaining)
+
     if executor is None:
         for mask in pending:
-            finish(mask, evaluate(mask), False)
+            computed(mask, evaluate(mask))
     else:
         futures = {executor.submit(evaluate, mask): mask for mask in pending}
         try:
             for future in as_completed(futures):
-                finish(futures[future], future.result(), False)
+                computed(futures[future], future.result())
         except BaseException:
             for future in futures:
                 future.cancel()
             raise
     return results
+
+
+# Exact source snapshot supported by this one-time migration. The previous
+# release hashed the complete source texts (with universal newline handling).
+V2_SOURCE_DIGESTS = {
+    'genetic_algorithm.py': 'ae0c0388beecd456111eb12f29fb428dc20ce2a9b0f063d76d7a2ceac0dedb98',
+    'utils/ga_execution.py': '6faa6b98646550daca9dcdc217d889aa6801f1b6c4f44a958278defce013ae17',
+}
+
+
+def verified_v2_sources(folder):
+    texts = []
+    for name, digest in V2_SOURCE_DIGESTS.items():
+        text = (Path(folder) / name).read_text(encoding='utf-8')
+        if hashlib.sha256(text.encode('utf-8')).hexdigest() != digest:
+            raise RuntimeError(f'Unsupported GA migration source: {name}; no recovery data changed')
+        texts.append(text)
+    return texts
+
+
+def run_state_id(run_id, csv_path, pop_size, generations, cxpb, mutpb, run, folds):
+    key = f'v2|{run_id}|{Path(csv_path).resolve()}|pop{pop_size}|gens{generations}|cx{cxpb}|mut{mutpb}|run{run}|folds{folds}'
+    return hashlib.sha256(key.encode('utf-8')).hexdigest()
+
+
+def _publish_copy(source, destination):
+    """Called under the sweep lock. Never overwrite existing recovery data."""
+    source, destination = Path(source), Path(destination)
+    if destination.exists():
+        if file_digest(source) != file_digest(destination):
+            raise RuntimeError(f'Migration destination already differs: {destination}')
+        return
+    fd, temporary = tempfile.mkstemp(prefix=destination.name + '.', suffix='.tmp', dir=destination.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream, source.open('rb') as original:
+            shutil.copyfileobj(original, stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, destination)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _validated_fitness_rows(path, n_features):
+    # A backup produced by SQLite's online backup API, not a raw live DB copy.
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=60)) as db:
+        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+            raise RuntimeError(f'Invalid GA SQLite backup: {path}')
+        rows = db.execute('SELECT mask, metrics FROM fitness ORDER BY mask').fetchall()
+        for mask, encoded in rows:
+            values = json.loads(encoded)
+            if (len(mask) != n_features or set(mask) - {'0', '1'} or len(values) != 13
+                    or values[-1] != mask.count('1') or not all(np.isfinite(values))):
+                raise RuntimeError(f'Invalid GA fitness entry: {mask}')
+        return rows
+
+
+def migrate_v2_recovery(backup, state_dir, old_fitness, new_fitness, old_run, new_run,
+                        csv_path, min_pop, max_pop, generations, cxpb, mutpb, runs, folds, n_features):
+    """Copy matching v2 recovery data into the current source identity, under lock.
+
+    The caller derives both identities from the actual dataset and scientific
+    settings. Source backups remain untouched. The marker is published last;
+    interrupted migrations may retry identical files, never overwrite progress.
+    """
+    backup, state_dir = Path(backup), Path(state_dir)
+    source = backup / 'ga_progress'
+    old_db = source / f'fitness-{old_fitness}.sqlite3'
+    new_db = state_dir / f'fitness-{new_fitness}.sqlite3'
+    marker = state_dir / f'migration-{new_run}.pkl'
+    record = {'old_fitness': old_fitness, 'new_fitness': new_fitness,
+              'old_run': old_run, 'new_run': new_run}
+    expected_states = []
+    for pop in range(min_pop, max_pop + 1):
+        for run in range(1, runs + 1):
+            args = (csv_path, pop, generations, cxpb, mutpb, run, folds)
+            old_id, new_id = run_state_id(old_run, *args), run_state_id(new_run, *args)
+            for suffix in ('_gen.pkl', '_run.pkl'):
+                expected_states.append((source / (old_id + suffix), state_dir / (new_id + suffix)))
+    if marker.exists():
+        with marker.open('rb') as stream:
+            if pickle.load(stream) != record:
+                raise RuntimeError('GA migration marker mismatch')
+        if not new_db.is_file() or not any(dst.is_file() for _, dst in expected_states):
+            raise RuntimeError('Migrated GA database or checkpoints missing; restore from backup before continuing')
+        # On subsequent invocations, newer checkpoints and cache rows win.
+        print('[GA] Compatible v2 recovery migration already completed', flush=True)
+        return
+    if not old_db.is_file():
+        raise RuntimeError(f'No matching v2 fitness cache: {old_db}. Dataset, packages or scientific settings differ.')
+    rows = _validated_fitness_rows(old_db, n_features)
+    copies = [(src, dst) for src, dst in expected_states if src.is_file()]
+    if any(dst.exists() and not src.is_file() for src, dst in expected_states):
+        raise RuntimeError('Unexpected checkpoint in new namespace; refusing to mix independent sweeps')
+    if not copies:
+        raise RuntimeError('No matching v2 generation/run checkpoints; refusing to restart from scratch')
+    # Validate all conflicts before writing. A partial retry is safe only when
+    # the target has not advanced beyond the frozen source backup.
+    for src, dst in copies:
+        if dst.exists() and file_digest(src) != file_digest(dst):
+            raise RuntimeError(f'Conflicting GA checkpoint: {dst}')
+    if new_db.exists():
+        if _validated_fitness_rows(new_db, n_features) != rows:
+            raise RuntimeError(f'Conflicting GA fitness database: {new_db}')
+    else:
+        _publish_copy(old_db, new_db)
+    for src, dst in copies:
+        _publish_copy(src, dst)
+    atomic_pickle(marker, record)
+    print(f'[GA] Migrated {len(rows)} cached masks and {len(copies)} checkpoints from v2; originals preserved', flush=True)
