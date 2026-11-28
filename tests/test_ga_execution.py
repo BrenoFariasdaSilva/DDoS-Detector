@@ -12,7 +12,8 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
-from utils.ga_execution import FitnessStore, array_digest, atomic_pickle, evaluate_batch, identity
+from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, identity,
+                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources)
 
 
 def metrics(mask):
@@ -24,7 +25,7 @@ def delayed_metrics(mask):
     return metrics(mask)
 
 
-def real_cv_mask(mask, source=None):
+def real_cv_mask(mask, source=None, jobs=1):
     # Run the actual RF/CV definitions even in a minimal test environment with
     # no Telegram or DEAP. The full-module tests below exercise spawn wiring.
     from sklearn.ensemble import RandomForestClassifier
@@ -38,9 +39,9 @@ def real_cv_mask(mask, source=None):
              'safe_cv_predict', 'run_cv_fold_loop', 'evaluate_feature_mask_holdout', 'evaluate_feature_mask'}
     tree = ast.parse(source.read_text(encoding='utf-8'))
     definitions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
-    namespace = dict(locals(), np=np, CONFIG={'genetic_algorithm': {'multiprocessing': {'n_jobs': 1},
+    namespace = dict(locals(), np=np, CONFIG={'genetic_algorithm': {'multiprocessing': {'n_jobs': jobs},
                      'cross_validation': {'n_folds': 10}, 'early_stop': {'folds': 3, 'acc_threshold': .75}}},
-                     GA_ACTIVE_WORKERS=1, CPU_PROCESSES=1, GA_FITNESS_ID='test', GA_WORKER_DATA=None,
+                     GA_ACTIVE_WORKERS=1, CPU_PROCESSES=1, GA_HYBRID_TARGET=None, GA_HYBRID_BUDGET=None, GA_FITNESS_ID='test', GA_WORKER_DATA=None,
                      GA_CV_SPLITS=None, fitness_cache={}, fitness_cache_lock=Lock(),
                      BackgroundColors=SimpleNamespace(YELLOW=''), Style=SimpleNamespace(RESET_ALL=''),
                      send_exception_via_telegram=lambda *args: None)
@@ -61,6 +62,74 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(completed, [(second, 1, False), (first, 2, False)])
         self.assertEqual(result, [(2/3, -2), (1/3, -1), (2/3, -2)])
         self.assertEqual(len(saved), 2)
+
+    def test_hybrid_budget_at_every_active_count(self):
+        for budget in range(1, 33):
+            for active in range(1, budget + 1):
+                self.assertGreaterEqual(hybrid_jobs(budget, active), 1)
+                self.assertLessEqual(active * hybrid_jobs(budget, active), budget)
+                if active > 1:
+                    self.assertGreaterEqual(hybrid_jobs(budget, active - 1), hybrid_jobs(budget, active))
+        self.assertEqual([hybrid_jobs(10, n) for n in (10, 5, 3, 2, 1)], [1, 2, 3, 5, 10])
+        with self.assertRaises(ValueError):
+            hybrid_jobs(10, 11)
+
+    def test_pending_counts_track_unique_uncached_masks_after_persistence(self):
+        a, b, c = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+        saved = {a: metrics(a)}
+        updates = []
+        with ThreadPoolExecutor(2) as pool:
+            fits = evaluate_batch([a, b, b, c], delayed_metrics, saved.get, saved.__setitem__,
+                                  lambda *_: None, pool, lambda remaining: updates.append((remaining, len(saved))))
+        self.assertEqual(updates, [(2, 1), (1, 2), (0, 3)])
+        self.assertEqual(fits, [(1/3, -1)] * 4)
+
+    def test_real_cv_exact_metrics_with_rf_tree_parallelism(self):
+        for mask in [(1, 1, 0, 0), (1, 0, 1, 0)]:
+            serial = real_cv_mask(mask, jobs=1)
+            for jobs in (2, 5, 10):
+                np.testing.assert_array_equal(real_cv_mask(mask, jobs=jobs), serial)
+
+    def test_unknown_v2_source_is_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'genetic_algorithm.py').write_text('unapproved source', encoding='utf-8')
+            with self.assertRaisesRegex(RuntimeError, 'Unsupported GA migration source'):
+                verified_v2_sources(root)
+
+    def test_v2_migration_preserves_data_and_never_overwrites_new_progress(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            backup, state = root / 'backup', root / 'new'
+            source = backup / 'ga_progress'
+            source.mkdir(parents=True); state.mkdir()
+            args = (root / 'dataset.csv', 20, 200, .5, .01, 1, 10)
+            old_id, new_id = run_state_id('old-run', *args), run_state_id('new-run', *args)
+            checkpoint = {'gen': 3, 'random_state': random.getstate(), 'numpy_state': np.random.get_state()}
+            atomic_pickle(source / (old_id + '_gen.pkl'), checkpoint)
+            old_db = source / 'fitness-old-fit.sqlite3'
+            store = FitnessStore(old_db)
+            store.put((1, 0), metrics((1, 0))); store.close()
+            kwargs = (backup, state, 'old-fit', 'new-fit', 'old-run', 'new-run', args[0], 20, 20, 200, .5, .01, 10, 10, 2)
+            migrate_v2_recovery(*kwargs)
+            new_file = state / (new_id + '_gen.pkl')
+            self.assertEqual(new_file.read_bytes(), (source / (old_id + '_gen.pkl')).read_bytes())
+            store = FitnessStore(state / 'fitness-new-fit.sqlite3')
+            self.assertEqual(store.get((1, 0)), metrics((1, 0)))
+            store.put((0, 1), metrics((0, 1))); store.close()
+            atomic_pickle(new_file, {'gen': 4})
+            migrate_v2_recovery(*kwargs)
+            self.assertEqual(pickle.loads(new_file.read_bytes()), {'gen': 4})
+            self.assertEqual(pickle.loads((source / (old_id + '_gen.pkl')).read_bytes())['gen'], 3)
+            store = FitnessStore(state / 'fitness-new-fit.sqlite3')
+            self.assertEqual(store.get((0, 1)), metrics((0, 1))); store.close()
+            (state / 'migration-new-run.pkl').unlink()
+            with self.assertRaisesRegex(RuntimeError, 'Conflicting'):
+                migrate_v2_recovery(*kwargs)
+            with self.assertRaises(RuntimeError):
+                migrate_v2_recovery(backup, state, 'wrong-fit', 'other-fit', 'old-run', 'other-run',
+                                    args[0], 20, 20, 200, .5, .01, 10, 10, 2)
+            self.assertFalse((state / 'fitness-other-fit.sqlite3').exists())
 
     def test_restart_reuses_each_durable_mask(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -140,7 +209,7 @@ class GAIntegrationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
-        for name in ('CONFIG', 'CPU_PROCESSES', 'GA_ACTIVE_WORKERS', 'GA_RUN_ID', 'GA_FITNESS_ID', 'GA_CV_SPLITS', 'GA_STORE'):
+        for name in ('CONFIG', 'CPU_PROCESSES', 'GA_ACTIVE_WORKERS', 'GA_RUN_ID', 'GA_FITNESS_ID', 'GA_CV_SPLITS', 'GA_STORE', 'GA_HYBRID_BUDGET', 'GA_HYBRID_TARGET'):
             self.addCleanup(setattr, ga, name, getattr(ga, name))
         ga.CONFIG = ga.get_default_config()
         ga.CONFIG['execution']['verbose'] = False
@@ -148,6 +217,7 @@ class GAIntegrationTests(unittest.TestCase):
         ga.CONFIG['genetic_algorithm']['export']['results_dir'] = str(self.folder)
         ga.CONFIG['genetic_algorithm']['multiprocessing']['n_jobs'] = 1
         ga.GA_ACTIVE_WORKERS = 1
+        ga.GA_HYBRID_BUDGET = ga.GA_HYBRID_TARGET = None
         ga.GA_RUN_ID = 'test-run'
         ga.GA_FITNESS_ID = 'test-fitness'
         ga.GA_STORE = None
@@ -181,6 +251,25 @@ class GAIntegrationTests(unittest.TestCase):
                 np.testing.assert_array_equal(ga.fitness_cache[mask], result)
             ga.CONFIG['execution']['verbose'] = False
             self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), fits)
+        finally:
+            ga.close_shared_pool_safely(executor)
+
+    def test_real_hybrid_spawn_cache_and_metrics(self):
+        rng = np.random.default_rng(42)
+        X = rng.normal(size=(120, 4)); y = (X[:, 0] > 0).astype(int)
+        masks = [(1, 0, 1, 0), (1, 1, 0, 0), (1, 0, 1, 0)]
+        expected = [ga.evaluate_feature_mask(m, X, y) for m in masks]
+        ga.fitness_cache.clear(); ga.GA_CV_SPLITS = None
+        ga.CPU_PROCESSES = 2
+        ga.CONFIG['genetic_algorithm']['multiprocessing']['hybrid_cpu_budget'] = 4
+        _, executor = ga.create_sweep_results_and_pool(4, 4, (X, X, y, y, list('abcd')), self.folder)
+        try:
+            toolbox, _, _ = ga.setup_genetic_algorithm(4, 4, pool=executor)
+            self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), [(m[3], -m[12]) for m in expected])
+            self.assertEqual(executor.ga_hybrid_target.value, 0)
+            for mask, value in zip(masks, expected):
+                np.testing.assert_array_equal(ga.fitness_cache[mask], value)
+            self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), [(m[3], -m[12]) for m in expected])
         finally:
             ga.close_shared_pool_safely(executor)
 
