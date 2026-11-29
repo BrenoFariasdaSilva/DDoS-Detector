@@ -3563,8 +3563,11 @@ def all_finite_tensor_values(tensors: List[torch.Tensor], max_pack_elements: int
             pending.append(value.view(-1))
             count += value.numel()
         flush()
-        if checks and not bool(torch.stack(checks).all().item()):
-            valid = False
+        if checks:
+            # Every entry is already an exact scalar bool; a singleton needs no extra stack/reduction.
+            result = checks[0] if experiment_enabled("finite_singleton") and len(checks) == 1 else torch.stack(checks).all()
+            if not bool(result.item()):
+                valid = False
     return valid
 
 
