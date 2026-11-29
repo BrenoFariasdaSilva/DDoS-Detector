@@ -40,7 +40,7 @@ BACKUPS = Path.home() / 'DDoS-Detector-LATAM-Backups'
 SCHEMA = 'TotPkts,TotBytes,Seq,Dur,Mean,Sum,Min,Max,SrcPkts,DstPkts,SrcBytes,DstBytes,Rate,SrcRate,DstRate,Category'
 ALLOWED = {*NEW, 'README.md', 'tests/test_ga_execution.py', 'tests/test_ga_performance.py',
            '.github/workflows/ga-execution.yml', 'Scripts/benchmark_ga_execution.py',
-           'Scripts/run_ga_existing_browser.py', 'Scripts/upgrade_latam_ga_performance.sh',
+           'Scripts/run_ga_existing_browser.py', 'Scripts/profile_ga_primitives.py', 'Scripts/upgrade_latam_ga_performance.sh',
            'Scripts/upgrade_latam_ga_performance.py'}
 
 
@@ -147,6 +147,7 @@ def expected_recovery(ga, old_stage, budget):
     settings = ga.CONFIG['genetic_algorithm']
     settings.update(min_pop=20, max_pop=20, n_generations=200, cxpb=.5, mutpb=.01)
     settings['cross_validation']['n_folds'] = 10
+    require(not settings['multiprocessing'].get('migrate_v2_from') and not settings['multiprocessing'].get('migrate_hybrid_from'), 'Remove stale migration settings from LATAM config before review')
     settings['multiprocessing'].update(n_jobs=1, cpu_processes=12, hybrid_cpu_budget=budget,
                                       performance_candidate=True, migrate_hybrid_from=None, migrate_v2_from=None)
     settings['resource_monitor']['enabled'] = False
@@ -266,7 +267,8 @@ def check_reports(ga, directory, data, metadata, budget):
         require(report['X'] == array_digest(data[0]) and report['y'] == array_digest(data[2]), 'Benchmark did not use exact full prepared training arrays')
         require(report['workers'] == 12 and report['warmups'] >= 1 and report['repeats'] >= 3
                 and len(report['total_seconds']) == report['repeats']
-                and all(v > 0 for v in report['total_seconds']) and all(v == requested for v in report['effective_budgets']),
+                and all(v > 0 for v in report['total_seconds']) and all(v == requested for v in report['effective_budgets'])
+                and len(report['effective_budgets']) == report['repeats'] and report['effective_workers'] == [12] * report['repeats'],
                 'Benchmark repetitions/effective resources differ')
         masks = report['masks'].split(',')
         require(len(set(masks)) >= 12 and all(len(m) == 15 and set(m) <= {'0','1'} and '1' in m for m in masks)
