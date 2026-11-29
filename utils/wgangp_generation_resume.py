@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from utils.wgangp_experimental import enabled as experiment_enabled
+from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path
 
 
 def file_sha256(path):
@@ -89,6 +89,7 @@ def output_lock(path):
 def locked_generation(function):
     @wraps(function)
     def wrapped(args, *rest, **kwargs):
+        require_production_path()
         with output_lock(args.out_file):
             if getattr(args, 'only_missing_augmented', False) and Path(args.out_file).exists():
                 print(f'[GENERATION] Existing output preserved: {args.out_file}')

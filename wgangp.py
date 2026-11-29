@@ -5624,10 +5624,13 @@ def run_batch_training_loop(G, D, opt_G, opt_D, scaler, device: torch.device, ar
         raise ValueError("training.progress_description_interval must be >= 1")
     reference_cache = None  # Local to this epoch; never serialized or reused across source files.
     for batch_idx, batch in enumerate(pbar):  # Enumerate batches to obtain current batch index
-        real_x_batch, labels_batch = batch[:2]
         host_labels = None
-        if experiment_enabled("host_labels"):
-            host_labels = batch[2] if len(batch) == 3 else (labels_batch if labels_batch.device.type == "cpu" else None)
+        if experiment_enabled("host_labels") and len(batch) == 3:
+            real_x_batch, labels_batch, host_labels = batch
+        else:
+            real_x_batch, labels_batch = batch
+            if experiment_enabled("host_labels") and labels_batch.device.type == "cpu":
+                host_labels = labels_batch
         real_x = real_x_batch.to(device, non_blocking=True)  # Move real features to device with non_blocking when pinned
         labels = labels_batch.to(device, dtype=torch.long, non_blocking=True)  # Move labels to device with non_blocking when pinned
 
@@ -6202,6 +6205,7 @@ def save_training_checkpoint(args, config: Dict, device: torch.device, G, D, opt
     :param metrics_history: dictionary of tracked training metrics
     :return: None
     """
+    require_production_path()  # Production artifacts remain inaccessible to unverified candidates.
 
     checkpoint_dir, checkpoint_prefix, skip_checkpoint = resolve_checkpoint_dir_and_prefix(args, config, epoch)  # Resolve checkpoint directory, prefix, and disk space availability
     if not skip_checkpoint:  # Only save files when directory creation succeeded and space is available
@@ -7413,6 +7417,9 @@ def generate_batches_and_collect_results(args, G: nn.Module, device: torch.devic
                 y = torch.from_numpy(labels[offset:offset+count]).to(device, dtype=torch.long)
                 fake_tensor = G(z, y)
                 require_finite_tensor(fake_tensor, "generated_samples", args, int(getattr(args, "_generation_epoch", getattr(args, "_last_completed_epoch", 0))), offset // batch_size + 1, "generation")
+                if not group_transfers:
+                    all_fake[offset:offset+count] = fake_tensor.cpu().numpy()
+                    continue
                 size = fake_tensor.numel() * fake_tensor.element_size()
                 eligible = (group_transfers and fake_tensor.device.type == "cuda"
                             and fake_tensor.dtype == torch.float32 and fake_tensor.shape == (count, feature_dim)
@@ -8513,6 +8520,7 @@ def recover_generated_flow_quality(args: Any, config: Dict, generated: pd.DataFr
     :param feature_cols: Ordered decoded output feature names.
     :return: Best accepted population or best rejected population for strict final auditing.
     """
+    require_production_path()  # Production artifacts remain inaccessible to unverified candidates.
 
     settings = resolve_quality_recovery_settings(config)  # Validate bounded trial and repair configuration before drawing anything.
     print(f"[{WGANGP_RELEASE_VERSION}] Quality recovery: up to {settings['max_rounds']} independent complete candidates; per-class multiplier={settings['draw_multiplier']}; cap={settings['max_draw_rows']}; dynamic cap={settings['dynamic_draw_budget']}; repairs={settings['max_repairs']}")
@@ -8800,6 +8808,7 @@ def generate_generation_quality_outputs(args: Any, config: Dict, df_generated: p
     :param feature_cols: Feature column names used by the generator.
     :return: None.
     """
+    require_production_path()  # Production artifacts remain inaccessible to unverified candidates.
 
     if not getattr(args, "csv_path", None):  # Skip quality output when no source CSV path is available
         return  # Return without creating file-based quality plots
@@ -8865,6 +8874,7 @@ def postprocess_generated_arrays_to_dataframe(args, config: Dict, all_fake: List
     :param file_progress_prefix: Colored prefix string for progress display.
     :return: DataFrame with inverse-transformed features and decoded labels.
     """
+    require_production_path()  # Production artifacts remain inaccessible to unverified candidates.
 
     if isinstance(all_fake, pd.DataFrame):  # Strict unique generation already decoded and verified every candidate row.
         df_generated = all_fake  # Preserve the exact deduplicated rows without repeating the inverse transform.
