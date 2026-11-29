@@ -100,7 +100,7 @@ def hybrid_jobs(budget, active):
     return budget // active
 
 
-def evaluate_batch(masks, evaluate, cached, save, completed, executor=None, pending_changed=None):
+def evaluate_batch(masks, evaluate, cached, save, completed, executor=None, pending_changed=None, *, reserved=None):
     """Deduplicate before submission; report completion order, return original order."""
     positions = defaultdict(list)
     for index, mask in enumerate(masks):
@@ -133,7 +133,11 @@ def evaluate_batch(masks, evaluate, cached, save, completed, executor=None, pend
         if pending_changed is not None:
             pending_changed(remaining)
 
-    if executor is None:
+    if reserved is not None:
+        with closing(reserved(pending)) as results_iter:
+            for mask, metrics in results_iter:
+                computed(mask, metrics)
+    elif executor is None:
         for mask in pending:
             computed(mask, evaluate(mask))
     else:

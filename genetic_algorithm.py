@@ -72,6 +72,7 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
+from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
                                 hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources)
 import multiprocessing  # For parallel fitness evaluation
@@ -155,6 +156,7 @@ GA_ACTIVE_WORKERS = None
 GA_WORKER_LIMIT = None
 GA_HYBRID_BUDGET = None
 GA_HYBRID_TARGET = None
+GA_RESERVED_JOBS = None
 
 LAST_RESOLVED_N_JOBS = None  # Cache the last resolved n_jobs to avoid noisy repeated prints during GA loops
 
@@ -222,6 +224,7 @@ def parse_cli_args():
         parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")  # N jobs argument
         parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")  # CPU processes argument
         parser.add_argument("--hybrid-cpu-budget", type=int, help="Total RF job budget across concurrent GA masks; reallocate between folds")
+        parser.add_argument("--ga-performance-candidate", action="store_true", help="Opt in to experimental GA performance execution; validate before production")
         parser.add_argument("--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)")
         parser.add_argument("--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress")
 
@@ -275,6 +278,7 @@ def build_genetic_algorithm_defaults():
                 "n_jobs": -1,  # Number of parallel jobs for the estimator (-1 uses all processors)
                 "cpu_processes": None,  # Initial number of GA worker processes; None uses all available CPUs
                 "hybrid_cpu_budget": None,  # Opt-in bounded hybrid parallelism
+                "performance_candidate": False,
                 "migrate_hybrid_from": None,
                 "migrate_v2_from": None,  # Explicit one-time compatible recovery migration
             },  # Parallelism settings for GA and estimator
@@ -357,6 +361,8 @@ def build_resource_monitor_defaults():
 
 def resolve_n_jobs(log=False):
     """Choose RF training jobs without changing prediction accumulation order."""
+    if CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate") and GA_RESERVED_JOBS is not None:
+        return GA_RESERVED_JOBS
     if GA_HYBRID_TARGET is not None:
         # Target only decreases while a batch is running. Previously started
         # fits have <= the current allocation; no aggregate oversubscription.
@@ -581,6 +587,8 @@ def apply_cli_infrastructure_overrides(config, cli_args):
 
         if getattr(cli_args, "hybrid_cpu_budget", None) is not None:
             config["genetic_algorithm"]["multiprocessing"]["hybrid_cpu_budget"] = cli_args.hybrid_cpu_budget
+        if getattr(cli_args, "ga_performance_candidate", False):
+            config["genetic_algorithm"]["multiprocessing"]["performance_candidate"] = True
         if getattr(cli_args, "migrate_ga_hybrid_from", None) is not None:
             config["genetic_algorithm"]["multiprocessing"]["migrate_hybrid_from"] = cli_args.migrate_ga_hybrid_from
         if getattr(cli_args, "migrate_ga_v2_from", None) is not None:
@@ -2043,7 +2051,8 @@ def ga_identity_for_sources(sources):
 @lru_cache(maxsize=1)
 def ga_software_identity():
     return ga_identity_for_sources((Path(__file__).read_text(encoding="utf-8"),
-                    Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8")))
+                    Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
+                    Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8")))
 
 
 def ga_v2_software_identity(backup):
@@ -2076,10 +2085,17 @@ def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybr
     init_pool_process_name(runtime_name)
 
 
-def ga_worker_evaluate(mask):
+def ga_worker_evaluate(mask, reserved_jobs=None):
+    global GA_RESERVED_JOBS
+    GA_RESERVED_JOBS = reserved_jobs
     try:
+        if reserved_jobs is not None:
+            from joblib import parallel_backend
+            with parallel_backend("threading"):
+                return evaluate_feature_mask(mask, *GA_WORKER_DATA)
         return evaluate_feature_mask(mask, *GA_WORKER_DATA)
     finally:
+        GA_RESERVED_JOBS = None
         fitness_cache.clear()
 
 
@@ -2090,6 +2106,8 @@ def ga_sweep_identity(data, csv_path, software=None):
     fitness_id = identity(software or ga_software_identity(), file_digest(csv_path),
                           list(features), array_digest(X_train), array_digest(y_train),
                           ga["cross_validation"], ga["early_stop"]["acc_threshold"], ga["early_stop"]["folds"])
+    if software is None and ga["multiprocessing"].get("performance_candidate"):
+        fitness_id = identity(fitness_id, "performance-candidate-v1")
     run_id = identity(fitness_id, array_digest(X_test), array_digest(y_test), ga["early_stop"]["generations"])
     return fitness_id, run_id
 
@@ -2918,8 +2936,16 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
             if previous != active and active:
                 print(f"{context} Hybrid: {active} active-mask slots, up to {hybrid_jobs(budget, active)} RF jobs per next fit, {remaining} uncached remaining", flush=True)
 
+        reservation = None
+        if getattr(executor, "ga_reserved_budget", None) is not None:
+            def reservation(masks):
+                def report(action, mask, jobs, total):
+                    if verbose:
+                        print(f"{context} CPU {action}: mask={''.join(map(str, mask))} jobs={jobs} reserved={total}/{budget}", flush=True)
+                return reserved_results(executor, masks, evaluator, budget, GA_ACTIVE_WORKERS, report)
         results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor,
-                                 pending_changed if target is not None else None)
+                                 pending_changed if target is not None and reservation is None else None,
+                                 reserved=reservation)
     print(f"{context} completed={total}, recovered={recovered_count}, unique={len(set(map(tuple, invalid_feature_masks)))}, "
           f"new_unique={computed_unique}, batch_seconds={time.perf_counter() - batch_start:.3f}", flush=True)
     return results
@@ -7224,6 +7250,9 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
         if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
             raise ValueError("--hybrid-cpu-budget must be positive")
         budget = min(budget, available)
+    candidate = CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate", False)
+    if candidate and budget is None:
+        raise ValueError("GA performance candidate requires an explicit hybrid CPU budget")
     GA_ACTIVE_WORKERS = min(requested or available, available, max_pop, budget or available)
     print(f"[GA] Mask workers={GA_ACTIVE_WORKERS}, RF n_jobs={resolve_n_jobs()}, verbose={CONFIG['execution']['verbose']}, hybrid_budget={budget}", flush=True)
     if GA_ACTIVE_WORKERS == 1 and budget is None:
@@ -7235,12 +7264,13 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     # Parent updates only after cache resolution or durable completion; within
     # a batch the target is nonincreasing, even with queued work. Workers read
     # the new target at the next estimator construction, not during a fit.
-    target = ctx.Value("i", 0) if budget is not None else None
+    target = ctx.Value("i", 0) if budget is not None and not candidate else None
     executor = ProcessPoolExecutor(max_workers=GA_ACTIVE_WORKERS,
         mp_context=ctx, initializer=ga_worker_init,
         initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target))
     executor.ga_hybrid_target = target
     executor.ga_hybrid_budget = budget
+    executor.ga_reserved_budget = budget if candidate else None
     return results, executor
 
 
