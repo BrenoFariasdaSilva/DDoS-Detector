@@ -77,6 +77,15 @@ def stage(ref, folder, expected):
     return ref
 
 
+def matches_process_title(cmdline):
+    """Accept exact process titles with trailing NUL padding."""
+    return (
+        bool(cmdline)
+        and cmdline[0] == NAME
+        and all(arg == '' for arg in cmdline[1:])
+    )
+
+
 def inspect_group(pid, db, previous_start=None, *, terminate=False):
     import psutil
     root = psutil.Process(pid)
@@ -84,7 +93,7 @@ def inspect_group(pid, db, previous_start=None, *, terminate=False):
     require(previous_start is None or started == previous_start, 'GA PID was reused')
     require(root.uids().real == os.getuid() and root.status() != psutil.STATUS_ZOMBIE,
             'GA coordinator owner/status differs')
-    require(root.cmdline() == [NAME] and root.cwd() == str(REPO), 'Not the exact LATAM GA coordinator')
+    require(matches_process_title(root.cmdline()) and root.cwd() == str(REPO), 'Not the exact LATAM GA coordinator')
     require(os.getpgid(pid) == os.getsid(pid) == pid and os.getpgrp() != pid, 'GA is not an isolated session')
     expected = db.stat()
     found = False
@@ -102,7 +111,7 @@ def inspect_group(pid, db, previous_start=None, *, terminate=False):
                 continue
             group = os.getpgid(proc.pid)
             cmd = proc.info['cmdline'] or []
-            if cmd == [NAME] and group != pid:
+            if matches_process_title(cmd) and group != pid:
                 raise RuntimeError(f'Another LATAM GA group exists: {proc.pid}')
             if group == pid:
                 require(proc.pid in descendants and os.getsid(proc.pid) == pid
@@ -113,7 +122,7 @@ def inspect_group(pid, db, previous_start=None, *, terminate=False):
     print(f'[GA] Verified coordinator={pid} session={pid} start={started}', flush=True)
     if terminate:
         # Recheck the root immediately before the only signal in the script.
-        require(root.create_time() == started and root.cmdline() == [NAME]
+        require(root.create_time() == started and matches_process_title(root.cmdline())
                 and os.getpgid(pid) == os.getsid(pid) == pid, 'GA coordinator changed')
         os.killpg(pid, signal.SIGTERM)
     return started
@@ -133,7 +142,7 @@ def group_alive(pid):
 def no_other_ga():
     import psutil
     for proc in psutil.process_iter(['cmdline', 'status']):
-        if proc.info['status'] != psutil.STATUS_ZOMBIE and proc.info['cmdline'] == [NAME]:
+        if proc.info['status'] != psutil.STATUS_ZOMBIE and matches_process_title(proc.info['cmdline']):
             raise RuntimeError(f'Another LATAM GA process remains: {proc.pid}')
 
 
