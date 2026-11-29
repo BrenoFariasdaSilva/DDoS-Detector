@@ -1,6 +1,6 @@
 <div align="center">
 
-# [DDoS-Detector.](https://github.com/BrenoFariasdaSilva/DDoS-Detector)
+# [DDoS-Detector.](https://github.com/BrenoFariasdaSilva/DDoS-Detector) <img src=".assets/Images/ddos-detector.svg" width="28" height="28" alt="">
 
 </div>
 
@@ -52,7 +52,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 ## Table of Contents
 
-- [DDoS-Detector.](#ddos-detector)
+- [DDoS-Detector. ](#ddos-detector-)
   - [Table of Contents](#table-of-contents)
   - [Introduction](#introduction)
   - [Architecture](#architecture)
