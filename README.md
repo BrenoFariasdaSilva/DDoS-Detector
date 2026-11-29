@@ -6,8 +6,6 @@
 
 <div align="center">
 
----
-
 **DDoS-Detector** is an open-source, high-performance Python research framework for large-scale, reproducible DDoS detection and multi-class network attack classification, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
 
 It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 14 individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
