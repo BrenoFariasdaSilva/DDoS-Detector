@@ -2071,7 +2071,7 @@ def ga_recovery_source():
     return None, None, None
 
 
-def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None):
+def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None, shared_splits=None):
     global CONFIG, GA_WORKER_DATA, GA_ACTIVE_WORKERS, GA_WORKER_LIMIT, GA_CV_SPLITS
     global GA_HYBRID_BUDGET, GA_HYBRID_TARGET
     if ga_software_identity() != expected_software:
@@ -2081,7 +2081,8 @@ def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybr
     GA_HYBRID_BUDGET, GA_HYBRID_TARGET = hybrid_budget, hybrid_target
     GA_WORKER_LIMIT = threadpool_limits(limits=1)
     GA_WORKER_DATA = (np.load(x_path, mmap_mode="r"), np.load(y_path, mmap_mode="r"))
-    GA_CV_SPLITS = None
+    GA_CV_SPLITS = (load_shared_splits(shared_splits, GA_WORKER_DATA[1],
+                    CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"]) if shared_splits else None)
     init_pool_process_name(runtime_name)
 
 
@@ -7263,6 +7264,19 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     x_path, y_path = Path(scratch) / "X.npy", Path(scratch) / "y.npy"
     np.save(x_path, data[0], allow_pickle=False)
     np.save(y_path, data[2], allow_pickle=False)
+    shared_splits = None
+    if candidate:
+        # Private directory per executor, including repeated benchmark invocations.
+        split_folder = Path(tempfile.mkdtemp(prefix="cv-", dir=scratch)) / "indices"
+        try:
+            split_bytes = write_shared_splits(split_folder, data[0], data[2],
+                                               CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"])
+        except ValueError:
+            # Preserve the existing per-mask split failure/holdout behavior.
+            print("[GA] Shared CV preparation unavailable; retaining per-mask fallback", flush=True)
+        else:
+            shared_splits = str(split_folder)
+            print(f"[GA] Shared CV indices: {split_bytes} file bytes, read-only mappings", flush=True)
     ctx = multiprocessing.get_context("spawn")
     # Parent updates only after cache resolution or durable completion; within
     # a batch the target is nonincreasing, even with queued work. Workers read
@@ -7270,7 +7284,7 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     target = ctx.Value("i", 0) if budget is not None and not candidate else None
     executor = ProcessPoolExecutor(max_workers=GA_ACTIVE_WORKERS,
         mp_context=ctx, initializer=ga_worker_init,
-        initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target))
+        initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target, shared_splits))
     executor.ga_hybrid_target = target
     executor.ga_hybrid_budget = budget
     executor.ga_reserved_budget = budget if candidate else None
