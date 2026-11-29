@@ -659,3 +659,11 @@ recovery identities or unsuccessful shutdown. It does not signal WGAN-GP.
 Wait for a generation boundary if practical to reduce lost in-flight work;
 completed and committed masks do not need to be recomputed. These are local
 backups on delta, not protection against loss of the entire disk.
+
+### WGAN-GP isolated performance experiments
+
+The V6.5.51 production path remains the default. The experimental performance
+candidates are available only through the isolated comparison harness; they are
+not production CLI/configuration options and must not be used to publish or
+migrate production artifacts. See [WGAN-GP performance experiments](docs/WGANGP-performance-experiments.md)
+for the comparison commands, limits, and release gates.
