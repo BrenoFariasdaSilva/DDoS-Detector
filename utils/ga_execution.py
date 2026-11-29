@@ -156,6 +156,23 @@ V2_SOURCE_DIGESTS = {
 }
 
 
+# Exact supplied hybrid snapshot (971e168a1bac213a5c0130ac174ad17166850290).
+HYBRID_SOURCE_DIGESTS = {
+    'genetic_algorithm.py': '13779fdbe2649b628b0b58bbf9abc7ea7493327a40ade01e5e95277420a09373',
+    'utils/ga_execution.py': '3453d8b632f2ac212bec0d1476764add595c306675334142afcb76f91ebbc3e5',
+}
+
+
+def verified_hybrid_sources(folder):
+    texts = []
+    for name, digest in HYBRID_SOURCE_DIGESTS.items():
+        text = (Path(folder) / name).read_text(encoding='utf-8')
+        if hashlib.sha256(text.encode('utf-8')).hexdigest() != digest:
+            raise RuntimeError(f'Unsupported GA hybrid migration source: {name}')
+        texts.append(text)
+    return texts
+
+
 def verified_v2_sources(folder):
     texts = []
     for name, digest in V2_SOURCE_DIGESTS.items():
@@ -205,13 +222,17 @@ def _validated_fitness_rows(path, n_features):
 
 
 def migrate_v2_recovery(backup, state_dir, old_fitness, new_fitness, old_run, new_run,
-                        csv_path, min_pop, max_pop, generations, cxpb, mutpb, runs, folds, n_features):
+                        csv_path, min_pop, max_pop, generations, cxpb, mutpb, runs, folds, n_features, *, migration_kind="v2"):
     """Copy matching v2 recovery data into the current source identity, under lock.
 
     The caller derives both identities from the actual dataset and scientific
     settings. Source backups remain untouched. The marker is published last;
     interrupted migrations may retry identical files, never overwrite progress.
     """
+    if migration_kind not in ('v2', 'hybrid'):
+        raise ValueError('Unknown GA migration kind')
+    if migration_kind == 'hybrid':
+        verified_hybrid_sources(backup)
     backup, state_dir = Path(backup), Path(state_dir)
     source = backup / 'ga_progress'
     old_db = source / f'fitness-{old_fitness}.sqlite3'
@@ -219,6 +240,8 @@ def migrate_v2_recovery(backup, state_dir, old_fitness, new_fitness, old_run, ne
     marker = state_dir / f'migration-{new_run}.pkl'
     record = {'old_fitness': old_fitness, 'new_fitness': new_fitness,
               'old_run': old_run, 'new_run': new_run}
+    if migration_kind == 'hybrid':
+        record['migration_kind'] = migration_kind
     expected_states = []
     for pop in range(min_pop, max_pop + 1):
         for run in range(1, runs + 1):
@@ -233,16 +256,16 @@ def migrate_v2_recovery(backup, state_dir, old_fitness, new_fitness, old_run, ne
         if not new_db.is_file() or not any(dst.is_file() for _, dst in expected_states):
             raise RuntimeError('Migrated GA database or checkpoints missing; restore from backup before continuing')
         # On subsequent invocations, newer checkpoints and cache rows win.
-        print('[GA] Compatible v2 recovery migration already completed', flush=True)
+        print(f'[GA] Compatible {migration_kind} recovery migration already completed', flush=True)
         return
     if not old_db.is_file():
-        raise RuntimeError(f'No matching v2 fitness cache: {old_db}. Dataset, packages or scientific settings differ.')
+        raise RuntimeError(f'No matching {migration_kind} fitness cache: {old_db}. Dataset, packages or scientific settings differ.')
     rows = _validated_fitness_rows(old_db, n_features)
     copies = [(src, dst) for src, dst in expected_states if src.is_file()]
     if any(dst.exists() and not src.is_file() for src, dst in expected_states):
         raise RuntimeError('Unexpected checkpoint in new namespace; refusing to mix independent sweeps')
     if not copies:
-        raise RuntimeError('No matching v2 generation/run checkpoints; refusing to restart from scratch')
+        raise RuntimeError(f'No matching {migration_kind} generation/run checkpoints; refusing to restart from scratch')
     # Validate all conflicts before writing. A partial retry is safe only when
     # the target has not advanced beyond the frozen source backup.
     for src, dst in copies:
@@ -256,4 +279,4 @@ def migrate_v2_recovery(backup, state_dir, old_fitness, new_fitness, old_run, ne
     for src, dst in copies:
         _publish_copy(src, dst)
     atomic_pickle(marker, record)
-    print(f'[GA] Migrated {len(rows)} cached masks and {len(copies)} checkpoints from v2; originals preserved', flush=True)
+    print(f'[GA] Migrated {len(rows)} cached masks and {len(copies)} checkpoints from {migration_kind}; originals preserved', flush=True)

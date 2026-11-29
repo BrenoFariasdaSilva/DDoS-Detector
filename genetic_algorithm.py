@@ -73,7 +73,7 @@ from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
-                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources)
+                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources)
 import multiprocessing  # For parallel fitness evaluation
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
@@ -222,6 +222,7 @@ def parse_cli_args():
         parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")  # N jobs argument
         parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")  # CPU processes argument
         parser.add_argument("--hybrid-cpu-budget", type=int, help="Total RF job budget across concurrent GA masks; reallocate between folds")
+        parser.add_argument("--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)")
         parser.add_argument("--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress")
 
         parser.add_argument(
@@ -274,6 +275,7 @@ def build_genetic_algorithm_defaults():
                 "n_jobs": -1,  # Number of parallel jobs for the estimator (-1 uses all processors)
                 "cpu_processes": None,  # Initial number of GA worker processes; None uses all available CPUs
                 "hybrid_cpu_budget": None,  # Opt-in bounded hybrid parallelism
+                "migrate_hybrid_from": None,
                 "migrate_v2_from": None,  # Explicit one-time compatible recovery migration
             },  # Parallelism settings for GA and estimator
             "resource_monitor": build_resource_monitor_defaults(),  # Default resource monitor configuration
@@ -579,6 +581,8 @@ def apply_cli_infrastructure_overrides(config, cli_args):
 
         if getattr(cli_args, "hybrid_cpu_budget", None) is not None:
             config["genetic_algorithm"]["multiprocessing"]["hybrid_cpu_budget"] = cli_args.hybrid_cpu_budget
+        if getattr(cli_args, "migrate_ga_hybrid_from", None) is not None:
+            config["genetic_algorithm"]["multiprocessing"]["migrate_hybrid_from"] = cli_args.migrate_ga_hybrid_from
         if getattr(cli_args, "migrate_ga_v2_from", None) is not None:
             config["genetic_algorithm"]["multiprocessing"]["migrate_v2_from"] = cli_args.migrate_ga_v2_from
 
@@ -1841,9 +1845,9 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
             with open(cache_file, "rb") as f:  # Open cache file
                 return pickle.load(f)  # Load and return cached data
 
-        migration = CONFIG["genetic_algorithm"]["multiprocessing"].get("migrate_v2_from")
+        migration, old_software, migration_kind = ga_recovery_source()
         if migration:
-            old_split_id = identity(source_digest, CONFIG["dataset"], test_size, ga_v2_software_identity(migration))
+            old_split_id = identity(source_digest, CONFIG["dataset"], test_size, old_software)
             old_cache = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_{old_split_id}.pkl"
             if not os.path.isfile(old_cache):
                 old_cache = str(Path(migration) / "preprocessed" / Path(old_cache).name)
@@ -1851,7 +1855,7 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
                 with open(old_cache, "rb") as stream:
                     result = pickle.load(stream)
                 cache_preprocessed_data(result, cache_file, csv_path)
-                print(f"[GA] Reused exact v2 preprocessing snapshot: {old_cache}", flush=True)
+                print(f"[GA] Reused exact {migration_kind} preprocessing snapshot: {old_cache}", flush=True)
                 return result
 
         X = df.iloc[:, :-1].select_dtypes(include=["number"])  # Select only numeric features
@@ -2044,6 +2048,18 @@ def ga_software_identity():
 
 def ga_v2_software_identity(backup):
     return ga_identity_for_sources(verified_v2_sources(backup))
+
+
+def ga_recovery_source():
+    options = CONFIG["genetic_algorithm"]["multiprocessing"]
+    v2, hybrid = options.get("migrate_v2_from"), options.get("migrate_hybrid_from")
+    if v2 and hybrid:
+        raise ValueError("Select exactly one GA migration source")
+    if hybrid:
+        return hybrid, ga_identity_for_sources(verified_hybrid_sources(hybrid)), "hybrid"
+    if v2:
+        return v2, ga_v2_software_identity(v2), "v2"
+    return None, None, None
 
 
 def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None):
@@ -7438,14 +7454,15 @@ def run_population_sweep(
         from filelock import FileLock
         try:
             with FileLock(str(state_dir / "ga-sweep.lock"), timeout=0):
-                migration = CONFIG["genetic_algorithm"]["multiprocessing"].get("migrate_v2_from")
+                migration, old_software, migration_kind = ga_recovery_source()
                 if migration:
                     if not (CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]):
                         raise RuntimeError("GA migration requires resume and caching to be enabled")
-                    old_fitness, old_run = ga_sweep_identity(data, csv_path, ga_v2_software_identity(migration))
+                    old_fitness, old_run = ga_sweep_identity(data, csv_path, old_software)
                     old_run = identity(old_run, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
                     migrate_v2_recovery(migration, state_dir, old_fitness, GA_FITNESS_ID, old_run, GA_RUN_ID,
-                                        csv_path, min_pop, max_pop, n_generations, cxpb, mutpb, runs, folds, len(feature_names))
+                                        csv_path, min_pop, max_pop, n_generations, cxpb, mutpb, runs, folds, len(feature_names),
+                                        migration_kind=migration_kind)
                 if CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]:
                     GA_STORE = FitnessStore(state_dir / f"fitness-{GA_FITNESS_ID}.sqlite3")
                 with tempfile.TemporaryDirectory(prefix="ga-worker-", dir=state_dir) as scratch:

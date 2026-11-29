@@ -91,3 +91,11 @@ class GAComputeTests(unittest.TestCase):
                 load_shared_splits(folder, y[::-1], 10)
             with self.assertRaises(RuntimeError):
                 load_shared_splits(folder, y, 5)
+
+class HybridIdentityTests(unittest.TestCase):
+    def test_unapproved_hybrid_source_rejected(self):
+        from utils.ga_execution import verified_hybrid_sources
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / 'genetic_algorithm.py').write_text('not approved')
+            with self.assertRaisesRegex(RuntimeError, 'Unsupported GA hybrid'):
+                verified_hybrid_sources(root)
