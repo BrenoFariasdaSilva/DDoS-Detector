@@ -368,6 +368,8 @@ class ClassConditionalFlowScaler:
                 raise ValueError(f"Unknown generated class {class_id}")
             indices = np.flatnonzero(labels == class_label)
             transformer = self.transformers[class_id]
+            # Cache only inside this inverse call; never serialize or retain across scaler changes.
+            support_cache = {} if experiment_enabled("decode_support") else None
             for pos in range(0, len(indices), 65536):
                 block = indices[pos:pos + 65536]
                 mixed = np.asarray(X[block], dtype=np.float64)
@@ -384,10 +386,16 @@ class ClassConditionalFlowScaler:
                     if idx in self.structural_targets or idx in self.categorical_values:
                         continue
                     column = self.feature_cols[idx]
-                    values = np.asarray(observed_values, dtype=np.float64)
-                    values = np.unique(values[~flow_feature_invalid_mask(column, values)])
-                    if len(values) == 0:
-                        raise ValueError(f"No domain-valid source support for {column!r} in class {class_id}")
+                    if support_cache is not None and idx in support_cache:
+                        values = support_cache[idx]
+                    else:
+                        values = np.asarray(observed_values, dtype=np.float64)
+                        values = np.unique(values[~flow_feature_invalid_mask(column, values)])
+                        if len(values) == 0:
+                            raise ValueError(f"No domain-valid source support for {column!r} in class {class_id}")
+                        if support_cache is not None:
+                            values.setflags(write=False)
+                            support_cache[idx] = values
                     locations = np.searchsorted(values, restored[:, idx])
                     high = np.minimum(locations, len(values) - 1)
                     low = np.maximum(high - 1, 0)
