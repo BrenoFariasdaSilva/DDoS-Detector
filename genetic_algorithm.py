@@ -2362,6 +2362,9 @@ def safe_cv_predict(model, X_val, y_train_np):
 
     try:
         all_classes = np.unique(y_train_np)  # Derive full class space from complete training labels
+        if CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate"):
+            proba_sum = ordered_tree_probabilities(model, X_val, all_classes, max(1, getattr(model, "n_jobs", 1) or 1))
+            return all_classes[np.argmax(proba_sum, axis=1)]
         n_samples = X_val.shape[0]  # Number of validation samples for probability matrix allocation
         n_all_classes = len(all_classes)  # Total number of unique classes for probability matrix width
         proba_sum = np.zeros((n_samples, n_all_classes), dtype=np.float64)  # Pre-allocate aligned probability accumulation matrix
