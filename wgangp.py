@@ -113,7 +113,7 @@ from tqdm import tqdm  # For progress bar visualization
 from typing import Any, Collection, Dict, Hashable, Iterator, List, Optional, Union, cast  # For type hints, tail-statistic iterators, and cast
 from utils.wgangp_generation_resume import (GenerationJournal, adaptive_refill_limit,
     recovery_draw_budget, file_sha256, locked_generation)
-from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path
+from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
 
@@ -1743,6 +1743,34 @@ def finalize_full_population_moments(state: Dict[str, Any]) -> Dict[str, Any]:
             "std": np.sqrt(np.maximum(np.asarray(state["m2"], dtype=np.float64) / count, 0.0))}
 
 
+def audit_discrete_mode(reference, valid_generated, col_index, feature):
+    """Independent exact discrete-mode diagnostic, without RNG or shared writes."""
+    if not is_discrete_flow_feature(feature):
+        return None
+    reference_values, reference_counts = np.unique(reference[:, col_index], return_counts=True)
+    if not 2 <= len(reference_values) <= 128:
+        return None
+    required = reference_counts >= max(4, int(math.ceil(len(reference) * 0.01)))
+    if int(required.sum()) < 2:
+        return None
+    synthetic_values, synthetic_counts = np.unique(valid_generated[:, col_index], return_counts=True)
+    shared = np.union1d(reference_values, synthetic_values)
+    ref_prob = np.zeros(len(shared), dtype=np.float64)
+    gen_prob = np.zeros(len(shared), dtype=np.float64)
+    ref_prob[np.searchsorted(shared, reference_values)] = reference_counts / len(reference)
+    gen_prob[np.searchsorted(shared, synthetic_values)] = synthetic_counts / len(valid_generated)
+    significant = reference_values[required]
+    missing = np.setdiff1d(significant, synthetic_values)
+    return {
+        "feature": str(feature),
+        "significant_reference_modes": int(len(significant)),
+        "missing_significant_reference_modes": int(len(missing)),
+        "categorical_total_variation": float(np.sum(np.abs(ref_prob - gen_prob)) * 0.5),
+        "reference_dominant_mode_fraction": float(reference_counts.max() / len(reference)),
+        "synthetic_dominant_mode_fraction": float(synthetic_counts.max() / len(valid_generated)),
+    }
+
+
 def assess_generated_flow_quality(args: Any, config: Dict, generated: pd.DataFrame, scaler: Optional[Any] = None, label_encoder: Optional[Any] = None, persist_report: bool = True, enforce: bool = True) -> Dict[str, Any]:
     """Audit per-class joint fidelity, diversity and network constraints before output acceptance.
 
@@ -1916,32 +1944,40 @@ def assess_generated_flow_quality(args: Any, config: Dict, generated: pd.DataFra
             # high fidelity from average standard deviations or t-SNE overlap alone.
             # Use the *same* bounded class samples for reproducible paired analysis;
             # high-cardinality ports are excluded from exact-mode comparison.
-            mode_audit = []
-            for col_index, feature in enumerate(numeric_columns):
-                if not is_discrete_flow_feature(feature):
-                    continue
-                reference_values, reference_counts = np.unique(reference[:, col_index], return_counts=True)
-                if not 2 <= len(reference_values) <= 128:
-                    continue
-                required = reference_counts >= max(4, int(math.ceil(len(reference) * 0.01)))
-                if int(required.sum()) < 2:
-                    continue
-                synthetic_values, synthetic_counts = np.unique(valid_generated[:, col_index], return_counts=True)
-                shared = np.union1d(reference_values, synthetic_values)
-                ref_prob = np.zeros(len(shared), dtype=np.float64)
-                gen_prob = np.zeros(len(shared), dtype=np.float64)
-                ref_prob[np.searchsorted(shared, reference_values)] = reference_counts / len(reference)
-                gen_prob[np.searchsorted(shared, synthetic_values)] = synthetic_counts / len(valid_generated)
-                significant = reference_values[required]
-                missing = np.setdiff1d(significant, synthetic_values)
-                mode_audit.append({
-                    "feature": str(feature),
-                    "significant_reference_modes": int(len(significant)),
-                    "missing_significant_reference_modes": int(len(missing)),
-                    "categorical_total_variation": float(np.sum(np.abs(ref_prob - gen_prob)) * 0.5),
-                    "reference_dominant_mode_fraction": float(reference_counts.max() / len(reference)),
-                    "synthetic_dominant_mode_fraction": float(synthetic_counts.max() / len(valid_generated)),
-                })
+            if experiment_enabled("audit_parallel") and audit_workers() > 1:
+                from concurrent.futures import ThreadPoolExecutor
+                from functools import partial
+                measure = partial(audit_discrete_mode, reference, valid_generated)
+                # map consumes results in original feature order, including equal-score ties.
+                with ThreadPoolExecutor(max_workers=audit_workers()) as executor:
+                    mode_audit = [entry for entry in executor.map(measure, range(len(numeric_columns)), numeric_columns) if entry is not None]
+            else:
+                mode_audit = []
+                for col_index, feature in enumerate(numeric_columns):
+                    if not is_discrete_flow_feature(feature):
+                        continue
+                    reference_values, reference_counts = np.unique(reference[:, col_index], return_counts=True)
+                    if not 2 <= len(reference_values) <= 128:
+                        continue
+                    required = reference_counts >= max(4, int(math.ceil(len(reference) * 0.01)))
+                    if int(required.sum()) < 2:
+                        continue
+                    synthetic_values, synthetic_counts = np.unique(valid_generated[:, col_index], return_counts=True)
+                    shared = np.union1d(reference_values, synthetic_values)
+                    ref_prob = np.zeros(len(shared), dtype=np.float64)
+                    gen_prob = np.zeros(len(shared), dtype=np.float64)
+                    ref_prob[np.searchsorted(shared, reference_values)] = reference_counts / len(reference)
+                    gen_prob[np.searchsorted(shared, synthetic_values)] = synthetic_counts / len(valid_generated)
+                    significant = reference_values[required]
+                    missing = np.setdiff1d(significant, synthetic_values)
+                    mode_audit.append({
+                        "feature": str(feature),
+                        "significant_reference_modes": int(len(significant)),
+                        "missing_significant_reference_modes": int(len(missing)),
+                        "categorical_total_variation": float(np.sum(np.abs(ref_prob - gen_prob)) * 0.5),
+                        "reference_dominant_mode_fraction": float(reference_counts.max() / len(reference)),
+                        "synthetic_dominant_mode_fraction": float(synthetic_counts.max() / len(valid_generated)),
+                    })
             mode_audit.sort(key=lambda record: record["categorical_total_variation"], reverse=True)
             report["most_divergent_discrete_mode_distributions"] = mode_audit[:15]
             report["discrete_mode_audit_note"] = (
