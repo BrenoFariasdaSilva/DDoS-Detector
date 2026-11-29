@@ -715,6 +715,8 @@ class ClassAwareFlowSampler(Sampler[int]):
         :return: Number of sampling draws per epoch.
         """
 
+        if getattr(self, "_batch_delivery", False):
+            return self.total // self.batch_size
         return self.total  # Preserve existing epoch length.
 
     def __iter__(self):
@@ -742,7 +744,11 @@ class ClassAwareFlowSampler(Sampler[int]):
                     if count:
                         rows = self.class_indexes[int(class_id)]
                         positions[mask] = rows[rng.integers(0, len(rows), size=count)]
-                yield from positions.tolist()
+                if getattr(self, "_batch_delivery", False):
+                    if size == self.batch_size:  # DataLoader drop_last=True; still consume partial draws.
+                        yield positions
+                else:
+                    yield from positions.tolist()
             return
         for offset in range(0, self.total, 4096):  # Avoid materializing a full epoch of replacement indices.
             count = min(4096, self.total - offset)  # Restrict temporary work to one small batch.
@@ -866,6 +872,8 @@ class CSVFlowDataset(Dataset):
         :return: Tuple of (features_tensor, label_tensor) as pre-converted tensors for efficient DataLoader collation
         """
 
+        if getattr(self, "_experimental_batch_delivery", False) and isinstance(idx, np.ndarray):
+            return self.__getitems__(idx)
         return self.X[idx], self._labels_tensor[idx]  # Return pre-converted tensor views directly without numpy-to-tensor overhead
 
     def __getitems__(self, indices):
@@ -4777,6 +4785,15 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     cached_on_gpu = maybe_cache_training_tensors_on_gpu(dataset, device, config, num_workers)
     if cached_on_gpu:
         pin_memory = False  # CUDA tensors are already device-resident; pin_memory only accepts CPU tensors.
+    batch_delivery = (experiment_enabled("batch_indices") and sampler_policy == "balanced_batch"
+                      and fast_in_memory_batches and num_workers == 0)
+    if batch_delivery:
+        class_sampler._batch_delivery = True
+        dataset._experimental_batch_delivery = True
+        # Retain dataloader.sampler.epoch recovery and DataLoader RNG initialization.
+        return dataset, DataLoader(dataset, batch_size=None, sampler=class_sampler,
+                                   num_workers=0, pin_memory=pin_memory,
+                                   collate_fn=collate_prebatched_flow)
     dataloader = DataLoader(
         dataset,  # Dataset object to load data from
         batch_size=args.batch_size,  # Batch size for training
