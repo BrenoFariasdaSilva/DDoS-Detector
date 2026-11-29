@@ -8,9 +8,15 @@
 
 ---
 
-Machine-learning research framework for DDoS detection and multi-class attack classification on tabular network-flow datasets. The current repository provides dataset conversion and description tools, feature-selection workflows, classifier hyperparameter search, WGAN-GP data augmentation, stacking/AutoML evaluation, caching/resume support, runtime metrics, hardware metadata, explainability hooks, and optional Telegram notifications.
+**DDoS-Detector** is an open-source, high-performance Python research framework for large-scale, reproducible DDoS detection and multi-class network attack classification, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
 
-The current headline empirical result is from the CICDDoS2019 `01-12` combined-files multi-class Run 1 stacking cache: **0.894754 F1-Score** and **0.907271 Accuracy** with **LSTM + RFE Features + Default Hyperparameters** across 13 classes. Detailed results are in [RESULTS.md](RESULTS.md).
+It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 14 individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
+
+Designed for computationally demanding research, the framework incorporates adaptive parallel execution, CPU/GPU resource management, disk-backed data processing, memory-efficient training, persistent caching, checkpoint recovery, configurable experiments, statistical reporting across repeated runs, real-time progress monitoring, ETA estimation, and Telegram notifications.
+
+In a 13-class CICDDoS2019 benchmark involving approximately **48.7 million network-flow records** and 99 evaluated configurations, the leading documented individual-classifier configuration achieved an **89.4754% F1-score** and **90.7271% accuracy** using LSTM with RFE-selected features and default hyperparameters.
+
+Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 ---
 
@@ -69,12 +75,17 @@ The current headline empirical result is from the CICDDoS2019 `01-12` combined-f
       - [Windows](#windows-2)
     - [Dependencies/Requirements](#dependenciesrequirements)
   - [Usage](#usage)
+    - [Completed model retention](#completed-model-retention)
   - [Results](#results)
   - [How to Cite?](#how-to-cite)
   - [Contributing](#contributing)
   - [Collaborators](#collaborators)
   - [License](#license)
     - [Apache License 2.0](#apache-license-20)
+    - [Execution-local combined dataset reuse](#execution-local-combined-dataset-reuse)
+    - [Genetic Algorithm parallelism and recovery](#genetic-algorithm-parallelism-and-recovery)
+      - [Hybrid CPU scheduling (opt-in)](#hybrid-cpu-scheduling-opt-in)
+      - [Recovering the preceding parallel-GA release after this source update](#recovering-the-preceding-parallel-ga-release-after-this-source-update)
 
 ## Introduction
 
