@@ -8095,6 +8095,18 @@ def draw_quality_recovery_dataset(args: Any, G: nn.Module, device: torch.device,
 def hash_canonical_decoded_rows(frame: pd.DataFrame, identity: List[str]) -> np.ndarray:
     """Hash decoded full rows with the same numeric signed-zero rule as the final auditor."""
 
+    if experiment_enabled("canonical_hash") and frame.columns.is_unique and len(set(identity)) == len(identity):
+        selected = frame.loc[:, identity]
+        numeric = selected.select_dtypes(include=[np.number]).columns
+        if all(isinstance(selected[col].dtype, np.dtype) and selected[col].dtype.kind in "iuf" for col in numeric):
+            # Only replace numeric columns with privately owned float64 arrays.
+            # Non-numeric columns are never mutated; pandas hashes the same schema.
+            block = selected.copy(deep=False)
+            for col in numeric:
+                values = selected[col].to_numpy(dtype=np.float64, copy=True)
+                values[values == 0] = 0.0
+                block[col] = values
+            return pd.util.hash_pandas_object(block, index=False).to_numpy(dtype=np.uint64)
     block = frame.loc[:, identity].copy()
     for feature in block.select_dtypes(include=[np.number]).columns:
         block[feature] = block[feature].astype(np.float64)  # Equal float32/float64 values must hash identically.
