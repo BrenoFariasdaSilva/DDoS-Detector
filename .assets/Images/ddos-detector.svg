@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>DDoS-Detector</title>
+  <desc>A blue security shield with incoming network traffic and a detection pulse.</desc>
+  <path d="M32 4 55 13v16c0 14-9 24-23 31C18 53 9 43 9 29V13Z" fill="#102C4C" stroke="#397FC4" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M15 20 32 12 49 20" fill="none" stroke="#80BFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" opacity=".8"/>
+  <path d="M16 32h9l5-11 6 22 5-11h7" fill="none" stroke="#70E4F5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="16" cy="32" r="3" fill="#F4FAFF"/>
+  <circle cx="48" cy="32" r="3" fill="#F4FAFF"/>
+  <path d="m25 48 7 5 7-5" fill="none" stroke="#80BFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
