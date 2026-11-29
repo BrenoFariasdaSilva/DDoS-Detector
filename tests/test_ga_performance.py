@@ -117,3 +117,18 @@ class HybridIdentityTests(unittest.TestCase):
             result = dict(reserved_results(pool, [0, 1], evaluate, 16, 2, report, quotas=quotas))
         self.assertEqual(result, {0: 8, 1: 16})
         self.assertFalse(quotas)
+
+    def test_final_fit_tree_contents_and_params(self):
+        from utils.ga_performance import fit_with_reserved_jobs
+        rng = np.random.default_rng(42)
+        X = rng.normal(size=(500, 5)); y = (X[:, 0] > 0).astype(int)
+        a = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=1).fit(X, y)
+        b = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=1)
+        fit_with_reserved_jobs(b, X, y, 4)
+        self.assertEqual(a.get_params(), b.get_params())
+        for left, right in zip(a.estimators_, b.estimators_):
+            self.assertEqual(left.random_state, right.random_state)
+            for name in ('children_left', 'children_right', 'feature', 'threshold', 'value', 'impurity', 'n_node_samples', 'weighted_n_node_samples'):
+                np.testing.assert_array_equal(getattr(left.tree_, name), getattr(right.tree_, name))
+        np.testing.assert_array_equal(a.predict(X), b.predict(X))
+        np.testing.assert_array_equal(a.predict_proba(X), b.predict_proba(X))

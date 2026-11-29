@@ -170,3 +170,18 @@ def load_shared_splits(folder, y, folds):
             raise RuntimeError('invalid GA CV split size')
         splits.append(tuple(arrays))
     return splits
+
+
+def fit_with_reserved_jobs(model, X, y, jobs):
+    """Parallelize only RF fitting; restore original serialized n_jobs."""
+    if type(model) is not RandomForestClassifier or jobs <= 1:
+        return model.fit(X, y)
+    from joblib import parallel_backend
+    from threadpoolctl import threadpool_limits
+    original = model.n_jobs
+    try:
+        model.n_jobs = jobs
+        with threadpool_limits(limits=1), parallel_backend('threading'):
+            return model.fit(X, y)
+    finally:
+        model.n_jobs = original

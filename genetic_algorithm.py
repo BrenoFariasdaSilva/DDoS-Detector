@@ -72,7 +72,7 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
-from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit
+from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit, fit_with_reserved_jobs
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
                                 hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources)
 import multiprocessing  # For parallel fitness evaluation
@@ -159,6 +159,8 @@ GA_HYBRID_TARGET = None
 GA_RESERVED_JOBS = None
 GA_RESERVED_SLOT = None
 GA_QUOTAS = None
+GA_COORDINATOR_BUDGET = None
+GA_BATCH_ACTIVE = False
 
 LAST_RESOLVED_N_JOBS = None  # Cache the last resolved n_jobs to avoid noisy repeated prints during GA loops
 
@@ -2574,6 +2576,18 @@ def ga_fitness(feature_mask, fitness_func):
         raise  # Re-raise to preserve original failure semantics
 
 
+def fit_final_rf(model, X, y):
+    # The coordinator runs final stages synchronously after the mask batch has
+    # returned every result, or after the pool has been joined at sweep end.
+    if GA_COORDINATOR_BUDGET is None or GA_WORKER_DATA is not None:
+        return model.fit(X, y)
+    if GA_BATCH_ACTIVE:
+        raise RuntimeError("Cannot reserve coordinator CPU jobs during a mask batch")
+    if CONFIG.get("execution", {}).get("verbose"):
+        print(f"[GA] Coordinator final fit reserved={GA_COORDINATOR_BUDGET}/{GA_COORDINATOR_BUDGET}", flush=True)
+    return fit_with_reserved_jobs(model, X, y, GA_COORDINATOR_BUDGET)
+
+
 def evaluate_feature_mask_with_test(feature_mask, X_train, y_train, X_test, y_test, estimator_cls=None):
     """
     Evaluate a feature mask (binary selection vector) with FULL test-set metrics. Use this only for the
@@ -2610,7 +2624,7 @@ def evaluate_feature_mask_with_test(feature_mask, X_train, y_train, X_test, y_te
         X_test_sel = X_test[:, mask]  # Select test features
 
         model = instantiate_estimator(estimator_cls)  # Instantiate model
-        model.fit(X_train_sel, y_train)  # Train on full training set
+        fit_final_rf(model, X_train_sel, y_train)  # Train on full training set
         if hasattr(model, "n_jobs"):
             model.n_jobs = 1
         y_pred_test = model.predict(X_test_sel)  # Predict on test set
@@ -2903,6 +2917,7 @@ def build_ga_history_data_dict(fitness_history, best_features_history, avg_f1_hi
 
 def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, runs=None, gen=None, n_generations=None, pop_size=None):
     """Common evaluation path for both logging modes; completion order is not GA order."""
+    global GA_BATCH_ACTIVE
     verbose = CONFIG.get("execution", {}).get("verbose", False)
     context = f"[GA][RUN {run}/{runs}][GEN {gen}/{n_generations}][POP {pop_size}]"
     total = len(invalid_feature_masks)
@@ -2956,9 +2971,15 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
                         print(f"{context} CPU {action}: mask={''.join(map(str, mask))} jobs={jobs} reserved={total}/{budget}", flush=True)
                 return reserved_results(executor, masks, evaluator, budget, GA_ACTIVE_WORKERS, report,
                                         quotas=executor.ga_quotas)
-        results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor,
-                                 pending_changed if target is not None and reservation is None else None,
-                                 reserved=reservation)
+        if GA_BATCH_ACTIVE:
+            raise RuntimeError("Concurrent GA batches are unsupported")
+        GA_BATCH_ACTIVE = True
+        try:
+            results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor,
+                                     pending_changed if target is not None and reservation is None else None,
+                                     reserved=reservation)
+        finally:
+            GA_BATCH_ACTIVE = False
     print(f"{context} completed={total}, recovered={recovered_count}, unique={len(set(map(tuple, invalid_feature_masks)))}, "
           f"new_unique={computed_unique}, batch_seconds={time.perf_counter() - batch_start:.3f}", flush=True)
     return results
@@ -6600,7 +6621,7 @@ def train_and_save_final_model(best_feats_local, X, y, feature_names, X_test, mo
         X_test_selected_local = X_test[:, sel_indices_local] if sel_indices_local and X_test is not None else X_test  # Select same feature columns from test data
         model_local = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=resolve_n_jobs(log=False))  # Instantiate Random Forest classifier with 100 trees (silent resolver)
         start_train_local = time.perf_counter()  # Record training start time
-        model_local.fit(X_final_local, y)  # Train model on selected features
+        fit_final_rf(model_local, X_final_local, y)  # Train model on selected features
         training_time_local = time.perf_counter() - start_train_local  # Calculate training duration
 
         dump(model_local, model_path_local)  # Serialize and save trained model to disk
@@ -7249,7 +7270,8 @@ def log_sweep_start(dataset_name, min_pop, max_pop, n_generations, runs):
 
 
 def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
-    global GA_ACTIVE_WORKERS
+    global GA_ACTIVE_WORKERS, GA_COORDINATOR_BUDGET
+    GA_COORDINATOR_BUDGET = None
     results = {p: {"runs": [], "avg_metrics": None, "common_features": set()} for p in range(min_pop, max_pop + 1)}
     with global_state_lock:
         requested = CPU_PROCESSES
@@ -7266,8 +7288,8 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
         if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
             raise ValueError("--hybrid-cpu-budget must be positive")
         budget = min(budget, available)
-    if candidate and budget is None:
-        raise ValueError("GA performance candidate requires an explicit hybrid CPU budget")
+    if candidate and (budget is None or CONFIG["genetic_algorithm"]["multiprocessing"].get("n_jobs") != 1):
+        raise ValueError("GA performance candidate requires an explicit hybrid CPU budget and --n-jobs 1")
     GA_ACTIVE_WORKERS = min(requested or available, available, max_pop, budget or available)
     print(f"[GA] Mask workers={GA_ACTIVE_WORKERS}, RF n_jobs={resolve_n_jobs()}, verbose={CONFIG['execution']['verbose']}, hybrid_budget={budget}", flush=True)
     if GA_ACTIVE_WORKERS == 1 and budget is None:
@@ -7308,6 +7330,7 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     executor.ga_hybrid_target = target
     executor.ga_hybrid_budget = budget
     executor.ga_reserved_budget = budget if candidate else None
+    GA_COORDINATOR_BUDGET = executor.ga_reserved_budget
     return results, executor
 
 
@@ -7511,7 +7534,7 @@ def run_population_sweep(
             min_pop, max_pop, n_generations, runs, progress_bar, folds=folds
         )  # Compute progress state for tracking
 
-        global GA_FITNESS_ID, GA_RUN_ID, GA_STORE, GA_CV_SPLITS, GA_ACTIVE_WORKERS
+        global GA_FITNESS_ID, GA_RUN_ID, GA_STORE, GA_CV_SPLITS, GA_ACTIVE_WORKERS, GA_COORDINATOR_BUDGET
         if file_digest(csv_path) != source_digest:
             raise RuntimeError("Source CSV changed during dataset preparation; restart the sweep")
         GA_FITNESS_ID, GA_RUN_ID = ga_sweep_identity(data, csv_path)
@@ -7572,7 +7595,7 @@ def run_population_sweep(
             if GA_STORE is not None:
                 GA_STORE.close()
             GA_STORE = None
-            GA_FITNESS_ID = GA_RUN_ID = GA_CV_SPLITS = GA_ACTIVE_WORKERS = None
+            GA_FITNESS_ID = GA_RUN_ID = GA_CV_SPLITS = GA_ACTIVE_WORKERS = GA_COORDINATOR_BUDGET = None
             fitness_cache.clear()
 
 
