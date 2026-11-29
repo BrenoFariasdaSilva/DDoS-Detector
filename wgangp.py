@@ -4606,7 +4606,24 @@ def class_reference_numeric_quantile_loss(fake_x: torch.Tensor, labels: torch.Te
         quantiles = torch.quantile(fake, levels, dim=0)  # Keep differentiable 10th, 50th, and 90th-percentile alignment.
         source_quantiles = reference_quantiles[:3, :numeric_feature_count].to(fake.device)  # Match the source feature order and numeric width.
         threshold = reference_quantiles[3, :numeric_feature_count].to(fake.device)  # Anchor the excess penalty at the original class's 99th percentile.
-        bandwidth = reference_bandwidth[:numeric_feature_count].to(fake.device).clamp_min(0.10)  # Prevent undefined or excessively sharp tail gradients.
+        bandwidth = None
+        # The per-epoch cache owns immutable real-reference data, never fake/model values.
+        # Version and identity checks also handle replaced or in-place-mutated reference tensors.
+        if experiment_enabled("reference_cache") and reference_cache is not None and not reference_bandwidth.requires_grad:
+            try:
+                version = reference_bandwidth._version
+            except RuntimeError:  # Inference tensors do not expose a mutation version.
+                version = None
+            if version is not None:
+                entries = reference_cache.setdefault("quantile_bandwidth", {})
+                entry = entries.get(int(class_id))
+                key = (version, numeric_feature_count, fake.device, reference_bandwidth.dtype)
+                if entry is None or entry[0] is not reference_bandwidth or entry[1] != key:
+                    entry = (reference_bandwidth, key, reference_bandwidth[:numeric_feature_count].to(fake.device).clamp_min(0.10))
+                    entries[int(class_id)] = entry
+                bandwidth = entry[2]
+        if bandwidth is None:
+            bandwidth = reference_bandwidth[:numeric_feature_count].to(fake.device).clamp_min(0.10)  # Prevent undefined or excessively sharp tail gradients.
         reference_excess = reference_tail_excess[:numeric_feature_count].to(fake.device)  # Compare against source-observed upper-tail mass.
 
         if quantiles.shape != source_quantiles.shape or threshold.shape != reference_excess.shape:  # Reject mismatched target dimensions.
