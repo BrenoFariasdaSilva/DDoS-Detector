@@ -113,6 +113,7 @@ from tqdm import tqdm  # For progress bar visualization
 from typing import Any, Collection, Dict, Hashable, Iterator, List, Optional, Union, cast  # For type hints, tail-statistic iterators, and cast
 from utils.wgangp_generation_resume import (GenerationJournal, adaptive_refill_limit,
     recovery_draw_budget, file_sha256, locked_generation)
+from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
 
@@ -1566,6 +1567,7 @@ def build_wgangp_provenance(args: Any) -> Dict:
     :param args: Effective generator and training arguments.
     :return: Canonical source and model configuration plus its SHA-256 fingerprint.
     """
+    require_production_path()  # Experimental paths cannot read/write production artifact identities.
 
     source = Path(args.csv_path).resolve() if getattr(args, "csv_path", None) else None  # Resolve source without hashing tens of gigabytes.
     source_stat = source.stat() if source is not None else None  # Require an existing source for provenance.
@@ -6277,6 +6279,7 @@ def train(args, config: Optional[Dict] = None):
     :param config: Optional configuration dictionary (will use global CONFIG if not provided)
     :return: Tuple of (Generator, CSVFlowDataset, device) for in-memory generation fallback, or None on failure
     """
+    require_production_path()  # Experimental paths cannot read/write production artifact identities.
 
     try:
         if config is None:  # If no config provided
@@ -8477,6 +8480,7 @@ def cleanup_unique_generation_journal(args):
 
 def generate_unique_decoded_samples(args, config: Dict, G: nn.Module, device: torch.device, labels: np.ndarray, scaler: Any, label_encoder: Any, feature_cols: List[str]) -> tuple:
     """Fill exact decoded class quotas using bounded incremental, restartable blocks."""
+    require_production_path()  # Experimental paths cannot read/write production artifact identities.
     if not isinstance(scaler, ClassConditionalFlowScaler):
         raise ValueError("Strict unique generation requires a fitted class-conditional flow scaler")
     requested = np.asarray(labels, dtype=np.int64).reshape(-1)
@@ -9059,6 +9063,7 @@ def generate(args, config: Optional[Dict] = None):
     :param config: Optional configuration dictionary (will use global CONFIG if not provided)
     :return: None
     """
+    require_production_path()  # Experimental paths cannot read/write production artifact identities.
 
     try:
         if config is None:  # If no config provided
@@ -9112,6 +9117,7 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
     :param device: Torch device for tensor allocation during generation.
     :return: None
     """
+    require_production_path()  # Experimental paths cannot read/write production artifact identities.
 
     try:
         if config is None:  # If no config provided
@@ -9607,6 +9613,7 @@ def run_wgangp(config: Optional[Union[Dict, str]] = None, **kwargs) -> None:
     :param kwargs: Direct keyword argument overrides for configuration
     :return: None
     """
+    require_production_path()  # Experimental paths cannot read/write production artifact identities.
 
     try:
         global CONFIG  # Declare global CONFIG variable
