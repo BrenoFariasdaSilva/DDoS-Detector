@@ -1743,6 +1743,34 @@ def finalize_full_population_moments(state: Dict[str, Any]) -> Dict[str, Any]:
             "std": np.sqrt(np.maximum(np.asarray(state["m2"], dtype=np.float64) / count, 0.0))}
 
 
+def get_cached_audit_reference(source_cache, class_name, reference):
+    """Cache bounded source-only summaries under the existing source cache lifetime."""
+    if reference.nbytes > 4 * 2**20:
+        return None
+    # Include exact contents, shape, dtype and strides: reject stale or mutated reservoirs.
+    key = (reference.shape, reference.dtype.str, reference.strides,
+           hashlib.sha256(reference.tobytes()).digest())
+    entries = source_cache.setdefault("derived_audit_reference", {})
+    entry = entries.get(class_name)
+    if entry is not None and entry[0] == key:
+        return entry[1]
+    mean = np.mean(reference, axis=0)
+    std = np.std(reference, axis=0)
+    scale = np.maximum(std, 1e-5)
+    standardized = (reference - mean) / scale
+    variable = np.std(standardized, axis=0) > 1e-4
+    variation = np.std(standardized[:, variable], axis=0)
+    values = (mean, std, scale, standardized, variable, variation)
+    for value in values:
+        value.setflags(write=False)
+    size = sum(value.nbytes for value in values)
+    previous_size = sum(value.nbytes for value in entry[1]) if entry is not None else 0
+    retained = sum(sum(value.nbytes for value in old[1]) for old in entries.values()) - previous_size
+    if retained + size <= 16 * 2**20 and (class_name in entries or len(entries) < 64):
+        entries[class_name] = (key, values)
+    return values
+
+
 def audit_discrete_mode(reference, valid_generated, col_index, feature):
     """Independent exact discrete-mode diagnostic, without RNG or shared writes."""
     if not is_discrete_flow_feature(feature):
@@ -1784,6 +1812,8 @@ def assess_generated_flow_quality(args: Any, config: Dict, generated: pd.DataFra
     :return: Class-specific quality report with the unchanged validation decisions.
     """
 
+    if persist_report:
+        require_production_path()  # Benchmark audit probes cannot publish reports.
     settings = config.get("quality", {})
     if not settings.get("enabled", True):
         raise ValueError("Quality auditing cannot be disabled in the strict flow generation format")
@@ -1903,14 +1933,24 @@ def assess_generated_flow_quality(args: Any, config: Dict, generated: pd.DataFra
         if report["relationship_violations"]:
             report["quality_flags"].append("invalid_joint_feature_relationships")
         if len(reference) >= 32 and len(valid_generated) >= 32:
-            original_mean = np.mean(reference, axis=0)
-            original_std = np.std(reference, axis=0)
-            scale = np.maximum(original_std, 1e-5)
-            standardized_original = (reference - original_mean) / scale
-            standardized_synthetic = (valid_generated - original_mean) / scale
-            source_variable = np.std(standardized_original, axis=0) > 1e-4
-            observed_variation = np.std(standardized_synthetic[:, source_variable], axis=0)
-            real_variation = np.std(standardized_original[:, source_variable], axis=0)
+            derived = None
+            if experiment_enabled("audit_reference"):
+                source_cache = getattr(args, "_generation_quality_reference_cache", None)
+                if isinstance(source_cache, dict) and source_cache.get("samples") is source_samples:
+                    derived = get_cached_audit_reference(source_cache, class_name, reference)
+            if derived is None:
+                original_mean = np.mean(reference, axis=0)
+                original_std = np.std(reference, axis=0)
+                scale = np.maximum(original_std, 1e-5)
+                standardized_original = (reference - original_mean) / scale
+                standardized_synthetic = (valid_generated - original_mean) / scale
+                source_variable = np.std(standardized_original, axis=0) > 1e-4
+                observed_variation = np.std(standardized_synthetic[:, source_variable], axis=0)
+                real_variation = np.std(standardized_original[:, source_variable], axis=0)
+            else:
+                original_mean, original_std, scale, standardized_original, source_variable, real_variation = derived
+                standardized_synthetic = (valid_generated - original_mean) / scale
+                observed_variation = np.std(standardized_synthetic[:, source_variable], axis=0)
             sampled_mean_shift = float(np.mean(np.abs(np.mean(standardized_synthetic, axis=0))))  # Retain old 4k-based value as diagnostic only, never as a quality decision.
             population = source_population_moments.get(class_name)
             if population is not None and int(population["count"]) >= 32 and synthetic_valid_rows >= 32:

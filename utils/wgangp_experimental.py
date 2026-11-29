@@ -6,7 +6,7 @@ from utils.wgangp_benchmark_resources import bounded_cpu_budget
 _ACTIVE = ContextVar('wgangp_experiments', default=frozenset())
 _CPU_BUDGET = ContextVar('wgangp_experiment_cpu_budget', default=1)
 CANDIDATES = frozenset({'host_labels', 'critic_metrics', 'reference_cache', 'batch_indices',
-                        'inference_transfers', 'decode_support', 'canonical_hash', 'finite_singleton', 'journal_selection', 'audit_parallel'})
+                        'inference_transfers', 'decode_support', 'canonical_hash', 'finite_singleton', 'journal_selection', 'audit_parallel', 'audit_reference'})
 
 
 def enabled(name):
