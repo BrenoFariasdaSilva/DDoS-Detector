@@ -6,7 +6,6 @@ Python environment and CPU affinity. NPZ must contain numeric X and y arrays
 from the *training* partition only. The default synthetic data is a smoke test.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,7 +17,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 from threadpoolctl import threadpool_limits
-from utils.ga_execution import array_digest, file_digest
+from utils.ga_execution import array_digest
 
 
 def main():
@@ -53,11 +52,13 @@ def main():
     ga.CONFIG['genetic_algorithm']['early_stop'].update(folds=args.early_stop_folds, acc_threshold=args.early_stop_acc)
     ga.CONFIG['genetic_algorithm']['multiprocessing'].update(n_jobs=1, hybrid_cpu_budget=args.budget)
     if args.candidate:
+        if 'performance_candidate' not in ga.CONFIG['genetic_algorithm']['multiprocessing']:
+            parser.error('this source checkout does not support the candidate')
         ga.CONFIG['genetic_algorithm']['multiprocessing']['performance_candidate'] = True
     ga.CPU_PROCESSES = args.workers
     ga.GA_FITNESS_ID = 'isolated-benchmark'
     ga.GA_STORE = None
-    times, startup, outputs = [], [], []
+    times, startup, outputs, budgets, workers = [], [], [], [], []
     with threadpool_limits(limits=1), tempfile.TemporaryDirectory(prefix='ga-benchmark-') as scratch:
         for i in range(args.warmups + args.repeats):
             ga.fitness_cache.clear(); ga.GA_CV_SPLITS = None
@@ -74,13 +75,16 @@ def main():
                 ga.close_shared_pool_safely(pool)
             if i >= args.warmups:
                 startup.append(prepared - started); times.append(duration); outputs.append(values)
+                budgets.append(pool.ga_hybrid_budget); workers.append(ga.GA_ACTIVE_WORKERS)
     if any(value != outputs[0] for value in outputs):
         raise RuntimeError('Fitness changed between repeats')
     print(json.dumps(dict(source=ga.ga_software_identity(), X=array_digest(X), y=array_digest(y),
         masks=args.masks, budget=args.budget, workers=args.workers, candidate=args.candidate,
         affinity=len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count(),
         early_stop_folds=args.early_stop_folds, early_stop_acc=args.early_stop_acc,
-        seconds=times, median_seconds=statistics.median(times), preparation_seconds=startup,
+        seconds=times, median_seconds=statistics.median(times), stdev_seconds=statistics.pstdev(times),
+        preparation_seconds=startup, effective_budgets=budgets, effective_workers=workers,
+        total_seconds=[a+b for a,b in zip(startup,times)], warmups=args.warmups, repeats=args.repeats,
         fitness=outputs[0]), sort_keys=True))
 
 
