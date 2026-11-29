@@ -5233,8 +5233,9 @@ def execute_discriminator_training_steps(G, D, opt_D, scaler, real_x, labels, de
         require_finite_model_state(D, "parameters", args, epoch + 1, step + 1, component)  # Reject invalid discriminator parameters immediately after update
         if scan_optimizer:
             require_finite_optimizer_state(opt_D, f"discriminator_optimizer[{critic_step + 1}]", args, epoch + 1, step + 1)
-        d_real_score = d_real.mean()  # Store average real score
-        d_fake_score = d_fake.mean()  # Store average fake score
+        if not experiment_enabled("critic_metrics") or critic_step + 1 == args.critic_steps:
+            d_real_score = d_real.mean()  # Store average real score
+            d_fake_score = d_fake.mean()  # Store average fake score
     return loss_D, gp, d_real_score, d_fake_score  # Return discriminator training results
 
 
