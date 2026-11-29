@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from utils.wgangp_experimental import enabled as experiment_enabled
 
 
 def file_sha256(path):
@@ -157,6 +158,15 @@ class GenerationJournal:
 
     def select(self, frame, signatures):
         selected = []
+        # Convert compact uint64 blocks at C speed, in bounded chunks; preserve exact Python int keys.
+        if (experiment_enabled("journal_selection") and isinstance(signatures, np.ndarray)
+                and signatures.ndim == 1 and signatures.dtype == np.uint64):
+            for offset in range(0, len(signatures), 65536):
+                for position, token in enumerate(signatures[offset:offset+65536].tolist(), start=offset):
+                    if token not in self.seen:
+                        self.seen.add(token)
+                        selected.append(position)
+            return frame.iloc[selected].copy(), signatures[selected]
         for position, signature in enumerate(signatures):
             token = int(signature)
             if token not in self.seen:

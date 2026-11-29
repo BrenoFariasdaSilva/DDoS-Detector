@@ -4,7 +4,7 @@ from contextvars import ContextVar
 
 _ACTIVE = ContextVar('wgangp_experiments', default=frozenset())
 CANDIDATES = frozenset({'host_labels', 'critic_metrics', 'reference_cache', 'batch_indices',
-                        'inference_transfers', 'decode_support', 'canonical_hash', 'finite_singleton'})
+                        'inference_transfers', 'decode_support', 'canonical_hash', 'finite_singleton', 'journal_selection'})
 
 
 def enabled(name):
