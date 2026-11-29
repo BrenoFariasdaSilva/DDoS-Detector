@@ -7311,6 +7311,23 @@ def generate_batches_and_collect_results(args, G: nn.Module, device: torch.devic
     all_fake = np.empty((int(n), feature_dim), dtype=np.float32)
     started = time.time()
     previous_mode = G.training
+    # At most four original inference outputs, bounded by 8 MiB (plus one cat buffer).
+    pending = []
+    pending_bytes = 0
+    group_transfers = experiment_enabled("inference_transfers") and device.type == "cuda"
+
+    def flush_outputs():
+        nonlocal pending_bytes
+        if pending:
+            first = pending[0][0]
+            last = pending[-1][0] + len(pending[-1][1])
+            if len(pending) == 1:
+                all_fake[first:last] = pending[0][1].cpu().numpy()
+            else:
+                all_fake[first:last] = torch.cat([tensor for _, tensor in pending], dim=0).cpu().numpy()
+            pending.clear()
+            pending_bytes = 0
+
     try:
         G.eval()  # Essential for stable BatchNorm inference and final one-row batches.
         with torch.no_grad():
@@ -7320,7 +7337,20 @@ def generate_batches_and_collect_results(args, G: nn.Module, device: torch.devic
                 y = torch.from_numpy(labels[offset:offset+count]).to(device, dtype=torch.long)
                 fake_tensor = G(z, y)
                 require_finite_tensor(fake_tensor, "generated_samples", args, int(getattr(args, "_generation_epoch", getattr(args, "_last_completed_epoch", 0))), offset // batch_size + 1, "generation")
-                all_fake[offset:offset+count] = fake_tensor.cpu().numpy()
+                size = fake_tensor.numel() * fake_tensor.element_size()
+                eligible = (group_transfers and fake_tensor.device.type == "cuda"
+                            and fake_tensor.dtype == torch.float32 and fake_tensor.shape == (count, feature_dim)
+                            and fake_tensor.is_contiguous() and size <= 8 * 2**20)
+                if eligible:
+                    if len(pending) == 4 or pending_bytes + size > 8 * 2**20:
+                        flush_outputs()
+                    # Keep an owned reference until the synchronous host copy has completed.
+                    pending.append((offset, fake_tensor))
+                    pending_bytes += size
+                else:
+                    flush_outputs()
+                    all_fake[offset:offset+count] = fake_tensor.cpu().numpy()
+            flush_outputs()
     finally:
         G.train(previous_mode)
     return all_fake, labels, started
