@@ -1,0 +1,93 @@
+"""Real sklearn tests for opt-in GA compute primitives."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+
+import numpy as np
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import StratifiedKFold
+from sklearn.metrics import confusion_matrix
+from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits
+
+
+class GAComputeTests(unittest.TestCase):
+    def test_ordered_probabilities(self):
+        rng = np.random.default_rng(42)
+        X = rng.normal(size=(500, 4))
+        for y in ((X[:, 0] > 0).astype(int), np.arange(len(X)) % 3,
+                  np.where(X[:, 0] > 1.5, 9, 2), np.zeros(len(X), dtype=int)):
+            model = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=1).fit(X[:400], y[:400])
+            # Include a missing full-space class where mapping remains valid.
+            classes = np.unique(y)
+            for full in (classes, np.sort(np.append(classes, 99))):
+                expected = np.zeros((100, len(full)), dtype=np.float64)
+                for tree in model.estimators_:
+                    expected[:, np.searchsorted(full, tree.classes_)] += tree.predict_proba(X[400:])
+                expected /= len(model.estimators_)
+                for jobs, memory in ((1, 64*1024**2), (4, 64*1024**2), (20, 1)):
+                    actual = ordered_tree_probabilities(model, X[400:], full, jobs, memory)
+                    np.testing.assert_array_equal(actual, expected)
+                    np.testing.assert_array_equal(full[actual.argmax(1)], full[expected.argmax(1)])
+                    np.testing.assert_array_equal(confusion_matrix(y[400:], full[actual.argmax(1)]), confusion_matrix(y[400:], full[expected.argmax(1)]))
+
+    def test_ties(self):
+        X = np.zeros((20, 2)); y = np.arange(20) % 2
+        model = RandomForestClassifier(n_estimators=100, random_state=42, bootstrap=False).fit(X, y)
+        actual = ordered_tree_probabilities(model, X, np.array([0, 1]), 4)
+        np.testing.assert_array_equal(actual, np.full((20, 2), .5))
+        np.testing.assert_array_equal(actual.argmax(1), np.zeros(20))
+
+    def test_reservations(self):
+        for budget in (1, 10, 16, 20):
+            slots = min(6, budget)
+            seen = []; events = []; running = 0; lock = threading.Lock()
+            def evaluate(mask, jobs):
+                nonlocal running
+                with lock:
+                    running += jobs
+                    self.assertLessEqual(running, budget)
+                    seen.append(jobs)
+                try:
+                    time.sleep(.002 * (1 + mask % 3))
+                    return mask
+                finally:
+                    with lock:
+                        running -= jobs
+            with ThreadPoolExecutor(slots) as pool:
+                result = list(reserved_results(pool, list(range(17)), evaluate, budget, slots, lambda *e: events.append(e)))
+            self.assertEqual(sorted(result), [(i, i) for i in range(17)])
+            self.assertEqual(running, 0)
+            self.assertEqual(events[-1][-1], 0)
+            self.assertEqual(sum(e[2] for e in events[:slots]), budget)
+            if budget == 16:
+                self.assertEqual([e[2] for e in events[:slots]], [3,3,3,3,2,2])
+
+    def test_failure_aborts_admission(self):
+        def evaluate(mask, jobs):
+            if mask == 0:
+                raise RuntimeError('failed mask')
+            time.sleep(.01)
+        with ThreadPoolExecutor(2) as pool:
+            with self.assertRaisesRegex(RuntimeError, 'failed mask'):
+                list(reserved_results(pool, list(range(20)), evaluate, 2, 2))
+
+    def test_shared_splits(self):
+        X = np.zeros((200, 4)); y = np.arange(200) % 3
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root) / 'splits'
+            write_shared_splits(folder, X, y, 10)
+            actual = load_shared_splits(folder, y, 10)
+            expected = list(StratifiedKFold(n_splits=10, shuffle=True, random_state=42).split(X, y))
+            for pair, original in zip(actual, expected):
+                for a, b in zip(pair, original):
+                    self.assertIsInstance(a, np.memmap)
+                    self.assertFalse(a.flags.writeable)
+                    self.assertEqual(a.dtype, b.dtype)
+                    np.testing.assert_array_equal(a, b)
+            with self.assertRaises(RuntimeError):
+                load_shared_splits(folder, y[::-1], 10)
+            with self.assertRaises(RuntimeError):
+                load_shared_splits(folder, y, 5)
