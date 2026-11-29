@@ -99,3 +99,21 @@ class HybridIdentityTests(unittest.TestCase):
             (Path(root) / 'genetic_algorithm.py').write_text('not approved')
             with self.assertRaisesRegex(RuntimeError, 'Unsupported GA hybrid'):
                 verified_hybrid_sources(root)
+
+    def test_tail_quotas_increase_at_boundary(self):
+        quotas = {}; gate = threading.Event(); events = []
+        def evaluate(mask, slot):
+            if mask == 0:
+                return quotas[slot]
+            if not gate.wait(2):
+                raise RuntimeError('no tail redistribution')
+            return quotas[slot]
+        def report(action, mask, jobs, total):
+            self.assertLessEqual(total, 16)
+            events.append((action, mask, jobs, total))
+            if action == 'increase':
+                gate.set()
+        with ThreadPoolExecutor(2) as pool:
+            result = dict(reserved_results(pool, [0, 1], evaluate, 16, 2, report, quotas=quotas))
+        self.assertEqual(result, {0: 8, 1: 16})
+        self.assertFalse(quotas)

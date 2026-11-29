@@ -45,47 +45,88 @@ def ordered_tree_probabilities(model, X, classes, jobs=1, buffer_bytes=64 * 1024
     return result
 
 
-def reserved_results(executor, masks, evaluate, budget, slots, report=None):
-    """Coordinator-owned leases, fixed for a mask's lifetime; FIFO admission.
+def reserved_results(executor, masks, evaluate, budget, slots, report=None, *, quotas=None):
+    """Coordinator-owned leases; FIFO admission and monotone tail redistribution.
 
-    Never transfer a running task's lease. Failure aborts admission; the caller
-    must shut down/join the executor before any further computation. No worker
-    holds a shared lock, so a crashed worker cannot strand a semaphore.
+    Without quotas, a worker receives a fixed number of jobs. With a manager
+    proxy, it receives a slot and reads its quota only at safe fit boundaries.
+    Only the coordinator writes quotas. Running leases are never decreased.
+    A failed batch must be joined before further computation; a worker cannot
+    strand a reservation lock because it never owns one.
     """
     if not 1 <= slots <= budget:
         raise ValueError('invalid reservation budget/slots')
     queue = iter(masks)
     remaining = len(masks)
     active = {}
+    free_slots = set(range(slots))
     reserved = 0
     try:
         while remaining or active:
-            count = min(remaining, slots - len(active), budget - reserved)
+            count = min(remaining, len(free_slots), budget - reserved)
             if count:
                 base, extra = divmod(budget - reserved, count)
                 for i in range(count):
                     mask = next(queue)
                     jobs = base + (i < extra)
-                    future = executor.submit(evaluate, mask, jobs)
-                    active[future] = (mask, jobs)
+                    slot = min(free_slots)
+                    free_slots.remove(slot)
+                    if quotas is not None:
+                        quotas[slot] = jobs
+                    future = executor.submit(evaluate, mask, jobs if quotas is None else slot)
+                    active[future] = (mask, slot, jobs)
                     reserved += jobs
                     remaining -= 1
                     if report:
                         report('reserve', mask, jobs, reserved)
             if not active:
                 raise RuntimeError('GA reservation scheduler made no progress')
+            if quotas is not None and not remaining and reserved < budget:
+                extra, remainder = divmod(budget - reserved, len(active))
+                for i, (future, (mask, slot, jobs)) in enumerate(sorted(active.items(), key=lambda entry: entry[1][1])):
+                    increase = extra + (i < remainder)
+                    if increase:
+                        quotas[slot] = jobs + increase
+                        active[future] = (mask, slot, jobs + increase)
+                        reserved += increase
+                        if report:
+                            report('increase', mask, jobs + increase, reserved)
             done, _ = wait(active, return_when=FIRST_COMPLETED)
-            # Persistence order is irrelevant; the caller restores input order.
             for future in done:
-                mask, jobs = active.pop(future)
+                mask, slot, jobs = active.pop(future)
                 reserved -= jobs
+                free_slots.add(slot)
+                if quotas is not None:
+                    del quotas[slot]
                 if report:
                     report('release', mask, jobs, reserved)
                 yield mask, future.result()
     finally:
         for future in active:
             future.cancel()
-        # Running tasks still own their leases until executor shutdown.
+        # Running tasks still own their leases until executor shutdown. In
+        # particular, do not remove their quotas from the manager proxy here.
+
+
+def cpu_quota_limit(available):
+    """Best-effort Linux cgroup-v2 cap, including ancestor quotas."""
+    try:
+        relative = next(line.split(':', 2)[2] for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))
+        root = Path('/sys/fs/cgroup')
+        path = root / relative.lstrip('/')
+        if not path.is_dir():
+            path = root  # cgroup namespace exposes a remapped mount root
+        for directory in (path, *path.parents):
+            if directory != root and root not in directory.parents:
+                break
+            quota_file = directory / 'cpu.max'
+            if quota_file.is_file():
+                quota, period = quota_file.read_text().split()
+                if quota != 'max':
+                    available = min(available, max(1, int(quota) // int(period)))
+    except (OSError, ValueError, StopIteration):
+        pass  # Affinity remains the portable fallback.
+    return available
 
 
 def write_shared_splits(folder, X, y, folds):

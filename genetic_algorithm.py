@@ -72,7 +72,7 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
-from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits
+from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
                                 hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources)
 import multiprocessing  # For parallel fitness evaluation
@@ -157,6 +157,8 @@ GA_WORKER_LIMIT = None
 GA_HYBRID_BUDGET = None
 GA_HYBRID_TARGET = None
 GA_RESERVED_JOBS = None
+GA_RESERVED_SLOT = None
+GA_QUOTAS = None
 
 LAST_RESOLVED_N_JOBS = None  # Cache the last resolved n_jobs to avoid noisy repeated prints during GA loops
 
@@ -363,6 +365,8 @@ def resolve_n_jobs(log=False):
     """Choose RF training jobs without changing prediction accumulation order."""
     if CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate") and GA_RESERVED_JOBS is not None:
         return GA_RESERVED_JOBS
+    if CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate") and GA_RESERVED_SLOT is not None:
+        return int(GA_QUOTAS[GA_RESERVED_SLOT])
     if GA_HYBRID_TARGET is not None:
         # Target only decreases while a batch is running. Previously started
         # fits have <= the current allocation; no aggregate oversubscription.
@@ -2071,9 +2075,10 @@ def ga_recovery_source():
     return None, None, None
 
 
-def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None, shared_splits=None):
+def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None, shared_splits=None, quotas=None):
     global CONFIG, GA_WORKER_DATA, GA_ACTIVE_WORKERS, GA_WORKER_LIMIT, GA_CV_SPLITS
-    global GA_HYBRID_BUDGET, GA_HYBRID_TARGET
+    global GA_HYBRID_BUDGET, GA_HYBRID_TARGET, GA_QUOTAS
+    GA_QUOTAS = quotas
     if ga_software_identity() != expected_software:
         raise RuntimeError("GA source or dependencies changed before worker startup; restart the sweep")
     CONFIG = config
@@ -2087,8 +2092,11 @@ def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybr
 
 
 def ga_worker_evaluate(mask, reserved_jobs=None):
-    global GA_RESERVED_JOBS
-    GA_RESERVED_JOBS = reserved_jobs
+    global GA_RESERVED_JOBS, GA_RESERVED_SLOT
+    if GA_QUOTAS is not None:
+        GA_RESERVED_SLOT = reserved_jobs
+    else:
+        GA_RESERVED_JOBS = reserved_jobs
     try:
         if reserved_jobs is not None:
             from joblib import parallel_backend
@@ -2096,7 +2104,7 @@ def ga_worker_evaluate(mask, reserved_jobs=None):
                 return evaluate_feature_mask(mask, *GA_WORKER_DATA)
         return evaluate_feature_mask(mask, *GA_WORKER_DATA)
     finally:
-        GA_RESERVED_JOBS = None
+        GA_RESERVED_JOBS = GA_RESERVED_SLOT = None
         fitness_cache.clear()
 
 
@@ -2946,7 +2954,8 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
                 def report(action, mask, jobs, total):
                     if verbose:
                         print(f"{context} CPU {action}: mask={''.join(map(str, mask))} jobs={jobs} reserved={total}/{budget}", flush=True)
-                return reserved_results(executor, masks, evaluator, budget, GA_ACTIVE_WORKERS, report)
+                return reserved_results(executor, masks, evaluator, budget, GA_ACTIVE_WORKERS, report,
+                                        quotas=executor.ga_quotas)
         results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor,
                                  pending_changed if target is not None and reservation is None else None,
                                  reserved=reservation)
@@ -7250,11 +7259,13 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     if os.name == "nt":  # ProcessPoolExecutor Windows limit.
         available = min(available, 61)
     budget = CONFIG["genetic_algorithm"]["multiprocessing"].get("hybrid_cpu_budget")
+    candidate = CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate", False)
+    if candidate:
+        available = cpu_quota_limit(available)
     if budget is not None:
         if not isinstance(budget, int) or isinstance(budget, bool) or budget < 1:
             raise ValueError("--hybrid-cpu-budget must be positive")
         budget = min(budget, available)
-    candidate = CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate", False)
     if candidate and budget is None:
         raise ValueError("GA performance candidate requires an explicit hybrid CPU budget")
     GA_ACTIVE_WORKERS = min(requested or available, available, max_pop, budget or available)
@@ -7282,9 +7293,18 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     # a batch the target is nonincreasing, even with queued work. Workers read
     # the new target at the next estimator construction, not during a fit.
     target = ctx.Value("i", 0) if budget is not None and not candidate else None
-    executor = ProcessPoolExecutor(max_workers=GA_ACTIVE_WORKERS,
-        mp_context=ctx, initializer=ga_worker_init,
-        initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target, shared_splits))
+    manager = ctx.Manager() if candidate else None
+    try:
+        quotas = manager.dict() if manager is not None else None
+        executor = ProcessPoolExecutor(max_workers=GA_ACTIVE_WORKERS,
+            mp_context=ctx, initializer=ga_worker_init,
+            initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target, shared_splits, quotas))
+    except BaseException:
+        if manager is not None:
+            manager.shutdown()
+        raise
+    executor.ga_manager = manager
+    executor.ga_quotas = quotas
     executor.ga_hybrid_target = target
     executor.ga_hybrid_budget = budget
     executor.ga_reserved_budget = budget if candidate else None
@@ -7388,6 +7408,9 @@ def execute_sweep_iteration_loop(
 def close_shared_pool_safely(shared_pool):
     if shared_pool is not None:
         shared_pool.shutdown(wait=True, cancel_futures=True)
+        manager = getattr(shared_pool, "ga_manager", None)
+        if manager is not None:
+            manager.shutdown()
 
 
 def generate_sweep_visualization_artifacts(results, csv_path, dataset_name, min_pop, max_pop, n_generations, cxpb, mutpb, feature_names):
