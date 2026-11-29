@@ -569,6 +569,64 @@ summaries include generations and `session_seconds` (time in the current
 invocation, not cumulative time before a restart). These supplement the
 existing per-mask and checkpoint-recovery messages.
 
+#### Experimental remainder-aware GA performance mode
+
+The existing hybrid mode above remains the default. The candidate is explicitly
+opt-in using `--ga-performance-candidate --cpu-processes 12 --n-jobs 1
+--hybrid-cpu-budget 16 --no-monitor`. Do not restart a live sweep with new source
+until its recovery and exact numerical equivalence have been verified on the
+production dependency versions and dataset. Budget 20 is a benchmark candidate,
+not a new recommendation or default.
+
+```mermaid
+flowchart TD
+    A[Coordinator: deduplicate and check durable cache] --> B[Reserve CPU jobs per uncached mask]
+    B --> C[Spawn worker: read-only training and split mappings]
+    C --> D[Serial CV folds: RF fit with current reservation]
+    D --> E[Bounded ordered tree probability prediction]
+    E --> F[Return exact fitness in original mask order]
+    F --> G[Coordinator persists fitness and releases reservation]
+    G --> B
+    G --> H[After batch: coordinator-only final RF fit]
+```
+
+For six active uncached masks and budget 16 the initial reservation is
+`3 + 3 + 3 + 3 + 2 + 2`. The coordinator owns allocations and may increase a
+remaining mask's quota at the next estimator construction, never decrease a
+running fit's allocation. No new worker is admitted without available jobs.
+The CPU quota also considers Linux cgroup-v2 limits, where readable. The RF
+uses joblib's threading backend and one native thread per worker. A bounded
+prediction wave retains the historical float64 additions in original tree
+order, including historical class alignment; it falls back to serial for
+unsupported estimators or when its conservative buffer estimate is too high.
+This is not a hard bound on total resident memory or OS threads. CV folds stay
+serial: concurrent folds have not been proven to preserve failure ordering and
+memory safety. Final RF fitting can borrow idle jobs without changing the
+serialized `n_jobs` or final prediction path.
+
+The sweep creates fresh read-only CV index mappings and verifies their label,
+shape, dtype and array hashes before reuse. The source identity includes the
+new helper module; candidate fitness has a separate namespace. Use
+`--migrate-ga-hybrid-from` only with an explicitly validated stopped snapshot
+of the exact approved hybrid baseline `971e168a1bac213a5c0130ac174ad17166850290`.
+The migration validates its manifest, array-derived identities, SQLite rows,
+checkpoint schemas and checksums before copying under the sweep lock. Existing
+progress is not overwritten. An unmatched recovery directory now fails closed
+instead of silently starting a new identity; use a separate results directory
+for a deliberately new experiment.
+
+`Scripts/benchmark_ga_execution.py` benchmarks fixed masks on prepared training
+arrays, in temporary directories with no production cache access. Use identical
+masks, data, early-stop settings, venv and resource conditions on the original
+hybrid checkout and candidate checkout; compare budget 16/16/20. The reported
+synthetic primitive profile (`Scripts/profile_ga_primitives.py`) is not a
+production throughput result. `Scripts/upgrade_latam_ga_performance.sh` and its
+companion Python file offer read-only preflight and online backup; an upgrade
+requires full-array equal-fitness benchmark reports, a passed full test suite,
+and explicit approval. They stage source outside the live checkout and never
+install dependencies or signal WGAN-GP. Do not use the previous pre-hybrid
+upgrade script for this candidate.
+
 #### Recovering the preceding parallel-GA release after this source update
 
 A one-time `--migrate-ga-v2-from /absolute/path/to/stopped-backup` accepts only
