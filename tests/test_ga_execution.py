@@ -25,10 +25,11 @@ def delayed_metrics(mask):
     return metrics(mask)
 
 
-def real_cv_mask(mask, source=None, jobs=1):
+def real_cv_mask(mask, source=None, jobs=1, candidate=False):
     # Run the actual RF/CV definitions even in a minimal test environment with
     # no Telegram or DEAP. The full-module tests below exercise spawn wiring.
     from sklearn.ensemble import RandomForestClassifier
+    from utils.ga_performance import ordered_tree_probabilities
     from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
     from sklearn.model_selection import StratifiedKFold, train_test_split
     from threading import Lock
@@ -39,9 +40,9 @@ def real_cv_mask(mask, source=None, jobs=1):
              'safe_cv_predict', 'run_cv_fold_loop', 'evaluate_feature_mask_holdout', 'evaluate_feature_mask'}
     tree = ast.parse(source.read_text(encoding='utf-8'))
     definitions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
-    namespace = dict(locals(), np=np, CONFIG={'genetic_algorithm': {'multiprocessing': {'n_jobs': jobs},
+    namespace = dict(locals(), np=np, CONFIG={'genetic_algorithm': {'multiprocessing': {'n_jobs': jobs, 'performance_candidate': candidate},
                      'cross_validation': {'n_folds': 10}, 'early_stop': {'folds': 3, 'acc_threshold': .75}}},
-                     GA_ACTIVE_WORKERS=1, CPU_PROCESSES=1, GA_HYBRID_TARGET=None, GA_HYBRID_BUDGET=None, GA_FITNESS_ID='test', GA_WORKER_DATA=None,
+                     GA_ACTIVE_WORKERS=1, CPU_PROCESSES=1, GA_HYBRID_TARGET=None, GA_HYBRID_BUDGET=None, GA_RESERVED_JOBS=jobs if candidate else None, GA_RESERVED_SLOT=None, GA_FITNESS_ID='test', GA_WORKER_DATA=None,
                      GA_CV_SPLITS=None, fitness_cache={}, fitness_cache_lock=Lock(),
                      BackgroundColors=SimpleNamespace(YELLOW=''), Style=SimpleNamespace(RESET_ALL=''),
                      send_exception_via_telegram=lambda *args: None)
@@ -89,6 +90,12 @@ class SchedulingTests(unittest.TestCase):
             serial = real_cv_mask(mask, jobs=1)
             for jobs in (2, 5, 10):
                 np.testing.assert_array_equal(real_cv_mask(mask, jobs=jobs), serial)
+
+    def test_candidate_real_cv_all_13_values(self):
+        for mask in [(1, 1, 0, 0), (1, 0, 1, 0), (0, 1, 0, 0), (0, 0, 0, 0)]:
+            expected = real_cv_mask(mask, jobs=1)
+            for jobs in (1, 4, 10, 16, 20):
+                np.testing.assert_array_equal(real_cv_mask(mask, jobs=jobs, candidate=True), expected)
 
     def test_unknown_v2_source_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -209,7 +216,7 @@ class GAIntegrationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
-        for name in ('CONFIG', 'CPU_PROCESSES', 'GA_ACTIVE_WORKERS', 'GA_RUN_ID', 'GA_FITNESS_ID', 'GA_CV_SPLITS', 'GA_STORE', 'GA_HYBRID_BUDGET', 'GA_HYBRID_TARGET'):
+        for name in ('CONFIG', 'CPU_PROCESSES', 'GA_ACTIVE_WORKERS', 'GA_RUN_ID', 'GA_FITNESS_ID', 'GA_CV_SPLITS', 'GA_STORE', 'GA_HYBRID_BUDGET', 'GA_HYBRID_TARGET', 'GA_COORDINATOR_BUDGET', 'GA_BATCH_ACTIVE'):
             self.addCleanup(setattr, ga, name, getattr(ga, name))
         ga.CONFIG = ga.get_default_config()
         ga.CONFIG['execution']['verbose'] = False
@@ -267,6 +274,25 @@ class GAIntegrationTests(unittest.TestCase):
             toolbox, _, _ = ga.setup_genetic_algorithm(4, 4, pool=executor)
             self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), [(m[3], -m[12]) for m in expected])
             self.assertEqual(executor.ga_hybrid_target.value, 0)
+            for mask, value in zip(masks, expected):
+                np.testing.assert_array_equal(ga.fitness_cache[mask], value)
+            self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), [(m[3], -m[12]) for m in expected])
+        finally:
+            ga.close_shared_pool_safely(executor)
+
+    def test_candidate_spawn_real_cv_cache_and_metrics(self):
+        rng = np.random.default_rng(42)
+        X = rng.normal(size=(120, 4)); y = (X[:, 0] > 0).astype(int)
+        masks = [(1, 0, 1, 0), (1, 1, 0, 0), (0, 0, 0, 0), (1, 0, 1, 0)]
+        expected = [ga.evaluate_feature_mask(m, X, y) for m in masks]
+        ga.fitness_cache.clear(); ga.GA_CV_SPLITS = None
+        ga.CPU_PROCESSES = 2
+        ga.CONFIG['genetic_algorithm']['multiprocessing'].update(hybrid_cpu_budget=4, performance_candidate=True)
+        _, executor = ga.create_sweep_results_and_pool(4, 4, (X, X, y, y, list('abcd')), self.folder)
+        try:
+            toolbox, _, _ = ga.setup_genetic_algorithm(4, 4, pool=executor)
+            self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), [(m[3], -m[12]) for m in expected])
+            self.assertFalse(dict(executor.ga_quotas))
             for mask, value in zip(masks, expected):
                 np.testing.assert_array_equal(ga.fitness_cache[mask], value)
             self.assertEqual(ga.evaluate_feature_masks_verbose(masks, toolbox), [(m[3], -m[12]) for m in expected])

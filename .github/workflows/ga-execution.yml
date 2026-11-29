@@ -1,9 +1,9 @@
 name: GA execution regression
 on:
   push:
-    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'tests/test_ga_execution.py', 'Scripts/upgrade_latam_ga_hybrid.sh', 'requirements.txt', '.github/workflows/ga-execution.yml']
+    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py', 'tests/test_ga_performance.py', 'tests/test_ga_execution.py', 'Scripts/benchmark_ga_execution.py', 'Scripts/upgrade_latam_ga_hybrid.sh', 'requirements.txt', '.github/workflows/ga-execution.yml']
   pull_request:
-    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'tests/test_ga_execution.py', 'Scripts/upgrade_latam_ga_hybrid.sh', 'requirements.txt', '.github/workflows/ga-execution.yml']
+    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py', 'tests/test_ga_performance.py', 'tests/test_ga_execution.py', 'Scripts/benchmark_ga_execution.py', 'Scripts/upgrade_latam_ga_hybrid.sh', 'requirements.txt', '.github/workflows/ga-execution.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,4 +29,4 @@ jobs:
         run: |
           bash -n Scripts/upgrade_latam_ga_hybrid.sh
           venv/bin/python -c 'import genetic_algorithm'
-          venv/bin/python -m unittest discover -s tests -p test_ga_execution.py -v
+          venv/bin/python -m unittest discover -s tests -p 'test_ga*.py' -v
