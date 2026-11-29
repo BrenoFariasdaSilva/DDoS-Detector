@@ -74,7 +74,7 @@ import tempfile
 from threadpoolctl import threadpool_limits
 from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit, fit_with_reserved_jobs
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
-                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources)
+                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources, read_hybrid_manifest, verify_snapshot_file)
 import multiprocessing  # For parallel fitness evaluation
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
@@ -1863,11 +1863,20 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
         if migration:
             old_split_id = identity(source_digest, CONFIG["dataset"], test_size, old_software)
             old_cache = str(Path(csv_path).with_suffix("")) + f"_cache_test{test_size}_{old_split_id}.pkl"
-            if not os.path.isfile(old_cache):
+            if migration_kind == "hybrid":
+                manifest = read_hybrid_manifest(migration)
+                if manifest["source_sha256"] != source_digest or manifest["software"] != old_software:
+                    raise RuntimeError("Hybrid preprocessing identity differs")
+                old_cache = str(verify_snapshot_file(migration, "preprocessed/" + Path(old_cache).name, manifest))
+            elif not os.path.isfile(old_cache):
                 old_cache = str(Path(migration) / "preprocessed" / Path(old_cache).name)
             if os.path.isfile(old_cache):
                 with open(old_cache, "rb") as stream:
                     result = pickle.load(stream)
+                if migration_kind == "hybrid":
+                    old_fit, old_run_base = ga_sweep_identity(result[:5], csv_path, old_software)
+                    if (old_fit, old_run_base) != (manifest["fitness_id"], manifest["run_base"]):
+                        raise RuntimeError("Hybrid prepared arrays do not match snapshot identities")
                 cache_preprocessed_data(result, cache_file, csv_path)
                 print(f"[GA] Reused exact {migration_kind} preprocessing snapshot: {old_cache}", flush=True)
                 return result
@@ -7557,7 +7566,10 @@ def run_population_sweep(
                                         csv_path, min_pop, max_pop, n_generations, cxpb, mutpb, runs, folds, len(feature_names),
                                         migration_kind=migration_kind)
                 if CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]:
-                    GA_STORE = FitnessStore(state_dir / f"fitness-{GA_FITNESS_ID}.sqlite3")
+                    db_path = state_dir / f"fitness-{GA_FITNESS_ID}.sqlite3"
+                    if not db_path.exists() and not migration and any(state_dir.glob("fitness-*.sqlite3")):
+                        raise RuntimeError("Other GA fitness identities exist: explicit migration or a new results directory required")
+                    GA_STORE = FitnessStore(db_path)
                 with tempfile.TemporaryDirectory(prefix="ga-worker-", dir=state_dir) as scratch:
                     results, shared_pool = create_sweep_results_and_pool(min_pop, max_pop, data, scratch)
                     try:

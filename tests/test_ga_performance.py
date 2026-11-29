@@ -132,3 +132,18 @@ class HybridIdentityTests(unittest.TestCase):
                 np.testing.assert_array_equal(getattr(left.tree_, name), getattr(right.tree_, name))
         np.testing.assert_array_equal(a.predict(X), b.predict(X))
         np.testing.assert_array_equal(a.predict_proba(X), b.predict_proba(X))
+
+    def test_hybrid_generation_schema_including_generation_zero(self):
+        import pickle
+        import random
+        from utils.ga_execution import validate_hybrid_checkpoint
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'checkpoint_gen.pkl'
+            checkpoint = dict(gen=0, population=[([1, 0], ()), ([0, 1], ())], hof=None,
+                              history={}, random_state=random.getstate(), numpy_state=np.random.get_state())
+            path.write_bytes(pickle.dumps(checkpoint))
+            self.assertEqual(validate_hybrid_checkpoint(path, 2, 200, 2), 0)
+            checkpoint['population'][0] = ([2, 0], ())
+            path.write_bytes(pickle.dumps(checkpoint))
+            with self.assertRaises(RuntimeError):
+                validate_hybrid_checkpoint(path, 2, 200, 2)
