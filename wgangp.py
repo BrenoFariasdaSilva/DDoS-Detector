@@ -882,8 +882,12 @@ class CSVFlowDataset(Dataset):
         if cached_features is not None:  # DataLoader still owns the *identical* source sampler and drop_last policy.
             cached_labels = self._gpu_cached_labels
             positions = torch.as_tensor(indices, dtype=torch.long, device=cached_features.device)
-            return (cached_features.index_select(0, positions),
-                    cached_labels.index_select(0, positions))
+            batch = (cached_features.index_select(0, positions),
+                     cached_labels.index_select(0, positions))
+            if experiment_enabled("host_labels"):
+                host_positions = torch.as_tensor(indices, dtype=torch.long, device="cpu")
+                return (*batch, self._labels_tensor.index_select(0, host_positions))
+            return batch
         positions = torch.as_tensor(indices, dtype=torch.long)
         return (self.X.index_select(0, positions),
                 self._labels_tensor.index_select(0, positions))
@@ -891,7 +895,7 @@ class CSVFlowDataset(Dataset):
 
 def collate_prebatched_flow(batch: tuple) -> tuple:
     """Identity collator for a vectorized CSVFlowDataset.__getitems__ result."""
-    if not isinstance(batch, tuple) or len(batch) != 2:
+    if not isinstance(batch, tuple) or (len(batch) != 2 and not (experiment_enabled("host_labels") and len(batch) == 3)):
         raise TypeError("Expected the pair of tensors returned by vectorized CSVFlowDataset fetching")
     return batch
 
@@ -4390,13 +4394,13 @@ def build_class_reference_moments(features: torch.Tensor, labels: np.ndarray, sa
     return targets
 
 
-def prepare_fidelity_class_rows(labels: torch.Tensor) -> Dict[int, torch.Tensor]:
+def prepare_fidelity_class_rows(labels: torch.Tensor, host_labels: Optional[torch.Tensor] = None) -> Dict[int, torch.Tensor]:
     """Resolve exact minibatch membership once, preserving source row order.
 
     A single host read replaces repeated CUDA nonzero/count synchronizations.
     Transfer all indices together; no random numbers or class sampling change.
     """
-    host_labels = labels.detach().cpu().numpy().reshape(-1)
+    host_labels = (labels if host_labels is None else host_labels).detach().cpu().numpy().reshape(-1)
     classes = np.unique(host_labels)
     positions = [np.flatnonzero(host_labels == class_id) for class_id in classes]
     packed = torch.as_tensor(np.concatenate(positions) if positions else np.empty(0, dtype=np.int64),
@@ -5295,7 +5299,7 @@ def class_conditional_correlation_loss(real_x: torch.Tensor, fake_x: torch.Tenso
     return objective / groups if groups else objective
 
 
-def execute_generator_training_step(G, D, opt_G, scaler, device: torch.device, args, n_classes: int, epoch: int, step: int, real_labels: Optional[torch.Tensor] = None, real_x: Optional[torch.Tensor] = None, config: Optional[Dict] = None, reference_cache: Optional[Dict[str, Any]] = None) -> torch.Tensor:
+def execute_generator_training_step(G, D, opt_G, scaler, device: torch.device, args, n_classes: int, epoch: int, step: int, real_labels: Optional[torch.Tensor] = None, real_x: Optional[torch.Tensor] = None, config: Optional[Dict] = None, reference_cache: Optional[Dict[str, Any]] = None, host_labels: Optional[torch.Tensor] = None) -> torch.Tensor:
     """
     Execute a single generator training step.
 
@@ -5325,7 +5329,7 @@ def execute_generator_training_step(G, D, opt_G, scaler, device: torch.device, a
         fake_scores = D(fake_x.float(), gen_labels)  # Preserve differentiability through the precision conversion
     require_finite_tensor_group([("generated_samples", fake_x), ("fake_scores", fake_scores)], args, epoch + 1, step + 1, "generator")  # Validate before fidelity/backward in one synchronization.
     g_loss = -fake_scores.float().mean()  # Calculate generator loss with full-precision reduction
-    class_rows = (prepare_fidelity_class_rows(gen_labels)
+    class_rows = ((prepare_fidelity_class_rows(gen_labels, host_labels) if host_labels is not None and real_labels is not None else prepare_fidelity_class_rows(gen_labels))
                   if V61_REFERENCE_MOMENTS or V6_REFERENCE_CORRELATIONS or V64_REFERENCE_NUMERIC_QUANTILES else None)
     moment_weight = float((config or {}).get("training", {}).get("moment_fidelity_weight", 0.10))
     if not np.isfinite(moment_weight) or moment_weight < 0:
@@ -5497,7 +5501,11 @@ def run_batch_training_loop(G, D, opt_G, opt_D, scaler, device: torch.device, ar
     if progress_interval < 1:
         raise ValueError("training.progress_description_interval must be >= 1")
     reference_cache = None  # Local to this epoch; never serialized or reused across source files.
-    for batch_idx, (real_x_batch, labels_batch) in enumerate(pbar):  # Enumerate batches to obtain current batch index
+    for batch_idx, batch in enumerate(pbar):  # Enumerate batches to obtain current batch index
+        real_x_batch, labels_batch = batch[:2]
+        host_labels = None
+        if experiment_enabled("host_labels"):
+            host_labels = batch[2] if len(batch) == 3 else (labels_batch if labels_batch.device.type == "cpu" else None)
         real_x = real_x_batch.to(device, non_blocking=True)  # Move real features to device with non_blocking when pinned
         labels = labels_batch.to(device, dtype=torch.long, non_blocking=True)  # Move labels to device with non_blocking when pinned
 
@@ -5505,7 +5513,7 @@ def run_batch_training_loop(G, D, opt_G, opt_D, scaler, device: torch.device, ar
         if reference_cache is None:
             reference_cache = prepare_fidelity_reference_cache(real_x.shape[1], device,
                 getattr(args, "_mixed_categorical_groups", []), V61_REFERENCE_MOMENTS, V6_REFERENCE_CORRELATIONS)
-        g_loss = execute_generator_training_step(G, D, opt_G, scaler, device, args, n_classes, epoch, step, real_labels=labels, real_x=real_x, config=config, reference_cache=reference_cache)  # Match class labels and moments to the actual real batch
+        g_loss = execute_generator_training_step(G, D, opt_G, scaler, device, args, n_classes, epoch, step, real_labels=labels, real_x=real_x, config=config, reference_cache=reference_cache, **({"host_labels": host_labels} if host_labels is not None else {}))  # Match class labels and moments to the actual real batch
 
         if step % args.log_interval == 0:  # Extract scalar metrics only at log interval to avoid per-batch CUDA synchronization
             _cached_loss_D, _cached_g_loss, _cached_gp, _cached_d_real, _cached_d_fake = record_training_step_metrics(step, args, metrics_history, loss_D, g_loss, gp, d_real_score, d_fake_score)  # Record metrics and cache scalar values
