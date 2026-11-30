@@ -418,6 +418,7 @@ stacking: # Stacking experiment settings
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
     detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.
+    prediction_block_rows: 0 # Experimental bounded dense GB prediction; 0 keeps original full-input prediction.
 
   memory_management: # Memory lifecycle controls for large feature-selection grids
     spill_full_feature_arrays_after_full_eval: true # Spill full scaled train/test matrices to temporary disk-backed memmaps after Full Features when later feature modes remain.

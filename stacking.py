@@ -115,6 +115,7 @@ from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
 from utils.stacking.gradient_profile import fit_gradient_profiled
+from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
 from utils.stacking.combined_data import CombinedDatasetSession, CombinedRunSplits, source_signatures
@@ -511,7 +512,7 @@ def log_training_phase(feature_set: Optional[str], classifier_name: str, phase: 
             return  # Preserve standalone AutoML phase starts while hiding classifier-combination start chatter.
         feature_label = format_training_feature_set(feature_set)  # Normalize the feature-set label for detached logs.
         combination_fields = format_training_combination_fields(hyperparameters_enabled, augmentation_ratio)  # Format explicit evaluation metadata when supplied.
-        resource_suffix = format_training_resource_suffix(read_latest_training_resource_snapshot(CONFIG), allow_worker_cpu=True)  # Resolve already-collected resource suffix.
+        resource_suffix = format_training_resource_suffix(worker_instant_snapshot(), allow_worker_cpu=False)  # Resolve already-collected resource suffix.
         print(f"[TRAINING] Feature Set: {feature_label} | Classifier: {classifier_name}{combination_fields} | Phase: {phase} | Status: {status} | PID: {os.getpid()}{resource_suffix}")  # Write one contextual newline-delimited phase record.
         sys.stdout.flush()  # Flush the phase record immediately for detached SSH runs.
     except Exception:  # Ignore an unavailable output stream during lifecycle reporting.
@@ -1516,6 +1517,7 @@ def get_default_stacking_config():
                 "use_extra_trees": True,  # Enable Extra Trees Features strategy (Extra-Trees-20 selection)
                 "explicit_features": [],  # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
             },  # Configurable feature set strategies for evaluation
+            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": 0},
             "memory_management": {
                 "reuse_combined_preprocessing": True,  # Reuse execution-local combined populations in the sequential grid.
                 "spill_full_feature_arrays_after_full_eval": True,  # Spill full scaled source matrices to disk-backed memmaps after the full-feature baseline when later feature modes remain.
@@ -8487,7 +8489,7 @@ def evaluate_individual_classifier(model, model_name, X_train, y_train, X_test, 
             raise RuntimeSkipRequested(f"Runtime skip requested before prediction for active {model_name}")
         log_training_phase(feature_set, model_name, "Prediction", "Started", hyperparameters_enabled, augmentation_ratio)  # Mark contextual prediction as distinct from model training.
         prediction_started_at = time.perf_counter()  # Start prediction-only phase timer.
-        y_pred = model.predict(X_test) if precomputed_predictions is None else np.asarray(precomputed_predictions)  # Predict normally or reuse bounded augmented-data predictions
+        y_pred = predict_gradient_bounded(model, X_test, gradient_prediction_rows(config if config is not None else CONFIG)) if precomputed_predictions is None and type(model) is GradientBoostingClassifier else (model.predict(X_test) if precomputed_predictions is None else np.asarray(precomputed_predictions))  # Predict normally or reuse bounded augmented-data predictions
         if precomputed_predictions is None:  # Use local timer only when prediction was executed here.
             inference_time_seconds = time.perf_counter() - prediction_started_at  # Stop local prediction-only phase timer.
         log_training_phase(feature_set, model_name, "Prediction", "Completed", hyperparameters_enabled, augmentation_ratio)  # Mark contextual prediction completion before metric computation.
@@ -16748,10 +16750,10 @@ def run_individual_classifiers_for_feature_set(name, individual_models, X_train_
             if rerun_training_notifications:  # Reuse the coordinator-owned training notification lifecycle for real rerun fits.
                 rerun_training_task = {"feature_set": name, "classifier_name": model_name, "augmentation_ratio": augmentation_ratio, "hyperparameters_enabled": hyperparameters_enabled, "experiment_run": get_current_experiment_run(config), "global_id": current_combination, "feature_local_position": current_combination, "feature_local_total": total_steps, "total_combinations": total_steps, "previous_run_duration_label": sequential_duration_by_model.get(model_name, "unavailable"), "eta_pending_run_experiments_label": eta_pending_run_experiments_label}  # Build the existing notification task shape from sequential context.
                 rerun_training_tasks_by_global_id[current_combination] = rerun_training_task  # Register the task for normal sender lookup.
-                send_feature_process_training_start_notification({"feature_set": name, "global_id": current_combination, "initial_eta": "unavailable"}, rerun_training_tasks_by_global_id, total_steps, rerun_training_start_ids, rerun_training_unavailable_ids, {})  # Send through the existing training-start sender.
+                send_feature_process_training_start_notification({"feature_set": name, "global_id": current_combination, "initial_eta": "unavailable", "worker_resource_snapshot": worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_start_ids, rerun_training_unavailable_ids, {})  # Send through the existing training-start sender.
 
                 def send_rerun_training_eta(eta_label: str, eta_seconds: Optional[float], task_global_id: int = current_combination) -> None:  # Route factual ETA through the existing training-ETA sender.
-                    send_feature_process_training_eta_notification({"feature_set": name, "global_id": task_global_id, "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds)}, rerun_training_tasks_by_global_id, total_steps, rerun_training_eta_ids, rerun_training_unavailable_ids)  # Send through the existing training-ETA sender.
+                    send_feature_process_training_eta_notification({"feature_set": name, "global_id": task_global_id, "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds), "worker_resource_snapshot": worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_eta_ids, rerun_training_unavailable_ids)  # Send through the existing training-ETA sender.
 
                 training_eta_callback = send_rerun_training_eta  # Provide the callback object to the existing evaluator.
             phase_params_digest = get_classifier_params_digest(active_model)  # Build compact classifier parameter digest
@@ -16981,10 +16983,10 @@ def run_stacking_evaluation_for_feature_set(name, stacking_model, X_train_df, y_
             rerun_training_start_ids = cast(Set[int], set())  # Store delivered start global IDs for this stacking fit.
             rerun_training_eta_ids = cast(Set[int], set())  # Store delivered ETA global IDs for this stacking fit.
             rerun_training_unavailable_ids = cast(Set[int], set())  # Store starts that began with unavailable ETA for this stacking fit.
-            send_feature_process_training_start_notification({"feature_set": name, "global_id": current_combination, "initial_eta": "unavailable"}, rerun_training_tasks_by_global_id, total_steps, rerun_training_start_ids, rerun_training_unavailable_ids, {})  # Send through the existing training-start sender.
+            send_feature_process_training_start_notification({"feature_set": name, "global_id": current_combination, "initial_eta": "unavailable", "worker_resource_snapshot": worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_start_ids, rerun_training_unavailable_ids, {})  # Send through the existing training-start sender.
 
             def send_rerun_stacking_training_eta(eta_label: str, eta_seconds: Optional[float], task_global_id: int = current_combination) -> None:  # Route factual ETA through the existing training-ETA sender.
-                send_feature_process_training_eta_notification({"feature_set": name, "global_id": task_global_id, "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds)}, rerun_training_tasks_by_global_id, total_steps, rerun_training_eta_ids, rerun_training_unavailable_ids)  # Send through the existing training-ETA sender.
+                send_feature_process_training_eta_notification({"feature_set": name, "global_id": task_global_id, "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds), "worker_resource_snapshot": worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_eta_ids, rerun_training_unavailable_ids)  # Send through the existing training-ETA sender.
 
             training_eta_callback = send_rerun_stacking_training_eta  # Provide the callback object to the existing evaluator.
 

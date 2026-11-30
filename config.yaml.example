@@ -419,6 +419,7 @@ stacking: # Stacking experiment settings
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
     detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.
+    prediction_block_rows: 0 # Experimental bounded dense GB prediction; 0 keeps original full-input prediction.
 
   memory_management: # Memory lifecycle controls for large feature-selection grids
     reuse_combined_preprocessing: true # In compatible sequential combined runs, use private disk snapshots and reuse original splits and active augmented matrices. False restores per-group preprocessing.
