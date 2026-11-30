@@ -42,8 +42,11 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 [![Merged PRs](https://img.shields.io/github/issues-search/BrenoFariasdaSilva/DDoS-Detector?query=is%3Apr%20is%3Amerged&label=merged%20PRs&color=blue)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/pulls?q=is%3Apr+is%3Amerged)
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
 ![Domain](https://img.shields.io/badge/Domain-DDoS%20Detection-b21d41)
-![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20RFE%20GA-237b7c)
+![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
+![Classifiers](https://img.shields.io/badge/Classifiers-14%20Individual%20%2B%20Stacking-0984e3)
+![AutoML](https://img.shields.io/badge/AutoML-Optuna-e67e22)
 ![Augmentation](https://img.shields.io/badge/Augmentation-WGAN--GP-6c5ce7)
+![Explainability](https://img.shields.io/badge/Explainability-SHAP%20%7C%20LIME-8e44ad)
 ![RepoBeats Statistics](https://repobeats.axiom.co/api/embed/deca67a753c6ad283c2b87e95f2b676767739706.svg "Repobeats analytics image")
 
 </div>
@@ -83,7 +86,9 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
     - [Execution-local combined dataset reuse](#execution-local-combined-dataset-reuse)
     - [Genetic Algorithm parallelism and recovery](#genetic-algorithm-parallelism-and-recovery)
       - [Hybrid CPU scheduling (opt-in)](#hybrid-cpu-scheduling-opt-in)
+      - [Experimental remainder-aware GA performance mode](#experimental-remainder-aware-ga-performance-mode)
       - [Recovering the preceding parallel-GA release after this source update](#recovering-the-preceding-parallel-ga-release-after-this-source-update)
+    - [WGAN-GP isolated performance experiments](#wgan-gp-isolated-performance-experiments)
 
 ## Introduction
 
