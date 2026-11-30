@@ -117,6 +117,7 @@ from joblib import dump, load  # For exporting and loading trained models and sc
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows
 from utils.stacking.knn_prediction import predict_knn
+from utils.stacking.random_forest_prediction import predict_random_forest
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
@@ -1497,6 +1498,7 @@ def get_default_stacking_config():
             "model_recovery": False,  # Disable historical persisted-model recovery unless explicitly enabled.
             "keep_trained_models": False,  # Avoid persistent classifier binaries after complete evaluation unless a consumer needs them.
             "knn_performance": {"native_threads": 0, "profile": False},  # Exact inference candidates require explicit validation and opt-in.
+            "random_forest_performance": {"prediction_workers": 0, "profile": False},  # Opt-in row-parallel inference; fitted forest remains unchanged.
             "rerun_cached_experiments": 0,  # Keep normal cache resume behavior unless read-only cache-driven rerun mode is requested
             "max_cached_experiments": None,  # Leave cached-run creation unlimited unless rerun mode sets a cap.
             "experiment_runs": 1,  # Require one completed run per logical experiment by default
@@ -8505,7 +8507,14 @@ def evaluate_individual_classifier(model, model_name, X_train, y_train, X_test, 
             raise RuntimeSkipRequested(f"Runtime skip requested before prediction for active {model_name}")
         log_training_phase(feature_set, model_name, "Prediction", "Started", hyperparameters_enabled, augmentation_ratio)  # Mark contextual prediction as distinct from model training.
         prediction_started_at = time.perf_counter()  # Start prediction-only phase timer.
-        y_pred = predict_gradient_bounded(model, X_test, gradient_prediction_rows(config if config is not None else CONFIG)) if precomputed_predictions is None and type(model) is GradientBoostingClassifier else (predict_knn(model, X_test, config if config is not None else CONFIG) if precomputed_predictions is None else np.asarray(precomputed_predictions))  # Preserve native non-KNN and precomputed paths
+        def check_rf_prediction_cancelled():
+            if callable(cancellation_checker) and cancellation_checker():
+                raise RuntimeSkipRequested(f"Runtime skip requested during prediction for active {model_name}")
+
+        y_pred = (np.asarray(precomputed_predictions) if precomputed_predictions is not None else
+                  predict_gradient_bounded(model, X_test, gradient_prediction_rows(config)) if type(model) is GradientBoostingClassifier else
+                  predict_random_forest(model, X_test, config, cancellation_check=check_rf_prediction_cancelled) if type(model) is RandomForestClassifier else
+                  predict_knn(model, X_test, config))  # Preserve original dispatch and precomputed results.
         if precomputed_predictions is None:  # Use local timer only when prediction was executed here.
             inference_time_seconds = time.perf_counter() - prediction_started_at  # Stop local prediction-only phase timer.
         log_training_phase(feature_set, model_name, "Prediction", "Completed", hyperparameters_enabled, augmentation_ratio)  # Mark contextual prediction completion before metric computation.

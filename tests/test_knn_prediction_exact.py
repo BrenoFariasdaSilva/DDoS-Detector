@@ -122,12 +122,13 @@ class KNNExactTests(unittest.TestCase):
         func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
         stmt = next(n for n in ast.walk(func) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
-        from sklearn.ensemble import GradientBoostingClassifier
+        from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
         from sklearn.dummy import DummyClassifier
         X = np.arange(300, dtype='float64').reshape(30, 10); y = np.arange(30) % 3
         model = KNeighborsClassifier(n_jobs=1).fit(X, y)
         namespace = dict(model=model, X_test=X, config=CONFIG, CONFIG={}, np=np,
-                         GradientBoostingClassifier=GradientBoostingClassifier,
+                         GradientBoostingClassifier=GradientBoostingClassifier, RandomForestClassifier=RandomForestClassifier,
+                         predict_random_forest=lambda *_args, **_kwargs: self.fail('RF path'),
                          predict_gradient_bounded=lambda *_: self.fail('GB path'),
                          gradient_prediction_rows=lambda *_: 0, predict_knn=predict_knn,
                          precomputed_predictions=None)

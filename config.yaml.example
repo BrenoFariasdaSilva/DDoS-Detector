@@ -420,6 +420,10 @@ stacking: # Stacking experiment settings
     native_threads: 0 # 0 preserves original native OpenMP settings.
     profile: false # Emit per-call route, elapsed time and native pool diagnostics to stderr.
 
+  random_forest_performance: # Experimental row-parallel inference; validate on target before enabling.
+    prediction_workers: 0 # 0 = original API; 2 = bounded two-lane RAM forest inference, exclusive sequential owner only.
+    profile: false # Emit route, elapsed seconds and fallback reason to stderr.
+
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
     detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.
