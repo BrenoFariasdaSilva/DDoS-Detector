@@ -487,6 +487,12 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             evidence = [json.loads((Path(temporary_directory) / f"{key}.json").read_text(encoding="utf-8")) for key in ("ga", "pca", "rfe")]  # Load child queue evidence
             self.assertTrue(all(len(row["tasks"]) == sum(task["feature_set"] == row["feature_set"] for task in augmented_tasks) for row in evidence))  # Require every valid cached combination to bypass fitting while each worker fits its augmented queue
 
+    def test_gradient_capacity_hard_cap_does_not_expand(self):
+        capacity_control = {"reserve_bytes": 0, "pending_worker_count": 3,
+                            "largest_worker_bytes": 100, "hard_worker_cap": 1}
+        with mock.patch.object(stacking.psutil, "virtual_memory", return_value=mock.Mock(available=1000000)):
+            self.assertEqual(stacking.resolve_dynamic_feature_capacity_limit(capacity_control)["admitted_worker_count"], 1)
+
     def test_dynamic_capacity_limit_rechecks_available_ram(self):  # Verify RAM gate can expand after startup
         """
         Verify dynamic worker capacity uses current available RAM.

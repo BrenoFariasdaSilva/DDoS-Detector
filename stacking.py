@@ -116,6 +116,7 @@ from fractions import Fraction  # For exact class-proportional synthetic quota a
 from joblib import dump, load  # For exporting and loading trained models and scalers
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows
+from utils.stacking.gradient_capacity import gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
 from utils.stacking.combined_data import CombinedDatasetSession, CombinedRunSplits, source_signatures
@@ -1334,6 +1335,9 @@ def parse_cli_args():
             description="Run stacking classifier evaluation pipeline with optional AutoML and data augmentation testing."
         )  # Create argument parser
         parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
+        parser.add_argument("--gb-profile-dir", default=None, help="Opt-in Gradient Boosting profile directory outside experiment caches")
+        parser.add_argument("--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits")
+        parser.add_argument("--gb-prediction-block-rows", type=int, default=None, help="Experimental serial dense GB prediction block size; 0 disables")
         parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
         parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
         parser.add_argument("--skip-train-if-model-exists", dest="skip_train", action="store_true", help="Load existing models instead of retraining")
@@ -1517,7 +1521,7 @@ def get_default_stacking_config():
                 "use_extra_trees": True,  # Enable Extra Trees Features strategy (Extra-Trees-20 selection)
                 "explicit_features": [],  # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
             },  # Configurable feature set strategies for evaluation
-            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": 0},
+            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": 0, "serialize_feature_workers_for_gb": True},
             "memory_management": {
                 "reuse_combined_preprocessing": True,  # Reuse execution-local combined populations in the sequential grid.
                 "spill_full_feature_arrays_after_full_eval": True,  # Spill full scaled source matrices to disk-backed memmaps after the full-feature baseline when later feature modes remain.
@@ -2952,6 +2956,16 @@ def merge_configs(defaults, file_config, cli_args):
             config.setdefault("stacking", {})["model_recovery"] = bool(  # Apply default-off CLI control.
                 cli_args.enable_model_recovery
             )
+
+        gb_performance = config.setdefault("stacking", {}).setdefault("gradient_boosting_performance", {})
+        if getattr(cli_args, "gb_profile_dir", None) is not None:
+            gb_performance["profile_directory"] = cli_args.gb_profile_dir
+        if getattr(cli_args, "gb_detailed_profile", None) is not None:
+            gb_performance["detailed_profile"] = cli_args.gb_detailed_profile
+        if getattr(cli_args, "gb_prediction_block_rows", None) is not None:
+            if cli_args.gb_prediction_block_rows < 0:
+                raise ValueError("--gb-prediction-block-rows must be nonnegative")
+            gb_performance["prediction_block_rows"] = cli_args.gb_prediction_block_rows
 
         if hasattr(cli_args, "n_jobs") and cli_args.n_jobs is not None:  # Evaluation n_jobs CLI override
             if cli_args.n_jobs == 0:  # scikit-learn/joblib do not accept zero workers
@@ -21685,15 +21699,18 @@ def resolve_feature_process_worker_capacity(pending_by_feature: dict, process_pa
     pending_worker_count = len(pending_features)  # Count configured workers with uncached tasks
     pending_augmented_worker_count = sum(any(task.get("augmentation_ratio") is not None for task in pending_by_feature[feature_name]) for feature_name in pending_features)  # Count workers that must deserialize persisted models outside matrix-byte estimates
     admitted_worker_count = pending_worker_count if largest_worker_bytes == 0 else max(1, min(pending_worker_count, safe_available_bytes // largest_worker_bytes))  # Admit all metadata-only work or a capacity-bounded positive worker count
+    hard_worker_cap = gradient_feature_fit_cap(pending_by_feature, process_payload.get("config") or {})
+    if hard_worker_cap is not None:
+        admitted_worker_count = min(admitted_worker_count, hard_worker_cap)
     augmented_admitted_worker_count = min(1, pending_augmented_worker_count)  # Serialize unbounded persisted-model deserialization and prediction memory while preserving original-data concurrency
-    return {"pending_worker_count": pending_worker_count, "pending_augmented_worker_count": pending_augmented_worker_count, "admitted_worker_count": int(admitted_worker_count), "augmented_admitted_worker_count": augmented_admitted_worker_count, "total_bytes": total_bytes, "available_bytes": available_bytes, "reserve_bytes": reserve_bytes, "safe_available_bytes": safe_available_bytes, "largest_worker_bytes": largest_worker_bytes, "estimated_bytes_by_feature": estimated_bytes_by_feature}  # Return complete deterministic scheduling evidence
+    return {"pending_worker_count": pending_worker_count, "pending_augmented_worker_count": pending_augmented_worker_count, "admitted_worker_count": int(admitted_worker_count), "augmented_admitted_worker_count": augmented_admitted_worker_count, "total_bytes": total_bytes, "available_bytes": available_bytes, "reserve_bytes": reserve_bytes, "safe_available_bytes": safe_available_bytes, "largest_worker_bytes": largest_worker_bytes, "hard_worker_cap": hard_worker_cap, "estimated_bytes_by_feature": estimated_bytes_by_feature}  # Return complete deterministic scheduling evidence
 
 
 def create_dynamic_feature_capacity_control(process_context: Any, capacity_decision: dict) -> dict:
     """Create shared dynamic capacity state for RAM-aware worker admission."""
 
     lock = process_context.RLock()
-    return {"lock": lock, "condition": process_context.Condition(lock), "active_workers": process_context.Value("q", 0, lock=False), "reserve_bytes": int(capacity_decision["reserve_bytes"]), "pending_worker_count": int(capacity_decision["pending_worker_count"]), "largest_worker_bytes": int(capacity_decision["largest_worker_bytes"])}
+    return {"lock": lock, "condition": process_context.Condition(lock), "active_workers": process_context.Value("q", 0, lock=False), "reserve_bytes": int(capacity_decision["reserve_bytes"]), "pending_worker_count": int(capacity_decision["pending_worker_count"]), "largest_worker_bytes": int(capacity_decision["largest_worker_bytes"]), "hard_worker_cap": capacity_decision.get("hard_worker_cap")}
 
 
 def resolve_dynamic_feature_capacity_limit(capacity_control: dict) -> dict:
@@ -21704,6 +21721,9 @@ def resolve_dynamic_feature_capacity_limit(capacity_control: dict) -> dict:
     largest_worker_bytes = max(0, int(capacity_control["largest_worker_bytes"]))
     pending_worker_count = max(1, int(capacity_control["pending_worker_count"]))
     admitted_worker_count = pending_worker_count if largest_worker_bytes == 0 else max(1, min(pending_worker_count, safe_available_bytes // largest_worker_bytes))
+    hard_worker_cap = capacity_control.get("hard_worker_cap")
+    if hard_worker_cap is not None:
+        admitted_worker_count = min(admitted_worker_count, int(hard_worker_cap))
     return {"admitted_worker_count": int(admitted_worker_count), "safe_available_bytes": safe_available_bytes, "available_bytes": int(getattr(memory_snapshot, "available", 0))}
 
 
