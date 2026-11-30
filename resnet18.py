@@ -20,6 +20,33 @@ from sklearn.model_selection import train_test_split  # Derive validation rows o
 from torch import nn  # Build residual one-dimensional neural layers
 
 
+def encode_training_labels(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return sorted classes, int64 encoded labels and exact class counts.
+
+    The common pipeline representation is a dense, zero-based integer range.
+    Bound the histogram before allocating it and verify that every class is
+    present. Sparse, non-integer and unusual label ranges use the original
+    mapping; no class ordering or dtype is changed.
+    """
+    if labels.dtype.kind in "iu" and labels.dtype.isnative and labels.size:
+        maximum = int(labels.max())
+        if 0 <= maximum < min(labels.size, 4096) and int(labels.min()) == 0:
+            encoded = np.asarray(labels, dtype=np.int64)
+            counts = np.bincount(encoded, minlength=maximum + 1)
+            if np.all(counts > 0):
+                return np.arange(maximum + 1, dtype=labels.dtype), encoded, counts
+            del encoded, counts
+
+    classes = np.unique(labels)
+    if classes.shape[0] < 2:
+        raise ValueError("ResNet18Classifier requires at least two classes")
+    contiguous = np.array_equal(classes, np.arange(classes.shape[0]))
+    encoded = (np.asarray(labels, dtype=np.int64) if contiguous else
+               np.searchsorted(classes, labels).astype(np.int64, copy=False))
+    counts = np.bincount(encoded, minlength=int(classes.shape[0]))
+    return classes, encoded, counts
+
+
 class ResNet18BasicBlock1D(nn.Module):  # Implement one one-dimensional residual block
     """
     Transform numeric feature-axis activations with a residual Conv1d block.
@@ -263,12 +290,9 @@ class ResNet18Classifier(ClassifierMixin, BaseEstimator):  # Expose ResNet18 thr
         labels = np.asarray(y).reshape(-1)  # Normalize labels to one vector
         if features.ndim != 2 or features.shape[0] != labels.shape[0] or features.shape[0] < 2 or features.shape[1] < 1:  # Require aligned tabular inputs
             raise ValueError("X must be a non-empty two-dimensional array aligned with y")  # Reject invalid input
-        self.classes_ = np.unique(labels)  # Record dynamic class labels
-        if self.classes_.shape[0] < 2:  # Require classification targets
-            raise ValueError("ResNet18Classifier requires at least two classes")  # Reject single-class input
-        contiguous_classes = np.array_equal(self.classes_, np.arange(self.classes_.shape[0]))  # Detect pipeline integer encoding
-        encoded_labels = np.asarray(labels, dtype=np.int64) if contiguous_classes else np.searchsorted(self.classes_, labels).astype(np.int64, copy=False)  # Reuse or map labels once on CPU
-        class_counts = np.bincount(encoded_labels, minlength=int(self.classes_.shape[0]))  # Count encoded labels for stratified validation safety
+        self.classes_, encoded_labels, class_counts = encode_training_labels(labels)
+        if self.classes_.shape[0] < 2:
+            raise ValueError("ResNet18Classifier requires at least two classes")
         stratify_labels = encoded_labels if int(class_counts.min()) > 1 else None  # Use stratification only when every class can appear in both splits
         all_indices = np.arange(features.shape[0], dtype=np.int64)  # Build row indices without copying features
         train_indices, validation_indices = train_test_split(all_indices, test_size=float(self.validation_fraction), random_state=int(self.random_state), stratify=stratify_labels)  # Derive validation only from training input
