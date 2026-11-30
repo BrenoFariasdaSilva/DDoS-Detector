@@ -3,6 +3,13 @@
 from typing import Any, List, Optional, Tuple  # Preserve public planning annotations.
 
 
+def models_for_feature(mapping, feature_name):
+    """A feature-scoped HPO map is never treated as a classifier map."""
+    if "__hpo_by_feature__" in mapping:
+        return mapping["__hpo_by_feature__"].get(feature_name, {})
+    return mapping
+
+
 FEATURE_SET_WORKER_KEYS = ("full", "ga", "pca", "rfe", "extra_trees")  # Define supported persistent worker identities.
 
 
@@ -22,14 +29,20 @@ def build_evaluation_plan(hp_runs: List[Tuple[bool, dict, dict]], augmentation_m
     augmented_ratios = [ratio for ratio in augmentation_modes if ratio is not None]  # Preserve configured augmented-ratio order.
     for feature_mode_name in feature_mode_names:  # Complete original experiments for each feature set in configured order.
         for hyperparameters_enabled, models_map, _ in hp_runs:  # Preserve default-first hyperparameter order for current feature set.
-            classifier_names = list(models_map.keys()) + (["StackingClassifier"] if stacking_enabled else [])  # Preserve classifier order followed by optional stacking.
+            scoped = models_for_feature(models_map, feature_mode_name)
+            if "__hpo_by_feature__" in models_map and not scoped:
+                continue
+            classifier_names = list(scoped.keys()) + (["StackingClassifier"] if stacking_enabled and ("__hpo_by_feature__" not in models_map or any(name != "SVM" for name in scoped)) else [])  # Preserve classifier order followed by optional stacking.
             for augmentation_ratio in original_modes:  # Keep original testing isolated in first global phase.
                 for classifier_name in classifier_names:  # Preserve classifier order inside current original hyperparameter mode.
                     evaluation_plan.append((feature_mode_name, hyperparameters_enabled, augmentation_ratio, classifier_name))  # Store one original-data combination.
     for augmentation_ratio in augmented_ratios:  # Complete every combination for current ratio before next ratio.
         for feature_mode_name in feature_mode_names:  # Preserve configured feature-set order inside current ratio.
             for hyperparameters_enabled, models_map, _ in hp_runs:  # Preserve default-first hyperparameter order inside current ratio and feature set.
-                classifier_names = list(models_map.keys()) + (["StackingClassifier"] if stacking_enabled else [])  # Preserve classifier order followed by optional stacking.
+                scoped = models_for_feature(models_map, feature_mode_name)
+                if "__hpo_by_feature__" in models_map and not scoped:
+                    continue
+                classifier_names = list(scoped.keys()) + (["StackingClassifier"] if stacking_enabled and ("__hpo_by_feature__" not in models_map or any(name != "SVM" for name in scoped)) else [])  # Preserve classifier order followed by optional stacking.
                 for classifier_name in classifier_names:  # Preserve classifier order inside current augmented hyperparameter mode.
                     evaluation_plan.append((feature_mode_name, hyperparameters_enabled, augmentation_ratio, classifier_name))  # Store one ratio-grouped augmented combination.
 
