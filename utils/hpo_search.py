@@ -1,0 +1,292 @@
+"""Versioned fold-local search, durable trial recovery and fitted model publication."""
+import contextlib
+import fcntl
+import importlib.metadata
+import json
+import math
+import os
+import platform
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+import psutil
+from sklearn.base import clone
+from sklearn.decomposition import PCA
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.svm import LinearSVC
+from threadpoolctl import threadpool_limits
+
+from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
+
+VERSION = 1
+
+
+def jsonable(value):
+    if isinstance(value, np.generic):
+        return jsonable(value.item())
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {str(k): jsonable(v) for k,v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(v) for v in value]
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    raise TypeError(f'Unsupported experiment identity value: {value!r}')
+
+
+def software_identity(model):
+    packages = ['numpy', 'pandas', 'scikit-learn', 'scipy', 'joblib', 'threadpoolctl', 'xgboost', 'lightgbm', 'thundersvm']
+    versions = {}
+    for package in packages:
+        try:
+            versions[package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            versions[package] = None
+    return {'python': platform.python_version(), 'packages': versions,
+            'estimator': f'{type(model).__module__}.{type(model).__qualname__}'}
+
+
+def experiment_identity(dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter):
+    params = model.get_params(deep=False).copy()
+    # n_jobs is operational only for supported estimators. Other estimator settings are retained.
+    params.pop('n_jobs', None)
+    return jsonable({'version': VERSION, 'dataset': dataset.identity, 'representation': representation.identity(),
+                     'classifier': model_name, 'estimator_params': params, 'ordered_grid': combinations,
+                     'scoring': 'mean_fold_weighted_f1', 'software': software_identity(model),
+                     'linear_svc_substitution': linear_substitution, 'svm_max_iter': svm_max_iter,
+                     'transformer': {'scaler': 'StandardScaler', 'pca_solver': 'full', 'pca_whiten': False,
+                                     'fit': 'fold_train_then_outer_train'}, 'protocol': PROTOCOL})
+
+
+@contextlib.contextmanager
+def locked(path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a+b') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+def atomic_write(path, writer):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix='.' + path.name + '.', dir=path.parent)
+    os.close(fd)
+    try:
+        writer(Path(name))
+        with open(name, 'rb') as stream:
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def write_json(path, data):
+    atomic_write(path, lambda temp: temp.write_text(canonical(data) + '\n', encoding='utf-8'))
+
+
+def make_estimator(model, params, linear_substitution, svm_max_iter, jobs):
+    if linear_substitution and params.get('kernel') == 'linear':
+        return LinearSVC(C=float(params.get('C', 1.0)), max_iter=svm_max_iter if svm_max_iter >= 0 else 10000, random_state=42)
+    estimator = clone(model)
+    actual = params.copy()
+    if type(model).__name__ == 'LogisticRegression' and actual.get('penalty') != 'elasticnet':
+        actual.pop('l1_ratio', None)
+    estimator.set_params(**actual)
+    if 'n_jobs' in estimator.get_params(deep=False):
+        estimator.set_params(n_jobs=jobs)
+    return estimator
+
+
+def pipeline_for(representation, estimator):
+    steps = [('scaler', StandardScaler())]
+    if representation.components is not None:
+        steps.append(('pca', PCA(n_components=representation.components, svd_solver='full', random_state=42)))
+    steps.append(('model', estimator))
+    return Pipeline(steps)
+
+
+def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear_substitution, svm_max_iter, jobs, progress):
+    start = time.monotonic()
+    metrics = []
+    for number, (train, val) in enumerate(folds, 1):
+        estimator = make_estimator(model, params, linear_substitution, svm_max_iter, jobs)
+        pipeline = pipeline_for(representation, estimator)
+        pipeline.fit(X[train], y[train])
+        transformed = pipeline[:-1].transform(X[val])
+        pred = estimator.predict(transformed)
+        result = jsonable(metric_fn(estimator, y[val], pred, transformed))
+        if result.get('f1_score') is None:
+            raise ValueError('CV fold did not return finite F1')
+        metrics.append(result)
+        progress(f'fold {number}/{len(folds)} F1={result["f1_score"]:.6f}')
+    merged = {}
+    for key in sorted(set().union(*(m.keys() for m in metrics))):
+        values = [m[key] for m in metrics if m.get(key) is not None]
+        merged[key] = float(np.mean(values)) if values else None
+    return {'metrics': merged, 'elapsed': time.monotonic() - start, 'fold_count': len(folds)}
+
+
+def available_jobs(requested):
+    cpu = joblib.cpu_count()  # Accounts for affinity and cgroup quotas.
+    if requested == 0:
+        raise ValueError('n_jobs cannot be zero')
+    return max(1, min(cpu, requested if requested > 0 else cpu + 1 + requested))
+
+
+def run_search(dataset, representation, model_name, model, combinations, metric_fn, cache_root, export_root,
+               results_path, dataset_name, *, linear_substitution=False, svm_max_iter=-1, n_jobs=1,
+               parallel_trials=False, skip_existing=False, progress=print, hardware=None):
+    if not combinations:
+        raise ValueError(f'{model_name}: no valid parameter combinations')
+    identity = experiment_identity(dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter)
+    experiment = digest(identity)
+    cache = Path(cache_root) / experiment
+    bundle = Path(export_root) / experiment / 'pipeline.joblib'
+    manifest = bundle.with_name('manifest.json')
+    with locked(cache / '.lock'):
+        identity_path = cache / 'identity.json'
+        if identity_path.exists():
+            if json.loads(identity_path.read_text()) != identity:
+                raise ValueError(f'Experiment identity mismatch: {identity_path}')
+        else:
+            write_json(identity_path, identity)
+        trials = {}
+        for i, params in enumerate(combinations):
+            path = cache / f'{i:06d}.json'
+            if path.exists():
+                record = json.loads(path.read_text())
+                if (record.get('experiment') != experiment or record.get('index') != i or
+                    record.get('params') != jsonable(params) or record.get('fold_count') != len(dataset.folds) or
+                    not isinstance(record.get('metrics', {}).get('f1_score'), (float, int)) or
+                    not math.isfinite(record['metrics']['f1_score']) or not 0 <= record['metrics']['f1_score'] <= 1):
+                    raise ValueError(f'Invalid recovered trial: {path}')
+                trials[i] = record
+        pending = [i for i in range(len(combinations)) if i not in trials]
+        prefix = f'{dataset.path.name} | {representation.strategy} | {model_name} | {experiment[:12]}'
+        start = time.monotonic()
+        jobs = available_jobs(n_jobs)
+        progress(f'{prefix}: recovered {len(trials)}/{len(combinations)}, pending {len(pending)}, ETA unknown')
+        if pending:
+            X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
+            y = dataset.y[dataset.sample]
+            X.setflags(write=False)
+            # Reserve substantial headroom for fold copies and estimator allocations.
+            memory = psutil.virtual_memory().available
+            try:
+                maximum = Path('/sys/fs/cgroup/memory.max').read_text().strip()
+                if maximum != 'max':
+                    memory = min(memory, max(0, int(maximum) - int(Path('/sys/fs/cgroup/memory.current').read_text())))
+            except (OSError, ValueError):
+                pass
+            workers = min(jobs, len(pending), max(1, memory // max(256 * 1024**2, X.nbytes * 12))) if parallel_trials else 1
+            inner_jobs = 1 if workers > 1 else jobs
+            progress(f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available memory={memory // 1024**2} MiB')
+            def evaluate(i):
+                return evaluate_trial(X, y, dataset.folds, representation, model, combinations[i], metric_fn,
+                                      linear_substitution, svm_max_iter, inner_jobs,
+                                      lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'))
+            def persist(i, record):
+                record.update(experiment=experiment, index=i, params=jsonable(combinations[i]))
+                write_json(cache / f'{i:06d}.json', record)
+                trials[i] = record
+                progress(f'{prefix}: durable {len(trials)}/{len(combinations)} trials, elapsed={time.monotonic()-start:.1f}s')
+            # A failed trial is not completion. Parallel successes are persisted even if another fails.
+            failures = []
+            with threadpool_limits(limits=1):
+                if workers == 1:
+                    for i in pending:
+                        persist(i, evaluate(i))
+                else:
+                    with ThreadPoolExecutor(max_workers=workers) as pool:
+                        futures = {pool.submit(evaluate, i): i for i in pending}
+                        for future in as_completed(futures):
+                            i = futures[future]
+                            try:
+                                persist(i, future.result())
+                            except Exception as exc:
+                                failures.append((i, repr(exc)))
+            if failures:
+                raise RuntimeError(f'{prefix}: failed trials (not complete): {failures}')
+            del X, y
+        # Grid order is the deterministic tie breaker, including all recovered trials.
+        winner = max(range(len(combinations)), key=lambda i: (trials[i]['metrics']['f1_score'], -i))
+        best = trials[winner]
+        valid_export = False
+        if skip_existing and manifest.exists() and bundle.exists():
+            meta = json.loads(manifest.read_text())
+            valid_export = (meta.get('experiment') == experiment and meta.get('winner') == winner and
+                            meta.get('bundle_sha256') == file_digest(bundle) and meta.get('identity') == identity)
+        if not valid_export:
+            X_train = dataset.X.iloc[dataset.train].loc[:, list(representation.inputs)]
+            estimator = make_estimator(model, combinations[winner], linear_substitution, svm_max_iter, jobs)
+            pipeline = pipeline_for(representation, estimator)
+            with threadpool_limits(limits=1):
+                pipeline.fit(X_train, dataset.y[dataset.train])
+            artifact = {'pipeline': pipeline, 'input_features': list(representation.inputs),
+                        'output_features': list(representation.outputs), 'classes': dataset.identity['classes'],
+                        'identity': identity, 'experiment': experiment}
+            atomic_write(bundle, lambda temp: joblib.dump(artifact, temp, compress=3))
+            write_json(manifest, {'experiment': experiment, 'identity': identity, 'winner': winner,
+                                  'bundle_sha256': file_digest(bundle)})
+        metrics = best['metrics']
+        row = {'dataset_name': dataset_name, 'dataset_path': str(dataset.path.parent), 'base_csv': dataset.path.name,
+               'model': model_name, 'best_params': canonical(best['params']), 'best_cv_f1_score': metrics['f1_score'],
+               'n_features': len(representation.outputs), 'feature_selection_method': LABELS[representation.strategy],
+               'dataset': dataset.path.name, 'elapsed_time_s': sum(t['elapsed'] for t in trials.values()),
+               'best_trial_elapsed_s': best['elapsed'], 'strategy': representation.strategy, 'requested_strategy': representation.strategy,
+               'ordered_features': canonical(list(representation.outputs)), 'input_features': canonical(list(representation.inputs)),
+               'feature_set_identity': digest({'dataset': dataset.identity, 'representation': representation.identity()}),
+               'experiment_id': experiment, 'identity_version': VERSION, 'experiment_identity': canonical(identity),
+               'dataset_scope': dataset.identity['scope'], 'source_sha256': dataset.identity['source_sha256'],
+               'cv_protocol': PROTOCOL, 'n_trials': len(trials), 'n_samples_train': len(dataset.train),
+               'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample), 'Hardware': hardware}
+        for output, key in [('accuracy','accuracy'),('precision','precision'),('recall','recall'),('fpr','false_positive_rate'),
+                            ('fnr','false_negative_rate'),('tpr','true_positive_rate'),('tnr','true_negative_rate'),
+                            ('matthews_corrcoef','matthews_corrcoef'),('roc_auc_score','roc_auc_score'),('cohen_kappa','cohen_kappa')]:
+            row[output] = metrics.get(key)
+        upsert_results(results_path, row)
+        progress(f'{prefix}: complete, winner={winner+1}, F1={metrics["f1_score"]:.6f}')
+        return row
+
+
+def upsert_results(path, row):
+    path = Path(path)
+    with locked(path.with_suffix(path.suffix + '.lock')):
+        # Read all columns as strings to preserve legacy text and numeric precision.
+        old = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame()
+        if 'experiment_id' in old:
+            old = old[old.experiment_id != row['experiment_id']]
+        merged = pd.concat([old, pd.DataFrame([row])], ignore_index=True, sort=False)
+        # Legacy rows retain their order; modern rows have deterministic identity order.
+        ids = merged.experiment_id.fillna('')
+        merged = pd.concat([merged[ids == ''], merged[ids != ''].sort_values('experiment_id', kind='stable')])
+        atomic_write(path, lambda temp: merged.to_csv(temp, index=False))
+
+
+def predict_raw(bundle, frame):
+    """Predict from a trusted local bundle and raw, already parsed CSV columns."""
+    from utils.hpo_features import sanitize
+    frame = frame.copy()
+    frame.columns = [sanitize(c) for c in frame.columns]
+    if frame.columns.duplicated().any():
+        raise ValueError('Colliding inference column names')
+    X = frame.loc[:, bundle['input_features']]
+    encoded = bundle['pipeline'].predict(X)
+    return np.asarray(bundle['classes'])[np.asarray(encoded, dtype=int)]
