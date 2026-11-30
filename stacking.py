@@ -115,6 +115,7 @@ from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
 from utils.stacking.gradient_profile import fit_gradient_profiled
+from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
 from utils.stacking.knn_prediction import predict_knn
 from utils.stacking.random_forest_prediction import predict_random_forest, resolve_rf_prediction_settings, validate_rf_prediction_workers
@@ -666,11 +667,22 @@ def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature
                            "dataset": forest_dataset_file, "augmentation_ratio": augmentation_ratio,
                            "hyperparameters_enabled": hyperparameters_enabled,
                            "combination_index": local_combination_index}
+        training_audit = [] if profile_cfg.get("training_workers", 1) not in (0, 1) else None
         with progress:  # Scope callback timing to the original blocking fit.
-            fitted = fit_gradient_profiled(model, X_train, y_train, options, profile_directory,
-                                           profile_cfg.get("detailed_profile", False) is True or os.environ.get("DDOS_GB_DETAILED_PROFILE") == "1",
-                                           profile_context)
+            def fit_with_profile(estimator, X, y, fit_options):
+                return fit_gradient_profiled(estimator, X, y, fit_options, profile_directory,
+                                             profile_cfg.get("detailed_profile", False) is True or os.environ.get("DDOS_GB_DETAILED_PROFILE") == "1",
+                                             profile_context)
+
+            fitted = fit_gradient_training(model, X_train, y_train, options,
+                                           fit_with_profile, active_config, audit=training_audit)
         try:
+            if training_audit is not None:
+                counts = {}
+                for event in training_audit:
+                    key = (event["workers"], event["reason"])
+                    counts[key] = counts.get(key, 0) + 1
+                print(f"{progress.combination_prefix}[GRADIENT BOOSTING TRAINING WORKERS] {counts}", flush=True)
             print(f"{progress.combination_prefix}[GRADIENT BOOSTING FIT] Feature Set: {progress.feature_set}{progress.combination_fields} | Completed Stages: {fitted.n_estimators_}/{total_stages} | PID: {os.getpid()}", flush=True)
         except Exception:
             pass
@@ -1339,6 +1351,7 @@ def parse_cli_args():
         parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
         parser.add_argument("--gb-profile-dir", default=None, help="Opt-in Gradient Boosting profile directory outside experiment caches")
         parser.add_argument("--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits")
+        parser.add_argument("--gb-training-workers", type=validate_gradient_training_workers, default=None, help="Experimental exact multiclass GB tree worker cap: 0/1 native (default), 2-4 or auto after target validation")
         parser.add_argument("--gb-prediction-block-rows", type=validate_gradient_prediction_rows, default=None, help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)")
         parser.add_argument("--rf-prediction-workers", type=validate_rf_prediction_workers, default=None, help="Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting")
         rf_profile_group = parser.add_mutually_exclusive_group()
@@ -1530,7 +1543,7 @@ def get_default_stacking_config():
                 "use_extra_trees": True,  # Enable Extra Trees Features strategy (Extra-Trees-20 selection)
                 "explicit_features": [],  # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
             },  # Configurable feature set strategies for evaluation
-            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": "auto", "serialize_feature_workers_for_gb": True},
+            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": "auto", "training_workers": 1, "serialize_feature_workers_for_gb": True},
             "memory_management": {
                 "reuse_combined_preprocessing": True,  # Reuse execution-local combined populations in the sequential grid.
                 "spill_full_feature_arrays_after_full_eval": True,  # Spill full scaled source matrices to disk-backed memmaps after the full-feature baseline when later feature modes remain.
@@ -2880,6 +2893,9 @@ def merge_configs(defaults, file_config, cli_args):
         gb_rows = getattr(cli_args, "gb_prediction_block_rows", None)
         gb_settings["prediction_block_rows"] = validate_gradient_prediction_rows(
             gb_settings.get("prediction_block_rows", "auto") if gb_rows is None else gb_rows)
+        gb_train_workers = getattr(cli_args, "gb_training_workers", None)
+        gb_settings["training_workers"] = validate_gradient_training_workers(
+            gb_settings.get("training_workers", 1) if gb_train_workers is None else gb_train_workers)
         
         classification_mode = config.get("execution", {}).get("classification_mode", None)  # Read classification_mode from config if present
         if classification_mode is not None:  # If classification_mode was explicitly set in config
