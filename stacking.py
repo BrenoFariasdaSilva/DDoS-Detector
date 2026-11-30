@@ -21014,7 +21014,18 @@ def evaluate_feature_process_augmented_task(task: dict, process_payload: dict, r
             model_batch = scaled_batch[:, model_feature_indices]  # Materialize only selected columns for the current bounded batch
         preprocessing_seconds += time.perf_counter() - preprocessing_started_at  # Accumulate bounded augmented preprocessing time.
         prediction_started_at = time.perf_counter()  # Start bounded augmented prediction timer for this batch.
-        y_predicted[start:end] = np.asarray(loaded_model.predict(model_batch), dtype=np.int64)  # Persist compact predictions and release batch features immediately
+        if type(loaded_model) is GradientBoostingClassifier:
+            def check_gb_batch_cancelled():
+                if feature_process_runtime_skip_requested(task, process_payload):
+                    raise RuntimeSkipRequested(f"Runtime skip requested during augmented prediction for active {task['classifier_name']}")
+
+            batch_predictions = predict_gradient_bounded(
+                loaded_model, model_batch, gradient_prediction_rows(process_payload["config"]),
+                cancellation_check=check_gb_batch_cancelled)
+        else:
+            batch_predictions = loaded_model.predict(model_batch)
+        y_predicted[start:end] = np.asarray(batch_predictions, dtype=np.int64)  # Preserve compact row-aligned output.
+        del batch_predictions
         prediction_seconds += time.perf_counter() - prediction_started_at  # Accumulate bounded augmented prediction time.
         del scaled_batch, model_batch  # Release current batch matrices before the next transformation
     if feature_process_runtime_skip_requested(task, process_payload):
