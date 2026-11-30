@@ -92,6 +92,46 @@ class ResNet18ExactTests(unittest.TestCase):
                     restored = joblib.load(path)
                     np.testing.assert_array_equal(new.predict(x), restored.predict(x))
 
+    def test_step_state_and_early_stopping(self):
+        class TracedClassifier(resnet18.ResNet18Classifier):
+            def build_network(self, n_features, n_classes):
+                network = super().build_network(n_features, n_classes)
+                network.register_forward_hook(lambda _m, _i, output:
+                    self.trace.append(('forward', output.detach().cpu().numpy().tobytes())))
+                return network
+
+            def build_optimizer(self, network):
+                optimizer = super().build_optimizer(network)
+                def record_step(opt, _args, _kwargs):
+                    for param in network.parameters():
+                        self.trace.append(('parameter', param.detach().cpu().numpy().tobytes()))
+                        if param.grad is not None:
+                            self.trace.append(('gradient', param.grad.detach().cpu().numpy().tobytes()))
+                        for key, value in sorted(opt.state[param].items()):
+                            if isinstance(value, torch.Tensor):
+                                value = value.detach().cpu().numpy().tobytes()
+                            self.trace.append((key, value))
+                    for value in network.buffers():
+                        self.trace.append(('buffer', value.detach().cpu().numpy().tobytes()))
+                optimizer.register_step_post_hook(record_step)
+                return optimizer
+
+        x = np.random.default_rng(91).normal(size=(96, 12)).astype(np.float32)
+        y = np.array([0] * 64 + [1] * 24 + [2] * 8)
+        params = dict(device='cpu', epochs=5, batch_size=16, initial_channels=4,
+                      stage_widths=(4, 8, 8, 8), min_delta=1e6, patience=1,
+                      class_weight='balanced', random_state=91)
+        old, new = TracedClassifier(**params), TracedClassifier(**params)
+        old.trace, new.trace = [], []
+        with patch.object(resnet18, 'encode_training_labels', reference_encode), \
+             patch.object(resnet18, 'gather_feature_rows', reference_gather):
+            old.fit(x, y)
+        new.fit(x, y)
+        self.assertEqual(old.trace, new.trace)
+        self.assertEqual(old.training_config_, new.training_config_)
+        self.assertEqual(new.training_config_['epochs_completed'], 2)
+        self.assertEqual(new.training_config_['best_epoch'], 1)
+
     def test_single_class_rejected(self):
         with self.assertRaisesRegex(ValueError, 'at least two classes'):
             resnet18.ResNet18Classifier().fit(np.ones((8, 3)), np.zeros(8, dtype=int))
