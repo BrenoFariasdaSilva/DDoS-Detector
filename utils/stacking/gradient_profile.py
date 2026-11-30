@@ -9,7 +9,10 @@ import json
 import os
 from pathlib import Path
 import pstats
-import resource
+try:
+    import resource
+except ImportError:  # Windows has no POSIX getrusage.
+    resource = None
 import tempfile
 import time
 import uuid
@@ -29,13 +32,15 @@ def _safe(fn):
 
 def resource_snapshot(full=False):
     process = psutil.Process()
-    usage = resource.getrusage(resource.RUSAGE_SELF)
+    usage = _safe(lambda: resource.getrusage(resource.RUSAGE_SELF)) if resource is not None else None
+    cpu = _safe(process.cpu_times)
     out = {"timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
            "rss_bytes": _safe(lambda: process.memory_info().rss),
            "available_bytes": _safe(lambda: psutil.virtual_memory().available),
-           "cpu_seconds": usage.ru_utime + usage.ru_stime,
-           "major_faults": usage.ru_majflt, "minor_faults": usage.ru_minflt,
-           "peak_rss_native_units": usage.ru_maxrss,
+           "cpu_seconds": usage.ru_utime + usage.ru_stime if usage is not None else (cpu.user + cpu.system if cpu is not None else None),
+           "major_faults": usage.ru_majflt if usage is not None else None,
+           "minor_faults": usage.ru_minflt if usage is not None else None,
+           "peak_rss_native_units": usage.ru_maxrss if usage is not None else None,
            "swap": _safe(lambda: psutil.swap_memory()._asdict()),
            "disk_io": _safe(lambda: psutil.disk_io_counters()._asdict()),
            "process_io": _safe(lambda: process.io_counters()._asdict())}

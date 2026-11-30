@@ -40,3 +40,12 @@ class GradientProfileTests(unittest.TestCase):
                 fit_gradient_profiled(GradientBoostingClassifier(), X, y, {'monitor': fail}, directory)
             records = [json.loads(p.read_text()) for p in Path(directory).glob('*.json')]
             self.assertEqual({r['outcome'] for r in records}, {'completed', 'ValueError'})
+
+
+def test_resource_snapshot_without_posix_resource(monkeypatch):
+    from utils.stacking import gradient_profile
+    monkeypatch.setattr(gradient_profile, "resource", None)
+    snapshot = gradient_profile.resource_snapshot()
+    assert snapshot["major_faults"] is None
+    assert snapshot["peak_rss_native_units"] is None
+    assert snapshot["cpu_seconds"] is not None
