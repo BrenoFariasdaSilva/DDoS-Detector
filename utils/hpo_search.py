@@ -235,7 +235,10 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             with threadpool_limits(limits=1):
                 if workers == 1:
                     for i in pending:
-                        persist(i, evaluate(i))
+                        try:
+                            persist(i, evaluate(i))
+                        except Exception as exc:
+                            failures.append((i, repr(exc)))
                 else:
                     with ThreadPoolExecutor(max_workers=workers) as pool:
                         futures = {pool.submit(evaluate, i): i for i in pending}
@@ -272,7 +275,7 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
         row = {'dataset_name': dataset_name, 'dataset_path': str(dataset.path.parent), 'base_csv': dataset.path.name,
                'model': model_name, 'best_params': canonical(best['params']), 'best_cv_f1_score': metrics['f1_score'],
                'n_features': len(representation.outputs), 'feature_selection_method': LABELS[representation.strategy],
-               'dataset': dataset.path.name, 'elapsed_time_s': sum(t['elapsed'] for t in trials.values()),
+               'dataset': dataset.path.name, 'elapsed_time_s': best['elapsed'], 'total_trial_elapsed_s': sum(t['elapsed'] for t in trials.values()),
                'best_trial_elapsed_s': best['elapsed'], 'strategy': representation.strategy, 'requested_strategy': representation.strategy,
                'ordered_features': canonical(list(representation.outputs)), 'input_features': canonical(list(representation.inputs)),
                'feature_set_identity': digest({'dataset': dataset.identity, 'representation': representation.identity()}),

@@ -162,7 +162,7 @@ from autoencoder import AutoencoderClassifier  # Import the standalone sklearn-c
 from lstm import LSTMClassifier  # Import the standalone sklearn-compatible supervised LSTM sequence classifier
 from training_progress import DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES, TrainingProgress, XGBoostProgressCallback, format_training_combination_fields, format_training_combination_prefix, format_training_feature_set, interactive_terminal_attached  # Import reusable training progress infrastructure.
 from utils.stacking.shap import aggregate_mean_shap_importance, build_kernel_explainer, build_shap_progress_description, compute_shap_values_with_context, create_shap_progress_wrapper, describe_raw_shap_result, get_shap_prediction_function, normalize_shap_output, resolve_model_class_count, resolve_shap_progress_target, sample_shap_test_data, select_shap_explainer, supports_predict_proba  # Re-export stateless SHAP utilities.
-from utils.hpo_stacking import SCOPED as HPO_SCOPED, active_context as hpo_active_context, read_rows as read_hpo_rows, select_scoped_rows
+from utils.hpo_stacking import SCOPED as HPO_SCOPED, active_context as hpo_active_context, read_rows as read_hpo_rows, select_scoped_rows, audited_pca_count
 from utils.stacking.planning import models_for_feature, FEATURE_SET_WORKER_KEYS, build_evaluation_plan, build_feature_process_metadata, resolve_feature_set_worker_key, retain_stacking_classifier_plan  # Re-export pure evaluation planning utilities.
 from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
     write_run_metrics_summary,  # Import the utility-owned summary writer.
@@ -22606,16 +22606,9 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
             hp_runs = [(False, default_models, {})]
             # Use the independently audited PCA specification, not the baseline test-ranked PCA reader.
             if hpo_rows and config.get("stacking", {}).get("hpo_context"):
-                audited_counts = set()
-                for row in hpo_rows:
-                    identity = json.loads(row["experiment_identity"])
-                    if identity.get("representation", {}).get("strategy") == "pca" and identity["dataset"].get("source_sha256") == row.get("source_sha256"):
-                        if not config.get("stacking", {}).get("hpo_experiment_ids") or row["experiment_id"] in config["stacking"]["hpo_experiment_ids"]:
-                            audited_counts.add(identity["representation"]["components"])
-                if len(audited_counts) > 1:
-                    raise ValueError("Ambiguous HPO PCA component specifications; select experiment IDs")
-                if audited_counts:
-                    pca_n = next(iter(audited_counts))
+                audited_count = audited_pca_count(file, df_original, feature_names, hpo_rows, config, default_models)
+                if audited_count is not None and fs_toggle:
+                    pca_n = audited_count
             augmentation_ratios = config.get("stacking", {}).get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00]) if augmentation_requested and artifacts.get("augmented_file") else []
             feature_mode_names = list_grid_feature_modes(ga_sel, pca_n, rfe_sel, extra_trees_sel, feature_names, config=config)
             if hp_toggle and hpo_rows and config.get("stacking", {}).get("hpo_context"):

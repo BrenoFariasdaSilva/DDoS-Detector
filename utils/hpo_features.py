@@ -80,6 +80,18 @@ def normalize_explicit(value):
     return names
 
 
+class FoldPlan:
+    """Recreate deterministic folds without retaining ten copies of train indices."""
+    def __init__(self, labels):
+        self.labels = labels
+
+    def __iter__(self):
+        return iter(StratifiedKFold(10, shuffle=True, random_state=42).split(self.labels, self.labels))
+
+    def __len__(self):
+        return 10
+
+
 @dataclass
 class Dataset:
     path: Path
@@ -88,7 +100,7 @@ class Dataset:
     train: np.ndarray
     test: np.ndarray
     sample: np.ndarray
-    folds: list
+    folds: FoldPlan
     identity: dict
 
 
@@ -128,7 +140,7 @@ def prepare_dataset(path, fraction=None, low_memory=False):
         _, sample = train_test_split(train, test_size=fraction, random_state=42, stratify=y[train])
     if np.bincount(y[sample], minlength=len(le.classes_)).min() < 10:
         raise ValueError(f'{path}: every sampled class must contain at least 10 rows for 10-fold CV')
-    folds = list(StratifiedKFold(10, shuffle=True, random_state=42).split(sample, y[sample]))
+    folds = FoldPlan(y[sample])
     row_ids = df.index.to_numpy()
     parts = path.parts
     logical = '/'.join(parts[parts.index('Datasets') + 1:]) if 'Datasets' in parts else '/'.join(parts[-2:])

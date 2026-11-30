@@ -19,7 +19,7 @@ MODE = {'full': 'Full Features', 'ga': 'GA Features', 'rfe': 'RFE Features',
 def result_path(file, config):
     stack = config.get('stacking', {})
     export = config.get('hyperparameters_optimization', {}).get('export', {})
-    return Path(file).parent / stack.get('hpo_results_path', str(Path(export.get('results_dir', 'Hyperparameter_Optimization')) / export.get('results_filename', 'Hyperparameter_Optimization_Results.csv')))
+    return Path(file).parent / (stack.get('hpo_results_path') or str(Path(export.get('results_dir', 'Hyperparameter_Optimization')) / export.get('results_filename', 'Hyperparameter_Optimization_Results.csv')))
 
 
 def read_rows(file, config):
@@ -30,6 +30,28 @@ def read_rows(file, config):
     if 'experiment_id' not in frame or 'experiment_identity' not in frame:
         return []  # Legacy has no exact identity; never treat it as v1.
     return [row for row in frame.to_dict('records') if row.get('experiment_id') and row.get('base_csv') == Path(file).name]
+
+
+def selector_paths(file, config):
+    paths = config.get('hyperparameters_optimization', {}).get('artifact_paths', {})
+    return {strategy: Path(paths.get(strategy, Path(file).parent / 'Feature_Analysis' / relative))
+            for strategy, relative in ARTIFACTS.items()}
+
+
+def audited_pca_count(file, frame, feature_names, rows, config, models):
+    counts = set()
+    for row in rows:
+        identity = json.loads(row['experiment_identity'])
+        rep = identity.get('representation', {})
+        if rep.get('strategy') != 'pca':
+            continue
+        selected, _, _, _ = select_scoped_rows(file, frame, feature_names,
+            {'PCA Components': rep['outputs']}, [row], config, models)
+        if selected:
+            counts.add(rep['components'])
+    if len(counts) > 1:
+        raise ValueError('Ambiguous HPO PCA component specifications; select experiment IDs')
+    return next(iter(counts), None)
 
 
 def active_context(file, config, rows):
@@ -45,7 +67,9 @@ def active_context(file, config, rows):
     # Include row contents, not just names: changing best params or timing cannot reuse an old cache.
     return digest({'source': file_digest(file), 'rows': sorted(rows, key=lambda r: r['experiment_id']),
                    'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
-                   'models': config.get('models', {}), 'protocol': PROTOCOL})
+                   'models': config.get('models', {}), 'protocol': PROTOCOL,
+                   'selector_files': {strategy: [file_digest(p) if p.is_file() else None for p in (path, path.with_suffix(path.suffix + '.hpo-provenance.json'))]
+                       for strategy, path in selector_paths(file, config).items()}})
 
 
 def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, config, models):
@@ -87,6 +111,10 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
         strategy = rep['strategy']
         mode = MODE.get(strategy)
         name = identity['classifier']
+        if (row.get('source_sha256') != source or row.get('dataset_scope') != 'separate_files' or
+            row.get('feature_set_identity') != digest({'dataset': data, 'representation': rep}) or
+            row.get('cv_protocol') != PROTOCOL):
+            raise ValueError(f'HPO row scope/representation metadata conflicts with identity: {exp}')
         if row.get('strategy') != strategy or row.get('model') != name or row.get('requested_strategy') != strategy:
             raise ValueError(f'HPO row metadata conflicts with identity: {exp}')
         if mode not in features_by_mode or name not in models:
@@ -94,6 +122,8 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
         if list(features_by_mode[mode]) != rep['outputs'] or json.loads(row['ordered_features']) != rep['outputs'] or json.loads(row['input_features']) != rep['inputs']:
             print(f'HPO row skipped: ordered representation mismatch {mode}/{name} {exp}')
             continue
+        if strategy != 'pca' and rep['inputs'] != rep['outputs']:
+            raise ValueError(f'Unexpected non-PCA projection: {exp}')
         if strategy in {'full', 'pca'} and list(feature_names) != rep['inputs']:
             print(f'HPO row skipped: full input schema mismatch {mode}/{name} {exp}')
             continue
