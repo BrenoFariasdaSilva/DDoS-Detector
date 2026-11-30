@@ -12,6 +12,7 @@ import platform
 import statistics
 import sys
 import time
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -106,15 +107,21 @@ def fit_trial(estimator_class, x, y, test, truth, parameters):
     # Each actual fit seeds Torch internally. Preserve baseline behavior.
     if parameters['device'] == 'cuda':
         torch.cuda.synchronize()
+    elif parameters['device'] == 'mps':
+        torch.mps.synchronize()
     started = time.perf_counter()
     with contextlib.redirect_stdout(sys.stderr):
         estimator.fit(x, y)
     if parameters['device'] == 'cuda':
         torch.cuda.synchronize()
+    elif parameters['device'] == 'mps':
+        torch.mps.synchronize()
     fit_seconds = time.perf_counter() - started
     rng = {'cpu': digest(torch.get_rng_state().numpy())}
     if parameters['device'] == 'cuda':
         rng['cuda'] = [digest(state.cpu().numpy()) for state in torch.cuda.get_rng_state_all()]
+    elif parameters['device'] == 'mps':
+        rng['mps'] = digest(torch.mps.get_rng_state().cpu().numpy())
     state = {name: digest(tensor.detach().cpu().numpy())
              for name, tensor in estimator.model_.state_dict().items()}
     logits = estimator.predict_logits(test)
@@ -132,8 +139,8 @@ def fit_trial(estimator_class, x, y, test, truth, parameters):
 def fit_benchmark(baseline, rng, args):
     x = rng.normal(size=(args.fit_rows, args.width)).astype(np.float32)
     y = np.arange(args.fit_rows, dtype=np.int64) % args.classes
-    test = x[:min(257, len(x))].copy()
-    truth = y[:len(test)].copy()
+    test = rng.normal(size=(min(257, len(x)), args.width)).astype(np.float32)
+    truth = np.arange(len(test), dtype=np.int64) % args.classes
     widths = (32, 64, 128, 256) if args.production_architecture else (4, 8, 8, 8)
     parameters = dict(device=args.device, allow_device_fallback=False,
                       epochs=args.epochs, batch_size=args.batch_size,
@@ -157,7 +164,34 @@ def fit_benchmark(baseline, rng, args):
             'speedup': old / new, 'reduction_fraction': 1 - new / old,
             'baseline_repeatable': repeatable, 'exact_and_repeatable': exact,
             'parameters': parameters, 'input_digest': digest(x), 'target_digest': digest(y),
+            'test_input_digest': digest(test), 'test_target_digest': digest(truth),
             'outcomes': outcomes}
+
+
+def profile_candidate(args, parameters):
+    """Record a separate synthetic fit with named host stages and Torch ops."""
+    rng = np.random.default_rng(args.seed)
+    x = rng.normal(size=(args.fit_rows, args.width)).astype(np.float32)
+    y = np.arange(args.fit_rows, dtype=np.int64) % args.classes
+    activities = [torch.profiler.ProfilerActivity.CPU]
+    if args.device == 'cuda':
+        activities.append(torch.profiler.ProfilerActivity.CUDA)
+
+    def named(function, name):
+        def wrapped(*values, **kwargs):
+            with torch.profiler.record_function(name):
+                return function(*values, **kwargs)
+        return wrapped
+
+    with contextlib.ExitStack() as stack:
+        for name in ('encode_training_labels', 'gather_feature_rows', 'train_test_split'):
+            stack.enter_context(patch.object(resnet18, name,
+                named(getattr(resnet18, name), 'resnet18.' + name)))
+        stack.enter_context(patch.object(resnet18.ResNet18Classifier, 'format_features',
+            named(resnet18.ResNet18Classifier.format_features, 'resnet18.format_features')))
+        with torch.profiler.profile(activities=activities, profile_memory=True) as profiler:
+            resnet18.ResNet18Classifier(**parameters).fit(x, y)
+        profiler.export_chrome_trace(str(args.profile_output))
 
 
 def main():
@@ -177,6 +211,8 @@ def main():
     parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--class-weight', choices=('none', 'balanced'), default='none')
     parser.add_argument('--production-architecture', action='store_true')
+    parser.add_argument('--profile-output', type=Path,
+                        help='Optional isolated Chrome trace; never included in benchmark timings')
     args = parser.parse_args()
     if args.repeats < 3 or min(args.label_rows, args.gather_rows, args.fit_rows,
                               args.width, args.epochs, args.batch_size, args.threads) < 1:
@@ -197,6 +233,8 @@ def main():
                                                 args.gather_rows, args.width)
     report['fit'] = fit_benchmark(baseline, rng, args)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
+    if args.profile_output is not None:
+        profile_candidate(args, report['fit']['parameters'])
     for key, value in (*report['primitives'].items(), ('fit', report['fit'])):
         print(f'{key}: {value["speedup"]:.3f}x; exact={value["exact_and_repeatable"]}')
     if not report['fit']['exact_and_repeatable']:
