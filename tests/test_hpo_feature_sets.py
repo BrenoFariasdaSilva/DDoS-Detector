@@ -198,7 +198,10 @@ def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
     transfer_context = active_context(dataset.path, config, rows)
     config['stacking']['hpo_artifact_policy'] = 'exact'
     assert select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, prototypes)[0] == {}
-    assert active_context(dataset.path, config, rows) != transfer_context
+    exact_context = active_context(dataset.path, config, rows)
+    assert exact_context != transfer_context
+    config['stacking']['methods'] = {'feature_selection': False}
+    assert active_context(dataset.path, config, rows) != exact_context
 
 
 def test_exact_priority_and_ambiguous_fallback(data):

@@ -158,8 +158,9 @@ def active_context(file, config, rows):
     return digest({'source': file_digest(file), 'rows': sorted(rows, key=lambda r: r['experiment_id']),
                    'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
                    'models': config.get('models', {}), 'protocol': PROTOCOL,
-                   # Keep explicit exact-mode namespaces compatible with previous releases.
-                   **({'transfer_policy': TRANSFER_VERSION} if config.get('stacking', {}).get('hpo_artifact_policy', DEFAULT_POLICY) == DEFAULT_POLICY else {}),
+                   'transfer_policy': TRANSFER_VERSION,
+                   'selection_policy': config.get('stacking', {}).get('hpo_artifact_policy', DEFAULT_POLICY),
+                   'feature_selection': config.get('stacking', {}).get('methods', {}).get('feature_selection', True),
                    'selector_files': {strategy: [file_digest(p) if p.is_file() else None for p in (path, path.with_suffix(path.suffix + '.hpo-provenance.json'))]
                        for strategy, path in selector_paths(file, config).items()}})
 
