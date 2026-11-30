@@ -156,26 +156,70 @@ must use this adapter or unpack the fitted steps. Never load untrusted joblib.
 
 ## Stacking
 
-Exact is the default. Configure `stacking.hpo_results_path` if the result CSV
-was copied or its location overridden with CLI. Null resolves the HPO export
-configuration. A matching source, cleaned rows, split, labels, ordered schema,
-selector fingerprint and estimator/software contract is required. Multiple valid
-searches for the same feature/classifier require `hpo_experiment_ids` allowlist.
-If there is no compatible row, the optimized branch is skipped; defaults remain
-available and are never described as optimized. LinearSVC-substituted SVM trials
-are not applied to the ordinary SVC stacking estimator. Original-data optimized
-parameters may be used on augmented training following stacking's existing
-policy; this is not tuning on augmented data. Per-feature parameter/timing maps
-are isolated. New HPO-aware separate-file runs use `Stacking/HPO-v1-<context>`;
-legacy result/model stores are retained. The namespace includes default branches
-when v1 rows are present, so those may be rerun; default-only runs without v1
-rows retain the existing path. Existing stacking duplicate-subset suppression
-remains, so some identical method subsets may be absent from its grid. HPO still
-tunes them independently. Cache-driven historical reruns in the v1 namespace
-are not supported; ordinary resume is supported. Combined tuning and its
-persistent feature-worker consumption of v1 are not implemented. `legacy_single`
-is explicit opt-in for unambiguous single-method legacy inputs; it is not exact
-provenance. Do not enable it for reproducibility-sensitive comparisons.
+`exact_or_single` is the default. Selection is independent for each classifier:
+
+1. Prefer a validated experiment for the active feature method and ordered
+   feature schema, including the PCA input schema. More than one exact result
+   requires an explicit `hpo_experiment_ids` allowlist; never rank by test score.
+2. Without an exact match, transfer the parameters of the **sole compatible**
+   experiment for that classifier, even if its source method is not scheduled.
+   A different ordered subset of the same method is not a cross-method fallback.
+   Known position-specific constraints and incompatible feature widths are
+   rejected. If several alternative experiments remain, skip the combination.
+3. If no usable result remains, skip that optimized combination. Default-mode
+   experiments stay available; they are never labeled optimized.
+
+```yaml
+stacking:
+  hpo_artifact_policy: exact_or_single  # exact disables transfers
+  hpo_experiment_ids: []               # optional allowlist
+  hpo_results_path: null                # producer's configured CSV by default
+```
+
+For example, if HPO only tuned Full Features, GA/RFE/PCA/Extra Trees may use
+those parameters. If HPO tuned Full and GA, each gets its own exact parameters;
+RFE does not arbitrarily choose between them. The same rules apply separately
+for each classifier. Only parameters transfer, never the source training matrix,
+model binary or transformer. `hpo_parameter_sources` in CSVs and model metadata
+records the actual source experiment, source method, ordered features and
+`exact`/`fallback` selection. The reported HPO runtime is from that same source;
+it is historical optimization time, not a new tuning run. Ensemble provenance
+contains the actual eligible non-SVM members. Original-data parameters may be
+applied to augmented training, which is not tuning on augmented data.
+
+Modern artifacts must match the dataset content, scope, cleaned rows, split,
+labels, predictor schema, selector fingerprints, completed grid and software/
+estimator contract. LinearSVC substitution is not used with ordinary SVC.
+The current producer supports separate-file HPO, not combined-file HPO. Use:
+
+```bash
+python3 stacking.py --csv './Datasets/LATAM DDoS IoT/Converted/balanced_dataset_ddos.csv' \
+  --separate-files --enable-hyperparameters --feature-sets full,ga,rfe,pca,extra_trees
+```
+
+The current modern contract requires seed 42 and test size 0.2; differing split
+seeds/sizes skip optimized experiments (including later repetitions with a
+changed seed). Never treat a per-file artifact as combined-dataset HPO. Configure
+`hpo_results_path` if the CSV has been copied or its location overridden.
+
+Historical CSVs without modern identity fields remain explicit opt-in:
+`hpo_artifact_policy: legacy_single`. The reader requires one recognized
+source method for the current separate-file dataset and no duplicate normalized
+classifier keys. It uses an explicit path first, then the legacy
+`Classifiers_Hyperparameters` directory if present, then the producer path.
+It excludes modern rows, refuses ambiguous inputs and may transfer the single
+source across active modes. It labels results `legacy_same_method` or
+`legacy_fallback`, not verified exact matches; split, feature order and selector
+provenance cannot be proven. Do not use legacy transfer for strict scientific
+comparisons. No legacy and modern rows are merged.
+
+Modern HPO-aware results use `Stacking/HPO-v1-<context>` with a new policy-aware
+fingerprint; legacy opt-in uses `Stacking/HPO-legacy-<context>`. Earlier optimized
+caches remain untouched, but the new contexts may recompute companion default
+runs. Default-only execution without HPO context keeps the existing path.
+Ordinary resume is supported; historical cache-driven reruns in these namespaces
+are not. Existing duplicate-subset suppression is unchanged. Combined HPO and
+persistent feature-worker consumption of combined HPO remain unimplemented.
 
 ## Validation
 
