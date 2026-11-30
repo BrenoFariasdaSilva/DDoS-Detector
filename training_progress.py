@@ -223,7 +223,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         :return: None.
         """
 
-        while not self.stop_event.wait(self.interval_seconds):  # Wait efficiently between heartbeat records.
+        while not self.stop_event.wait(max(1.0, self.interval_seconds) if self.unit_label == "Stage" else self.interval_seconds):  # Wait efficiently between heartbeat records.
             if not self.report_heartbeat():  # Emit only when this task's shared recurring interval is due.
                 continue  # Keep waiting when a recent unit callback already consumed this interval.
 
@@ -251,7 +251,10 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     return True  # Skip training ETA output for a recovery stage.
                 completed = int(self.latest_completed_units) if self.latest_completed_units is not None else 0  # Read the latest genuine public unit count.
                 total = int(self.total_units) if self.total_units is not None else 0  # Read the configured public unit total.
-                if completed > 0 and total > completed:  # Prefer genuine public estimator units when available.
+                if self.unit_label == "Stage":  # The active stage may be much longer than earlier ones.
+                    remaining_seconds = None
+                    eta_label = "unavailable"
+                elif completed > 0 and total > completed:  # Prefer genuine public estimator units when available.
                     remaining_seconds = (elapsed_seconds / completed) * (total - completed)  # Estimate remaining time from completed units.
                     eta_label = self.duration_formatter(remaining_seconds)  # Format ETA from completed units.
                 elif self.estimated_total_seconds is not None and elapsed_seconds < self.estimated_total_seconds:  # Fall back to comparable cached runtime for heartbeat-only estimators.
@@ -260,7 +263,8 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                 else:
                     remaining_seconds = None  # Keep unavailable when no factual estimate exists.
                     eta_label = "unavailable"  # Keep unavailable when no factual estimate exists.
-                print(f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier: {self.classifier_name}{self.combination_fields} | Status: Active | Elapsed: {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} | ETA Pending Run Experiments: {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID: {os.getpid()}{self.resource_suffix()}", file=self.output_stream)  # Write contextual heartbeat with factual ETA when units exist.
+                stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
+                print(f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier: {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active | Elapsed: {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} | ETA Pending Run Experiments: {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID: {os.getpid()}{self.resource_suffix()}", file=self.output_stream)  # Write contextual heartbeat with factual ETA when units exist.
                 self.output_stream.flush()  # Flush every heartbeat immediately to detached logs.
                 if self.eta_callback is not None and not self.eta_callback_reported and eta_label != "unavailable" and eta_label != "0s":  # Notify once when heartbeat-only ETA becomes available.
                     self.eta_callback_reported = True  # Reserve the one ETA callback before external notification code.
@@ -299,7 +303,8 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                 remaining_seconds = (elapsed_seconds / completed) * (total - completed)  # Estimate remaining time only from completed real units.
                 elapsed_label = self.duration_formatter(elapsed_seconds)  # Format elapsed time through the caller's established formatter.
                 eta_label = self.duration_formatter(remaining_seconds)  # Format the unit-based ETA through the caller's established formatter.
-                print(f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier: {self.classifier_name}{self.combination_fields} | Status: Active | Elapsed: {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} | ETA Pending Run Experiments: {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID: {os.getpid()}{self.resource_suffix()}", file=self.output_stream)  # Write one active ETA row for normal in-progress output.
+                stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
+                print(f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier: {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active | Elapsed: {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} | ETA Pending Run Experiments: {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID: {os.getpid()}{self.resource_suffix()}", file=self.output_stream)  # Write one active ETA row for normal in-progress output.
                 self.output_stream.flush()  # Flush every emitted genuine progress record immediately to detached logs.
                 if self.eta_callback is not None and not self.eta_callback_reported and not is_final and eta_label != "0s":  # Notify only on the first meaningful emitted ETA.
                     self.eta_callback_reported = True  # Reserve the one ETA callback before external notification code.

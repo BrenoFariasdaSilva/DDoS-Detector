@@ -115,6 +115,7 @@ from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
 from utils.stacking.gradient_profile import fit_gradient_profiled
+from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
 from utils.stacking.combined_data import CombinedDatasetSession, CombinedRunSplits, source_signatures
 from utils.stacking.disk_forest import DiskForestTrees, append_tree, is_disk_forest, load_classifier_bundle, write_disk_forest_bundle
@@ -540,7 +541,8 @@ def build_training_progress(feature_set: Optional[str], classifier_name: str, to
     configured_minutes = active_config.get("evaluation", {}).get("training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES) if isinstance(active_config, dict) else DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES  # Read the single minutes-based progress interval with the built-in fallback.
     interval_minutes = validate_training_progress_interval_minutes(configured_minutes)  # Validate direct and merged runtime configurations at the reporter boundary.
     interval_seconds = interval_minutes * 60.0  # Convert minutes to seconds once before entering the seconds-based timing implementation.
-    resource_suffix_callback = lambda: f"{active_workers_callback() if active_workers_callback is not None else ''}{format_training_resource_suffix(read_latest_training_resource_snapshot(active_config), allow_worker_cpu=True)}"  # Read active worker count and already-collected resource data for progress rows.
+    resource_sampler = WorkerResourceSampler()
+    resource_suffix_callback = lambda: f"{active_workers_callback() if active_workers_callback is not None else ''}{format_training_resource_suffix(resource_sampler.sample(), allow_worker_cpu=True)}"  # Read active worker count and already-collected resource data for progress rows.
     return TrainingProgress(feature_set, classifier_name, calculate_execution_time, output_stream=sys.stdout, total_units=total_units, unit_label=unit_label, heartbeat=heartbeat, report_interval_seconds=interval_seconds, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, resource_suffix_callback=resource_suffix_callback, estimated_finish_suffix_callback=format_estimated_finish_time_suffix, estimated_total_seconds=estimated_total_seconds, local_combination_index=local_combination_index, local_combination_total=local_combination_total, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Pass required progress and combination context explicitly.
 
 
@@ -632,7 +634,7 @@ def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature
 
     if model_type is GradientBoostingClassifier:  # Use sklearn's public monitor callback for exact completed stages.
         total_stages = int(model.get_params(deep=False).get("n_estimators", 100))  # Read the public configured boosting-stage total.
-        progress = build_training_progress(feature_set, classifier_name, total_stages, "Stage", heartbeat=False, config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, local_combination_index=local_combination_index, local_combination_total=local_combination_total, active_workers_callback=active_workers_callback, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Create contextual genuine Gradient Boosting stage reporter.
+        progress = build_training_progress(feature_set, classifier_name, total_stages, "Stage", heartbeat=True, config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, local_combination_index=local_combination_index, local_combination_total=local_combination_total, active_workers_callback=active_workers_callback, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Create contextual genuine Gradient Boosting stage reporter.
         existing_monitor = options.get("monitor")  # Preserve any caller-supplied public monitor callback.
 
         def report_gradient_stage(stage_index, estimator, local_variables) -> bool:  # Adapt sklearn's public stage monitor
@@ -661,9 +663,14 @@ def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature
                            "hyperparameters_enabled": hyperparameters_enabled,
                            "combination_index": local_combination_index}
         with progress:  # Scope callback timing to the original blocking fit.
-            return fit_gradient_profiled(model, X_train, y_train, options, profile_directory,
-                                         profile_cfg.get("detailed_profile", False) is True or os.environ.get("DDOS_GB_DETAILED_PROFILE") == "1",
-                                         profile_context)
+            fitted = fit_gradient_profiled(model, X_train, y_train, options, profile_directory,
+                                           profile_cfg.get("detailed_profile", False) is True or os.environ.get("DDOS_GB_DETAILED_PROFILE") == "1",
+                                           profile_context)
+        try:
+            print(f"{progress.combination_prefix}[GRADIENT BOOSTING FIT] Feature Set: {progress.feature_set}{progress.combination_fields} | Completed Stages: {fitted.n_estimators_}/{total_stages} | PID: {os.getpid()}", flush=True)
+        except Exception:
+            pass
+        return fitted
 
     if model_type is RandomForestClassifier and int(model.n_jobs or 1) == 1 and not model.warm_start and not model.oob_score:  # Grow one sequential tree per exact warm-start increment.
         original_estimators = int(model.n_estimators)  # Preserve the configured forest size.
@@ -903,7 +910,7 @@ def format_training_resource_suffix(snapshot: Optional[dict] = None, allow_worke
     system_ram_total = format_training_resource_gib_number(system_total_value)  # Format total system RAM number.
     system_ram_percent = format_training_resource_percent(system_ram_percent_value)  # Format system RAM percentage.
     system_ram_label = "unavailable" if "unavailable" in (system_ram_used, system_ram_total, system_ram_percent) else f"{system_ram_used}/{system_ram_total} GiB ({system_ram_percent})"  # Format combined system RAM only when complete.
-    return f" | Worker CPU: {format_training_resource_percent(worker_cpu_value)} | System CPU: {format_training_resource_percent(system_cpu_value)} | Worker RAM: {format_training_resource_gib(worker_ram_value)} | System RAM: {system_ram_label}"  # Return required suffix fields.
+    return f" | Worker CPU: {format_training_resource_percent(worker_cpu_value)} | System CPU: {format_training_resource_percent(system_cpu_value)} | Worker RAM: {format_training_resource_gib(worker_ram_value)} | System RAM: {system_ram_label} | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS"  # Return required suffix fields.
 
 
 def format_active_workers_suffix(active_workers: Optional[Any], runnable_workers: Optional[Any]) -> str:
@@ -16241,7 +16248,7 @@ def send_feature_process_training_start_notification(status: dict, tasks_by_glob
         if eta_label == "unavailable":  # Record that this attempt needs one later factual ETA update.
             training_start_unavailable_global_ids.add(global_id)  # Track only combinations whose start notification lacked ETA.
         message_task = {**task, "active_workers": status.get("active_workers"), "runnable_workers": status.get("runnable_workers")}  # Add live worker count without mutating the plan.
-        resource_snapshot = read_latest_training_resource_snapshot(CONFIG)  # Read latest already-collected resource snapshot.
+        resource_snapshot = status.get("worker_resource_snapshot") or {}  # Read latest already-collected resource snapshot.
         telegram_msg = build_feature_process_training_start_message(message_task, dynamic_total, eta_label, resource_snapshot)  # Build message from authoritative task fields.
         try:  # Isolate Telegram transport from scientific training.
             send_telegram_message(TELEGRAM_BOT, telegram_msg)  # Send through the established coordinator-owned Telegram path.
@@ -16280,7 +16287,7 @@ def send_feature_process_training_eta_notification(status: dict, tasks_by_global
         return True  # Preserve one meaningful follow-up ETA only.
     notified_training_eta_global_ids.add(global_id)  # Reserve the sole ETA delivery attempt before external I/O.
     message_task = {**task, "active_workers": status.get("active_workers"), "runnable_workers": status.get("runnable_workers"), "estimated_finish_time": status.get("estimated_finish_time")}  # Add live worker count and ETA finish time without mutating the plan.
-    resource_snapshot = read_latest_training_resource_snapshot(CONFIG)  # Read latest already-collected resource snapshot.
+    resource_snapshot = status.get("worker_resource_snapshot") or {}  # Read latest already-collected resource snapshot.
     telegram_msg = build_feature_process_training_eta_message(message_task, dynamic_total, eta_label, resource_snapshot)  # Build message from authoritative task fields and factual ETA.
     try:  # Isolate Telegram transport from scientific training.
         send_telegram_message(TELEGRAM_BOT, telegram_msg)  # Send through the established coordinator-owned Telegram path.
@@ -21139,7 +21146,7 @@ def publish_feature_process_training_start_event(task: dict, process_payload: di
     """
 
     task["eta_pending_run_experiments_label"] = resolve_eta_pending_run_experiments_label(process_payload.get("eta_pending_run_experiments_state"))  # Capture pending-run estimate while current task remains pending.
-    status_queue.put({"status": "training_start", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": "training_start", "initial_eta": "unavailable", "pid": os.getpid(), **build_feature_process_task_status_fields(task), **build_feature_process_active_worker_status(status_state, process_payload)})  # Publish factual start metadata after final cache miss and before data loading or fit.
+    status_queue.put({"status": "training_start", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": "training_start", "initial_eta": "unavailable", "pid": os.getpid(), "worker_resource_snapshot": worker_instant_snapshot(), **build_feature_process_task_status_fields(task), **build_feature_process_active_worker_status(status_state, process_payload)})  # Publish factual start metadata after final cache miss and before data loading or fit.
 
 
 def publish_feature_process_training_eta_event(task: dict, process_payload: dict, status_queue: Any, eta_label: str, eta_seconds: Optional[float], status_state: dict) -> None:  # Publish one classifier training-ETA event
@@ -21153,7 +21160,7 @@ def publish_feature_process_training_eta_event(task: dict, process_payload: dict
     :return: None.
     """
 
-    status_queue.put({"status": "training_eta", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": "training_eta", "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds), "pid": os.getpid(), **build_feature_process_task_status_fields(task), **build_feature_process_active_worker_status(status_state, process_payload)})  # Publish factual ETA metadata after local progress logging emits it.
+    status_queue.put({"status": "training_eta", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": "training_eta", "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds), "pid": os.getpid(), "worker_resource_snapshot": worker_instant_snapshot(), **build_feature_process_task_status_fields(task), **build_feature_process_active_worker_status(status_state, process_payload)})  # Publish factual ETA metadata after local progress logging emits it.
 
 
 def await_feature_process_notification_acknowledgement(task: dict, process_payload: dict) -> None:
