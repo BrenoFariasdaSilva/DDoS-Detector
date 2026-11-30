@@ -6,13 +6,13 @@ Author      : Breno Farias da Silva
 Created     : 2025-12-08
 Description :
     This script performs hyperparameter optimization for multiple machine learning
-    classifiers using GridSearchCV on DDoS detection datasets. It uses only the
-    features selected by the Genetic Algorithm for optimal performance. The script
+    classifiers using stratified cross-validation on DDoS detection datasets. It
+    defaults to all predictive features and supports independent feature sets. The script
     evaluates Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid,
     Gradient Boosting, LightGBM, and MLP Neural Network classifiers.
 
     Key features include:
-        - Automatic loading of Genetic Algorithm selected features
+        - Validated full, GA, RFE, PCA, Extra Trees and explicit representations
         - Data preprocessing with NaN/infinite value removal and zero-variance filtering
         - Comprehensive hyperparameter search grids for each classifier
     - Cross-validation with stratified K-fold (cv=10) for robust evaluation
@@ -41,10 +41,10 @@ Dependencies:
 
 Assumptions & Notes:
     - Input CSV: last column is the target, numeric features only are used
-    - Genetic Algorithm results must be present under `Feature_Analysis/`
+    - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
-if __name__ in {"__main__", "__mp_main__"}:
+if __name__ in {"__main__", "__mp_main__"} and not any(arg in {"--help", "-h"} for arg in __import__("sys").argv[1:]):
     try:
         from setproctitle import setproctitle
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
@@ -105,6 +105,8 @@ from sklearn.svm import LinearSVC, SVC  # For Support Vector Machine models
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
 from tqdm import tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
+from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
+from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
 
@@ -134,6 +136,11 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants:
+HPO_FEATURE_SETS = ["full"]
+HPO_EXPLICIT_FEATURES = []
+HPO_ARTIFACT_PATHS = {}
+HPO_RESULTS_DIR = "Hyperparameter_Optimization"
+
 VERBOSE = False  # Default verbose setting (can be overridden via CLI args)
 LOW_MEMORY = False  # Default low_memory setting for pandas CSV loading (configurable; forced True when verbose is active)
 MODEL_EXPORT_BASE = "Hyperparameter_Optimization/Models/"
@@ -240,6 +247,10 @@ def get_default_config() -> Dict[str, Any]:
     
     return {
         "hyperparameters_optimization": {
+            "feature_sets": ["full"],
+            "explicit_features": [],
+            "missing_feature_policy": "error",
+            "artifact_paths": {},
             "execution": {
                 "verbose": False,
                 "n_jobs": -2,
@@ -376,6 +387,20 @@ def validate_hyperopt_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
     if not isinstance(results_filename, str) or not results_filename.lower().endswith(".csv"):
         raise ValueError("'results_filename' must be a CSV filename ending with '.csv'")
 
+    hp["feature_sets"] = normalize_strategies(hp.get("feature_sets", ["full"]))
+    hp["explicit_features"] = normalize_explicit(hp.get("explicit_features", []))
+    if "explicit" in hp["feature_sets"] and not hp["explicit_features"]:
+        raise ValueError("explicit requires a nonempty explicit_features list")
+    if hp.get("missing_feature_policy", "error") != "error":
+        raise ValueError("Only missing_feature_policy=error is supported")
+    paths = hp.get("artifact_paths", {})
+    if not isinstance(paths, dict) or any(k not in {"ga", "rfe", "pca", "extra_trees"} or not isinstance(v, str) or not v for k, v in paths.items()):
+        raise ValueError("artifact_paths must map selected strategies to CSV paths")
+    fraction = hp["execution"].get("sample_fraction")
+    if fraction is not None and not 0 < float(fraction) <= 1:
+        raise ValueError("sample_fraction must be in (0, 1]")
+    if int(hp["execution"].get("n_jobs", -2)) == 0:
+        raise ValueError("n_jobs cannot be zero")
     return cfg
 
 
@@ -425,6 +450,9 @@ def parse_cli_args() -> argparse.Namespace:
         parser.add_argument("--dataset-path", "--dataset_path", dest="dataset_path", type=str, default=None, help="Path to a dataset directory or single CSV file to process")  # Dataset path override
         parser.add_argument("--csv", dest="csv", type=str, default=None, help="Path to a single CSV file to process")  # Single CSV override
 
+        parser.add_argument("--feature-sets", default=None, help="Comma-separated independent strategies: full,ga,rfe,pca,extra_trees,explicit; default full")
+        parser.add_argument("--explicit-features", default=None, help='Ordered JSON array of feature names, e.g. ["Flow Duration","Packet Length"]')
+        parser.add_argument("--models", default=None, help="Comma-separated enabled classifier names (overrides YAML)")
         cli_args = parser.parse_args()  # Parse the hyperparameter-optimization arguments.
         set_runtime_process_name(cli_args.process_name, script_path=__file__)  # Apply the generated htop identity before configuration and logging initialization.
         return cli_args  # Return parsed CLI arguments.
@@ -489,6 +517,15 @@ def apply_cli_overrides_to_cfg(cfg: Dict[str, Any], args: argparse.Namespace) ->
     execution = hp.setdefault("execution", {})
     export = hp.setdefault("export", {})
     dataset_processing = hp.setdefault("dataset_processing", {})
+
+    if getattr(args, "feature_sets", None) is not None:
+        hp["feature_sets"] = normalize_strategies(args.feature_sets)
+    if getattr(args, "explicit_features", None) is not None:
+        hp["explicit_features"] = normalize_explicit(args.explicit_features)
+    if getattr(args, "models", None) is not None:
+        hp["enabled_models"] = list(dict.fromkeys(v.strip() for v in args.models.split(",") if v.strip()))
+        if not hp["enabled_models"]:
+            raise ValueError("--models must not be empty")
 
     if getattr(args, "verbose", None) is not None:
         execution["verbose"] = bool(args.verbose)
@@ -898,7 +935,7 @@ def get_files_to_process(directory_path, file_extension=".csv"):
             item_path = os.path.join(directory_path, item)  # Absolute path
             filename = os.path.basename(item_path)  # Extract just the filename
 
-            if any(ignore == filename or ignore == item_path for ignore in IGNORE_FILES):  # Verifies if file is in ignore list
+            if filename == RESULTS_FILENAME or filename.startswith((CACHE_PREFIX, PARTIAL_TRIAL_CACHE_PREFIX)) or any(ignore == filename or ignore == item_path for ignore in IGNORE_FILES):  # Verifies if file is in ignore list
                 verbose_output(
                     f"{BackgroundColors.YELLOW}Ignoring {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (listed in IGNORE_FILES){Style.RESET_ALL}"
                 )  # Verbose: ignoring file
@@ -3556,124 +3593,44 @@ def run_model_optimizations(models, csv_path, X_train_ga, y_train, dir_results_l
 
 
 def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name: str = "", cfg_dataset_path: str = ""):
-    """
-    Processes a single CSV file: loads GA-selected features, prepares the dataset,
-    applies GA-based column filtering, and runs model hyperparameter optimization.
-
-    :param csv_path: Path to dataset CSV file
-    :param dir_results_list: List to store optimization results for the directory
-    :param cfg_dataset_name: Config-level dataset key name for the CSV result column
-    :param cfg_dataset_path: Dataset directory path for the CSV result column
-    :return: None
-    """
-
-    try:
-        print(
-            f"{BackgroundColors.GREEN}Processing file: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
-        )  # Output the file being processed
-
-        dataset_name = os.path.basename(os.path.dirname(csv_path))
-        csv_dir = os.path.dirname(os.path.abspath(csv_path))  # Resolve the absolute dataset directory from the CSV path to anchor the export check relative to the dataset, matching the export path built in export_model_and_scaler.
-        export_dir = os.path.join(csv_dir, MODEL_EXPORT_BASE, dataset_name)  # Build export check path relative to dataset directory, mirroring the path constructed by export_model_and_scaler.
-        if SKIP_TRAIN_IF_MODEL_EXISTS and os.path.isdir(export_dir):
-            try:
-                existing_models = [f for f in os.listdir(export_dir) if f.endswith("_model.joblib")]
-            except Exception:
-                existing_models = []
-            if len(existing_models) >= len(ENABLED_MODELS):  # Skip only when ALL enabled classifiers already have an exported model; a partial export (e.g. only Random Forest) must not skip the remaining classifiers.
-                print(f"{BackgroundColors.YELLOW}Found exported models for all {len(ENABLED_MODELS)} enabled classifiers for {dataset_name} in {export_dir}. Skipping training as requested.{Style.RESET_ALL}")
-                return
-
-        models = get_models_and_param_grids()  # Get models and their parameter grids
-        
-        if is_fully_processed(csv_path, models):  # Verify if all models are already processed for this file
-            return  # Skip this file
-
-        print(
-            f"{BackgroundColors.GREEN}Loading Genetic Algorithm selected features...{Style.RESET_ALL}"
-        )  # Output loading message
-        ga_selected_features = extract_genetic_algorithm_features(csv_path)  # Extract GA features
-
-        dataset_bundle = load_and_prepare_dataset(csv_path)  # Load, preprocess, split, scale
-        if dataset_bundle is None:  # If loading/preprocessing failed
-            return  # Exit early
-
-        X_train_scaled, X_test_scaled, y_train, y_test, scaler, feature_names = dataset_bundle  # Unpack dataset bundle
-
-        if ga_selected_features is None or len(ga_selected_features) == 0:  # Verify if GA features are unavailable or empty
-            print(f"{BackgroundColors.YELLOW}No GA features found for {csv_path}. Using all available features.{Style.RESET_ALL}")  # Warn that pipeline falls back to full feature set
-            ga_selected_features = feature_names  # Fall back to all available dataset features
-            feature_selection_method = "All Features"  # Label selection method as full feature set fallback
-        else:  # GA features were successfully loaded
-            feature_selection_method = "Genetic Algorithm"  # Label selection method as GA-driven
-
-        valid_ga_features = [f for f in ga_selected_features if f in feature_names]  # Verify each GA feature name against the available dataset columns before applying selection
-
-        if not valid_ga_features:  # Verify if any GA features survived the column name validation filter
-            print(f"{BackgroundColors.YELLOW}[WARNING] No GA features matched dataset columns for {os.path.basename(csv_path)}. Falling back to all features.{Style.RESET_ALL}")  # Warn about feature name mismatch and activate fallback mode
-            valid_ga_features = feature_names  # Fall back to all available features to preserve pipeline execution
-            feature_selection_method = "All Features (Fallback)"  # Update selection method label to reflect fallback mode
-
-        try:  # Apply validated feature selection with KeyError protection for residual index mismatches
-            X_train_ga = np.asarray(get_feature_subset(X_train_scaled, valid_ga_features, feature_names))  # Apply validated feature subset to the scaled training set
-            X_test_ga = np.asarray(get_feature_subset(X_test_scaled, valid_ga_features, feature_names))  # Apply validated feature subset to the scaled testing set
-        except KeyError:  # Catch any residual KeyError from unexpected column index mismatch during selection
-            print(f"{BackgroundColors.YELLOW}[WARNING] KeyError during feature selection for {os.path.basename(csv_path)}. Falling back to all features.{Style.RESET_ALL}")  # Log the fallback reason with file context
-            X_train_ga = np.asarray(X_train_scaled)  # Use the full scaled training set as a safe fallback
-            X_test_ga = np.asarray(X_test_scaled)  # Use the full scaled testing set as a safe fallback
-            valid_ga_features = feature_names  # Reset to all feature names to align with the full feature fallback
-            feature_selection_method = "All Features (Fallback)"  # Update label to reflect fallback mode
-
-        print(
-            f"{BackgroundColors.GREEN}Applying feature selection ({feature_selection_method})...{Style.RESET_ALL}"
-        )  # Output the active feature selection method
-        print(
-            f"{BackgroundColors.GREEN}Training set shape after feature selection: {BackgroundColors.CYAN}{X_train_ga.shape}{Style.RESET_ALL}"
-        )  # Output training set shape
-        print(
-            f"{BackgroundColors.GREEN}Testing set shape after feature selection: {BackgroundColors.CYAN}{X_test_ga.shape}{Style.RESET_ALL}"
-        )  # Output testing set shape
-
-        if X_train_ga.shape[1] == 0:  # Verify if feature matrix is still empty after all fallback attempts
-            print(f"{BackgroundColors.YELLOW}[WARNING] Feature matrix empty after all selection attempts for {csv_path}. Falling back to full feature set.{Style.RESET_ALL}")  # Log emergency fallback due to persistent empty feature matrix
-            X_train_ga = np.asarray(X_train_scaled)  # Use the full training set as last-resort emergency fallback
-            X_test_ga = np.asarray(X_test_scaled)  # Use the full testing set as last-resort emergency fallback
-            valid_ga_features = feature_names  # Reset feature list to all features for the emergency fallback
-            feature_selection_method = "All Features (Emergency Fallback)"  # Update label for tracking the emergency fallback path
-
-        n_samples_test = X_test_ga.shape[0]  # Compute test set sample count for partial trial cache row construction
-        models_and_grids = get_models_and_param_grids()  # Get model grids
-
-        start_idx = len(dir_results_list)  # Track result insertion index
-        print(
-            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Starting hyperparameter optimization for {BackgroundColors.CYAN}{len(models_and_grids)}{BackgroundColors.GREEN} models on {BackgroundColors.CYAN}{os.path.basename(csv_path)}{BackgroundColors.GREEN}...{Style.RESET_ALL}\n"
-        )  # Output header
-
-        models = list(models_and_grids.items())  # Convert dict to list
-
-        dataset_name = os.path.basename(os.path.dirname(csv_path))  # Extract dataset directory name
-        run_model_optimizations(models, csv_path, X_train_ga, y_train, dir_results_list, scaler=scaler, dataset_name=dataset_name, dataset_path=cfg_dataset_path, cfg_dataset_name=cfg_dataset_name, feature_names=valid_ga_features, feature_selection_method=feature_selection_method, n_samples_test=n_samples_test)  # Run optimizations with validated feature selection applied
-
-        added_slice = dir_results_list[start_idx:]  # Extract slice
-        print(
-            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Optimization Summary for {BackgroundColors.CYAN}{os.path.basename(csv_path)}{BackgroundColors.GREEN}:{Style.RESET_ALL}"
-        )  # Summary header
-        print(
-            f"{BackgroundColors.GREEN}Total models optimized: {BackgroundColors.CYAN}{len(added_slice)}{Style.RESET_ALL}"
-        )  # Output count
-
-        if added_slice:  # If results exist
-            best_model = max(added_slice, key=lambda x: x["best_cv_f1_score"])  # Best model
-            print(
-                f"{BackgroundColors.GREEN}Best model: {BackgroundColors.CYAN}{best_model['model']}{Style.RESET_ALL}"
-            )  # Output model name
-            print(
-                f"{BackgroundColors.GREEN}Best CV F1 Score: {BackgroundColors.CYAN}{best_model['best_cv_f1_score']}{Style.RESET_ALL}"
-            )  # Output best score
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Resolve all requested representations before searching any model for this CSV."""
+    dataset = prepare_dataset(csv_path, HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, LOW_MEMORY)
+    representations = [resolve_representation(dataset, strategy, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS)
+                       for strategy in HPO_FEATURE_SETS]
+    models = get_models_and_param_grids()
+    unknown = set(ENABLED_MODELS) - set(models)
+    if unknown:
+        raise ValueError(f"Unknown or unavailable classifiers: {sorted(unknown)}")
+    parent = Path(csv_path).resolve().parent
+    # The configured path is authoritative. Legacy Classifiers_Hyperparameters is untouched.
+    results_path = parent / HPO_RESULTS_DIR / RESULTS_FILENAME
+    cache_root = results_path.parent / (CACHE_PREFIX + "HPO_v1")
+    export_root = parent / MODEL_EXPORT_BASE / "HPO_v1"
+    plans = {}
+    for name, (model, grid) in models.items():
+        keys, combinations, _ = expand_parameter_grid(grid)
+        plans[name] = [dict(zip(keys, combo)) for combo in combinations
+                       if is_valid_combination(name, dict(zip(keys, combo)))]
+    total = sum(map(len, plans.values())) * len(representations)
+    print(f"HPO preflight: {csv_path} | scope=separate_files | strategies={HPO_FEATURE_SETS} | "
+          f"classifiers={len(models)} | trials={total} | folds=10 | results={results_path}")
+    for representation in representations:
+        print(f"  {representation.strategy}: {len(representation.outputs)} features; provenance={representation.provenance}")
+    hardware = get_hardware_specifications()
+    hardware_label = f"{hardware['cpu_model']} | Cores: {hardware['cores']} | RAM: {hardware['ram_gb']} GB | OS: {hardware['os']}"
+    for representation in representations:
+        started = time.monotonic()
+        send_telegram_message(TELEGRAM_BOT, [f"HPO: {csv_path} | {representation.strategy} | {len(models)} classifiers"])
+        for name, (model, _) in models.items():
+            row = run_search(dataset, representation, name, model, plans[name], compute_metrics_from_predictions,
+                             cache_root, export_root, results_path, cfg_dataset_name,
+                             linear_substitution=USE_LINEAR_SVC_FOR_LINEAR_KERNEL and name == "SVM",
+                             svm_max_iter=SVM_MAX_ITER, n_jobs=N_JOBS,
+                             parallel_trials=ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS and name in NON_N_JOBS_CLASSIFIERS and not type(model).__module__.startswith("thundersvm"),
+                             skip_existing=SKIP_TRAIN_IF_MODEL_EXISTS, hardware=hardware_label)
+            dir_results_list.append(row)
+            send_telegram_message(TELEGRAM_BOT, [f"HPO complete: {representation.strategy} | {name} | F1={row['best_cv_f1_score']:.6f}"])
+        print(f"HPO {representation.strategy} completed in {time.monotonic() - started:.1f}s")
 
 
 def get_hardware_specifications():
@@ -4043,6 +4000,7 @@ def run_optimization():
             TELEGRAM_BOT,[f"Starting Classifiers Hyperparameters Optimization at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"]
         )  # Send starting message
 
+        processed_files = 0
         for dataset_name, dirpath in iterate_dataset_directories():  # Iterate valid dataset directories
             send_telegram_message(
                 TELEGRAM_BOT,[f"Processing dataset: {dataset_name}"]
@@ -4063,20 +4021,12 @@ def run_optimization():
                 send_telegram_message(
                     TELEGRAM_BOT,[f"Processing CSV file: {os.path.basename(csv_path)}"]
                 )  # Send CSV file processing message
-                try:  # Process the current csv_path inside a try/except to continue on errors
-                    process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name=dataset_name, cfg_dataset_path=dirpath)  # Process CSV end-to-end
-                except Exception as e:  # Catch any unhandled exceptions during CSV processing
-                    print(
-                        f"{BackgroundColors.RED}Unhandled error processing {csv_path}: {e}{Style.RESET_ALL}"
-                    )  # Print the exception and continue
-                    continue  # Continue to the next CSV file
+                process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name=dataset_name, cfg_dataset_path=dirpath)
+                processed_files += 1
 
-            if dir_results_list:  # If there are results
-                rep_csv_path = os.path.join(
-                    dirpath, os.path.basename(os.path.normpath(dirpath))
-                )  # Representative CSV base path
-                save_optimization_results(rep_csv_path, dir_results_list)  # Save results
 
+        if not processed_files:
+            raise ValueError("No input CSV files matched the configured datasets")
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(
             f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
@@ -4140,9 +4090,6 @@ def main():
 
     :return: None.
     """
-    if __name__ == "__main__":
-        preflight_table_images()  # Verify image output before expensive computation.
-
     args = parse_cli_args()  # Parse CLI arguments once using the unified parser
 
     config_path = str(args.config).strip() if getattr(args, "config", None) else "config.yaml"  # Resolve configuration path from CLI with default fallback
@@ -4167,7 +4114,12 @@ def main():
     global HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, USE_LINEAR_SVC_FOR_LINEAR_KERNEL, SVM_MAX_ITER  # Declare global variables for SVM performance config
     global ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS  # Declare global variable for non-n_jobs parallel execution flag
 
+    global HPO_FEATURE_SETS, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS, HPO_RESULTS_DIR
     hp = merged["hyperparameters_optimization"]  # Extract hyperparameters_optimization section
+    HPO_FEATURE_SETS = hp["feature_sets"]
+    HPO_EXPLICIT_FEATURES = hp["explicit_features"]
+    HPO_ARTIFACT_PATHS = hp.get("artifact_paths", {})
+    HPO_RESULTS_DIR = hp["export"]["results_dir"]
     exec_cfg = hp["execution"]  # Extract execution sub-section
     export = hp["export"]  # Extract export sub-section
     dp = hp.get("dataset_processing", {})  # Extract dataset processing configuration sub-section
@@ -4233,7 +4185,9 @@ if __name__ == "__main__":
         except Exception:  # Ignore logger errors during cleanup
             pass  # Continue with raising the interrupt
         raise  # Re-raise KeyboardInterrupt to allow upstream handling
-    except BaseException as e:  # Catch everything (including SystemExit) and report
+    except SystemExit:
+        raise  # argparse --help and usage errors are not experiment failures
+    except BaseException as e:  # Catch everything and report
         try:  # Try to log and notify about the fatal error
             print(f"Fatal error: {e}")  # Print the exception message to terminal for logs
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message via Telegram

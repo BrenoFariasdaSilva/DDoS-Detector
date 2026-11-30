@@ -51,6 +51,10 @@ execution: # Execution control and per-script overrides
 # Hyperparameters Optimization configuration (mandatory fields for script)
 # ------------------------------------------------------------------------------
 hyperparameters_optimization:
+  feature_sets: [full] # Independent HPO representations; ga, rfe, pca, extra_trees, explicit
+  explicit_features: [] # Ordered column names; used only when explicit is requested
+  missing_feature_policy: error # Never silently substitute full for a requested strategy
+  artifact_paths: {} # Optional strategy -> audited selector CSV path
   execution:
     verbose: false
     n_jobs: -1
