@@ -415,6 +415,10 @@ stacking: # Stacking experiment settings
     use_extra_trees: true # Enable Extra Trees Features strategy (Extra-Trees-20 feature selection)
     explicit_features: [] # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
 
+  random_forest_performance: # Exact bounded row-parallel inference; no changes to training.
+    prediction_workers: auto # auto = up to 4 resource-admitted workers; 0/1 = native; 2-8 = requested maximum, not a forced count.
+    profile: false # Optional per-call worker selection, elapsed time and fallback reason.
+
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
     detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.

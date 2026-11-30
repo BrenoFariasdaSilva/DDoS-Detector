@@ -2,6 +2,7 @@
 import ast
 import copy
 import os
+from types import SimpleNamespace
 from pathlib import Path
 import pickle
 import tempfile
@@ -19,7 +20,7 @@ from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import confusion_matrix, f1_score
 
 from utils.stacking.disk_forest import DiskForestTrees, append_tree, write_disk_forest_bundle, load_classifier_bundle
-from utils.stacking.random_forest_prediction import predict_random_forest, _resources
+from utils.stacking.random_forest_prediction import predict_random_forest, _resources, resolve_rf_prediction_settings, validate_rf_prediction_workers
 
 CONFIG = {'evaluation': {'n_jobs': 1, 'feature_extraction_n_jobs': 1, 'feature_set_workers': {}},
           'stacking': {'random_forest_performance': {'prediction_workers': 2}}}
@@ -35,8 +36,6 @@ def exact(a, b):
 
 class RandomForestPredictionTests(unittest.TestCase):
     def setUp(self):
-        env = patch.dict(os.environ, {'DDOS_RF_PREDICTION_WORKERS': '2', 'DDOS_RF_PROFILE': '0'})
-        env.start(); self.addCleanup(env.stop)
         self.X, self.y = make_classification(n_samples=303, n_features=20, n_informative=9,
                                               n_classes=3, weights=[.75, .15, .1], random_state=23)
         self.X[:, 1] = self.X[:, 0]
@@ -49,7 +48,7 @@ class RandomForestPredictionTests(unittest.TestCase):
         rows.start(); self.addCleanup(rows.stop)
 
     def candidate(self, model, X, method='predict'):
-        if (_resources() or (0, 0))[0] < 2 or (_resources() or (0, 0))[1] < 600 * 1024**2:
+        if (_resources() or (0, 0))[0] < 2 or (_resources() or (0, 0))[1] < 1500 * 1024**2:
             self.skipTest('requires admitted CPUs and memory')
         audit = {}
         out = predict_random_forest(model, X, CONFIG, method, _audit=audit)
@@ -140,13 +139,80 @@ class RandomForestPredictionTests(unittest.TestCase):
                 audit = {}
                 exact(self.model.predict(self.q), predict_random_forest(self.model, self.q, CONFIG, _audit=audit))
                 self.assertFalse(audit['applied'])
-        for value in ('0', '8', 'invalid'):
-            with patch.dict(os.environ, {'DDOS_RF_PREDICTION_WORKERS': value}), patch.object(self.model, 'predict', wraps=self.model.predict) as spy:
-                predict_random_forest(self.model, self.q, CONFIG)
+        for value in (0, 1):
+            disabled = {'stacking': {'random_forest_performance': {'prediction_workers': value}}}
+            with patch.object(self.model, 'predict', wraps=self.model.predict) as spy:
+                predict_random_forest(self.model, self.q, disabled)
                 spy.assert_called_once_with(self.q)
 
+    def test_auto_resource_caps_and_exact_outputs(self):
+        native = self.model.predict(self.q)
+        probabilities = self.model.predict_proba(self.q)
+        mib = 1024**2
+        cases = [({}, (64, 32*1024*mib), 4), ({}, (4, 32*1024*mib), 3),
+                 ({}, (2, 32*1024*mib), 2), ({}, (1, 32*1024*mib), 1),
+                 ({}, (64, 1700*mib), 4), ({}, (64, 1450*mib), 3),
+                 ({}, (64, 1300*mib), 2), ({}, (64, 1100*mib), 1),
+                 ({}, None, 1)]
+        cases.append(({'stacking': {'random_forest_performance': {'prediction_workers': 8}}}, (64, 32*1024*mib), 8))
+        cases.append((CONFIG, (64, 32*1024*mib), 2))
+        for config, resource, expected in cases:
+            for method, reference in [('predict', native), ('predict_proba', probabilities)]:
+                with self.subTest(resource=resource, expected=expected, method=method), patch(MODULE+'._resources', return_value=resource):
+                    audit = {}
+                    exact(reference, predict_random_forest(self.model, self.q, config, method, _audit=audit))
+                    self.assertEqual(audit['workers'], expected, audit)
+                    self.assertEqual(audit['applied'], expected > 1, audit)
+        with patch(MODULE+'._resources', return_value=(64, 32*1024*mib)):
+            audit = {}
+            q = self.q[:3*97]
+            exact(self.model.predict(q), predict_random_forest(self.model, q, _audit=audit))
+            self.assertEqual(audit['workers'], 3)
+
+    def test_settings_and_legacy_environment_ignored(self):
+        self.assertEqual(resolve_rf_prediction_settings({}), {'prediction_workers': 'auto', 'profile': False})
+        file_config = {'stacking': {'random_forest_performance': {'prediction_workers': 2, 'profile': True}}}
+        self.assertEqual(resolve_rf_prediction_settings(file_config, SimpleNamespace(rf_prediction_workers=None, rf_profile=None)), {'prediction_workers': 2, 'profile': True})
+        self.assertEqual(resolve_rf_prediction_settings(file_config, SimpleNamespace(rf_prediction_workers=0, rf_profile=False)), {'prediction_workers': 0, 'profile': False})
+        for value in (False, True, -1, 9, 2.0, None, 'invalid'):
+            with self.assertRaises(ValueError):
+                validate_rf_prediction_workers(value)
+        for value in (None, 'false', 1):
+            with self.assertRaises(ValueError):
+                resolve_rf_prediction_settings({'stacking': {'random_forest_performance': {'profile': value}}})
+        with patch.dict(os.environ, {'DDOS_RF_PREDICTION_WORKERS': '0', 'DDOS_RF_PROFILE': '1'}), patch(MODULE+'._resources', return_value=(64, 32*1024**3)):
+            audit = {}
+            exact(self.model.predict(self.q), predict_random_forest(self.model, self.q, _audit=audit))
+            self.assertEqual(audit['workers'], 4)
+
+    def test_cli_and_yaml_wiring(self):
+        import argparse
+        import yaml
+        root = Path(__file__).resolve().parents[1]
+        for filename in ('config.yaml', 'config.yaml.example'):
+            with (root / filename).open() as stream:
+                self.assertEqual(resolve_rf_prediction_settings(yaml.safe_load(stream)), {'prediction_workers': 'auto', 'profile': False})
+        tree = ast.parse((root/'stacking.py').read_text())
+        func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'parse_cli_args')
+        # Compile the actual option declarations without importing heavyweight app dependencies.
+        declarations = [n for n in ast.walk(func) if isinstance(n, (ast.Expr, ast.Assign)) and
+                        ('--rf-prediction-workers' in ast.unparse(n) or 'rf_profile_group' in ast.unparse(n) or
+                         'set_defaults(rf_profile=None)' in ast.unparse(n))]
+        parser = argparse.ArgumentParser()
+        exec(compile(ast.Module(body=sorted(declarations, key=lambda n: n.lineno), type_ignores=[]), '<rf cli>', 'exec'),
+             {'parser': parser, 'validate_rf_prediction_workers': validate_rf_prediction_workers})
+        args = parser.parse_args(['--rf-prediction-workers', '8', '--rf-profile'])
+        self.assertEqual(resolve_rf_prediction_settings({}, args), {'prediction_workers': 8, 'profile': True})
+        self.assertEqual(resolve_rf_prediction_settings({}, parser.parse_args([])), {'prediction_workers': 'auto', 'profile': False})
+        merge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'merge_configs')
+        assignment = next(n for n in ast.walk(merge) if isinstance(n, ast.Assign) and 'resolve_rf_prediction_settings(config, cli_args)' in ast.unparse(n))
+        config = {'stacking': {'random_forest_performance': {'prediction_workers': 2, 'profile': False}}}
+        exec(compile(ast.Module(body=[assignment], type_ignores=[]), '<rf merge>', 'exec'),
+             {'config': config, 'cli_args': args, 'resolve_rf_prediction_settings': resolve_rf_prediction_settings})
+        self.assertEqual(config['stacking']['random_forest_performance'], {'prediction_workers': 8, 'profile': True})
+
     def test_failure_and_cancellation_join_workers(self):
-        if (_resources() or (0, 0))[0] < 2 or (_resources() or (0, 0))[1] < 600 * 1024**2:
+        if (_resources() or (0, 0))[0] < 2 or (_resources() or (0, 0))[1] < 1500 * 1024**2:
             self.skipTest('requires admitted CPUs and memory')
         invalid = self.q.copy(); invalid[-1, 0] = np.inf
         with self.assertRaises(ValueError):

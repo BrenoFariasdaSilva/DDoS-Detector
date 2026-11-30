@@ -420,9 +420,9 @@ stacking: # Stacking experiment settings
     native_threads: 0 # 0 preserves original native OpenMP settings.
     profile: false # Emit per-call route, elapsed time and native pool diagnostics to stderr.
 
-  random_forest_performance: # Experimental row-parallel inference; validate on target before enabling.
-    prediction_workers: 0 # 0 = original API; 2 = bounded two-lane RAM forest inference, exclusive sequential owner only.
-    profile: false # Emit route, elapsed seconds and fallback reason to stderr.
+  random_forest_performance: # Exact bounded row-parallel inference; no changes to training.
+    prediction_workers: auto # auto = up to 4 resource-admitted workers; 0/1 = native; 2-8 = requested maximum, not a forced count.
+    profile: false # Optional per-call worker selection, elapsed time and fallback reason.
 
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.

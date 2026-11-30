@@ -117,7 +117,7 @@ from joblib import dump, load  # For exporting and loading trained models and sc
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows
 from utils.stacking.knn_prediction import predict_knn
-from utils.stacking.random_forest_prediction import predict_random_forest
+from utils.stacking.random_forest_prediction import predict_random_forest, resolve_rf_prediction_settings, validate_rf_prediction_workers
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
@@ -1340,6 +1340,11 @@ def parse_cli_args():
         parser.add_argument("--gb-profile-dir", default=None, help="Opt-in Gradient Boosting profile directory outside experiment caches")
         parser.add_argument("--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits")
         parser.add_argument("--gb-prediction-block-rows", type=int, default=None, help="Experimental serial dense GB prediction block size; 0 disables")
+        parser.add_argument("--rf-prediction-workers", type=validate_rf_prediction_workers, default=None, help="Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting")
+        rf_profile_group = parser.add_mutually_exclusive_group()
+        rf_profile_group.add_argument("--rf-profile", dest="rf_profile", action="store_true", help="Log Random Forest inference admission and timing")
+        rf_profile_group.add_argument("--no-rf-profile", dest="rf_profile", action="store_false", help="Disable Random Forest inference diagnostics")
+        parser.set_defaults(rf_profile=None)
         parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
         parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
         parser.add_argument("--skip-train-if-model-exists", dest="skip_train", action="store_true", help="Load existing models instead of retraining")
@@ -1498,7 +1503,7 @@ def get_default_stacking_config():
             "model_recovery": False,  # Disable historical persisted-model recovery unless explicitly enabled.
             "keep_trained_models": False,  # Avoid persistent classifier binaries after complete evaluation unless a consumer needs them.
             "knn_performance": {"native_threads": 0, "profile": False},  # Exact inference candidates require explicit validation and opt-in.
-            "random_forest_performance": {"prediction_workers": 0, "profile": False},  # Opt-in row-parallel inference; fitted forest remains unchanged.
+            "random_forest_performance": {"prediction_workers": "auto", "profile": False},  # Bounded, resource-admitted exact inference by default.
             "rerun_cached_experiments": 0,  # Keep normal cache resume behavior unless read-only cache-driven rerun mode is requested
             "max_cached_experiments": None,  # Leave cached-run creation unlimited unless rerun mode sets a cap.
             "experiment_runs": 1,  # Require one completed run per logical experiment by default
@@ -2870,6 +2875,7 @@ def merge_configs(defaults, file_config, cli_args):
 
     try:
         config = deep_merge_dicts(defaults, file_config)  # Merge file config into defaults
+        config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(config, cli_args)
         
         classification_mode = config.get("execution", {}).get("classification_mode", None)  # Read classification_mode from config if present
         if classification_mode is not None:  # If classification_mode was explicitly set in config
