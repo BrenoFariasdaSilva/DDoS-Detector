@@ -427,7 +427,7 @@ stacking: # Stacking experiment settings
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
     detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.
-    training_workers: 1 # Experimental exact multiclass fitting; 0/1 native, 2-4/auto after target validation.
+    training_workers: auto # Resource-admitted exact multiclass fitting (default); 0/1 native; 2-4 worker cap.
     prediction_block_rows: auto # Auto cache-sized blocks for eligible large full-width models (default); 0 native; positive integer explicit rows.
     serialize_feature_workers_for_gb: true # Cap active feature tasks at one when GB may fit; false restores legacy admission (unvalidated).
 

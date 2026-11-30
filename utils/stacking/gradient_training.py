@@ -1,8 +1,8 @@
-"""Experimental exact, bounded within-stage multiclass Gradient Boosting fitting.
+"""Exact, bounded within-stage multiclass Gradient Boosting fitting.
 
 The native stage scheduler, loss, tree fitter and terminal-region update remain
 in use. Only independent tree construction is scheduled concurrently. Private
-sklearn contracts are version/source guarded; native remains the default.
+sklearn contracts are version/source guarded; unsupported fits stay native.
 """
 from concurrent.futures import ThreadPoolExecutor
 import ast
@@ -200,11 +200,11 @@ def fit_gradient_training(model, X, y, options, fit, config=None, *, audit=None)
 
     ``fit`` accepts (model, X, y, options), e.g. the existing profile wrapper.
     No class/global monkeypatch; original estimator state is restored on exit.
-    Explicit opt-in is required pending target-version/workload validation.
+    Automatic admission is the default; explicit 0/1 retains native fitting.
     """
     config = config or {}
     setting = validate_gradient_training_workers(config.get('stacking', {}).get(
-        'gradient_boosting_performance', {}).get('training_workers', 1))
+        'gradient_boosting_performance', {}).get('training_workers', 'auto'))
     cap = 4 if setting == 'auto' else setting
     if cap < 2 or not _eligible(model, config):
         if audit is not None:

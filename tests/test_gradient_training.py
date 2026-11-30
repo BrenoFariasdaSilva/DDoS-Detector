@@ -109,22 +109,48 @@ class GradientTrainingTests(unittest.TestCase):
         settings = next(value for node in ast.walk(defaults) if isinstance(node, ast.Dict)
                         for key, value in zip(node.keys, node.values)
                         if isinstance(key, ast.Constant) and key.value == 'gradient_boosting_performance')
-        self.assertEqual(ast.literal_eval(settings)['training_workers'], 1)
+        self.assertEqual(ast.literal_eval(settings)['training_workers'], 'auto')
+        self.assertEqual(ast.literal_eval(settings)['prediction_block_rows'], 'auto')
         for name in ('config.yaml', 'config.yaml.example'):
             config = yaml.safe_load((root / name).read_text())
-            self.assertEqual(config['stacking']['gradient_boosting_performance']['training_workers'], 1)
+            self.assertEqual(config['stacking']['gradient_boosting_performance']['training_workers'], 'auto')
             self.assertEqual(config['stacking']['gradient_boosting_performance']['prediction_block_rows'], 'auto')
         merge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'merge_configs')
         body = next(n for n in ast.walk(merge) if isinstance(n, ast.Try)).body
         start = next(i for i, node in enumerate(body) if isinstance(node, ast.Assign)
                      and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'gb_train_workers')
         code = compile(ast.Module(body=body[start:start+2], type_ignores=[]), '<merge GB training>', 'exec')
-        for settings, cli, expected in [({}, None, 1), ({'training_workers': 'auto'}, None, 'auto'),
-                                        ({'training_workers': 'auto'}, 0, 0), ({'training_workers': 1}, 3, 3)]:
+        for settings, cli, expected in [({}, None, 'auto'), ({'training_workers': 'auto'}, None, 'auto'),
+                                        ({'training_workers': 0}, None, 0), ({'training_workers': 1}, None, 1),
+                                        ({'training_workers': 'auto'}, 0, 0), ({'training_workers': 1}, 3, 3),
+                                        ({'training_workers': 0}, 'auto', 'auto')]:
             namespace = dict(gb_settings=settings.copy(), cli_args=SimpleNamespace(gb_training_workers=cli),
                              validate_gradient_training_workers=gt.validate_gradient_training_workers)
             exec(code, namespace)
             self.assertEqual(namespace['gb_settings']['training_workers'], expected)
+
+    def test_default_training_admission_and_explicit_opt_out(self):
+        if not gt._supported():
+            self.skipTest('private contract not supported')
+        params = dict(random_state=18, n_estimators=2, subsample=.8)
+        baseline = GradientBoostingClassifier(**params).fit(self.X, self.y)
+        expected = signature(baseline, self.X, self.y)
+        configs = [(None, True), ({}, True), ({'stacking': {}}, True)]
+        configs.extend(({'stacking': {'gradient_boosting_performance': {
+            'training_workers': setting}}}, setting == 'auto') for setting in ('auto', 0, 1))
+        with threadpool_limits(limits=1), patch.object(gt, '_resources', return_value=(4, 16 * 1024**3)):
+            for config, parallel in configs:
+                with self.subTest(config=config):
+                    model = GradientBoostingClassifier(**params)
+                    audit = []
+                    fitted = gt.fit_gradient_training(
+                        model, self.X, self.y, {}, lambda m, X, y, kw: m.fit(X, y, **kw),
+                        config, audit=audit)
+                    self.assertIs(fitted, model)
+                    self.assertTrue(audit)
+                    self.assertEqual(any(event['workers'] > 1 for event in audit), parallel)
+                    self.assertEqual(signature(model, self.X, self.y), expected)
+                    self.assertNotIn('_fit_stage', vars(model))
 
     def test_real_stacking_integration(self):
         if not gt._supported():
