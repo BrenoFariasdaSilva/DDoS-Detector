@@ -1339,7 +1339,7 @@ def parse_cli_args():
         parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
         parser.add_argument("--gb-profile-dir", default=None, help="Opt-in Gradient Boosting profile directory outside experiment caches")
         parser.add_argument("--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits")
-        parser.add_argument("--gb-prediction-block-rows", type=validate_gradient_prediction_rows, default=None, help="Experimental serial GB inference: auto (cache-sized blocks), positive row count, or 0 (native default)")
+        parser.add_argument("--gb-prediction-block-rows", type=validate_gradient_prediction_rows, default=None, help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)")
         parser.add_argument("--rf-prediction-workers", type=validate_rf_prediction_workers, default=None, help="Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting")
         rf_profile_group = parser.add_mutually_exclusive_group()
         rf_profile_group.add_argument("--rf-profile", dest="rf_profile", action="store_true", help="Log Random Forest inference admission and timing")
@@ -1530,7 +1530,7 @@ def get_default_stacking_config():
                 "use_extra_trees": True,  # Enable Extra Trees Features strategy (Extra-Trees-20 selection)
                 "explicit_features": [],  # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
             },  # Configurable feature set strategies for evaluation
-            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": 0, "serialize_feature_workers_for_gb": True},
+            "gradient_boosting_performance": {"profile_directory": None, "detailed_profile": False, "prediction_block_rows": "auto", "serialize_feature_workers_for_gb": True},
             "memory_management": {
                 "reuse_combined_preprocessing": True,  # Reuse execution-local combined populations in the sequential grid.
                 "spill_full_feature_arrays_after_full_eval": True,  # Spill full scaled source matrices to disk-backed memmaps after the full-feature baseline when later feature modes remain.
@@ -2879,7 +2879,7 @@ def merge_configs(defaults, file_config, cli_args):
         gb_settings = config["stacking"].setdefault("gradient_boosting_performance", {})
         gb_rows = getattr(cli_args, "gb_prediction_block_rows", None)
         gb_settings["prediction_block_rows"] = validate_gradient_prediction_rows(
-            gb_settings.get("prediction_block_rows", 0) if gb_rows is None else gb_rows)
+            gb_settings.get("prediction_block_rows", "auto") if gb_rows is None else gb_rows)
         
         classification_mode = config.get("execution", {}).get("classification_mode", None)  # Read classification_mode from config if present
         if classification_mode is not None:  # If classification_mode was explicitly set in config

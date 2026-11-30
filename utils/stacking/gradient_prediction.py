@@ -1,4 +1,4 @@
-"""Experimental bounded dense Gradient Boosting prediction using public APIs.
+"""Bounded dense Gradient Boosting prediction using public APIs.
 
 No change to the fitted model, tree accumulation order or input precision.
 Only row-independent sklearn default/zero initializers are supported. The
@@ -24,7 +24,7 @@ _AUTO_MIN_QUERY_ROWS = 65536
 
 
 def validate_gradient_prediction_rows(value):
-    """Accept an explicit row count, zero (native), or the opt-in auto mode."""
+    """Accept an explicit row count, zero (native), or the default auto mode."""
     if type(value) is str and value == 'auto':
         return value
     if type(value) is str and value.isascii() and value.isdecimal():
@@ -65,7 +65,7 @@ def automatic_gradient_prediction_rows(model, X):
     return rows if len(X) >= 2 * rows else 0
 
 
-def predict_gradient_bounded(model, X, block_rows=0, method='predict', *, cancellation_check=None):
+def predict_gradient_bounded(model, X, block_rows='auto', method='predict', *, cancellation_check=None):
     """Call the original method per bounded row block on supported inputs.
 
     Unsupported inputs (including dataframes, sparse, custom init, unfitted or
@@ -106,7 +106,7 @@ def predict_gradient_bounded(model, X, block_rows=0, method='predict', *, cancel
 def gradient_prediction_rows(config):
     """Resolve the legacy environment override and explicit operational setting."""
     env = os.environ.get('DDOS_GB_PREDICTION_BLOCK_ROWS')
-    value = (config or {}).get('stacking', {}).get('gradient_boosting_performance', {}).get('prediction_block_rows', 0)
+    value = (config or {}).get('stacking', {}).get('gradient_boosting_performance', {}).get('prediction_block_rows', 'auto')
     try:
         if env is not None and env != 'auto':
             return max(0, int(env))  # Preserve legacy integer environment parsing.

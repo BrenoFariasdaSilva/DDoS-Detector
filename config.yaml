@@ -422,7 +422,7 @@ stacking: # Stacking experiment settings
   gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
     profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
     detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.
-    prediction_block_rows: 0 # Experimental bounded dense GB prediction; 0 keeps original full-input prediction.
+    prediction_block_rows: auto # Auto cache-sized blocks for eligible large full-width models (default); 0 native; positive integer explicit rows.
     serialize_feature_workers_for_gb: true # Cap active feature tasks at one when GB may fit; false restores legacy admission (unvalidated).
 
   memory_management: # Memory lifecycle controls for large feature-selection grids

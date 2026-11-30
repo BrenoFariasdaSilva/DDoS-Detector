@@ -2,12 +2,14 @@
 import ast
 import pickle
 import tempfile
+from types import SimpleNamespace
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+import yaml
 from scipy.sparse import csr_matrix
 from sklearn.datasets import make_classification
 from sklearn.dummy import DummyClassifier
@@ -120,12 +122,46 @@ class AutoPredictionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_gradient_prediction_rows(value)
         with patch.dict('os.environ', {}, clear=True):
-            self.assertEqual(gradient_prediction_rows({}), 0)
+            for config in (None, {}, {'stacking': {}}, {'stacking': {'gradient_boosting_performance': {}}}):
+                self.assertEqual(gradient_prediction_rows(config), 'auto')
+            self.assertEqual(gradient_prediction_rows({'stacking': {'gradient_boosting_performance': {'prediction_block_rows': 0}}}), 0)
             self.assertEqual(gradient_prediction_rows(CONFIG), 'auto')
         with patch.dict('os.environ', {'DDOS_GB_PREDICTION_BLOCK_ROWS': '0'}):
             self.assertEqual(gradient_prediction_rows(CONFIG), 0)
         with patch.dict('os.environ', {'DDOS_GB_PREDICTION_BLOCK_ROWS': '+37'}):
             self.assertEqual(gradient_prediction_rows(CONFIG), 37)
+
+    def test_default_configuration_and_cli_precedence(self):
+        root = Path(__file__).resolve().parents[1]
+        tree = ast.parse((root / 'stacking.py').read_text())
+        defaults = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config')
+        settings = next(value for node in ast.walk(defaults) if isinstance(node, ast.Dict)
+                        for key, value in zip(node.keys, node.values)
+                        if isinstance(key, ast.Constant) and key.value == 'gradient_boosting_performance')
+        self.assertEqual(ast.literal_eval(settings)['prediction_block_rows'], 'auto')
+        for name in ('config.yaml', 'config.yaml.example'):
+            config = yaml.safe_load((root / name).read_text())
+            self.assertEqual(config['stacking']['gradient_boosting_performance']['prediction_block_rows'], 'auto')
+        merge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'merge_configs')
+        stmts = next(n for n in ast.walk(merge) if isinstance(n, ast.Try)).body[2:5]
+        code = compile(ast.Module(body=stmts, type_ignores=[]), '<merge GB settings>', 'exec')
+        for file_settings, cli_value, expected in (({}, None, 'auto'), ({'prediction_block_rows': 0}, None, 0),
+                ({'prediction_block_rows': 0}, 'auto', 'auto'), ({'prediction_block_rows': 'auto'}, 0, 0),
+                ({'prediction_block_rows': 'auto'}, 123, 123)):
+            config = {'stacking': {'gradient_boosting_performance': file_settings.copy()}}
+            namespace = dict(config=config, cli_args=SimpleNamespace(gb_prediction_block_rows=cli_value),
+                             validate_gradient_prediction_rows=validate_gradient_prediction_rows)
+            exec(code, namespace)
+            self.assertEqual(config['stacking']['gradient_boosting_performance']['prediction_block_rows'], expected)
+
+    def test_default_dispatch_and_explicit_native(self):
+        expected = self.model.predict(self.query)
+        with patch.object(self.model, 'predict', wraps=self.model.predict) as spy:
+            exact(expected, predict_gradient_bounded(self.model, self.query))
+            self.assertGreater(spy.call_count, 1)
+        with patch.object(self.model, 'predict', wraps=self.model.predict) as spy:
+            exact(expected, predict_gradient_bounded(self.model, self.query, 0))
+            spy.assert_called_once_with(self.query)
 
     def test_actual_individual_dispatch(self):
         path = Path(__file__).resolve().parents[1] / 'stacking.py'
