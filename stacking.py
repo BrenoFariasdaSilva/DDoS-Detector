@@ -162,7 +162,10 @@ from autoencoder import AutoencoderClassifier  # Import the standalone sklearn-c
 from lstm import LSTMClassifier  # Import the standalone sklearn-compatible supervised LSTM sequence classifier
 from training_progress import DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES, TrainingProgress, XGBoostProgressCallback, format_training_combination_fields, format_training_combination_prefix, format_training_feature_set, interactive_terminal_attached  # Import reusable training progress infrastructure.
 from utils.stacking.shap import aggregate_mean_shap_importance, build_kernel_explainer, build_shap_progress_description, compute_shap_values_with_context, create_shap_progress_wrapper, describe_raw_shap_result, get_shap_prediction_function, normalize_shap_output, resolve_model_class_count, resolve_shap_progress_target, sample_shap_test_data, select_shap_explainer, supports_predict_proba  # Re-export stateless SHAP utilities.
-from utils.hpo_stacking import SCOPED as HPO_SCOPED, active_context as hpo_active_context, read_rows as read_hpo_rows, select_scoped_rows, audited_pca_count
+from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFAULT_POLICY,
+                                SCOPED_POLICIES as HPO_SCOPED_POLICIES, POLICIES as HPO_POLICIES,
+                                active_context as hpo_active_context, read_rows as read_hpo_rows,
+                                select_scoped_rows, audited_pca_count, parameter_sources, result_sources)
 from utils.stacking.planning import models_for_feature, FEATURE_SET_WORKER_KEYS, build_evaluation_plan, build_feature_process_metadata, resolve_feature_set_worker_key, retain_stacking_classifier_plan  # Re-export pure evaluation planning utilities.
 from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
     write_run_metrics_summary,  # Import the utility-owned summary writer.
@@ -1437,7 +1440,7 @@ def get_default_stacking_config():
             "skip_combinations": [],  # User-defined combination skip rules, empty by default.
             "only_combinations": [],  # User-defined combination allowlist rules, empty by default.
             "auto_restart_on_oom": True,  # Automatically relaunch with an exact skip rule after confirmed persistent-worker OOM.
-            "hpo_artifact_policy": "exact",  # Require feature-scoped v1 identity; legacy_single is explicit opt-in.
+            "hpo_artifact_policy": HPO_DEFAULT_POLICY,  # Exact match, otherwise one validated transferable experiment per classifier.
             "hpo_experiment_ids": [],  # Optional exact experiment allowlist to resolve multiple compatible searches.
             "hyperparameters_filename": "Hyperparameter_Optimization_Results.csv",  # Hyperparameter results CSV filename
             "cache_prefix": "Cache_",  # Prefix for cached model files
@@ -6804,10 +6807,10 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
             config = CONFIG  # Use global CONFIG
         config.setdefault("stacking", {})["hyperparameter_optimization_runtime_s_by_model"] = {}  # Reset HP timings for this dataset context.
         stack_cfg = config.get("stacking", {})
-        policy = stack_cfg.get("hpo_artifact_policy", "exact")
-        if policy not in {"exact", "legacy_single"}:
-            raise ValueError("stacking.hpo_artifact_policy must be exact or legacy_single")
-        if policy == "exact":
+        policy = stack_cfg.get("hpo_artifact_policy", HPO_DEFAULT_POLICY)
+        if policy not in HPO_POLICIES:
+            raise ValueError("stacking.hpo_artifact_policy must be exact_or_single, exact or legacy_single")
+        if policy in HPO_SCOPED_POLICIES:
             # The unscoped API cannot select a modern row without actual features and split.
             if stack_cfg.get("combined_files_evaluation", True) and read_hpo_rows(csv_path, config):
                 print("HPO: per-file optimized parameters are unavailable for combined-scope stacking; skipping optimized mode")
@@ -10145,7 +10148,10 @@ def build_runtime_phase_fields(config: Optional[dict], feature_set_name: str, mo
     """
 
     runtime_stats = training_ram_stats or {}  # Use empty runtime stats when caller has no mutable timing holder.
+    config = CONFIG if config is None else config
+    sources = result_sources(config, feature_set_name, model_name, hyperparameters_enabled)
     return {  # Build all phase fields in canonical result names.
+        **({"hpo_parameter_sources": sources} if sources else {}),
         "preprocessing_time_s": read_preprocessing_runtime(config, preprocessing_time_s),  # Use current preprocessing timing only.
         "feature_selection_time_s": read_feature_selection_runtime(config, feature_set_name),  # Use exact selected feature artifact timing when known.
         "hyperparameter_optimization_time_s": read_hyperparameter_runtime(config, model_name, hyperparameters_enabled, feature_set_name),  # Use exact matched HP artifact timing when known.
@@ -10207,11 +10213,11 @@ def get_stacking_results_csv_columns(config: Optional[dict] = None) -> List[str]
     if config is None:  # Use global configuration when no configuration is provided.
         config = CONFIG  # Assign the global configuration reference.
 
-    configured_columns = config.get("stacking", {}).get("results_csv_columns")  # Read configured final results columns.
-    if isinstance(configured_columns, list) and configured_columns:  # Verify that a non-empty configured list is available.
-        return list(configured_columns)  # Return a defensive copy of the configured order.
-
-    return list(get_default_stacking_config()["results_csv_columns"])  # Return the default final results order.
+    configured_columns = config.get("stacking", {}).get("results_csv_columns")
+    columns = list(configured_columns) if isinstance(configured_columns, list) and configured_columns else list(get_default_stacking_config()["results_csv_columns"])
+    if config.get("stacking", {}).get("hpo_context") and "hpo_parameter_sources" not in columns:
+        columns.append("hpo_parameter_sources")
+    return columns
 
 
 def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
@@ -10225,11 +10231,11 @@ def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
     if config is None:  # Use global configuration when no configuration is provided.
         config = CONFIG  # Assign the global configuration reference.
 
-    configured_columns = config.get("stacking", {}).get("cache_results_csv_columns")  # Read configured temporary cache columns.
-    if isinstance(configured_columns, list) and configured_columns:  # Verify that a non-empty configured list is available.
-        return list(configured_columns)  # Return a defensive copy of the configured cache order.
-
-    return list(get_default_stacking_config()["cache_results_csv_columns"])  # Return the default temporary cache order.
+    configured_columns = config.get("stacking", {}).get("cache_results_csv_columns")
+    columns = list(configured_columns) if isinstance(configured_columns, list) and configured_columns else list(get_default_stacking_config()["cache_results_csv_columns"])
+    if config.get("stacking", {}).get("hpo_context") and "hpo_parameter_sources" not in columns:
+        columns.append("hpo_parameter_sources")
+    return columns
 
 
 def result_file_schema_is_current(
@@ -10872,6 +10878,11 @@ def deserialize_cache_dataframe(df_cache: pd.DataFrame) -> dict:
             "Hardware": cache_row_value("Hardware", None),  # Restore optional hardware metadata.
         }  # Complete the compatible production result entry.
 
+        for column in PHASE_RUNTIME_COLUMNS:
+            if column in row.index:
+                result_entry[column] = coerce_runtime_seconds(cache_row_value(column))
+        if "hpo_parameter_sources" in row.index and cache_row_value("hpo_parameter_sources") is not None:
+            result_entry["hpo_parameter_sources"] = str(cache_row_value("hpo_parameter_sources"))
         cache_dict[cache_key] = result_entry  # Register the latest row for this resume identity.
 
     return cache_dict  # Return all validated and deserialized cache entries.
@@ -13684,6 +13695,7 @@ def build_classifier_result_entry(model_class, file, execution_mode_str, attack_
             "preprocessing_time_s": runtime_fields.get("preprocessing_time_s"),  # Preprocessing runtime in seconds.
             "feature_selection_time_s": runtime_fields.get("feature_selection_time_s"),  # Feature-selection runtime in seconds.
             "hyperparameter_optimization_time_s": runtime_fields.get("hyperparameter_optimization_time_s"),  # Hyperparameter optimization runtime in seconds.
+            **({"hpo_parameter_sources": runtime_fields["hpo_parameter_sources"]} if runtime_fields.get("hpo_parameter_sources") else {}),
             "training_time_s": runtime_fields.get("training_time_s"),  # Model fit runtime in seconds.
             "inference_time_s": runtime_fields.get("inference_time_s"),  # Model prediction runtime in seconds.
             "cv_method": "StratifiedKFold(n_splits=10)",  # Cross-validation method description
@@ -14276,7 +14288,7 @@ def persist_best_result_artifacts(result_entry: dict, y_true: Any, y_pred: Any, 
         label_mapping = {"confusion_matrix_order": class_names, "classification_report_order": class_names, "encoded_to_class": [{"encoded_label": encoded_label, "class_label": class_name} for encoded_label, class_name in zip(encoded_labels, class_names)]}  # Record exact matrix, report, and encoder ordering.
         with open(temporary_directory / "class_label_mapping.json", "w", encoding="utf-8") as mapping_file:  # Open staged label mapping destination.
             json.dump(label_mapping, mapping_file, indent=2, sort_keys=True, allow_nan=False)  # Persist deterministic label interpretation metadata.
-        metadata = {"artifact_identity": artifact_identity, "metrics": {field: result_entry.get(field) for field in ("accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "per_class_f1_scores", "fpr", "fnr")}, "experiment": {field: result_entry.get(field) for field in ("dataset", "execution_mode", "attack_types_combined", "feature_set", "classifier_type", "model_name", "model", "hyperparameter_mode", "experiment_id", "experiment_run", "experiment_mode", "augmentation_ratio", "data_augmentation_enabled", "n_features", "n_samples_train", "n_samples_test", "cv_method", "hyperparameters", "features_list")}, "timings_seconds": {field: result_entry.get(field) for field in ("elapsed_time_s", *PHASE_RUNTIME_COLUMNS)}, "configuration": {"evaluation": {field: config.get("evaluation", {}).get(field) for field in ("random_state", "test_size", "cv_folds", "n_jobs", "feature_extraction_n_jobs")}, "methods": config.get("stacking", {}).get("methods", {})}, "confusion_matrix_normalization": "Each row is divided by its true-class support; zero-support rows remain zero.", "class_labels_file": "class_label_mapping.json"}  # Store canonical metrics, identity, timing, and reproducibility configuration.
+        metadata = {"artifact_identity": artifact_identity, "metrics": {field: result_entry.get(field) for field in ("accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "per_class_f1_scores", "fpr", "fnr")}, "experiment": {field: result_entry.get(field) for field in ("dataset", "execution_mode", "attack_types_combined", "feature_set", "classifier_type", "model_name", "model", "hyperparameter_mode", "experiment_id", "experiment_run", "experiment_mode", "augmentation_ratio", "data_augmentation_enabled", "n_features", "n_samples_train", "n_samples_test", "cv_method", "hyperparameters", "features_list", "hpo_parameter_sources")}, "timings_seconds": {field: result_entry.get(field) for field in ("elapsed_time_s", *PHASE_RUNTIME_COLUMNS)}, "configuration": {"evaluation": {field: config.get("evaluation", {}).get(field) for field in ("random_state", "test_size", "cv_folds", "n_jobs", "feature_extraction_n_jobs")}, "methods": config.get("stacking", {}).get("methods", {})}, "confusion_matrix_normalization": "Each row is divided by its true-class support; zero-support rows remain zero.", "class_labels_file": "class_label_mapping.json"}  # Store canonical metrics, identity, timing, and reproducibility configuration.
         with open(temporary_directory / "experiment_metrics_metadata.json", "w", encoding="utf-8") as metadata_file:  # Open staged experiment metadata destination.
             json.dump(normalize_metadata_for_json(metadata), metadata_file, indent=2, sort_keys=True, allow_nan=False)  # Persist deterministic metadata without invented values.
         if final_directory.exists():  # Avoid mixing or overwriting an existing deterministic bundle.
@@ -22518,9 +22530,12 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
         try:  # Protect individual-file orchestration
             config = base_config  # Reset per-file configuration before optional destination run selection.
             hpo_rows = []
-            if hp_toggle and config.get("stacking", {}).get("hpo_artifact_policy", "exact") == "exact" and not config.get("stacking", {}).get("automl_only", False):
+            hpo_policy = config.get("stacking", {}).get("hpo_artifact_policy", HPO_DEFAULT_POLICY)
+            if hp_toggle and hpo_policy not in HPO_POLICIES:
+                raise ValueError("stacking.hpo_artifact_policy must be exact_or_single, exact or legacy_single")
+            if hp_toggle and hpo_policy in HPO_SCOPED_POLICIES and not config.get("stacking", {}).get("automl_only", False):
                 hpo_rows = read_hpo_rows(file, config)
-                if hpo_rows and config.get("evaluation", {}).get("random_state", 42) == 42:
+                if hpo_rows and config.get("evaluation", {}).get("random_state", 42) == 42 and config.get("evaluation", {}).get("test_size", .2) == .2:
                     if rerun_cached_experiments:
                         raise ValueError("Cache-driven reruns are not supported with feature-aware HPO; use ordinary resume")
                     context = hpo_active_context(file, config, hpo_rows)
@@ -22531,7 +22546,7 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
                         stack_cfg["hpo_context"] = context
                         print(f"Feature-aware HPO stacking namespace: {stack_cfg['results_dir']}")
                 elif hpo_rows:
-                    print("HPO optimized mode skipped for a different stacking split seed; default mode remains available")
+                    print("HPO optimized mode skipped for a different stacking split seed or test size; default mode remains available")
                     hpo_rows = []
 
             if config.get("stacking", {}).get("automl_only", False):  # Bypass the regular separate-file grid in isolated AutoML mode.
@@ -22615,15 +22630,16 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
                 descriptors = build_feature_process_metadata(feature_names, ga_sel, pca_n, rfe_sel, extra_trees_sel)
                 explicit = config.get("stacking", {}).get("feature_sets_config", {}).get("explicit_features", [])
                 lookup = {sanitize_feature_name(name): name for name in feature_names}
-                descriptors["Explicit Features"] = {"feature_names": [lookup[sanitize_feature_name(name)] for name in explicit if sanitize_feature_name(name) in lookup]}
+                descriptors["Explicit Features"] = {"feature_names": list(dict.fromkeys(lookup[sanitize_feature_name(name)] for name in explicit if sanitize_feature_name(name) in lookup))}
                 feature_map = {mode: descriptors[mode]["feature_names"] for mode in feature_mode_names}
                 scoped_models, scoped_params, scoped_timing, scoped_ids = select_scoped_rows(file, df_original, feature_names, feature_map, hpo_rows, config, default_models)
                 if scoped_models:
                     config["stacking"]["hpo_runtime_by_feature"] = scoped_timing
                     config["stacking"]["hpo_ids_by_feature"] = scoped_ids
+                    config["stacking"]["hpo_sources_by_feature"] = parameter_sources(scoped_ids, hpo_rows)
                     hp_runs.append((True, {HPO_SCOPED: scoped_models}, {HPO_SCOPED: scoped_params}))
                 else:
-                    print("HPO: no exact compatible optimized feature/classifier rows; default experiments only")
+                    print("HPO: no compatible optimized feature/classifier rows; default experiments only")
             elif hp_toggle and config.get("stacking", {}).get("hpo_artifact_policy") == "legacy_single":
                 optimized_models, optimized_params = build_optimized_hyperparameter_models(file, config=config)
                 if optimized_models:
@@ -22708,6 +22724,8 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
                 base_models = models_for_feature(base_models, feature_mode_name)
                 hp_params_map = models_for_feature(hp_params_map, feature_mode_name)
                 group_models, _, planned_classifier_names = filter_models_for_plan_group(base_models, evaluation_plan, feature_mode_name, hyperparameters_enabled, augmentation_ratio)  # Restrict current group to eligible classifiers.
+                if hyperparameters_enabled and config.get("stacking", {}).get("hpo_sources_by_feature") and "StackingClassifier" in planned_classifier_names:
+                    group_models = base_models  # The evaluator filters individual tasks itself; preserve all validated ensemble members.
                 hp_label = "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"  # Build explicit active HP label
                 send_telegram_message(TELEGRAM_BOT, [f"[SEPARATE_FILES] Starting {hp_label} grid | file: {os.path.basename(file)}"])  # Announce active HP grid
                 if augmentation_ratio is None:  # Execute original-data slice without touching augmented contents.

@@ -14,7 +14,8 @@ from sklearn.tree import DecisionTreeClassifier
 from utils.hpo_features import (ARTIFACTS, PROTOCOL, digest, file_digest, normalize_explicit,
                                 normalize_strategies, prepare_dataset, resolve_representation)
 from utils.hpo_search import experiment_identity, predict_raw, run_search
-from utils.hpo_stacking import select_scoped_rows, read_rows
+from utils.hpo_stacking import select_scoped_rows, read_rows, active_context, parameter_sources, result_sources, audited_pca_count
+from utils.stacking.planning import build_evaluation_plan, models_for_feature
 
 
 @pytest.fixture
@@ -160,4 +161,92 @@ def test_help_is_dependency_free_and_config_defaults():
     for name in ['config.yaml','config.yaml.example']:
         cfg = yaml.safe_load((root/name).read_text())
         assert cfg['hyperparameters_optimization']['feature_sets'] == ['full']
-        assert cfg['stacking']['hpo_artifact_policy'] == 'exact'
+        assert cfg['stacking']['hpo_artifact_policy'] == 'exact_or_single'
+
+
+
+def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
+    dataset, frame = data
+    row = search(dataset, resolve_representation(dataset, 'full'), grid=[{'max_depth': 2}])
+    config = {'stacking': {'combined_files_evaluation': False}}
+    prototypes = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
+    # The source is not even scheduled: use only parameters, never its matrix.
+    targets = {'GA Features': ['A', 'B'], 'RFE Features': ['C'], 'PCA Components': ['PC1', 'PC2'],
+               'Extra Trees Features': ['B', 'C'], 'Explicit Features': ['C', 'A']}
+    rows = read_rows(dataset.path, config)
+    models, params, times, ids = select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, prototypes)
+    assert set(models) == set(targets)
+    for target in targets:
+        assert params[target]['Decision Tree']['max_depth'] == 2
+        assert times[target]['Decision Tree'] == float(row['elapsed_time_s'])
+        assert ids[target]['Decision Tree'] == row['experiment_id']
+    assert models['GA Features']['Decision Tree'] is not models['RFE Features']['Decision Tree']
+    assert prototypes['Decision Tree'].max_depth is None
+    config['stacking']['hpo_sources_by_feature'] = parameter_sources(ids, rows)
+    source = json.loads(result_sources(config, 'GA Features', 'Decision Tree', True))['Decision Tree']
+    assert source == {'experiment_id': row['experiment_id'], 'source_feature_set': 'Full Features',
+                      'source_ordered_features': ['A','B','C'], 'selection': 'fallback'}
+    assert json.loads(result_sources(config, 'GA Features', 'StackingClassifier', True))['Decision Tree'] == source
+    assert result_sources(config, 'GA Features', 'Decision Tree', False) is None
+    scoped = {'__hpo_by_feature__': models}
+    plan = build_evaluation_plan([(False, prototypes, {}), (True, scoped, {'__hpo_by_feature__': params})], [None, .25], list(targets), True)
+    for target in targets:
+        assert (target, True, None, 'Decision Tree') in plan
+        assert (target, True, .25, 'StackingClassifier') in plan
+        assert models_for_feature(scoped, target)['Decision Tree'].max_depth == 2
+    assert audited_pca_count(dataset.path, frame, ['A','B','C'], rows, config, prototypes) is None
+    transfer_context = active_context(dataset.path, config, rows)
+    config['stacking']['hpo_artifact_policy'] = 'exact'
+    assert select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, prototypes)[0] == {}
+    assert active_context(dataset.path, config, rows) != transfer_context
+
+
+def test_exact_priority_and_ambiguous_fallback(data):
+    dataset, frame = data
+    config = {'stacking': {'combined_files_evaluation': False}}
+    model = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
+    full = search(dataset, resolve_representation(dataset, 'full'), grid=[{'max_depth': 1}])
+    artifact(dataset, 'ga')
+    ga = search(dataset, resolve_representation(dataset, 'ga'), grid=[{'max_depth': 3}])
+    rows = read_rows(dataset.path, config)
+    targets = {'Full Features': ['A','B','C'], 'GA Features': ['B','A'], 'RFE Features': ['C']}
+    for ordered_rows in (rows, list(reversed(rows))):
+        _, params, _, ids = select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, ordered_rows, config, model)
+        assert set(params) == {'Full Features','GA Features'}
+        assert params['Full Features']['Decision Tree']['max_depth'] == 1
+        assert params['GA Features']['Decision Tree']['max_depth'] == 3
+        assert ids['GA Features']['Decision Tree'] == ga['experiment_id']
+    # Explicit experiment allowlist resolves ambiguity without comparing test scores.
+    config['stacking']['hpo_experiment_ids'] = [ga['experiment_id']]
+    _, params, _, ids = select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, model)
+    assert set(params) == set(targets) and all(v['Decision Tree'] == ga['experiment_id'] for v in ids.values())
+    # Never claim same-method but different ordered columns as exact or cross-method fallback.
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], {'GA Features':['A','B']}, rows, config, model)[0]
+    # Stale source evidence is not transferable.
+    path = dataset.path.parent / 'Feature_Analysis' / ARTIFACTS['ga']
+    path.write_text(path.read_text() + '\n')
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, model)[0]
+    config['stacking']['hpo_experiment_ids'] = [full['experiment_id']]
+    config['evaluation'] = {'random_state': 43}
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, model)[0]
+    config['evaluation'] = {'test_size': .3}
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], targets, rows, config, model)[0]
+
+
+def test_multiple_grids_and_other_classifiers_do_not_supply_ambiguous_fallback(data):
+    dataset, frame = data
+    rep = resolve_representation(dataset, 'full')
+    first = search(dataset, rep, grid=[{'max_depth': 1}])
+    search(dataset, rep, grid=[{'max_depth': 2}])
+    config = {'stacking': {'combined_files_evaluation': False}}
+    model = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
+    rows = read_rows(dataset.path, config)
+    with pytest.raises(ValueError, match='Ambiguous exact'):
+        select_scoped_rows(dataset.path, frame, ['A','B','C'], {'Full Features':['A','B','C']}, rows, config, model)
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], {'GA Features':['A']}, rows, config, model)[0]
+    config['stacking']['hpo_experiment_ids'] = [first['experiment_id']]
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], {'GA Features':['A']}, rows, config, {'Other classifier': model['Decision Tree']})[0]
+    # Even a same-name file with different content must never be used as fallback.
+    frame.loc[0, 'A'] += 1
+    frame.to_csv(dataset.path, index=False)
+    assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], {'GA Features':['A']}, rows, config, model)[0]

@@ -383,7 +383,7 @@ stacking: # Stacking experiment settings
   combined_files_results_filename: "Stacking_Classifiers_CombinedFiles_Results.csv" # Results CSV filename for combined_files mode
   augmentation_comparison_filename: "Data_Augmentation_Comparison_Results.csv" # Data augmentation experiments results CSV
   hyperparameters_filename: "Hyperparameter_Optimization_Results.csv" # Hyperparameter tuning results filename
-  hpo_artifact_policy: exact # exact feature identity; legacy_single is explicit opt-in
+  hpo_artifact_policy: exact_or_single # exact match first; otherwise one validated source per classifier; exact and legacy_single also supported
   hpo_experiment_ids: [] # Optional exact experiment allowlist
   hpo_results_path: null # null uses HPO export directory and filename
 
