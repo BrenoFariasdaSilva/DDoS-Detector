@@ -250,3 +250,50 @@ def test_multiple_grids_and_other_classifiers_do_not_supply_ambiguous_fallback(d
     frame.loc[0, 'A'] += 1
     frame.to_csv(dataset.path, index=False)
     assert not select_scoped_rows(dataset.path, frame, ['A','B','C'], {'GA Features':['A']}, rows, config, model)[0]
+
+
+def test_legacy_single_source_transfer_and_ambiguity(data):
+    from utils.hpo_stacking import read_legacy_rows, scope_legacy_models, legacy_context
+    dataset, _ = data
+    path = dataset.path.parent / 'Classifiers_Hyperparameters' / 'Hyperparameter_Optimization_Results.csv'
+    path.parent.mkdir()
+    row = {'base_csv': dataset.path.name, 'dataset_path': str(dataset.path.parent),
+           'model': 'Decision Tree', 'feature_selection_method': 'Genetic Algorithm',
+           'best_params': '{"max_depth": 3}', 'elapsed_time_s': '1.25'}
+    config = {'stacking': {'combined_files_evaluation': False, 'hpo_artifact_policy': 'legacy_single'}}
+    def match(frame, file, config):
+        return frame[frame['dataset_path'] == str(Path(file).parent)]
+    pd.DataFrame([row, dict(row, experiment_id='modern'), dict(row, dataset_path='/other')]).to_csv(path, index=False)
+    selected_path, rows, source = read_legacy_rows(dataset.path, config, match)
+    assert selected_path == path and len(rows) == 1 and source == 'GA Features'
+    sources = {'Decision Tree': {'source_feature_set': source, 'experiment_id': None, 'elapsed_time_s': 1.25}}
+    models = {'Decision Tree': DecisionTreeClassifier(max_depth=3)}
+    params = {'Decision Tree': {'max_depth': 3}}
+    scoped, applied, times, metadata = scope_legacy_models({'Full Features': ['A','B','C'], 'GA Features': ['B','A']}, models, params, sources)
+    assert scoped['Full Features']['Decision Tree'] is not models['Decision Tree']
+    assert applied['Full Features']['Decision Tree'] == params['Decision Tree']
+    assert times['Full Features']['Decision Tree'] == 1.25
+    assert metadata['Full Features']['Decision Tree']['selection'] == 'legacy_fallback'
+    assert metadata['GA Features']['Decision Tree']['selection'] == 'legacy_same_method'
+    first = legacy_context(dataset.path, config, sources)
+    sources['Decision Tree']['elapsed_time_s'] = 2.5
+    assert legacy_context(dataset.path, config, sources) != first
+    pd.DataFrame([row, dict(row, model='Random Forest', feature_selection_method='Full Features')]).to_csv(path, index=False)
+    with pytest.raises(ValueError, match='one recognized source'):
+        read_legacy_rows(dataset.path, config, match)
+    pd.DataFrame([row, dict(row, model='decision-tree')]).to_csv(path, index=False)
+    with pytest.raises(ValueError, match='Ambiguous legacy'):
+        read_legacy_rows(dataset.path, config, match)
+    config['stacking']['combined_files_evaluation'] = True
+    assert not read_legacy_rows(dataset.path, config, match)[1]
+    config['stacking']['combined_files_evaluation'] = False
+    config['stacking']['hpo_results_path'] = 'missing.csv'
+    assert not read_legacy_rows(dataset.path, config, match)[1]
+
+
+def test_width_specific_parameters_are_not_transferred():
+    from utils.hpo_stacking import transferable_parameters
+    assert transferable_parameters({'max_features': 'sqrt'}, 1)
+    assert transferable_parameters({'max_features': 1, 'monotonic_cst': None}, 1)
+    assert not transferable_parameters({'max_features': 2}, 1)
+    assert not transferable_parameters({'monotonic_cst': np.array([0, 1])}, 2)

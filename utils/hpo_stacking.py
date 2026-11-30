@@ -17,6 +17,12 @@ DEFAULT_POLICY = 'exact_or_single'
 SCOPED_POLICIES = {'exact', DEFAULT_POLICY}
 POLICIES = SCOPED_POLICIES | {'legacy_single'}
 TRANSFER_VERSION = 'hpo-parameter-transfer-v1'
+LEGACY_METHODS = {'all features': 'full', 'full features': 'full', 'full': 'full',
+                  'genetic algorithm': 'ga', 'ga features': 'ga', 'ga': 'ga',
+                  'pca components': 'pca', 'pca': 'pca', 'principal component analysis': 'pca',
+                  'rfe features': 'rfe', 'rfe': 'rfe', 'recursive feature elimination': 'rfe',
+                  'extra trees features': 'extra_trees', 'extra trees': 'extra_trees', 'extra_trees': 'extra_trees',
+                  'explicit features': 'explicit', 'explicit': 'explicit'}
 MODE = {'full': 'Full Features', 'ga': 'GA Features', 'rfe': 'RFE Features',
         'pca': 'PCA Components', 'extra_trees': 'Extra Trees Features', 'explicit': 'Explicit Features'}
 
@@ -35,6 +41,85 @@ def read_rows(file, config):
     if 'experiment_id' not in frame or 'experiment_identity' not in frame:
         return []  # Legacy has no exact identity; never treat it as v1.
     return [row for row in frame.to_dict('records') if row.get('experiment_id') and row.get('base_csv') == Path(file).name]
+
+
+def legacy_result_path(file, config):
+    """Explicit override wins; otherwise prefer the original legacy directory."""
+    stack = config.get('stacking', {})
+    if stack.get('hpo_results_path'):
+        return result_path(file, config)
+    legacy = Path(file).parent / 'Classifiers_Hyperparameters' / stack.get(
+        'hyperparameters_filename', 'Hyperparameter_Optimization_Results.csv')
+    return legacy if legacy.is_file() else result_path(file, config)
+
+
+def read_legacy_rows(file, config, match_dataset):
+    """Single historical method only, never modern rows or combined-scope results."""
+    path = legacy_result_path(file, config)
+    if config.get('stacking', {}).get('combined_files_evaluation', True) or not path.is_file():
+        return path, [], None
+    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    frame.columns = frame.columns.str.strip()
+    if not {'base_csv', 'dataset_path', 'model', 'feature_selection_method'}.issubset(frame.columns):
+        return path, [], None
+    frame = frame[frame['base_csv'] == Path(file).name]
+    for field in ('experiment_id', 'experiment_identity'):
+        if field in frame:
+            frame = frame[frame[field].str.strip() == '']
+    if 'dataset_scope' in frame:
+        frame = frame[frame['dataset_scope'].str.strip().isin(('', 'separate_files'))]
+    frame = match_dataset(frame, file, config)
+    if frame.empty:
+        return path, [], None
+    strategies = {LEGACY_METHODS.get(str(value).strip().lower()) for value in frame['feature_selection_method']}
+    if len(strategies) != 1 or None in strategies:
+        raise ValueError('Legacy HPO requires one recognized source feature method per dataset; configure a verified source CSV')
+    keys = frame['model'].map(lambda value: ''.join(c for c in value.lower() if c.isalnum()))
+    if (keys == '').any() or keys.duplicated().any():
+        raise ValueError('Ambiguous legacy HPO results; refusing model-only overwrite')
+    return path, frame.to_dict('records'), MODE[next(iter(strategies))]
+
+
+def legacy_context(file, config, sources):
+    """Never reuse legacy optimized caches created before cross-feature transfer."""
+    return digest({'version': 'legacy-single-transfer-v1', 'source': file_digest(file),
+                   'sources': sources, 'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
+                   'models': config.get('models', {}), 'evaluation': config.get('evaluation', {}),
+                   'selectors': {strategy: file_digest(path) if path.is_file() else None
+                                 for strategy, path in selector_paths(file, config).items()}})
+
+
+def transferable_parameters(params, width):
+    """Reject known feature-position-specific settings and invalid feature widths."""
+    constraints = ('monotonic_cst', 'monotone_constraints', 'interaction_cst', 'interaction_constraints', 'feature_weights')
+    def absent(value):
+        return value is None or (isinstance(value, (str, tuple, list, dict)) and len(value) == 0)
+    if any(not absent(params.get(key)) for key in constraints):
+        return False
+    max_features = params.get('max_features')
+    return not (isinstance(max_features, (int, np.integer)) and max_features > width)
+
+
+def scope_legacy_models(features_by_mode, models, params, sources):
+    scoped_models, scoped_params, timing, scoped_sources = {}, {}, {}, {}
+    for target, names in features_by_mode.items():
+        if not names:
+            continue
+        for name, model in models.items():
+            source = sources.get(name)
+            if source is None:
+                continue  # Never publish a legacy optimized row without its source.
+            # Legacy ordered columns are unverified even when the method name agrees.
+            if not transferable_parameters(model.get_params(deep=False), len(names)):
+                print(f'Legacy HPO transfer skipped: feature-specific parameters {target}/{name}')
+                continue
+            selection = 'legacy_same_method' if source['source_feature_set'] == target else 'legacy_fallback'
+            scoped_models.setdefault(target, {})[name] = clone(model)
+            scoped_params.setdefault(target, {})[name] = params[name].copy()
+            timing.setdefault(target, {})[name] = source.get('elapsed_time_s')
+            scoped_sources.setdefault(target, {})[name] = dict(source, selection=selection)
+            print(f'Legacy HPO {selection}: {target}/{name} <- {source["source_feature_set"]}; provenance unverified')
+    return scoped_models, scoped_params, timing, scoped_sources
 
 
 def selector_paths(file, config):
@@ -213,15 +298,8 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
                 chosen = exact[0]
             elif allow_transfer and len(available) == 1 and available[0][0] != target_mode:
                 chosen = available[0]
-                # Feature-position-specific settings cannot safely be transferred.
-                # Empty constraint defaults (e.g. XGBoost '') are not restrictions.
-                if any(chosen[3].get(key) not in (None, '', (), [], {}) for key in
-                       ('monotonic_cst', 'monotone_constraints', 'interaction_cst', 'interaction_constraints', 'feature_weights')):
-                    print(f'HPO transfer skipped: feature-specific constraints {target_mode}/{name}')
-                    continue
-                max_features = chosen[3].get('max_features')
-                if type(max_features) is int and max_features > len(target_features):
-                    print(f'HPO transfer skipped: max_features exceeds target width {target_mode}/{name}')
+                if not transferable_parameters(chosen[3], len(target_features)):
+                    print(f'HPO transfer skipped: feature-specific parameters {target_mode}/{name}')
                     continue
                 print(f'HPO parameter fallback: {target_mode}/{name} <- {chosen[0]} ({chosen[5]}); not tuned on target features')
             else:

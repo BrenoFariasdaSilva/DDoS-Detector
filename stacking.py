@@ -165,7 +165,8 @@ from utils.stacking.shap import aggregate_mean_shap_importance, build_kernel_exp
 from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFAULT_POLICY,
                                 SCOPED_POLICIES as HPO_SCOPED_POLICIES, POLICIES as HPO_POLICIES,
                                 active_context as hpo_active_context, read_rows as read_hpo_rows,
-                                select_scoped_rows, audited_pca_count, parameter_sources, result_sources)
+                                select_scoped_rows, audited_pca_count, parameter_sources, result_sources,
+                                read_legacy_rows, legacy_context, scope_legacy_models)
 from utils.stacking.planning import models_for_feature, FEATURE_SET_WORKER_KEYS, build_evaluation_plan, build_feature_process_metadata, resolve_feature_set_worker_key, retain_stacking_classifier_plan  # Re-export pure evaluation planning utilities.
 from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
     write_run_metrics_summary,  # Import the utility-owned summary writer.
@@ -6818,96 +6819,14 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
         if stack_cfg.get("combined_files_evaluation", True):
             print("Legacy HPO: combined scope cannot be proven; skipping optimized mode")
             return None
-        fsc = stack_cfg.get("feature_sets_config", {})
-        enabled = [key for key in ("full", "ga", "pca", "rfe", "extra_trees") if fsc.get("use_" + key, True)]
-        if fsc.get("explicit_features"):
-            enabled.append("explicit")
-        if not stack_cfg.get("methods", {}).get("feature_selection", True):
-            enabled = ["full"]
-        if len(enabled) != 1:
-            print("Legacy HPO requires exactly one configured feature strategy; skipping optimized mode")
+        hyperparams_path, matching_rows, source_method = read_legacy_rows(csv_path, config, filter_matching_hyperparams)
+        if not matching_rows:
             return None
-        legacy_labels = {"full": {"all features", "full features"}, "ga": {"genetic algorithm", "ga features"},
-                         "pca": {"pca components"}, "rfe": {"rfe features", "recursive feature elimination"},
-                         "extra_trees": {"extra trees features", "extra trees"}, "explicit": {"explicit features"}}
-
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Looking for hyperparameter optimization results for: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}",
-            config=config
-        )  # Inform user which dataset we're searching for
-
-        file_dir = os.path.dirname(csv_path)  # Directory containing the dataset file
-        base_filename = os.path.basename(csv_path)  # Get the base filename (e.g., "UDPLag.csv")
-        
-        hyperparameters_filename = config.get("stacking", {}).get("hyperparameters_filename", "Hyperparameter_Optimization_Results.csv")  # Get filename from config
-
-        hyperparams_path = os.path.join(
-            file_dir, "Classifiers_Hyperparameters", hyperparameters_filename
-        )  # Path to hyperparameter optimization results
-
-        if not verify_filepath_exists(hyperparams_path):  # If the hyperparameters file does not exist
-            verbose_output(
-                f"{BackgroundColors.YELLOW}No hyperparameter optimization results found at: {BackgroundColors.CYAN}{hyperparams_path}{Style.RESET_ALL}",
-                config=config
-            )
-            return None  # Return None if no optimization results found
-
-        try:  # Try to load the CSV file
-            low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
-            df = pd.read_csv(hyperparams_path, low_memory=low_memory)  # Load the CSV into a DataFrame
-            df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
-        except Exception as e:  # If there is an error loading the CSV
-            print(
-                f"{BackgroundColors.RED}Failed to load hyperparameter optimization file {hyperparams_path}: {e}{Style.RESET_ALL}"
-            )
-            return {}  # Return empty dict on failure
-
-        combined_files_enabled = config.get("stacking", {}).get("combined_files_evaluation", True)  # Read combined_files_evaluation mode from stacking config
-        verbose_output(
-            f"[DEBUG] extract_hyperparameter_optimization_results: mode={'combined files evaluation' if combined_files_enabled else 'separate files evaluation'}",
-            config=config
-        )  # Log selected execution mode
-
-        if combined_files_enabled:  # Route to normalized dataset-path matching for combined files evaluation mode
-            verbose_output(
-                "[DEBUG] extract_hyperparameter_optimization_results: using normalized dataset_path matching strategy",
-                config=config
-            )  # Log selected matching strategy
-            matching_rows = filter_matching_hyperparams(df, csv_path, config)  # Match the combined dataset directory independently of the representative base CSV
-        else:  # Separate files evaluation mode: only filter by base_csv column
-            verbose_output(
-                "[DEBUG] extract_hyperparameter_optimization_results: using legacy base_csv matching strategy",
-                config=config
-            )  # Log selected matching strategy
-            matching_rows = df[df["base_csv"] == base_filename]  # Filter by base_csv column (legacy separate files evaluation mode only)
-            if "feature_selection_method" not in matching_rows or "dataset_path" not in matching_rows:
-                return None
-            matching_rows = matching_rows[matching_rows["feature_selection_method"].astype(str).str.strip().str.lower().isin(legacy_labels[enabled[0]])]
-            matching_rows = filter_matching_hyperparams(matching_rows, csv_path, config)
-            if "experiment_id" in matching_rows:
-                matching_rows = matching_rows[matching_rows["experiment_id"].isna() | (matching_rows["experiment_id"].astype(str).str.strip() == "")]
-            if matching_rows.empty:
-                return None
-            if matching_rows["model"].duplicated().any():
-                raise ValueError("Ambiguous legacy HPO results; refusing model-only overwrite")
-            print("WARNING: explicitly opted-in legacy HPO; ordered features, split and provenance are unverified")
-
-
-        verbose_output(
-            f"[DEBUG] extract_hyperparameter_optimization_results: matched {len(matching_rows)} row(s)",
-            config=config
-        )  # Log total number of matched rows
-
-        if matching_rows.empty:  # If no matching rows found
-            verbose_output(
-                f"{BackgroundColors.YELLOW}No hyperparameter results found for file: {BackgroundColors.CYAN}{base_filename}{BackgroundColors.YELLOW} in {BackgroundColors.CYAN}{hyperparams_path}{Style.RESET_ALL}",
-                config=config
-            )
-            return None  # Return None if no results for this file
+        print(f"WARNING: explicitly opted-in legacy HPO from {hyperparams_path}; source={source_method}; ordered features, split and provenance are unverified")
+        base_filename = os.path.basename(csv_path)
 
         results = {}  # Initialize dictionary to hold parsed results per model
-        for _, row in matching_rows.iterrows():  # Iterate over each matching row
+        for row in matching_rows:  # Iterate over each matching legacy row
             try:  # Try to parse each row
                 model = row.get("model") or row.get("Model")  # Try common column names for model identifier
                 if not model:  # If model identifier is missing
@@ -6926,13 +6845,16 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
                         except Exception:  # If both parsing attempts fail
                             best_params = None  # Leave as None if parsing fails
 
-                optimization_runtime_seconds = selected_row_runtime_seconds(row, ["elapsed_time_s"])  # Resolve HP optimization timing from the same matched row.
+                optimization_runtime_seconds = selected_row_runtime_seconds(pd.Series(row), ["elapsed_time_s"])  # Resolve HP optimization timing from the same matched row.
                 if optimization_runtime_seconds is None:  # Warn when the matched HP row has no trusted timing field.
                     print(f"{BackgroundColors.YELLOW}Warning: Hyperparameter optimization time unavailable for {BackgroundColors.CYAN}{model}{BackgroundColors.YELLOW} in {BackgroundColors.CYAN}{hyperparams_path}{BackgroundColors.YELLOW}; leaving stacking timing empty.{Style.RESET_ALL}")  # Report unavailable HP timing without fabricating a value.
                 else:  # Persist exact matched-row HP timing for result construction.
                     store_runtime_phase_value(config, "hyperparameter_optimization_runtime_s_by_model", str(model), optimization_runtime_seconds)  # Store HP timing under artifact model name.
 
-                results[str(model)] = {"best_params": best_params, "elapsed_time_s": optimization_runtime_seconds}  # Store parsed parameters and matched optimization timing
+                results[str(model)] = {"best_params": best_params, "elapsed_time_s": optimization_runtime_seconds,
+                                       "source_feature_set": source_method,
+                                       "source_row_sha256": hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
+                                       "experiment_id": None, "source_artifact": str(hyperparams_path)}
             except Exception:  # Catch any unexpected errors during row parsing
                 continue  # Skip problematic rows silently
 
@@ -7106,6 +7028,7 @@ def build_optimized_hyperparameter_models(file_path: str, config: Optional[dict]
         config = CONFIG  # Assign the global configuration reference.
 
     optimized_models = {}  # Accumulate classifiers with valid optimized parameters.
+    config.setdefault("stacking", {})["legacy_hpo_sources"] = {}
     optimized_params = {}  # Accumulate applied parameter dictionaries by classifier.
     active_models = get_models(config=config)  # Resolve enabled classifiers through the existing filtering logic.
     hp_results_raw = extract_hyperparameter_optimization_results(file_path, config=config)  # Load matching hyperparameter artifact rows for this context.
@@ -7137,6 +7060,9 @@ def build_optimized_hyperparameter_models(file_path: str, config: Optional[dict]
 
         optimized_models[model_name] = model  # Store the optimized classifier instance.
         optimized_params[model_name] = params  # Store the applied optimized parameters.
+        raw = next((value for key, value in hp_results_raw.items() if normalize(key) == normalize(model_name)), None)
+        if isinstance(raw, dict) and raw.get("source_feature_set"):
+            config["stacking"]["legacy_hpo_sources"][model_name] = {key: value for key, value in raw.items() if key != "best_params"}
 
     if not optimized_models:  # Warn when every optimized classifier branch was rejected.
         print(f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no enabled classifier had valid applicable optimized parameters.{Style.RESET_ALL}")  # Report that optimized mode is unavailable.
@@ -10106,7 +10032,7 @@ def read_hyperparameter_runtime(config: Optional[dict], model_name: str, hyperpa
         runtime_map = scoped.get(feature_set_name, {})
         if model_name == "StackingClassifier":
             values = [value for name, value in runtime_map.items() if name != "SVM"]
-            return sum(values) if values else None
+            return sum(values) if values and all(value is not None for value in values) else None
         return coerce_runtime_seconds(runtime_map.get(model_name))
     runtime_map = config.get("stacking", {}).get("hyperparameter_optimization_runtime_s_by_model", {})  # Read timing values captured from matched HP rows.
     runtime_seconds = coerce_runtime_seconds(runtime_map.get(model_name, None))  # Prefer exact configured classifier name.
@@ -10215,7 +10141,7 @@ def get_stacking_results_csv_columns(config: Optional[dict] = None) -> List[str]
 
     configured_columns = config.get("stacking", {}).get("results_csv_columns")
     columns = list(configured_columns) if isinstance(configured_columns, list) and configured_columns else list(get_default_stacking_config()["results_csv_columns"])
-    if config.get("stacking", {}).get("hpo_context") and "hpo_parameter_sources" not in columns:
+    if (config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     return columns
 
@@ -10233,7 +10159,7 @@ def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
 
     configured_columns = config.get("stacking", {}).get("cache_results_csv_columns")
     columns = list(configured_columns) if isinstance(configured_columns, list) and configured_columns else list(get_default_stacking_config()["cache_results_csv_columns"])
-    if config.get("stacking", {}).get("hpo_context") and "hpo_parameter_sources" not in columns:
+    if (config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     return columns
 
@@ -18067,7 +17993,8 @@ def locate_and_verify_artifacts(file_path, config=None):
 
         hyperparams = None  # Placeholder for hyperparameters mapping
         try:
-            hyperparams = extract_hyperparameter_optimization_results(file_path, config=config)  # Try locating HP CSV and parsing
+            if not config.get("stacking", {}).get("hpo_legacy_context"):
+                hyperparams = extract_hyperparameter_optimization_results(file_path, config=config)  # Try locating HP CSV and parsing
         except Exception as e:  # Guard extraction
             print(f"{BackgroundColors.YELLOW}Warning: Hyperparameter extraction failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on failure
             hyperparams = None  # Normalize to None
@@ -22530,6 +22457,7 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
         try:  # Protect individual-file orchestration
             config = base_config  # Reset per-file configuration before optional destination run selection.
             hpo_rows = []
+            legacy_models, legacy_params = {}, {}
             hpo_policy = config.get("stacking", {}).get("hpo_artifact_policy", HPO_DEFAULT_POLICY)
             if hp_toggle and hpo_policy not in HPO_POLICIES:
                 raise ValueError("stacking.hpo_artifact_policy must be exact_or_single, exact or legacy_single")
@@ -22548,6 +22476,18 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
                 elif hpo_rows:
                     print("HPO optimized mode skipped for a different stacking split seed or test size; default mode remains available")
                     hpo_rows = []
+            elif hp_toggle and hpo_policy == "legacy_single" and not config.get("stacking", {}).get("automl_only", False):
+                legacy_config = copy.deepcopy(config)
+                legacy_models, legacy_params = build_optimized_hyperparameter_models(file, config=legacy_config)
+                if legacy_models:
+                    if rerun_cached_experiments:
+                        raise ValueError("Cache-driven reruns are not supported with legacy HPO transfer; use ordinary resume")
+                    config = legacy_config
+                    stack_cfg = config["stacking"]
+                    context = legacy_context(file, config, stack_cfg["legacy_hpo_sources"])
+                    stack_cfg["results_dir"] = str(Path(stack_cfg.get("results_dir", "Stacking")) / ("HPO-legacy-" + context))
+                    stack_cfg["hpo_legacy_context"] = context
+                    print(f"Legacy HPO stacking namespace: {stack_cfg['results_dir']}")
 
             if config.get("stacking", {}).get("automl_only", False):  # Bypass the regular separate-file grid in isolated AutoML mode.
                 df_original, feature_names = load_and_preprocess_dataset(file, None, config=config)  # Prepare the sole AutoML dataset input.
@@ -22620,18 +22560,19 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
             default_models = get_models(config=config)  # Create an untouched default/current parameter model map
             hp_runs = [(False, default_models, {})]
             # Use the independently audited PCA specification, not the baseline test-ranked PCA reader.
-            if hpo_rows and config.get("stacking", {}).get("hpo_context"):
+            if hpo_rows and config.get("stacking", {}).get("hpo_context") and fs_toggle and config.get("stacking", {}).get("feature_sets_config", {}).get("use_pca", True):
                 audited_count = audited_pca_count(file, df_original, feature_names, hpo_rows, config, default_models)
                 if audited_count is not None and fs_toggle:
                     pca_n = audited_count
             augmentation_ratios = config.get("stacking", {}).get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00]) if augmentation_requested and artifacts.get("augmented_file") else []
             feature_mode_names = list_grid_feature_modes(ga_sel, pca_n, rfe_sel, extra_trees_sel, feature_names, config=config)
-            if hp_toggle and hpo_rows and config.get("stacking", {}).get("hpo_context"):
+            if (hpo_rows and config.get("stacking", {}).get("hpo_context")) or legacy_models:
                 descriptors = build_feature_process_metadata(feature_names, ga_sel, pca_n, rfe_sel, extra_trees_sel)
                 explicit = config.get("stacking", {}).get("feature_sets_config", {}).get("explicit_features", [])
                 lookup = {sanitize_feature_name(name): name for name in feature_names}
                 descriptors["Explicit Features"] = {"feature_names": list(dict.fromkeys(lookup[sanitize_feature_name(name)] for name in explicit if sanitize_feature_name(name) in lookup))}
                 feature_map = {mode: descriptors[mode]["feature_names"] for mode in feature_mode_names}
+            if hp_toggle and hpo_rows and config.get("stacking", {}).get("hpo_context"):
                 scoped_models, scoped_params, scoped_timing, scoped_ids = select_scoped_rows(file, df_original, feature_names, feature_map, hpo_rows, config, default_models)
                 if scoped_models:
                     config["stacking"]["hpo_runtime_by_feature"] = scoped_timing
@@ -22640,10 +22581,13 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
                     hp_runs.append((True, {HPO_SCOPED: scoped_models}, {HPO_SCOPED: scoped_params}))
                 else:
                     print("HPO: no compatible optimized feature/classifier rows; default experiments only")
-            elif hp_toggle and config.get("stacking", {}).get("hpo_artifact_policy") == "legacy_single":
-                optimized_models, optimized_params = build_optimized_hyperparameter_models(file, config=config)
-                if optimized_models:
-                    hp_runs.append((True, optimized_models, optimized_params))
+            elif legacy_models:
+                scoped_models, scoped_params, scoped_timing, scoped_sources = scope_legacy_models(
+                    feature_map, legacy_models, legacy_params, config["stacking"]["legacy_hpo_sources"])
+                if scoped_models:
+                    config["stacking"]["hpo_runtime_by_feature"] = scoped_timing
+                    config["stacking"]["hpo_sources_by_feature"] = scoped_sources
+                    hp_runs.append((True, {HPO_SCOPED: scoped_models}, {HPO_SCOPED: scoped_params}))
 
             canonical_evaluation_plan = build_evaluation_plan(hp_runs, [None] + list(augmentation_ratios), feature_mode_names, stacking_enabled)  # Build the exact default-first, original-first full-grid order before runtime filtering.
             canonical_evaluation_plan = retain_stacking_classifier_plan(canonical_evaluation_plan, config.get("stacking", {}).get("stacking_only", False))  # Remove individual classifiers before scheduling isolated stacking work.
