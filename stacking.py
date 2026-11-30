@@ -115,7 +115,7 @@ from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
 from utils.stacking.gradient_profile import fit_gradient_profiled
-from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows
+from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
 from utils.stacking.knn_prediction import predict_knn
 from utils.stacking.random_forest_prediction import predict_random_forest, resolve_rf_prediction_settings, validate_rf_prediction_workers
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap
@@ -1339,7 +1339,7 @@ def parse_cli_args():
         parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
         parser.add_argument("--gb-profile-dir", default=None, help="Opt-in Gradient Boosting profile directory outside experiment caches")
         parser.add_argument("--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits")
-        parser.add_argument("--gb-prediction-block-rows", type=int, default=None, help="Experimental serial dense GB prediction block size; 0 disables")
+        parser.add_argument("--gb-prediction-block-rows", type=validate_gradient_prediction_rows, default=None, help="Experimental serial GB inference: auto (cache-sized blocks), positive row count, or 0 (native default)")
         parser.add_argument("--rf-prediction-workers", type=validate_rf_prediction_workers, default=None, help="Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting")
         rf_profile_group = parser.add_mutually_exclusive_group()
         rf_profile_group.add_argument("--rf-profile", dest="rf_profile", action="store_true", help="Log Random Forest inference admission and timing")
@@ -2876,6 +2876,10 @@ def merge_configs(defaults, file_config, cli_args):
     try:
         config = deep_merge_dicts(defaults, file_config)  # Merge file config into defaults
         config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(config, cli_args)
+        gb_settings = config["stacking"].setdefault("gradient_boosting_performance", {})
+        gb_rows = getattr(cli_args, "gb_prediction_block_rows", None)
+        gb_settings["prediction_block_rows"] = validate_gradient_prediction_rows(
+            gb_settings.get("prediction_block_rows", 0) if gb_rows is None else gb_rows)
         
         classification_mode = config.get("execution", {}).get("classification_mode", None)  # Read classification_mode from config if present
         if classification_mode is not None:  # If classification_mode was explicitly set in config
@@ -2972,10 +2976,6 @@ def merge_configs(defaults, file_config, cli_args):
             gb_performance["profile_directory"] = cli_args.gb_profile_dir
         if getattr(cli_args, "gb_detailed_profile", None) is not None:
             gb_performance["detailed_profile"] = cli_args.gb_detailed_profile
-        if getattr(cli_args, "gb_prediction_block_rows", None) is not None:
-            if cli_args.gb_prediction_block_rows < 0:
-                raise ValueError("--gb-prediction-block-rows must be nonnegative")
-            gb_performance["prediction_block_rows"] = cli_args.gb_prediction_block_rows
 
         if hasattr(cli_args, "n_jobs") and cli_args.n_jobs is not None:  # Evaluation n_jobs CLI override
             if cli_args.n_jobs == 0:  # scikit-learn/joblib do not accept zero workers
@@ -8518,7 +8518,7 @@ def evaluate_individual_classifier(model, model_name, X_train, y_train, X_test, 
                 raise RuntimeSkipRequested(f"Runtime skip requested during prediction for active {model_name}")
 
         y_pred = (np.asarray(precomputed_predictions) if precomputed_predictions is not None else
-                  predict_gradient_bounded(model, X_test, gradient_prediction_rows(config)) if type(model) is GradientBoostingClassifier else
+                  predict_gradient_bounded(model, X_test, gradient_prediction_rows(config), cancellation_check=check_rf_prediction_cancelled) if type(model) is GradientBoostingClassifier else
                   predict_random_forest(model, X_test, config, cancellation_check=check_rf_prediction_cancelled) if type(model) is RandomForestClassifier else
                   predict_knn(model, X_test, config))  # Preserve original dispatch and precomputed results.
         if precomputed_predictions is None:  # Use local timer only when prediction was executed here.

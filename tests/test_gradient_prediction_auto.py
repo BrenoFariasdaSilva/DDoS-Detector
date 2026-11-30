@@ -1,0 +1,130 @@
+"""Exact prediction, configuration, cancellation, and actual dispatch coverage."""
+import ast
+import pickle
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+from scipy.sparse import csr_matrix
+from sklearn.datasets import make_classification
+from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
+from sklearn.metrics import confusion_matrix, f1_score
+
+from utils.stacking.gradient_prediction import (
+    automatic_gradient_prediction_rows, gradient_prediction_rows,
+    predict_gradient_bounded, validate_gradient_prediction_rows,
+)
+
+MODULE = 'utils.stacking.gradient_prediction'
+CONFIG = {'stacking': {'gradient_boosting_performance': {'prediction_block_rows': 'auto'}}}
+
+
+def exact(a, b):
+    np.testing.assert_array_equal(a, b)
+    assert a.dtype == b.dtype and a.shape == b.shape
+    if not a.dtype.hasobject:
+        assert a.tobytes() == b.tobytes()
+
+
+class AutoPredictionTests(unittest.TestCase):
+    def setUp(self):
+        self.X, self.y = make_classification(n_samples=203, n_features=20, n_informative=8,
+                                              n_classes=3, random_state=42)
+        self.X[:, 1] = self.X[:, 0]
+        self.model = GradientBoostingClassifier(n_estimators=5, random_state=42).fit(self.X, self.y)
+        self.query = np.tile(self.X, (4, 1))
+        # Force small diagnostic blocks, without changing the actual kernel.
+        for name, value in (('_AUTO_WORKING_BYTES', 32768), ('_AUTO_MIN_ROWS', 16)):
+            mock = patch(f'{MODULE}.{name}', value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_exact_methods_and_fitted_state(self):
+        for classes, loss, init in ((2, 'log_loss', None), (2, 'exponential', 'zero'),
+                                    (3, 'log_loss', None), (3, 'log_loss', 'zero')):
+            y = np.array([10, 20, 30])[self.y % classes]
+            for seed in (42, 43):
+                m = GradientBoostingClassifier(n_estimators=7, max_depth=7, subsample=.8,
+                        learning_rate=.01, loss=loss, init=init, random_state=seed,
+                        n_iter_no_change=2).fit(self.X, y, sample_weight=np.linspace(.1, 2, len(y)))
+                before = pickle.dumps(m)
+                rng = pickle.dumps(np.random.get_state())
+                for query in (self.query, self.query.astype('float32'), np.asfortranarray(self.query), self.query[::-1]):
+                    self.assertGreater(automatic_gradient_prediction_rows(m, query), 0)
+                    for method in ('predict', 'predict_proba', 'decision_function'):
+                        exact(getattr(m, method)(query), predict_gradient_bounded(m, query, 'auto', method))
+                expected = m.predict(self.query)
+                actual = predict_gradient_bounded(m, self.query, 'auto')
+                labels = np.tile(y, 4)
+                exact(confusion_matrix(labels, expected), confusion_matrix(labels, actual))
+                self.assertEqual(f1_score(labels, expected, average='macro'), f1_score(labels, actual, average='macro'))
+                self.assertEqual(before, pickle.dumps(m))
+                self.assertEqual(rng, pickle.dumps(np.random.get_state()))
+
+    def test_memmap_and_cancel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'query.npy'
+            np.save(path, self.query)
+            query = np.load(path, mmap_mode='r')
+            exact(self.model.predict(query), predict_gradient_bounded(self.model, query, 'auto'))
+            exact(self.query, query)
+        calls = []
+        def cancel():
+            calls.append(None)
+            if len(calls) == 2:
+                raise ValueError('cancelled')  # Must not be caught as validation failure.
+        with self.assertRaisesRegex(ValueError, 'cancelled'):
+            predict_gradient_bounded(self.model, self.query, 'auto', cancellation_check=cancel)
+        self.assertEqual(len(calls), 2)
+
+    def test_unsupported_and_invalid_input(self):
+        custom = GradientBoostingClassifier(n_estimators=2, init=DummyClassifier(strategy='prior')).fit(self.X, self.y)
+        for model, query in ((self.model, csr_matrix(self.query)), (self.model, self.query[:1]),
+                             (self.model, pd.DataFrame(self.query)), (custom, self.query)):
+            with patch.object(model, 'predict', wraps=model.predict) as spy:
+                predict_gradient_bounded(model, query, 'auto')
+                spy.assert_called_once_with(query)
+        with patch(f'{MODULE}.sklearn.__version__', '9.9.9'):
+            self.assertEqual(automatic_gradient_prediction_rows(self.model, self.query), 0)
+        for invalid in (np.nan, np.inf):
+            q = self.query.copy()
+            q[-1, 0] = invalid
+            with self.assertRaises(ValueError) as native:
+                self.model.predict(q)
+            with self.assertRaises(ValueError) as auto:
+                predict_gradient_bounded(self.model, q, 'auto')
+            self.assertEqual(str(native.exception), str(auto.exception))
+
+    def test_settings(self):
+        for value, expected in (('auto', 'auto'), ('12', 12), (0, 0), (40, 40)):
+            self.assertEqual(validate_gradient_prediction_rows(value), expected)
+        for value in (-1, 'bad', True, 1.5, None):
+            with self.assertRaises(ValueError):
+                validate_gradient_prediction_rows(value)
+        with patch.dict('os.environ', {}, clear=True):
+            self.assertEqual(gradient_prediction_rows({}), 0)
+            self.assertEqual(gradient_prediction_rows(CONFIG), 'auto')
+        with patch.dict('os.environ', {'DDOS_GB_PREDICTION_BLOCK_ROWS': '0'}):
+            self.assertEqual(gradient_prediction_rows(CONFIG), 0)
+        with patch.dict('os.environ', {'DDOS_GB_PREDICTION_BLOCK_ROWS': '+37'}):
+            self.assertEqual(gradient_prediction_rows(CONFIG), 37)
+
+    def test_actual_individual_dispatch(self):
+        path = Path(__file__).resolve().parents[1] / 'stacking.py'
+        tree = ast.parse(path.read_text())
+        function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
+        stmt = next(n for n in ast.walk(function) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
+        code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
+        env = dict(model=self.model, X_test=self.query, config=CONFIG, np=np,
+                   GradientBoostingClassifier=GradientBoostingClassifier, RandomForestClassifier=RandomForestClassifier,
+                   predict_gradient_bounded=predict_gradient_bounded, gradient_prediction_rows=gradient_prediction_rows,
+                   check_rf_prediction_cancelled=lambda: None, precomputed_predictions=None)
+        exec(code, env)
+        exact(self.model.predict(self.query), env['y_pred'])
+        env.update(precomputed_predictions=self.y, predict_gradient_bounded=lambda *a, **kw: self.fail('must not predict'))
+        exec(code, env)
+        exact(self.y, env['y_pred'])
