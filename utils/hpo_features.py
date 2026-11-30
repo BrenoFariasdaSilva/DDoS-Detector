@@ -108,13 +108,14 @@ def prepare_dataset(path, fraction=None, low_memory=False):
     if column_key(target) not in {'label', 'class', 'target', 'y', 'category', 'attacktype', 'attacklabel', 'attack', 'binarylabel'}:
         raise ValueError(f'{path}: last column {target!r} is not a recognized target; verify CSV schema')
     df = df.replace([np.inf, -np.inf], np.nan).dropna()
-    le = LabelEncoder()
-    y = le.fit_transform(df[target])
-    if len(le.classes_) < 2:
+    labels = df[target].to_numpy()
+    if df[target].nunique() < 2:
         raise ValueError(f'{path}: at least two classes are required')
     raw = df.iloc[:, :-1].select_dtypes(include=np.number)
     raw = raw.loc[:, [c for c in raw if column_key(c) not in EXCLUDED and not column_key(c).startswith('unnamed')]]
-    train, test = train_test_split(np.arange(len(y)), test_size=.2, random_state=42, stratify=y)
+    train, test = train_test_split(np.arange(len(labels)), test_size=.2, random_state=42, stratify=labels)
+    le = LabelEncoder().fit(labels[train])
+    y = le.transform(labels)
     # Keep the predictor schema fixed across folds, determined from outer train only.
     # Variance selection is not claimed fold-independent; it is explicitly versioned.
     X = raw.loc[:, raw.iloc[train].var(ddof=0) > 0]
@@ -191,9 +192,15 @@ def select_extra_trees(frame, proof):
     if not flags.isin(['true', 'false', '1', '0']).all():
         raise ValueError('Invalid Extra Trees selected flags')
     ranked = frame.assign(rank=pd.to_numeric(frame.importance_rank, errors='raise'))
-    if ranked['rank'].duplicated().any():
-        raise ValueError('Duplicate Extra Trees ranks')
-    return ranked[flags.isin(['true', '1'])].sort_values('rank').feature_name.tolist()
+    if ranked['rank'].duplicated().any() or not np.isfinite(ranked['rank']).all() or (ranked['rank'] < 1).any():
+        raise ValueError('Invalid or duplicate Extra Trees ranks')
+    importance = pd.to_numeric(frame.extra_trees_importance, errors='raise')
+    if not np.isfinite(importance).all() or (importance < 0).any():
+        raise ValueError('Invalid Extra Trees importance')
+    selected = ranked[flags.isin(['true', '1'])].sort_values('rank').feature_name.tolist()
+    if 'actual_selected_feature_count' in frame and not (pd.to_numeric(frame.actual_selected_feature_count, errors='raise') == len(selected)).all():
+        raise ValueError('Extra Trees selected count mismatch')
+    return selected
 
 
 def select_pca(frame, proof):

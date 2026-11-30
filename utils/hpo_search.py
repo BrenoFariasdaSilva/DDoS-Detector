@@ -41,6 +41,29 @@ def jsonable(value):
     raise TypeError(f'Unsupported experiment identity value: {value!r}')
 
 
+def parameter_identity(value):
+    """Preserve nonfinite estimator defaults (e.g. XGBoost missing=np.nan)."""
+    if isinstance(value, np.generic):
+        value = value.item()
+    if isinstance(value, float) and not math.isfinite(value):
+        return {"__hpo_float__": str(value)}
+    if isinstance(value, dict):
+        return {str(k): parameter_identity(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [parameter_identity(v) for v in value]
+    return jsonable(value)
+
+
+def restore_parameters(value):
+    if isinstance(value, dict):
+        if set(value) == {"__hpo_float__"}:
+            return float(value["__hpo_float__"])
+        return {k: restore_parameters(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [restore_parameters(v) for v in value]
+    return value
+
+
 def software_identity(model):
     packages = ['numpy', 'pandas', 'scikit-learn', 'scipy', 'joblib', 'threadpoolctl', 'xgboost', 'lightgbm', 'thundersvm']
     versions = {}
@@ -58,7 +81,7 @@ def experiment_identity(dataset, representation, model_name, model, combinations
     # n_jobs is operational only for supported estimators. Other estimator settings are retained.
     params.pop('n_jobs', None)
     return jsonable({'version': VERSION, 'dataset': dataset.identity, 'representation': representation.identity(),
-                     'classifier': model_name, 'estimator_params': params, 'ordered_grid': combinations,
+                     'classifier': model_name, 'estimator_params': parameter_identity(params), 'ordered_grid': combinations,
                      'scoring': 'mean_fold_weighted_f1', 'software': software_identity(model),
                      'linear_svc_substitution': linear_substitution, 'svm_max_iter': svm_max_iter,
                      'transformer': {'scaler': 'StandardScaler', 'pca_solver': 'full', 'pca_whiten': False,
