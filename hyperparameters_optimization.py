@@ -4115,6 +4115,7 @@ def main():
     results_path = str(Path("<dataset-directory>") / merged["hyperparameters_optimization"]["export"]["results_dir"] / merged["hyperparameters_optimization"]["export"]["results_filename"])
 
     init_logger_and_exception_hook()  # Initialize logger and global exception hook for Telegram notifications
+    preflight_table_images()  # Verify the shared renderer before expensive optimization trials.
 
     global VERBOSE, LOW_MEMORY, MODEL_EXPORT_BASE, N_JOBS, SKIP_TRAIN_IF_MODEL_EXISTS  # Declare global variables for runtime config
     global RESULTS_FILENAME, CACHE_PREFIX, MATCH_FILENAMES_TO_PROCESS  # Declare global variables for file processing config
