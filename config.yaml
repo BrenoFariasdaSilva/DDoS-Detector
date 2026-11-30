@@ -415,6 +415,10 @@ stacking: # Stacking experiment settings
     use_extra_trees: true # Enable Extra Trees Features strategy (Extra-Trees-20 feature selection)
     explicit_features: [] # Optional explicit feature list; when non-empty, added as an additional "Explicit Features" set alongside all enabled strategies. Use this carefully, as when analyzing multiple datasets, you must put features common between the datasets.
 
+  gradient_boosting_performance: # Optional operational diagnostics; no scientific parameter changes.
+    profile_directory: null # Absolute directory outside dataset/cache paths; null disables profiling.
+    detailed_profile: false # Diagnostic cProfile; do not use for throughput acceptance measurements.
+
   memory_management: # Memory lifecycle controls for large feature-selection grids
     spill_full_feature_arrays_after_full_eval: true # Spill full scaled train/test matrices to temporary disk-backed memmaps after Full Features when later feature modes remain.
     spill_min_array_nbytes: 1073741824 # Minimum combined train/test matrix bytes before spilling is used (1 GiB).

@@ -114,6 +114,7 @@ import zipfile  # Stream fitted Random Forest trees to a lossless ZIP64 archive
 from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
+from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
 from utils.stacking.combined_data import CombinedDatasetSession, CombinedRunSplits, source_signatures
 from utils.stacking.disk_forest import DiskForestTrees, append_tree, is_disk_forest, load_classifier_bundle, write_disk_forest_bundle
@@ -650,8 +651,19 @@ def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature
             return stop_training  # Preserve existing early-stop behavior without adding any stop condition.
 
         options["monitor"] = report_gradient_stage  # Install the composed callback through sklearn's public fit API.
+        active_config = config if config is not None else CONFIG
+        profile_cfg = active_config.get("stacking", {}).get("gradient_boosting_performance", {})
+        profile_directory = os.environ.get("DDOS_GB_PROFILE_DIR") or profile_cfg.get("profile_directory")
+        profile_context = {"feature_set": feature_set, "classifier": classifier_name,
+                           "experiment_run": active_config.get("stacking", {}).get("experiment_run", 1),
+                           "execution_id": active_config.get("runtime", {}).get("execution_id"),
+                           "dataset": forest_dataset_file, "augmentation_ratio": augmentation_ratio,
+                           "hyperparameters_enabled": hyperparameters_enabled,
+                           "combination_index": local_combination_index}
         with progress:  # Scope callback timing to the original blocking fit.
-            return model.fit(X_train, y_train, **options)  # Execute one unchanged Gradient Boosting fit call.
+            return fit_gradient_profiled(model, X_train, y_train, options, profile_directory,
+                                         profile_cfg.get("detailed_profile", False) is True or os.environ.get("DDOS_GB_DETAILED_PROFILE") == "1",
+                                         profile_context)
 
     if model_type is RandomForestClassifier and int(model.n_jobs or 1) == 1 and not model.warm_start and not model.oob_score:  # Grow one sequential tree per exact warm-start increment.
         original_estimators = int(model.n_estimators)  # Preserve the configured forest size.
