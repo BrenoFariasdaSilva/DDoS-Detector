@@ -47,6 +47,20 @@ def encode_training_labels(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, 
     return classes, encoded, counts
 
 
+def gather_feature_rows(features: np.ndarray, indices: np.ndarray) -> np.ndarray:
+    """Gather exactly the requested rows without copying the full dataset.
+
+    NumPy's axis-0 take specializes contiguous row copies. Restrict it to
+    native C-contiguous floating arrays (including CPU-backed memmaps); take
+    on a strided array may materialize the entire input. Keep the original
+    advanced-indexing route for all other layouts and dtypes.
+    """
+    if (features.flags.c_contiguous and features.dtype.isnative
+            and features.dtype in (np.dtype(np.float32), np.dtype(np.float64))):
+        return np.take(features, indices, axis=0)
+    return features[indices]
+
+
 class ResNet18BasicBlock1D(nn.Module):  # Implement one one-dimensional residual block
     """
     Transform numeric feature-axis activations with a residual Conv1d block.
@@ -318,7 +332,7 @@ class ResNet18Classifier(ClassifierMixin, BaseEstimator):  # Expose ResNet18 thr
             shuffled_indices = random_generator.permutation(train_indices)  # Shuffle row indices without copying features
             for batch_start in range(0, shuffled_indices.shape[0], int(self.batch_size)):  # Stream bounded training batches
                 batch_indices = shuffled_indices[batch_start:batch_start + int(self.batch_size)]  # Select current training rows
-                batch_features = self.format_features(features[batch_indices], effective_device)  # Transfer current feature batch only
+                batch_features = self.format_features(gather_feature_rows(features, batch_indices), effective_device)  # Transfer current feature batch only
                 batch_labels = torch.as_tensor(encoded_labels[batch_indices], dtype=torch.long, device=effective_device)  # Transfer current label batch only
                 optimizer.zero_grad(set_to_none=True)  # Release prior gradients
                 with torch.autocast(device_type="cuda", enabled=bool(self.mixed_precision) and effective_device.type == "cuda"):  # Use CUDA mixed precision only when safe
@@ -334,7 +348,7 @@ class ResNet18Classifier(ClassifierMixin, BaseEstimator):  # Expose ResNet18 thr
             with torch.inference_mode():  # Disable autograd during validation
                 for batch_start in range(0, validation_indices.shape[0], int(self.batch_size)):  # Stream bounded validation batches
                     batch_indices = validation_indices[batch_start:batch_start + int(self.batch_size)]  # Select current validation rows
-                    batch_features = self.format_features(features[batch_indices], effective_device)  # Transfer current validation features only
+                    batch_features = self.format_features(gather_feature_rows(features, batch_indices), effective_device)  # Transfer current validation features only
                     batch_labels = torch.as_tensor(encoded_labels[batch_indices], dtype=torch.long, device=effective_device)  # Transfer current validation labels only
                     validation_loss_sum += float(loss_function(network(batch_features), batch_labels).item()) * int(batch_indices.shape[0])  # Accumulate sample-weighted loss
             validation_loss = validation_loss_sum / float(validation_indices.shape[0])  # Compute mean validation loss
