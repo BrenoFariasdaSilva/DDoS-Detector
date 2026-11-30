@@ -32,13 +32,15 @@ def exact(a, b):
 
 class AutoPredictionTests(unittest.TestCase):
     def setUp(self):
-        self.X, self.y = make_classification(n_samples=203, n_features=20, n_informative=8,
+        self.X, self.y = make_classification(n_samples=203, n_features=68, n_informative=8,
                                               n_classes=3, random_state=42)
         self.X[:, 1] = self.X[:, 0]
         self.model = GradientBoostingClassifier(n_estimators=5, random_state=42).fit(self.X, self.y)
         self.query = np.tile(self.X, (4, 1))
         # Force small diagnostic blocks, without changing the actual kernel.
-        for name, value in (('_AUTO_WORKING_BYTES', 32768), ('_AUTO_MIN_ROWS', 16)):
+        for name, value in (('_AUTO_WORKING_BYTES', 32768), ('_AUTO_MIN_ROWS', 16),
+                            ('_AUTO_MIN_QUERY_ROWS', 64), ('_AUTO_MIN_CLASSES', 2),
+                            ('_AUTO_MIN_STAGES', 1)):
             mock = patch(f'{MODULE}.{name}', value)
             mock.start()
             self.addCleanup(mock.stop)
@@ -88,6 +90,18 @@ class AutoPredictionTests(unittest.TestCase):
             with patch.object(model, 'predict', wraps=model.predict) as spy:
                 predict_gradient_bounded(model, query, 'auto')
                 spy.assert_called_once_with(query)
+        reduced_model = GradientBoostingClassifier(n_estimators=2, random_state=42).fit(self.X[:, :20], self.y)
+        reduced_query = self.query[:, :20]
+        self.assertEqual(automatic_gradient_prediction_rows(reduced_model, reduced_query), 0)
+        with patch.object(reduced_model, 'predict', wraps=reduced_model.predict) as spy:
+            predict_gradient_bounded(reduced_model, reduced_query, 'auto')
+            spy.assert_called_once_with(reduced_query)
+        with patch(f'{MODULE}._AUTO_MIN_STAGES', 100):
+            self.assertEqual(automatic_gradient_prediction_rows(self.model, self.query), 0)
+        with patch(f'{MODULE}._AUTO_MIN_CLASSES', 13):
+            self.assertEqual(automatic_gradient_prediction_rows(self.model, self.query), 0)
+        with patch(f'{MODULE}._AUTO_MIN_QUERY_ROWS', 65536):
+            self.assertEqual(automatic_gradient_prediction_rows(self.model, self.query), 0)
         with patch(f'{MODULE}.sklearn.__version__', '9.9.9'):
             self.assertEqual(automatic_gradient_prediction_rows(self.model, self.query), 0)
         for invalid in (np.nan, np.inf):

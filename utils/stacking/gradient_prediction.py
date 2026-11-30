@@ -16,6 +16,11 @@ _AUTO_WORKING_BYTES = 16 * 1024 ** 2
 _AUTO_MAX_ROWS = 32768
 _AUTO_MIN_ROWS = 1024
 _AUTO_SUPPORTED_VERSIONS = {"1.7.0", "1.8.0"}
+# Only the full CICDDoS2019 width passed both local latency trials.
+_AUTO_VALIDATED_WIDTH = 68
+_AUTO_MIN_CLASSES = 13
+_AUTO_MIN_STAGES = 100
+_AUTO_MIN_QUERY_ROWS = 65536
 
 
 def validate_gradient_prediction_rows(value):
@@ -33,13 +38,19 @@ def automatic_gradient_prediction_rows(model, X):
     """Bound the serial working set without changing the prediction kernel.
 
     This is a cache-locality heuristic, not a RAM reservation or a promise of
-    speedup. Account for source rows, float32 conversion and temporary float64
-    class scores/probabilities. Small queries keep the native whole-array call.
+    speedup. Other feature widths keep native inference after a reduced-width
+    trial failed the latency gate. Small or shallow ensembles also stay native.
+    Account for source rows, float32 conversion and temporary float64 class
+    scores/probabilities. Small queries keep the native whole-array call.
     """
     if (sklearn.__version__ not in _AUTO_SUPPORTED_VERSIONS or
             type(model) is not GradientBoostingClassifier or
             type(X) not in (np.ndarray, np.memmap) or X.ndim != 2 or
             X.dtype not in (np.dtype('float32'), np.dtype('float64')) or
+            X.shape[1] != _AUTO_VALIDATED_WIDTH or
+            len(X) < _AUTO_MIN_QUERY_ROWS or
+            getattr(model, 'n_classes_', 0) < _AUTO_MIN_CLASSES or
+            getattr(model, 'n_estimators_', 0) < _AUTO_MIN_STAGES or
             not hasattr(model, 'estimators_') or
             not (type(getattr(model, 'init_', None)) is DummyClassifier or
                  isinstance(getattr(model, 'init_', None), str) and model.init_ == 'zero')):
