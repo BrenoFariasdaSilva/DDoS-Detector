@@ -143,6 +143,7 @@ from utils.hpo_features import normalize_strategies, normalize_explicit, prepare
 from classifiers import random_forest as random_forest_classifier
 from classifiers import svm as svm_classifier
 from classifiers import xgboost as xgboost_classifier
+from classifiers import logistic_regression as logistic_regression_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1679,15 +1680,7 @@ def build_logistic_regression_config():
     :return: Tuple of (LogisticRegression instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        LogisticRegression(max_iter=5000, random_state=42, n_jobs=N_JOBS),  # Logistic Regression classifier
-        {
-            "C": [0.001, 0.01, 0.1, 1, 10, 100],  # Inverse of regularization strength
-            "penalty": ["l1", "l2", "elasticnet", None],  # Norm used in the penalization
-            "solver": ["lbfgs", "saga"],  # Algorithm to use in the optimization problem (liblinear removed)
-            "l1_ratio": [0.0, 0.5, 1.0],  # The Elastic-Net mixing parameter
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return logistic_regression_classifier.hpo_config(N_JOBS)  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_knn_config():

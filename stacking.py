@@ -117,6 +117,7 @@ from joblib import dump, load  # For exporting and loading trained models and sc
 from classifiers import random_forest as random_forest_classifier
 from classifiers import svm as svm_classifier
 from classifiers import xgboost as xgboost_classifier
+from classifiers import logistic_regression as logistic_regression_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
@@ -6729,7 +6730,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        lr_params = config.get("models", {}).get("logistic_regression", {})  # Logistic Regression params
         knn_params = config.get("models", {}).get("knn", {})  # KNN params
         gb_params = config.get("models", {}).get("gradient_boosting", {})  # Gradient Boosting params
         lgb_params = config.get("models", {}).get("lightgbm", {})  # LightGBM params
@@ -6744,11 +6744,7 @@ def get_models(config=None):
             "Random Forest": random_forest_classifier.from_stacking_config(config),
             "SVM": svm_classifier.from_stacking_config(config),
             "XGBoost": xgboost_classifier.from_stacking_config(config),
-            "Logistic Regression": LogisticRegression(
-                max_iter=lr_params.get("max_iter", 1000),
-                random_state=lr_params.get("random_state", random_state),
-                n_jobs=n_jobs
-            ),
+            "Logistic Regression": logistic_regression_classifier.from_stacking_config(config),
             "KNN": KNeighborsClassifier(
                 n_neighbors=knn_params.get("n_neighbors", 5),
                 n_jobs=n_jobs
@@ -11932,7 +11928,7 @@ def create_model_from_params(model_name, params, config=None):
         elif model_name == "LightGBM":  # LightGBM classifier
             return lgb.LGBMClassifier(force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params)  # Create LGBM instance
         elif model_name == "Logistic Regression":  # Logistic Regression classifier
-            return LogisticRegression(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create LR instance with parallel jobs
+            return logistic_regression_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create LR instance with parallel jobs
         elif model_name == "SVM":  # Support Vector Machine classifier
             return svm_classifier.create(probability=True, random_state=automl_random_state, **clean_params)  # Create SVM instance
         elif model_name == "Extra Trees":  # Extra Trees classifier
