@@ -128,6 +128,7 @@ from classifiers import tabular_resnet as tabular_resnet_classifier
 from classifiers import resnet18 as resnet18_classifier
 from classifiers import autoencoder as autoencoder_classifier
 from classifiers import lstm as lstm_classifier
+from classifiers import extra_trees as extra_trees_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training
 from utils.stacking.gradient_training import validate_gradient_training_workers
@@ -11920,7 +11921,7 @@ def create_model_from_params(model_name, params, config=None):
         elif model_name == "SVM":  # Support Vector Machine classifier
             return svm_classifier.create(probability=True, random_state=automl_random_state, **clean_params)  # Create SVM instance
         elif model_name == "Extra Trees":  # Extra Trees classifier
-            return ExtraTreesClassifier(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create ET instance
+            return extra_trees_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create ET instance
         elif model_name == "Gradient Boosting":  # Gradient Boosting classifier
             return gradient_boosting_classifier.create(random_state=automl_random_state, **clean_params)  # Create GB instance
         elif model_name == "MLP (Neural Net)":  # MLP Neural Network classifier
