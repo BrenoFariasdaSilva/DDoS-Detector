@@ -14,7 +14,9 @@ unchanged. Explicitly select additional tabular models with `--models` or
 `hyperparameters_optimization.enabled_models`. Supported additional names are
 `FT-Transformer`, `Tabular ResNet`, `ResNet18`, `AutoEncoder`, `Extra Trees` and
 `Decision Tree`. The last two may also be selected in `stacking.enabled_classifiers`;
-they were already available in AutoML. Example:
+they were already available in AutoML. In skip/only combination expressions,
+`extra_trees` retains its historical feature-set meaning; select the Extra Trees
+classifier with `classifier=Extra Trees` or `extra_trees_classifier`. Example:
 
 ```sh
 python hyperparameters_optimization.py --models ResNet18 --n-jobs 1

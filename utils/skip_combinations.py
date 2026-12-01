@@ -97,7 +97,10 @@ def normalize_skip_rule_term(term: str, source: str, alias_lookup: dict) -> Tupl
     if not candidates:  # Reject unknown shorthand names.
         raise ValueError(f"{source} unknown skip-combination term: {term}")  # Report unsupported shorthand token.
     fields = {field for field, _ in candidates}  # Identify dimensions matched by shorthand token.
-    if len(fields) > 1:  # Reject ambiguous shorthand tokens.
+    if len(fields) > 1:  # Reject ambiguous shorthand tokens except the existing Extra Trees feature alias.
+        # Extra Trees was a feature alias before the classifier became selectable.
+        if set(candidates) == {("feature_set", "Extra Trees Features"), ("classifier", "Extra Trees")} and normalize_skip_token(term) == "extratrees":
+            return "feature_set", "Extra Trees Features"
         raise ValueError(f"{source} ambiguous skip-combination term: {term}; use explicit field syntax")  # Ask for field-qualified syntax.
     return candidates[0]  # Return unambiguous shorthand predicate.
 
@@ -134,7 +137,14 @@ def parse_skip_combination_rule(rule_text: str, source: str, alias_lookup: dict)
                 raise ValueError(f"{source} contradictory {field} values in: {expression}")  # Report impossible clause.
             predicates[field] = value  # Store or deduplicate same field-value predicate.
         clauses.append(tuple((field, predicates[field]) for field in SKIP_RULE_FIELDS if field in predicates))  # Store canonical AND clause.
-    canonical = "||".join("&".join(str(value) for _, value in clause) for clause in clauses)  # Build stable display expression.
+    def canonical_term(field: str, value: Any) -> str:
+        """Keep canonical expressions unambiguous when parsed again."""
+        matches = alias_lookup.get(normalize_skip_token(value), set())
+        if len(matches) > 1:
+            return f"{field}={value}"
+        return str(value)
+
+    canonical = "||".join("&".join(canonical_term(field, value) for field, value in clause) for clause in clauses)  # Build stable display expression.
     return SkipCombinationRule(canonical, tuple(clauses))  # Return compiled immutable rule.
 
 
