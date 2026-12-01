@@ -120,9 +120,12 @@ from classifiers import xgboost as xgboost_classifier
 from classifiers import logistic_regression as logistic_regression_classifier
 from classifiers import knn as knn_classifier
 from classifiers import nearest_centroid as nearest_centroid_classifier
+from classifiers import gradient_boosting as gradient_boosting_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
-from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
-from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
+from classifiers.gradient_boosting import fit_exact as fit_gradient_training
+from utils.stacking.gradient_training import validate_gradient_training_workers
+from classifiers.gradient_boosting import gradient_prediction_rows, predict_gradient_bounded
+from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
 from classifiers.knn import predict_exact as predict_knn
 from classifiers.random_forest import predict_exact as predict_random_forest
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings, validate_rf_prediction_workers
@@ -6732,7 +6735,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        gb_params = config.get("models", {}).get("gradient_boosting", {})  # Gradient Boosting params
         lgb_params = config.get("models", {}).get("lightgbm", {})  # LightGBM params
         mlp_params = config.get("models", {}).get("mlp", {})  # MLP params
         ft_params = config.get("models", {}).get("ft_transformer", {})  # FT-Transformer params
@@ -6748,9 +6750,7 @@ def get_models(config=None):
             "Logistic Regression": logistic_regression_classifier.from_stacking_config(config),
             "KNN": knn_classifier.from_stacking_config(config),
             "Nearest Centroid": nearest_centroid_classifier.from_stacking_config(config),
-            "Gradient Boosting": GradientBoostingClassifier(
-                random_state=gb_params.get("random_state", random_state)
-            ),
+            "Gradient Boosting": gradient_boosting_classifier.from_stacking_config(config),
             "LightGBM": lgb.LGBMClassifier(
                 force_row_wise=lgb_params.get("force_row_wise", True),
                 min_gain_to_split=lgb_params.get("min_gain_to_split", 0.01),
@@ -11932,7 +11932,7 @@ def create_model_from_params(model_name, params, config=None):
         elif model_name == "Extra Trees":  # Extra Trees classifier
             return ExtraTreesClassifier(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create ET instance
         elif model_name == "Gradient Boosting":  # Gradient Boosting classifier
-            return GradientBoostingClassifier(random_state=automl_random_state, **clean_params)  # Create GB instance
+            return gradient_boosting_classifier.create(random_state=automl_random_state, **clean_params)  # Create GB instance
         elif model_name == "MLP (Neural Net)":  # MLP Neural Network classifier
             hidden_0 = clean_params.pop("hidden_layer_sizes_0", 100)  # Extract first hidden layer size
             hidden_1 = clean_params.pop("hidden_layer_sizes_1", 0)  # Extract second hidden layer size

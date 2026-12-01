@@ -1,0 +1,42 @@
+"""Shared Gradient Boosting estimator construction."""
+
+from typing import Any
+
+from sklearn.ensemble import GradientBoostingClassifier
+
+
+def create(**params: Any) -> GradientBoostingClassifier:
+    """Construct the original estimator with caller-supplied parameters."""
+    return GradientBoostingClassifier(**params)
+
+
+def from_stacking_config(config: dict[str, Any]) -> GradientBoostingClassifier:
+    """Build the stacking prototype using its established defaults."""
+    random_state = config.get("evaluation", {}).get("random_state", 42)
+    gb_params = config.get("models", {}).get("gradient_boosting", {})
+    return create(
+        random_state=gb_params.get('random_state', random_state),
+    )
+
+
+def hpo_config() -> tuple[GradientBoostingClassifier, dict[str, list[Any]]]:
+    """Return the original HPO prototype and ordered parameter grid."""
+    return (
+        create(random_state=42),
+        {'n_estimators': [50, 100, 200], 'learning_rate': [0.01, 0.1, 0.3], 'max_depth': [3, 5, 7], 'min_samples_split': [2, 5, 10], 'min_samples_leaf': [1, 2, 4], 'subsample': [0.6, 0.8, 1.0]},
+    )
+
+
+from utils.stacking.gradient_prediction import (  # noqa: E402
+    gradient_prediction_rows,
+    predict_gradient_bounded,
+)
+from utils.stacking.gradient_training import fit_gradient_training as fit_exact  # noqa: E402
+
+
+def predict_exact(model, X, config=None, method="predict", *, cancellation_check=None):
+    """Apply the existing bounded inference policy, including native fallback."""
+    return predict_gradient_bounded(
+        model, X, gradient_prediction_rows(config), method,
+        cancellation_check=cancellation_check,
+    )
