@@ -10,7 +10,7 @@ import psutil
 from sklearn.ensemble import RandomForestClassifier
 
 from utils.stacking.disk_forest import DiskForestTrees, append_tree
-from utils.stacking.random_forest_prediction import predict_random_forest as predict_exact
+from classifiers._random_forest_prediction import predict_random_forest as predict_exact
 
 
 __all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact"]
