@@ -594,7 +594,10 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
         phases = ["Model preparation", "Training", "Prediction", "Metrics", "Explainability", "Model export", "Cache persistence"]  # List every required lifecycle phase.
         with tempfile.TemporaryDirectory() as temporary_directory:  # Isolate the detached log artifact.
             log_path = Path(temporary_directory) / "stacking.log"  # Resolve the isolated production-style log path.
-            detached_logger = stacking.Logger(str(log_path), clean=True)  # Create the repository's real dual-channel logger.
+            # Logger captures stdout.isatty() at construction. Simulate the
+            # non-TTY stdout of a detached process regardless of the test runner.
+            with contextlib.redirect_stdout(io.StringIO()):
+                detached_logger = stacking.Logger(str(log_path), clean=True)
             original_stdout = stacking.sys.stdout  # Preserve the active test output stream.
             try:  # Restore stdout and close the logger after phase emission.
                 stacking.sys.stdout = detached_logger  # Route production phase records through stacking.log.
