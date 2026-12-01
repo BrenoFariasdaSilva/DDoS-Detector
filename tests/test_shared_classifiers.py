@@ -47,8 +47,7 @@ def test_hpo_policy_is_independent_and_explicit():
     assert shared['evaluation']['n_jobs'] == 2
     assert exclusive['stacking']['knn_performance']['native_threads'] == 2
     assert source == baseline
-    with pytest.raises(ValueError, match='sequence-aware'):
-        optional_models(['LSTM'], {}, 1)
+    assert optional_models([], {}, 1) == {}
     with pytest.raises(ValueError, match='Unsupported'):
         validate_configuration({'hyperparameters_optimization': {'search_grids': {'typo': {}}}})
     model, default = knn.hpo_config(1)

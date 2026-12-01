@@ -8,7 +8,7 @@
 
 **DDoS-Detector** is an open-source, high-performance Python research framework for large-scale, reproducible DDoS detection and multi-class network attack classification, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
 
-It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 14 individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
+It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 16 supported individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
 
 Designed for computationally demanding research, the framework incorporates adaptive parallel execution, CPU/GPU resource management, disk-backed data processing, memory-efficient training, persistent caching, checkpoint recovery, configurable experiments, statistical reporting across repeated runs, real-time progress monitoring, ETA estimation, and Telegram notifications.
 
@@ -43,7 +43,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
 ![Domain](https://img.shields.io/badge/Domain-DDoS%20Detection-b21d41)
 ![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
-![Classifiers](https://img.shields.io/badge/Classifiers-14%20Individual%20%2B%20Stacking-0984e3)
+![Classifiers](https://img.shields.io/badge/Classifiers-16%20Individual%20%2B%20Stacking-0984e3)
 ![AutoML](https://img.shields.io/badge/AutoML-Optuna-e67e22)
 ![Augmentation](https://img.shields.io/badge/Augmentation-WGAN--GP-6c5ce7)
 ![Explainability](https://img.shields.io/badge/Explainability-SHAP%20%7C%20LIME-8e44ad)
@@ -198,7 +198,7 @@ flowchart LR
 
 **Reading the arrows:** Solid arrows are the conceptual original-data path, not direct Python imports. Dashed arrows are optional execution paths, artifact handoffs, or configuration inputs. The standalone feature scripts write selector results under `Feature_Analysis/`; `stacking.py` reads GA/RFE/Extra Trees feature names and the PCA component count, then fits or reuses its *own* PCA transformer on the training partition. It applies each representation to the matching test matrix without fitting the scaler or PCA on that held-out partition. An explicit feature list is supported by the repository, outside the five paper representations. By default, trained artifacts are stored under dataset-local `Stacking/Models/`, run caches and per-run report bundles under `Stacking/Cache_Results/`, and result CSVs under `Feature_Analysis/` or the configured stacking output directory.
 
-The 10-fold CV in this diagram belongs to standalone selection and manual hyperparameter search (the latter uses GA-selected features); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. In `hyperparameters_optimization.py`, scaling also precedes the CV folds, so its fold scores do not establish fold-local preprocessing. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
+The 10-fold CV in this diagram belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
 
 The paper's dashed block describes **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV, without making its own train/test split; pass it a pre-isolated training CSV to enforce that boundary. The optional `stacking.py` integration evaluates original-trained models on generated samples as an augmented **test** path, rather than adding generated rows to the original training partition. Neither path contributed to the 99 original-only configurations in [RESULTS.md](RESULTS.md). The same exclusion applies to stacking, AutoML, and SHAP; SVM and explicit features are other repository capabilities outside that snapshot.
 
@@ -211,7 +211,7 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 - Dataset conversion: `dataset_converter.py` recursively converts ARFF, CSV, Parquet, TXT, PCAP, and stats inputs to ARFF, CSV, Parquet, or TXT outputs under `Converted/`.
 - Dataset description: `dataset_descriptor.py` writes dataset summaries under `Dataset_Description/`, optional preprocessing summaries, class distributions, feature statistics, t-SNE plots, and cross-dataset compatibility reports.
 - Feature selection: Full Features, PCA Components, RFE Features, GA Features, Extra Trees Features, and explicit feature lists are supported by `stacking.py`; standalone feature-selection scripts export their own CSV artifacts.
-- Hyperparameter optimization: `hyperparameters_optimization.py` performs manual grid search over GA-selected features and writes `Classifiers_Hyperparameters/Hyperparameter_Optimization_Results.csv`; `stacking.py` can load optimized parameters for default-versus-optimized evaluation.
+- Hyperparameter optimization: `hyperparameters_optimization.py` performs manual grid search over full features or independently selected representations and writes `Hyperparameter_Optimization/Hyperparameter_Optimization_Results.csv` by default; `stacking.py` can load optimized parameters for default-versus-optimized evaluation.
 - AutoML: `stacking.py` uses Optuna for model search and stacking-configuration search. This is hyperparameter/model selection, not a general AutoML system for arbitrary pipelines.
 - Stacking: `stacking.py` can evaluate individual classifiers and `StackingClassifier`; the default stacking meta-estimator is Random Forest, excluding SVM from base estimators.
 - Execution modes: `stacking.py` supports `separate_files`, `combined_files`, and `both`. Combined-files mode merges directory CSVs and treats each attack label as a distinct multi-class target.
@@ -225,11 +225,11 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 
 `stacking.py` can instantiate these classifiers from current source/configuration:
 
-- Conventional ML: Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM.
+- Conventional ML: Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM, Extra Trees, Decision Tree.
 - Neural/deep tabular models: MLP (Neural Net), FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM.
 - Ensemble: scikit-learn `StackingClassifier`.
 
-`hyperparameters_optimization.py` currently optimizes Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM, and MLP (Neural Net). `stacking.py` AutoML search spaces also include Extra Trees and Decision Tree, with neural search spaces added when those neural classifiers are enabled.
+Both `stacking.py` and `hyperparameters_optimization.py` support all 16 base classifier families through `classifiers/`. The existing default HPO schedule contains nine classifiers; the other seven, including sequence-aware LSTM, are opt-in through `--models` or YAML. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration and LSTM protocol](docs/shared-classifiers.md).
 
 ## Setup
 

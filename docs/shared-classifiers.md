@@ -10,9 +10,9 @@ root neural modules remain canonical for existing pickle/joblib artifacts.
 ## Configuration and compatibility
 
 The existing nine-classifier default HPO schedule and existing ordered grids are
-unchanged. Explicitly select additional tabular models with `--models` or
+unchanged. Explicitly select additional models with `--models` or
 `hyperparameters_optimization.enabled_models`. Supported additional names are
-`FT-Transformer`, `Tabular ResNet`, `ResNet18`, `AutoEncoder`, `Extra Trees` and
+`FT-Transformer`, `Tabular ResNet`, `ResNet18`, `AutoEncoder`, `LSTM`, `Extra Trees` and
 `Decision Tree`. The last two may also be selected in `stacking.enabled_classifiers`;
 they were already available in AutoML. In skip/only combination expressions,
 `extra_trees` retains its historical feature-set meaning; select the Extra Trees
@@ -58,11 +58,58 @@ Neural trials run serially to avoid shared PyTorch RNG/thread settings. Neural
 artifacts additionally record implementation and backend identity. No automatic
 migration or invalidation of existing classical artifacts is introduced.
 
-LSTM is intentionally unsupported by the row-based HPO protocol: its verified
-sequence partitions must not be replaced with row folds. RF disk-backed tree
-storage remains owned by stacking's large augmented fit lifecycle. HPO keeps
+RF disk-backed tree storage remains owned by stacking's large augmented fit lifecycle. HPO keeps
 native forest training and reuses guarded inference. All fallbacks retain the
 original model and algorithm, rather than approximating predictions.
+
+## Sequence-aware LSTM HPO
+
+All 16 base classifier families are now selectable in both entry points. AutoML
+and `StackingClassifier` remain orchestration/ensemble strategies, not new base
+classifier families. The default 9-model HPO schedule and 14-model stacking
+schedule are unchanged; select LSTM explicitly, for example:
+
+```sh
+python hyperparameters_optimization.py --models LSTM --feature-sets full --csv /path/to/flows.csv --n-jobs 1
+```
+
+Or set `hyperparameters_optimization.enabled_models: [LSTM]` in the active YAML.
+The shared `classifiers/lstm.py` factory uses the same `models.lstm` settings as
+stacking; the root `lstm.LSTMClassifier` remains the canonical serialized type.
+The default grid tests learning rates 0.0001 and 0.001. Override model parameters
+through `search_grids.LSTM` (for example `hidden_size: [64, 128]`); fixed execution,
+provenance, window-definition and validation-fraction settings belong in
+`models.lstm`, not in trial grids. This keeps scoring targets fixed across trials.
+
+The sequence protocol `hpo-lstm-partition-windows-v1` retains the existing 80/20
+outer split and ten stratified row folds, then independently creates source-local
+windows from each fold's optimizer, internal early-stopping and scoring rows.
+Scaler/PCA fit on optimizer rows only. No raw row is shared between those
+partitions within a fold; outer-test rows are never used for selection or final
+refit. This follows stacking's partition-local ordering convention: gaps in the
+original row order may occur; this is **not** a temporal holdout, contiguous-flow
+forecast or group-disjoint CV. It assumes CSV physical order is meaningful unless
+both reserved `__stacking_lstm_source_file` and `__stacking_lstm_row_order`
+columns are supplied. Malformed or duplicate provenance and missing classes in
+any window partition fail closed rather than silently discarding classes.
+
+The final exported estimator reserves internal early-stopping rows from the
+outer train (no held-out test rows). Trials run serially and are recovered using
+the existing atomic cache protocol plus an LSTM-specific implementation identity.
+A conservative RAM admission estimate refuses oversized window materializations;
+it never silently changes precision, sample fraction, stride or sequence length.
+Sampling CV does not shrink the full outer-train final refit. Validate on the
+actual production data and accelerator before starting expensive runs.
+
+Use `utils.hpo_search.predict_raw(bundle, frame)` on a trusted exported LSTM
+bundle. It returns one prediction per generated window, ordered by source
+appearance then row order, not per input row. For `drop`/`reject` mixed-label
+policies provide aligned raw `labels=`. Explicit provenance mode requires the
+reserved columns at inference. Do not call the exported sklearn pipeline's
+ordinary 2D `.predict()` for sequence bundles. Stacking accepts compatible LSTM
+HPO parameters under its existing exact/sole-transfer policy, not the fitted
+HPO pipeline; combined-file transfer remains unsupported. The old stacking fit
+path and serialized class identities remain intact.
 
 ## Validation
 

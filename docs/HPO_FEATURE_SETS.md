@@ -114,6 +114,13 @@ are not directly comparable. Estimator grids and filtering remain unchanged;
 failed combinations are reported and never mark an experiment complete. Some
 legacy parameter combinations may not be supported in newer sklearn versions.
 
+LSTM is an opt-in exception to row-estimator fitting: each fold splits raw
+training rows again for early stopping, fits preprocessing on optimizer rows,
+and builds independent source-ordered windows for optimizer, early stopping,
+and scoring. The separate sequence protocol and its limitations, including
+non-temporal holdout and raw inference requirements, are documented in
+[shared-classifiers.md](shared-classifiers.md#sequence-aware-lstm-hpo).
+
 ## Results, recovery and migration
 
 For each CSV directory the configured export path is authoritative. Default:
