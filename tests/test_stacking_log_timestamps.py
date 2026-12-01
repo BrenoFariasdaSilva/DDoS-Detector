@@ -8,11 +8,11 @@ if __name__ in {"__main__", "__mp_main__"}:
 import datetime as datetime_module  # Build deterministic timezone-aware wall-clock fixtures
 import multiprocessing as mp  # Exercise the production spawned feature-worker logger initialization
 import re  # Validate the exact timestamp prefix and duplicate count
+import subprocess  # Isolate standard warning delivery from pytest capture
 import sys  # Restore process-global streams after production logger initialization
 import tempfile  # Isolate every focused log artifact
 import traceback  # Emit a real multiline failure record through the runtime logger
 import unittest  # Provide repository-standard focused test execution
-import warnings  # Emit one repository-path warning through redirected standard error
 from pathlib import Path  # Resolve isolated stacking.log paths
 from unittest import mock  # Isolate the original terminal and Telegram transport
 
@@ -25,6 +25,25 @@ from training_progress import TrainingProgress  # Emit real heartbeat and unit-b
 FIXED_UTC_TIME = datetime_module.datetime(2026, 7, 12, 2, 11, 32, tzinfo=datetime_module.timezone.utc)  # Convert deterministically to 11/07/2026 23:11:32 in São Paulo
 EXPECTED_PREFIX = "11/07/2026 - 23h11m32s: "  # Define the exact expected Brazilian timestamp fixture
 TIMESTAMP_PREFIX_PATTERN = re.compile(r"^\d{2}/\d{2}/\d{4} - \d{2}h\d{2}m\d{2}s: ")  # Match one exact zero-padded prefix
+
+
+_RUNTIME_WARNING_PROBE = """\
+import datetime
+import sys
+import warnings
+from contextlib import redirect_stderr
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME
+
+fixed_time = datetime.datetime.fromisoformat(sys.argv[2])
+logger = Logger(sys.argv[1], clean=False, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
+                timestamp_now=lambda zone: fixed_time.astimezone(zone))
+try:
+    with redirect_stderr(logger), warnings.catch_warnings():
+        warnings.simplefilter("always")
+        warnings.warn("Injected runtime warning", RuntimeWarning)
+finally:
+    logger.close()
+"""
 
 
 def fixed_sao_paulo_time(zone):  # Return the deterministic fixture converted through the supplied explicit timezone
@@ -153,9 +172,14 @@ class StackingLogTimestampTests(unittest.TestCase):  # Verify centralized Brazil
                 print("KNN: Mode CombinedFiles | F1-Score 0.81 | Total Time: 4s")  # Emit an evaluation result summary
                 print("Loaded cached results from: /tmp/cache.csv")  # Emit a cache record
                 print("Persistence completed: /tmp/model.joblib")  # Emit a persistence and model-export record
-                with warnings.catch_warnings():  # Isolate warning filter changes inside this focused record
-                    warnings.simplefilter("always")  # Ensure the deterministic warning is emitted
-                    warnings.warn("Injected runtime warning", RuntimeWarning)  # Route one warning through redirected standard error
+                # Pytest records warnings before stderr sees them; a fresh Python
+                # interpreter exercises the actual default warning delivery path.
+                logger.flush()
+                subprocess.run(
+                    [sys.executable, "-c", _RUNTIME_WARNING_PROBE, str(log_path), FIXED_UTC_TIME.isoformat()],
+                    cwd=Path(__file__).resolve().parents[1],
+                    check=True, capture_output=True, text=True, timeout=30,
+                )
                 try:  # Build a real traceback without affecting test outcome
                     raise RuntimeError("Injected runtime failure")  # Raise one deterministic failure
                 except RuntimeError:  # Route the full multiline failure through redirected stderr
