@@ -4,7 +4,7 @@ from typing import Any
 
 from sklearn.neighbors import KNeighborsClassifier
 
-from utils.stacking.knn_prediction import predict_knn as predict_exact
+from classifiers._knn_prediction import predict_knn as predict_exact
 
 
 __all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact"]
