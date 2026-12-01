@@ -142,6 +142,7 @@ from typing import Any, cast, Dict, Union  # For type hints
 from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
 from classifiers import random_forest as random_forest_classifier
 from classifiers import svm as svm_classifier
+from classifiers import xgboost as xgboost_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1668,16 +1669,7 @@ def build_xgboost_config():
     :return: Tuple of (XGBClassifier instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        XGBClassifier(eval_metric="mlogloss", random_state=42, n_jobs=N_JOBS),  # XGBoost classifier
-        {
-            "n_estimators": [50, 100, 200],  # Number of trees in the forest
-            "max_depth": [3, 5, 7, 10],  # Maximum depth of the tree
-            "learning_rate": [0.01, 0.1, 0.3],  # Step size shrinkage
-            "subsample": [0.6, 0.8, 1.0],  # Subsample ratio of the training instances
-            "colsample_bytree": [0.6, 0.8, 1.0],  # Subsample ratio of columns when constructing each tree
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return xgboost_classifier.hpo_config(N_JOBS)  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_logistic_regression_config():
