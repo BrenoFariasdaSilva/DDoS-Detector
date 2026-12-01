@@ -603,7 +603,7 @@ def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature
 
     if model_type is GradientBoostingClassifier:  # Use sklearn's public monitor callback for exact completed stages.
         total_stages = int(model.get_params(deep=False).get("n_estimators", 100))  # Read the public configured boosting-stage total.
-        progress = build_training_progress(feature_set, classifier_name, total_stages, "Stage", heartbeat=True, config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, local_combination_index=local_combination_index, local_combination_total=local_combination_total, active_workers_callback=active_workers_callback, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Create contextual genuine Gradient Boosting stage reporter.
+        progress = build_training_progress(feature_set, classifier_name, total_stages, "Stage", heartbeat=True, config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, estimated_total_seconds=estimated_total_seconds, local_combination_index=local_combination_index, local_combination_total=local_combination_total, active_workers_callback=active_workers_callback, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Create contextual genuine Gradient Boosting stage reporter.
         existing_monitor = options.get("monitor")  # Preserve any caller-supplied public monitor callback.
 
         def report_gradient_stage(stage_index, estimator, local_variables) -> bool:  # Adapt sklearn's public stage monitor
@@ -668,7 +668,7 @@ def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature
 
     if model_type in (AutoencoderClassifier, FTTransformerClassifier, LSTMClassifier, ResNet18Classifier, TabularResNetClassifier):  # Use neural estimators' internal epoch callback for exact epoch progress.
         total_epochs = int(model.get_params(deep=False).get("epochs", 1))  # Read the configured neural epoch total.
-        progress = build_training_progress(feature_set, classifier_name, total_epochs, "Epoch", heartbeat=True, config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, local_combination_index=local_combination_index, local_combination_total=local_combination_total, active_workers_callback=active_workers_callback, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Create contextual genuine neural epoch reporter with heartbeat ETA.
+        progress = build_training_progress(feature_set, classifier_name, total_epochs, "Epoch", heartbeat=True, config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, estimated_total_seconds=estimated_total_seconds, local_combination_index=local_combination_index, local_combination_total=local_combination_total, active_workers_callback=active_workers_callback, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Create contextual genuine neural epoch reporter with heartbeat ETA.
         existing_progress_callback = getattr(model, "progress_callback", None)  # Preserve any caller-installed callback.
         def report_neural_epoch(epoch: int) -> None:
             raise_if_cancelled()
@@ -8459,7 +8459,7 @@ def evaluate_individual_classifier(model, model_name, X_train, y_train, X_test, 
         raise
 
 
-def evaluate_stacking_classifier(model, X_train, y_train, X_test, y_test, config=None, training_ram_stats=None, fit_model=True, notification_context=None, feature_set=None, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None, training_eta_callback: Optional[Callable[[str, Optional[float]], None]] = None, local_combination_index: Optional[int] = None, local_combination_total: Optional[int] = None, previous_run_duration_label: str = "unavailable", eta_pending_run_experiments_label: str = "unavailable", class_labels: Optional[Any] = None):  # Evaluate stacking with RAM statistics and notification context
+def evaluate_stacking_classifier(model, X_train, y_train, X_test, y_test, config=None, training_ram_stats=None, fit_model=True, notification_context=None, feature_set=None, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None, training_eta_callback: Optional[Callable[[str, Optional[float]], None]] = None, local_combination_index: Optional[int] = None, local_combination_total: Optional[int] = None, previous_run_duration_label: str = "unavailable", eta_pending_run_experiments_label: str = "unavailable", class_labels: Optional[Any] = None, estimated_training_seconds: Optional[float] = None):  # Evaluate stacking with RAM statistics and notification context
     """
     Trains the StackingClassifier model and evaluates its performance on the test set.
 
@@ -8478,6 +8478,7 @@ def evaluate_stacking_classifier(model, X_train, y_train, X_test, y_test, config
     :param training_eta_callback: Optional callback receiving the first emitted nonfinal training ETA.
     :param previous_run_duration_label: Persisted earlier run duration label.
     :param eta_pending_run_experiments_label: Historical duration sum for pending run experiments.
+    :param estimated_training_seconds: Optional historical fit-to-metrics estimate.
     :param class_labels: Original labels in fitted LabelEncoder order, or None when unavailable.
     :return: Metrics tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed time, predictions) before appended macro and per-class F1 values.
     """
@@ -8500,7 +8501,7 @@ def evaluate_stacking_classifier(model, X_train, y_train, X_test, y_test, config
             training_ram_monitor = start_training_ram_monitor(TRAINING_RAM_SAMPLE_INTERVAL_SECONDS)  # Start RAM monitoring immediately before stacking fit.
             training_started_at = time.perf_counter()  # Start fit-only phase timer.
             try:  # Ensure RAM monitoring stops even when stacking fit fails.
-                fit_classifier_with_progress(model, X_train, y_train, feature_set, "StackingClassifier", config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=training_eta_callback, local_combination_index=local_combination_index, local_combination_total=local_combination_total, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Preserve contextual single public stacking fit reporting.
+                fit_classifier_with_progress(model, X_train, y_train, feature_set, "StackingClassifier", config=config, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=training_eta_callback, estimated_total_seconds=estimated_training_seconds, local_combination_index=local_combination_index, local_combination_total=local_combination_total, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Preserve contextual single public stacking fit reporting.
             finally:  # Stop RAM monitoring immediately after stacking fit exits.
                 training_time_seconds = time.perf_counter() - training_started_at  # Stop fit-only phase timer.
                 stacking_ram_summary = stop_training_ram_monitor(training_ram_monitor)  # Summarize RAM usage across this stacking fit.
@@ -16543,8 +16544,9 @@ def run_individual_classifiers_for_feature_set(name, individual_models, X_train_
         sequential_duration_tasks = []  # Store lightweight sequential task identities for historical duration lookup.
         for duration_index, duration_model_name in enumerate(individual_models.keys(), start=current_combination):  # Build one task per pending sequential classifier.
             sequential_duration_tasks.append({"feature_set": name, "global_id": duration_index, "canonical_total": total_steps, "total_combinations": total_steps, "feature_local_position": duration_index, "feature_local_total": total_steps, "hyperparameters_enabled": bool(hyperparameters_enabled), "augmentation_ratio": augmentation_ratio, "classifier_name": duration_model_name, "experiment_mode": experiment_mode, "data_source_label": data_source_label, "experiment_id": experiment_id, "experiment_run": get_current_experiment_run(config), "execution_mode": execution_mode_str, "dataset": file, "expected_n_features": X_train_n_cols, "expected_feature_names": list(subset_feature_names), "expected_n_samples_train": None if is_lstm_classifier_name(duration_model_name) else len(y_train), "expected_n_samples_test": None if is_lstm_classifier_name(duration_model_name) else len(y_test), "requires_model_artifact": False})  # Store exact cache identity and observed current shapes.
-        annotate_previous_run_durations(sequential_duration_tasks, cache_ref_file or file, config, attack_types_combined)  # Resolve sequential historical labels once before this feature loop.
+        annotate_previous_run_durations(sequential_duration_tasks, cache_ref_file or file, config, attack_types_combined, cache_dict)  # Resolve sequential historical labels once before this feature loop.
         sequential_duration_by_model = {task["classifier_name"]: task.get("previous_run_duration_label", "unavailable") for task in sequential_duration_tasks}  # Index labels by classifier name.
+        sequential_estimates_by_model = {task["classifier_name"]: resolve_pending_task_duration(task) for task in sequential_duration_tasks}
         pending_sequential_duration_tasks = [task for task in sequential_duration_tasks if feature_process_cache_result(task, cache_dict, attack_types_combined) is None]  # Keep only cache-miss work for pending-run ETA.
         active_pending_duration_tasks = pending_run_duration_tasks if pending_run_duration_tasks is not None else pending_sequential_duration_tasks  # Prefer run-wide pending state when caller supplies it.
 
@@ -16627,6 +16629,7 @@ def run_individual_classifiers_for_feature_set(name, individual_models, X_train_
                 hyperparameters_enabled=hyperparameters_enabled,  # Pass authoritative hyperparameter mode into every training record.
                 augmentation_ratio=augmentation_ratio,  # Pass authoritative augmentation mode into every training record.
                 training_eta_callback=training_eta_callback,  # Provide cached-rerun sequential ETA routing only when start was sent.
+                estimated_training_seconds=sequential_estimates_by_model.get(model_name),  # Historical fit-to-metrics proxy; live units take precedence.
                 local_combination_index=current_combination,  # Prefix recurring training logs with feature-local combination identity.
                 local_combination_total=total_steps,  # Use the active feature-set combination count as the local denominator.
                 previous_run_duration_label=sequential_duration_by_model.get(model_name, "unavailable"),  # Pass resolved historical duration to progress output.
@@ -16815,7 +16818,7 @@ def run_stacking_evaluation_for_feature_set(name, stacking_model, X_train_df, y_
         stacking_ram_stats = {}  # Hold RAM statistics for this stacking fit only.
         training_eta_callback = cast(Optional[Callable[[str, Optional[float]], None]], None)  # Keep ordinary sequential stacking unchanged outside cached reruns.
         stacking_duration_task = {"feature_set": name, "global_id": current_combination, "canonical_total": total_steps, "total_combinations": total_steps, "feature_local_position": current_combination, "feature_local_total": total_steps, "hyperparameters_enabled": bool(hyperparameters_enabled), "augmentation_ratio": augmentation_ratio, "classifier_name": "StackingClassifier", "experiment_mode": experiment_mode, "data_source_label": data_source_label, "experiment_id": experiment_id, "experiment_run": get_current_experiment_run(config), "execution_mode": execution_mode_str, "dataset": file, "expected_n_features": X_train_n_cols, "expected_feature_names": list(subset_feature_names), "expected_n_samples_train": len(y_train), "expected_n_samples_test": len(y_test), "requires_model_artifact": False}  # Store exact stacking cache identity and observed current shapes.
-        annotate_previous_run_durations([stacking_duration_task], cache_ref_file or file, config, attack_types_combined)  # Resolve stacking historical label once before this fit.
+        annotate_previous_run_durations([stacking_duration_task], cache_ref_file or file, config, attack_types_combined, cache_dict)  # Resolve stacking historical label once before this fit.
         previous_stacking_duration_label = stacking_duration_task.get("previous_run_duration_label", "unavailable")  # Read immutable display label for progress output.
         active_pending_duration_tasks = pending_run_duration_tasks if pending_run_duration_tasks is not None else [stacking_duration_task]  # Prefer run-wide pending state when caller supplies it.
         eta_pending_stacking_label = build_eta_pending_run_experiments_label(active_pending_duration_tasks)  # Include current stacking task until persistence completes.
@@ -16833,7 +16836,7 @@ def run_stacking_evaluation_for_feature_set(name, stacking_model, X_train_df, y_
             training_eta_callback = send_rerun_stacking_training_eta  # Provide the callback object to the existing evaluator.
 
         stacking_metrics = evaluate_stacking_classifier(
-            active_stacking_model, X_train_df, y_train, X_test_df, y_test, config=config, training_ram_stats=stacking_ram_stats, notification_context=combination_header, feature_set=name, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, training_eta_callback=training_eta_callback, local_combination_index=current_combination, local_combination_total=total_steps, previous_run_duration_label=previous_stacking_duration_label, eta_pending_run_experiments_label=eta_pending_stacking_label, class_labels=label_encoder.classes_  # Include exact active combination metadata and encoder order.
+            active_stacking_model, X_train_df, y_train, X_test_df, y_test, config=config, training_ram_stats=stacking_ram_stats, notification_context=combination_header, feature_set=name, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, training_eta_callback=training_eta_callback, local_combination_index=current_combination, local_combination_total=total_steps, previous_run_duration_label=previous_stacking_duration_label, eta_pending_run_experiments_label=eta_pending_stacking_label, class_labels=label_encoder.classes_, estimated_training_seconds=resolve_pending_task_duration(stacking_duration_task)  # Include exact active combination metadata and encoder order.
         )  # Evaluate stacking model with DataFrames and retrieve metrics tuple
         write_memory_phase_event("after_classifier_fit", config=config, **phase_metadata, event_outcome="fit_and_prediction_completed")  # Publish stacking fit completion
         write_memory_phase_event("after_prediction_and_metrics", config=config, **phase_metadata, accuracy=stacking_metrics[0], weighted_precision=stacking_metrics[1], weighted_recall=stacking_metrics[2], weighted_f1_score=stacking_metrics[3], macro_f1_score=stacking_metrics[8], event_outcome="metrics_completed")  # Publish canonical stacking metrics.
@@ -17382,7 +17385,10 @@ def evaluate_on_dataset(
             plan_feature_mode_names = list(dict.fromkeys(item[0] for item in evaluation_plan))  # Preserve plan-owned feature ordering for full-run pending totals.
             if all(name in feature_metadata_by_name for name in plan_feature_mode_names):  # Use cache-aware pending totals only when every planned feature has descriptors.
                 pending_plan_tasks = build_feature_process_plan(evaluation_plan, feature_metadata_by_name, original_sample_count, file, execution_mode_str, get_current_experiment_run(config))  # Build authoritative global task identities.
-                annotate_previous_run_durations(pending_plan_tasks, effective_cache_ref, config, attack_types_combined)  # Resolve historical durations once for the current run plan.
+                if grid_progress is not None:
+                    next_position = grid_progress["current_combination"]
+                    pending_plan_tasks = [task for task in pending_plan_tasks if task["global_id"] >= next_position]
+                annotate_previous_run_durations(pending_plan_tasks, effective_cache_ref, config, attack_types_combined, cache_dict)  # Resolve historical durations once for the current run plan.
                 pending_plan_cached_results, pending_plan_by_feature = partition_evaluation_plan_by_cache(pending_plan_tasks, cache_dict, plan_feature_mode_names, attack_types_combined)  # Exclude already persisted current-run work from pending totals.
                 pending_run_duration_tasks = [task for queue_tasks in pending_plan_by_feature.values() for task in queue_tasks]  # Keep only actual current-run pending tasks.
 
@@ -18944,7 +18950,7 @@ def process_combined_files_evaluation(original_files_list, combined_files_df, at
             cached_results, pending_by_feature = partition_evaluation_plan_by_cache(tasks, orchestration_cache, feature_mode_names, attack_types_list)  # Reuse existing cache matching before plan reporting
             pending_header_tasks = [task for queue_tasks in pending_by_feature.values() for task in queue_tasks]  # Read only cache-miss tasks for startup ETA.
             if pending_header_tasks:  # Avoid unnecessary historical cache reads for an already completed plan.
-                annotate_previous_run_durations(pending_header_tasks, combined_dataset_reference, config, attack_types_list)  # Resolve trusted earlier-run durations before logging the combined plan.
+                annotate_previous_run_durations(pending_header_tasks, combined_dataset_reference, config, attack_types_list, orchestration_cache)  # Resolve trusted earlier-run durations before logging the combined plan.
             print(format_skip_summary_line(skip_summary, len(cached_results), sum(len(queue_tasks) for queue_tasks in pending_by_feature.values())))  # Log cache-aware skip and plan totals.
             print_dataset_evaluation_header("Original Combined Files", evaluation_plan, "combined_files", attack_types_list, cached_results=cached_results, pending_by_feature=pending_by_feature, skip_summary=skip_summary)  # Print cache-aware recovered and pending plan blocks
         else:
@@ -19464,7 +19470,10 @@ def resolve_previous_run_duration_seconds(result_entry: dict) -> Optional[float]
     return resolve_runtime_elapsed_seconds(result_entry.get("elapsed_time_s", None))  # Use elapsed_time_s because evaluate_individual_classifier records total fit-to-metrics duration.
 
 
-def build_previous_run_duration_seconds_by_task(csv_path: str, tasks: List[dict], config: Optional[dict], attack_types_combined: Any) -> dict:
+def build_previous_run_duration_seconds_by_task(
+    csv_path: str, tasks: List[dict], config: Optional[dict],
+    attack_types_combined: Any, history_rows: Optional[List[dict]] = None,
+) -> dict:
     """
     Build previous-run duration seconds for planned tasks from authoritative earlier cache runs.
 
@@ -19472,6 +19481,7 @@ def build_previous_run_duration_seconds_by_task(csv_path: str, tasks: List[dict]
     :param tasks: Planned task descriptors using production cache identity fields.
     :param config: Runtime configuration dictionary.
     :param attack_types_combined: Combined attack scope, or None.
+    :param history_rows: Optional collector of validated earlier cache rows for timing-only estimates.
     :return: Mapping from task global ID to longest previous duration seconds or None.
     """
 
@@ -19486,6 +19496,19 @@ def build_previous_run_duration_seconds_by_task(csv_path: str, tasks: List[dict]
         run_cache = load_cache_results(csv_path, config=run_config, notify_discovery=False)  # Load authoritative recovered rows for this logical run.
         if not run_cache:  # Ignore empty or unrecoverable earlier runs.
             continue  # Move to next earlier run.
+        if history_rows is not None:
+            # Retain only timing metadata, not large metrics or prediction payloads.
+            timing_fields = (
+                "elapsed_time_s", "execution_mode", "dataset",
+                "attack_types_combined", "hyperparameter_mode",
+                "hyperparameters_enabled", "data_source", "experiment_mode",
+                "augmentation_ratio", "feature_set", "model_name",
+                "features_list", "n_features", "n_samples_train", "n_samples_test",
+            )
+            history_rows.extend(
+                {key: row[key] for key in timing_fields if key in row}
+                for row in run_cache.values()
+            )
         for task in tasks:  # Resolve this run's matching row for every planned task.
             previous_result = feature_process_cache_result(task, run_cache, attack_types_combined)  # Reuse production cache identity and compatibility rules.
             if previous_result is None:  # Leave prior label unchanged when this run lacks the task.
@@ -19515,7 +19538,10 @@ def build_previous_run_duration_labels(csv_path: str, tasks: List[dict], config:
     return duration_labels  # Return resolved labels without retaining cache rows.
 
 
-def annotate_previous_run_durations(tasks: List[dict], csv_path: str, config: Optional[dict], attack_types_combined: Any) -> None:
+def annotate_previous_run_durations(
+    tasks: List[dict], csv_path: str, config: Optional[dict],
+    attack_types_combined: Any, cache_dict: Optional[dict] = None,
+) -> None:
     """
     Attach previous-run duration labels to planned tasks before training starts.
 
@@ -19523,14 +19549,29 @@ def annotate_previous_run_durations(tasks: List[dict], csv_path: str, config: Op
     :param csv_path: Dataset file or directory identity used for cache placement.
     :param config: Runtime configuration dictionary.
     :param attack_types_combined: Combined attack scope, or None.
+    :param cache_dict: Already loaded current-run cache for display-only fallback estimates.
     :return: None.
     """
 
-    duration_seconds_by_task = build_previous_run_duration_seconds_by_task(csv_path, tasks, config, attack_types_combined)  # Resolve historical durations once for this plan.
+    if not tasks:
+        return
+    history_rows: List[dict] = []
+    duration_seconds_by_task = build_previous_run_duration_seconds_by_task(
+        csv_path, tasks, config, attack_types_combined, history_rows=history_rows,
+    )
     for task in tasks:  # Attach immutable display value to each task descriptor.
         duration_seconds = duration_seconds_by_task.get(task["global_id"])  # Read the numeric historical duration.
         task["previous_run_duration_seconds"] = duration_seconds  # Store numeric value for pending-run totals.
         task["previous_run_duration_label"] = format_previous_run_duration_label(duration_seconds)  # Store required progress field value.
+
+    # Keep duplicate identities from different logical runs as independent samples.
+    history_rows.extend((cache_dict or {}).values())
+    if history_rows:
+        payload = {
+            "file": csv_path, "execution_mode": tasks[0]["execution_mode"],
+            "attack_types_combined": attack_types_combined,
+        }
+        annotate_pending_runtime_estimates(tasks, dict(enumerate(history_rows)), payload)
 
 
 def format_eta_pending_run_experiments_label(duration_seconds: Optional[float], unknown_count: int = 0) -> str:
@@ -19542,9 +19583,13 @@ def format_eta_pending_run_experiments_label(duration_seconds: Optional[float], 
     :return: Duration label or unavailable.
     """
 
-    if unknown_count > 0 or duration_seconds is None:  # Require every pending task to have trusted history.
-        return "unavailable"  # Return required unavailable marker.
-    return calculate_execution_time(0, duration_seconds)  # Reuse established duration formatter.
+    if duration_seconds is None or (unknown_count > 0 and duration_seconds <= 0):
+        return (f"unavailable ({unknown_count} without estimates)"
+                if unknown_count else "unavailable")
+    duration = calculate_execution_time(0, duration_seconds)
+    if unknown_count > 0:
+        return f"{duration} (partial estimated serial work; {unknown_count} without estimates)"
+    return f"{duration} (estimated serial work at snapshot)" if duration_seconds > 0 else duration
 
 
 def build_eta_pending_run_experiments_label(tasks: List[dict]) -> str:
@@ -19558,7 +19603,7 @@ def build_eta_pending_run_experiments_label(tasks: List[dict]) -> str:
     total_seconds = 0.0  # Accumulate known historical seconds.
     unknown_count = 0  # Count pending tasks with no trusted history.
     for task in tasks:  # Visit each current pending task exactly once.
-        duration_seconds = task.get("previous_run_duration_seconds")  # Read already resolved historical duration.
+        duration_seconds = resolve_pending_task_duration(task)  # Use exact history or a display-only fallback.
         if duration_seconds is None:  # Treat missing duration as incomplete estimate.
             unknown_count += 1  # Record unavailable task history.
             continue  # Move to next pending task.
@@ -19598,7 +19643,7 @@ def create_eta_pending_run_experiments_state(process_context: Any, pending_tasks
     unknown_count = 0  # Count initial pending tasks lacking trusted history.
     for task in pending_tasks:  # Seed arrays from actual cache-filtered pending work.
         global_id = int(task["global_id"])  # Resolve real global ID.
-        duration_seconds = task.get("previous_run_duration_seconds")  # Read already resolved historical duration.
+        duration_seconds = resolve_pending_task_duration(task)  # Use exact history or a display-only fallback.
         remaining_flags[global_id] = 1  # Mark task as still current or pending.
         if duration_seconds is None:  # Preserve incomplete estimate state.
             unknown_flags[global_id] = 1  # Mark missing trusted duration.
@@ -19728,50 +19773,8 @@ def build_feature_process_result_runtime_identity(result_entry: dict, process_pa
         return None  # Return no runtime identity for invalid metadata.
 
 
-def estimate_feature_process_task_elapsed_seconds(task: dict, cache_dict: dict, process_payload: dict) -> Optional[float]:
-    """
-    Estimate one task runtime from already-loaded comparable cache rows.
-
-    :param task: Matrix-free task descriptor.
-    :param cache_dict: Validated production resume cache.
-    :param process_payload: Small shared process payload.
-    :return: Positive finite estimated elapsed seconds, or None.
-    """
-
-    exact_identity = build_feature_process_task_runtime_identity(task, process_payload, True)  # Build exact comparable runtime identity.
-    fallback_identity = build_feature_process_task_runtime_identity(task, process_payload, False)  # Build same classifier and experiment-group identity.
-    exact_values = []  # Collect exact-shape history first.
-    fallback_values = []  # Collect same-group history second.
-    classifier_values = []  # Collect classifier-only history as the last fallback.
-    for result_entry in (cache_dict or {}).values():  # Reuse already-loaded cache rows only.
-        elapsed_seconds = resolve_runtime_elapsed_seconds(result_entry.get("elapsed_time_s", None))  # Parse a valid positive elapsed value.
-        if elapsed_seconds is None:  # Skip unavailable cache timing.
-            continue
-        result_exact_identity = build_feature_process_result_runtime_identity(result_entry, process_payload, True)  # Build exact result identity.
-        result_fallback_identity = build_feature_process_result_runtime_identity(result_entry, process_payload, False)  # Build same-group result identity.
-        if result_exact_identity == exact_identity:  # Prefer exact matching shapes and feature order.
-            exact_values.append(elapsed_seconds)
-        if result_fallback_identity == fallback_identity:  # Retain broader same-group history.
-            fallback_values.append(elapsed_seconds)
-        if str(result_entry.get("model_name", "")).strip() == str(task.get("classifier_name", "")).strip():  # Last-resort classifier average.
-            classifier_values.append(elapsed_seconds)
-    return summarize_runtime_elapsed_seconds(exact_values) or summarize_runtime_elapsed_seconds(fallback_values) or summarize_runtime_elapsed_seconds(classifier_values)  # Return the most specific available estimate.
-
-
-def sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature: dict, cache_dict: dict, process_payload: dict) -> None:
-    """
-    Sort pending process queues by historical elapsed time within comparable groups.
-
-    :param pending_by_feature: Pending tasks keyed by feature set.
-    :param cache_dict: Validated production resume cache.
-    :param process_payload: Small shared process payload.
-    :return: None.
-    """
-
-    config = process_payload.get("config", {})  # Read runtime configuration from the existing process payload.
-    if not resolve_boolean_value(config.get("stacking", {}).get("sort_pending_by_elapsed_time", False), False):  # Preserve default pending order when disabled.
-        return  # Leave queues and logs unchanged.
-
+def build_pending_runtime_estimate_index(cache_dict: dict, process_payload: dict) -> tuple:
+    """Index valid cached durations once for display-only runtime estimates."""
     exact_elapsed_values: dict[tuple, List[float]] = {}  # Collect exact-shape elapsed values by runtime identity.
     fallback_elapsed_values: dict[tuple, List[float]] = {}  # Collect same-group elapsed values by runtime identity.
     classifier_elapsed_values: dict[str, List[float]] = {}  # Collect classifier-level elapsed values from the same valid cache rows.
@@ -19792,7 +19795,74 @@ def sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature: dict,
     exact_estimates = {identity: summarize_runtime_elapsed_seconds(values) for identity, values in exact_elapsed_values.items()}  # Aggregate exact-shape elapsed seconds by median.
     fallback_estimates = {identity: summarize_runtime_elapsed_seconds(values) for identity, values in fallback_elapsed_values.items()}  # Aggregate same-group elapsed seconds by median.
     classifier_average_estimates = {classifier_name: sum(values) / len(values) for classifier_name, values in classifier_elapsed_values.items() if values}  # Build classifier-level arithmetic means for fallback and logging.
-    canonical_classifier_order = {classifier_name: order for order, classifier_name in enumerate(dict.fromkeys(task["classifier_name"] for tasks in pending_by_feature.values() for task in tasks))}  # Preserve current classifier order for deterministic ties.
+    return exact_estimates, fallback_estimates, classifier_average_estimates, classifier_elapsed_values
+
+
+def resolve_pending_runtime_estimate(task: dict, process_payload: dict, estimates: tuple) -> tuple:
+    """Return the most specific duration estimate and its provenance category."""
+    exact, grouped, classifier_averages, _ = estimates
+    exact_key = build_feature_process_task_runtime_identity(task, process_payload, True)
+    group_key = build_feature_process_task_runtime_identity(task, process_payload, False)
+    estimate = exact.get(exact_key, grouped.get(group_key))
+    if estimate is not None:
+        return estimate, "specific"
+    estimate = classifier_averages.get(task["classifier_name"])
+    return estimate, ("classifier_average" if estimate is not None else "missing")
+
+
+def annotate_pending_runtime_estimates(tasks: List[dict], cache_dict: dict, process_payload: dict) -> None:
+    """Attach estimates without reordering tasks or authorizing cache recovery."""
+    estimates = build_pending_runtime_estimate_index(cache_dict, process_payload)
+    for task in tasks:
+        estimate, source = resolve_pending_runtime_estimate(task, process_payload, estimates)
+        task["eta_runtime_estimate_s"] = estimate
+        task["eta_runtime_estimate_source"] = source
+
+
+def resolve_pending_task_duration(task: dict) -> Optional[float]:
+    """Prefer exact earlier-run evidence, then a historical cache estimate."""
+    return (resolve_runtime_elapsed_seconds(task.get("previous_run_duration_seconds"))
+            or resolve_runtime_elapsed_seconds(task.get("eta_runtime_estimate_s"))
+            or resolve_runtime_elapsed_seconds(task.get("pending_elapsed_time_estimate_s")))
+
+
+def estimate_feature_process_task_elapsed_seconds(task: dict, cache_dict: dict, process_payload: dict) -> Optional[float]:
+    """
+    Estimate one task runtime from already-loaded comparable cache rows.
+
+    :param task: Matrix-free task descriptor.
+    :param cache_dict: Validated production resume cache.
+    :param process_payload: Small shared process payload.
+    :return: Positive finite estimated elapsed seconds, or None.
+    """
+
+    estimates = build_pending_runtime_estimate_index(cache_dict, process_payload)
+    estimate, _ = resolve_pending_runtime_estimate(task, process_payload, estimates)
+    return estimate
+
+
+def sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature: dict, cache_dict: dict, process_payload: dict) -> None:
+    """
+    Sort pending process queues by historical elapsed time within comparable groups.
+
+    :param pending_by_feature: Pending tasks keyed by feature set.
+    :param cache_dict: Validated production resume cache.
+    :param process_payload: Small shared process payload.
+    :return: None.
+    """
+
+    config = process_payload.get("config", {})  # Read runtime configuration from the existing process payload.
+    if not resolve_boolean_value(config.get("stacking", {}).get("sort_pending_by_elapsed_time", False), False):  # Preserve default pending order when disabled.
+        return  # Leave queues and logs unchanged.
+
+    estimates = build_pending_runtime_estimate_index(cache_dict, process_payload)
+    _, _, classifier_average_estimates, classifier_elapsed_values = estimates
+    canonical_classifier_order = {
+        classifier_name: order
+        for order, classifier_name in enumerate(dict.fromkeys(
+            task["classifier_name"] for tasks in pending_by_feature.values() for task in tasks
+        ))
+    }
     estimated_by_task_id = {}  # Store selected estimate per task object without mutating identity fields.
     specific_estimated_count = 0  # Count pending tasks with an exact or same-group estimate.
     classifier_average_estimated_count = 0  # Count pending tasks using classifier-level average fallback.
@@ -19803,16 +19873,11 @@ def sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature: dict,
         grouped_tasks = {}  # Preserve comparable groups within this feature queue.
         group_order = []  # Preserve first-seen group order before per-group sorting.
         for task in queue_tasks:  # Visit tasks in current deterministic pending order.
-            exact_identity = build_feature_process_task_runtime_identity(task, process_payload, True)  # Build exact comparable runtime identity.
-            fallback_identity = build_feature_process_task_runtime_identity(task, process_payload, False)  # Build same classifier and experiment-group identity.
-            estimate = exact_estimates.get(exact_identity, fallback_estimates.get(fallback_identity))  # Prefer exact history and same-group history.
-            estimate_source = "specific" if estimate is not None else "missing"  # Track whether classifier average fallback is needed.
-            if estimate is None and task["classifier_name"] in classifier_average_estimates:  # Use classifier average only when no specific estimate exists.
-                estimate = classifier_average_estimates[task["classifier_name"]]  # Reuse the logged classifier average as final fallback.
-                estimate_source = "classifier_average"  # Mark classifier-average fallback use.
+            estimate, estimate_source = resolve_pending_runtime_estimate(task, process_payload, estimates)
             estimated_by_task_id[id(task)] = estimate  # Store estimate without altering task identity.
             task["pending_runtime_sort_enabled"] = True  # Mark tasks whose visible pending plan should follow runtime order.
             task["pending_elapsed_time_estimate_s"] = estimate  # Store display-only runtime estimate for plan logging.
+            task["pending_elapsed_time_estimate_source"] = estimate_source
             if estimate is None:  # Count unavailable estimates separately.
                 missing_count += 1  # Increment missing-estimate count.
             elif estimate_source == "classifier_average":  # Count classifier-average fallback estimates separately.
@@ -20587,7 +20652,7 @@ def evaluate_feature_process_original_task(task: dict, process_payload: dict, re
     training_eta_callback = lambda eta_label, eta_seconds: publish_feature_process_training_eta_event(task, process_payload, status_queue, eta_label, eta_seconds, status_state)  # Publish the first emitted factual progress ETA through the coordinator.
     cancellation_checker = lambda: feature_process_runtime_skip_requested(task, process_payload)  # Check Telegram active-skip flag only at safe boundaries.
     log_feature_process_combination(task, status_state, "Fit started")  # Announce the blocking fit before existing heartbeat or unit progress begins
-    estimated_training_seconds = task.get("pending_elapsed_time_estimate_s") or estimate_feature_process_task_elapsed_seconds(task, cache_dict, process_payload)  # Use runtime-sort estimate or compute one from cache without reordering.
+    estimated_training_seconds = resolve_pending_task_duration(task) or estimate_feature_process_task_elapsed_seconds(task, cache_dict, process_payload)  # Use runtime-sort estimate or compute one from cache without reordering.
     metrics = evaluate_individual_classifier(active_model, task["classifier_name"], model_X_train, model_y_train, model_X_test, model_y_test, process_payload["file"], resources["scaler"], task["expected_feature_names"], artifact_feature_set, config=process_payload["config"], phase_metadata=phase_metadata, training_ram_stats=training_ram_stats, fit_model=True, notification_context=build_telegram_combination_header(task["feature_set"], task["classifier_name"], None, task["hyperparameters_enabled"], experiment_run=task["experiment_run"]), hyperparameters_enabled=task["hyperparameters_enabled"], augmentation_ratio=task["augmentation_ratio"], training_eta_callback=training_eta_callback, estimated_training_seconds=estimated_training_seconds, cancellation_checker=cancellation_checker, local_combination_index=task.get("feature_local_position"), local_combination_total=task.get("feature_local_total"), active_workers_callback=active_workers_callback, previous_run_duration_label=task.get("previous_run_duration_label", "unavailable"), eta_pending_run_experiments_label=task.get("eta_pending_run_experiments_label", "unavailable"), class_labels=resources["label_encoder"].classes_)  # Reuse evaluation with fitted encoder order.
     if cancellation_checker():
         raise RuntimeSkipRequested(f"Runtime skip requested before persistence for active {task['classifier_name']}")
@@ -21899,7 +21964,7 @@ def run_persistent_feature_set_grid(original_df: pd.DataFrame, file: str, source
     label_classes = normalize_metadata_for_json(np.unique(original_df.iloc[:, -1].to_numpy(copy=False)).tolist())  # Preserve exact LabelEncoder class order as small metadata
     tasks = build_feature_process_plan(evaluation_plan, feature_metadata_by_name, original_sample_count, file, execution_mode_str, get_current_experiment_run(config), plan_global_ids, canonical_total)  # Build dynamic task identities without opening augmentation rows
     cache_dict = load_cache_results(file, config=config)  # Recover primary or backup cache before worker startup
-    annotate_previous_run_durations(tasks, file, config, attack_types_combined)  # Resolve historical duration labels once before progress notifications.
+    annotate_previous_run_durations(tasks, file, config, attack_types_combined, cache_dict)  # Resolve historical duration labels once before progress notifications.
     initialize_new_best_result_state(file, cache_dict, config=config)  # Seed dataset-best state before pending worker results can emit notifications.
     optimized_params = {}  # Accumulate coordinator-validated optimized parameter metadata
     coordinator_model_maps = {}  # Retain small coordinator prototypes only for preflight artifact validation
@@ -22530,7 +22595,7 @@ def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
                 cached_results, pending_by_feature = partition_evaluation_plan_by_cache(tasks, orchestration_cache, feature_mode_names, None)  # Reuse existing cache matching before plan reporting
                 pending_header_tasks = [task for queue_tasks in pending_by_feature.values() for task in queue_tasks]  # Read only cache-miss tasks for startup ETA.
                 if pending_header_tasks:  # Avoid unnecessary historical cache reads for an already completed plan.
-                    annotate_previous_run_durations(pending_header_tasks, file, config, None)  # Resolve trusted earlier-run durations before logging the separate-file plan.
+                    annotate_previous_run_durations(pending_header_tasks, file, config, None, orchestration_cache)  # Resolve trusted earlier-run durations before logging the separate-file plan.
                 print(format_skip_summary_line(skip_summary, len(cached_results), sum(len(queue_tasks) for queue_tasks in pending_by_feature.values())))  # Log cache-aware skip and plan totals.
                 print_dataset_evaluation_header("Original", evaluation_plan, "separate_files", None, cached_results=cached_results, pending_by_feature=pending_by_feature, skip_summary=skip_summary)  # Print cache-aware recovered and pending plan blocks
             else:

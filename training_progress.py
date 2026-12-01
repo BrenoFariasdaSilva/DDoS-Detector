@@ -254,14 +254,17 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                 if completed > 0 and total > completed:  # Prefer genuine public estimator units when available.
                     remaining_seconds = (elapsed_seconds / completed) * (total - completed)  # Estimate remaining time from completed units.
                     eta_label = self.duration_formatter(remaining_seconds)  # Format ETA from completed units.
+                    eta_source = "completed units"
                 elif self.estimated_total_seconds is not None and elapsed_seconds < self.estimated_total_seconds:  # Fall back to comparable cached runtime for heartbeat-only estimators.
                     remaining_seconds = self.estimated_total_seconds - elapsed_seconds  # Report remaining time from historical total duration.
                     eta_label = self.duration_formatter(remaining_seconds)  # Format historical-runtime ETA.
+                    eta_source = "historical combination runtime estimate"
                 else:
                     remaining_seconds = None  # Keep unavailable when no factual estimate exists.
                     eta_label = "unavailable"  # Keep unavailable when no factual estimate exists.
+                    eta_source = "unavailable"
                 stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
-                print(f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier: {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active | Elapsed: {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} | ETA Pending Run Experiments: {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID: {os.getpid()}{self.resource_suffix()}", file=self.output_stream)  # Write contextual heartbeat with factual ETA when units exist.
+                print(f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier: {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active | Elapsed: {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} | ETA Pending Run Experiments: {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | ETA Source: {eta_source} | PID: {os.getpid()}{self.resource_suffix()}", file=self.output_stream)  # Write contextual heartbeat with factual ETA when units exist.
                 self.output_stream.flush()  # Flush every heartbeat immediately to detached logs.
                 if self.eta_callback is not None and not self.eta_callback_reported and eta_label != "unavailable" and eta_label != "0s":  # Notify once when heartbeat-only ETA becomes available.
                     self.eta_callback_reported = True  # Reserve the one ETA callback before external notification code.

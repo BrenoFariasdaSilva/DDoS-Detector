@@ -38,6 +38,7 @@ class GradientWorkerResourceTests(unittest.TestCase):
                 progress.report_heartbeat()
         self.assertIn('Completed Stages: 1/3', out.getvalue())
         self.assertIn('ETA: 8.0', out.getvalue().splitlines()[-1])
+        self.assertIn('ETA Source: completed units', out.getvalue().splitlines()[-1])
 
     def test_stage_heartbeat_without_evidence_remains_unavailable(self):
         out = io.StringIO()
@@ -63,3 +64,4 @@ class GradientWorkerResourceTests(unittest.TestCase):
                 progress.report_heartbeat()
         self.assertIn('Completed Stages: 0/3', out.getvalue())
         self.assertIn('ETA: 98.0', out.getvalue())
+        self.assertIn('ETA Source: historical combination runtime estimate', out.getvalue())
