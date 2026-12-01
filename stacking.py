@@ -129,6 +129,7 @@ from classifiers import resnet18 as resnet18_classifier
 from classifiers import autoencoder as autoencoder_classifier
 from classifiers import lstm as lstm_classifier
 from classifiers import extra_trees as extra_trees_classifier
+from classifiers import decision_tree as decision_tree_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training
 from utils.stacking.gradient_training import validate_gradient_training_workers
@@ -11930,7 +11931,7 @@ def create_model_from_params(model_name, params, config=None):
             hidden_layers = (hidden_0,) if hidden_1 == 0 else (hidden_0, hidden_1)  # Build hidden layer tuple
             return mlp_classifier.create(hidden_layer_sizes=hidden_layers, random_state=automl_random_state, **clean_params)  # Create MLP instance
         elif model_name == "Decision Tree":  # Decision Tree classifier
-            return DecisionTreeClassifier(random_state=automl_random_state, **clean_params)  # Create DT instance
+            return decision_tree_classifier.create(random_state=automl_random_state, **clean_params)  # Create DT instance
         elif model_name == "KNN":  # K-Nearest Neighbors classifier
             return knn_classifier.create(n_jobs=n_jobs, **clean_params)  # Create KNN instance
         elif model_name == "FT-Transformer":  # FT-Transformer classifier
