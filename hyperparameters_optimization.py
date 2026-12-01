@@ -3542,7 +3542,8 @@ def run_model_optimizations(models, csv_path, X_train_ga, y_train, dir_results_l
 
 def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name: str = "", cfg_dataset_path: str = ""):
     """Resolve all requested representations before searching any model for this CSV."""
-    dataset = prepare_dataset(csv_path, HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, LOW_MEMORY)
+    dataset = prepare_dataset(csv_path, HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, LOW_MEMORY,
+                              include_sequence_metadata="LSTM" in ENABLED_MODELS)
     representations = [resolve_representation(dataset, strategy, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS)
                        for strategy in HPO_FEATURE_SETS]
     models = get_models_and_param_grids()

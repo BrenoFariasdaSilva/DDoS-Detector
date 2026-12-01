@@ -1,4 +1,4 @@
-"""Opt-in tabular HPO models and explicit, validated search-grid overrides."""
+"""Opt-in HPO models and explicit, validated search-grid overrides."""
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -6,7 +6,7 @@ from typing import Any
 from classifiers.catalog import MODULES, module_for
 
 # New families are never added to the existing default nine-model HPO schedule.
-NEURAL_NAMES = ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder")
+NEURAL_NAMES = ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
 OPTIONAL_NAMES = (*NEURAL_NAMES, "Extra Trees", "Decision Tree")
 DEFAULT_OPTIONAL_GRIDS = {
     **{name: {"learning_rate": [0.0001, 0.001]} for name in NEURAL_NAMES},
@@ -18,6 +18,13 @@ DEFAULT_OPTIONAL_GRIDS = {
 _FIXED_NEURAL_PARAMETERS = {
     "device", "allow_device_fallback", "random_state", "torch_threads",
     "data_loader_workers", "mixed_precision", "prediction_batch_size",
+}
+
+
+_FIXED_SEQUENCE_PARAMETERS = {
+    "chronological_field", "group_fields", "trusted_sequence_input",
+    "sequence_source_row_count", "discarded_prefix_rows", "mixed_label_windows",
+    "skipped_groups", "label_strategy", "incomplete_window_policy",
 }
 
 
@@ -34,7 +41,8 @@ def grid_override(name: str, estimator: Any, default: dict, config: dict) -> dic
     allowed = estimator.get_params(deep=False)
     for key, values in grid.items():
         if (key not in allowed or key == "n_jobs"
-                or (name in NEURAL_NAMES and key in _FIXED_NEURAL_PARAMETERS)):
+                or (name in NEURAL_NAMES and key in _FIXED_NEURAL_PARAMETERS)
+                or (name == "LSTM" and key in _FIXED_SEQUENCE_PARAMETERS)):
             raise ValueError(f"{name}: unsupported search parameter {key!r}")
         if not isinstance(values, (list, tuple)) or not values:
             raise ValueError(f"{name}: search parameter {key!r} needs a nonempty list")
@@ -42,12 +50,7 @@ def grid_override(name: str, estimator: Any, default: dict, config: dict) -> dic
 
 
 def optional_models(enabled, config: dict, jobs: int) -> dict:
-    """Lazily construct only requested optional models; keep LSTM fail-closed."""
-    if "LSTM" in enabled:
-        raise ValueError(
-            "LSTM requires sequence-aware folds and provenance; row-based HPO is unsupported. "
-            "Use stacking's verified sequence path instead."
-        )
+    """Lazily construct only requested optional models."""
     result = {}
     for name in OPTIONAL_NAMES:
         if name not in enabled:
@@ -66,13 +69,14 @@ def optional_models(enabled, config: dict, jobs: int) -> dict:
 
 
 def validate_configuration(config: dict) -> None:
-    """Validate explicit grid names and refuse row-based sequence HPO early."""
+    """Validate explicit grid names and reject unknown classifier selections."""
     hpo = config.get("hyperparameters_optimization", {})
     overrides = hpo.get("search_grids", {})
     if not isinstance(overrides, Mapping):
         raise ValueError("hyperparameters_optimization.search_grids must be a mapping")
-    invalid = set(overrides) - (set(MODULES) - {"LSTM"})
+    invalid = set(overrides) - set(MODULES)
     if invalid:
         raise ValueError(f"Unsupported HPO search grid names: {sorted(invalid)}")
-    if "LSTM" in (hpo.get("enabled_models") or ()):
-        raise ValueError("LSTM requires sequence-aware folds and provenance")
+    unknown = set(hpo.get("enabled_models") or ()) - set(MODULES)
+    if unknown:
+        raise ValueError(f"Unsupported HPO classifiers: {sorted(unknown)}")

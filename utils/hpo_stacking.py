@@ -222,9 +222,21 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
         strategy = rep['strategy']
         mode = MODE.get(strategy)
         name = identity['classifier']
+        expected_protocol = PROTOCOL
+        if name == 'LSTM':
+            from classifiers.lstm_hpo import metadata_from_frame, sequence_identity
+
+            _, metadata_mode = metadata_from_frame(frame, str(file))
+            expected_sequence = dict(sequence_identity(), metadata_mode=metadata_mode)
+            if identity.get('sequence') != expected_sequence:
+                print(f'HPO row skipped: incompatible LSTM sequence protocol {exp}')
+                continue
+            expected_protocol = expected_sequence['protocol']
+        elif 'sequence' in identity:
+            raise ValueError(f'Unexpected sequence identity for tabular HPO: {exp}')
         if (row.get('source_sha256') != source or row.get('dataset_scope') != 'separate_files' or
             row.get('feature_set_identity') != digest({'dataset': data, 'representation': rep}) or
-            row.get('cv_protocol') != PROTOCOL):
+            row.get('cv_protocol') != expected_protocol):
             raise ValueError(f'HPO row scope/representation metadata conflicts with identity: {exp}')
         if row.get('strategy') != strategy or row.get('model') != name or row.get('requested_strategy') != strategy:
             raise ValueError(f'HPO row metadata conflicts with identity: {exp}')

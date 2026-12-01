@@ -80,7 +80,7 @@ def software_identity(model):
     identity = {'python': platform.python_version(), 'packages': versions,
                 'estimator': f'{type(model).__module__}.{type(model).__qualname__}'}
     # Do not modify the identity of established classical HPO artifacts.
-    if type(model).__module__ in {'ft_transformer', 'tabular_resnet', 'resnet18', 'autoencoder'}:
+    if type(model).__module__ in {'ft_transformer', 'tabular_resnet', 'resnet18', 'autoencoder', 'lstm'}:
         import torch
 
         device = model.resolve_device()
@@ -99,12 +99,20 @@ def experiment_identity(dataset, representation, model_name, model, combinations
     params = model.get_params(deep=False).copy()
     # n_jobs is operational only for supported estimators. Other estimator settings are retained.
     params.pop('n_jobs', None)
-    return jsonable({'version': VERSION, 'dataset': dataset.identity, 'representation': representation.identity(),
+    identity = {'version': VERSION, 'dataset': dataset.identity, 'representation': representation.identity(),
                      'classifier': model_name, 'estimator_params': parameter_identity(params), 'ordered_grid': combinations,
                      'scoring': 'mean_fold_weighted_f1', 'software': software_identity(model),
                      'linear_svc_substitution': linear_substitution, 'svm_max_iter': svm_max_iter,
                      'transformer': {'scaler': 'StandardScaler', 'pca_solver': 'full', 'pca_whiten': False,
-                                     'fit': 'fold_train_then_outer_train'}, 'protocol': PROTOCOL})
+                                     'fit': 'fold_train_then_outer_train'}, 'protocol': PROTOCOL}
+    if model_name == 'LSTM':
+        from classifiers.lstm_hpo import sequence_identity
+
+        if dataset.sequence_metadata is None:
+            raise ValueError('LSTM HPO requires sequence metadata; prepare the dataset with include_sequence_metadata=True')
+        identity['sequence'] = dict(sequence_identity(), metadata_mode=dataset.sequence_metadata_mode)
+        identity['transformer']['fit'] = 'optimizer_rows_before_windows'
+    return jsonable(identity)
 
 
 @contextlib.contextmanager
@@ -165,23 +173,32 @@ def pipeline_for(representation, estimator):
 
 
 def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear_substitution, svm_max_iter, jobs, progress,
-                   *, performance_config=None, metric_uses_config=False):
+                   *, performance_config=None, metric_uses_config=False, sequence_metadata=None, sequence_classes=None):
     start = time.monotonic()
     metrics = []
     for number, (train, val) in enumerate(folds, 1):
         estimator = make_estimator(model, params, linear_substitution, svm_max_iter, jobs)
         pipeline = pipeline_for(representation, estimator)
-        audit = [] if type(estimator) is GradientBoostingClassifier else None
-        fit_pipeline(pipeline, X[train], y[train], performance_config, audit=audit)
-        if audit:
-            admitted = max(event['workers'] for event in audit)
-            progress(f'fold {number}/{len(folds)} GB stage workers max={admitted}')
-        transformed = pipeline[:-1].transform(X[val])
+        if sequence_metadata is not None:
+            from classifiers.lstm_hpo import fit_sequence_pipeline, scoring_windows
+
+            fit_sequence_pipeline(pipeline, X[train], y[train], sequence_metadata.iloc[train], sequence_classes)
+            transformed, expected = scoring_windows(
+                pipeline, X[val], y[val], sequence_metadata.iloc[val], sequence_classes,
+            )
+        else:
+            audit = [] if type(estimator) is GradientBoostingClassifier else None
+            fit_pipeline(pipeline, X[train], y[train], performance_config, audit=audit)
+            if audit:
+                admitted = max(event['workers'] for event in audit)
+                progress(f'fold {number}/{len(folds)} GB stage workers max={admitted}')
+            transformed = pipeline[:-1].transform(X[val])
+            expected = y[val]
         pred = predict_estimator(estimator, transformed, performance_config)
         if metric_uses_config:
-            result = metric_fn(estimator, y[val], pred, transformed, performance_config=performance_config)
+            result = metric_fn(estimator, expected, pred, transformed, performance_config=performance_config)
         else:
-            result = metric_fn(estimator, y[val], pred, transformed)
+            result = metric_fn(estimator, expected, pred, transformed)
         result = jsonable(result)
         if result.get('f1_score') is None:
             raise ValueError('CV fold did not return finite F1')
@@ -205,6 +222,9 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                results_path, dataset_name, *, linear_substitution=False, svm_max_iter=-1, n_jobs=1,
                parallel_trials=False, skip_existing=False, progress=print, hardware=None,
                performance_config=None, metric_uses_config=False):
+    sequence_mode = model_name == 'LSTM'
+    if sequence_mode and type(model).__module__ != 'lstm':
+        raise ValueError('LSTM HPO requires the canonical shared LSTM estimator')
     if model_name in NEURAL_NAMES:
         parallel_trials = False  # Torch seed/thread settings are process-global.
     if not combinations:
@@ -260,11 +280,14 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             inner_jobs = 1 if workers > 1 else jobs
             execution_config = hpo_owner_config(performance_config, exclusive=workers == 1)
             progress(f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available memory={memory // 1024**2} MiB')
+            sequence_metadata = dataset.sequence_metadata.iloc[dataset.sample] if sequence_mode else None
+            sequence_classes = np.arange(len(dataset.identity['classes'])) if sequence_mode else None
             def evaluate(i):
                 return evaluate_trial(X, y, dataset.folds, representation, model, combinations[i], metric_fn,
                                       linear_substitution, svm_max_iter, inner_jobs,
                                       lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'),
-                                      performance_config=execution_config, metric_uses_config=metric_uses_config)
+                                      performance_config=execution_config, metric_uses_config=metric_uses_config,
+                                      sequence_metadata=sequence_metadata, sequence_classes=sequence_classes)
             def persist(i, record):
                 record.update(experiment=experiment, index=i, params=jsonable(combinations[i]))
                 write_json(cache / f'{i:06d}.json', record)
@@ -304,11 +327,21 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             estimator = make_estimator(model, combinations[winner], linear_substitution, svm_max_iter, jobs)
             pipeline = pipeline_for(representation, estimator)
             with threadpool_limits(limits=1):
-                fit_pipeline(pipeline, X_train, dataset.y[dataset.train],
-                             hpo_owner_config(performance_config, exclusive=True))
+                if sequence_mode:
+                    from classifiers.lstm_hpo import fit_sequence_pipeline
+
+                    evidence = fit_sequence_pipeline(
+                        pipeline, X_train, dataset.y[dataset.train],
+                        dataset.sequence_metadata.iloc[dataset.train], np.arange(len(dataset.identity['classes'])),
+                    )
+                else:
+                    fit_pipeline(pipeline, X_train, dataset.y[dataset.train],
+                                 hpo_owner_config(performance_config, exclusive=True))
             artifact = {'pipeline': pipeline, 'input_features': list(representation.inputs),
                         'output_features': list(representation.outputs), 'classes': dataset.identity['classes'],
                         'identity': identity, 'experiment': experiment}
+            if sequence_mode:
+                artifact.update(sequence_metadata_mode=dataset.sequence_metadata_mode, sequence_evidence=evidence)
             atomic_write(bundle, lambda temp: joblib.dump(artifact, temp, compress=3))
             write_json(manifest, {'experiment': experiment, 'identity': identity, 'winner': winner,
                                   'bundle_sha256': file_digest(bundle)})
@@ -322,7 +355,7 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                'feature_set_identity': digest({'dataset': dataset.identity, 'representation': representation.identity()}),
                'experiment_id': experiment, 'identity_version': VERSION, 'experiment_identity': canonical(identity),
                'dataset_scope': dataset.identity['scope'], 'source_sha256': dataset.identity['source_sha256'],
-               'cv_protocol': PROTOCOL, 'n_trials': len(trials), 'n_samples_train': len(dataset.train),
+               'cv_protocol': identity['sequence']['protocol'] if sequence_mode else PROTOCOL, 'n_trials': len(trials), 'n_samples_train': len(dataset.train),
                'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample), 'Hardware': hardware}
         for output, key in [('accuracy','accuracy'),('precision','precision'),('recall','recall'),('fpr','false_positive_rate'),
                             ('fnr','false_negative_rate'),('tpr','true_positive_rate'),('tnr','true_negative_rate'),
@@ -347,8 +380,12 @@ def upsert_results(path, row):
         atomic_write(path, lambda temp: merged.to_csv(temp, index=False))
 
 
-def predict_raw(bundle, frame):
+def predict_raw(bundle, frame, *, labels=None):
     """Predict from a trusted local bundle and raw, already parsed CSV columns."""
+    if 'sequence' in bundle.get('identity', {}):
+        from classifiers.lstm_hpo import predict_sequence_raw
+
+        return predict_sequence_raw(bundle, frame, labels=labels)
     from utils.hpo_features import sanitize
     frame = frame.copy()
     frame.columns = [sanitize(c) for c in frame.columns]
