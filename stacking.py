@@ -183,6 +183,7 @@ from utils.stacking.run_metrics import (  # Generate derived cross-run cache sta
     write_run_metrics_summary,  # Import the utility-owned summary writer.
 )
 from utils.execution_identity import assign_execution_id, ensure_execution_id  # For one top-level execution identity shared with workers
+from classifiers.lstm import extract_lstm_row_metadata as extract_lstm_row_metadata, prepare_lstm_sequence_evaluation_inputs as prepare_lstm_sequence_evaluation_inputs  # noqa: E402
 from utils.lstm_sequences import LSTMSequenceMetadataError, build_lstm_sequence_windows  # Build verified partition-local LSTM windows.
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, build_exact_oom_skip_rule, capture_oom_baseline, oom_kill_delta, recover_launch_command, schedule_detached_restart, transform_command_with_skip_rule  # Import focused OOM restart planning utilities.
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
@@ -304,35 +305,10 @@ def normalize_result_feature_metadata(row: dict) -> dict:
     return normalized  # Return safely corrected metadata with metrics and counts unchanged.
 
 
-def extract_lstm_row_metadata(df: pd.DataFrame, source_file: str = "single_file") -> pd.DataFrame:
-    """Return source_file and row_order metadata aligned to the supplied cleaned frame."""
-
-    if LSTM_SOURCE_FILE_COLUMN in df.columns and LSTM_ROW_ORDER_COLUMN in df.columns:
-        return pd.DataFrame({"source_file": df[LSTM_SOURCE_FILE_COLUMN].astype(str).to_numpy(copy=False), "row_order": df[LSTM_ROW_ORDER_COLUMN].to_numpy(copy=False)}, index=df.index)
-    return pd.DataFrame({"source_file": str(source_file), "row_order": df.index.to_numpy(copy=True)}, index=df.index)
-
-
 def is_lstm_classifier_name(model_name: Any) -> bool:
     """Return whether the active classifier identity is the supervised LSTM."""
 
     return str(model_name) == "LSTM"
-
-
-def prepare_lstm_sequence_evaluation_inputs(model: Any, X_train: Any, y_train: Any, X_test: Any, y_test: Any, train_metadata: Optional[pd.DataFrame], test_metadata: Optional[pd.DataFrame]) -> tuple[Any, Any, Any, Any, dict]:
-    """Build verified LSTM train and test windows and enable the estimator trust flag."""
-
-    if train_metadata is None or test_metadata is None:
-        raise LSTMSequenceMetadataError("LSTM combination lacks train/test row metadata required for source-local chronological windows")
-    params = model.get_params(deep=False) if hasattr(model, "get_params") else {}
-    sequence_length = int(params.get("sequence_length", 8))
-    sequence_stride = int(params.get("sequence_stride", 1))
-    minimum_group_length = int(params.get("minimum_group_length", sequence_length))
-    label_strategy = str(params.get("label_strategy", "final_timestep"))
-    mixed_label_policy = str(params.get("mixed_label_window_policy", "keep"))
-    X_train_seq, y_train_seq, train_sequence_metadata = build_lstm_sequence_windows(X_train, y_train, train_metadata, sequence_length, sequence_stride, minimum_group_length, label_strategy, mixed_label_policy)
-    X_test_seq, y_test_seq, test_sequence_metadata = build_lstm_sequence_windows(X_test, y_test, test_metadata, sequence_length, sequence_stride, minimum_group_length, label_strategy, mixed_label_policy)
-    model.set_params(trusted_sequence_input=True, chronological_field="row_order", group_fields=("source_file",), sequence_source_row_count=train_sequence_metadata["sequence_source_row_count"], discarded_prefix_rows=train_sequence_metadata["discarded_prefix_rows"], mixed_label_windows=train_sequence_metadata["mixed_label_windows"], skipped_groups=train_sequence_metadata["skipped_groups"])
-    return X_train_seq, y_train_seq, X_test_seq, y_test_seq, {"train": train_sequence_metadata, "test": test_sequence_metadata}
 
 
 def classifier_feature_count(features: Any, fallback: Optional[Any] = None) -> Optional[int]:

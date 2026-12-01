@@ -261,7 +261,7 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
         weights = class_counts.sum() / (float(n_classes) * class_counts)  # Compute balanced class weights
         return nn.CrossEntropyLoss(weight=torch.as_tensor(weights, dtype=torch.float32, device=device))  # Return weighted multiclass cross-entropy
 
-    def fit(self, X: Any, y: Any) -> "LSTMClassifier":  # Fit from CPU sequence arrays using bounded device batches
+    def fit(self, X: Any, y: Any, *, validation_data: Optional[tuple[Any, Any]] = None) -> "LSTMClassifier":  # Fit from CPU sequence arrays using bounded device batches
         self.validate_parameters()  # Validate public controls before allocation
         labels = np.asarray(y).reshape(-1)  # Normalize labels to one vector
         features = self.validate_sequence_input(X, labels)  # Validate genuine pre-windowed sequence input
@@ -270,10 +270,23 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
             raise ValueError("LSTMClassifier requires at least two classes")  # Reject single-class input
         contiguous_classes = np.array_equal(self.classes_, np.arange(self.classes_.shape[0]))  # Detect pipeline integer encoding
         encoded_labels = np.asarray(labels, dtype=np.int64) if contiguous_classes else np.searchsorted(self.classes_, labels).astype(np.int64, copy=False)  # Reuse or map labels once on CPU
-        class_counts = np.bincount(encoded_labels, minlength=int(self.classes_.shape[0]))  # Count encoded labels for stratified validation safety
-        stratify_labels = encoded_labels if int(class_counts.min()) > 1 else None  # Use stratification only when every class can appear in both splits
-        all_indices = np.arange(features.shape[0], dtype=np.int64)  # Build sequence indices without copying features
-        train_indices, validation_indices = train_test_split(all_indices, test_size=float(self.validation_fraction), random_state=int(self.random_state), stratify=stratify_labels)  # Derive validation only from training input
+        # Preserve the historical fit path for stacking and existing callers.
+        all_indices = np.arange(features.shape[0], dtype=np.int64)
+        if validation_data is None:
+            class_counts = np.bincount(encoded_labels, minlength=int(self.classes_.shape[0]))
+            stratify_labels = encoded_labels if int(class_counts.min()) > 1 else None
+            train_indices, validation_indices = train_test_split(all_indices, test_size=float(self.validation_fraction), random_state=int(self.random_state), stratify=stratify_labels)
+            validation_features = features
+            validation_labels = encoded_labels
+        else:
+            # HPO supplies windows built from disjoint source-row partitions.
+            validation_targets = np.asarray(validation_data[1]).reshape(-1)
+            validation_features = self.validate_sequence_input(validation_data[0], validation_targets)
+            if validation_features.shape[2] != features.shape[2] or not np.isin(validation_targets, self.classes_).all():
+                raise ValueError("LSTM validation data must match training features and classes")
+            validation_labels = np.searchsorted(self.classes_, validation_targets).astype(np.int64, copy=False)
+            train_indices = all_indices
+            validation_indices = np.arange(len(validation_labels), dtype=np.int64)
         self.n_features_in_ = int(features.shape[2])  # Record per-timestep input width
         self.sequence_length_ = int(features.shape[1])  # Record fitted timestep count
         effective_device = self.resolve_device()  # Resolve compute device
@@ -283,6 +296,7 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
             torch.cuda.manual_seed_all(int(self.random_state))  # Make CUDA initialization reproducible
         torch.use_deterministic_algorithms(False)  # Allow nondeterministic CUDA kernels without reproducibility warnings
         dataset = LSTMSequenceIndexDataset(features, encoded_labels)  # Wrap CPU-backed sequence storage
+        validation_dataset = dataset if validation_data is None else LSTMSequenceIndexDataset(validation_features, validation_labels)
         network = self.build_network(self.n_features_in_, int(self.classes_.shape[0])).to(effective_device)  # Allocate model parameters on selected device
         optimizer = self.build_optimizer(network)  # Build configured optimizer
         loss_function = self.build_loss_function(encoded_labels[train_indices], int(self.classes_.shape[0]), effective_device)  # Build current-training loss without test rows
@@ -314,8 +328,8 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
             with torch.inference_mode():  # Disable autograd during validation
                 for batch_start in range(0, validation_indices.shape[0], int(self.batch_size)):  # Stream bounded validation batches
                     batch_indices = validation_indices[batch_start:batch_start + int(self.batch_size)]  # Select current validation sequences
-                    batch_features = dataset.batch_features(batch_indices, effective_device)  # Transfer current validation features only
-                    batch_labels = dataset.batch_labels(batch_indices, effective_device)  # Transfer current validation labels only
+                    batch_features = validation_dataset.batch_features(batch_indices, effective_device)  # Transfer current validation features only
+                    batch_labels = validation_dataset.batch_labels(batch_indices, effective_device)  # Transfer current validation labels only
                     validation_loss_sum += float(loss_function(network(batch_features), batch_labels).item()) * int(batch_indices.shape[0])  # Accumulate sample-weighted loss
             validation_loss = validation_loss_sum / float(validation_indices.shape[0])  # Compute mean validation loss
             epochs_completed = epoch_index + 1  # Record completed epoch count
@@ -337,8 +351,11 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
         self.model_ = network.to("cpu")  # Keep fitted model CPU-safe for joblib
         self.device_ = str(effective_device)  # Record selected training device
         self.training_config_ = {"model_family": "lstm_sequence_classifier", "architecture_variant": "lstm_sequence_classifier", "device": self.device_, "input_shape": [int(self.sequence_length_), int(self.n_features_in_)], "input_dimension": int(self.n_features_in_), "sequence_length": int(self.sequence_length_), "sequence_stride": int(self.sequence_stride), "minimum_group_length": int(self.minimum_group_length), "chronological_field": self.chronological_field, "group_fields": list(tuple(self.group_fields)), "label_strategy": str(self.label_strategy), "mixed_label_window_policy": str(self.mixed_label_window_policy), "incomplete_window_policy": str(self.incomplete_window_policy), "trusted_sequence_input": bool(self.trusted_sequence_input), "sequence_source_row_count": self.sequence_source_row_count, "generated_sequences": int(features.shape[0]), "discarded_prefix_rows": self.discarded_prefix_rows, "mixed_label_windows": self.mixed_label_windows, "skipped_groups": self.skipped_groups, "class_count": int(self.classes_.shape[0]), "class_order": self.classes_.tolist(), "epochs_requested": int(self.epochs), "epochs_completed": epochs_completed, "best_epoch": best_epoch, "best_validation_loss": float(best_loss), "batch_size": int(self.batch_size), "prediction_batch_size": int(self.prediction_batch_size), "data_loader_workers": int(self.data_loader_workers), "torch_threads": int(self.torch_threads), "hidden_size": int(self.hidden_size), "num_layers": int(self.num_layers), "bidirectional": bool(self.bidirectional), "direction": "bidirectional" if bool(self.bidirectional) else "unidirectional", "classifier_hidden_dims": [int(value) for value in head_dims], "activation": str(self.activation), "normalization": str(self.normalization), "dropout": float(self.dropout), "learning_rate": float(self.learning_rate), "weight_decay": float(self.weight_decay), "optimizer": str(self.optimizer), "class_weight": str(self.class_weight), "patience": int(self.patience), "validation_fraction": float(self.validation_fraction), "mixed_precision": bool(self.mixed_precision) and effective_device.type == "cuda", "gradient_clip_norm": None if self.gradient_clip_norm is None else float(self.gradient_clip_norm), "random_state": int(self.random_state)}  # Record effective training configuration
+        if validation_data is not None:
+            self.training_config_["validation_protocol"] = "explicit_partition_windows"
+            self.training_config_["validation_sequences"] = len(validation_indices)
         print(f"[LSTM] Variant: lstm_sequence_classifier | Device: {self.device_} | Input shape: (batch, {self.sequence_length_}, {self.n_features_in_}) | Classes: {len(self.classes_)} | Direction: {self.training_config_['direction']} | Epochs: {epochs_completed}/{self.epochs} | Best epoch: {best_epoch}")  # Log training outcome
-        del optimizer, loss_function, scaler, best_state, train_indices, validation_indices, all_indices, dataset  # Release training-only state
+        del optimizer, loss_function, scaler, best_state, train_indices, validation_indices, all_indices, dataset, validation_dataset  # Release training-only state
         if effective_device.type == "cuda":  # Release unused cached CUDA allocations
             torch.cuda.empty_cache()  # Return cached CUDA blocks
         return self  # Return fitted estimator
