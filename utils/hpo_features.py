@@ -102,9 +102,11 @@ class Dataset:
     sample: np.ndarray
     folds: FoldPlan
     identity: dict
+    sequence_metadata: pd.DataFrame | None = None
+    sequence_metadata_mode: str | None = None
 
 
-def prepare_dataset(path, fraction=None, low_memory=False):
+def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_metadata=False):
     path = Path(path)
     content = file_digest(path)
     with path.open(encoding='utf-8-sig', newline='') as stream:
@@ -119,7 +121,14 @@ def prepare_dataset(path, fraction=None, low_memory=False):
     target = names[-1]  # Established HPO input contract.
     if column_key(target) not in {'label', 'class', 'target', 'y', 'category', 'attacktype', 'attacklabel', 'attack', 'binarylabel'}:
         raise ValueError(f'{path}: last column {target!r} is not a recognized target; verify CSV schema')
+    if include_sequence_metadata:
+        from classifiers.lstm_hpo import metadata_from_frame
+
+        # Reject malformed provenance before cleaning can hide it.
+        metadata_from_frame(df, str(path))
     df = df.replace([np.inf, -np.inf], np.nan).dropna()
+    sequence_metadata, sequence_mode = (metadata_from_frame(df, str(path))
+                                        if include_sequence_metadata else (None, None))
     labels = df[target].to_numpy()
     if df[target].nunique() < 2:
         raise ValueError(f'{path}: at least two classes are required')
@@ -150,7 +159,7 @@ def prepare_dataset(path, fraction=None, low_memory=False):
                 'test_rows_sha256': indices_digest(row_ids[test]), 'sample_rows_sha256': indices_digest(row_ids[sample]),
                 'sample_fraction': fraction, 'folds_sha256': digest([[indices_digest(row_ids[sample[a]]), indices_digest(row_ids[sample[b]])] for a,b in folds]),
                 'protocol': PROTOCOL, 'seed': 42, 'test_size': .2, 'fold_count': 10}
-    return Dataset(path, X, y, train, test, sample, folds, identity)
+    return Dataset(path, X, y, train, test, sample, folds, identity, sequence_metadata, sequence_mode)
 
 
 @dataclass(frozen=True)
