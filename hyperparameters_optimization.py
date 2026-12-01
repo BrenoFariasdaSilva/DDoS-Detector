@@ -149,6 +149,7 @@ from classifiers import nearest_centroid as nearest_centroid_classifier
 from classifiers import gradient_boosting as gradient_boosting_classifier
 from classifiers import lightgbm as lightgbm_classifier
 from classifiers import mlp as mlp_classifier
+from classifiers.execution import predict_estimator
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -179,6 +180,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants:
+HPO_RUNTIME_CONFIG = {}  # Active merged configuration for shared classifier execution.
 HPO_FEATURE_SETS = ["full"]
 HPO_EXPLICIT_FEATURES = []
 HPO_ARTIFACT_PATHS = {}
@@ -1848,7 +1850,7 @@ def compute_confusion_rates(cm):
         raise
 
 
-def compute_metrics_from_predictions(model, y_true, y_pred, X=None):
+def compute_metrics_from_predictions(model, y_true, y_pred, X=None, *, performance_config=None):
     """
     Compute a standard metrics dict from true/predicted labels and model.
 
@@ -1893,7 +1895,7 @@ def compute_metrics_from_predictions(model, y_true, y_pred, X=None):
 
         try:  # Attempt to compute ROC-AUC if possible
             if X is not None and hasattr(model, "predict_proba"):  # Verifies if model supports predict_proba
-                y_pred_proba = model.predict_proba(X)  # Get predicted probabilities
+                y_pred_proba = predict_estimator(model, X, performance_config, "predict_proba")  # Preserve native probability semantics.
                 roc_auc = roc_auc_score(y_true, y_pred_proba, multi_class="ovr", average="weighted")  # Compute ROC-AUC
                 metrics["roc_auc_score"] = float(roc_auc)  # Store ROC-AUC
         except Exception:  # If ROC-AUC computation fails
@@ -3563,7 +3565,8 @@ def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name: str = 
                              linear_substitution=USE_LINEAR_SVC_FOR_LINEAR_KERNEL and name == "SVM",
                              svm_max_iter=SVM_MAX_ITER, n_jobs=N_JOBS,
                              parallel_trials=ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS and name in NON_N_JOBS_CLASSIFIERS and not type(model).__module__.startswith("thundersvm"),
-                             skip_existing=SKIP_TRAIN_IF_MODEL_EXISTS, hardware=hardware_label)
+                             skip_existing=SKIP_TRAIN_IF_MODEL_EXISTS, hardware=hardware_label,
+                             performance_config=HPO_RUNTIME_CONFIG, metric_uses_config=True)
             dir_results_list.append(row)
             send_telegram_message(TELEGRAM_BOT, [f"HPO complete: {representation.strategy} | {name} | F1={row['best_cv_f1_score']:.6f}"])
         print(f"HPO {representation.strategy} completed in {time.monotonic() - started:.1f}s")
@@ -4051,7 +4054,8 @@ def main():
     global HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, USE_LINEAR_SVC_FOR_LINEAR_KERNEL, SVM_MAX_ITER  # Declare global variables for SVM performance config
     global ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS  # Declare global variable for non-n_jobs parallel execution flag
 
-    global HPO_FEATURE_SETS, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS, HPO_RESULTS_DIR
+    global HPO_FEATURE_SETS, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS, HPO_RESULTS_DIR, HPO_RUNTIME_CONFIG
+    HPO_RUNTIME_CONFIG = merged
     hp = merged["hyperparameters_optimization"]  # Extract hyperparameters_optimization section
     HPO_FEATURE_SETS = hp["feature_sets"]
     HPO_EXPLICIT_FEATURES = hp["explicit_features"]

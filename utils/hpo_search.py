@@ -22,6 +22,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 from threadpoolctl import threadpool_limits
 
+from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 
 VERSION = 1
@@ -145,16 +146,21 @@ def pipeline_for(representation, estimator):
     return Pipeline(steps)
 
 
-def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear_substitution, svm_max_iter, jobs, progress):
+def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear_substitution, svm_max_iter, jobs, progress,
+                   *, performance_config=None, metric_uses_config=False):
     start = time.monotonic()
     metrics = []
     for number, (train, val) in enumerate(folds, 1):
         estimator = make_estimator(model, params, linear_substitution, svm_max_iter, jobs)
         pipeline = pipeline_for(representation, estimator)
-        pipeline.fit(X[train], y[train])
+        fit_pipeline(pipeline, X[train], y[train], performance_config)
         transformed = pipeline[:-1].transform(X[val])
-        pred = estimator.predict(transformed)
-        result = jsonable(metric_fn(estimator, y[val], pred, transformed))
+        pred = predict_estimator(estimator, transformed, performance_config)
+        if metric_uses_config:
+            result = metric_fn(estimator, y[val], pred, transformed, performance_config=performance_config)
+        else:
+            result = metric_fn(estimator, y[val], pred, transformed)
+        result = jsonable(result)
         if result.get('f1_score') is None:
             raise ValueError('CV fold did not return finite F1')
         metrics.append(result)
@@ -175,7 +181,8 @@ def available_jobs(requested):
 
 def run_search(dataset, representation, model_name, model, combinations, metric_fn, cache_root, export_root,
                results_path, dataset_name, *, linear_substitution=False, svm_max_iter=-1, n_jobs=1,
-               parallel_trials=False, skip_existing=False, progress=print, hardware=None):
+               parallel_trials=False, skip_existing=False, progress=print, hardware=None,
+               performance_config=None, metric_uses_config=False):
     if not combinations:
         raise ValueError(f'{model_name}: no valid parameter combinations')
     identity = experiment_identity(dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter)
@@ -220,11 +227,13 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                 pass
             workers = min(jobs, len(pending), max(1, memory // max(256 * 1024**2, X.nbytes * 12))) if parallel_trials else 1
             inner_jobs = 1 if workers > 1 else jobs
+            execution_config = hpo_owner_config(performance_config, exclusive=workers == 1)
             progress(f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available memory={memory // 1024**2} MiB')
             def evaluate(i):
                 return evaluate_trial(X, y, dataset.folds, representation, model, combinations[i], metric_fn,
                                       linear_substitution, svm_max_iter, inner_jobs,
-                                      lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'))
+                                      lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'),
+                                      performance_config=execution_config, metric_uses_config=metric_uses_config)
             def persist(i, record):
                 record.update(experiment=experiment, index=i, params=jsonable(combinations[i]))
                 write_json(cache / f'{i:06d}.json', record)
@@ -264,7 +273,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             estimator = make_estimator(model, combinations[winner], linear_substitution, svm_max_iter, jobs)
             pipeline = pipeline_for(representation, estimator)
             with threadpool_limits(limits=1):
-                pipeline.fit(X_train, dataset.y[dataset.train])
+                fit_pipeline(pipeline, X_train, dataset.y[dataset.train],
+                             hpo_owner_config(performance_config, exclusive=True))
             artifact = {'pipeline': pipeline, 'input_features': list(representation.inputs),
                         'output_features': list(representation.outputs), 'classes': dataset.identity['classes'],
                         'identity': identity, 'experiment': experiment}
