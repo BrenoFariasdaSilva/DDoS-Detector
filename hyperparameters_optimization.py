@@ -144,6 +144,7 @@ from classifiers import random_forest as random_forest_classifier
 from classifiers import svm as svm_classifier
 from classifiers import xgboost as xgboost_classifier
 from classifiers import logistic_regression as logistic_regression_classifier
+from classifiers import knn as knn_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1690,15 +1691,7 @@ def build_knn_config():
     :return: Tuple of (KNeighborsClassifier instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        KNeighborsClassifier(n_jobs=N_JOBS),  # K-Nearest Neighbors classifier
-        {
-            "n_neighbors": [3, 5, 7, 9, 11],  # Number of neighbors to use
-            "weights": ["uniform", "distance"],  # Weight function used in prediction
-            "metric": ["euclidean", "manhattan", "minkowski"],  # Distance metric
-            "p": [1, 2],  # Power parameter for the Minkowski metric
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return knn_classifier.hpo_config(N_JOBS)  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_nearest_centroid_config():

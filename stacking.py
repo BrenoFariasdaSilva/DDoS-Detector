@@ -118,10 +118,11 @@ from classifiers import random_forest as random_forest_classifier
 from classifiers import svm as svm_classifier
 from classifiers import xgboost as xgboost_classifier
 from classifiers import logistic_regression as logistic_regression_classifier
+from classifiers import knn as knn_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
-from utils.stacking.knn_prediction import predict_knn
+from classifiers.knn import predict_exact as predict_knn
 from classifiers.random_forest import predict_exact as predict_random_forest
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings, validate_rf_prediction_workers
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap
@@ -6730,7 +6731,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        knn_params = config.get("models", {}).get("knn", {})  # KNN params
         gb_params = config.get("models", {}).get("gradient_boosting", {})  # Gradient Boosting params
         lgb_params = config.get("models", {}).get("lightgbm", {})  # LightGBM params
         mlp_params = config.get("models", {}).get("mlp", {})  # MLP params
@@ -6745,10 +6745,7 @@ def get_models(config=None):
             "SVM": svm_classifier.from_stacking_config(config),
             "XGBoost": xgboost_classifier.from_stacking_config(config),
             "Logistic Regression": logistic_regression_classifier.from_stacking_config(config),
-            "KNN": KNeighborsClassifier(
-                n_neighbors=knn_params.get("n_neighbors", 5),
-                n_jobs=n_jobs
-            ),
+            "KNN": knn_classifier.from_stacking_config(config),
             "Nearest Centroid": NearestCentroid(),
             "Gradient Boosting": GradientBoostingClassifier(
                 random_state=gb_params.get("random_state", random_state)
@@ -11943,7 +11940,7 @@ def create_model_from_params(model_name, params, config=None):
         elif model_name == "Decision Tree":  # Decision Tree classifier
             return DecisionTreeClassifier(random_state=automl_random_state, **clean_params)  # Create DT instance
         elif model_name == "KNN":  # K-Nearest Neighbors classifier
-            return KNeighborsClassifier(n_jobs=n_jobs, **clean_params)  # Create KNN instance
+            return knn_classifier.create(n_jobs=n_jobs, **clean_params)  # Create KNN instance
         elif model_name == "FT-Transformer":  # FT-Transformer classifier
             ft_defaults = dict(config.get("models", {}).get("ft_transformer", {}))  # Copy configured FT-Transformer defaults
             ft_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
