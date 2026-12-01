@@ -140,6 +140,7 @@ from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram
 from tqdm import tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
 from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
+from classifiers import random_forest as random_forest_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1646,20 +1647,7 @@ def build_random_forest_config():
     :return: Tuple of (RandomForestClassifier instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        RandomForestClassifier(random_state=42, n_jobs=N_JOBS),  # Random Forest classifier
-        {
-            "n_estimators": [50, 100, 200],  # Number of trees in the forest
-            "max_depth": [None, 10, 20, 30],  # Maximum depth of the tree
-            "min_samples_split": [2, 5, 10],  # Minimum number of samples required to split an internal node
-            "min_samples_leaf": [1, 2, 4],  # Minimum number of samples required to be at a leaf node
-            "max_features": [
-                "sqrt",
-                "log2",
-                None,
-            ],  # Number of features to consider when looking for the best split
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return random_forest_classifier.hpo_config(N_JOBS)  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_svm_config():

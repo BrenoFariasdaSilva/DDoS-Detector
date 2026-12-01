@@ -114,11 +114,13 @@ import zipfile  # Stream fitted Random Forest trees to a lossless ZIP64 archive
 from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
+from classifiers import random_forest as random_forest_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
 from utils.stacking.knn_prediction import predict_knn
-from utils.stacking.random_forest_prediction import predict_random_forest, resolve_rf_prediction_settings, validate_rf_prediction_workers
+from classifiers.random_forest import predict_exact as predict_random_forest
+from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings, validate_rf_prediction_workers
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
@@ -6725,7 +6727,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        rf_params = config.get("models", {}).get("random_forest", {})  # Random Forest params
         svm_params = config.get("models", {}).get("svm", {})  # SVM params
         xgb_params = config.get("models", {}).get("xgboost", {})  # XGBoost params
         lr_params = config.get("models", {}).get("logistic_regression", {})  # Logistic Regression params
@@ -6740,11 +6741,7 @@ def get_models(config=None):
         lstm_params = config.get("models", {}).get("lstm", {})  # LSTM params
 
         models = {  # Build full models dictionary with all classifiers
-            "Random Forest": RandomForestClassifier(
-                n_estimators=rf_params.get("n_estimators", 100),
-                random_state=rf_params.get("random_state", random_state),
-                n_jobs=n_jobs
-            ),
+            "Random Forest": random_forest_classifier.from_stacking_config(config),
             "SVM": SVC(
                 kernel=svm_params.get("kernel", "rbf"),
                 probability=svm_params.get("probability", True),
@@ -11937,7 +11934,7 @@ def create_model_from_params(model_name, params, config=None):
         clean_params = {k: v for k, v in params.items() if not k.endswith("_none")}  # Copy params excluding _none flags
 
         if model_name == "Random Forest":  # Random Forest classifier
-            return RandomForestClassifier(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create RF instance
+            return random_forest_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create RF instance
         elif model_name == "XGBoost":  # XGBoost classifier
             return XGBClassifier(eval_metric="mlogloss", random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create XGB instance
         elif model_name == "LightGBM":  # LightGBM classifier
