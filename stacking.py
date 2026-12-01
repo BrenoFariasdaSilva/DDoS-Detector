@@ -121,6 +121,7 @@ from classifiers import logistic_regression as logistic_regression_classifier
 from classifiers import knn as knn_classifier
 from classifiers import nearest_centroid as nearest_centroid_classifier
 from classifiers import gradient_boosting as gradient_boosting_classifier
+from classifiers import lightgbm as lightgbm_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training
 from utils.stacking.gradient_training import validate_gradient_training_workers
@@ -6735,7 +6736,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        lgb_params = config.get("models", {}).get("lightgbm", {})  # LightGBM params
         mlp_params = config.get("models", {}).get("mlp", {})  # MLP params
         ft_params = config.get("models", {}).get("ft_transformer", {})  # FT-Transformer params
         resnet_params = config.get("models", {}).get("tabular_resnet", {})  # Tabular ResNet params
@@ -6751,13 +6751,7 @@ def get_models(config=None):
             "KNN": knn_classifier.from_stacking_config(config),
             "Nearest Centroid": nearest_centroid_classifier.from_stacking_config(config),
             "Gradient Boosting": gradient_boosting_classifier.from_stacking_config(config),
-            "LightGBM": lgb.LGBMClassifier(
-                force_row_wise=lgb_params.get("force_row_wise", True),
-                min_gain_to_split=lgb_params.get("min_gain_to_split", 0.01),
-                random_state=lgb_params.get("random_state", random_state),
-                verbosity=lgb_params.get("verbosity", -1),
-                n_jobs=n_jobs
-            ),
+            "LightGBM": lightgbm_classifier.from_stacking_config(config),
             "MLP (Neural Net)": MLPClassifier(
                 hidden_layer_sizes=mlp_params.get("hidden_layer_sizes", (100,)),
                 max_iter=mlp_params.get("max_iter", 500),
@@ -11924,7 +11918,7 @@ def create_model_from_params(model_name, params, config=None):
         elif model_name == "XGBoost":  # XGBoost classifier
             return xgboost_classifier.create(eval_metric="mlogloss", random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create XGB instance
         elif model_name == "LightGBM":  # LightGBM classifier
-            return lgb.LGBMClassifier(force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params)  # Create LGBM instance
+            return lightgbm_classifier.create(force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params)  # Create LGBM instance
         elif model_name == "Logistic Regression":  # Logistic Regression classifier
             return logistic_regression_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create LR instance with parallel jobs
         elif model_name == "SVM":  # Support Vector Machine classifier

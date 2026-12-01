@@ -147,6 +147,7 @@ from classifiers import logistic_regression as logistic_regression_classifier
 from classifiers import knn as knn_classifier
 from classifiers import nearest_centroid as nearest_centroid_classifier
 from classifiers import gradient_boosting as gradient_boosting_classifier
+from classifiers import lightgbm as lightgbm_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1723,19 +1724,7 @@ def build_lightgbm_config():
     :return: Tuple of (LGBMClassifier instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        lgb.LGBMClassifier(
-            force_row_wise=True, random_state=42, verbosity=-1, n_jobs=N_JOBS
-        ),  # LightGBM classifier
-        {
-            "n_estimators": [50, 100, 200],  # Number of boosting stages to be run
-            "max_depth": [3, 5, 7, 10, -1],  # Maximum depth of the tree (-1 means no limit)
-            "learning_rate": [0.01, 0.1, 0.3],  # Step size shrinkage
-            "num_leaves": [15, 31, 63],  # Number of leaves in one tree
-            "min_child_samples": [10, 20, 30],  # Minimum number of data needed in a child (leaf)
-            "subsample": [0.6, 0.8, 1.0],  # Subsample ratio of the training instances
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return lightgbm_classifier.hpo_config(N_JOBS)  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_mlp_config():
