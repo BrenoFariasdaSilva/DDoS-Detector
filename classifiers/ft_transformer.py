@@ -33,3 +33,15 @@ def from_stacking_config(config: dict[str, Any]) -> FTTransformerClassifier:
         torch_threads=ft_params.get('torch_threads', 1),
         random_state=ft_params.get('random_state', random_state),
     )
+
+
+def from_automl_params(
+    clean_params: dict[str, Any], config: dict[str, Any],
+    automl_random_state: int, n_jobs: int,
+):
+    """Construct this AutoML trial with the established workflow defaults."""
+    ft_defaults = dict(config.get("models", {}).get("ft_transformer", {}))  # Copy configured FT-Transformer defaults
+    ft_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
+    ft_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
+    ft_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
+    return create(**ft_defaults)  # Create sklearn-compatible FT-Transformer instance

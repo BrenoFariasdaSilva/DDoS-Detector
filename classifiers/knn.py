@@ -36,3 +36,11 @@ def hpo_config(n_jobs: int) -> tuple[KNeighborsClassifier, dict[str, list[Any]]]
             'p': [1, 2],
         },
     )
+
+
+def from_automl_params(
+    clean_params: dict[str, Any], config: dict[str, Any],
+    automl_random_state: int, n_jobs: int,
+):
+    """Construct this AutoML trial with the established workflow defaults."""
+    return create(n_jobs=n_jobs, **clean_params)  # Create KNN instance

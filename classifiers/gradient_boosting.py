@@ -50,3 +50,11 @@ def predict_exact(model, X, config=None, method="predict", *, cancellation_check
         model, X, gradient_prediction_rows(config), method,
         cancellation_check=cancellation_check,
     )
+
+
+def from_automl_params(
+    clean_params: dict[str, Any], config: dict[str, Any],
+    automl_random_state: int, n_jobs: int,
+):
+    """Construct this AutoML trial with the established workflow defaults."""
+    return create(random_state=automl_random_state, **clean_params)  # Create GB instance

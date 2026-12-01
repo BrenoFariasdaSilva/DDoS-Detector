@@ -37,3 +37,11 @@ def hpo_config(n_jobs: int) -> tuple[LGBMClassifier, dict[str, list[Any]]]:
             'subsample': [0.6, 0.8, 1.0],
         },
     )
+
+
+def from_automl_params(
+    clean_params: dict[str, Any], config: dict[str, Any],
+    automl_random_state: int, n_jobs: int,
+):
+    """Construct this AutoML trial with the established workflow defaults."""
+    return create(force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params)  # Create LGBM instance

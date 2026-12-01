@@ -53,3 +53,17 @@ def from_stacking_config(config: dict[str, Any]) -> LSTMClassifier:
         mixed_label_windows=lstm_params.get('mixed_label_windows', None),
         skipped_groups=lstm_params.get('skipped_groups', None),
     )
+
+
+def from_automl_params(
+    clean_params: dict[str, Any], config: dict[str, Any],
+    automl_random_state: int, n_jobs: int,
+):
+    """Construct this AutoML trial with the established workflow defaults."""
+    lstm_defaults = dict(config.get("models", {}).get("lstm", {}))  # Copy configured LSTM defaults
+    lstm_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
+    lstm_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
+    lstm_defaults["group_fields"] = tuple(lstm_defaults.get("group_fields", ()))  # Normalize YAML list grouping fields for estimator construction
+    lstm_defaults["classifier_hidden_dims"] = tuple(lstm_defaults.get("classifier_hidden_dims", (64,)))  # Normalize YAML list head dimensions for estimator construction
+    lstm_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
+    return create(**lstm_defaults)  # Create sklearn-compatible supervised LSTM sequence instance

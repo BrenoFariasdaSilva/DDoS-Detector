@@ -1,0 +1,61 @@
+"""Ordered shared classifier catalog; lazy imports keep classical HPO lightweight."""
+from importlib import import_module
+from typing import Any
+
+
+MODULES = {
+    'Random Forest': 'random_forest',
+    'SVM': 'svm',
+    'XGBoost': 'xgboost',
+    'Logistic Regression': 'logistic_regression',
+    'KNN': 'knn',
+    'Nearest Centroid': 'nearest_centroid',
+    'Gradient Boosting': 'gradient_boosting',
+    'LightGBM': 'lightgbm',
+    'MLP (Neural Net)': 'mlp',
+    'FT-Transformer': 'ft_transformer',
+    'Tabular ResNet': 'tabular_resnet',
+    'ResNet18': 'resnet18',
+    'AutoEncoder': 'autoencoder',
+    'LSTM': 'lstm',
+    'Extra Trees': 'extra_trees',
+    'Decision Tree': 'decision_tree',
+}
+STACKING_NAMES = tuple(MODULES)[:-2]
+AUTOML_NAMES = (
+    'Random Forest',
+    'XGBoost',
+    'LightGBM',
+    'Logistic Regression',
+    'SVM',
+    'Extra Trees',
+    'Gradient Boosting',
+    'MLP (Neural Net)',
+    'Decision Tree',
+    'KNN',
+    'FT-Transformer',
+    'Tabular ResNet',
+    'ResNet18',
+    'AutoEncoder',
+    'LSTM',
+)
+
+
+def module_for(name: str):
+    """Return the shared implementation module for a known classifier."""
+    if name not in MODULES:
+        raise ValueError(f"Unknown classifier name: {name}")
+    return import_module(f"classifiers.{MODULES[name]}")
+
+
+def stacking_prototypes(config: dict[str, Any]) -> dict[str, Any]:
+    """Preserve the original ordered stacking prototype registry."""
+    return {name: module_for(name).from_stacking_config(config)
+            for name in STACKING_NAMES}
+
+
+def create_automl(name, params, config, random_state, n_jobs):
+    """Delegate AutoML's established per-classifier parameter policy."""
+    if name not in AUTOML_NAMES:
+        raise ValueError(f"Unknown AutoML model name: {name}")
+    return module_for(name).from_automl_params(params, config, random_state, n_jobs)

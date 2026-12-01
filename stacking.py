@@ -114,22 +114,8 @@ import zipfile  # Stream fitted Random Forest trees to a lossless ZIP64 archive
 from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
+from classifiers import catalog as classifier_catalog
 from classifiers import random_forest as random_forest_classifier
-from classifiers import svm as svm_classifier
-from classifiers import xgboost as xgboost_classifier
-from classifiers import logistic_regression as logistic_regression_classifier
-from classifiers import knn as knn_classifier
-from classifiers import nearest_centroid as nearest_centroid_classifier
-from classifiers import gradient_boosting as gradient_boosting_classifier
-from classifiers import lightgbm as lightgbm_classifier
-from classifiers import mlp as mlp_classifier
-from classifiers import ft_transformer as ft_transformer_classifier
-from classifiers import tabular_resnet as tabular_resnet_classifier
-from classifiers import resnet18 as resnet18_classifier
-from classifiers import autoencoder as autoencoder_classifier
-from classifiers import lstm as lstm_classifier
-from classifiers import extra_trees as extra_trees_classifier
-from classifiers import decision_tree as decision_tree_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training
 from utils.stacking.gradient_training import validate_gradient_training_workers
@@ -6677,22 +6663,7 @@ def get_models(config=None):
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        models = {  # Build full models dictionary with all classifiers
-            "Random Forest": random_forest_classifier.from_stacking_config(config),
-            "SVM": svm_classifier.from_stacking_config(config),
-            "XGBoost": xgboost_classifier.from_stacking_config(config),
-            "Logistic Regression": logistic_regression_classifier.from_stacking_config(config),
-            "KNN": knn_classifier.from_stacking_config(config),
-            "Nearest Centroid": nearest_centroid_classifier.from_stacking_config(config),
-            "Gradient Boosting": gradient_boosting_classifier.from_stacking_config(config),
-            "LightGBM": lightgbm_classifier.from_stacking_config(config),
-            "MLP (Neural Net)": mlp_classifier.from_stacking_config(config),
-            "FT-Transformer": ft_transformer_classifier.from_stacking_config(config),  # Build dynamic sklearn-compatible FT-Transformer prototype
-            "Tabular ResNet": tabular_resnet_classifier.from_stacking_config(config),  # Build dynamic sklearn-compatible Tabular ResNet prototype
-            "ResNet18": resnet18_classifier.from_stacking_config(config),  # Build dynamic sklearn-compatible one-dimensional ResNet18 prototype
-            "AutoEncoder": autoencoder_classifier.from_stacking_config(config),  # Build dynamic sklearn-compatible supervised Autoencoder prototype
-            "LSTM": lstm_classifier.from_stacking_config(config),  # Build dynamic sklearn-compatible LSTM sequence prototype
-        }
+        models = classifier_catalog.stacking_prototypes(config)
 
         classifiers_list = config.get("stacking", {}).get("enabled_classifiers", None)  # Read optional classifier filter list from config
 
@@ -11843,67 +11814,9 @@ def create_model_from_params(model_name, params, config=None):
 
         clean_params = {k: v for k, v in params.items() if not k.endswith("_none")}  # Copy params excluding _none flags
 
-        if model_name == "Random Forest":  # Random Forest classifier
-            return random_forest_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create RF instance
-        elif model_name == "XGBoost":  # XGBoost classifier
-            return xgboost_classifier.create(eval_metric="mlogloss", random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create XGB instance
-        elif model_name == "LightGBM":  # LightGBM classifier
-            return lightgbm_classifier.create(force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params)  # Create LGBM instance
-        elif model_name == "Logistic Regression":  # Logistic Regression classifier
-            return logistic_regression_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create LR instance with parallel jobs
-        elif model_name == "SVM":  # Support Vector Machine classifier
-            return svm_classifier.create(probability=True, random_state=automl_random_state, **clean_params)  # Create SVM instance
-        elif model_name == "Extra Trees":  # Extra Trees classifier
-            return extra_trees_classifier.create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create ET instance
-        elif model_name == "Gradient Boosting":  # Gradient Boosting classifier
-            return gradient_boosting_classifier.create(random_state=automl_random_state, **clean_params)  # Create GB instance
-        elif model_name == "MLP (Neural Net)":  # MLP Neural Network classifier
-            hidden_0 = clean_params.pop("hidden_layer_sizes_0", 100)  # Extract first hidden layer size
-            hidden_1 = clean_params.pop("hidden_layer_sizes_1", 0)  # Extract second hidden layer size
-            hidden_layers = (hidden_0,) if hidden_1 == 0 else (hidden_0, hidden_1)  # Build hidden layer tuple
-            return mlp_classifier.create(hidden_layer_sizes=hidden_layers, random_state=automl_random_state, **clean_params)  # Create MLP instance
-        elif model_name == "Decision Tree":  # Decision Tree classifier
-            return decision_tree_classifier.create(random_state=automl_random_state, **clean_params)  # Create DT instance
-        elif model_name == "KNN":  # K-Nearest Neighbors classifier
-            return knn_classifier.create(n_jobs=n_jobs, **clean_params)  # Create KNN instance
-        elif model_name == "FT-Transformer":  # FT-Transformer classifier
-            ft_defaults = dict(config.get("models", {}).get("ft_transformer", {}))  # Copy configured FT-Transformer defaults
-            ft_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
-            ft_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
-            ft_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
-            return ft_transformer_classifier.create(**ft_defaults)  # Create sklearn-compatible FT-Transformer instance
-        elif model_name == "Tabular ResNet":  # Tabular ResNet classifier
-            resnet_defaults = dict(config.get("models", {}).get("tabular_resnet", {}))  # Copy configured Tabular ResNet defaults
-            resnet_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
-            resnet_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
-            resnet_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
-            return tabular_resnet_classifier.create(**resnet_defaults)  # Create sklearn-compatible Tabular ResNet instance
-        elif model_name == "ResNet18":  # ResNet18 classifier
-            resnet18_defaults = dict(config.get("models", {}).get("resnet18", {}))  # Copy configured ResNet18 defaults
-            resnet18_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
-            resnet18_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
-            resnet18_defaults["stage_widths"] = tuple(resnet18_defaults.get("stage_widths", (32, 64, 128, 256)))  # Normalize YAML list widths for estimator construction
-            resnet18_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
-            return resnet18_classifier.create(**resnet18_defaults)  # Create sklearn-compatible one-dimensional ResNet18 instance
-        elif model_name == "AutoEncoder":  # Autoencoder classifier
-            autoencoder_defaults = dict(config.get("models", {}).get("autoencoder", {}))  # Copy configured Autoencoder defaults
-            autoencoder_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
-            autoencoder_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
-            autoencoder_defaults["encoder_hidden_dims"] = tuple(autoencoder_defaults.get("encoder_hidden_dims", (128, 64)))  # Normalize YAML list encoder dimensions for estimator construction
-            autoencoder_defaults["decoder_hidden_dims"] = tuple(autoencoder_defaults.get("decoder_hidden_dims", ()))  # Normalize YAML list decoder dimensions for estimator construction
-            autoencoder_defaults["classifier_hidden_dims"] = tuple(autoencoder_defaults.get("classifier_hidden_dims", (64,)))  # Normalize YAML list head dimensions for estimator construction
-            autoencoder_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
-            return autoencoder_classifier.create(**autoencoder_defaults)  # Create sklearn-compatible supervised Autoencoder instance
-        elif model_name == "LSTM":  # LSTM classifier
-            lstm_defaults = dict(config.get("models", {}).get("lstm", {}))  # Copy configured LSTM defaults
-            lstm_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
-            lstm_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
-            lstm_defaults["group_fields"] = tuple(lstm_defaults.get("group_fields", ()))  # Normalize YAML list grouping fields for estimator construction
-            lstm_defaults["classifier_hidden_dims"] = tuple(lstm_defaults.get("classifier_hidden_dims", (64,)))  # Normalize YAML list head dimensions for estimator construction
-            lstm_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
-            return lstm_classifier.create(**lstm_defaults)  # Create sklearn-compatible supervised LSTM sequence instance
-        else:  # Unknown model type
-            raise ValueError(f"Unknown AutoML model name: {model_name}")  # Raise error for unknown model
+        return classifier_catalog.create_automl(
+            model_name, clean_params, config, automl_random_state, n_jobs,
+        )
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

@@ -28,3 +28,11 @@ def hpo_config(estimator: Any) -> tuple[Any, dict[str, list[Any]]]:
         'kernel': ['linear', 'rbf', 'poly'],
         'gamma': ['scale', 'auto', 0.001, 0.01, 0.1, 1],
     }
+
+
+def from_automl_params(
+    clean_params: dict[str, Any], config: dict[str, Any],
+    automl_random_state: int, n_jobs: int,
+):
+    """Construct this AutoML trial with the established workflow defaults."""
+    return create(probability=True, random_state=automl_random_state, **clean_params)  # Create SVM instance
