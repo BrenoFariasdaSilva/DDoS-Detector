@@ -21,8 +21,8 @@ MODULES = {
     'Extra Trees': 'extra_trees',
     'Decision Tree': 'decision_tree',
 }
-STACKING_NAMES = tuple(MODULES)[:-2]
 OPTIONAL_STACKING_NAMES = ("Extra Trees", "Decision Tree")
+STACKING_NAMES = tuple(name for name in MODULES if name not in OPTIONAL_STACKING_NAMES)
 AUTOML_NAMES = (
     'Random Forest',
     'XGBoost',

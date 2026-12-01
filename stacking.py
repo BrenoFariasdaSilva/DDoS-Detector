@@ -110,7 +110,6 @@ import traceback  # For formatting and printing exception tracebacks
 import tracemalloc  # Capture optional Python allocation snapshots at phase boundaries
 import uuid  # Generate collision-resistant watcher run identifiers
 import yaml  # Import YAML library
-import zipfile  # Stream fitted Random Forest trees to a lossless ZIP64 archive
 from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
@@ -128,7 +127,7 @@ from utils.stacking.gradient_capacity import gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
 from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, merge_scaled_training
 from utils.stacking.combined_data import CombinedDatasetSession, CombinedRunSplits, source_signatures
-from utils.stacking.disk_forest import DiskForestTrees, append_tree, is_disk_forest, load_classifier_bundle, write_disk_forest_bundle
+from utils.stacking.disk_forest import DiskForestTrees as DiskForestTrees, append_tree as append_tree, is_disk_forest, load_classifier_bundle, write_disk_forest_bundle
 from lime.lime_tabular import LimeTabularExplainer  # Import LIME library
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For process-safe São Paulo timestamped runtime logging
 from pathlib import Path  # For handling file paths
@@ -137,13 +136,13 @@ from sklearn.base import clone  # Clone estimator prototypes before each atomic 
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
 from sklearn.decomposition import PCA  # For Principal Component Analysis
 from sklearn.ensemble import (  # For ensemble models
-    ExtraTreesClassifier,
+    ExtraTreesClassifier as ExtraTreesClassifier,
     GradientBoostingClassifier,
     RandomForestClassifier,
     StackingClassifier,
 )
 from sklearn.inspection import permutation_importance  # Import permutation importance
-from sklearn.linear_model import LogisticRegression  # For logistic regression model
+from sklearn.linear_model import LogisticRegression as LogisticRegression  # For logistic regression model
 from sklearn.manifold import TSNE  # For t-SNE dimensionality reduction
 from sklearn.metrics import (  # For performance metrics
     accuracy_score,
@@ -155,11 +154,11 @@ from sklearn.metrics import (  # For performance metrics
     roc_auc_score,
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For splitting the dataset and CV
-from sklearn.neighbors import KNeighborsClassifier, NearestCentroid  # For k-nearest neighbors model
-from sklearn.neural_network import MLPClassifier  # For neural network model
+from sklearn.neighbors import KNeighborsClassifier as KNeighborsClassifier, NearestCentroid as NearestCentroid  # For k-nearest neighbors model
+from sklearn.neural_network import MLPClassifier as MLPClassifier  # For neural network model
 from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label encoding and feature scaling
-from sklearn.svm import SVC  # For Support Vector Machine model
-from sklearn.tree import DecisionTreeClassifier  # For Decision Tree classifier model
+from sklearn.svm import SVC as SVC  # For Support Vector Machine model
+from sklearn.tree import DecisionTreeClassifier as DecisionTreeClassifier  # For Decision Tree classifier model
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
 from threadpoolctl import threadpool_limits  # For narrowly limiting BLAS and OpenMP threads during feature extraction
 from tqdm import tqdm  # For progress bars
@@ -12042,11 +12041,11 @@ def automl_stacking_objective(trial, X_train, y_train, cv_folds, candidate_model
                 estimators.append((safe_name, model))  # Add to estimators list
 
             if meta_learner_name == "Logistic Regression":  # Logistic Regression meta-learner
-                meta_model = LogisticRegression(max_iter=1000, random_state=automl_random_state, n_jobs=n_jobs)  # Create LR meta-learner with parallel jobs
+                meta_model = classifier_catalog.module_for("Logistic Regression").create(max_iter=1000, random_state=automl_random_state, n_jobs=n_jobs)  # Create LR meta-learner with parallel jobs
             elif meta_learner_name == "Random Forest":  # Random Forest meta-learner
-                meta_model = RandomForestClassifier(n_estimators=50, random_state=automl_random_state, n_jobs=n_jobs)  # Create RF meta-learner
+                meta_model = classifier_catalog.module_for("Random Forest").create(n_estimators=50, random_state=automl_random_state, n_jobs=n_jobs)  # Create RF meta-learner
             else:  # Gradient Boosting meta-learner
-                meta_model = GradientBoostingClassifier(random_state=automl_random_state)  # Create GB meta-learner
+                meta_model = classifier_catalog.module_for("Gradient Boosting").create(random_state=automl_random_state)  # Create GB meta-learner
 
             stacking = StackingClassifier(
                 estimators=estimators,
@@ -12239,11 +12238,11 @@ def build_automl_stacking_model(best_config, config=None):
         meta_learner_name = best_config["meta_learner"]  # Get meta-learner name
 
         if meta_learner_name == "Logistic Regression":  # Logistic Regression meta-learner
-            meta_model = LogisticRegression(max_iter=1000, random_state=config.get("automl", {}).get("random_state", 42), n_jobs=config.get("evaluation", {}).get("n_jobs", 1))  # Create LR with parallel jobs
+            meta_model = classifier_catalog.module_for("Logistic Regression").create(max_iter=1000, random_state=config.get("automl", {}).get("random_state", 42), n_jobs=config.get("evaluation", {}).get("n_jobs", 1))  # Create LR with parallel jobs
         elif meta_learner_name == "Random Forest":  # Random Forest meta-learner
-            meta_model = RandomForestClassifier(n_estimators=50, random_state=config.get("automl", {}).get("random_state", 42), n_jobs=config.get("evaluation", {}).get("n_jobs", 1))  # Create RF
+            meta_model = classifier_catalog.module_for("Random Forest").create(n_estimators=50, random_state=config.get("automl", {}).get("random_state", 42), n_jobs=config.get("evaluation", {}).get("n_jobs", 1))  # Create RF
         else:  # Gradient Boosting meta-learner
-            meta_model = GradientBoostingClassifier(random_state=config.get("automl", {}).get("random_state", 42))  # Create GB
+            meta_model = classifier_catalog.module_for("Gradient Boosting").create(random_state=config.get("automl", {}).get("random_state", 42))  # Create GB
 
         stacking_model = StackingClassifier(
             estimators=estimators,
@@ -13052,7 +13051,7 @@ def build_evaluation_stacking_model(base_models, config=None):
 
         stacking_model = StackingClassifier(
             estimators=estimators,
-            final_estimator=RandomForestClassifier(n_estimators=50, random_state=random_state, n_jobs=config.get("evaluation", {}).get("n_jobs", 1)),
+            final_estimator=classifier_catalog.module_for("Random Forest").create(n_estimators=50, random_state=random_state, n_jobs=config.get("evaluation", {}).get("n_jobs", 1)),
             cv=StratifiedKFold(n_splits=10, shuffle=True, random_state=random_state),
             n_jobs=config.get("evaluation", {}).get("n_jobs", 1),
         )  # Define the Stacking Classifier model with sequential CV folds to prevent nested loky deadlock

@@ -44,7 +44,6 @@ def hpo_config() -> tuple[GradientBoostingClassifier, dict[str, list[Any]]]:
     )
 
 
-
 def predict_exact(model, X, config=None, method="predict", *, cancellation_check=None):
     """Apply the existing bounded inference policy, including native fallback."""
     return predict_gradient_bounded(
@@ -75,7 +74,7 @@ def hpo_stage_capacity(model, X, class_count, config):
         settings.get("training_workers", "auto")
     )
     cap = 4 if setting == "auto" else setting
-    if (not prefer or cap < 2 or class_count < 3 or len(X) < 4096
+    if (not prefer or cap < 2 or class_count < 3 or len(X) * 9 // 10 < 4096
             or not _gradient_training._eligible(model, config)):
         return 1
     return _gradient_training._worker_budget(X, class_count, cap)

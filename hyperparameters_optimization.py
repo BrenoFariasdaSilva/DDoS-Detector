@@ -95,7 +95,7 @@ import gc  # For explicit garbage collection during parallel memory management
 import datetime  # For getting the current date and time
 import hashlib  # For computing deterministic SHA-256 trial hashes
 import json  # For handling JSON strings
-import lightgbm as lgb  # For LightGBM model
+import lightgbm as lgb  # For LightGBM model  # noqa: F401
 import math  # For mathematical operations
 import multiprocessing  # For parallel execution of non-n_jobs classifiers
 import numpy as np  # For numerical operations
@@ -119,8 +119,8 @@ from joblib import dump  # For exporting trained models and scalers
 from Logger import Logger  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from sklearn.base import clone  # Import necessary modules for cloning
-from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier  # For ensemble models
-from sklearn.linear_model import LogisticRegression  # For logistic regression model
+from sklearn.ensemble import GradientBoostingClassifier as GradientBoostingClassifier, RandomForestClassifier as RandomForestClassifier  # For ensemble models
+from sklearn.linear_model import LogisticRegression as LogisticRegression  # For logistic regression model
 from sklearn.metrics import (  # For custom scoring metrics
     accuracy_score,
     cohen_kappa_score,
@@ -132,10 +132,10 @@ from sklearn.metrics import (  # For custom scoring metrics
     roc_auc_score,
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For hyperparameter search, data splitting, and stratified K-Fold CV
-from sklearn.neighbors import KNeighborsClassifier, NearestCentroid  # For k-nearest neighbors model
-from sklearn.neural_network import MLPClassifier  # For neural network model
+from sklearn.neighbors import KNeighborsClassifier as KNeighborsClassifier, NearestCentroid as NearestCentroid  # For k-nearest neighbors model
+from sklearn.neural_network import MLPClassifier as MLPClassifier  # For neural network model
 from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label encoding and feature scaling
-from sklearn.svm import LinearSVC, SVC  # For Support Vector Machine models
+from sklearn.svm import LinearSVC, SVC as SVC  # For Support Vector Machine models
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
 from tqdm import tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
@@ -150,10 +150,10 @@ from classifiers import gradient_boosting as gradient_boosting_classifier
 from classifiers import lightgbm as lightgbm_classifier
 from classifiers import mlp as mlp_classifier
 from classifiers.execution import fit_estimator, hpo_owner_config, predict_estimator
-from classifiers.hpo_catalog import grid_override, optional_models
+from classifiers.hpo_catalog import grid_override, optional_models, validate_configuration
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
-from xgboost import XGBClassifier  # For XGBoost classifier
+from xgboost import XGBClassifier as XGBClassifier  # For XGBoost classifier
 
 try:  # Attempt to import ThunderSVM with full CUDA safety guard
     from thundersvm import SVC as ThunderSVC  # For ThunderSVM classifier
@@ -447,6 +447,8 @@ def validate_hyperopt_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("sample_fraction must be in (0, 1]")
     if int(hp["execution"].get("n_jobs", -2)) == 0:
         raise ValueError("n_jobs cannot be zero")
+    validate_configuration(cfg)
+    hpo_owner_config(cfg, exclusive=True)
     return cfg
 
 

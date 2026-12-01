@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
-from classifiers.catalog import module_for
+from classifiers.catalog import MODULES, module_for
 
 # New families are never added to the existing default nine-model HPO schedule.
 NEURAL_NAMES = ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder")
@@ -26,12 +26,15 @@ def grid_override(name: str, estimator: Any, default: dict, config: dict) -> dic
     overrides = config.get("hyperparameters_optimization", {}).get("search_grids", {})
     if not isinstance(overrides, Mapping):
         raise ValueError("hyperparameters_optimization.search_grids must be a mapping")
-    grid = deepcopy(overrides.get(name, default))
+    if name not in overrides:
+        return deepcopy(default)
+    grid = deepcopy(overrides[name])
     if not isinstance(grid, dict) or not grid:
         raise ValueError(f"{name}: search grid must be a nonempty mapping")
     allowed = estimator.get_params(deep=False)
     for key, values in grid.items():
-        if key not in allowed or (name in NEURAL_NAMES and key in _FIXED_NEURAL_PARAMETERS):
+        if (key not in allowed or key == "n_jobs"
+                or (name in NEURAL_NAMES and key in _FIXED_NEURAL_PARAMETERS)):
             raise ValueError(f"{name}: unsupported search parameter {key!r}")
         if not isinstance(values, (list, tuple)) or not values:
             raise ValueError(f"{name}: search parameter {key!r} needs a nonempty list")
@@ -60,3 +63,16 @@ def optional_models(enabled, config: dict, jobs: int) -> dict:
             estimator = module.create(**params)
         result[name] = (estimator, grid_override(name, estimator, DEFAULT_OPTIONAL_GRIDS[name], config))
     return result
+
+
+def validate_configuration(config: dict) -> None:
+    """Validate explicit grid names and refuse row-based sequence HPO early."""
+    hpo = config.get("hyperparameters_optimization", {})
+    overrides = hpo.get("search_grids", {})
+    if not isinstance(overrides, Mapping):
+        raise ValueError("hyperparameters_optimization.search_grids must be a mapping")
+    invalid = set(overrides) - (set(MODULES) - {"LSTM"})
+    if invalid:
+        raise ValueError(f"Unsupported HPO search grid names: {sorted(invalid)}")
+    if "LSTM" in (hpo.get("enabled_models") or ()):
+        raise ValueError("LSTM requires sequence-aware folds and provenance")
