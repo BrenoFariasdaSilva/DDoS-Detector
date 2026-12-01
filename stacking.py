@@ -119,6 +119,7 @@ from classifiers import svm as svm_classifier
 from classifiers import xgboost as xgboost_classifier
 from classifiers import logistic_regression as logistic_regression_classifier
 from classifiers import knn as knn_classifier
+from classifiers import nearest_centroid as nearest_centroid_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
@@ -6746,7 +6747,7 @@ def get_models(config=None):
             "XGBoost": xgboost_classifier.from_stacking_config(config),
             "Logistic Regression": logistic_regression_classifier.from_stacking_config(config),
             "KNN": knn_classifier.from_stacking_config(config),
-            "Nearest Centroid": NearestCentroid(),
+            "Nearest Centroid": nearest_centroid_classifier.from_stacking_config(config),
             "Gradient Boosting": GradientBoostingClassifier(
                 random_state=gb_params.get("random_state", random_state)
             ),
