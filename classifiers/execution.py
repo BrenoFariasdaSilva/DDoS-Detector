@@ -3,7 +3,10 @@
 Concrete estimator objects are never wrapped or subclassed, so sklearn clone,
 model identity, native validation and serialized artifact types stay intact.
 """
+from collections.abc import Mapping
 from copy import deepcopy
+import multiprocessing
+import threading
 from typing import Any
 
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
@@ -19,11 +22,18 @@ def hpo_owner_config(config: dict | None, *, exclusive: bool) -> dict:
     that scheduler; its actual exclusive/parallel state is supplied by callers.
     """
     source = config or {}
+    exclusive = (exclusive and threading.current_thread() is threading.main_thread()
+                 and multiprocessing.parent_process() is None)
     settings = deepcopy(source.get("stacking", {}))
     overrides = source.get("hyperparameters_optimization", {}).get(
         "classifier_performance", {}
     )
+    if not isinstance(overrides, Mapping):
+        raise ValueError("HPO classifier_performance must be a mapping")
+    allowed = {"knn_performance", "random_forest_performance", "gradient_boosting_performance"}
     for section, values in overrides.items():
+        if section not in allowed:
+            raise ValueError(f"Unknown HPO classifier_performance section {section!r}")
         if not isinstance(values, dict):
             raise ValueError(f"HPO classifier_performance.{section} must be a mapping")
         settings.setdefault(section, {}).update(values)
@@ -55,7 +65,7 @@ def predict_estimator(
     return getattr(model, method)(X)
 
 
-def fit_estimator(model, X, y, config=None, *, options=None, fit=None):
+def fit_estimator(model, X, y, config=None, *, options=None, fit=None, audit=None):
     """Run a native fit, with the guarded exact GB stage scheduler when eligible.
 
     ``fit`` may be an orchestration-owned callable (e.g. Pipeline.fit). Its
@@ -67,11 +77,11 @@ def fit_estimator(model, X, y, config=None, *, options=None, fit=None):
             return estimator.fit(features, labels, **fit_options)
 
     if type(model) is GradientBoostingClassifier:
-        return gradient_boosting.fit_exact(model, X, y, options, fit, config)
+        return gradient_boosting.fit_exact(model, X, y, options, fit, config, audit=audit)
     return fit(model, X, y, options)
 
 
-def fit_pipeline(pipeline, X, y, config=None):
+def fit_pipeline(pipeline, X, y, config=None, *, audit=None):
     """Keep Pipeline.fit's preprocessing, routing and fitted state unchanged."""
     model = pipeline.steps[-1][1]
     if type(model) is not GradientBoostingClassifier:
@@ -83,4 +93,4 @@ def fit_pipeline(pipeline, X, y, config=None):
             for key, value in options.items()
         })
 
-    return fit_estimator(model, X, y, config, fit=fit)
+    return fit_estimator(model, X, y, config, fit=fit, audit=audit)

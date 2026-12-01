@@ -149,7 +149,7 @@ from classifiers import nearest_centroid as nearest_centroid_classifier
 from classifiers import gradient_boosting as gradient_boosting_classifier
 from classifiers import lightgbm as lightgbm_classifier
 from classifiers import mlp as mlp_classifier
-from classifiers.execution import predict_estimator
+from classifiers.execution import fit_estimator, hpo_owner_config, predict_estimator
 from classifiers.hpo_catalog import grid_override, optional_models
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
@@ -1902,7 +1902,7 @@ def compute_metrics_from_predictions(model, y_true, y_pred, X=None, *, performan
 
         try:  # Attempt to compute ROC-AUC if possible
             if X is not None and hasattr(model, "predict_proba"):  # Verifies if model supports predict_proba
-                y_pred_proba = predict_estimator(model, X, performance_config, "predict_proba")  # Preserve native probability semantics.
+                y_pred_proba = predict_estimator(model, X, performance_config if performance_config is not None else hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True), "predict_proba")  # Preserve native probability semantics.
                 roc_auc = roc_auc_score(y_true, y_pred_proba, multi_class="ovr", average="weighted")  # Compute ROC-AUC
                 metrics["roc_auc_score"] = float(roc_auc)  # Store ROC-AUC
         except Exception:  # If ROC-AUC computation fails
@@ -1980,11 +1980,11 @@ def evaluate_single_combination(model, model_name, keys, combination, X_train, y
                     clf.set_params(**current_params)  # Apply the exact current hyperparameter combination to the fresh clone
 
                 t0 = time.time()  # Record fold fit start time for timing breakdown
-                clf.fit(X_tr, y_tr)  # Train the fresh model instance on the current fold training split
+                fit_estimator(clf, X_tr, y_tr, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True))  # Preserve fold fit semantics.
                 elapsed_fit = time.time() - t0  # Measure fold fit elapsed time for the timing breakdown
 
                 t1 = time.time()  # Record fold predict start time for timing breakdown
-                y_pred = clf.predict(X_val)  # Generate predictions on the validation fold split using the trained instance
+                y_pred = predict_estimator(clf, X_val, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True))  # Shared exact inference.
                 elapsed_predict = time.time() - t1  # Measure fold predict elapsed time for the timing breakdown
 
                 elapsed_fold = elapsed_fit + elapsed_predict  # Compute total fold elapsed as the sum of fit and predict time
@@ -2964,12 +2964,12 @@ def execute_single_combination(task_tuple):
                     clf.set_params(**current_params)  # Apply the current hyperparameter combination to the fresh clone
 
                 t0 = time.time()  # Record fold fit start time for timing breakdown
-                clf.fit(X_tr, y_tr)  # Train the model instance on the current fold training split
+                fit_estimator(clf, X_tr, y_tr, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=False))  # No nested workers.
                 elapsed_fit = time.time() - t0  # Measure fit elapsed time for this fold
                 total_fit_time += elapsed_fit  # Accumulate fit time for this fold into the total fit time for this combination
 
                 t1 = time.time()  # Record fold predict start time for timing breakdown
-                y_pred = clf.predict(X_val)  # Generate predictions on the validation fold split
+                y_pred = predict_estimator(clf, X_val, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=False))  # Shared exact inference.
                 elapsed_predict = time.time() - t1  # Measure predict elapsed time for this fold
                 total_predict_time += elapsed_predict  # Accumulate predict time for this fold into the total predict time for this combination
 
@@ -3519,7 +3519,7 @@ def run_model_optimizations(models, csv_path, X_train_ga, y_train, dir_results_l
                 if best_params is not None:
                     clf = clone(model)
                     clf.set_params(**best_params)
-                    clf.fit(X_train_ga, y_train)
+                    fit_estimator(clf, X_train_ga, y_train, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True))
                     best_estimator = clf
                     result_dict = build_result_entry_from_best(
                         csv_path, model_name, best_params, best_score, best_elapsed, all_results, X_train_ga,

@@ -8,6 +8,7 @@ from classifiers._gradient_prediction import (
     gradient_prediction_rows as gradient_prediction_rows,
     predict_gradient_bounded as predict_gradient_bounded,
 )
+from classifiers import _gradient_training
 from classifiers._gradient_training import fit_gradient_training as fit_exact
 
 
@@ -58,3 +59,23 @@ def from_automl_params(
 ):
     """Construct this AutoML trial with the established workflow defaults."""
     return create(random_state=automl_random_state, **clean_params)  # Create GB instance
+
+
+def hpo_stage_capacity(model, X, class_count, config):
+    """Conservatively decide whether to prefer one admitted multiclass fit.
+
+    Reuse the existing version, ownership, row-count and RAM checks. The
+    stage kernel still independently rechecks actual transformed fold input.
+    """
+    settings = config.get("stacking", {}).get("gradient_boosting_performance", {})
+    prefer = settings.get("prefer_stage_parallelism", True)
+    if type(prefer) is not bool:
+        raise ValueError("prefer_stage_parallelism must be a boolean")
+    setting = _gradient_training.validate_gradient_training_workers(
+        settings.get("training_workers", "auto")
+    )
+    cap = 4 if setting == "auto" else setting
+    if (not prefer or cap < 2 or class_count < 3 or len(X) < 4096
+            or not _gradient_training._eligible(model, config)):
+        return 1
+    return _gradient_training._worker_budget(X, class_count, cap)

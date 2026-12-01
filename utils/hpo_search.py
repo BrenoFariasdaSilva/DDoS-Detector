@@ -18,11 +18,13 @@ import pandas as pd
 import psutil
 from sklearn.base import clone
 from sklearn.decomposition import PCA
+from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 from threadpoolctl import threadpool_limits
 
+from classifiers.gradient_boosting import hpo_stage_capacity
 from classifiers.hpo_catalog import NEURAL_NAMES
 from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
@@ -169,7 +171,11 @@ def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear
     for number, (train, val) in enumerate(folds, 1):
         estimator = make_estimator(model, params, linear_substitution, svm_max_iter, jobs)
         pipeline = pipeline_for(representation, estimator)
-        fit_pipeline(pipeline, X[train], y[train], performance_config)
+        audit = [] if type(estimator) is GradientBoostingClassifier else None
+        fit_pipeline(pipeline, X[train], y[train], performance_config, audit=audit)
+        if audit:
+            admitted = max(event['workers'] for event in audit)
+            progress(f'fold {number}/{len(folds)} GB stage workers max={admitted}')
         transformed = pipeline[:-1].transform(X[val])
         pred = predict_estimator(estimator, transformed, performance_config)
         if metric_uses_config:
@@ -244,6 +250,13 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             except (OSError, ValueError):
                 pass
             workers = min(jobs, len(pending), max(1, memory // max(256 * 1024**2, X.nbytes * 12))) if parallel_trials else 1
+            if type(model) is GradientBoostingClassifier and workers > 1:
+                stage_config = hpo_owner_config(performance_config, exclusive=True)
+                capacity = hpo_stage_capacity(model, X, len(dataset.identity['classes']), stage_config)
+                if capacity > 1:
+                    progress(f'{prefix}: choosing one GB trial; admitted stage workers={capacity}, '
+                             f'previous trial-worker cap={workers}')
+                    workers = 1
             inner_jobs = 1 if workers > 1 else jobs
             execution_config = hpo_owner_config(performance_config, exclusive=workers == 1)
             progress(f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available memory={memory // 1024**2} MiB')
