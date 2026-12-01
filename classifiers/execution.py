@@ -6,9 +6,10 @@ model identity, native validation and serialized artifact types stay intact.
 from copy import deepcopy
 from typing import Any
 
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.neighbors import KNeighborsClassifier
 
-from classifiers import knn
+from classifiers import knn, random_forest
 
 
 def hpo_owner_config(config: dict | None, *, exclusive: bool) -> dict:
@@ -41,6 +42,10 @@ def predict_estimator(
     cancellation_check=None,
 ) -> Any:
     """Use the classifier's existing guarded exact path, or its native API."""
+    if type(model) is RandomForestClassifier:
+        return random_forest.predict_exact(
+            model, X, config, method, cancellation_check=cancellation_check,
+        )
     if type(model) is KNeighborsClassifier:
         return knn.predict_exact(model, X, config, method)
     return getattr(model, method)(X)
