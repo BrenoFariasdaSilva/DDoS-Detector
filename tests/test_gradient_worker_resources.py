@@ -27,7 +27,7 @@ class GradientWorkerResourceTests(unittest.TestCase):
         self.assertIsNone(sample['worker_rss_bytes'])
         self.assertIsNone(sample['worker_cpu_percent'])
 
-    def test_heartbeat_does_not_invent_eta(self):
+    def test_heartbeat_uses_completed_stage_eta(self):
         out = io.StringIO()
         progress = TrainingProgress('Full', 'Gradient Boosting', str, output_stream=out,
                                     total_units=3, unit_label='Stage', report_interval_seconds=1,
@@ -37,4 +37,29 @@ class GradientWorkerResourceTests(unittest.TestCase):
                 progress.report_unit(1)
                 progress.report_heartbeat()
         self.assertIn('Completed Stages: 1/3', out.getvalue())
-        self.assertIn('ETA: unavailable', out.getvalue().splitlines()[-1])
+        self.assertIn('ETA: 8.0', out.getvalue().splitlines()[-1])
+
+    def test_stage_heartbeat_without_evidence_remains_unavailable(self):
+        out = io.StringIO()
+        progress = TrainingProgress(
+            'Full', 'Gradient Boosting', str, output_stream=out,
+            total_units=3, unit_label='Stage', report_interval_seconds=1,
+        )
+        with patch('training_progress.time.monotonic', side_effect=[0, 2]):
+            with progress:
+                progress.report_heartbeat()
+        self.assertIn('Completed Stages: 0/3', out.getvalue())
+        self.assertIn('ETA: unavailable', out.getvalue())
+
+    def test_stage_heartbeat_before_first_stage_uses_history(self):
+        out = io.StringIO()
+        progress = TrainingProgress(
+            'Full', 'Gradient Boosting', str, output_stream=out,
+            total_units=3, unit_label='Stage', report_interval_seconds=1,
+            estimated_total_seconds=100,
+        )
+        with patch('training_progress.time.monotonic', side_effect=[0, 2]):
+            with progress:
+                progress.report_heartbeat()
+        self.assertIn('Completed Stages: 0/3', out.getvalue())
+        self.assertIn('ETA: 98.0', out.getvalue())

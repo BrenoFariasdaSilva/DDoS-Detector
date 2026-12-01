@@ -251,10 +251,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     return True  # Skip training ETA output for a recovery stage.
                 completed = int(self.latest_completed_units) if self.latest_completed_units is not None else 0  # Read the latest genuine public unit count.
                 total = int(self.total_units) if self.total_units is not None else 0  # Read the configured public unit total.
-                if self.unit_label == "Stage":  # The active stage may be much longer than earlier ones.
-                    remaining_seconds = None
-                    eta_label = "unavailable"
-                elif completed > 0 and total > completed:  # Prefer genuine public estimator units when available.
+                if completed > 0 and total > completed:  # Prefer genuine public estimator units when available.
                     remaining_seconds = (elapsed_seconds / completed) * (total - completed)  # Estimate remaining time from completed units.
                     eta_label = self.duration_formatter(remaining_seconds)  # Format ETA from completed units.
                 elif self.estimated_total_seconds is not None and elapsed_seconds < self.estimated_total_seconds:  # Fall back to comparable cached runtime for heartbeat-only estimators.
