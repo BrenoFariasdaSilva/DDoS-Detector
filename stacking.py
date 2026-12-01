@@ -122,6 +122,7 @@ from classifiers import knn as knn_classifier
 from classifiers import nearest_centroid as nearest_centroid_classifier
 from classifiers import gradient_boosting as gradient_boosting_classifier
 from classifiers import lightgbm as lightgbm_classifier
+from classifiers import mlp as mlp_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training
 from utils.stacking.gradient_training import validate_gradient_training_workers
@@ -6736,7 +6737,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        mlp_params = config.get("models", {}).get("mlp", {})  # MLP params
         ft_params = config.get("models", {}).get("ft_transformer", {})  # FT-Transformer params
         resnet_params = config.get("models", {}).get("tabular_resnet", {})  # Tabular ResNet params
         resnet18_params = config.get("models", {}).get("resnet18", {})  # ResNet18 params
@@ -6752,11 +6752,7 @@ def get_models(config=None):
             "Nearest Centroid": nearest_centroid_classifier.from_stacking_config(config),
             "Gradient Boosting": gradient_boosting_classifier.from_stacking_config(config),
             "LightGBM": lightgbm_classifier.from_stacking_config(config),
-            "MLP (Neural Net)": MLPClassifier(
-                hidden_layer_sizes=mlp_params.get("hidden_layer_sizes", (100,)),
-                max_iter=mlp_params.get("max_iter", 500),
-                random_state=mlp_params.get("random_state", random_state)
-            ),
+            "MLP (Neural Net)": mlp_classifier.from_stacking_config(config),
             "FT-Transformer": FTTransformerClassifier(epochs=ft_params.get("epochs", 20), batch_size=ft_params.get("batch_size", 1024), token_dim=ft_params.get("token_dim", 32), n_blocks=ft_params.get("n_blocks", 2), n_heads=ft_params.get("n_heads", 4), dropout=ft_params.get("dropout", 0.1), ffn_multiplier=ft_params.get("ffn_multiplier", 2.0), learning_rate=ft_params.get("learning_rate", 0.001), weight_decay=ft_params.get("weight_decay", 0.00001), patience=ft_params.get("patience", 3), validation_fraction=ft_params.get("validation_fraction", 0.1), min_delta=ft_params.get("min_delta", 0.0001), activation=ft_params.get("activation", "gelu"), device=ft_params.get("device", "auto"), prediction_batch_size=ft_params.get("prediction_batch_size", 4096), torch_threads=ft_params.get("torch_threads", 1), random_state=ft_params.get("random_state", random_state)),  # Build dynamic sklearn-compatible FT-Transformer prototype
             "Tabular ResNet": TabularResNetClassifier(epochs=resnet_params.get("epochs", 20), batch_size=resnet_params.get("batch_size", 1024), hidden_width=resnet_params.get("hidden_width", 128), n_blocks=resnet_params.get("n_blocks", 3), normalization=resnet_params.get("normalization", "batch_norm"), activation=resnet_params.get("activation", "relu"), dropout=resnet_params.get("dropout", 0.1), learning_rate=resnet_params.get("learning_rate", 0.001), weight_decay=resnet_params.get("weight_decay", 0.00001), patience=resnet_params.get("patience", 3), validation_fraction=resnet_params.get("validation_fraction", 0.1), min_delta=resnet_params.get("min_delta", 0.0001), device=resnet_params.get("device", "auto"), prediction_batch_size=resnet_params.get("prediction_batch_size", 4096), data_loader_workers=resnet_params.get("data_loader_workers", 0), torch_threads=resnet_params.get("torch_threads", 1), random_state=resnet_params.get("random_state", random_state)),  # Build dynamic sklearn-compatible Tabular ResNet prototype
             "ResNet18": ResNet18Classifier(architecture_variant=resnet18_params.get("architecture_variant", "resnet18_1d"), epochs=resnet18_params.get("epochs", 20), batch_size=resnet18_params.get("batch_size", 1024), initial_channels=resnet18_params.get("initial_channels", 32), stage_widths=tuple(resnet18_params.get("stage_widths", (32, 64, 128, 256))), kernel_size=resnet18_params.get("kernel_size", 3), normalization=resnet18_params.get("normalization", "batch_norm"), activation=resnet18_params.get("activation", "relu"), dropout=resnet18_params.get("dropout", 0.1), learning_rate=resnet18_params.get("learning_rate", 0.001), weight_decay=resnet18_params.get("weight_decay", 0.00001), optimizer=resnet18_params.get("optimizer", "adamw"), class_weight=resnet18_params.get("class_weight", "none"), patience=resnet18_params.get("patience", 3), validation_fraction=resnet18_params.get("validation_fraction", 0.1), min_delta=resnet18_params.get("min_delta", 0.0001), device=resnet18_params.get("device", "auto"), allow_device_fallback=resnet18_params.get("allow_device_fallback", True), prediction_batch_size=resnet18_params.get("prediction_batch_size", 4096), data_loader_workers=resnet18_params.get("data_loader_workers", 0), mixed_precision=resnet18_params.get("mixed_precision", False), gradient_clip_norm=resnet18_params.get("gradient_clip_norm", None), torch_threads=resnet18_params.get("torch_threads", 1), random_state=resnet18_params.get("random_state", random_state)),  # Build dynamic sklearn-compatible one-dimensional ResNet18 prototype
@@ -11931,7 +11927,7 @@ def create_model_from_params(model_name, params, config=None):
             hidden_0 = clean_params.pop("hidden_layer_sizes_0", 100)  # Extract first hidden layer size
             hidden_1 = clean_params.pop("hidden_layer_sizes_1", 0)  # Extract second hidden layer size
             hidden_layers = (hidden_0,) if hidden_1 == 0 else (hidden_0, hidden_1)  # Build hidden layer tuple
-            return MLPClassifier(hidden_layer_sizes=hidden_layers, random_state=automl_random_state, **clean_params)  # Create MLP instance
+            return mlp_classifier.create(hidden_layer_sizes=hidden_layers, random_state=automl_random_state, **clean_params)  # Create MLP instance
         elif model_name == "Decision Tree":  # Decision Tree classifier
             return DecisionTreeClassifier(random_state=automl_random_state, **clean_params)  # Create DT instance
         elif model_name == "KNN":  # K-Nearest Neighbors classifier

@@ -148,6 +148,7 @@ from classifiers import knn as knn_classifier
 from classifiers import nearest_centroid as nearest_centroid_classifier
 from classifiers import gradient_boosting as gradient_boosting_classifier
 from classifiers import lightgbm as lightgbm_classifier
+from classifiers import mlp as mlp_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1734,16 +1735,7 @@ def build_mlp_config():
     :return: Tuple of (MLPClassifier instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        MLPClassifier(max_iter=500, random_state=42),  # Multi-layer Perceptron classifier
-        {
-            "hidden_layer_sizes": [(50,), (100,), (100, 50), (100, 100)],  # Number of neurons in the hidden layers
-            "activation": ["relu", "tanh", "logistic"],  # Activation function for the hidden layer
-            "solver": ["adam", "sgd"],  # The solver for weight optimization
-            "alpha": [0.0001, 0.001, 0.01],  # L2 penalty (regularization term) parameter
-            "learning_rate": ["constant", "adaptive"],  # Learning rate schedule for weight updates
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return mlp_classifier.hpo_config()  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_all_models_config():
