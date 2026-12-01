@@ -4,7 +4,7 @@ from typing import Any
 
 from sklearn.ensemble import GradientBoostingClassifier
 
-from utils.stacking.gradient_prediction import (
+from classifiers._gradient_prediction import (
     gradient_prediction_rows as gradient_prediction_rows,
     predict_gradient_bounded as predict_gradient_bounded,
 )
