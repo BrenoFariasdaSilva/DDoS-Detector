@@ -140,17 +140,18 @@ from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram
 from tqdm import tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
 from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
-from classifiers import random_forest as random_forest_classifier
-from classifiers import svm as svm_classifier
-from classifiers import xgboost as xgboost_classifier
-from classifiers import logistic_regression as logistic_regression_classifier
-from classifiers import knn as knn_classifier
-from classifiers import nearest_centroid as nearest_centroid_classifier
-from classifiers import gradient_boosting as gradient_boosting_classifier
-from classifiers import lightgbm as lightgbm_classifier
-from classifiers import mlp as mlp_classifier
-from classifiers.execution import fit_estimator, hpo_owner_config, predict_estimator
-from classifiers.hpo_catalog import grid_override, optional_models, validate_configuration
+# Keep these imports after the lightweight CLI bootstrap so --help needs no ML dependencies.
+from classifiers import random_forest as random_forest_classifier  # noqa: E402
+from classifiers import svm as svm_classifier  # noqa: E402
+from classifiers import xgboost as xgboost_classifier  # noqa: E402
+from classifiers import logistic_regression as logistic_regression_classifier  # noqa: E402
+from classifiers import knn as knn_classifier  # noqa: E402
+from classifiers import nearest_centroid as nearest_centroid_classifier  # noqa: E402
+from classifiers import gradient_boosting as gradient_boosting_classifier  # noqa: E402
+from classifiers import lightgbm as lightgbm_classifier  # noqa: E402
+from classifiers import mlp as mlp_classifier  # noqa: E402
+from classifiers.execution import fit_estimator, hpo_owner_config, predict_estimator  # noqa: E402
+from classifiers.hpo_catalog import grid_override, optional_models, validate_configuration  # noqa: E402
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier as XGBClassifier  # For XGBoost classifier
