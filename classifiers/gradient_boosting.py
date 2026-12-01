@@ -8,7 +8,7 @@ from classifiers._gradient_prediction import (
     gradient_prediction_rows as gradient_prediction_rows,
     predict_gradient_bounded as predict_gradient_bounded,
 )
-from utils.stacking.gradient_training import fit_gradient_training as fit_exact
+from classifiers._gradient_training import fit_gradient_training as fit_exact
 
 
 __all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact", "fit_exact", "gradient_prediction_rows", "predict_gradient_bounded"]
