@@ -22,6 +22,7 @@ MODULES = {
     'Decision Tree': 'decision_tree',
 }
 STACKING_NAMES = tuple(MODULES)[:-2]
+OPTIONAL_STACKING_NAMES = ("Extra Trees", "Decision Tree")
 AUTOML_NAMES = (
     'Random Forest',
     'XGBoost',
@@ -50,8 +51,13 @@ def module_for(name: str):
 
 def stacking_prototypes(config: dict[str, Any]) -> dict[str, Any]:
     """Preserve the original ordered stacking prototype registry."""
-    return {name: module_for(name).from_stacking_config(config)
-            for name in STACKING_NAMES}
+    result = {name: module_for(name).from_stacking_config(config)
+              for name in STACKING_NAMES}
+    enabled = config.get("stacking", {}).get("enabled_classifiers") or ()
+    for name in OPTIONAL_STACKING_NAMES:
+        if name in enabled:
+            result[name] = module_for(name).from_stacking_config(config)
+    return result
 
 
 def create_automl(name, params, config, random_state, n_jobs):

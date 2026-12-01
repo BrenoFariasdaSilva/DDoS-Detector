@@ -150,6 +150,7 @@ from classifiers import gradient_boosting as gradient_boosting_classifier
 from classifiers import lightgbm as lightgbm_classifier
 from classifiers import mlp as mlp_classifier
 from classifiers.execution import predict_estimator
+from classifiers.hpo_catalog import grid_override, optional_models
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1747,7 +1748,7 @@ def build_all_models_config():
     :return: Dictionary mapping model name strings to (model_instance, param_grid) tuples for all supported classifiers.
     """
 
-    return {  # Assemble all model configurations using dedicated per-model builder functions
+    models = {  # Assemble all model configurations using dedicated per-model builder functions
         "Random Forest": build_random_forest_config(),  # Random Forest classifier configuration
         "SVM": build_svm_config(),  # SVM classifier configuration (ThunderSVM or sklearn SVC)
         "XGBoost": build_xgboost_config(),  # XGBoost classifier configuration
@@ -1757,7 +1758,13 @@ def build_all_models_config():
         "Gradient Boosting": build_gradient_boosting_config(),  # Gradient Boosting classifier configuration
         "LightGBM": build_lightgbm_config(),  # LightGBM classifier configuration
         "MLP (Neural Net)": build_mlp_config(),  # MLP Neural Network classifier configuration
-    }  # Return the full dict of all model configurations to the caller
+    }
+    models = {
+        name: (estimator, grid_override(name, estimator, grid, HPO_RUNTIME_CONFIG))
+        for name, (estimator, grid) in models.items()
+    }
+    models.update(optional_models(ENABLED_MODELS, HPO_RUNTIME_CONFIG, N_JOBS))
+    return models
 
 
 def get_models_and_param_grids():

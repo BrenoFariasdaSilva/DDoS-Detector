@@ -23135,7 +23135,7 @@ def log_resolved_configuration(config: dict) -> None:
             print(f"{BackgroundColors.GREEN}[INFO] Dataset path source: {BackgroundColors.CYAN}config.yaml (default){Style.RESET_ALL}")  # Log config-based dataset path
         print(f"{BackgroundColors.GREEN}[INFO] Execution ID: {BackgroundColors.CYAN}{ensure_execution_id(config)}{Style.RESET_ALL}")  # Log the stable top-level execution identity.
         
-        available_classifiers = ["Random Forest", "SVM", "XGBoost", "Logistic Regression", "KNN", "Nearest Centroid", "Gradient Boosting", "LightGBM", "MLP (Neural Net)", "FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM"]  # Mirror the classifier identities and order exposed by the model factory
+        available_classifiers = list(classifier_catalog.STACKING_NAMES) + [name for name in classifier_catalog.OPTIONAL_STACKING_NAMES if name in (config.get("stacking", {}).get("enabled_classifiers") or [])]  # Mirror the classifier identities and order exposed by the model factory
         configured_classifiers = config.get("stacking", {}).get("enabled_classifiers", None)  # Read the optional classifier filter with model-factory fallback semantics
         enabled_classifiers = [name for name in available_classifiers if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")] if configured_classifiers is None else [name for name in available_classifiers if name in list(dict.fromkeys(configured_classifiers))]  # Match model-factory defaults while requiring explicit neural selection
         disabled_classifiers = [name for name in available_classifiers if name not in enabled_classifiers]  # Resolve classifiers excluded from the model factory
@@ -23225,7 +23225,7 @@ def build_telegram_pipeline_summary(config: Optional[dict], dataset_path: Option
         methods_cfg = stacking_cfg.get("methods", {})
         feature_sets_cfg = stacking_cfg.get("feature_sets_config", {})
 
-        available_classifiers = ["Random Forest", "SVM", "XGBoost", "Logistic Regression", "KNN", "Nearest Centroid", "Gradient Boosting", "LightGBM", "MLP (Neural Net)", "FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM"]  # Mirror the classifier identities and order exposed by the model factory
+        available_classifiers = list(classifier_catalog.STACKING_NAMES) + [name for name in classifier_catalog.OPTIONAL_STACKING_NAMES if name in (config.get("stacking", {}).get("enabled_classifiers") or [])]  # Mirror the classifier identities and order exposed by the model factory
         configured_classifiers = stacking_cfg.get("enabled_classifiers", None)  # Read the optional classifier filter with model-factory fallback semantics
         enabled_classifiers = [name for name in available_classifiers if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")] if configured_classifiers is None else [name for name in available_classifiers if name in list(dict.fromkeys(configured_classifiers))]  # Match model-factory defaults while requiring explicit neural selection
         disabled_classifiers = [name for name in available_classifiers if name not in enabled_classifiers]  # Resolve classifiers excluded from this execution

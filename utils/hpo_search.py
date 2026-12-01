@@ -2,6 +2,7 @@
 import contextlib
 import fcntl
 import importlib.metadata
+import inspect
 import json
 import math
 import os
@@ -22,6 +23,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 from threadpoolctl import threadpool_limits
 
+from classifiers.hpo_catalog import NEURAL_NAMES
 from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 
@@ -73,8 +75,22 @@ def software_identity(model):
             versions[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
             versions[package] = None
-    return {'python': platform.python_version(), 'packages': versions,
-            'estimator': f'{type(model).__module__}.{type(model).__qualname__}'}
+    identity = {'python': platform.python_version(), 'packages': versions,
+                'estimator': f'{type(model).__module__}.{type(model).__qualname__}'}
+    # Do not modify the identity of established classical HPO artifacts.
+    if type(model).__module__ in {'ft_transformer', 'tabular_resnet', 'resnet18', 'autoencoder'}:
+        import torch
+
+        device = model.resolve_device()
+        versions['torch'] = importlib.metadata.version('torch')
+        identity['neural_runtime'] = {
+            'implementation_sha256': file_digest(inspect.getfile(type(model))),
+            'device': str(device),
+            'cuda': torch.version.cuda,
+            'cudnn': torch.backends.cudnn.version(),
+            'device_name': torch.cuda.get_device_name(device) if device.type == 'cuda' else platform.machine(),
+        }
+    return identity
 
 
 def experiment_identity(dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter):
@@ -183,6 +199,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                results_path, dataset_name, *, linear_substitution=False, svm_max_iter=-1, n_jobs=1,
                parallel_trials=False, skip_existing=False, progress=print, hardware=None,
                performance_config=None, metric_uses_config=False):
+    if model_name in NEURAL_NAMES:
+        parallel_trials = False  # Torch seed/thread settings are process-global.
     if not combinations:
         raise ValueError(f'{model_name}: no valid parameter combinations')
     identity = experiment_identity(dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter)
