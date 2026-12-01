@@ -55,6 +55,10 @@ hyperparameters_optimization:
   explicit_features: [] # Ordered column names; used only when explicit is requested
   missing_feature_policy: error # Never silently substitute full for a requested strategy
   artifact_paths: {} # Optional strategy -> audited selector CSV path
+  search_grids: {} # Optional classifier -> ordered parameter grid; defaults unchanged
+  classifier_performance: {} # Optional overrides of stacking classifier performance settings
+  # Optional classifiers: FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, Extra Trees, Decision Tree
+  # See docs/shared-classifiers.md for exact execution, overrides and sequence limitations.
   execution:
     verbose: false
     n_jobs: -1
