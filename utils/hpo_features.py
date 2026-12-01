@@ -121,14 +121,15 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
     target = names[-1]  # Established HPO input contract.
     if column_key(target) not in {'label', 'class', 'target', 'y', 'category', 'attacktype', 'attacklabel', 'attack', 'binarylabel'}:
         raise ValueError(f'{path}: last column {target!r} is not a recognized target; verify CSV schema')
+    sequence_metadata = sequence_mode = None
     if include_sequence_metadata:
         from classifiers.lstm_hpo import metadata_from_frame
 
         # Reject malformed provenance before cleaning can hide it.
-        metadata_from_frame(df, str(path))
+        sequence_metadata, sequence_mode = metadata_from_frame(df, str(path))
     df = df.replace([np.inf, -np.inf], np.nan).dropna()
-    sequence_metadata, sequence_mode = (metadata_from_frame(df, str(path))
-                                        if include_sequence_metadata else (None, None))
+    if sequence_metadata is not None:
+        sequence_metadata = sequence_metadata.iloc[df.index].reset_index(drop=True)
     labels = df[target].to_numpy()
     if df[target].nunique() < 2:
         raise ValueError(f'{path}: at least two classes are required')

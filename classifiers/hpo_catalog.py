@@ -25,6 +25,9 @@ _FIXED_SEQUENCE_PARAMETERS = {
     "chronological_field", "group_fields", "trusted_sequence_input",
     "sequence_source_row_count", "discarded_prefix_rows", "mixed_label_windows",
     "skipped_groups", "label_strategy", "incomplete_window_policy",
+    # A trial must not change which window targets are scored or early-stop rows.
+    "sequence_length", "sequence_stride", "minimum_group_length",
+    "mixed_label_window_policy", "validation_fraction",
 }
 
 

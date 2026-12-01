@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import psutil
 from sklearn.model_selection import train_test_split
 
 from utils.hpo_features import column_key, file_digest
@@ -28,7 +29,10 @@ def sequence_identity():
 
 def metadata_from_frame(frame, source_file):
     """Read reserved provenance or use the original physical CSV row order."""
-    columns = {column_key(str(c)): c for c in frame.columns}
+    keys = [column_key(str(c)) for c in frame.columns]
+    if keys.count(_SOURCE) > 1 or keys.count(_ORDER) > 1:
+        raise ValueError("LSTM provenance columns are ambiguous")
+    columns = dict(zip(keys, frame.columns))
     has_source = _SOURCE in columns
     has_order = _ORDER in columns
     if has_source != has_order:
@@ -62,11 +66,31 @@ def split_training_rows(y, estimator):
     )
 
 
+def check_window_memory(rows, width, estimator):
+    """Conservatively admit materialized window tensors without changing data."""
+    from classifiers._knn_prediction import _resources
+
+    available = psutil.virtual_memory().available
+    resources = _resources()
+    if resources is not None:
+        available = min(available, resources[1])
+    # Float64 input, list of windows plus materialized tensor, metadata/copies.
+    # This is an estimate, not a guarantee against other processes or GPU OOM.
+    estimated = rows * (2 * int(estimator.sequence_length) * width * 8 + 512 + 4 * width * 8)
+    if estimated > max(0, available // 2 - 256 * 1024**2):
+        raise MemoryError(
+            f'LSTM window estimate {estimated / 1024**3:.2f} GiB exceeds safe available RAM; '
+            'use a smaller source or more RAM (final refit still uses outer train)'
+        )
+
+
 def fit_sequence_pipeline(pipeline, X, y, metadata, classes):
     """Fit preprocessing on optimizer rows only, then train on verified windows."""
     from classifiers.lstm import prepare_lstm_sequence_evaluation_inputs
 
     estimator = pipeline[-1]
+    estimator.validate_parameters()
+    check_window_memory(len(X), X.shape[1], estimator)
     y = np.asarray(y)
     train, early = split_training_rows(y, estimator)
     # Pipeline slices share the original transformer objects; fit mutates those
@@ -90,6 +114,7 @@ def scoring_windows(pipeline, X, y, metadata, classes):
     """Construct scoring windows independently of optimizer and early-stop rows."""
     from classifiers.lstm import window_partition
 
+    check_window_memory(len(X), X.shape[1], pipeline[-1])
     features, labels, _ = window_partition(pipeline[-1], pipeline[:-1].transform(X), y, metadata)
     if not np.array_equal(np.unique(labels), np.asarray(classes)):
         raise ValueError('LSTM scoring windows do not cover all dataset classes')
@@ -114,8 +139,10 @@ def predict_sequence_raw(bundle, frame, *, labels=None):
         if estimator.mixed_label_window_policy != 'keep':
             raise ValueError('LSTM drop/reject window policies require aligned raw labels')
         labels = np.zeros(len(frame), dtype=np.int8)
+    raw = frame.loc[:, bundle['input_features']]
+    check_window_memory(len(raw), raw.shape[1], estimator)
     features, _, _ = window_partition(
-        estimator, pipeline[:-1].transform(frame.loc[:, bundle['input_features']]), labels, metadata,
+        estimator, pipeline[:-1].transform(raw), labels, metadata,
     )
     encoded = estimator.predict(features)
     return np.asarray(bundle['classes'])[np.asarray(encoded, dtype=int)]
