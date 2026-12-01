@@ -141,6 +141,7 @@ from tqdm import tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
 from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
 from classifiers import random_forest as random_forest_classifier
+from classifiers import svm as svm_classifier
 from utils.hpo_search import run_search
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -1567,7 +1568,7 @@ def get_thundersvm_estimator():
             else:  # If no GPU info was detected
                 print(f"{BackgroundColors.YELLOW}ThunderSVM not available; falling back to sklearn.SVC.{Style.RESET_ALL}")
 
-            return SVC(random_state=42, probability=True, max_iter=SVM_MAX_ITER)  # Use -1 to disable iteration limit as required by sklearn SVC
+            return svm_classifier.create(random_state=42, probability=True, max_iter=SVM_MAX_ITER)  # Use -1 to disable iteration limit as required by sklearn SVC
 
         gpu_available = False  # Assume no GPU by default
         try:  # Try to run nvidia-smi
@@ -1608,7 +1609,7 @@ def get_thundersvm_estimator():
 
         if ThunderSVC is not None:
             return cast(Any, ThunderSVC)(random_state=42, probability=True)  # Return default ThunderSVC as final GPU/CPU fallback
-        return SVC(random_state=42, probability=True, max_iter=SVM_MAX_ITER)  # Use -1 to disable iteration limit as required by sklearn SVC
+        return svm_classifier.create(random_state=42, probability=True, max_iter=SVM_MAX_ITER)  # Use -1 to disable iteration limit as required by sklearn SVC
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1657,14 +1658,7 @@ def build_svm_config():
     :return: Tuple of (SVC or ThunderSVC instance, param_grid dict) for hyperparameter optimization.
     """
 
-    return (
-        get_thundersvm_estimator(),  # ThunderSVM (GPU preferred) or fallback to sklearn SVC
-        {
-            "C": [0.0001, 0.001, 0.1, 1, 10, 100],  # Regularization parameter
-            "kernel": ["linear", "rbf", "poly"],  # Kernel type to be used in the algorithm
-            "gamma": ["scale", "auto", 0.001, 0.01, 0.1, 1],  # Kernel coefficient
-        },
-    )  # Return the instantiated model and its hyperparameter grid as a tuple
+    return svm_classifier.hpo_config(get_thundersvm_estimator())  # Return the instantiated model and its hyperparameter grid as a tuple
 
 
 def build_xgboost_config():

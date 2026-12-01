@@ -115,6 +115,7 @@ from colorama import Style  # For terminal text styling
 from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
 from joblib import dump, load  # For exporting and loading trained models and scalers
 from classifiers import random_forest as random_forest_classifier
+from classifiers import svm as svm_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled
 from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
 from utils.stacking.gradient_prediction import predict_gradient_bounded, gradient_prediction_rows, validate_gradient_prediction_rows
@@ -6727,7 +6728,6 @@ def get_models(config=None):
         n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
         random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
         
-        svm_params = config.get("models", {}).get("svm", {})  # SVM params
         xgb_params = config.get("models", {}).get("xgboost", {})  # XGBoost params
         lr_params = config.get("models", {}).get("logistic_regression", {})  # Logistic Regression params
         knn_params = config.get("models", {}).get("knn", {})  # KNN params
@@ -6742,11 +6742,7 @@ def get_models(config=None):
 
         models = {  # Build full models dictionary with all classifiers
             "Random Forest": random_forest_classifier.from_stacking_config(config),
-            "SVM": SVC(
-                kernel=svm_params.get("kernel", "rbf"),
-                probability=svm_params.get("probability", True),
-                random_state=svm_params.get("random_state", random_state)
-            ),
+            "SVM": svm_classifier.from_stacking_config(config),
             "XGBoost": XGBClassifier(
                 eval_metric=xgb_params.get("eval_metric", "mlogloss"),
                 random_state=xgb_params.get("random_state", random_state),
@@ -11942,7 +11938,7 @@ def create_model_from_params(model_name, params, config=None):
         elif model_name == "Logistic Regression":  # Logistic Regression classifier
             return LogisticRegression(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create LR instance with parallel jobs
         elif model_name == "SVM":  # Support Vector Machine classifier
-            return SVC(probability=True, random_state=automl_random_state, **clean_params)  # Create SVM instance
+            return svm_classifier.create(probability=True, random_state=automl_random_state, **clean_params)  # Create SVM instance
         elif model_name == "Extra Trees":  # Extra Trees classifier
             return ExtraTreesClassifier(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create ET instance
         elif model_name == "Gradient Boosting":  # Gradient Boosting classifier
