@@ -26,5 +26,11 @@ def hpo_config(n_jobs: int) -> tuple[XGBClassifier, dict[str, list[Any]]]:
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(eval_metric='mlogloss', random_state=42, n_jobs=n_jobs),
-        {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 7, 10], 'learning_rate': [0.01, 0.1, 0.3], 'subsample': [0.6, 0.8, 1.0], 'colsample_bytree': [0.6, 0.8, 1.0]},
+        {
+            'n_estimators': [50, 100, 200],
+            'max_depth': [3, 5, 7, 10],
+            'learning_rate': [0.01, 0.1, 0.3],
+            'subsample': [0.6, 0.8, 1.0],
+            'colsample_bytree': [0.6, 0.8, 1.0],
+        },
     )

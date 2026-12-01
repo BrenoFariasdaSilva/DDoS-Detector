@@ -4,6 +4,11 @@ from typing import Any
 
 from sklearn.neighbors import KNeighborsClassifier
 
+from utils.stacking.knn_prediction import predict_knn as predict_exact
+
+
+__all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact"]
+
 
 def create(**params: Any) -> KNeighborsClassifier:
     """Construct the original estimator with caller-supplied parameters."""
@@ -24,9 +29,10 @@ def hpo_config(n_jobs: int) -> tuple[KNeighborsClassifier, dict[str, list[Any]]]
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(n_jobs=n_jobs),
-        {'n_neighbors': [3, 5, 7, 9, 11], 'weights': ['uniform', 'distance'], 'metric': ['euclidean', 'manhattan', 'minkowski'], 'p': [1, 2]},
+        {
+            'n_neighbors': [3, 5, 7, 9, 11],
+            'weights': ['uniform', 'distance'],
+            'metric': ['euclidean', 'manhattan', 'minkowski'],
+            'p': [1, 2],
+        },
     )
-
-
-# The reviewed kernel implementation and compatibility path remain intact.
-from utils.stacking.knn_prediction import predict_knn as predict_exact  # noqa: E402

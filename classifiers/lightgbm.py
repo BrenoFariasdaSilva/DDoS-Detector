@@ -28,5 +28,12 @@ def hpo_config(n_jobs: int) -> tuple[LGBMClassifier, dict[str, list[Any]]]:
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(force_row_wise=True, random_state=42, verbosity=-1, n_jobs=n_jobs),
-        {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 7, 10, -1], 'learning_rate': [0.01, 0.1, 0.3], 'num_leaves': [15, 31, 63], 'min_child_samples': [10, 20, 30], 'subsample': [0.6, 0.8, 1.0]},
+        {
+            'n_estimators': [50, 100, 200],
+            'max_depth': [3, 5, 7, 10, -1],
+            'learning_rate': [0.01, 0.1, 0.3],
+            'num_leaves': [15, 31, 63],
+            'min_child_samples': [10, 20, 30],
+            'subsample': [0.6, 0.8, 1.0],
+        },
     )

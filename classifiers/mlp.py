@@ -25,5 +25,11 @@ def hpo_config() -> tuple[MLPClassifier, dict[str, list[Any]]]:
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(max_iter=500, random_state=42),
-        {'hidden_layer_sizes': [(50,), (100,), (100, 50), (100, 100)], 'activation': ['relu', 'tanh', 'logistic'], 'solver': ['adam', 'sgd'], 'alpha': [0.0001, 0.001, 0.01], 'learning_rate': ['constant', 'adaptive']},
+        {
+            'hidden_layer_sizes': [(50,), (100,), (100, 50), (100, 100)],
+            'activation': ['relu', 'tanh', 'logistic'],
+            'solver': ['adam', 'sgd'],
+            'alpha': [0.0001, 0.001, 0.01],
+            'learning_rate': ['constant', 'adaptive'],
+        },
     )

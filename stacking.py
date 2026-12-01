@@ -6741,10 +6741,6 @@ def get_models(config=None):
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Get n_jobs from config
-        random_state = config.get("evaluation", {}).get("random_state", 42)  # Get random_state from config
-        
-
         models = {  # Build full models dictionary with all classifiers
             "Random Forest": random_forest_classifier.from_stacking_config(config),
             "SVM": svm_classifier.from_stacking_config(config),

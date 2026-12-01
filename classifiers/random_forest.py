@@ -4,6 +4,11 @@ from typing import Any
 
 from sklearn.ensemble import RandomForestClassifier
 
+from utils.stacking.random_forest_prediction import predict_random_forest as predict_exact
+
+
+__all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact"]
+
 
 def create(**params: Any) -> RandomForestClassifier:
     """Construct the original estimator with caller-supplied parameters."""
@@ -26,10 +31,11 @@ def hpo_config(n_jobs: int) -> tuple[RandomForestClassifier, dict[str, list[Any]
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(random_state=42, n_jobs=n_jobs),
-        {'n_estimators': [50, 100, 200], 'max_depth': [None, 10, 20, 30], 'min_samples_split': [2, 5, 10], 'min_samples_leaf': [1, 2, 4], 'max_features': ['sqrt', 'log2', None]},
+        {
+            'n_estimators': [50, 100, 200],
+            'max_depth': [None, 10, 20, 30],
+            'min_samples_split': [2, 5, 10],
+            'min_samples_leaf': [1, 2, 4],
+            'max_features': ['sqrt', 'log2', None],
+        },
     )
-
-
-from utils.stacking.random_forest_prediction import (  # noqa: E402
-    predict_random_forest as predict_exact,
-)

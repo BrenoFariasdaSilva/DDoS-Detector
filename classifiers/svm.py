@@ -23,4 +23,8 @@ def from_stacking_config(config: dict[str, Any]) -> SVC:
 
 def hpo_config(estimator: Any) -> tuple[Any, dict[str, list[Any]]]:
     """Pair the selected SVM backend with the unchanged HPO grid."""
-    return estimator, {'C': [0.0001, 0.001, 0.1, 1, 10, 100], 'kernel': ['linear', 'rbf', 'poly'], 'gamma': ['scale', 'auto', 0.001, 0.01, 0.1, 1]}
+    return estimator, {
+        'C': [0.0001, 0.001, 0.1, 1, 10, 100],
+        'kernel': ['linear', 'rbf', 'poly'],
+        'gamma': ['scale', 'auto', 0.001, 0.01, 0.1, 1],
+    }

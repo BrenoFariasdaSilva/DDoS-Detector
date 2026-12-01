@@ -4,6 +4,15 @@ from typing import Any
 
 from sklearn.ensemble import GradientBoostingClassifier
 
+from utils.stacking.gradient_prediction import (
+    gradient_prediction_rows as gradient_prediction_rows,
+    predict_gradient_bounded as predict_gradient_bounded,
+)
+from utils.stacking.gradient_training import fit_gradient_training as fit_exact
+
+
+__all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact", "fit_exact", "gradient_prediction_rows", "predict_gradient_bounded"]
+
 
 def create(**params: Any) -> GradientBoostingClassifier:
     """Construct the original estimator with caller-supplied parameters."""
@@ -23,15 +32,16 @@ def hpo_config() -> tuple[GradientBoostingClassifier, dict[str, list[Any]]]:
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(random_state=42),
-        {'n_estimators': [50, 100, 200], 'learning_rate': [0.01, 0.1, 0.3], 'max_depth': [3, 5, 7], 'min_samples_split': [2, 5, 10], 'min_samples_leaf': [1, 2, 4], 'subsample': [0.6, 0.8, 1.0]},
+        {
+            'n_estimators': [50, 100, 200],
+            'learning_rate': [0.01, 0.1, 0.3],
+            'max_depth': [3, 5, 7],
+            'min_samples_split': [2, 5, 10],
+            'min_samples_leaf': [1, 2, 4],
+            'subsample': [0.6, 0.8, 1.0],
+        },
     )
 
-
-from utils.stacking.gradient_prediction import (  # noqa: E402
-    gradient_prediction_rows,
-    predict_gradient_bounded,
-)
-from utils.stacking.gradient_training import fit_gradient_training as fit_exact  # noqa: E402
 
 
 def predict_exact(model, X, config=None, method="predict", *, cancellation_check=None):

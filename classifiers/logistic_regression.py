@@ -26,5 +26,10 @@ def hpo_config(n_jobs: int) -> tuple[LogisticRegression, dict[str, list[Any]]]:
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(max_iter=5000, random_state=42, n_jobs=n_jobs),
-        {'C': [0.001, 0.01, 0.1, 1, 10, 100], 'penalty': ['l1', 'l2', 'elasticnet', None], 'solver': ['lbfgs', 'saga'], 'l1_ratio': [0.0, 0.5, 1.0]},
+        {
+            'C': [0.001, 0.01, 0.1, 1, 10, 100],
+            'penalty': ['l1', 'l2', 'elasticnet', None],
+            'solver': ['lbfgs', 'saga'],
+            'l1_ratio': [0.0, 0.5, 1.0],
+        },
     )

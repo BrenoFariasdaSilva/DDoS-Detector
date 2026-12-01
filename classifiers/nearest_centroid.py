@@ -20,5 +20,8 @@ def hpo_config() -> tuple[NearestCentroid, dict[str, list[Any]]]:
     """Return the original HPO prototype and ordered parameter grid."""
     return (
         create(),
-        {'metric': ['euclidean', 'manhattan'], 'shrink_threshold': [None, 0.1, 0.5, 1.0, 2.0]},
+        {
+            'metric': ['euclidean', 'manhattan'],
+            'shrink_threshold': [None, 0.1, 0.5, 1.0, 2.0],
+        },
     )
