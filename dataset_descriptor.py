@@ -61,6 +61,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import label_detection
 from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
@@ -1159,15 +1160,7 @@ def detect_label_column(columns):
     try:  # Wrap full function logic to ensure production-safe monitoring
         candidates = ["label", "class", "target", "y", "category"]  # Common label column names to verify for exact matches
 
-        for col in columns:  # First search for exact matches
-            if col.lower() in candidates:  # Verify if the column name matches any candidate exactly
-                return col  # Return the column name if found
-
-        for col in columns:  # Second search for partial matches
-            if "target" in col.lower() or "label" in col.lower():  # Verify if the column name contains any candidate
-                return col  # Return the column name if found
-
-        return ""  # Return empty string if no label column is found (fix type issue)
+        return label_detection.detect_label(columns, candidates, missing="")
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

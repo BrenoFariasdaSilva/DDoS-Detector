@@ -64,6 +64,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import label_detection
 from utils import file_discovery
 from utils import resource_reporting
 from utils import run_metadata
@@ -2467,15 +2468,7 @@ def detect_label_column(columns, config: Optional[Dict] = None):
         
         candidates = config.get("dataset", {}).get("label_candidates", ["label", "class", "target", "y", "category"])  # Get label column candidates from config
 
-        for col in columns:  # First search for exact matches
-            if col.lower() in candidates:  # Verify if the column name matches any candidate exactly
-                return col  # Return the column name if found
-
-        for col in columns:  # Second search for partial matches
-            if "target" in col.lower() or "label" in col.lower():  # Verify if the column name contains any candidate
-                return col  # Return the column name if found
-
-        return None  # Return None if no label column is found
+        return label_detection.detect_label(columns, candidates)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

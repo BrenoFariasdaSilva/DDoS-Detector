@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import label_detection
 from utils import file_discovery
 from utils import feature_names
 from utils import resource_reporting
@@ -191,6 +192,7 @@ from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFA
                                 read_legacy_rows, legacy_context, scope_legacy_models)
 from utils.stacking import defaults
 from utils.stacking import cli_config
+from utils.stacking import dataset_metadata
 from utils.stacking.planning import models_for_feature, FEATURE_SET_WORKER_KEYS, build_evaluation_plan, build_feature_process_metadata, resolve_feature_set_worker_key, retain_stacking_classifier_plan  # Re-export pure evaluation planning utilities.
 from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
     write_run_metrics_summary,  # Import the utility-owned summary writer.
@@ -2915,15 +2917,7 @@ def detect_label_column(columns):
     try:  # Wrap full function logic to ensure production-safe monitoring
         candidates = ["label", "class", "target", "y", "category"]  # Common label column names to verify for exact matches
 
-        for col in columns:  # First search for exact matches
-            if col.lower() in candidates:  # Verify match against candidate set
-                return col  # Return detected label column
-
-        for col in columns:  # Second search for partial matches
-            if "target" in col.lower() or "label" in col.lower():  # Verify partial match condition
-                return col  # Return detected label column
-
-        return None  # Return None if no label column is found
+        return label_detection.detect_label(columns, candidates)
     except Exception as e:  # Catch any exception for safe logging
         print(str(e))  # Output error for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram
@@ -3227,22 +3221,13 @@ def extract_attack_label_from_path(file_path):
     """
 
     try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Extracting attack label from path: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
-        )  # Output the verbose message
-        
-        file_path_obj = Path(file_path)  # Create Path object from file path string
-        filename_stem = file_path_obj.stem  # Extract filename without extension
-        
-        clean_stem = filename_stem.replace("_data_augmented", "").replace("_cleaned", "").replace("_processed", "")  # Remove common suffixes from stem
-        
-        attack_label = clean_stem  # Set attack label to cleaned filename stem
-        
-        verbose_output(
-            f"{BackgroundColors.GREEN}Extracted attack label: {BackgroundColors.CYAN}{attack_label}{Style.RESET_ALL}"
-        )  # Output extracted label
-        
-        return attack_label  # Return attack type label string
+        return dataset_metadata.extract_attack_label_from_path(
+            file_path,
+            BackgroundColors=BackgroundColors,
+            Path=Path,
+            Style=Style,
+            verbose_output=verbose_output,
+        )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -5405,13 +5390,7 @@ def resolve_format_extension(file_format: str) -> str:
     """
 
     try:
-        extension_map = {  # Mapping of format strings to file extensions
-            "arff": ".arff",
-            "csv": ".csv",
-            "parquet": ".parquet",
-            "txt": ".txt",
-        }
-        return extension_map.get(file_format.lower(), ".csv")  # Return extension or fallback to .csv
+        return dataset_metadata.resolve_format_extension(file_format)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
