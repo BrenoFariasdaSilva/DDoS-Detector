@@ -23,7 +23,10 @@ def text(value: Any) -> str:
 
 def metric_value(row: dict, metric: str) -> float | None:
     """Return a finite, domain-valid persisted observation; never impute values."""
-    value = finite_number(row.get(metric))
+    raw = row.get(metric)
+    if isinstance(raw, bool):
+        return None
+    value = finite_number(raw)
     if value is None or value < 0 or (not metric.endswith("_s") and value > 1):
         return None
     return value
@@ -53,7 +56,7 @@ def context(row: dict) -> tuple[str, ...] | None:
 
 def factors(row: dict) -> dict[str, tuple[str, ...]]:
     """Derive controlled factor labels from the canonical resume identity."""
-    mode, source, experiment, ratio, attacks, hp, feature, classifier = json.loads(row["cache_identity"])
+    _, source, experiment, ratio, _, hp, feature, classifier = json.loads(row["cache_identity"])
     return {
         "augmentation": (experiment, source, ratio),
         "hp": (hp,),
@@ -68,7 +71,7 @@ def factor_key(row: dict, dimension: str) -> tuple | None:
     if scope is None:
         return None
     values = factors(row)
-    experiment, _, ratio = values["augmentation"]
+    experiment, source, ratio = values["augmentation"]
     if not all(values[key][0] for key in values):
         return None
     if dimension in {"Augmentation", "Augmentation_Ratios"}:
@@ -77,6 +80,16 @@ def factor_key(row: dict, dimension: str) -> tuple | None:
             return None
         number = finite_number(ratio)
         if number is None or (experiment == ORIGINAL and number != 0) or (experiment == AUGMENTED and number <= 0):
+            return None
+        combined = row["execution_mode"] == "combined_files"
+        if experiment == ORIGINAL:
+            expected_source = "Original Combined Files" if combined else "Original"
+        else:
+            scaled = number * 100
+            if not finite_number(scaled):
+                return None
+            expected_source = f"TrainingAugmented@{int(scaled)}%" + ("_CombinedFiles" if combined else "")
+        if source != expected_source:
             return None
         if dimension == "Augmentation_Ratios" and experiment != AUGMENTED:
             return None
@@ -137,6 +150,9 @@ def matched_pairs(rows: list[dict], dimension: str) -> list[dict]:
                          "n_samples_train", "n_features", "features_list", "hyperparameters", "Hardware"):
                 output[f"baseline_{name}"] = left.get(name)
                 output[f"candidate_{name}"] = right.get(name)
+            for field in ("features_list", "hyperparameters", "n_samples_train", "Hardware"):
+                before, after = text(left.get(field)), text(right.get(field))
+                output[f"same_{field}"] = before == after if before and after else None
             for metric in METRICS:
                 before, after = metric_value(left, metric), metric_value(right, metric)
                 output[f"baseline_{metric}"] = before

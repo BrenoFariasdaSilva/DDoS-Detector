@@ -471,20 +471,10 @@ def write_run_metrics_summary(
     :return: Summary metadata including path and row count.
     """
 
-    cache_directory = Path(cache_path).resolve().parent  # Resolve Cache_Results directory from cache path.
-    output_path = statistics_root(cache_directory, config) / "Across_Runs" / RUN_METRICS_FILENAME
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    grouped = group_logical_cache_runs(  # Group all recoverable logical runs.
-        cache_directory,  # Pass Cache_Results directory.
-        config,  # Pass runtime configuration.
-        build_cache_identity_from_row,  # Pass production identity function.
-        read_validated_cache_file,  # Pass production cache reader.
-        merge_valid_cache_snapshots,  # Pass production cache merger.
-        cache_file_lock,  # Pass production cache lock.
-    )
-    header = build_run_metrics_header()  # Build deterministic output schema.
-    rows = build_summary_rows(grouped)  # Build summary rows from grouped observations.
-    with cache_file_lock(str(output_path), exclusive=True):  # Serialize concurrent summary writers only.
-        write_rows_atomically(output_path, header, rows)  # Publish derived summary atomically.
-    logical_run_count = len(discover_logical_cache_runs(cache_directory))  # Count logical cache runs discovered.
-    return {"path": str(output_path), "rows": len(rows), "logical_runs": logical_run_count}  # Return metadata.
+    # Keep the historical public entry point while using the same report publication contract.
+    from utils.stacking.statistics_export import refresh_cache_statistics
+
+    result = refresh_cache_statistics(cache_path, config, build_cache_identity_from_row,
+                                      read_validated_cache_file, merge_valid_cache_snapshots, cache_file_lock)
+    return {"path": str(Path(result["path"]) / "Across_Runs" / RUN_METRICS_FILENAME),
+            "rows": result["configurations"], "logical_runs": result["logical_runs"]}
