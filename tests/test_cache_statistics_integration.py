@@ -81,3 +81,35 @@ def test_live_cli_requires_path(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         stacking.parse_cli_args()
     assert exc.value.code == 2
+
+
+def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
+    pytest.importorskip('colorama')
+    pytest.importorskip('arff')
+    import pandas as pd
+    import stacking
+    from utils.stacking.statistics_export import refresh_cache_statistics
+
+    monkeypatch.setattr(stacking, 'send_exception_via_telegram', lambda *a, **kw: None)
+    cache = tmp_path / 'Stacking' / 'Cache_Results'
+    cache.mkdir(parents=True)
+    config = stacking.get_default_config()
+    for run in (1, 5):
+        base = dict(experiment_run=run, execution_mode='combined_files', data_source='Original Combined Files',
+                    experiment_mode='original_only', augmentation_ratio=0., dataset='dataset',
+                    attack_types_combined='["DDoS"]', feature_set='Full Features', model_name='Random Forest',
+                    model='RandomForestClassifier', classifier_type='Individual', n_features=2, n_samples_test=10,
+                    n_samples_train=40, accuracy=.8, weighted_f1_score=.8, cv_method='split',
+                    features_list='["x", "y"]', hyperparameters='{}', Hardware='test')
+        augmented = dict(base, data_source='TrainingAugmented@50%_CombinedFiles',
+                         experiment_mode='original_training_augmented_training', augmentation_ratio=.5,
+                         n_samples_train=60, accuracy=.9, weighted_f1_score=.9)
+        path = cache / f'CACHE-dataset_Run_{run}.csv'
+        pd.DataFrame([base, augmented]).to_csv(path, index=False)
+    before = {p.name: p.read_bytes() for p in cache.glob('*.csv')}
+    result = refresh_cache_statistics(str(path), config, stacking.build_cache_identity_from_row,
+                                      stacking.read_validated_cache_file, stacking.merge_valid_cache_snapshots,
+                                      stacking.cache_file_lock)
+    assert result['rows'] == 4
+    assert result['pairs']['Augmentation'] == 2
+    assert {p.name: p.read_bytes() for p in cache.glob('*.csv')} == before

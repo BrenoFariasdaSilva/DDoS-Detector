@@ -672,3 +672,6 @@ candidates are available only through the isolated comparison harness; they are
 not production CLI/configuration options and must not be used to publish or
 migrate production artifacts. See [WGAN-GP performance experiments](docs/WGANGP-performance-experiments.md)
 for the comparison commands, limits, and release gates.
+
+Cache-wide stacking comparisons, including a report-only CLI, are documented in
+[Stacking cache statistics](docs/stacking-cache-statistics.md).

@@ -123,3 +123,13 @@ def test_single_run_summary_is_available_without_fabricated_uncertainty():
     assert summary['cache_family'] == raw['cache_family']
     assert summary['Weighted F1-Score Mean'] == .8
     assert summary['Weighted F1-Score Standard Deviation'] == ''
+
+
+def test_cross_run_context_changes_are_not_pooled():
+    rows = [row(1), row(2, f1=.9), row(3, test_count=101), row(4, dataset='B'), row(5, dataset='')]
+    groups = analysis.repeated_groups(rows)
+    assert sorted(len(group['runs']) for group in groups.values()) == [1, 1, 1, 2]
+    pairs = analysis.run_deltas(groups)
+    assert len(pairs) == 1
+    assert pairs[0]['baseline_run'] == 1 and pairs[0]['experiment_run'] == 2
+    assert pairs[0]['delta_weighted_f1_score'] == pytest.approx(.1)

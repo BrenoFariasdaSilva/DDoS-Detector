@@ -58,11 +58,12 @@ def test_reports_use_all_cached_runs_and_do_not_touch_cache(tmp_path):
     assert root == cache.parent / 'Statistics'
     assert result['rows'] == 5 and result['configurations'] == 3
     assert result['pairs']['Augmentation'] == 2
-    assert result["files"] == 33
+    assert result["files"] == 35
     assert {p.name: p.read_bytes() for p in cache.iterdir()} == before
     rows = read_csv(root / 'Within_Runs' / 'Observations.csv')
     assert {row['experiment_run'] for row in rows} == {'1', '2', '7'}
     assert len(read_csv(root / 'Across_Runs' / 'Run_Metrics.csv')) == 3
+    assert len(read_csv(root / 'Across_Runs' / 'Run_Deltas.csv')) == 2
     pairs = read_csv(root / 'Augmentation' / 'Matched_Pairs.csv')
     assert {r['experiment_run'] for r in pairs} == {'1', '7'}
     assert all(float(r['delta_weighted_f1_score']) == pytest.approx(.1) for r in pairs)

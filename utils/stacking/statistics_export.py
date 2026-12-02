@@ -173,13 +173,23 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
     graph_output(within, "Observed_Metrics.png", plot_metrics, rows, "Cached observations by run")
 
     across = safe_directory(root, "Across_Runs")
-    summaries = run_metrics.build_summary_rows(clean_metric_groups(groups), minimum_runs=1, include_family=True)
+    repeated = analysis.repeated_groups(rows)
+    summaries = run_metrics.build_summary_rows(clean_metric_groups(repeated), minimum_runs=1, include_family=True)
     for index, summary in enumerate(summaries, 1):
         summary["configuration_index"] = index
     csv_output(across, run_metrics.RUN_METRICS_FILENAME,
                ["configuration_index", "cache_family", *run_metrics.build_run_metrics_header()], summaries)
     graph_output(across, "Configuration_Means.png", plot_metrics, summaries,
                  "Resume-identity configuration means and available 95% t intervals", across=True)
+
+    run_pairs = analysis.run_deltas(repeated)
+    csv_output(across, "Run_Deltas.csv",
+               ["cache_family", "dataset", "cache_identity", "model", "classifier_type", "cv_method",
+                "n_samples_test", "baseline_run", "experiment_run",
+                *(f"{prefix}_{metric}" for metric in analysis.METRICS
+                  for prefix in ("baseline", "candidate", "delta"))], run_pairs)
+    graph_output(across, "Run_Deltas.png", plot_metrics, run_pairs,
+                 "Same configuration: later run minus earlier run", paired=True)
 
     pair_counts = {}
     pair_header = [*PAIR_FIELDS, "contrast_index", *(f"{side}_{name}" for name in PAIR_METADATA
@@ -225,6 +235,8 @@ def refresh_cache_statistics(cache_path: str, config: dict, identity_builder: Ca
     if root.is_symlink():
         raise ValueError(f"Unsafe statistics root: {root}")
     root.mkdir(parents=True, exist_ok=True)
+    if (root / "Manifest.csv.lock").is_symlink():
+        raise ValueError("Unsafe statistics manifest lock")
     with lock(str(root / "Manifest.csv"), exclusive=True):
         sources = []
         groups = run_metrics.group_logical_cache_runs(directory, config, identity_builder, reader, merger, lock,

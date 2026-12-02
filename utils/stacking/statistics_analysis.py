@@ -65,6 +65,38 @@ def factors(row: dict) -> dict[str, tuple[str, ...]]:
     }
 
 
+def repeated_groups(rows: list[dict]) -> dict:
+    """Partition resume identities by persisted evaluation context before cross-run aggregation."""
+    grouped = {}
+    for row in rows:
+        run = row["experiment_run"]
+        scope = context(row)
+        # Unknown evaluation context is not evidence of cross-run equivalence.
+        key = (row["cache_family"], row["cache_identity"], scope if scope is not None else ("unknown", run),
+               text(row.get("model")), text(row.get("classifier_type")))
+        group = grouped.setdefault(key, {"representative": row, "runs": set(), "run_rows": {}})
+        group["runs"].add(run)
+        group["run_rows"][run] = row
+    return grouped
+
+
+def run_deltas(groups: dict) -> list[dict]:
+    """Compare actual earlier/later observations of the same evaluation configuration."""
+    output = []
+    for group in groups.values():
+        for (first, before), (second, after) in combinations(sorted(group["run_rows"].items()), 2):
+            row = {key: before.get(key) for key in ("cache_family", "dataset", "cache_identity", "model",
+                                                   "classifier_type", "cv_method", "n_samples_test")}
+            row.update(baseline_run=first, experiment_run=second)
+            for metric in METRICS:
+                left, right = metric_value(before, metric), metric_value(after, metric)
+                row[f"baseline_{metric}"] = left
+                row[f"candidate_{metric}"] = right
+                row[f"delta_{metric}"] = None if left is None or right is None else right - left
+            output.append(row)
+    return output
+
+
 def factor_key(row: dict, dimension: str) -> tuple | None:
     """Match within a run, holding non-target design factors fixed."""
     scope = context(row)
@@ -104,7 +136,7 @@ def level(row: dict, dimension: str) -> str:
     values = factors(row)
     if dimension in {"Augmentation", "Augmentation_Ratios"}:
         experiment, _, ratio = values["augmentation"]
-        return "Original" if experiment == ORIGINAL else f"Augmented {float(ratio):g}"
+        return "Original" if experiment == ORIGINAL else f"Augmented {float(ratio)}"
     key = {"Hyperparameters": "hp", "Feature_Selection": "feature", "Classifiers": "classifier"}[dimension]
     return " / ".join(item for item in values[key] if item)
 
