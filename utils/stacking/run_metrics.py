@@ -125,11 +125,19 @@ def discover_logical_cache_runs(cache_directory: Path) -> List[dict]:
             continue  # Move to next cache entry.
         family_name, run_number, primary_name = parsed  # Unpack logical cache identity.
         record_key = (family_name, run_number)  # Build stable logical run key.
+        previous = logical_runs.get(record_key)
         logical_runs[record_key] = {  # Store one logical run record.
             "family": family_name,  # Store cache family name.
             "run": run_number,  # Store logical run number.
             "primary": cache_directory / primary_name,  # Store primary cache path.
         }
+        if previous is not None:
+            # Preserve an unsuffixed run 1 alongside its migrated sibling.
+            legacy = previous.get("legacy")
+            if previous["primary"] != cache_directory / primary_name:
+                legacy = previous["primary"]
+            if legacy is not None:
+                logical_runs[record_key]["legacy"] = legacy
     ordered_keys = sorted(logical_runs, key=lambda item: (item[0], item[1]))  # Sort by family and run.
     return [logical_runs[key] for key in ordered_keys]  # Return family-then-run order.
 
@@ -246,7 +254,9 @@ def format_summary_value(value: Any) -> Any:
     return value  # Return original scalar value.
 
 
-def build_summary_rows(observations_by_identity: Dict[tuple, dict]) -> List[dict]:
+def build_summary_rows(
+    observations_by_identity: Dict[tuple, dict], *, minimum_runs: int = 2, include_family: bool = False,
+) -> List[dict]:
     """
     Build deterministic summary rows from grouped cache observations.
 
@@ -255,15 +265,17 @@ def build_summary_rows(observations_by_identity: Dict[tuple, dict]) -> List[dict
     """
 
     rows = []  # Accumulate summary rows.
-    for group in observations_by_identity.values():  # Traverse grouped experiment configurations.
+    for identity, group in observations_by_identity.items():  # Traverse grouped experiment configurations.
         run_numbers = sorted(group["runs"])  # Sort contributing runs numerically.
-        if len(run_numbers) < 2:  # Exclude configurations that appear in only one logical run.
+        if len(run_numbers) < minimum_runs:  # Exclude configurations that appear in only one logical run.
             continue  # Move to next configuration.
         representative = group["representative"]  # Use the earliest deterministic row for configuration fields.
         row = {  # Copy configuration columns only.
             column: format_summary_value(representative.get(column, ""))  # Format one configuration field.
             for column in EXPERIMENT_CONFIGURATION_COLUMNS  # Preserve configured identity column order.
         }
+        if include_family:
+            row["cache_family"] = identity[0]
         row["Run Count"] = len(run_numbers)  # Store distinct logical run count.
         row["Runs"] = ",".join(str(run_number) for run_number in run_numbers)  # Store sorted logical run numbers.
         for metric_column, metric_label, direction, legacy_column in AGGREGATED_METRICS:  # Calculate each metric block.
@@ -293,6 +305,7 @@ def read_logical_cache_dataframe(
     read_validated_cache_file: Callable[..., Tuple[Any, dict]],  # Receive production cache reader.
     merge_valid_cache_snapshots: Callable[..., Tuple[Any, dict]],  # Receive production cache merger.
     cache_file_lock: Callable[..., Any],  # Receive production cache lock.
+    *, on_source: Optional[Callable[[dict], None]] = None,
 ) -> Optional[Any]:
     """
     Read one logical cache run without modifying Run_N artifacts.
@@ -305,40 +318,36 @@ def read_logical_cache_dataframe(
     :return: Prepared cache DataFrame, or None.
     """
 
-    primary_path = record["primary"]  # Resolve primary run cache path.
-    backup_path = Path(f"{primary_path}.bak")  # Resolve sibling backup path.
-    run_number = int(record["run"])  # Resolve expected logical run number.
-    primary_df = None  # Track valid primary rows.
-    backup_df = None  # Track valid backup rows.
-    with cache_file_lock(str(primary_path), exclusive=False):  # Coordinate with active cache writers read-only.
-        if primary_path.is_file():  # Read primary cache when present.
-            try:  # Isolate primary damage from backup recovery.
-                primary_df, _ = read_validated_cache_file(  # Reuse production cache validation.
-                    str(primary_path),  # Pass primary cache path.
-                    config=config,  # Pass runtime configuration.
-                    expected_experiment_run=run_number,  # Pass logical run number.
-                )
-            except Exception:  # Ignore invalid primary when backup can still recover rows.
-                primary_df = None  # Preserve no valid primary rows.
-        if backup_path.is_file():  # Read backup cache when present.
-            try:  # Isolate backup damage from primary recovery.
-                backup_df, _ = read_validated_cache_file(  # Reuse production backup validation.
-                    str(backup_path),  # Pass backup cache path.
-                    config=config,  # Pass runtime configuration.
-                    expected_experiment_run=run_number,  # Pass logical run number.
-                )
-            except Exception:  # Ignore invalid backup when primary can still recover rows.
-                backup_df = None  # Preserve no valid backup rows.
-    if primary_df is not None and backup_df is not None:  # Merge divergent valid sources in memory only.
-        merged_df, _ = merge_valid_cache_snapshots(  # Merge valid sources in memory only.
-            primary_df,  # Pass valid primary rows.
-            backup_df,  # Pass valid backup rows.
-            config=config,  # Pass runtime configuration.
-            expected_experiment_run=run_number,  # Pass logical run number.
-            source_path=str(primary_path),  # Preserve source label for validation errors.
+    run_number = int(record["run"])
+    frames = []
+    # Old data first; the current primary wins duplicate resume identities.
+    for primary_path in (record.get("legacy"), record["primary"]):
+        if primary_path is None:
+            continue
+        with cache_file_lock(str(primary_path), exclusive=False):
+            for path in (Path(f"{primary_path}.bak"), primary_path):
+                status = {"cache_family": record["family"], "experiment_run": run_number,
+                          "source": path.name, "status": "missing", "rows": 0, "error": ""}
+                if path.is_file():
+                    try:
+                        frame, _ = read_validated_cache_file(
+                            str(path), config=config, expected_experiment_run=run_number,
+                        )
+                        frames.append(frame)
+                        status.update(status="valid", rows=len(frame))
+                    except Exception as exc:
+                        status.update(status="invalid", error=str(exc))
+                if on_source is not None:
+                    on_source(status)
+    if not frames:
+        return None
+    merged = frames[0]
+    for frame in frames[1:]:
+        merged, _ = merge_valid_cache_snapshots(
+            frame, merged, config=config, expected_experiment_run=run_number,
+            source_path=str(record["primary"]),
         )
-        return merged_df  # Return production-deduplicated union without publishing.
-    return primary_df if primary_df is not None else backup_df  # Return the valid source, if any.
+    return merged
 
 
 def group_logical_cache_runs(
@@ -348,6 +357,7 @@ def group_logical_cache_runs(
     read_validated_cache_file: Callable[..., Tuple[Any, dict]],  # Receive production cache reader.
     merge_valid_cache_snapshots: Callable[..., Tuple[Any, dict]],  # Receive production cache merger.
     cache_file_lock: Callable[..., Any],  # Receive production cache lock.
+    *, on_source: Optional[Callable[[dict], None]] = None,
 ) -> Dict[tuple, dict]:
     """
     Group authoritative logical cache rows by production experiment identity.
@@ -369,6 +379,7 @@ def group_logical_cache_runs(
             read_validated_cache_file,  # Pass production cache reader.
             merge_valid_cache_snapshots,  # Pass production cache merger.
             cache_file_lock,  # Pass production cache lock.
+            on_source=on_source,
         )
         if cache_df is None:  # Ignore unrecoverable logical runs.
             continue  # Move to next logical run.
@@ -422,6 +433,24 @@ def write_rows_atomically(output_path: Path, header: List[str], rows: List[dict]
         raise  # Re-raise original failure.
 
 
+def statistics_root(cache_directory: Path, config: dict) -> Path:
+    """Resolve an output root outside the configured cache tree."""
+    relative = Path(config.get("stacking", {}).get("cache_results_subdir", "Cache_Results"))
+    if relative.is_absolute() or not relative.parts or ".." in relative.parts:
+        raise ValueError("Invalid cache_results_subdir for statistics")
+    root = cache_directory.resolve()
+    for _ in relative.parts:
+        root = root.parent
+    if (root / relative).resolve() != cache_directory.resolve():
+        raise ValueError("Cache directory does not match configured layout")
+    output = root / "Statistics"
+    if output.resolve().parent != root or output.resolve() == cache_directory.resolve():
+        raise ValueError("Statistics must be outside the cache directory")
+    if cache_directory.resolve() in output.resolve().parents or output.resolve() in cache_directory.resolve().parents:
+        raise ValueError("Statistics and cache directories must not overlap")
+    return output
+
+
 def write_run_metrics_summary(
     cache_path: str,  # Receive any run-specific cache path in target directory.
     config: dict,  # Receive runtime configuration.
@@ -443,7 +472,8 @@ def write_run_metrics_summary(
     """
 
     cache_directory = Path(cache_path).resolve().parent  # Resolve Cache_Results directory from cache path.
-    output_path = cache_directory / RUN_METRICS_FILENAME  # Resolve derived summary output path.
+    output_path = statistics_root(cache_directory, config) / "Across_Runs" / RUN_METRICS_FILENAME
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     grouped = group_logical_cache_runs(  # Group all recoverable logical runs.
         cache_directory,  # Pass Cache_Results directory.
         config,  # Pass runtime configuration.
