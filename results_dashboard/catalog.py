@@ -1,0 +1,215 @@
+"""Bounded, read-only discovery of persisted experiment artifacts."""
+
+import os
+import stat
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+
+MAX_FILES = 150_000
+
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}
+
+CONVERSION_SUFFIXES = {
+    ".csv",
+    ".arff",
+    ".parquet",
+    ".txt",
+    ".stats",
+}
+
+OUTPUT_ROOTS = {
+    "dataset_description",
+    "data_separability",
+    "feature_analysis",
+    "hyperparameter_optimization",
+    "stacking",
+    "data_augmentation",
+    "converted",
+}
+
+PRODUCER_MARKERS = (
+    ("stacking", "stacking"),
+    ("hyperparameter_optimization", "hpo"),
+    ("genetic_algorithm", "ga"),
+    ("extra_trees", "extra_trees"),
+    ("pca", "pca"),
+    ("rfe", "rfe"),
+    ("dataset_description", "descriptor"),
+    ("data_separability", "descriptor"),
+    ("data_augmentation", "wgangp"),
+    ("converted", "converter"),
+)
+
+JSON_MARKERS = (
+    "features",
+    "params",
+    "quality",
+    "provenance",
+    "timing",
+    "metrics_history",
+    "classification_report",
+    "ranking",
+    "variance",
+    "history",
+    "recovery",
+    "distribution",
+    "class_label_mapping",
+    "experiment_metrics_metadata",
+    "summary",
+    "_meta",
+)
+
+
+@dataclass(frozen=True)
+class Artifact:
+    """One discovered artifact, identified relative to the data root."""
+
+    path: str
+    producer: str
+    dataset: str
+    kind: str
+    size_bytes: int
+    modified_ns: int
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """Discovered files and explicit scan limitations."""
+
+    artifacts: tuple[Artifact, ...]
+    examined: int
+    truncated: bool
+    errors: tuple[str, ...]
+
+
+def classify(relative_path: str) -> tuple[str, str, str] | None:
+    """Classify a result path without opening its contents."""
+    path = PurePosixPath(relative_path)
+    if path.is_absolute() or ".." in path.parts:
+        return None
+
+    if any(part.startswith(".") or part == "__MACOSX" for part in path.parts):
+        return None
+
+    parts = path.parts
+    directories = tuple(part.casefold() for part in parts[:-1])
+    name = path.name.casefold()
+    suffix = path.suffix.casefold()
+
+    producer = next(
+        (key for marker, key in PRODUCER_MARKERS if marker in directories),
+        None,
+    )
+
+    if producer in {None, "converter"} and (
+        name.endswith("_description.csv") or name == "preprocessing_summary.csv"
+    ):
+        producer = "descriptor"
+
+    if producer in {None, "converter"} and name == ("data_augmentation_results.csv"):
+        producer = "wgangp"
+
+    if producer is None:
+        return None
+
+    scope_end = next(
+        (index for index, part in enumerate(directories) if part in OUTPUT_ROOTS),
+        len(parts) - 1,
+    )
+    dataset = "/".join(parts[:scope_end]) or "Root dataset"
+
+    if producer == "converter":
+        if suffix not in CONVERSION_SUFFIXES:
+            return None
+        return producer, dataset, "inventory"
+
+    if suffix in IMAGE_SUFFIXES:
+        return producer, dataset, "image"
+
+    if suffix == ".json" and any(marker in name for marker in JSON_MARKERS):
+        return producer, dataset, "json"
+
+    if suffix != ".csv":
+        return None
+
+    # Never treat generated samples or checkpoints as result tables.
+    if producer == "wgangp":
+        if name != "data_augmentation_results.csv" and (
+            "samples" in directories
+            or "checkpoints" in directories
+            or "data_augmented" in name
+        ):
+            return None
+
+    if any(marker in directories for marker in ("samples", "checkpoints")):
+        return None
+
+    return producer, dataset, "csv"
+
+
+def discover(root: Path, max_files: int = MAX_FILES) -> Inventory:
+    """Scan regular files without following symbolic links."""
+    if max_files < 1:
+        raise ValueError("max_files must be positive")
+
+    root = root.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Results root is not a directory")
+
+    found: list[Artifact] = []
+    errors: list[str] = []
+    examined = 0
+
+    def on_error(error: OSError) -> None:
+        if len(errors) < 100:
+            errors.append(str(error))
+
+    for directory, subdirs, filenames in os.walk(
+        root, followlinks=False, onerror=on_error
+    ):
+        current = Path(directory)
+
+        subdirs[:] = sorted(
+            name
+            for name in subdirs
+            if not name.startswith(".")
+            and name not in {"__pycache__", "venv"}
+            and not (current / name).is_symlink()
+        )
+
+        for filename in sorted(filenames):
+            if examined >= max_files:
+                return Inventory(tuple(found), examined, True, tuple(errors))
+            examined += 1
+
+            file = current / filename
+
+            try:
+                info = file.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+
+                relative = file.relative_to(root).as_posix()
+                classified = classify(relative)
+
+                if classified is None:
+                    continue
+
+                producer, dataset, kind = classified
+
+                found.append(
+                    Artifact(
+                        relative,
+                        producer,
+                        dataset,
+                        kind,
+                        info.st_size,
+                        info.st_mtime_ns,
+                    )
+                )
+
+            except OSError as error:
+                on_error(error)
+
+    return Inventory(tuple(found), examined, False, tuple(errors))
