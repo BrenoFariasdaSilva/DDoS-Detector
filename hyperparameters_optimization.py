@@ -44,6 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
+from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import file_discovery
 from utils import feature_names
@@ -1001,19 +1002,11 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         if df is None:  # If the DataFrame is None
             return df  # Return None
 
-        df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
-        
-        df.columns = sanitize_feature_names(df.columns)  # Sanitize column names to remove special characters
+        dataset_preprocessing.sanitize_columns(df, sanitize_feature_names)
 
         df_clean = df.replace([np.inf, -np.inf], np.nan).dropna()  # Remove rows with NaN or infinite values
 
-        if remove_zero_variance:  # If remove_zero_variance is set to True
-            numeric_cols = df_clean.select_dtypes(include=["number"]).columns  # Select only numeric columns
-            if len(numeric_cols) > 0:  # If there are numeric columns
-                variances = df_clean[numeric_cols].var(axis=0, ddof=0)  # Calculate variances
-                zero_var_cols = variances[variances == 0].index.tolist()  # Get columns with zero variance
-                if zero_var_cols:  # If there are zero-variance columns
-                    df_clean = df_clean.drop(columns=zero_var_cols)  # Drop zero-variance columns
+        df_clean = dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
 
         return df_clean  # Return the cleaned DataFrame
     except Exception as e:

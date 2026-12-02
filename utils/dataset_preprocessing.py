@@ -1,0 +1,22 @@
+"""Shared preprocessing mechanics; callers retain mutation and split policies."""
+
+from collections.abc import Callable
+from typing import Any
+
+
+def sanitize_columns(df: Any, sanitize: Callable) -> None:
+    """Apply the established two-stage column normalization in place."""
+    df.columns = df.columns.str.strip()
+    df.columns = sanitize(df.columns)
+
+
+def drop_zero_variance_numeric(df: Any, enabled: bool) -> Any:
+    """Drop only numeric columns whose population variance is exactly zero."""
+    if enabled:
+        numeric_cols = df.select_dtypes(include=["number"]).columns
+        if len(numeric_cols) > 0:
+            variances = df[numeric_cols].var(axis=0, ddof=0)
+            zero_var_cols = variances[variances == 0].index.tolist()
+            if zero_var_cols:
+                df = df.drop(columns=zero_var_cols)
+    return df

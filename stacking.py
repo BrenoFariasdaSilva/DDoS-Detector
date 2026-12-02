@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import label_detection
 from utils import file_discovery
@@ -5670,22 +5671,14 @@ def preprocess_dataframe(df, remove_zero_variance=True, config=None):
             write_memory_phase_event("after_preprocessing", config=config, row_count=None, feature_count=None, event_outcome="none_input")  # Publish preprocessing none-input outcome
             return df  # Return None
 
-        df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
-        
-        df.columns = sanitize_feature_names(df.columns)  # Sanitize column names to remove special characters
+        dataset_preprocessing.sanitize_columns(df, sanitize_feature_names)
 
         df.replace([np.inf, -np.inf], np.nan, inplace=True)  # Replace infinite values with NaN in-place to avoid creating a copy
         df_clean = df.dropna()  # Drop rows containing NaN values into a new dataframe
         del df  # Release original dataframe reference to free memory after cleaning
         gc.collect()  # Force garbage collection to reclaim memory from deleted original dataframe
 
-        if remove_zero_variance:  # If remove_zero_variance is set to True
-            numeric_cols = df_clean.select_dtypes(include=["number"]).columns  # Select only numeric columns
-            if len(numeric_cols) > 0:  # If there are numeric columns
-                variances = df_clean[numeric_cols].var(axis=0, ddof=0)  # Calculate variances
-                zero_var_cols = variances[variances == 0].index.tolist()  # Get columns with zero variance
-                if zero_var_cols:  # If there are zero-variance columns
-                    df_clean = df_clean.drop(columns=zero_var_cols)  # Drop zero-variance columns
+        df_clean = dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
 
         write_memory_phase_event("after_preprocessing", config=config, row_count=len(df_clean), feature_count=len(df_clean.columns), event_outcome="completed")  # Publish preprocessing completion
         return df_clean  # Return the cleaned DataFrame
