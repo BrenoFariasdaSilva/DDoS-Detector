@@ -181,22 +181,24 @@ class AutoPredictionTests(unittest.TestCase):
         exact(self.y, env['y_pred'])
 
     def test_actual_augmented_batch_dispatch(self):
-        path = Path(__file__).resolve().parents[1] / 'stacking.py'
+        path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'classifier_execution.py'
         tree = ast.parse(path.read_text())
         function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_feature_process_augmented_task')
         stmt = next(n for n in ast.walk(function) if isinstance(n, ast.If) and
-                    ast.unparse(n.test) == 'type(loaded_model) is GradientBoostingClassifier')
+                    ast.unparse(n.test) == 'type(loaded_model) is _runtime.GradientBoostingClassifier')
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
         env = dict(loaded_model=self.model, model_batch=self.query, process_payload={'config': CONFIG},
                    task={'classifier_name': 'Gradient Boosting'}, GradientBoostingClassifier=GradientBoostingClassifier,
                    predict_gradient_bounded=predict_gradient_bounded, gradient_prediction_rows=gradient_prediction_rows,
                    feature_process_runtime_skip_requested=lambda *_: False, RuntimeSkipRequested=RuntimeError)
+        env["_runtime"] = SimpleNamespace(**env)
         exec(code, env)
         exact(self.model.predict(self.query), env['batch_predictions'])
-        env['feature_process_runtime_skip_requested'] = lambda *_: True
+        env['_runtime'].feature_process_runtime_skip_requested = lambda *_: True
         with self.assertRaisesRegex(RuntimeError, 'Runtime skip'):
             exec(code, env)
         other = DummyClassifier(strategy='prior').fit(self.X, self.y)
-        env.update(loaded_model=other, predict_gradient_bounded=lambda *a, **kw: self.fail('non-GB must stay native'))
+        env['loaded_model'] = other
+        env['_runtime'].predict_gradient_bounded = lambda *a, **kw: self.fail('non-GB must stay native')
         exec(code, env)
         exact(other.predict(self.query), env['batch_predictions'])
