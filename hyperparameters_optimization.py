@@ -136,7 +136,9 @@ from sklearn.neighbors import KNeighborsClassifier as KNeighborsClassifier, Near
 from sklearn.neural_network import MLPClassifier as MLPClassifier  # For neural network model
 from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label encoding and feature scaling
 from sklearn.svm import LinearSVC, SVC as SVC  # For Support Vector Machine models
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
+from telegram_bot import TelegramBot, send_telegram_message  # Shared outbound queue and formatting
+from utils.execution_identity import ensure_execution_id  # noqa: E402
+from utils.hpo_notifications import SearchNotifier, TelegramSettings, notify  # noqa: E402
 from tqdm import tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
 from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
@@ -293,6 +295,7 @@ def get_default_config() -> Dict[str, Any]:
     """
     
     return {
+        "telegram": {"enabled": True, "verify_env": True, "progress_pct": 10},
         "hyperparameters_optimization": {
             "feature_sets": ["full"],
             "explicit_features": [],
@@ -448,6 +451,7 @@ def validate_hyperopt_config(cfg: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("sample_fraction must be in (0, 1]")
     if int(hp["execution"].get("n_jobs", -2)) == 0:
         raise ValueError("n_jobs cannot be zero")
+    TelegramSettings.from_config(cfg)
     validate_configuration(cfg)
     hpo_owner_config(cfg, exclusive=True)
     return cfg
@@ -482,7 +486,7 @@ def parse_cli_args() -> argparse.Namespace:
         return cli_args  # Return parsed CLI arguments.
     except Exception as e:
         print(str(e))  # Print parser error message
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send parser exception via Telegram
+        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostic traceback
         raise  # Re-raise to preserve failure semantics
 
 
@@ -524,7 +528,7 @@ def resolve_cli_dataset_overrides(args: argparse.Namespace) -> Dict[str, Any]:
         return {}  # Return empty overrides when no dataset-specific CLI argument was provided
     except Exception as e:
         print(str(e))  # Print dataset override resolution error message
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send dataset override resolution exception via Telegram
+        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostic traceback
         raise  # Re-raise to preserve failure semantics
 
 
@@ -598,7 +602,7 @@ def apply_cli_overrides_to_cfg(cfg: Dict[str, Any], args: argparse.Namespace) ->
 
 def init_logger_and_exception_hook():
     """
-    Instantiate logger and set up global exception hook (side-effects).
+    Instantiate the local logger (fatal notification is handled at the CLI boundary).
 
     :return: None.
     """
@@ -610,7 +614,7 @@ def init_logger_and_exception_hook():
     logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Instantiate Logger with truncated log file
     sys.stdout = logger  # Redirect stdout to Logger for dual terminal/file output
     sys.stderr = logger  # Redirect stderr to Logger for dual terminal/file output
-    setup_global_exception_hook()  # Register global exception hook for Telegram notifications
+    # The CLI boundary reports fatal errors once; do not install a second sender.
 
 
 def verbose_output(true_string="", false_string=""):
@@ -629,7 +633,7 @@ def verbose_output(true_string="", false_string=""):
             print(false_string)  # Output the false statement string
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -649,37 +653,44 @@ def verify_dot_env_file():
         return True  # Return True if the .env file exists
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
-def setup_telegram_bot():
-    """
-    Sets up the Telegram bot for progress messages.
-
-    :return: None
-    """
-    
+def log_hpo_exception(exc_type, exc_value, exc_tb):
+    """Keep legacy diagnostic tracebacks local; the CLI reports fatal errors once."""
     try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
-        )  # Output the verbose message
+        traceback.print_exception(exc_type, exc_value, exc_tb)
+    except Exception:
+        pass  # Diagnostics must never replace the original exception.
 
-        verify_dot_env_file()  # Verify if the .env file exists
 
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+def setup_telegram_bot(config=None):
+    """Configure the coordinator's outbound-only Telegram integration."""
+    global TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    config = HPO_RUNTIME_CONFIG if config is None else config
+    settings = TelegramSettings.from_config(config)
+    if not settings.enabled:
+        return
+    try:
+        if settings.verify_env and not verify_dot_env_file():
+            return
+        bot = TelegramBot(env_file=str(Path(__file__).resolve().parent / ".env"))
+        if bot.bot is None:
+            return
+        telegram_module.TELEGRAM_DEVICE_INFO = f"{telegram_module.get_local_ip()} - {platform.system()}"
+        telegram_module.RUNNING_CODE = os.path.basename(__file__)
+        telegram_module.EXECUTION_ID = ensure_execution_id(config)
+        TELEGRAM_BOT = bot
+    except Exception:
+        print("HPO Telegram setup failed; continuing without notifications.", file=sys.stderr)
 
-        try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            telegram_module.TELEGRAM_DEVICE_INFO = f"{telegram_module.get_local_ip()} - {platform.system()}"  # Set device info for Telegram notifications
-            telegram_module.RUNNING_CODE = os.path.basename(__file__)  # Set the running code name for Telegram context
-        except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
-            TELEGRAM_BOT = None  # Set to None if initialization fails
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+
+def notify_hpo(message: str) -> None:
+    """Send through the shared durable Telegram queue, if configured."""
+    if TELEGRAM_BOT is not None:
+        notify(lambda text: send_telegram_message(TELEGRAM_BOT, text), message)
 
 
 def parse_args(default_verbose=False):
@@ -698,7 +709,7 @@ def parse_args(default_verbose=False):
         return VERBOSE  # Return the resulting VERBOSE boolean
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -723,7 +734,7 @@ def get_n_jobs_display():
             return "1 core"  # Fallback
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -752,7 +763,7 @@ def iterate_dataset_directories():
                 yield dataset_name, dirpath  # Yield valid directory
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -912,9 +923,9 @@ def verify_filepath_exists(filepath):
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
+    except Exception as e:  # Catch any exception to preserve local diagnostics
         print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
+        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostic traceback
         raise  # Re-raise to preserve original failure semantics
 
 
@@ -978,7 +989,7 @@ def get_files_to_process(directory_path, file_extension=".csv"):
         return sorted(files)  # Return sorted list for deterministic output
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1040,7 +1051,7 @@ def extract_genetic_algorithm_features(file_path):
             return None  # Return None if there was an error
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1072,7 +1083,7 @@ def load_dataset(csv_path):
         return df  # Return the loaded DataFrame
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1097,7 +1108,7 @@ def sanitize_feature_names(columns):
         return sanitized  # Return the list of sanitized column names
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1145,7 +1156,7 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         return df_clean  # Return the cleaned DataFrame
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1211,7 +1222,7 @@ def scale_and_split(X, y, test_size=0.2, random_state=42):
         )  # Return scaled features, target, and the fitted scaler
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1248,7 +1259,7 @@ def load_and_prepare_dataset(csv_path):
         return X_train_scaled, X_test_scaled, y_train, y_test, scaler, feature_names  # Return all components X_train_scaled, X_test_scaled, y_train, y_test, scaler, feature_names
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1280,7 +1291,7 @@ def get_feature_subset(X_scaled, features, feature_names):
             return np.empty((X_scaled.shape[0], 0))  # Return an empty array with correct number of rows
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1325,7 +1336,7 @@ def is_valid_combination(model_name_local, params_local):
         return True  # Combination passed all validation rules
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1346,7 +1357,7 @@ def get_cache_file_path(csv_path):
         return cache_file  # Return cache file path
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1366,7 +1377,7 @@ def get_results_file_path(csv_path):
         return results_file  # Return results file path
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1412,7 +1423,7 @@ def load_cache_results(csv_path):
             return {}  # Return empty dict
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1458,7 +1469,7 @@ def is_fully_processed(csv_path, models):
             return False  # Assume not processed
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1505,7 +1516,7 @@ def save_to_cache(csv_path, result_entry):
             )
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1532,7 +1543,7 @@ def remove_cache_file(csv_path):
                 )
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1559,7 +1570,7 @@ def detect_gpu_info():
         return None  # GPU info is not available
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1625,7 +1636,7 @@ def get_thundersvm_estimator():
         return svm_classifier.create(random_state=42, probability=True, max_iter=SVM_MAX_ITER)  # Use -1 to disable iteration limit as required by sklearn SVC
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1788,7 +1799,7 @@ def get_models_and_param_grids():
         return filter_and_log_enabled_models(all_models)  # Filter to enabled models, log names, and return the subset
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1819,7 +1830,7 @@ def compute_total_param_combinations(models):
         return total_combinations_all_models, model_combinations_counts  # Return total and per-model counts
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1856,7 +1867,7 @@ def compute_confusion_rates(cm):
         )  # Return mean rates as floats
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -1914,7 +1925,7 @@ def compute_metrics_from_predictions(model, y_true, y_pred, X=None, *, performan
         return metrics  # Return assembled metrics dict
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2045,7 +2056,7 @@ def evaluate_single_combination(model, model_name, keys, combination, X_train, y
         return current_params, metrics, elapsed
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2136,7 +2147,7 @@ def update_optimization_progress_bar(
             pass  # Silently ignore any errors during update
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2179,7 +2190,7 @@ def compute_safe_n_jobs(X_train, y_train):
         return safe_n_jobs, available_memory_gb, data_size_gb  # Return computed values
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2202,7 +2213,7 @@ def truncate_value(value):
             return None  # Return None
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2393,7 +2404,7 @@ def run_parallel_evaluation(
         return best_params, best_score, best_elapsed, all_results, global_counter  # Return updated results
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2481,7 +2492,7 @@ def process_cached_combinations(
         return combinations_to_test, best_score, best_params, best_elapsed, all_results, global_counter, cached_count
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2501,7 +2512,7 @@ def get_partial_trial_cache_path(csv_path):
         return os.path.join(cache_dir, cache_filename)  # Return the full partial trial cache file path
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2522,7 +2533,7 @@ def compute_trial_hash(classifier_name, params_json, dataset_name, file_name, fe
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]  # Return the first 16 hex characters of the SHA-256 digest as the trial hash
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2562,7 +2573,7 @@ def load_partial_trial_cache(csv_path):
             return {}  # Return empty dict to allow full re-evaluation without crashing
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2624,7 +2635,7 @@ def build_partial_trial_row(csv_path, model_name, current_params, metrics, elaps
         return row  # Return assembled trial row to the caller
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2652,7 +2663,7 @@ def persist_partial_trial_result(csv_path, row_dict):
             print(f"{BackgroundColors.YELLOW}[WARNING] Failed to persist trial to partial cache: {write_err}{Style.RESET_ALL}")  # Warn about persistence failure without propagating the exception
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2692,7 +2703,7 @@ def filter_combinations_by_partial_cache(combinations_to_test, keys, model_name,
         return filtered, skipped  # Return the filtered combination list and the total skip count to the caller
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -2795,7 +2806,7 @@ def apply_grid_search_subsampling(X_train, y_train):
         return X_sampled, y_sampled  # Return the stratified subsample for grid search evaluation only
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3189,7 +3200,7 @@ def run_parallel_grid_search(
         return best_params, best_score, best_elapsed, all_results, global_counter  # Return final updated state to manual_grid_search
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3337,7 +3348,7 @@ def manual_grid_search(
         return best_params, best_score, best_elapsed, all_results, global_counter  # Return final results
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3388,7 +3399,7 @@ def export_model_and_scaler(model, scaler, dataset_name, model_name, feature_nam
         verbose_output(f"Exported model to {model_path}\nExported scaler to {scaler_path}")  # Log export paths
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 def build_result_entry_from_best(csv_path, model_name, best_params, best_score, best_elapsed, all_results, X_train_ga, scaler=None, dataset_name=None, dataset_path=None, cfg_dataset_name: str = "", feature_names=None, best_estimator=None, feature_selection_method: str = "Genetic Algorithm"):
@@ -3451,7 +3462,7 @@ def build_result_entry_from_best(csv_path, model_name, best_params, best_score, 
         return result_dict  # Return fully assembled result dict
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3536,7 +3547,7 @@ def run_model_optimizations(models, csv_path, X_train_ga, y_train, dir_results_l
             print()
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3567,19 +3578,27 @@ def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name: str = 
         print(f"  {representation.strategy}: {len(representation.outputs)} features; provenance={representation.provenance}")
     hardware = get_hardware_specifications()
     hardware_label = f"{hardware['cpu_model']} | Cores: {hardware['cores']} | RAM: {hardware['ram_gb']} GB | OS: {hardware['os']}"
+    settings = TelegramSettings.from_config(HPO_RUNTIME_CONFIG)
     for representation in representations:
         started = time.monotonic()
-        send_telegram_message(TELEGRAM_BOT, [f"HPO: {csv_path} | {representation.strategy} | {len(models)} classifiers"])
-        for name, (model, _) in models.items():
+        notify_hpo(f"HPO | {cfg_dataset_name} | {Path(csv_path).name} | {representation.strategy} | "
+                   f"{len(models)} classifiers | {len(representation.outputs)} features")
+        for model_index, (name, (model, _)) in enumerate(models.items(), 1):
+            context = (f"{cfg_dataset_name} | {Path(csv_path).name} | {representation.strategy} | "
+                       f"{name} ({model_index}/{len(models)})")
+            observer = SearchNotifier(notify_hpo, context, settings.progress_pct)
+            model_started = time.monotonic()
             row = run_search(dataset, representation, name, model, plans[name], compute_metrics_from_predictions,
                              cache_root, export_root, results_path, cfg_dataset_name,
                              linear_substitution=USE_LINEAR_SVC_FOR_LINEAR_KERNEL and name == "SVM",
                              svm_max_iter=SVM_MAX_ITER, n_jobs=N_JOBS,
                              parallel_trials=ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS and name in NON_N_JOBS_CLASSIFIERS and not type(model).__module__.startswith("thundersvm"),
                              skip_existing=SKIP_TRAIN_IF_MODEL_EXISTS, hardware=hardware_label,
-                             performance_config=HPO_RUNTIME_CONFIG, metric_uses_config=True)
+                             performance_config=HPO_RUNTIME_CONFIG, metric_uses_config=True,
+                             progress_callback=observer if TELEGRAM_BOT is not None else None)
             dir_results_list.append(row)
-            send_telegram_message(TELEGRAM_BOT, [f"HPO complete: {representation.strategy} | {name} | F1={row['best_cv_f1_score']:.6f}"])
+            notify_hpo(f"HPO complete | {context} | CV F1={row['best_cv_f1_score']:.6f} | "
+                       f"Results saved | Trials: {row['n_trials']} | Elapsed: {time.monotonic() - model_started:.0f}s")
         print(f"HPO {representation.strategy} completed in {time.monotonic() - started:.1f}s")
 
 
@@ -3633,7 +3652,7 @@ def get_hardware_specifications():
         }
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3785,7 +3804,7 @@ def to_seconds(obj):
         return None  # Couldn't convert
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3840,7 +3859,7 @@ def calculate_execution_time(start_time, finish_time=None):
         return f"{seconds}s"  # Fallback: only seconds
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -3862,7 +3881,7 @@ def apply_zebra_style(df: pd.DataFrame) -> Styler:
         return styled  # Return the pandas Styler object
     except Exception as e:
         print(str(e))  # Print exception for visibility
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram about the failure
+        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostic traceback
         raise  # Propagate exception (no silent failures)
 
 
@@ -3880,7 +3899,7 @@ def export_dataframe_image(styled_df: Styler, output_path: Union[str, Path]):
         render_table_image(styled_df, out_p)  # Shared verified PNG export
     except Exception as e:
         print(str(e))  # Print export error for visibility
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram about export failure
+        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostic traceback
         raise  # Propagate exception to caller
 
 
@@ -3944,17 +3963,16 @@ def run_optimization():
         )  # Output the welcome message
         start_time = datetime.datetime.now()  # Get the start time of the program
         
-        setup_telegram_bot()  # Setup Telegram bot if configured
         
-        send_telegram_message(
-            TELEGRAM_BOT,[f"Starting Classifiers Hyperparameters Optimization at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"]
-        )  # Send starting message
+        notify_hpo(
+            f"Starting Classifiers Hyperparameters Optimization at {start_time:%Y-%m-%d %H:%M:%S} | "
+            f"Process: {CURRENT_RUNTIME_PROCESS_NAME} | Features: {', '.join(HPO_FEATURE_SETS)} | "
+            f"Classifiers: {len(ENABLED_MODELS)}"
+        )
 
         processed_files = 0
         for dataset_name, dirpath in iterate_dataset_directories():  # Iterate valid dataset directories
-            send_telegram_message(
-                TELEGRAM_BOT,[f"Processing dataset: {dataset_name}"]
-            )  # Send dataset processing message
+            notify_hpo(f"Processing dataset: {dataset_name}")
             
             csv_files = get_files_to_process(
                 dirpath, file_extension=".csv"
@@ -3968,9 +3986,7 @@ def run_optimization():
             dir_results_list = []  # Aggregate results for all CSVs in this dirpath
 
             for csv_path in csv_files:  # Process each CSV file found in the current dirpath
-                send_telegram_message(
-                    TELEGRAM_BOT,[f"Processing CSV file: {os.path.basename(csv_path)}"]
-                )  # Send CSV file processing message
+                notify_hpo(f"Processing CSV file: {os.path.basename(csv_path)}")
                 process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name=dataset_name, cfg_dataset_path=dirpath)
                 processed_files += 1
 
@@ -3982,19 +3998,18 @@ def run_optimization():
             f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output the start and finish times
 
-        send_telegram_message(
-            TELEGRAM_BOT,
-            [
-                f"Finished Classifiers Hyperparameters Optimization\nStart time: {start_time.strftime('%d/%m/%Y - %H:%M:%S')}\nFinish time: {finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\nExecution time: {calculate_execution_time(start_time, finish_time)}"
-            ],
-        )  # Send finishing message
+        notify_hpo(
+            f"Finished Classifiers Hyperparameters Optimization | Files: {processed_files} | "
+            f"Start: {start_time:%Y-%m-%d %H:%M:%S} | Finish: {finish_time:%Y-%m-%d %H:%M:%S} | "
+            f"Execution time: {calculate_execution_time(start_time, finish_time)}"
+        )
 
         (
             atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None
         )  # Register the play_sound function to be called when the program finishes
     except Exception as e:
         print(str(e))  # Print exception message to terminal for logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send exception details via Telegram
+        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostics
         raise  # Propagate exception to preserve exit semantics
     finally:
         try:  # Guarantee final completion message always executes regardless of exceptions
@@ -4030,7 +4045,7 @@ def play_sound():
             )  # Print error message
     except Exception as e:
         print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        log_hpo_exception(type(e), e, e.__traceback__)
         raise
 
 
@@ -4055,7 +4070,8 @@ def main():
 
     results_path = str(Path("<dataset-directory>") / merged["hyperparameters_optimization"]["export"]["results_dir"] / merged["hyperparameters_optimization"]["export"]["results_filename"])
 
-    init_logger_and_exception_hook()  # Initialize logger and global exception hook for Telegram notifications
+    init_logger_and_exception_hook()  # Initialize local logging
+    setup_telegram_bot(merged)  # Configure before preflight so failures can be reported
     preflight_table_images()  # Verify the shared renderer before expensive optimization trials.
 
     global VERBOSE, LOW_MEMORY, MODEL_EXPORT_BASE, N_JOBS, SKIP_TRAIN_IF_MODEL_EXISTS  # Declare global variables for runtime config
@@ -4115,19 +4131,15 @@ def main():
     run_optimization()  # Start the optimization run
 
 
-if __name__ == "__main__":
-    """
-    This is the standard boilerplate that calls the main() function.
+def run_cli():
+    """Run the CLI and report its terminal outcome without duplicate alerts."""
 
-    :return: None
-    """
-    
     try:  # Protect top-level execution to ensure errors are reported and notified
         main()  # Invoke main business logic for hyperparameter optimization
     except KeyboardInterrupt:  # Handle user-initiated interrupt separately
         try:  # Attempt friendly shutdown notification and cleanup
             print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt
-            send_telegram_message(TELEGRAM_BOT, ["Hyperparameter optimization interrupted by user (KeyboardInterrupt)"])  # Notify via Telegram about interrupt
+            notify_hpo("Hyperparameter optimization interrupted by user (KeyboardInterrupt)")  # Notify via Telegram about interrupt
         except Exception:  # Ignore notification failures during interrupt handling
             pass  # No-op on notification failure
         try:  # Attempt to flush and close logger for clean logs on interrupt
@@ -4142,7 +4154,8 @@ if __name__ == "__main__":
     except BaseException as e:  # Catch everything and report
         try:  # Try to log and notify about the fatal error
             print(f"Fatal error: {e}")  # Print the exception message to terminal for logs
-            send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message via Telegram
+            notify_hpo(f"Hyperparameter optimization failed | {type(e).__name__} | See server log for traceback")
+            log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local traceback
         except Exception:  # If notification fails, attempt to print traceback to stderr
             try:  # Try printing a full traceback as fallback
                 traceback.print_exc()  # Print traceback to stderr as fallback notification
@@ -4155,3 +4168,7 @@ if __name__ == "__main__":
         except Exception:  # Ignore any logger cleanup failures
             pass  # Continue to re-raise after best-effort cleanup
         raise  # Re-raise exception to preserve exit semantics
+
+
+if __name__ == "__main__":
+    run_cli()
