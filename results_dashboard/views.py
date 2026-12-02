@@ -1,0 +1,434 @@
+"""Reusable interactive views for persisted experiment observations."""
+
+import json
+from pathlib import Path
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+from results_dashboard.analytics import export_csv, summarize
+from results_dashboard.catalog import Artifact
+from results_dashboard.profiles import METRIC_NOTES, PROFILES
+from results_dashboard.readers import (
+    json_records,
+    read_bytes,
+    read_json,
+    read_table,
+)
+
+
+MAX_PLOT_ROWS = 5_000
+
+
+def inventory_frame(artifacts: list[Artifact]) -> pd.DataFrame:
+    """Build a metadata-only inventory table."""
+    return pd.DataFrame(
+        [
+            {
+                "dataset": item.dataset,
+                "producer": PROFILES[item.producer].title,
+                "path": item.path,
+                "kind": item.kind,
+                "format": Path(item.path).suffix.lower(),
+                "size_bytes": item.size_bytes,
+                "size_mib": item.size_bytes / (1024**2),
+                "modified_utc": pd.to_datetime(item.modified_ns, unit="ns", utc=True),
+            }
+            for item in artifacts
+        ]
+    )
+
+
+def overview(artifacts: list[Artifact]) -> None:
+    """Display artifact coverage and storage distribution."""
+    frame = inventory_frame(artifacts)
+
+    if frame.empty:
+        st.info("No matching artifacts found.")
+        return
+
+    columns = st.columns(4)
+
+    columns[0].metric("Dataset scopes", frame["dataset"].nunique())
+    columns[1].metric("Producers", frame["producer"].nunique())
+    columns[2].metric("Artifacts", len(frame))
+    columns[3].metric("Storage", f"{frame['size_mib'].sum():,.1f} MiB")
+
+    st.caption("Artifact counts are not counts of unique experiments.")
+
+    by_producer = frame.groupby("producer", as_index=False).agg(
+        artifacts=("path", "count"),
+        size_mib=("size_mib", "sum"),
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+        st.plotly_chart(
+            px.bar(
+                by_producer,
+                x="producer",
+                y="artifacts",
+                title="Available artifacts by producer",
+            ),
+            use_container_width=True,
+        )
+
+    with right:
+        st.plotly_chart(
+            px.bar(
+                by_producer,
+                x="producer",
+                y="size_mib",
+                title="Storage by producer (MiB)",
+            ),
+            use_container_width=True,
+        )
+
+    st.subheader("Recently modified artifacts")
+    st.dataframe(
+        frame.sort_values("modified_utc", ascending=False).head(100),
+        use_container_width=True,
+    )
+
+
+def converter_view(artifacts: list[Artifact]) -> None:
+    """Show conversion inventory without reading raw data."""
+    frame = inventory_frame(artifacts)
+
+    if frame.empty:
+        st.info("No converted dataset artifacts found.")
+        return
+
+    summary = frame.groupby("format", as_index=False).agg(
+        files=("path", "count"), size_mib=("size_mib", "sum")
+    )
+
+    left, right = st.columns(2)
+
+    with left:
+        st.plotly_chart(
+            px.bar(summary, x="format", y="files", title="File formats"),
+            use_container_width=True,
+        )
+
+    with right:
+        st.plotly_chart(
+            px.bar(
+                summary,
+                x="format",
+                y="size_mib",
+                title="Converted storage (MiB)",
+            ),
+            use_container_width=True,
+        )
+
+    st.dataframe(frame, use_container_width=True)
+
+    st.caption(
+        "Conversion success rates and row-level integrity require "
+        "persisted conversion metadata. File existence is not proof."
+    )
+
+
+def numeric_series(frame: pd.DataFrame) -> dict[str, pd.Series]:
+    """Discover finite numeric columns without treating blanks as zeros."""
+    output = {}
+
+    for column in frame.columns:
+        values = pd.to_numeric(frame[column], errors="coerce")
+        values = values.replace([float("inf"), float("-inf")], float("nan"))
+
+        if values.notna().any():
+            output[str(column)] = values
+
+    return output
+
+
+def filter_frame(
+    frame: pd.DataFrame,
+    dimensions: tuple[str, ...],
+) -> pd.DataFrame:
+    """Filter available dimensions without changing the source data."""
+    result = frame
+
+    available = [
+        name
+        for name in dimensions
+        if name in result.columns and 1 < result[name].nunique(dropna=True) <= 200
+    ]
+
+    if available:
+        with st.expander("Observation filters", expanded=True):
+            for column in dict.fromkeys(available):
+                options = sorted(result[column].dropna().astype(str).unique())
+                selected = st.multiselect(
+                    column,
+                    options,
+                    key=f"filter-{column}",
+                )
+
+                if selected:
+                    result = result[result[column].astype(str).isin(selected)]
+
+    return result
+
+
+def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
+    """Provide exploration without combining unrelated artifact families."""
+    profile = PROFILES[producer]
+
+    if frame.empty:
+        st.info("The selected result has no observations.")
+        return
+
+    frame = filter_frame(frame, profile.dimensions)
+
+    st.metric("Selected observations", len(frame))
+
+    if frame.empty:
+        st.info("No observations match the selected filters.")
+        return
+
+    numeric = numeric_series(frame)
+
+    if numeric:
+        preferred = [name for name in profile.metrics if name in numeric]
+        choices = list(dict.fromkeys(preferred + sorted(numeric)))
+
+        metric = st.selectbox("Metric", choices)
+        summary = summarize(numeric[metric].tolist())
+
+        columns = st.columns(4)
+
+        for column, key, label in zip(
+            columns,
+            ("mean", "std", "min", "max"),
+            ("Mean", "Sample SD", "Minimum", "Maximum"),
+        ):
+            value = summary[key]
+            column.metric(label, f"{value:,.6g}" if value is not None else "N/A")
+
+        st.caption(
+            f"Valid observations: {summary['valid']:,}; "
+            f"missing or invalid: {summary['missing']:,}. "
+            "These are descriptive statistics of the selected artifact."
+        )
+
+        plot = frame.head(MAX_PLOT_ROWS).copy()
+
+        for name, values in numeric.items():
+            plot[name] = values.loc[plot.index]
+
+        if len(frame) > MAX_PLOT_ROWS:
+            st.warning(
+                f"Charts display the first {MAX_PLOT_ROWS:,} "
+                "filtered observations. Summaries use all loaded rows."
+            )
+
+        left, right = st.columns(2)
+
+        with left:
+            st.plotly_chart(
+                px.histogram(
+                    plot,
+                    x=metric,
+                    title=f"{metric} distribution",
+                ),
+                use_container_width=True,
+            )
+
+        with right:
+            st.plotly_chart(
+                px.box(
+                    plot,
+                    y=metric,
+                    title=f"{metric} variability",
+                ),
+                use_container_width=True,
+            )
+
+        st.subheader("Grouped comparison")
+
+        groups = [
+            name
+            for name in dict.fromkeys(profile.dimensions)
+            if name in frame.columns
+            and name != metric
+            and 1 < frame[name].nunique(dropna=True) <= 100
+        ]
+
+        if groups:
+            group = st.selectbox("Group by", groups)
+
+            grouped = (
+                frame.assign(**{metric: numeric[metric]})
+                .groupby(group, as_index=False, dropna=False)
+                .agg(
+                    mean=(metric, "mean"),
+                    median=(metric, "median"),
+                    valid=(metric, "count"),
+                )
+            )
+
+            st.plotly_chart(
+                px.bar(
+                    grouped,
+                    x=group,
+                    y="mean",
+                    hover_data=["median", "valid"],
+                    title=f"Observed mean {metric} by {group}",
+                ),
+                use_container_width=True,
+            )
+
+            st.dataframe(grouped, use_container_width=True)
+
+            st.caption(
+                "Grouping is descriptive. Differing run coverage, "
+                "test populations or configurations may confound means."
+            )
+
+        if len(numeric) > 1:
+            st.subheader("Metric relationships")
+
+            second = st.selectbox(
+                "Comparison metric",
+                [name for name in choices if name != metric],
+            )
+
+            st.plotly_chart(
+                px.scatter(
+                    plot,
+                    x=second,
+                    y=metric,
+                    title=f"{metric} versus {second}",
+                ),
+                use_container_width=True,
+            )
+
+            st.plotly_chart(
+                px.scatter(
+                    plot,
+                    x=metric,
+                    y=second,
+                    marginal_x="histogram",
+                    marginal_y="histogram",
+                    title="Joint distribution",
+                ),
+                use_container_width=True,
+            )
+
+        ordering = [
+            name
+            for name in (
+                "epoch",
+                "generation",
+                "experiment_run",
+                "run_index",
+                "n_components",
+                "augmentation_ratio",
+            )
+            if name in numeric and name != metric
+        ]
+
+        if ordering:
+            st.subheader("Ordered observations")
+            x_axis = st.selectbox("Order by", ordering)
+
+            st.plotly_chart(
+                px.scatter(
+                    plot,
+                    x=x_axis,
+                    y=metric,
+                    title=f"{metric} by {x_axis}",
+                ),
+                use_container_width=True,
+            )
+
+            st.caption(
+                "Points are individual observations; no interpolation "
+                "or cross-configuration trajectory is inferred."
+            )
+
+    st.subheader("Data explorer")
+
+    st.dataframe(frame, use_container_width=True)
+
+    st.download_button(
+        "Download filtered CSV",
+        data=export_csv(frame.columns, frame.itertuples(index=False, name=None)),
+        file_name="filtered-results.csv",
+        mime="text/csv",
+    )
+
+    st.caption("Downloads neutralize spreadsheet formula prefixes.")
+
+
+def artifact_view(root: Path, artifact: Artifact) -> None:
+    """Present a single explicitly selected result artifact."""
+    st.caption(artifact.path)
+
+    if artifact.kind == "csv":
+        table = read_table(root, artifact.path)
+
+        if table.truncated:
+            st.warning("Only the first 50,000 data rows were loaded.")
+
+        frame = pd.DataFrame(table.rows, columns=table.columns)
+        table_dashboard(frame, artifact.producer)
+
+    elif artifact.kind == "json":
+        value = read_json(root, artifact.path)
+        records = json_records(value)
+
+        if records:
+            normalized = [
+                {
+                    key: (
+                        json.dumps(item, ensure_ascii=False)
+                        if isinstance(item, (list, dict))
+                        else item
+                    )
+                    for key, item in record.items()
+                }
+                for record in records
+            ]
+
+            table_dashboard(pd.DataFrame(normalized), artifact.producer)
+
+        else:
+            st.info("Metadata-only artifact; no tabular schema inferred.")
+
+        with st.expander("JSON metadata"):
+            text = json.dumps(value, indent=2, ensure_ascii=False)
+            st.code(text[:50_000], language="json")
+
+            if len(text) > 50_000:
+                st.caption("Metadata preview truncated.")
+
+    elif artifact.kind == "image":
+        st.image(read_bytes(root, artifact.path))
+
+    else:
+        st.info("Raw dataset contents are intentionally not loaded.")
+
+
+def definitions() -> None:
+    """Explain metric semantics and interpretation boundaries."""
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {"metric": name, "definition": definition}
+                for name, definition in METRIC_NOTES.items()
+            ]
+        ),
+        use_container_width=True,
+    )
+
+    st.warning(
+        "Scores produced by different evaluation protocols must not "
+        "be assumed directly comparable. Observational summaries do "
+        "not establish causal effects or statistical significance."
+    )
