@@ -199,6 +199,7 @@ from utils.stacking import automl_pipeline
 from utils.stacking import memory_lifecycle
 from utils.stacking import model_retention
 from utils.stacking import notification_coordinator
+from utils.stacking import runtime_recovery
 from utils.stacking import combined_orchestration
 from utils.stacking import dataset_evaluation
 from utils.stacking import worker_lifecycle
@@ -8704,260 +8705,74 @@ def build_feature_process_notification_result(result_entry: dict) -> dict:  # Re
 
 
 def describe_process_exit_signal(exitcode: Optional[int]) -> Optional[str]:  # Resolve a multiprocessing negative exit code to a signal name
-    """
-    Resolve a negative multiprocessing exit code to a signal name.
-
-    :param exitcode: Child process exit code, or None when unavailable.
-    :return: Signal name when determinable, otherwise None.
-    """
-
-    if exitcode is None or int(exitcode) >= 0:  # Reject absent or non-signal exits.
-        return None  # Return no signal name.
-    try:  # Resolve the POSIX signal number through the standard library.
-        return signal.Signals(abs(int(exitcode))).name  # Return canonical signal name such as SIGKILL.
-    except ValueError:  # Preserve reporting when Python does not know the signal number.
-        return f"Signal {abs(int(exitcode))}"  # Return numeric signal fallback.
+    """Delegate to :func:`runtime_recovery.describe_process_exit_signal` using the active domain dependencies."""
+    return runtime_recovery.describe_process_exit_signal(
+        exitcode,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def capture_stacking_resource_diagnostics(context: Optional[dict] = None) -> dict:  # Capture failure-time memory, swap, process, and cgroup facts
-    """
-    Capture failure-time resource diagnostics from the coordinator process.
-
-    :param context: Optional failure metadata gathered by the coordinator.
-    :return: Resource diagnostic mapping with only facts available to this process.
-    """
-
-    context = context or {}  # Normalize absent context to an empty mapping.
-    failure = context.get("failure") or {}  # Read child failure metadata when available.
-    diagnostics = {"timestamp": datetime.datetime.now().isoformat(timespec="seconds"), "coordinator_pid": os.getpid(), "child_pid": failure.get("pid") or failure.get("child_pid") or context.get("child_pid")}  # Start with process identities available after child death.
-    try:  # Read current system RAM counters through psutil.
-        virtual_memory = psutil.virtual_memory()  # Capture current virtual-memory state.
-        diagnostics["system_memory"] = {"total": int(getattr(virtual_memory, "total", 0)), "available": int(getattr(virtual_memory, "available", 0)), "used": int(getattr(virtual_memory, "used", 0)), "percent": float(getattr(virtual_memory, "percent", 0.0))}  # Store compact RAM counters.
-    except Exception as exc:  # Preserve resource diagnostics when psutil memory reading fails.
-        diagnostics["system_memory_error"] = str(exc)  # Store psutil RAM failure text.
-    try:  # Read current swap counters through psutil.
-        swap_memory = psutil.swap_memory()  # Capture current swap state.
-        diagnostics["system_swap"] = {"total": int(getattr(swap_memory, "total", 0)), "used": int(getattr(swap_memory, "used", 0)), "free": int(getattr(swap_memory, "free", 0)), "percent": float(getattr(swap_memory, "percent", 0.0))}  # Store compact swap counters.
-    except Exception as exc:  # Preserve resource diagnostics when psutil swap reading fails.
-        diagnostics["system_swap_error"] = str(exc)  # Store psutil swap failure text.
-    try:  # Read coordinator process counters still available after child death.
-        process_memory = psutil.Process(os.getpid()).memory_info()  # Capture coordinator RSS and VMS.
-        diagnostics["coordinator_memory"] = {"rss": int(getattr(process_memory, "rss", 0)), "vms": int(getattr(process_memory, "vms", 0))}  # Store compact coordinator counters.
-    except Exception as exc:  # Preserve resource diagnostics when process reading fails.
-        diagnostics["coordinator_memory_error"] = str(exc)  # Store process counter failure text.
-    cgroup_dirs = []  # Collect Linux cgroup directories visible from this process.
-    try:  # Resolve cgroup v2 directory from /proc when available.
-        with open("/proc/self/cgroup", "r", encoding="utf-8") as cgroup_file:  # Open current process cgroup membership.
-            for line in cgroup_file:  # Parse every membership line.
-                relative_path = line.strip().split(":")[-1].lstrip("/")  # Extract the cgroup-relative path.
-                cgroup_dir = Path("/sys/fs/cgroup") / relative_path if relative_path else Path("/sys/fs/cgroup")  # Resolve the visible cgroup directory.
-                if cgroup_dir not in cgroup_dirs:  # Avoid duplicate cgroup directory reads.
-                    cgroup_dirs.append(cgroup_dir)  # Record one cgroup directory.
-    except Exception as exc:  # Preserve resource diagnostics when /proc cgroup data is unavailable.
-        diagnostics["cgroup_membership_error"] = str(exc)  # Store cgroup membership failure text.
-    if Path("/sys/fs/cgroup").is_dir() and Path("/sys/fs/cgroup") not in cgroup_dirs:  # Include the root cgroup directory when visible.
-        cgroup_dirs.append(Path("/sys/fs/cgroup"))  # Record the root cgroup directory.
-    cgroup_values = {}  # Collect readable cgroup memory and process limit files.
-    for cgroup_dir in cgroup_dirs:  # Read every visible cgroup directory.
-        for filename in ("memory.current", "memory.max", "memory.high", "memory.events", "memory.events.local", "memory.swap.current", "memory.swap.max", "pids.current", "pids.max"):  # Limit reads to small diagnostic files.
-            file_path = cgroup_dir / filename  # Resolve the cgroup diagnostic file path.
-            if not file_path.is_file():  # Skip files absent from this cgroup version.
-                continue  # Move to the next diagnostic file.
-            try:  # Read one small cgroup diagnostic file.
-                cgroup_values[f"{cgroup_dir}:{filename}"] = file_path.read_text(encoding="utf-8", errors="replace").strip()  # Store exact cgroup file content.
-            except Exception as exc:  # Preserve other readable cgroup facts if one file fails.
-                cgroup_values[f"{cgroup_dir}:{filename}:error"] = str(exc)  # Store per-file read failure text.
-    if cgroup_values:  # Include cgroup data only when at least one fact is available.
-        diagnostics["cgroup"] = cgroup_values  # Store visible cgroup counters and events.
-    return diagnostics  # Return available diagnostics without inferring a root cause.
+    """Delegate to :func:`runtime_recovery.capture_stacking_resource_diagnostics` using the active domain dependencies."""
+    return runtime_recovery.capture_stacking_resource_diagnostics(
+        context,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_stacking_failure_notification(category: str, exception: Optional[BaseException], context: Optional[dict] = None) -> str:  # Build one contextual Telegram failure report
-    """
-    Build one contextual stacking failure notification.
-
-    :param category: Failure category owned by the reporting layer.
-    :param exception: Original exception object when available.
-    :param context: Optional failure metadata gathered by the reporter.
-    :return: Human-readable Telegram message body.
-    """
-
-    context = context or {}  # Normalize missing context to an empty mapping.
-    failure = context.get("failure") or {}  # Read worker failure metadata when available.
-    task = context.get("task") or {}  # Read task metadata when available.
-    process_payload = context.get("process_payload") or {}  # Read scheduler payload metadata when available.
-    status_snapshot = context.get("status_snapshot")  # Read coordinator status when available.
-    exception_type = failure.get("exception_type") or (type(exception).__name__ if exception is not None else None)  # Resolve most specific exception class.
-    exception_message = failure.get("error") or (str(exception) if exception is not None else None)  # Resolve most specific failure text.
-    exitcode = failure.get("exitcode")  # Read child exit code when available.
-    signal_name = failure.get("signal_name") or describe_process_exit_signal(exitcode)  # Resolve POSIX signal name for negative exits.
-    traceback_text = failure.get("traceback") or context.get("traceback")  # Read serialized traceback supplied by worker or reporter.
-    if traceback_text is None and exception is not None:  # Format traceback only when the object carries one.
-        traceback_text = "".join(traceback.format_exception(type(exception), exception, exception.__traceback__))  # Preserve original traceback text.
-    feature_set_name = context.get("feature_set") or failure.get("feature_set") or task.get("feature_set")  # Resolve feature-set identity from richest source.
-    classifier_name = context.get("classifier") or failure.get("classifier") or task.get("classifier_name")  # Resolve classifier identity when available.
-    hyperparameter_mode = context.get("hyperparameter_mode") or failure.get("hyperparameter_mode") or ("Optimized Hyperparameters" if task.get("hyperparameters_enabled") else ("Default Hyperparameters" if "hyperparameters_enabled" in task else None))  # Resolve HP mode without inventing absent task metadata.
-    run_index = context.get("run_index") or failure.get("run_index") or task.get("experiment_run") or get_current_experiment_run(process_payload.get("config")) if (context.get("run_index") or failure.get("run_index") or task.get("experiment_run") or process_payload.get("config")) else None  # Resolve run index from explicit context or config.
-    global_id = context.get("global_id") or failure.get("global_id") or task.get("global_id")  # Resolve global combination identity.
-    local_id = context.get("local_id") or failure.get("local_id") or task.get("feature_local_position")  # Resolve local combination identity.
-    local_total = task.get("feature_local_total")  # Resolve local denominator when available.
-    dataset_value = context.get("dataset_path") or context.get("dataset") or process_payload.get("file") or process_payload.get("cache_ref_file")  # Resolve dataset identity from payload or caller.
-    execution_mode = context.get("execution_mode") or process_payload.get("execution_mode") or (process_payload.get("config") or {}).get("execution", {}).get("execution_mode")  # Resolve execution mode from payload or config.
-    resource_diagnostics = context.get("resource_diagnostics")  # Read failure-time resource facts when supplied by the coordinator.
-    oom_restart = context.get("oom_restart") or {}  # Read OOM restart decision metadata when supplied by the coordinator.
-    lines = ["[STACKING FAILURE]", f"Failure category: {category}"]  # Start report using existing plain Telegram text style.
-    combination_detail_lines = format_failure_combination_details(task)  # Format complete failing-combination metadata when available.
-    lines.extend(combination_detail_lines)  # Add complete failing-combination metadata when available.
-    fallback_combination_fields = [] if combination_detail_lines else [("Feature set", feature_set_name), ("Classifier", classifier_name), ("Hyperparameter mode", hyperparameter_mode), ("Run index", run_index), ("Global combination ID", global_id), ("Local combination ID", f"{local_id}/{local_total}" if local_id is not None and local_total is not None else local_id)]  # Use legacy partial fields only when no task exists.
-    oom_restart_fields = [("Confirmed OOM", oom_restart.get("confirmed_oom")), ("Generated exact skip rule", oom_restart.get("generated_skip_rule")), ("Automatic restart enabled", oom_restart.get("auto_restart_enabled")), ("Restart scheduled", oom_restart.get("restart_scheduled")), ("Restart reason", oom_restart.get("restart_reason")), ("Previous skip-rule count", oom_restart.get("previous_skip_count")), ("Updated skip-rule count", oom_restart.get("updated_skip_count")), ("Command source", oom_restart.get("command_source")), ("Restart attempt", oom_restart.get("restart_attempt"))] if isinstance(oom_restart, dict) else []  # Collect restart fields without exposing shell commands.
-    optional_fields = [("Exception class", exception_type), ("Exception message", exception_message), ("Child exit code", exitcode), ("Signal", signal_name), ("Child PID", failure.get("pid") or failure.get("child_pid") or context.get("child_pid")), *fallback_combination_fields, *oom_restart_fields, ("Dataset", dataset_value), ("Execution mode", execution_mode), ("Coordinator status", status_snapshot.get("global") if isinstance(status_snapshot, dict) else None), ("Per-feature status", status_snapshot.get("features") if isinstance(status_snapshot, dict) else None), ("Resource diagnostics", resource_diagnostics), ("Transport exception", context.get("transport_exception"))]  # Collect factual fields only.
-    lines.extend(f"{name}: {value}" for name, value in optional_fields if value is not None)  # Add only metadata actually available.
-    lines.append(f"Host: {platform.node() or 'unknown'}")  # Add current host identity.
-    lines.append(f"Operating system: {platform.platform()}")  # Add current operating-system identity.
-    lines.append(f"Timestamp: {datetime.datetime.now().isoformat(timespec='seconds')}")  # Add local wall-clock failure timestamp.
-    if traceback_text:  # Include traceback when available.
-        lines.extend(["Traceback:", str(traceback_text)])  # Preserve traceback body after structured metadata.
-    return "\n".join(lines)  # Return a single Telegram body.
+    """Delegate to :func:`runtime_recovery.build_stacking_failure_notification` using the active domain dependencies."""
+    return runtime_recovery.build_stacking_failure_notification(
+        category,
+        exception,
+        context,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_failure_combination_details(task: Optional[dict]) -> dict:  # Build full failing-combination details from authoritative task metadata.
-    """
-    Build full failing-combination details from authoritative task metadata.
-
-    :param task: Authoritative feature-process task descriptor.
-    :return: Human-readable combination detail mapping.
-    """
-
-    if not isinstance(task, dict):  # Reject absent task metadata.
-        return {}  # Return no combination details.
-    augmentation_ratio = normalize_plan_augmentation_ratio(task.get("augmentation_ratio"))  # Normalize ratio exactly like skip-combination rules.
-    return {"Feature set": task.get("feature_set"), "Classifier": task.get("classifier_name"), "Hyperparameter mode": "Optimized Hyperparameters" if task.get("hyperparameters_enabled") else "Default Hyperparameters", "Data augmentation": "Off" if augmentation_ratio == 0 else "On", "Data augmentation ratio": augmentation_ratio, "Run index": task.get("experiment_run"), "Global combination ID": f"{task.get('global_id')}/{task.get('canonical_total') or task.get('total_combinations')}" if task.get("global_id") is not None else None, "Local combination ID": f"{task.get('feature_local_position')}/{task.get('feature_local_total')}" if task.get("feature_local_position") is not None and task.get("feature_local_total") is not None else task.get("feature_local_position")}  # Return complete display fields.
+    """Delegate to :func:`runtime_recovery.build_failure_combination_details` using the active domain dependencies."""
+    return runtime_recovery.build_failure_combination_details(
+        task,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def format_failure_combination_details(task: Optional[dict]) -> List[str]:  # Format full failing-combination details.
-    """
-    Format full failing-combination details.
-
-    :param task: Authoritative feature-process task descriptor.
-    :return: Detail lines for logs and Telegram.
-    """
-
-    details = build_failure_combination_details(task)  # Build normalized detail mapping.
-    return [f"{name}: {value}" for name, value in details.items() if value is not None]  # Return populated lines only.
+    """Delegate to :func:`runtime_recovery.format_failure_combination_details` using the active domain dependencies."""
+    return runtime_recovery.format_failure_combination_details(
+        task,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def canonicalize_skip_rule_text(rule_text: str) -> str:  # Canonicalize one skip rule through the existing parser.
-    """
-    Canonicalize one skip rule through the existing parser.
-
-    :param rule_text: Raw skip rule text.
-    :return: Canonical skip rule text.
-    """
-
-    alias_lookup = build_alias_lookup(SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES)  # Build parser aliases from runtime registries.
-    return compile_skip_combination_rules([rule_text], "OOM restart", alias_lookup)[0].canonical  # Return parser canonical form.
+    """Delegate to :func:`runtime_recovery.canonicalize_skip_rule_text` using the active domain dependencies."""
+    return runtime_recovery.canonicalize_skip_rule_text(
+        rule_text,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def schedule_oom_restart_if_needed(failure: dict, task: Optional[dict], process_payload: dict, failure_context: dict) -> dict:  # Schedule one exact OOM restart when safe.
-    """
-    Schedule one exact OOM restart when safe.
-
-    :param failure: Worker failure metadata.
-    :param task: Authoritative failed task metadata.
-    :param process_payload: Persistent worker coordinator payload.
-    :param failure_context: Failure context sent to Telegram.
-    :return: OOM restart decision metadata.
-    """
-
-    global OOM_RESTART_SCHEDULED  # Enforce one restart per coordinator.
-    config = process_payload.get("config", {}) if isinstance(process_payload, dict) else {}  # Read runtime config from coordinator payload.
-    enabled = bool(config.get("stacking", {}).get("auto_restart_on_oom", True)) if isinstance(config, dict) else True  # Resolve config toggle.
-    decision = {"confirmed_oom": "No", "generated_skip_rule": "unavailable", "auto_restart_enabled": "Yes" if enabled else "No", "restart_scheduled": "No", "restart_reason": "not evaluated", "previous_skip_count": len(tuple(config.get("stacking", {}).get("compiled_skip_combinations", ()))) if isinstance(config, dict) else 0, "updated_skip_count": None, "command_source": "unavailable", "restart_attempt": "unavailable"}  # Start complete decision payload.
-    exitcode = failure.get("exitcode")  # Read exact process exit code.
-    signal_name = failure.get("signal_name")  # Read resolved signal name.
-    if not enabled:  # Respect disabled auto-restart setting.
-        decision["restart_reason"] = "automatic OOM restart disabled"  # Store no-restart reason.
-    elif OOM_RESTART_SCHEDULED:  # Prevent duplicate scheduling from repeated failure paths.
-        decision["restart_reason"] = "restart already scheduled by this coordinator"  # Store no-restart reason.
-    elif failure.get("intentional_shutdown"):  # Reject worker exits caused by intentional coordinator shutdown.
-        decision["restart_reason"] = "worker shutdown was intentional"  # Store no-restart reason.
-    elif not (exitcode == -9 or signal_name == "SIGKILL"):  # Require conclusive kill signal before OOM evidence.
-        decision["restart_reason"] = "worker exit was not SIGKILL"  # Store no-restart reason.
-    else:  # Continue only for killed persistent worker.
-        oom_delta = oom_kill_delta(process_payload.get("oom_kill_baseline"))  # Compare fresh cgroup OOM counters against baseline.
-        decision["confirmed_oom"] = "Yes" if oom_delta.get("confirmed") else "No"  # Record OOM confirmation.
-        decision["oom_delta"] = oom_delta  # Preserve counter evidence for local logs.
-        if not oom_delta.get("confirmed"):  # Reject stale or absent OOM evidence.
-            decision["restart_reason"] = "no fresh cgroup oom_kill delta"  # Store no-restart reason.
-        else:  # Continue only after fresh OOM evidence.
-            rule_result = build_exact_oom_skip_rule(task, SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES)  # Build exact four-dimensional skip rule.
-            if not rule_result.get("ok"):  # Abort when required fields are missing.
-                decision["restart_reason"] = f"missing required rule field(s): {', '.join(rule_result.get('missing', []))}"  # Store missing metadata reason.
-            else:  # Continue with exact generated rule.
-                generated_rule = str(rule_result["rule"])  # Read exact generated rule.
-                generated_canonical = canonicalize_skip_rule_text(generated_rule)  # Canonicalize generated rule through existing parser.
-                decision["generated_skip_rule"] = generated_rule  # Store exact generated rule.
-                existing_rules = tuple(config.get("stacking", {}).get("compiled_skip_combinations", ())) if isinstance(config, dict) else ()  # Read effective compiled rules.
-                existing_canonical = {rule.canonical for rule in existing_rules}  # Build canonical duplicate set.
-                command_result = process_payload.get("launch_command") if isinstance(process_payload.get("launch_command"), dict) else {"ok": False, "reason": "launch command not captured"}  # Read pre-worker command recovery.
-                decision["command_source"] = command_result.get("source")  # Store command source.
-                if not command_result.get("ok"):  # Abort when no exact command is available.
-                    decision["restart_reason"] = command_result.get("reason") or "launch command unavailable"  # Store command failure reason.
-                else:  # Transform recovered command.
-                    transform = transform_command_with_skip_rule(str(command_result["command"]), generated_rule, list(config.get("stacking", {}).get("skip_combinations", [])) if isinstance(config, dict) else [], generated_canonical, existing_canonical, canonicalize_skip_rule_text)  # Append exact rule while preserving existing rules.
-                    decision["previous_skip_count"] = transform.get("previous_skip_count")  # Store previous count.
-                    decision["updated_skip_count"] = transform.get("updated_skip_count")  # Store updated count.
-                    decision["only_skip_args_changed"] = transform.get("only_skip_args_changed")  # Store transformation proof.
-                    if not transform.get("ok"):  # Abort unsafe or duplicate transformation.
-                        decision["restart_reason"] = transform.get("reason")  # Store transform reason.
-                    else:  # Schedule detached restart.
-                        repository_root = str(Path(__file__).resolve().parent)  # Resolve repository root from this script.
-                        attempt = int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") or "0") + 1  # Increment restart attempt count.
-                        print(f"[OOM RESTART COMMAND ORIGINAL] {command_result['command']}")  # Log original exact command locally once.
-                        print(f"[OOM RESTART COMMAND UPDATED] {transform['updated_command']}")  # Log transformed exact command locally once.
-                        scheduled = schedule_detached_restart(str(transform["updated_command"]), repository_root, attempt)  # Launch detached waiter.
-                        OOM_RESTART_SCHEDULED = True  # Prevent duplicate scheduling by this coordinator.
-                        decision["restart_scheduled"] = "Yes"  # Report successful scheduling.
-                        decision["restart_reason"] = "scheduled"  # Store successful reason.
-                        decision["restart_attempt"] = scheduled.get("attempt")  # Store attempt number.
-                        decision["launcher_pid"] = scheduled.get("pid")  # Store detached launcher PID.
-    decision["updated_skip_count"] = decision["updated_skip_count"] if decision["updated_skip_count"] is not None else decision["previous_skip_count"]  # Fill updated count for no-restart paths.
-    failure_context["oom_restart"] = decision  # Attach decision to Telegram failure context.
-    log_labels = {"confirmed_oom": "Confirmed OOM", "generated_skip_rule": "Generated exact skip rule", "auto_restart_enabled": "Automatic restart enabled", "restart_scheduled": "Restart scheduled", "restart_reason": "Restart reason", "previous_skip_count": "Previous skip-rule count", "updated_skip_count": "Updated skip-rule count", "command_source": "Command source", "restart_attempt": "Restart attempt"}  # Preserve user-facing restart field names.
-    for label, display_name in log_labels.items():  # Emit required local restart fields.
-        print(f"[OOM RESTART] {display_name}: {decision.get(label)}")  # Log one restart decision field.
-    return decision  # Return decision metadata.
+    """Delegate to :func:`runtime_recovery.schedule_oom_restart_if_needed` using the active domain dependencies."""
+    return runtime_recovery.schedule_oom_restart_if_needed(
+        failure,
+        task,
+        process_payload,
+        failure_context,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def report_stacking_execution_failure(category: str, exception: Optional[BaseException] = None, context: Optional[dict] = None) -> bool:  # Send one deduplicated stacking failure notification
-    """
-    Report one unexpected stacking execution failure through Telegram.
-
-    :param category: Failure category owned by the reporting layer.
-    :param exception: Original exception object when available.
-    :param context: Optional failure metadata gathered by the reporter.
-    :return: True when this process attempted Telegram delivery for this failure.
-    """
-
-    if isinstance(exception, SystemExit) and getattr(exception, "code", None) in (None, 0):  # Skip successful CLI exits such as --help.
-        return False  # Preserve expected SystemExit success flow.
-    context = context or {}  # Normalize absent context.
-    existing_identity = getattr(exception, "stacking_failure_telegram_identity", None) if exception is not None else None  # Reuse identity attached during an earlier re-raise.
-    raw_identity = repr((category, type(exception).__name__ if exception is not None else None, str(exception) if exception is not None else None, context.get("failure"), context.get("global_id"), context.get("feature_set"), context.get("classifier"), context.get("child_pid")))  # Build stable factual failure identity.
-    failure_identity = existing_identity or hashlib.sha256(raw_identity.encode("utf-8", errors="replace")).hexdigest()  # Hash bulky context into compact de-duplication identity.
-    if failure_identity in STACKING_FAILURE_TELEGRAM_IDENTITIES:  # Suppress the same exception bubbling through outer layers.
-        return False  # Report no new delivery attempt.
-    STACKING_FAILURE_TELEGRAM_IDENTITIES.add(failure_identity)  # Reserve identity before external Telegram I/O.
-    if exception is not None:  # Persist identity on the exception object for re-raise layers in this process.
-        try:  # Some BaseException instances may reject attribute assignment.
-            setattr(exception, "stacking_failure_telegram_identity", failure_identity)  # Mark this exact exception as already reported.
-        except Exception:  # Preserve failure propagation when attribute assignment is unavailable.
-            pass  # Continue with process-local set de-duplication.
-    try:  # Isolate Telegram transport from the original stacking failure.
-        send_telegram_message(TELEGRAM_BOT, build_stacking_failure_notification(category, exception, context))  # Reuse the existing Telegram delivery path.
-    except Exception as telegram_error:  # Preserve the original error when patched or alternate senders raise.
-        print(f"{BackgroundColors.YELLOW}Telegram failure notification failed: {telegram_error}{Style.RESET_ALL}")  # Log Telegram transport failure without replacing the primary error.
-    return True  # Report that this failure consumed its local delivery attempt.
+    """Delegate to :func:`runtime_recovery.report_stacking_execution_failure` using the active domain dependencies."""
+    return runtime_recovery.report_stacking_execution_failure(
+        category,
+        exception,
+        context,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_feature_process_training_start_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-start Telegram message.
@@ -11414,126 +11229,68 @@ def await_feature_process_new_best_decision(task: dict, process_payload: dict) -
 
 
 def create_feature_process_runtime_skip_state(process_context: Any, tasks: List[dict]) -> dict:
-    """Create spawn-safe runtime skip flags indexed by real global combination ID."""
-
-    max_global_id = max((int(task["global_id"]) for task in tasks if task.get("global_id") is not None), default=0)
-    return {"lock": process_context.RLock(), "flags": process_context.Array("b", [0] * (max_global_id + 1), lock=False)}
+    """Delegate to :func:`runtime_recovery.create_feature_process_runtime_skip_state` using the active domain dependencies."""
+    return runtime_recovery.create_feature_process_runtime_skip_state(
+        process_context,
+        tasks,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def mark_feature_process_runtime_skip(skip_state: Optional[dict], global_id: Optional[int]) -> bool:
-    """Mark one pending global ID as runtime-skipped for worker-side checks."""
-
-    if skip_state is None or global_id is None:
-        return False
-    flags = skip_state["flags"]
-    global_index = int(global_id)
-    if global_index < 0 or global_index >= len(flags):
-        return False
-    with skip_state["lock"]:
-        flags[global_index] = 1
-    return True
+    """Delegate to :func:`runtime_recovery.mark_feature_process_runtime_skip` using the active domain dependencies."""
+    return runtime_recovery.mark_feature_process_runtime_skip(
+        skip_state,
+        global_id,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def feature_process_runtime_skip_requested(task: dict, process_payload: dict) -> bool:
-    """Return whether Telegram control marked this task skipped before fitting."""
-
-    skip_state = process_payload.get("runtime_skip_state")
-    if skip_state is None:
-        return False
-    global_index = int(task.get("global_id", 0))
-    flags = skip_state["flags"]
-    if global_index < 0 or global_index >= len(flags):
-        return False
-    with skip_state["lock"]:
-        return bool(flags[global_index])
+    """Delegate to :func:`runtime_recovery.feature_process_runtime_skip_requested` using the active domain dependencies."""
+    return runtime_recovery.feature_process_runtime_skip_requested(
+        task,
+        process_payload,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def feature_process_active_cancel_supported(task: dict) -> bool:
-    """Return whether active skip can safely abort this task at public boundaries."""
-
-    if task.get("augmentation_ratio") is not None:
-        return True
-    return task.get("classifier_name") in COOPERATIVE_CANCEL_CLASSIFIERS
+    """Delegate to :func:`runtime_recovery.feature_process_active_cancel_supported` using the active domain dependencies."""
+    return runtime_recovery.feature_process_active_cancel_supported(
+        task,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def resolve_runtime_skip_command_target(command: Any, execution_id: str) -> Tuple[Optional[dict], str]:
-    """Resolve one parsed skip command against the current execution registry."""
-
-    if command.execution_id != execution_id:
-        return None, "foreign_execution"
-    if command.combination_id is not None:
-        target = RUNTIME_COMBINATION_REGISTRY.get(execution_id, command.combination_id)
-        return target, "not_found" if target is None else "matched"
-    matches = RUNTIME_COMBINATION_REGISTRY.find_by_metadata(execution_id, command.metadata or {})
-    if not matches:
-        return None, "not_found"
-    if len(matches) > 1:
-        return {"matches": matches}, "ambiguous"
-    return matches[0], "matched"
+    """Delegate to :func:`runtime_recovery.resolve_runtime_skip_command_target` using the active domain dependencies."""
+    return runtime_recovery.resolve_runtime_skip_command_target(
+        command,
+        execution_id,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def handle_feature_process_runtime_skip_message(message: dict, execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None) -> None:
-    """Handle one configured-chat Telegram skip command for pending or safely cancellable active combinations."""
-
-    text = str(message.get("text", "")).strip()
-    if not text.startswith("skip "):
-        return
-    try:
-        command = parse_skip_command(text)
-        target, outcome = resolve_runtime_skip_command_target(command, execution_id)
-        if outcome == "foreign_execution":
-            return
-        if outcome == "not_found":
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Unknown combination", command.execution_id, command.combination_id))
-            return
-        if outcome == "ambiguous":
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Ambiguous metadata target", command.execution_id, detail="Use combination=<global_id>"))
-            return
-        global_id = int(target["global_combination_id"])
-        lifecycle_state = target.get("lifecycle_state")
-        if lifecycle_state == REGISTRY_SKIPPED:
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Already skipped", execution_id, global_id))
-            return
-        if lifecycle_state == REGISTRY_COMPLETED:
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Already completed", execution_id, global_id))
-            return
-        if lifecycle_state == REGISTRY_FAILED:
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Already failed", execution_id, global_id))
-            return
-        if active_cancel_global_ids is not None and global_id in active_cancel_global_ids:
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Cancellation in progress", execution_id, global_id))
-            return
-        if lifecycle_state in {REGISTRY_STARTING, REGISTRY_ACTIVE}:
-            if lifecycle_state == REGISTRY_ACTIVE and not feature_process_active_cancel_supported(target):
-                send_telegram_message(TELEGRAM_BOT, format_skip_ack("Unsupported immediate cancellation", execution_id, global_id, detail="Execution continuing"))
-                return
-            if not mark_feature_process_runtime_skip(skip_state, global_id):
-                send_telegram_message(TELEGRAM_BOT, format_skip_ack("Internal cancellation failure", execution_id, global_id, detail="Execution continuing"))
-                return
-            if active_cancel_global_ids is not None:
-                active_cancel_global_ids.add(global_id)
-            RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, global_id, REGISTRY_SKIPPED, worker_pid=target.get("worker_pid"), last_event="telegram_active_cancel_requested")
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Cancellation accepted", execution_id, global_id, detail="Cancellation in progress"))
-            return
-        if lifecycle_state != "pending":
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Combination is not pending or active", execution_id, global_id, detail="Execution continuing"))
-            return
-        if not mark_feature_process_runtime_skip(skip_state, global_id):
-            send_telegram_message(TELEGRAM_BOT, format_skip_ack("Unable to mark pending skip", execution_id, global_id))
-            return
-        RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, global_id, REGISTRY_SKIPPED, last_event="telegram_skip_requested")
-        send_telegram_message(TELEGRAM_BOT, format_skip_ack("Removed from pending execution", execution_id, global_id))
-    except ValueError as error:
-        send_telegram_message(TELEGRAM_BOT, format_skip_ack("Invalid command", execution_id, detail=str(error)))
+    """Delegate to :func:`runtime_recovery.handle_feature_process_runtime_skip_message` using the active domain dependencies."""
+    return runtime_recovery.handle_feature_process_runtime_skip_message(
+        message,
+        execution_id,
+        skip_state,
+        active_cancel_global_ids,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def drain_feature_process_runtime_skip_messages(execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None) -> None:
-    """Drain validated inbound Telegram messages into pending skip flags."""
-
-    if TELEGRAM_BOT is None:
-        return
-    for message in TELEGRAM_BOT.drain_inbound_messages():
-        handle_feature_process_runtime_skip_message(message, execution_id, skip_state, active_cancel_global_ids)
+    """Delegate to :func:`runtime_recovery.drain_feature_process_runtime_skip_messages` using the active domain dependencies."""
+    return runtime_recovery.drain_feature_process_runtime_skip_messages(
+        execution_id,
+        skip_state,
+        active_cancel_global_ids,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def process_feature_process_task(task: dict, process_payload: dict, model_maps: dict, resource_state: dict, status_queue: Any, status_state: dict) -> None:  # Process one matrix-free task under a complete combination reservation
