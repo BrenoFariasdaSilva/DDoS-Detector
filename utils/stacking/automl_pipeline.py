@@ -928,6 +928,57 @@ def export_automl_best_model(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+def _build_automl_result_row(
+    model_name: str,
+    classifier_type: str,
+    metrics: dict[str, Any],
+    parameters: Any,
+    dataset_identity: str,
+    feature_names: list[str],
+    n_train: int,
+    n_test: int,
+    config: dict[str, Any],
+    trial_key: str,
+    trial_default: int,
+    *,
+    resolve_augmentation_ratio: Callable[..., Any],
+    json_dumps: Callable[..., str],
+    normalize_metadata: Callable[[Any], Any],
+) -> dict[str, Any]:
+    """Build one ordered AutoML export row without owning runtime state."""
+    return {
+        "model": model_name,
+        "dataset": dataset_identity,
+        "feature_set": "AutoML",
+        "classifier_type": classifier_type,
+        "model_name": f"AutoML_{model_name}",
+        "data_source": "Original",
+        "experiment_id": None,
+        "experiment_mode": "original_only",
+        "augmentation_ratio": resolve_augmentation_ratio("original_only", None),
+        "n_features": len(feature_names),
+        "n_samples_train": n_train,
+        "n_samples_test": n_test,
+        "accuracy": metrics["accuracy"],
+        "weighted_precision": metrics["weighted_precision"],
+        "weighted_recall": metrics["weighted_recall"],
+        "weighted_f1_score": metrics["weighted_f1_score"],
+        "macro_f1_score": metrics["macro_f1_score"],
+        "per_class_f1_scores": metrics["per_class_f1_scores"],
+        "fpr": metrics["fpr"],
+        "fnr": metrics["fnr"],
+        "elapsed_time_s": metrics["elapsed_time_s"],
+        "cv_method": (
+            f"Optuna({config.get('automl', {}).get(trial_key, trial_default)} trials, "
+            f"{config.get('automl', {}).get('cv_folds', 5)}-fold CV)"
+        ),
+        "top_features": json_dumps(feature_names),
+        "rfe_ranking": None,
+        "hyperparameters": json_dumps(normalize_metadata(parameters), sort_keys=True, allow_nan=False),
+        "features_list": feature_names,
+    }
+
+
 def build_automl_results_list(
     best_model_name,
     best_params,
@@ -966,65 +1017,21 @@ def build_automl_results_list(
         path_is_directory = _runtime.resolve_path_represents_directory(str(file_path))  # Resolve whether AutoML identity comes from a directory.
         dataset_identity = _runtime.resolve_canonical_dataset_identity(str(file_path), True) if path_is_directory else _runtime.os.path.relpath(file_path)  # Resolve AutoML result-row dataset identity by path scope.
 
-        individual_entry = {  # Build individual model result entry
-            "model": best_model_name,  # Model class name
-            "dataset": dataset_identity,  # Store resolved AutoML dataset identity.
-            "feature_set": "AutoML",  # Feature set label
-            "classifier_type": "AutoML_Individual",  # Classifier type
-            "model_name": f"AutoML_{best_model_name}",  # Prefixed model name
-            "data_source": "Original",  # Data source label
-            "experiment_id": None,  # No experiment ID for standalone AutoML runs
-            "experiment_mode": "original_only",  # AutoML runs on original data only
-            "augmentation_ratio": _runtime.resolve_persisted_augmentation_ratio("original_only", None),  # Persist AutoML baseline ratio as numeric zero.
-            "n_features": len(feature_names),  # Number of features
-            "n_samples_train": n_train,  # Training sample count
-            "n_samples_test": n_test,  # Test sample count
-            "accuracy": individual_metrics["accuracy"],  # Accuracy as raw float
-            "weighted_precision": individual_metrics["weighted_precision"],  # Support-weighted precision as raw float.
-            "weighted_recall": individual_metrics["weighted_recall"],  # Support-weighted recall as raw float.
-            "weighted_f1_score": individual_metrics["weighted_f1_score"],  # Authoritative support-weighted F1 as raw float.
-            "macro_f1_score": individual_metrics["macro_f1_score"],  # Macro F1 as raw float.
-            "per_class_f1_scores": individual_metrics["per_class_f1_scores"],  # Deterministic per-class F1 JSON.
-            "fpr": individual_metrics["fpr"],  # False positive rate as raw float
-            "fnr": individual_metrics["fnr"],  # False negative rate as raw float
-            "elapsed_time_s": individual_metrics["elapsed_time_s"],  # Elapsed time
-            "cv_method": f"Optuna({config.get("automl", {}).get("n_trials", 50)} trials, {config.get("automl", {}).get("cv_folds", 5)}-fold CV)",  # CV method description
-            "top_features": _runtime.json.dumps(feature_names),  # Feature names as JSON
-            "rfe_ranking": None,  # No RFE ranking for AutoML
-            "hyperparameters": _runtime.json.dumps(_runtime.normalize_metadata_for_json(best_params), sort_keys=True, allow_nan=False),  # Hyperparameters as deterministic valid JSON.
-            "features_list": feature_names,  # Feature names list
-        }  # Individual model result entry
+        individual_entry = _build_automl_result_row(
+            best_model_name, "AutoML_Individual", individual_metrics, best_params,
+            dataset_identity, feature_names, n_train, n_test, config, "n_trials", 50,
+            resolve_augmentation_ratio=_runtime.resolve_persisted_augmentation_ratio,
+            json_dumps=_runtime.json.dumps, normalize_metadata=_runtime.normalize_metadata_for_json,
+        )
         results.append(individual_entry)  # Add to results list
 
         if stacking_metrics is not None and stacking_config is not None:  # If stacking results are available
-            stacking_entry = {  # Build stacking result entry
-                "model": "StackingClassifier",  # Model class name
-                "dataset": dataset_identity,  # Store resolved AutoML dataset identity.
-                "feature_set": "AutoML",  # Feature set label
-                "classifier_type": "AutoML_Stacking",  # Classifier type
-                "model_name": "AutoML_StackingClassifier",  # Prefixed model name
-                "data_source": "Original",  # Data source label
-                "experiment_id": None,  # No experiment ID for standalone AutoML runs
-                "experiment_mode": "original_only",  # AutoML runs on original data only
-                "augmentation_ratio": _runtime.resolve_persisted_augmentation_ratio("original_only", None),  # Persist AutoML baseline ratio as numeric zero.
-                "n_features": len(feature_names),  # Number of features
-                "n_samples_train": n_train,  # Training sample count
-                "n_samples_test": n_test,  # Test sample count
-                "accuracy": stacking_metrics["accuracy"],  # Accuracy as raw float
-                "weighted_precision": stacking_metrics["weighted_precision"],  # Support-weighted precision as raw float.
-                "weighted_recall": stacking_metrics["weighted_recall"],  # Support-weighted recall as raw float.
-                "weighted_f1_score": stacking_metrics["weighted_f1_score"],  # Authoritative support-weighted F1 as raw float.
-                "macro_f1_score": stacking_metrics["macro_f1_score"],  # Macro F1 as raw float.
-                "per_class_f1_scores": stacking_metrics["per_class_f1_scores"],  # Deterministic per-class F1 JSON.
-                "fpr": stacking_metrics["fpr"],  # False positive rate as raw float
-                "fnr": stacking_metrics["fnr"],  # False negative rate as raw float
-                "elapsed_time_s": stacking_metrics["elapsed_time_s"],  # Elapsed time
-                "cv_method": f"Optuna({config.get("automl", {}).get("stacking_trials", 20)} trials, {config.get("automl", {}).get("cv_folds", 5)}-fold CV)",  # CV method description
-                "top_features": _runtime.json.dumps(feature_names),  # Feature names as JSON
-                "rfe_ranking": None,  # No RFE ranking for AutoML
-                "hyperparameters": _runtime.json.dumps(_runtime.normalize_metadata_for_json(stacking_config), sort_keys=True, allow_nan=False),  # Stacking config as deterministic valid JSON.
-                "features_list": feature_names,  # Feature names list
-            }  # Stacking result entry
+            stacking_entry = _build_automl_result_row(
+                "StackingClassifier", "AutoML_Stacking", stacking_metrics, stacking_config,
+                dataset_identity, feature_names, n_train, n_test, config, "stacking_trials", 20,
+                resolve_augmentation_ratio=_runtime.resolve_persisted_augmentation_ratio,
+                json_dumps=_runtime.json.dumps, normalize_metadata=_runtime.normalize_metadata_for_json,
+            )
             results.append(stacking_entry)  # Add stacking to results list
 
         return results  # Return results list
