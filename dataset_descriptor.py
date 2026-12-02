@@ -3722,8 +3722,7 @@ def main():
 
         sys_stdout_old = sys.stdout  # Save original stdout for later restoration
         sys_stderr_old = sys.stderr  # Save original stderr for later restoration
-        sys.stdout = runtime["logger"]  # Redirect stdout to logger for this runtime session
-        sys.stderr = runtime["logger"]  # Redirect stderr to logger for this runtime session
+        runtime_logging.redirect_streams(runtime["logger"], sys)
 
         os.environ["DD_DESCRIPTOR_VERBOSE"] = str(runtime.get("verbose", False))  # Export verbosity flag via environment for use in other functions
 

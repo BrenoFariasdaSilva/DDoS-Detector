@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -113,3 +114,46 @@ def stacking_suffix(snapshot: dict | None, allow_worker_cpu: bool, *,
     return (f" | Worker CPU: {percent(worker_cpu)} | System CPU: {percent(system_cpu)}"
             f" | Worker RAM: {gib(worker_ram)} | System RAM: {ram}"
             " | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS")
+
+
+def sample_ram(stop_event: threading.Event, samples: list[float], interval: float,
+               read_percent: Callable[[], float]) -> None:
+    """Sample until signaled using the existing interruptible wait."""
+    while not stop_event.wait(interval):
+        samples.append(read_percent())
+
+
+def start_ram_monitor(interval: float, read_percent: Callable[[], float],
+                      sampler: Callable[..., None], threads: Any = threading) -> dict:
+    """Start one daemon training sampler after recording its immediate first sample."""
+    samples = [read_percent()]
+    stop_event = threads.Event()
+    safe_interval = max(float(interval), 0.1)
+    thread = threads.Thread(target=sampler, args=(stop_event, samples, safe_interval),
+                            name="training-ram-monitor", daemon=True)
+    thread.start()
+    return {"stop_event": stop_event, "samples": samples, "thread": thread, "interval_seconds": safe_interval}
+
+
+def stop_ram_monitor(monitor: dict | None, read_percent: Callable[[], float], default_interval: float,
+                     threads: Any = threading) -> dict:
+    """Record the terminal sample, stop and join briefly, then summarize the samples."""
+    if monitor is None:
+        current = read_percent()
+        return {"latest_percent": current, "average_percent": current, "sample_count": 1, "thread_alive": False}
+    samples = monitor.get("samples", [])
+    samples.append(read_percent())
+    stop_event = monitor.get("stop_event")
+    thread = monitor.get("thread")
+    interval = float(monitor.get("interval_seconds", default_interval))
+    if stop_event is not None:
+        stop_event.set()
+    if isinstance(thread, threads.Thread):
+        thread.join(timeout=max(interval + 1.0, 1.0))
+    numeric = [float(value) for value in samples if isinstance(value, (int, float)) and not math.isnan(float(value))]
+    if not numeric:
+        numeric = [read_percent()]
+    latest = float(numeric[-1])
+    average = float(sum(numeric) / len(numeric))
+    alive = bool(isinstance(thread, threads.Thread) and thread.is_alive())
+    return {"latest_percent": latest, "average_percent": average, "sample_count": len(numeric), "thread_alive": alive}

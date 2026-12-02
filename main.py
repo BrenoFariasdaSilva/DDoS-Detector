@@ -1025,7 +1025,6 @@ def export_dataframe_image(styled_df, output_path):
     :return: None
     """
     import os  # Local import to keep top-level imports minimal
-    from pathlib import Path  # Local import for Path handling
 
     try:
         out_path = dataframe_reporting.prepare_output_path(output_path, check_writable=True, filesystem=os)

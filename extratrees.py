@@ -919,8 +919,7 @@ def initialize_logger(config: dict) -> Any:
 
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve shared logs directory
     clean_log = bool(config.get("logging", {}).get("clean", True))  # Resolve shared log-cleaning policy
-    os.makedirs(logs_dir, exist_ok=True)  # Create logs directory when missing
-    log_path = Path(logs_dir) / f"{Path(__file__).stem}.log"  # Build script log path
+    log_path = runtime_logging.prepare_log_path(logs_dir, Path(__file__).stem, os)
     logger_instance = Logger(str(log_path), clean=clean_log, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create timestamped project logger
     runtime_logging.redirect_streams(logger_instance, sys)
     print(f"{BackgroundColors.GREEN}[LOGGING] Writing Extra Trees logs to {BackgroundColors.CYAN}{log_path}{Style.RESET_ALL}")  # Log file target

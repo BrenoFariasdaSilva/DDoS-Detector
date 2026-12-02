@@ -438,8 +438,7 @@ def sample_training_ram_usage(stop_event: threading.Event, samples: List[float],
     :return: None.
     """
 
-    while not stop_event.wait(interval_seconds):  # Continue sampling until the caller stops training monitoring.
-        samples.append(read_system_ram_percent())  # Store the current system RAM usage percentage for this classifier.
+    resource_reporting.sample_ram(stop_event, samples, interval_seconds, read_system_ram_percent)
 
 
 def start_training_ram_monitor(interval_seconds: float) -> dict:
@@ -450,12 +449,9 @@ def start_training_ram_monitor(interval_seconds: float) -> dict:
     :return: Monitor state dictionary used to stop sampling.
     """
 
-    samples: List[float] = [read_system_ram_percent()]  # Record an immediate RAM sample before classifier fit starts.
-    stop_event = threading.Event()  # Create a stop event owned by this classifier training monitor.
-    safe_interval = max(float(interval_seconds), 0.1)  # Bound the interval away from busy waiting.
-    thread = threading.Thread(target=sample_training_ram_usage, args=(stop_event, samples, safe_interval), name="training-ram-monitor", daemon=True)  # Create one daemon sampler thread for this classifier fit.
-    thread.start()  # Start RAM sampling immediately before classifier fit.
-    return {"stop_event": stop_event, "samples": samples, "thread": thread, "interval_seconds": safe_interval}  # Return monitor state to the caller.
+    return resource_reporting.start_ram_monitor(
+        interval_seconds, read_system_ram_percent, sample_training_ram_usage, threading,
+    )
 
 
 def stop_training_ram_monitor(monitor: Optional[dict]) -> dict:
@@ -466,25 +462,9 @@ def stop_training_ram_monitor(monitor: Optional[dict]) -> dict:
     :return: Dictionary containing latest, average, sample count, and thread state.
     """
 
-    if monitor is None:  # Preserve callers that did not start monitoring.
-        current_percent = read_system_ram_percent()  # Read a fallback RAM value when no monitor exists.
-        return {"latest_percent": current_percent, "average_percent": current_percent, "sample_count": 1, "thread_alive": False}  # Return a one-sample fallback summary.
-    samples = monitor.get("samples", [])  # Read samples collected for this classifier.
-    samples.append(read_system_ram_percent())  # Record the terminal RAM sample immediately after classifier fit exits.
-    stop_event = cast(Any, monitor.get("stop_event"))  # Read the stop event from monitor state.
-    thread = monitor.get("thread")  # Read the sampler thread from monitor state.
-    interval_seconds = float(monitor.get("interval_seconds", TRAINING_RAM_SAMPLE_INTERVAL_SECONDS))  # Read the effective sampling interval.
-    if stop_event is not None:  # Verify that the monitor stop event is present.
-        stop_event.set()  # Signal the sampler thread to stop.
-    if isinstance(thread, threading.Thread):  # Verify that the monitor thread is valid.
-        thread.join(timeout=max(interval_seconds + 1.0, 1.0))  # Wait briefly for sampler cleanup without delaying training flow indefinitely.
-    numeric_samples = [float(value) for value in samples if isinstance(value, (int, float)) and not math.isnan(float(value))]  # Keep numeric RAM samples only.
-    if not numeric_samples:  # Use a fallback sample if all collected values were invalid.
-        numeric_samples = [read_system_ram_percent()]  # Read current RAM usage as the fallback sample.
-    latest_percent = float(numeric_samples[-1])  # Resolve latest observed RAM usage for this classifier.
-    average_percent = float(sum(numeric_samples) / len(numeric_samples))  # Compute arithmetic mean RAM usage for this classifier training period.
-    thread_alive = bool(isinstance(thread, threading.Thread) and thread.is_alive())  # Record whether sampler cleanup completed.
-    return {"latest_percent": latest_percent, "average_percent": average_percent, "sample_count": len(numeric_samples), "thread_alive": thread_alive}  # Return classifier RAM summary.
+    return resource_reporting.stop_ram_monitor(
+        monitor, read_system_ram_percent, TRAINING_RAM_SAMPLE_INTERVAL_SECONDS, threading,
+    )
 
 
 def log_training_phase(feature_set: Optional[str], classifier_name: str, phase: str, status: str, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None) -> None:  # Emit one durable classifier phase record
@@ -20333,8 +20313,7 @@ def initialize_feature_process_logger(config: dict) -> None:  # Initialize one s
     global CONFIG, logger  # Assign process-local runtime globals used by existing evaluation functions
     CONFIG = config  # Store the small spawned configuration snapshot
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve the existing stacking log directory
-    os.makedirs(logs_dir, exist_ok=True)  # Ensure the log directory exists without truncation
-    log_path = Path(logs_dir) / f"{Path(__file__).stem}.log"  # Resolve the established stacking.log path
+    log_path = runtime_logging.prepare_log_path(logs_dir, Path(__file__).stem, os)
     logger = Logger(str(log_path), clean=False, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Open timestamped append mode so no child can truncate coordinator logs
     runtime_logging.redirect_streams(logger, sys)
 

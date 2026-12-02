@@ -5,7 +5,9 @@ with entry points. No logging or Telegram side effects occur on import.
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 
@@ -28,3 +30,9 @@ def redirect_streams(logger: Any, streams: Any) -> None:
     """Attach an already-created logger to both streams in historical order."""
     streams.stdout = logger
     streams.stderr = logger
+
+
+def prepare_log_path(logs_dir: str | Path, stem: str, filesystem: Any = os) -> Path:
+    """Create the log directory and resolve the selected script/run filename."""
+    filesystem.makedirs(logs_dir, exist_ok=True)
+    return Path(logs_dir) / f"{stem}.log"
