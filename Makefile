@@ -266,3 +266,29 @@ clean:
 	find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul
 
 .PHONY: all check-build clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp
+
+# Independent experiment results dashboard.
+DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-dashboard
+DASHBOARD_RESULTS_ROOT ?= $(CURDIR)/Datasets
+DASHBOARD_PORT ?= 8501
+
+ifeq ($(OS), Windows)
+DASHBOARD_PYTHON := $(DDOS_DASHBOARD_VENV)/Scripts/python.exe
+else
+DASHBOARD_PYTHON := $(DDOS_DASHBOARD_VENV)/bin/python
+endif
+
+dashboard-dependencies:
+	@echo "Preparing independent dashboard environment..."
+	@"$(PYTHON_CMD)" -c "import pathlib, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'venv', sys.argv[1]]) if not pathlib.Path(sys.argv[2]).is_file() else None" "$(DDOS_DASHBOARD_VENV)" "$(DASHBOARD_PYTHON)"
+	@"$(DASHBOARD_PYTHON)" -m pip install --disable-pip-version-check --no-user -r requirements-dashboard.txt
+	@"$(DASHBOARD_PYTHON)" -m pip check
+
+dashboard: export DDOS_RESULTS_ROOT := $(DASHBOARD_RESULTS_ROOT)
+dashboard: export PYTHONPATH := $(CURDIR)
+dashboard: dashboard-dependencies
+	@echo "Starting DDoS-Detector Results Dashboard..."
+	@echo "URL: http://127.0.0.1:$(DASHBOARD_PORT)"
+	@"$(DASHBOARD_PYTHON)" -m streamlit run results_dashboard/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=true --browser.gatherUsageStats=false
+
+.PHONY: dashboard dashboard-dependencies
