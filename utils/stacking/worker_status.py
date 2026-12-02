@@ -151,3 +151,46 @@ def build_feature_task_process_name(runtime_process_name, task, *, sanitize_proc
     ]  # Keep only scalar combination identity fragments already present in worker metadata.
     suffix = "-".join(part for part in suffix_parts if part)  # Drop missing fragments without adding empty separators.
     return f"{base_name}-{suffix}" if suffix else base_name  # Preserve the base name when no suffix fragments survive sanitation.
+
+
+def create_feature_process_status(process_context, tasks, pending_by_feature):
+    """
+    Create process-safe status counters from one authoritative task plan.
+
+    :param process_context: Multiprocessing context used to create workers.
+    :param tasks: Complete ordered task descriptors from the evaluation plan.
+    :param pending_by_feature: Cache-filtered task queues by feature set.
+    :return: Shared status mapping with one lock and compact counter arrays.
+    """
+
+    feature_names = list(pending_by_feature)  # Preserve active feature-set order from cache partitioning
+    total_pending = sum(len(queue_tasks) for queue_tasks in pending_by_feature.values())  # Derive current global pending count from actual queues
+    global_values = [len(tasks), len(tasks) - total_pending, total_pending, 0, 0, 0, 0, len(tasks) - total_pending]  # Initialize authoritative global totals after cache classification
+    feature_values = {}  # Accumulate one compact shared counter array per active feature set
+    running_global_ids = {}  # Track exact active task identities outside queue-feeder timing
+    for feature_name in feature_names:  # Build counters from this feature's actual plan and pending queue
+        feature_total = sum(task["feature_set"] == feature_name for task in tasks)  # Derive complete feature-local plan size
+        feature_pending = len(pending_by_feature[feature_name])  # Derive current feature-local pending queue size
+        feature_values[feature_name] = process_context.Array("q", [feature_total, feature_total - feature_pending, feature_pending, 0, 0, 0, 0, feature_total - feature_pending], lock=False)  # Store synchronized feature-local counters without per-array locks
+        running_global_ids[feature_name] = process_context.Value("q", 0, lock=False)  # Store one shared active Global ID under the common status lock
+    return {"lock": process_context.RLock(), "global": process_context.Array("q", global_values, lock=False), "features": feature_values, "running_global_ids": running_global_ids}  # Return one-lock state suitable for spawn
+
+
+def format_feature_process_progress(task, status_state, pid, *, os, read_feature_process_status):
+    """
+    Format one persistent feature-set combination progress prefix.
+
+    :param task: Small feature-process task descriptor.
+    :param status_state: Shared process-safe global and feature-local counters.
+    :param pid: Optional process identity using the current PID when omitted.
+    :return: Durable feature-local, global, completed, and PID progress prefix.
+    """
+
+    process_id = os.getpid() if pid is None else int(pid)  # Resolve process identity shown in detached logs
+    status_snapshot = read_feature_process_status(status_state)  # Read global and feature-local counters under one shared lock
+    global_status = status_snapshot["global"]  # Resolve current global execution status
+    feature_status = status_snapshot["features"][task["feature_set"]]  # Resolve current feature-local execution status
+    feature_label = task["worker_key"].upper()  # Use concise Full, GA, PCA, or RFE identity
+    queue_position = f"{task['pending_queue_position']}/{task['pending_queue_total']}" if task.get("pending_queue_position") is not None else "cached"  # Distinguish pending queue order from pre-start cache recovery
+    canonical_total = int(task.get("canonical_total", global_status["total"]))  # Resolve original canonical denominator for stable identity display.
+    return f"[{feature_label} {feature_status['completed']}/{feature_status['total']} | Feature Cached {feature_status['cached']} | Feature Pending {feature_status['pending']} | Feature Running {feature_status['running']} | Feature Computed {feature_status['computed']} | Feature Failed {feature_status['failed']} | Feature Skipped {feature_status['skipped']} | Local ID {task['feature_local_position']}/{task['feature_local_total']} | Queue {queue_position} | Global ID {task['global_id']}/{canonical_total} | Completed {global_status['completed']}/{global_status['total']} | Cached {global_status['cached']} | Pending {global_status['pending']} | Running {global_status['running']} | Computed {global_status['computed']} | Failed {global_status['failed']} | Skipped {global_status['skipped']} | PID {process_id}]"  # Return complete dynamic status without fixed denominators

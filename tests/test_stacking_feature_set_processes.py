@@ -231,7 +231,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             self.assertEqual(len(evaluation_plan), expected_total)  # Require plan length to follow active dimensions
             feature_totals = {name: sum(item[0] == name for item in evaluation_plan) for name in active_feature_sets}  # Derive every local total from actual plan
             self.assertEqual(feature_totals, {name: expected_per_feature for name in active_feature_sets})  # Require plan-derived feature-local totals
-        scheduler_source = "\n".join(inspect.getsource(function) for function in (stacking.build_feature_process_plan, stacking.partition_feature_process_tasks, stacking.create_feature_process_status, stacking.format_feature_process_progress, stacking.execute_feature_set_processes))  # Read only production scheduling and progress implementations
+        scheduler_source = "\n".join(inspect.getsource(function) for function in (stacking.runtime_planning.build_feature_process_plan, stacking.runtime_planning.partition_feature_process_tasks, stacking.worker_status.create_feature_process_status, stacking.worker_status.format_feature_process_progress, stacking.execute_feature_set_processes))  # Read only production scheduling and progress implementations
         self.assertNotIn(" 320", scheduler_source)  # Forbid the explicit four-feature fixture total in production scheduling code
         self.assertNotIn(" 240", scheduler_source)  # Forbid the explicit fixture total in production scheduling code
         self.assertNotIn(" 80", scheduler_source)  # Forbid the explicit fixture local total in production scheduling code
