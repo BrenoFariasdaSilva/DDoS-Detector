@@ -148,3 +148,18 @@ Use SSH port forwarding for remote deployments.
 This initial implementation is an artifact-driven analytics platform.
 Full historical schema coverage and visual parity with the reference
 dashboard gallery require further production validation.
+
+
+## Indexed stacking feature reports
+
+Stacking top-feature CSVs intentionally export an unnamed Pandas
+index containing feature names.
+
+For recognized `*_top_features_Run_N.csv` artifacts, the dashboard
+presents that index as `feature_name` without modifying the source.
+
+Empty feature reports are also supported. Duplicate headers,
+unexpected unnamed columns, invalid feature-report schemas and
+inconsistent row widths remain validation errors.
+
+The filesystem reader and archive audit share the same parser.

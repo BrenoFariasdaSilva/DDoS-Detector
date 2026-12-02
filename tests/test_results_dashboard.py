@@ -14,7 +14,9 @@ from results_dashboard.catalog import classify, discover
 from results_dashboard.readers import (
     ArtifactError,
     json_records,
+    parse_artifact_table,
     parse_table,
+    read_table,
     read_bytes,
     safe_path,
 )
@@ -187,6 +189,110 @@ def test_archive_audit(tmp_path):
         archive.writestr(
             "CICDDoS2019/01-12/Data_Augmentation/Samples/raw.csv",
             "raw\n1\n",
+        )
+
+    report = audit_archive(path)
+
+    assert report["recognized_artifacts"] == {"stacking": 1}
+    assert report["validated_csv_samples"] == {"stacking": 1}
+    assert not report["errors"]
+
+
+TOP_FEATURES_PATH = (
+    "CICDDoS2019/01-12/Stacking/Datasets_CICDDoS2019_01_12_top_features_Run_1.csv"
+)
+
+
+def test_stacking_unnamed_feature_index():
+    content = (
+        b",RandomForestClassifier,LSTM,total\n"
+        b"Flow Duration,4,3,7\n"
+        b"Total Fwd Packets,3,2,5\n"
+    )
+
+    table = parse_artifact_table(content, TOP_FEATURES_PATH)
+
+    assert table.columns == (
+        "feature_name",
+        "RandomForestClassifier",
+        "LSTM",
+        "total",
+    )
+
+    assert table.rows == (
+        ("Flow Duration", "4", "3", "7"),
+        ("Total Fwd Packets", "3", "2", "5"),
+    )
+
+    assert not table.truncated
+
+
+def test_empty_stacking_feature_report():
+    table = parse_artifact_table(
+        b'""\n',
+        TOP_FEATURES_PATH,
+    )
+
+    assert table.columns == ("feature_name",)
+    assert table.rows == ()
+
+
+def test_named_feature_index_remains_unchanged():
+    table = parse_artifact_table(
+        b"feature_name,RF,total\nDuration,2,2\n",
+        TOP_FEATURES_PATH,
+    )
+
+    assert table.columns == ("feature_name", "RF", "total")
+
+
+def test_ordinary_csv_still_rejects_unnamed_columns():
+    with pytest.raises(ArtifactError):
+        parse_artifact_table(
+            b",RF,total\nDuration,2,2\n",
+            "Example/Stacking/results.csv",
+        )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b",RF,,total\nDuration,2,3,5\n",
+        b",RF,RF,total\nDuration,2,3,5\n",
+        b",RF\nDuration,2\n",
+        b",feature_name,total\nDuration,2,2\n",
+        b",RF,total\nDuration,2\n",
+        b'""\nDuration\n',
+    ],
+)
+def test_invalid_feature_report_still_rejected(content):
+    with pytest.raises(ArtifactError):
+        parse_artifact_table(content, TOP_FEATURES_PATH)
+
+
+def test_feature_report_filesystem_reader_is_read_only(tmp_path):
+    path = tmp_path / TOP_FEATURES_PATH
+    path.parent.mkdir(parents=True)
+
+    original = b",RF,total\nFlow Duration,2,2\n"
+    path.write_bytes(original)
+
+    before = path.stat().st_mtime_ns
+
+    table = read_table(tmp_path, TOP_FEATURES_PATH)
+
+    assert table.columns == ("feature_name", "RF", "total")
+    assert path.read_bytes() == original
+    assert path.stat().st_mtime_ns == before
+
+
+def test_archive_audit_accepts_indexed_feature_report(tmp_path):
+    path = tmp_path / "results.zip"
+
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(
+            TOP_FEATURES_PATH,
+            ",RF,total\nFlow Duration,2,2\n",
         )
 
     report = audit_archive(path)

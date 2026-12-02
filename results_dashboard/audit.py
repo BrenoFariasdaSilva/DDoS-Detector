@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 from results_dashboard.catalog import classify
-from results_dashboard.readers import MAX_BYTES, parse_table
+from results_dashboard.readers import MAX_BYTES, parse_artifact_table
 
 
 def audit_archive(path: Path) -> dict:
@@ -47,7 +47,7 @@ def audit_archive(path: Path) -> dict:
                 if len(content) > MAX_BYTES:
                     continue
 
-                parse_table(content)
+                parse_artifact_table(content, member.filename)
                 validated[producer] += 1
 
             except (OSError, ValueError, csv.Error) as error:

@@ -6,7 +6,7 @@ import json
 import os
 import stat
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 
@@ -86,7 +86,12 @@ def read_bytes(
     return content
 
 
-def parse_table(content: bytes, max_rows: int = MAX_ROWS) -> Table:
+def parse_table(
+    content: bytes,
+    max_rows: int = MAX_ROWS,
+    *,
+    allow_feature_index: bool = False,
+) -> Table:
     """Parse one CSV snapshot without inventing malformed records."""
     if max_rows < 1:
         raise ValueError("max_rows must be positive")
@@ -98,6 +103,21 @@ def parse_table(content: bytes, max_rows: int = MAX_ROWS) -> Table:
 
     if not header:
         raise ArtifactError("CSV contains no header")
+
+    # stacking.py exports top-feature counts with an unnamed
+    # Pandas index. Interpret it as the feature-name column only
+    # when the artifact has been explicitly identified.
+    if allow_feature_index and header[0] == "":
+        if len(header) == 1:
+            if next(reader, None) is not None:
+                raise ArtifactError("Invalid empty feature report")
+
+            return Table(("feature_name",), (), False)
+
+        if "total" not in header[1:]:
+            raise ArtifactError("Invalid indexed feature report schema")
+
+        header[0] = "feature_name"
 
     if any(not item.strip() for item in header):
         raise ArtifactError("CSV contains empty column names")
@@ -124,9 +144,35 @@ def parse_table(content: bytes, max_rows: int = MAX_ROWS) -> Table:
     return Table(tuple(header), tuple(rows), truncated)
 
 
+def is_top_features_report(relative: str) -> bool:
+    """Recognize the run-specific feature-count CSV emitted by stacking."""
+    path = PurePosixPath(relative)
+    directories = {part.casefold() for part in path.parts[:-1]}
+    prefix, marker, run = path.name.casefold().rpartition("_top_features_run_")
+
+    return bool(
+        "stacking" in directories
+        and prefix
+        and marker
+        and run.endswith(".csv")
+        and run[:-4].isdigit()
+    )
+
+
+def parse_artifact_table(content: bytes, relative: str) -> Table:
+    """Parse a persisted CSV using its explicitly supported schema."""
+    return parse_table(
+        content,
+        allow_feature_index=is_top_features_report(relative),
+    )
+
+
 def read_table(root: Path, relative: str) -> Table:
-    """Load one bounded CSV result."""
-    return parse_table(read_bytes(root, relative))
+    """Load one bounded, schema-aware CSV result."""
+    return parse_artifact_table(
+        read_bytes(root, relative),
+        relative,
+    )
 
 
 def read_json(root: Path, relative: str) -> Any:
