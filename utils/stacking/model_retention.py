@@ -330,3 +330,21 @@ def prune_completed_classifier_models(
             print(f"[MODEL PRUNE] Not fully retired: {filename}: {exc}")
     print(f"[MODEL PRUNE] {'APPLY' if apply else 'PREVIEW'} | {summary['eligible']} eligible | {summary['deleted']} deleted | {summary['bytes'] / 1024**3:.3f} GiB {'released logically' if apply else 'eligible'} | {summary['retained']} candidate(s) not fully retired")
     return summary
+
+
+def completed_classifier_requires_retention(config: dict, experiment_mode: str, *, requires_model_artifact: bool = False) -> bool:
+    """Fail closed for unknown modes or configured fitted-model consumers.
+
+    The current grid fits each augmented ratio independently. Legacy augmented
+    testing and explicit artifact reconstruction retain their required models.
+    AutoML's separate best-model export is deliberately outside this policy.
+    """
+    stacking_cfg = config.get("stacking", {})
+    return (
+        experiment_mode not in {"original_only", "original_training_augmented_training"}
+        or requires_model_artifact
+        or stacking_cfg.get("keep_trained_models", False) is not False
+        or stacking_cfg.get("model_recovery", False)
+        or config.get("execution", {}).get("skip_train_if_model_exists", False)
+        or (experiment_mode == "original_only" and config.get("explainability", {}).get("enabled", False))
+    )

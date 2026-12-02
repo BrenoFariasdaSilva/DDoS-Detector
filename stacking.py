@@ -199,8 +199,12 @@ from utils.stacking import feature_artifact_loading
 from utils.stacking import automl_pipeline
 from utils.stacking import memory_lifecycle
 from utils.stacking import model_retention
+from utils.stacking.model_retention import completed_classifier_requires_retention as completed_classifier_requires_retention
 from utils.stacking import notification_coordinator
 from utils.stacking import runtime_recovery
+from utils.stacking.runtime_recovery import create_feature_process_runtime_skip_state as create_feature_process_runtime_skip_state
+from utils.stacking.runtime_recovery import mark_feature_process_runtime_skip as mark_feature_process_runtime_skip
+from utils.stacking.runtime_recovery import feature_process_runtime_skip_requested as feature_process_runtime_skip_requested
 from utils.stacking import experiment_transaction
 from utils.stacking import combined_orchestration
 from utils.stacking import dataset_evaluation
@@ -5206,22 +5210,6 @@ def cleanup_incomplete_stacking_model_transactions(models_directory: str, config
     )
 
 
-def completed_classifier_requires_retention(config: dict, experiment_mode: str, *, requires_model_artifact: bool = False) -> bool:
-    """Fail closed for unknown modes or configured fitted-model consumers.
-
-    The current grid fits each augmented ratio independently. Legacy augmented
-    testing and explicit artifact reconstruction retain their required models.
-    AutoML's separate best-model export is deliberately outside this policy.
-    """
-    stacking_cfg = config.get("stacking", {})
-    return (
-        experiment_mode not in {"original_only", "original_training_augmented_training"}
-        or requires_model_artifact
-        or stacking_cfg.get("keep_trained_models", False) is not False
-        or stacking_cfg.get("model_recovery", False)
-        or config.get("execution", {}).get("skip_train_if_model_exists", False)
-        or (experiment_mode == "original_only" and config.get("explainability", {}).get("enabled", False))
-    )
 
 
 def should_export_completed_classifier(config: dict, result_entry: dict, confusion_matrix_prefix: Optional[str], *, requires_model_artifact: bool = False) -> bool:
@@ -11011,31 +10999,10 @@ def await_feature_process_new_best_decision(task: dict, process_payload: dict) -
     return int(decision.value) == global_id  # Accept only positive exact-task decision as new best.
 
 
-def create_feature_process_runtime_skip_state(process_context: Any, tasks: List[dict]) -> dict:
-    """Delegate to :func:`runtime_recovery.create_feature_process_runtime_skip_state` using the active domain dependencies."""
-    return runtime_recovery.create_feature_process_runtime_skip_state(
-        process_context,
-        tasks,
-        _runtime=sys.modules[__name__],
-    )
 
 
-def mark_feature_process_runtime_skip(skip_state: Optional[dict], global_id: Optional[int]) -> bool:
-    """Delegate to :func:`runtime_recovery.mark_feature_process_runtime_skip` using the active domain dependencies."""
-    return runtime_recovery.mark_feature_process_runtime_skip(
-        skip_state,
-        global_id,
-        _runtime=sys.modules[__name__],
-    )
 
 
-def feature_process_runtime_skip_requested(task: dict, process_payload: dict) -> bool:
-    """Delegate to :func:`runtime_recovery.feature_process_runtime_skip_requested` using the active domain dependencies."""
-    return runtime_recovery.feature_process_runtime_skip_requested(
-        task,
-        process_payload,
-        _runtime=sys.modules[__name__],
-    )
 
 
 def feature_process_active_cancel_supported(task: dict) -> bool:
@@ -11049,9 +11016,7 @@ def feature_process_active_cancel_supported(task: dict) -> bool:
 def resolve_runtime_skip_command_target(command: Any, execution_id: str) -> Tuple[Optional[dict], str]:
     """Delegate to :func:`runtime_recovery.resolve_runtime_skip_command_target` using the active domain dependencies."""
     return runtime_recovery.resolve_runtime_skip_command_target(
-        command,
-        execution_id,
-        _runtime=sys.modules[__name__],
+        command, execution_id, registry=RUNTIME_COMBINATION_REGISTRY,
     )
 
 

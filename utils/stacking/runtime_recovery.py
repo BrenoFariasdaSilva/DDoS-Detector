@@ -5,7 +5,9 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
+from typing import Any, List, Optional, Protocol
+
+from utils.telegram_control import SkipCommand
 from collections.abc import Callable
 
 
@@ -346,23 +348,13 @@ def report_stacking_execution_failure(
         print(f"{_runtime.BackgroundColors.YELLOW}Telegram failure notification failed: {telegram_error}{_runtime.Style.RESET_ALL}")  # Log Telegram transport failure without replacing the primary error.
     return True  # Report that this failure consumed its local delivery attempt.
 
-def create_feature_process_runtime_skip_state(
-    process_context,
-    tasks,
-    *,
-    _runtime: RuntimeRecoveryRuntime,
-):
+def create_feature_process_runtime_skip_state(process_context: Any, tasks: List[dict]) -> dict:
     """Create spawn-safe runtime skip flags indexed by real global combination ID."""
 
     max_global_id = max((int(task["global_id"]) for task in tasks if task.get("global_id") is not None), default=0)
     return {"lock": process_context.RLock(), "flags": process_context.Array("b", [0] * (max_global_id + 1), lock=False)}
 
-def mark_feature_process_runtime_skip(
-    skip_state,
-    global_id,
-    *,
-    _runtime: RuntimeRecoveryRuntime,
-):
+def mark_feature_process_runtime_skip(skip_state: Optional[dict], global_id: Optional[int]) -> bool:
     """Mark one pending global ID as runtime-skipped for worker-side checks."""
 
     if skip_state is None or global_id is None:
@@ -375,12 +367,7 @@ def mark_feature_process_runtime_skip(
         flags[global_index] = 1
     return True
 
-def feature_process_runtime_skip_requested(
-    task,
-    process_payload,
-    *,
-    _runtime: RuntimeRecoveryRuntime,
-):
+def feature_process_runtime_skip_requested(task: dict, process_payload: dict) -> bool:
     """Return whether Telegram control marked this task skipped before fitting."""
 
     skip_state = process_payload.get("runtime_skip_state")
@@ -404,20 +391,28 @@ def feature_process_active_cancel_supported(
         return True
     return task.get("classifier_name") in _runtime.COOPERATIVE_CANCEL_CLASSIFIERS
 
+class SkipRegistry(Protocol):
+    """Only the read operations needed for resolving an incoming skip command."""
+
+    def get(self, execution_id: str, global_id: int) -> dict[str, Any] | None: ...
+
+    def find_by_metadata(self, execution_id: str, metadata: dict[str, Any]) -> list[dict[str, Any]]: ...
+
+
 def resolve_runtime_skip_command_target(
-    command,
-    execution_id,
+    command: SkipCommand,
+    execution_id: str,
     *,
-    _runtime: RuntimeRecoveryRuntime,
-):
+    registry: SkipRegistry,
+) -> tuple[dict[str, Any] | None, str]:
     """Resolve one parsed skip command against the current execution registry."""
 
     if command.execution_id != execution_id:
         return None, "foreign_execution"
     if command.combination_id is not None:
-        target = _runtime.RUNTIME_COMBINATION_REGISTRY.get(execution_id, command.combination_id)
+        target = registry.get(execution_id, command.combination_id)
         return target, "not_found" if target is None else "matched"
-    matches = _runtime.RUNTIME_COMBINATION_REGISTRY.find_by_metadata(execution_id, command.metadata or {})
+    matches = registry.find_by_metadata(execution_id, command.metadata or {})
     if not matches:
         return None, "not_found"
     if len(matches) > 1:
