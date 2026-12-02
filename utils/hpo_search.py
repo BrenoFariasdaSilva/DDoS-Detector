@@ -28,6 +28,7 @@ from classifiers.gradient_boosting import hpo_stage_capacity
 from classifiers.hpo_catalog import NEURAL_NAMES
 from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
+from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
 
 VERSION = 1
 
@@ -221,7 +222,8 @@ def available_jobs(requested):
 def run_search(dataset, representation, model_name, model, combinations, metric_fn, cache_root, export_root,
                results_path, dataset_name, *, linear_substitution=False, svm_max_iter=-1, n_jobs=1,
                parallel_trials=False, skip_existing=False, progress=print, hardware=None,
-               performance_config=None, metric_uses_config=False):
+               performance_config=None, metric_uses_config=False,
+               progress_callback: ProgressCallback | None = None):
     sequence_mode = model_name == 'LSTM'
     if sequence_mode and type(model).__module__ != 'lstm':
         raise ValueError('LSTM HPO requires the canonical shared LSTM estimator')
@@ -257,6 +259,7 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
         start = time.monotonic()
         jobs = available_jobs(n_jobs)
         progress(f'{prefix}: recovered {len(trials)}/{len(combinations)}, pending {len(pending)}, ETA unknown')
+        emit_progress(progress_callback, SearchProgress('recovered', len(trials), len(combinations), 0.0))
         if pending:
             X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
             y = dataset.y[dataset.sample]
@@ -293,6 +296,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
                 progress(f'{prefix}: durable {len(trials)}/{len(combinations)} trials, elapsed={time.monotonic()-start:.1f}s')
+                emit_progress(progress_callback, SearchProgress(
+                    'durable', len(trials), len(combinations), time.monotonic() - start))
             # A failed trial is not completion. Parallel successes are persisted even if another fails.
             failures = []
             with threadpool_limits(limits=1):
@@ -322,6 +327,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             meta = json.loads(manifest.read_text())
             valid_export = (meta.get('experiment') == experiment and meta.get('winner') == winner and
                             meta.get('bundle_sha256') == file_digest(bundle) and meta.get('identity') == identity)
+        emit_progress(progress_callback, SearchProgress(
+            'reuse' if valid_export else 'refit', len(trials), len(combinations), time.monotonic() - start))
         if not valid_export:
             X_train = dataset.X.iloc[dataset.train].loc[:, list(representation.inputs)]
             estimator = make_estimator(model, combinations[winner], linear_substitution, svm_max_iter, jobs)
