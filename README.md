@@ -219,7 +219,7 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 - Runtime controls: stacking supports skip/only combination rules, optional pending-sort by prior elapsed time, feature-set worker controls, low-memory mode, memory watcher diagnostics, and automatic OOM restart with exact skip rules.
 - Explainability: `stacking.py` includes SHAP, LIME, permutation importance, feature importance, PDP, ICE, and surrogate-model toggles under the `explainability` config section.
 - Data augmentation: `wgangp.py` implements conditional WGAN-GP generation for tabular flow features, with checkpoints, generated CSV output, and optional augmented-test evaluation in `stacking.py`.
-- Notifications: scripts integrate optional sound and Telegram notifications; `stacking.py` also starts an inbound Telegram listener for validated runtime control messages when configured.
+- Notifications: scripts integrate optional sound and Telegram notifications; `stacking.py` also starts an inbound Telegram listener for validated runtime control messages when configured. Standalone HPO reports recovery, durable trial milestones, final model publication and terminal outcomes via the shared outbound queue; see [HPO Telegram notifications](docs/hpo-telegram.md).
 
 ## Supported Classifiers
 
