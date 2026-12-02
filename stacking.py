@@ -78,6 +78,7 @@ from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
 from utils import run_metadata
+from utils import figure_export
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For getting the current date and time
 import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
@@ -4138,29 +4139,9 @@ def ensure_figure_min_4k_and_save(fig=None, path=None, dpi=None, **kwargs):
     :return: None
     """
 
-    fig = fig or plt.gcf()  # Use current figure when none provided
-
-    effective_dpi = dpi if dpi is not None else fig.get_dpi()  # Determine DPI for pixel computation
-
-    width_inch, height_inch = fig.get_size_inches()  # Get current figure size in inches
-
-    if width_inch * effective_dpi < 3840 or height_inch * effective_dpi < 2160:  # Verify if either dimension is below 4k
-        new_w = max(width_inch, 3840.0 / effective_dpi)  # Compute required width in inches to reach 4k at effective DPI
-        new_h = max(height_inch, 2160.0 / effective_dpi)  # Compute required height in inches to reach 4k at effective DPI
-        fig.set_size_inches(new_w, new_h)  # Resize figure in inches while preserving DPI
-
-    save_kwargs = dict(kwargs)  # Prepare kwargs for saving call
-
-    if dpi is not None:  # Verify whether caller explicitly provided DPI
-        save_kwargs["dpi"] = dpi  # Preserve caller DPI in save call
-
-    resolved_fig = fig  # Ensure we close the exact figure used for saving
-    if path is None:  # Verify that a valid path argument was provided
-        raise ValueError("path must be provided to save the figure")  # Raise explicit error when path is missing to avoid passing None to savefig
-    try:  # Save the figure to disk using provided kwargs
-        resolved_fig.savefig(path, **save_kwargs)  # Save the figure to disk using provided kwargs
-    finally:  # Ensure we close the figure to free memory regardless of save success
-        plt.close(resolved_fig)  # Close the figure to free memory
+    return figure_export.ensure_figure_min_4k_and_save(
+        plt, fig, path, dpi, **kwargs
+    )
 
 
 def plot_per_class_metric(metric_dict: dict, metric_name: str, output_path: str, dpi: int, fmt: str) -> None:

@@ -183,3 +183,33 @@ def test_linux_hardware_metadata(monkeypatch):
     assert run_metadata.get_hardware_specifications(psutil)["cpu_model"] == "Test CPU"
     monkeypatch.setattr(run_metadata, "open", Mock(side_effect=OSError))
     assert run_metadata.get_hardware_specifications(psutil)["cpu_model"] == "Unknown"
+def test_figure_export_resizes_and_closes():
+    from utils.figure_export import ensure_figure_min_4k_and_save
+
+    plot = Mock()
+    fig = plot.gcf.return_value
+    fig.get_size_inches.return_value = (8, 6)
+    fig.get_dpi.return_value = 100
+    ensure_figure_min_4k_and_save(plot, None, "figure.png", 200, bbox_inches="tight")
+    fig.set_size_inches.assert_called_once_with(19.2, 10.8)
+    fig.savefig.assert_called_once_with("figure.png", bbox_inches="tight", dpi=200)
+    plot.close.assert_called_once_with(fig)
+    fig.savefig.side_effect = OSError
+    with pytest.raises(OSError):
+        ensure_figure_min_4k_and_save(plot, fig, "bad.png")
+    assert plot.close.call_count == 2
+
+
+def test_figure_export_missing_path_and_no_unnecessary_resize():
+    from utils.figure_export import ensure_figure_min_4k_and_save
+
+    plot, fig = Mock(), Mock()
+    fig.get_size_inches.return_value = (40, 30)
+    fig.get_dpi.return_value = 100
+    with pytest.raises(ValueError, match="path must be provided"):
+        ensure_figure_min_4k_and_save(plot, fig)
+    plot.close.assert_not_called()
+    ensure_figure_min_4k_and_save(plot, fig, "ok.png")
+    fig.set_size_inches.assert_not_called()
+    fig.savefig.assert_called_once_with("ok.png")
+    plot.close.assert_called_once_with(fig)
