@@ -271,6 +271,7 @@ clean:
 DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-dashboard
 DASHBOARD_RESULTS_ROOT ?= $(CURDIR)/Datasets
 DASHBOARD_PORT ?= 8501
+DASHBOARD_HEADLESS ?= false
 
 ifeq ($(OS), Windows)
 DASHBOARD_PYTHON := $(DDOS_DASHBOARD_VENV)/Scripts/python.exe
@@ -284,11 +285,14 @@ dashboard-dependencies:
 	@"$(DASHBOARD_PYTHON)" -m pip install --disable-pip-version-check --no-user -r requirements-dashboard.txt
 	@"$(DASHBOARD_PYTHON)" -m pip check
 
-dashboard: export DDOS_RESULTS_ROOT := $(DASHBOARD_RESULTS_ROOT)
-dashboard: export PYTHONPATH := $(CURDIR)
-dashboard: dashboard-dependencies
+dashboards: export DDOS_RESULTS_ROOT := $(DASHBOARD_RESULTS_ROOT)
+dashboards: export PYTHONPATH := $(CURDIR)
+dashboards: dashboard-dependencies
 	@echo "Starting DDoS-Detector Results Dashboard..."
 	@echo "URL: http://127.0.0.1:$(DASHBOARD_PORT)"
-	@"$(DASHBOARD_PYTHON)" -m streamlit run results_dashboard/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=true --browser.gatherUsageStats=false
+	@"$(DASHBOARD_PYTHON)" -m streamlit run results_dashboard/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=$(DASHBOARD_HEADLESS) --server.showEmailPrompt=false --browser.serverAddress=127.0.0.1 --browser.serverPort=$(DASHBOARD_PORT) --browser.gatherUsageStats=false
 
-.PHONY: dashboard dashboard-dependencies
+# Backward-compatible launcher alias.
+dashboard: dashboards
+
+.PHONY: dashboard dashboards dashboard-dependencies

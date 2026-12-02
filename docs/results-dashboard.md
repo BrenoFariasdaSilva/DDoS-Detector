@@ -115,15 +115,18 @@ With dashboard dependencies installed:
 
 Start the dashboard directly from the repository root:
 
-    make dashboard
+    make dashboards
 
 The default URL is http://127.0.0.1:8501.
+The application automatically opens the system's default browser.
+The former `make dashboard` command remains available as an alias.
 
 Optional configuration:
 
     make dashboard-dependencies
-    make dashboard DASHBOARD_PORT=8502
-    make dashboard DASHBOARD_RESULTS_ROOT=/path/to/Datasets
+    make dashboards DASHBOARD_PORT=8502
+    make dashboards DASHBOARD_HEADLESS=true
+    make dashboards DASHBOARD_RESULTS_ROOT=/path/to/Datasets
 
 The independent dashboard environment is configurable through
 DDOS_DASHBOARD_VENV.
