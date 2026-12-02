@@ -13,6 +13,7 @@ import shutil
 import tempfile
 
 import numpy as np
+from utils.filesystem_sync import flush_and_sync, sync_directory
 
 
 def file_digest(path):
@@ -48,15 +49,10 @@ def atomic_pickle(path, value, protocol=pickle.HIGHEST_PROTOCOL):
     try:
         with os.fdopen(fd, 'wb') as stream:
             pickle.dump(value, stream, protocol=protocol)
-            stream.flush()
-            os.fsync(stream.fileno())
+            flush_and_sync(stream, os_module=os)
         os.replace(temporary, path)
         if os.name == 'posix':
-            directory = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+            sync_directory(path.parent, os_module=os)
     finally:
         if os.path.exists(temporary):
             os.unlink(temporary)

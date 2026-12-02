@@ -7,6 +7,8 @@ from pathlib import Path  # Resolve cache paths.
 import tempfile  # Stage same-directory summary files.
 from typing import Any, Callable, Dict, List, Optional, Tuple  # Preserve explicit callback annotations.
 
+from utils.filesystem_sync import flush_and_sync, sync_directory
+
 RUN_METRICS_FILENAME = "Run_Metrics.csv"  # Store the derived cross-run summary filename.
 EXPERIMENT_CONFIGURATION_COLUMNS = [  # Preserve non-result columns useful for identifying one experiment configuration.
     "experiment_mode",  # Include original versus augmented testing mode.
@@ -410,15 +412,10 @@ def write_rows_atomically(output_path: Path, header: List[str], rows: List[dict]
                     column: format_summary_value(row.get(column, "")) for column in header  # Format one field.
                 }
                 writer.writerow(output_row)  # Write one summary row.
-            temporary_file.flush()  # Flush Python buffers before replacement.
-            os.fsync(temporary_file.fileno())  # Synchronize staged bytes before replacement.
+            flush_and_sync(temporary_file, os_module=os)
         os.replace(temporary_path, output_path)  # Atomically publish the completed summary.
         if os.name != "nt":  # Synchronize directory metadata on POSIX platforms.
-            directory_descriptor = os.open(str(output_path.parent), os.O_RDONLY)  # Open destination directory.
-            try:  # Synchronize directory entry.
-                os.fsync(directory_descriptor)  # Flush rename metadata.
-            finally:  # Close directory descriptor.
-                os.close(directory_descriptor)  # Release directory descriptor.
+            sync_directory(str(output_path.parent), os_module=os)
     except Exception:  # Preserve original serialization or replacement failure.
         if os.path.exists(temporary_path):  # Remove incomplete staged summary.
             os.unlink(temporary_path)  # Delete the temporary summary file.

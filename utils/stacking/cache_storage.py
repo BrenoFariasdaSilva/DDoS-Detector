@@ -7,6 +7,9 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.filesystem_sync import flush_and_sync, sync_directory
+
+
 def get_cache_thread_lock(
     cache_path, *, _runtime,
 ):
@@ -344,11 +347,7 @@ def sync_cache_file_data(
     :return: None.
     """
 
-    cache_file.flush()  # Flush Python buffers before the rename boundary.
-    sync_function = getattr(_runtime.os, "fsync", None)  # Resolve the filesystem sync primitive when available.
-    if sync_function is None:  # Allow platforms without fsync to rely on close semantics.
-        return  # Return after the explicit flush.
-    sync_function(cache_file.fileno())  # Synchronize temp-file bytes before replacement.
+    flush_and_sync(cache_file, os_module=_runtime.os, optional=True)
 
 
 def sync_cache_parent_directory(
@@ -365,15 +364,16 @@ def sync_cache_parent_directory(
     if sync_function is None or _runtime.os.name == "nt":  # Use a guarded no-op on platforms without portable directory sync.
         return  # Return after the file replacement has completed.
 
-    directory_fd = None  # Store the parent directory descriptor for cleanup.
-    try:  # Attempt POSIX directory metadata synchronization.
-        directory_fd = _runtime.os.open(_runtime.os.path.dirname(_runtime.os.path.abspath(cache_path)), _runtime.os.O_RDONLY)  # Open the parent directory for metadata sync.
-        sync_function(directory_fd)  # Synchronize the directory entry created by os.replace.
-    except OSError:  # Treat unsupported directory synchronization as nonfatal portability behavior.
-        return  # Preserve the successful file replacement when directory sync is unsupported.
-    finally:  # Close the directory descriptor when one was opened.
-        if directory_fd is not None:  # Verify that the descriptor exists before closing.
-            _runtime.os.close(directory_fd)  # Close the parent directory descriptor.
+    try:
+        directory = _runtime.os.path.dirname(_runtime.os.path.abspath(cache_path))
+    except OSError:
+        return
+    sync_directory(
+        directory,
+        os_module=_runtime.os,
+        sync=sync_function,
+        ignore_open_sync_errors=True,
+    )
 
 
 def remove_cache_temporary_file(

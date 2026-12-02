@@ -27,6 +27,7 @@ from threadpoolctl import threadpool_limits
 from classifiers.gradient_boosting import hpo_stage_capacity
 from classifiers.hpo_catalog import NEURAL_NAMES
 from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estimator
+from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
 
@@ -138,11 +139,7 @@ def atomic_write(path, writer):
         with open(name, 'rb') as stream:
             os.fsync(stream.fileno())
         os.replace(name, path)
-        fd = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        sync_directory(path.parent, os_module=os)
     finally:
         if os.path.exists(name):
             os.unlink(name)

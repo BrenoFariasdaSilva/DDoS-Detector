@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path
 
 
@@ -100,11 +101,7 @@ def locked_generation(function):
 
 def _sync_directory(path):
     if os.name != 'nt':
-        fd = os.open(path, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        sync_directory(path, os_module=os)
 
 
 def atomic_pickle(path, *objects):
@@ -115,8 +112,7 @@ def atomic_pickle(path, *objects):
             temporary = Path(stream.name)
             for obj in objects:
                 pickle.dump(obj, stream, protocol=pickle.HIGHEST_PROTOCOL)
-            stream.flush()
-            os.fsync(stream.fileno())
+            flush_and_sync(stream, os_module=os)
         os.replace(temporary, path)
         _sync_directory(path.parent)
     finally:
