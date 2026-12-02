@@ -51,6 +51,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For CSV quoting options
@@ -230,8 +231,7 @@ def load_config_file(path: Optional[str]) -> Dict[str, Any]:
         if candidate is None or not candidate.exists():  # Return empty dict when no config file was found
             return {}  # No config file found
 
-        with open(candidate, "r", encoding="utf-8") as fh:  # Open the located config file for reading
-            return yaml.safe_load(fh) or {}  # Parse YAML and return dict (or empty dict if file is empty)
+        return configuration.read_yaml(candidate, yaml.safe_load)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -283,13 +283,7 @@ def deep_merge_dicts(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str
     """
     
     try:
-        result = dict(base)  # Start with a shallow copy of the base dictionary
-        for k, v in (override or {}).items():  # Iterate over all keys in the override dict
-            if k in result and isinstance(result[k], dict) and isinstance(v, dict):  # Recursively merge nested dicts
-                result[k] = deep_merge_dicts(result[k], v)  # Recurse into nested dict
-            else:  # Non-dict values are replaced by the override value
-                result[k] = v  # Assign override value directly
-        return result  # Return the merged dictionary
+        return configuration.merge_dicts(base, override, deep_merge_dicts, allow_empty_override=True)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

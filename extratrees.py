@@ -18,6 +18,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import configuration
 import argparse  # Parse command-line overrides
 import datetime  # Build timestamp metadata
 import json  # Serialize configuration metadata
@@ -100,11 +101,8 @@ def load_config_file(config_path: Optional[str]) -> dict:
     path = Path(config_path).expanduser()  # Normalize config path
     if not path.exists():  # Validate config file presence
         raise FileNotFoundError(f"Config file not found: {config_path}")  # Raise explicit missing-config error
-    with path.open("r", encoding="utf-8") as handle:  # Open YAML config with stable encoding
-        loaded = yaml.safe_load(handle) or {}  # Load YAML mapping or empty fallback
-    if not isinstance(loaded, dict):  # Validate YAML root shape
-        raise ValueError(f"Config file must contain a mapping: {config_path}")  # Raise explicit schema error
-    return loaded  # Return loaded config
+    loaded = configuration.read_yaml(path, yaml.safe_load)
+    return configuration.require_mapping(loaded, f"Config file must contain a mapping: {config_path}")
 
 
 def deep_merge_dicts(base: dict, override: dict) -> dict:
@@ -116,13 +114,7 @@ def deep_merge_dicts(base: dict, override: dict) -> dict:
     :return: Merged configuration dictionary.
     """
 
-    merged = dict(base)  # Copy base level
-    for key, value in (override or {}).items():  # Iterate override keys
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):  # Merge nested mappings recursively
-            merged[key] = deep_merge_dicts(merged[key], value)  # Store merged nested mapping
-        else:  # Replace scalar or mismatched values
-            merged[key] = value  # Store override value
-    return merged  # Return merged mapping
+    return configuration.merge_dicts(base, override, deep_merge_dicts, allow_empty_override=True)
 
 
 def parse_cli_args() -> argparse.Namespace:
@@ -253,11 +245,7 @@ def validate_n_jobs(value: Any, source: str) -> int:
     :return: Validated worker count.
     """
 
-    if isinstance(value, bool) or not isinstance(value, int):  # Reject booleans and non-integers
-        raise ValueError(f"{source} must be a non-zero integer")  # Raise explicit integer error
-    if value == 0:  # Reject unsupported zero workers
-        raise ValueError(f"{source} must be a non-zero integer")  # Raise explicit zero error
-    return int(value)  # Return normalized worker count
+    return int(configuration.validate_worker_count(value, f"{source} must be a non-zero integer", allow_negative=True))
 
 
 def validate_config(config: dict) -> None:

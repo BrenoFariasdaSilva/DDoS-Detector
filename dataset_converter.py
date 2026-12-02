@@ -54,6 +54,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import configuration
 import arff  # Liac-arff, used to save ARFF files
 import argparse  # For parsing command-line arguments
 import atexit  # For playing a sound when the program finishes
@@ -159,9 +160,8 @@ def load_config_file(path: str = "config.yaml") -> dict:  # Load YAML config if 
 
     try:  # Wrap file loading to report errors and fallback gracefully
         if verify_filepath_exists(path):  # Verify path existence
-            with open(path, "r", encoding="utf-8") as fh:  # Open file for reading
-                data = yaml.safe_load(fh) or {}  # Parse YAML safely
-                return data  # Return parsed config
+            data = configuration.read_yaml(path, yaml.safe_load)
+            return data
     except Exception as e:  # On error, log and notify via Telegram then return empty dict
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

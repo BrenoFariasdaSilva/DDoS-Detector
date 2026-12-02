@@ -61,6 +61,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import configuration
 import argparse  # For parsing CLI arguments
 import atexit  # For playing a sound when the program finishes
 from utils import runtime_timing
@@ -173,13 +174,7 @@ def deep_merge_dicts(base: dict, override: dict) -> dict:
     :return: A new dictionary resulting from deep merging override into base.
     """
 
-    result = dict(base)  # Create a shallow copy of base to avoid mutation
-    for k, v in (override or {}).items():  # Iterate over override entries
-        if k in result and isinstance(result[k], dict) and isinstance(v, dict):  # Verify both values are nested dicts
-            result[k] = deep_merge_dicts(result[k], v)  # Recursively merge nested dicts
-        else:  # Non-dict values are overwritten directly
-            result[k] = v  # Set override value in result
-    return result  # Return the merged dictionary
+    return configuration.merge_dicts(base, override, deep_merge_dicts, allow_empty_override=True)
 
 
 def load_config_file(path: str = "config.yaml") -> dict:
@@ -192,8 +187,7 @@ def load_config_file(path: str = "config.yaml") -> dict:
 
     if path and verify_filepath_exists(path):  # Verify the path is non-empty and the file exists
         try:  # Attempt to open and parse the YAML file
-            with open(path, "r", encoding="utf-8") as f:  # Open config file for reading
-                return yaml.safe_load(f) or {}  # Parse YAML safely and fallback to empty dict
+            return configuration.read_yaml(path, yaml.safe_load)
         except Exception:  # Ignore any parse or read errors and return empty dict
             return {}  # Return empty dict on parse failure
     return {}  # Return empty dict when file path is missing or file does not exist

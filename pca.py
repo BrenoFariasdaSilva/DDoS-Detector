@@ -53,6 +53,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import concurrent.futures  # For parallel execution
@@ -227,11 +228,8 @@ def load_config_file(path: str) -> dict:
         p = Path(path)  # Build Path object from the string path
         if not p.exists():  # Verify the file exists before attempting to load it
             raise FileNotFoundError(f"Config file not found: {path}")  # Raise descriptive error for missing config
-        with p.open("r", encoding="utf-8") as fh:  # Open the config file with UTF-8 encoding
-            data = yaml.safe_load(fh) or {}  # Parse YAML and default to empty dict if file is empty
-        if not isinstance(data, dict):  # Validate that the top-level structure is a mapping
-            raise ValueError("Configuration file must contain a YAML mapping at top level")  # Raise on invalid structure
-        return data  # Return the parsed config dict
+        data = configuration.read_yaml(p, yaml.safe_load)
+        return configuration.require_mapping(data, "Configuration file must contain a YAML mapping at top level")
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -291,15 +289,9 @@ def deep_merge_dicts(base: dict, override: dict) -> dict:
     """
 
     try:
-        if not isinstance(base, dict):  # If base is not a dict, override replaces it entirely
-            return override  # Return override directly when base is not a mapping
-        result = dict(base)  # Create a shallow copy of the base dictionary
-        for k, v in (override or {}).items():  # Iterate all override key-value pairs
-            if k in result and isinstance(result[k], dict) and isinstance(v, dict):  # Recurse when both values are dicts
-                result[k] = deep_merge_dicts(result[k], v)  # Recursively merge nested dicts
-            else:  # For non-dict values, override takes priority
-                result[k] = v  # Assign override value directly
-        return result  # Return the merged dictionary
+        if not isinstance(base, dict):
+            return override
+        return configuration.merge_dicts(base, override, deep_merge_dicts, allow_empty_override=True)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

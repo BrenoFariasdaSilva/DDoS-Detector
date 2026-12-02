@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import configuration
 import arff  # Liac-arff, used to load ARFF files
 import argparse  # For parsing command-line arguments
 import ast  # For safely evaluating Python literals
@@ -1663,8 +1664,7 @@ def load_config_file(config_path=None):
             return {}  # Return empty dict
         
         try:  # Try to load YAML file
-            with open(config_path, "r", encoding="utf-8") as f:  # Open config file
-                config = yaml.safe_load(f)  # Load YAML safely
+            config = configuration.read_yaml(config_path, yaml.safe_load, empty_mapping=False)
             return config or {}  # Return loaded config or empty dict
         except Exception as e:  # If loading fails
             print(f"{BackgroundColors.YELLOW}Warning: Failed to load config file {config_path}: {e}{Style.RESET_ALL}")
@@ -1684,13 +1684,7 @@ def deep_merge_dicts(base, override):
     """
 
     try:
-        result = dict(base)  # Copy base dictionary
-        for key, value in override.items():  # Iterate override items
-            if key in result and isinstance(result[key], dict) and isinstance(value, dict):  # Both are dicts
-                result[key] = deep_merge_dicts(result[key], value)  # Recursive merge
-            else:  # Not both dicts
-                result[key] = value  # Override value
-        return result  # Return merged dictionary
+        return configuration.merge_dicts(base, override, deep_merge_dicts)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -1706,9 +1700,7 @@ def validate_feature_extraction_n_jobs(value: Any, source: str = "evaluation.fea
     :return: Validated integer value.
     """
 
-    if isinstance(value, bool) or not isinstance(value, int) or value == 0 or value < -1:  # Accept only positive integers or the existing all-CPU convention.
-        raise ValueError(f"{source} must be -1 or an integer greater than 0")  # Reject invalid feature extraction parallelism values.
-    return value  # Return the validated independent feature extraction setting.
+    return configuration.validate_worker_count(value, f"{source} must be -1 or an integer greater than 0")
 
 
 def validate_training_progress_interval_minutes(value: Any, source: str = "evaluation.training_progress_interval_minutes") -> float:  # Validate the recurring classifier progress interval.

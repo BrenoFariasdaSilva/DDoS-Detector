@@ -44,6 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
+from utils import configuration
 import argparse
 
 def build_cli_parser():
@@ -388,8 +389,7 @@ def load_config_file(path: str = "config.yaml") -> Dict[str, Any]:
     cfg = {}
     cfg_path = Path(path)
     if cfg_path.exists():
-        with cfg_path.open("r", encoding="utf-8") as fh:
-            cfg = yaml.safe_load(fh) or {}
+        cfg = configuration.read_yaml(cfg_path, yaml.safe_load)
     return cfg
 
 

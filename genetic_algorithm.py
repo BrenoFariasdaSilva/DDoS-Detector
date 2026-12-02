@@ -58,6 +58,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For writing metrics/features CSVs
@@ -455,7 +456,7 @@ def load_config_file(config_path=None):
         try:  # Attempt to load the configuration file
             with open(config_path, "r") as f:  # Open configuration file
                 if config_path.endswith((".yaml", ".yml")):  # If YAML file
-                    return yaml.safe_load(f) or {}  # Load and return YAML content
+                    return configuration.parse_yaml(f, yaml.safe_load)  # Load and return YAML content
                 elif config_path.endswith(".env"):  # If .env file
                     return dotenv_values(config_path)  # Load and return .env content
         except Exception as e:  # If loading fails
@@ -479,13 +480,7 @@ def deep_merge_dicts(base, override):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        result = base.copy()  # Create copy of base dictionary
-        for key, value in override.items():  # Iterate through override items
-            if key in result and isinstance(result[key], dict) and isinstance(value, dict):  # If both are dicts
-                result[key] = deep_merge_dicts(result[key], value)  # Recursively merge
-            else:  # Otherwise
-                result[key] = value  # Override the value
-        return result  # Return merged dictionary
+        return configuration.merge_dicts(base, override, deep_merge_dicts, copy_method=True)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

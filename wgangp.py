@@ -64,6 +64,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import configuration
 import argparse  # For CLI argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For writing per-directory results CSV
@@ -2379,8 +2380,7 @@ def load_configuration(config_path: Optional[str] = None, cli_overrides: Optiona
 
         if path.exists():  # If a config file exists
             try:  # Try to load configuration from file
-                with open(path, "r") as f:  # Open config file for reading
-                    file_config = yaml.safe_load(f)  # Load YAML configuration
+                file_config = configuration.read_yaml(path, yaml.safe_load, encoding=None, empty_mapping=False)
                 if file_config:  # If config loaded successfully
                     generation_config = file_config.get("generation", {}) if isinstance(file_config, dict) else {}  # Read generation settings for legacy-key migration
                     if "force_regenerate_samples" not in generation_config and "force_new_samples" in generation_config:  # Preserve old custom configurations only when new key is absent
@@ -2415,13 +2415,7 @@ def deep_merge(base: Dict, override: Dict) -> Dict:
     """
 
     try:
-        result = base.copy()  # Create copy of base dictionary
-        for key, value in override.items():  # Iterate override keys
-            if key in result and isinstance(result[key], dict) and isinstance(value, dict):  # If both are dicts
-                result[key] = deep_merge(result[key], value)  # Recursively merge
-            else:  # Direct replacement
-                result[key] = value  # Override value
-        return result  # Return merged dictionary
+        return configuration.merge_dicts(base, override, deep_merge, copy_method=True)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
