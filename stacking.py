@@ -77,6 +77,7 @@ import ctypes  # For configuring Linux feature workers to terminate with their c
 from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
+from utils import run_metadata
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For getting the current date and time
 import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
@@ -3409,22 +3410,8 @@ def get_dataset_name(input_path):
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Extracting dataset name from CSV path: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        datasets_pos = input_path.find("/Datasets/")  # Find the position of "/Datasets/" in the path
-        if datasets_pos != -1:  # If "/Datasets/" is found in the path
-            after_datasets = input_path[datasets_pos + len("/Datasets/") :]  # Get the substring after "/Datasets/"
-            next_slash = after_datasets.find("/")  # Find the next "/"
-            if next_slash != -1:  # If there is another "/"
-                dataset_name = after_datasets[:next_slash]  # Take until the next "/"
-            else:  # If there is no other "/"
-                dataset_name = (
-                    after_datasets.split("/")[0] if "/" in after_datasets else after_datasets
-                )  # No more "/", take the first part if any
-        else:  # If "/Datasets/" is not found in the path
-            dataset_name = os.path.basename(input_path)  # Fallback to basename if "Datasets" not in path
-
-        return dataset_name  # Return the dataset name
+        )
+        return run_metadata.get_dataset_name(input_path)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -9615,43 +9602,8 @@ def get_hardware_specifications():
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        system = platform.system()  # Identify OS type
-
-        try:  # Try to fetch real CPU model using OS-specific methods
-            if system == "Windows":  # Windows: use WMIC
-                out = subprocess.check_output("wmic cpu get Name", shell=True).decode(errors="ignore")  # Run WMIC
-                cpu_model = out.strip().split("\n")[1].strip()  # Extract model line
-
-            elif system == "Linux":  # Linux: read from /proc/cpuinfo
-                cpu_model = "Unknown"  # Default
-                with open("/proc/cpuinfo") as f:  # Open cpuinfo
-                    for line in f:  # Iterate lines
-                        if "model name" in line:  # Model name entry
-                            cpu_model = line.split(":", 1)[1].strip()  # Extract name
-                            break  # Stop after first match
-
-            elif system == "Darwin":  # MacOS: use sysctl
-                out = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"])  # Run sysctl
-                cpu_model = out.decode().strip()  # Extract model string
-
-            else:  # Unsupported OS
-                cpu_model = "Unknown"  # Fallback
-
-        except Exception:  # If any method fails
-            cpu_model = "Unknown"  # Fallback on failure
-
-        cores = psutil.cpu_count(logical=False)  # Physical core count
-        ram_gb = round(psutil.virtual_memory().total / (1024**3), 1)  # Total RAM in GB
-        os_name = f"{platform.system()} {platform.release()}"  # OS name + version
-
-        return {  # Build final dictionary
-            "cpu_model": cpu_model,  # CPU model string
-            "cores": cores,  # Physical cores
-            "ram_gb": ram_gb,  # RAM in gigabytes
-            "os": os_name,  # Operating system
-        }
+        )
+        return run_metadata.get_hardware_specifications(psutil, platform, subprocess)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

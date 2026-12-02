@@ -127,3 +127,59 @@ def test_truncate_value(value, expected):
     from utils.numeric_formatting import truncate_value
 
     assert truncate_value(value) == expected
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("/repo/Datasets/CICDDoS2019/01-12/file.csv", "CICDDoS2019"),
+     ("/Datasets/LATAM DDoS IoT", "LATAM DDoS IoT"),
+     ("/Datasets/", ""), ("Datasets/test.csv", "test.csv"),
+     ("/tmp/folder/", "")],
+)
+def test_dataset_name(path, expected):
+    from utils.run_metadata import get_dataset_name
+
+    assert get_dataset_name(path) == expected
+
+
+@pytest.mark.parametrize(
+    ("system", "output", "expected"),
+    [("Windows", b"Name\nTest CPU\n", "Test CPU"),
+     ("Darwin", b"Apple M1\n", "Apple M1"), ("Other", b"", "Unknown"),
+     ("Windows", b"malformed", "Unknown")],
+)
+def test_hardware_metadata(monkeypatch, system, output, expected):
+    import psutil
+
+    from utils import run_metadata
+
+    monkeypatch.setattr(run_metadata.platform, "system", lambda: system)
+    monkeypatch.setattr(run_metadata.platform, "release", lambda: "test")
+    command = Mock(return_value=output)
+    monkeypatch.setattr(run_metadata.subprocess, "check_output", command)
+    monkeypatch.setattr(psutil, "cpu_count", Mock(return_value=4))
+    monkeypatch.setattr(psutil, "virtual_memory", Mock(
+        return_value=Mock(total=8 * 1024**3)
+    ))
+    assert run_metadata.get_hardware_specifications(psutil) == {
+        "cpu_model": expected, "cores": 4, "ram_gb": 8.0, "os": f"{system} test"
+    }
+    if system == "Darwin":
+        command.assert_called_once_with(["sysctl", "-n", "machdep.cpu.brand_string"])
+    elif system == "Windows":
+        command.assert_called_once_with("wmic cpu get Name", shell=True)
+    else:
+        command.assert_not_called()
+
+
+def test_linux_hardware_metadata(monkeypatch):
+    from unittest.mock import mock_open
+    import psutil
+
+    from utils import run_metadata
+
+    monkeypatch.setattr(run_metadata.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(
+        run_metadata, "open", mock_open(read_data="model name : Test CPU\n"), raising=False
+    )
+    assert run_metadata.get_hardware_specifications(psutil)["cpu_model"] == "Test CPU"
+    monkeypatch.setattr(run_metadata, "open", Mock(side_effect=OSError))
+    assert run_metadata.get_hardware_specifications(psutil)["cpu_model"] == "Unknown"

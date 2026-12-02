@@ -57,6 +57,7 @@ import csv  # For CSV quoting options
 from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
+from utils import run_metadata
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For finding exported model files
@@ -1051,43 +1052,8 @@ def get_hardware_specifications():
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        system = platform.system()  # Identify OS type
-
-        try:  # Try to fetch real CPU model using OS-specific methods
-            if system == "Windows":  # Windows: use WMIC
-                out = subprocess.check_output("wmic cpu get Name", shell=True).decode(errors="ignore")  # Run WMIC
-                cpu_model = out.strip().split("\n")[1].strip()  # Extract model line
-
-            elif system == "Linux":  # Linux: read from /proc/cpuinfo
-                cpu_model = "Unknown"  # Default
-                with open("/proc/cpuinfo") as f:  # Open cpuinfo
-                    for line in f:  # Iterate lines
-                        if "model name" in line:  # Model name entry
-                            cpu_model = line.split(":", 1)[1].strip()  # Extract name
-                            break  # Stop after first match
-
-            elif system == "Darwin":  # MacOS: use sysctl
-                out = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"])  # Run sysctl
-                cpu_model = out.decode().strip()  # Extract model string
-
-            else:  # Unsupported OS
-                cpu_model = "Unknown"  # Fallback
-
-        except Exception:  # If any method fails
-            cpu_model = "Unknown"  # Fallback on failure
-
-        cores = psutil.cpu_count(logical=False)  # Physical core count
-        ram_gb = round(psutil.virtual_memory().total / (1024**3), 1)  # Total RAM in GB
-        os_name = f"{platform.system()} {platform.release()}"  # OS name + version
-
-        return {  # Build final dictionary
-            "cpu_model": cpu_model,  # CPU model string
-            "cores": cores,  # Physical cores
-            "ram_gb": ram_gb,  # RAM in gigabytes
-            "os": os_name,  # Operating system
-        }
+        )
+        return run_metadata.get_hardware_specifications(psutil, platform, subprocess)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
