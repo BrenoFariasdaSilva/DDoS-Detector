@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import dataset_readers
 from utils import label_detection
 from utils import file_discovery
 from utils import feature_names
@@ -5339,16 +5340,7 @@ def load_arff_with_scipy(input_path: str, config=None) -> pd.DataFrame:
             config=config
         )  # Output the verbose message
 
-        data, meta = scipy_arff.loadarff(input_path)  # Load the ARFF file using scipy
-        df = pd.DataFrame(data)  # Convert the loaded data to a DataFrame
-
-        for col in df.columns:  # Iterate through each column in the DataFrame
-            if df[col].dtype == object:  # If column contains byte/string data
-                df[col] = df[col].apply(
-                    lambda x: x.decode("utf-8") if isinstance(x, bytes) else x
-                )  # Decode bytes to strings
-
-        return df  # Return the DataFrame with decoded strings
+        return dataset_readers.read_scipy_arff(input_path, scipy_arff.loadarff, pd.DataFrame)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -5373,10 +5365,7 @@ def load_arff_with_liac(input_path: str, config=None) -> pd.DataFrame:
             config=config
         )  # Output the verbose message
 
-        with open(input_path, "r", encoding="utf-8") as f:  # Open the ARFF file for reading
-            data = arff.load(f)  # Load using liac-arff
-
-        return pd.DataFrame(data["data"], columns=pd.Index([attr[0] for attr in data["attributes"]]))  # Convert to DataFrame
+        return dataset_readers.read_liac_arff(input_path, arff.load, pd.DataFrame, pd.Index)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -5534,11 +5523,9 @@ def load_augmented_dataset(file_path: str, config=None) -> Optional[pd.DataFrame
 
         df = dispatch_format_loader(file_path, file_format, config=config)  # Dispatch to the appropriate loader
 
-        df.columns = df.columns.str.strip()  # Clean column names by stripping leading/trailing whitespace
-
-        if df.shape[1] < 2:  # If there are less than 2 columns
-            print(f"{BackgroundColors.RED}Augmented dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}")
-            return None  # Return None
+        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}Augmented dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        if df is None:
+            return None
 
         return df  # Return the loaded DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -5579,11 +5566,9 @@ def load_dataset(file_path: str, config=None) -> Optional[pd.DataFrame]:
 
         df = dispatch_format_loader(file_path, file_format, config=config)  # Dispatch to the appropriate loader
 
-        df.columns = df.columns.str.strip()  # Clean column names by stripping leading/trailing whitespace
-
-        if df.shape[1] < 2:  # If there are less than 2 columns
-            print(f"{BackgroundColors.RED}Dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}")
-            return None  # Return None
+        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}Dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        if df is None:
+            return None
 
         return df  # Return the loaded DataFrame
     except Exception as e:

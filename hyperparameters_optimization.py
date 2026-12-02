@@ -44,6 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
+from utils import dataset_readers
 from utils import file_discovery
 from utils import feature_names
 from utils import dataframe_reporting
@@ -945,11 +946,9 @@ def load_dataset(csv_path):
 
         df = pd.read_csv(csv_path, low_memory=LOW_MEMORY)  # Load the dataset using the configured low_memory setting
 
-        df.columns = df.columns.str.strip()  # Clean column names by stripping leading/trailing whitespace
-
-        if df.shape[1] < 2:  # If there are less than 2 columns
-            print(f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}")  # Print error message
-            return None  # Return None
+        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        if df is None:
+            return None
 
         return df  # Return the loaded DataFrame
     except Exception as e:

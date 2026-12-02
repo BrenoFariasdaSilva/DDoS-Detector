@@ -58,6 +58,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import dataset_readers
 from utils import file_discovery
 from utils import feature_names
 from utils import dataframe_reporting
@@ -1398,14 +1399,9 @@ def load_dataset(csv_path):
 
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
-        df.columns = df.columns.str.strip()  # Clean column names by stripping leading/trailing whitespace
-        df.columns = [
-            normalize_feature_name(col) for col in df.columns
-        ]  # Normalize feature names by stripping, replacing spaces, and lowercasing
-
-        if df.shape[1] < 2:  # If there are less than 2 columns
-            print(f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}")
-            return None  # Return None
+        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}", normalize=normalize_feature_name)
+        if df is None:
+            return None
 
         return df  # Return the loaded DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
