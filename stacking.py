@@ -193,6 +193,7 @@ from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFA
 from utils.stacking import defaults
 from utils.stacking import cli_config
 from utils.stacking import dataset_metadata
+from utils.stacking import notifications
 from utils.stacking.planning import models_for_feature, FEATURE_SET_WORKER_KEYS, build_evaluation_plan, build_feature_process_metadata, resolve_feature_set_worker_key, retain_stacking_classifier_plan  # Re-export pure evaluation planning utilities.
 from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
     write_run_metrics_summary,  # Import the utility-owned summary writer.
@@ -12770,16 +12771,15 @@ def build_telegram_combination_header(name, model_name, augmentation_ratio=None,
     :return: Human-readable combination header string.
     """
     
-    feature_label = "PCA" if name == "PCA Components" else name  # Normalize PCA wording for compact progress labels
-    hyperparameter_label = "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"  # Build explicit HP mode label
-    augmentation_label = f"Training Augmentation Ratio = {augmentation_ratio:.2f}" if augmentation_ratio is not None else "Original Training Data"  # Build the active training-mode label.
-    parts = [feature_label, hyperparameter_label, augmentation_label]  # Build configuration label in the expected order
-    if experiment_run is not None:  # Add run context only when the caller provides it.
-        parts.insert(0, f"Run {parse_persisted_experiment_run_value(experiment_run, 'experiment_run')}")  # Prefix the visible run index.
-    if include_model:  # Add classifier name only where the caller expects legacy trailing model identity.
-        parts.append(model_name)  # Append classifier name to preserve existing default header format.
-    
-    return " - ".join(parts)
+    return notifications.build_telegram_combination_header(
+        name,
+        model_name,
+        augmentation_ratio,
+        hyperparameters_enabled,
+        include_model,
+        experiment_run,
+        parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
+    )
 
 
 def build_cached_telegram_result_messages(cached_result, feature_set_name, model_name, augmentation_ratio, hyperparameters_enabled, execution_mode_str):  # Build established cache summary and Telegram text from one persisted result
@@ -12795,22 +12795,20 @@ def build_cached_telegram_result_messages(cached_result, feature_set_name, model
     :return: Tuple containing console summary and Telegram message.
     """
 
-    combination_header = build_telegram_combination_header(feature_set_name, model_name, augmentation_ratio, hyperparameters_enabled, experiment_run=cached_result.get("experiment_run"))  # Reuse the established evaluation label with row run metadata.
-    cached_execution_mode = cached_result.get("execution_mode", execution_mode_str)  # Resolve execution mode from the persisted row
-    evaluation_mode = str(cached_execution_mode).replace("_", " ").title().replace(" ", "") if cached_execution_mode else "SeparateFiles"  # Preserve the established CamelCase mode label
-    acc = cached_result.get("accuracy", "N/A")  # Recover persisted accuracy
-    prec = resolve_result_metric_float(cached_result, "weighted_precision")  # Recover canonical weighted precision with legacy read fallback.
-    rec = resolve_result_metric_float(cached_result, "weighted_recall")  # Recover canonical weighted recall with legacy read fallback.
-    f1 = resolve_result_metric_float(cached_result, "weighted_f1_score")  # Recover authoritative weighted F1 with legacy read fallback.
-    macro_f1 = resolve_result_metric_float(cached_result, "macro_f1_score")  # Recover macro F1 when available.
-    fpr = cached_result.get("fpr", "N/A")  # Recover persisted false-positive rate
-    fnr = cached_result.get("fnr", "N/A")  # Recover persisted false-negative rate
-    cached_elapsed = cached_result.get("elapsed_time_s", 0)  # Recover persisted elapsed seconds
-    cached_elapsed = int(round(float(cached_elapsed))) if cached_elapsed is not None else 0  # Normalize persisted elapsed seconds for display
-    cached_human_time = calculate_execution_time(cached_elapsed)  # Format elapsed time through the established duration formatter
-    cached_msg = f"{BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}: Mode {BackgroundColors.CYAN}{evaluation_mode}{BackgroundColors.GREEN} | Weighted F1-Score {BackgroundColors.CYAN}{format_result_value(f1)}{BackgroundColors.GREEN} | Macro F1-Score: {BackgroundColors.CYAN}{format_result_value(macro_f1)}{BackgroundColors.GREEN} | Accuracy: {BackgroundColors.CYAN}{acc}{BackgroundColors.GREEN} | Weighted Precision: {BackgroundColors.CYAN}{format_result_value(prec)}{BackgroundColors.GREEN} | Weighted Recall: {BackgroundColors.CYAN}{format_result_value(rec)}{BackgroundColors.GREEN} | FPR: {BackgroundColors.CYAN}{fpr}{BackgroundColors.GREEN} | FNR: {BackgroundColors.CYAN}{fnr}{BackgroundColors.GREEN} | Training Time: {BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN} | Execution Time: {BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN} | Total Time: {BackgroundColors.CYAN}{cached_human_time}{BackgroundColors.GREEN} ({BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN}){Style.RESET_ALL}"  # Report explicit averaging semantics for recovered results.
-    telegram_msg = f"[CACHE] Recovered saved result without fit, prediction, or metric recomputation | {combination_header}\n{cached_msg}"  # Preserve the existing cache notification wording
-    return cached_msg, telegram_msg  # Return identical console and Telegram representations
+    return notifications.build_cached_telegram_result_messages(
+        cached_result,
+        feature_set_name,
+        model_name,
+        augmentation_ratio,
+        hyperparameters_enabled,
+        execution_mode_str,
+        BackgroundColors=BackgroundColors,
+        Style=Style,
+        build_telegram_combination_header=build_telegram_combination_header,
+        calculate_execution_time=calculate_execution_time,
+        format_result_value=format_result_value,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def find_metric_comparison_baselines(task: dict, cache_dict: dict) -> list:
@@ -22462,80 +22460,21 @@ def build_telegram_pipeline_summary(config: Optional[dict], dataset_path: Option
     """
 
     try:
-        if config is None:
-            config = CONFIG
-
-        execution_cfg = config.get("execution", {})
-        stacking_cfg = config.get("stacking", {})
-        methods_cfg = stacking_cfg.get("methods", {})
-        feature_sets_cfg = stacking_cfg.get("feature_sets_config", {})
-
-        available_classifiers = list(classifier_catalog.STACKING_NAMES) + [name for name in classifier_catalog.OPTIONAL_STACKING_NAMES if name in (config.get("stacking", {}).get("enabled_classifiers") or [])]  # Mirror the classifier identities and order exposed by the model factory
-        configured_classifiers = stacking_cfg.get("enabled_classifiers", None)  # Read the optional classifier filter with model-factory fallback semantics
-        enabled_classifiers = [name for name in available_classifiers if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")] if configured_classifiers is None else [name for name in available_classifiers if name in list(dict.fromkeys(configured_classifiers))]  # Match model-factory defaults while requiring explicit neural selection
-        disabled_classifiers = [name for name in available_classifiers if name not in enabled_classifiers]  # Resolve classifiers excluded from this execution
-        feature_methods = []
-        if feature_sets_cfg.get("use_full", True):
-            feature_methods.append("Full")
-        if feature_sets_cfg.get("use_pca", True):
-            feature_methods.append("PCA")
-        if feature_sets_cfg.get("use_rfe", True):
-            feature_methods.append("RFE")
-        if feature_sets_cfg.get("use_ga", True):
-            feature_methods.append("GA")
-        if feature_sets_cfg.get("use_extra_trees", True):  # Include Extra Trees in startup feature-method summary
-            feature_methods.append("Extra Trees")  # Report Extra Trees as an enabled feature-selection method
-
-        explicit_features = feature_sets_cfg.get("explicit_features", []) or []
-        if explicit_features:
-            feature_methods.append(f"Explicit({len(explicit_features)})")
-
-        feature_selection_enabled = methods_cfg.get("feature_selection", True)
-        hyperparameters_enabled = methods_cfg.get("hyperparameter_optimization", True)
-        augmentation_enabled = methods_cfg.get("augmentation", True)
-        automl_enabled = methods_cfg.get("automl", True)
-        stacking_enabled = methods_cfg.get("stacking", True)
-        test_data_augmentation = execution_cfg.get("test_data_augmentation", True)
-        augmentation_ratios = stacking_cfg.get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00])
-        experiment_runs = validate_experiment_runs(stacking_cfg.get("experiment_runs", 1))  # Resolve repeated runs for the consolidated startup notification
-        feature_set_workers = validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers", None))  # Resolve persistent process configuration for startup notification
-        skip_rules = tuple(stacking_cfg.get("compiled_skip_combinations", ()))  # Read compiled skip rules for startup notification.
-        skip_source = stacking_cfg.get("skip_combinations_source", "Default")  # Read resolved skip-rule source for startup notification.
-        only_rules = tuple(stacking_cfg.get("compiled_only_combinations", ()))  # Read compiled allowlist rules for startup notification.
-        only_source = stacking_cfg.get("only_combinations_source", "Default")  # Read resolved allowlist source for startup notification.
-        auto_restart_on_oom = bool(stacking_cfg.get("auto_restart_on_oom", True))  # Read OOM restart toggle for startup notification.
-        model_recovery_enabled = bool(stacking_cfg.get("model_recovery", False))  # Read recovery notification state.
-        rerun_cached_experiment_count = resolve_cached_rerun_count(config)  # Read cache-driven rerun count for startup notification.
-        execution_id = ensure_execution_id(config)  # Resolve the stable top-level execution identity for startup visibility.
-
-        dataset_display = dataset_path if dataset_path else "config.yaml (default)"  # Resolve the effective dataset source for the consolidated notification
-        resolved_mode = classification_mode or execution_cfg.get("execution_mode", "both")  # Resolve one authoritative execution mode label
-        lines = [  # Assemble the complete startup configuration in display order
-            f"Dataset: {dataset_display}",  # Report every resolved dataset path
-            f"Dataset name: {dataset_name}" if dataset_name else None,  # Report every resolved dataset identity when available
-            f"Execution ID: {execution_id}",  # Report copyable top-level execution identity.
-            f"Execution mode: {resolved_mode}",  # Report the authoritative classification mode once
-            f"Experiment runs: {experiment_runs}",  # Report repeated-run count in the first Telegram summary
-            f"Rerun cached experiments: {rerun_cached_experiment_count if rerun_cached_experiment_count else 'OFF'}",  # Report requested complete cached reruns.
-            f"Methods: Feature Selection: {'ON' if feature_selection_enabled else 'OFF'}, Hyperparameters: {'ON' if hyperparameters_enabled else 'OFF'}, Data Augmentation: {'ON' if augmentation_enabled else 'OFF'}, AutoML: {'ON' if automl_enabled else 'OFF'}, Stacking: {'ON' if stacking_enabled else 'OFF'}",  # Report all pipeline method toggles
-            f"Enabled classifiers: {', '.join(enabled_classifiers) if enabled_classifiers else 'None'}",  # Report classifiers instantiated by the model factory
-            f"Disabled classifiers: {', '.join(disabled_classifiers) if disabled_classifiers else 'None'}",  # Report classifiers excluded from the model factory
-            f"Feature selection methods: {', '.join(feature_methods) if feature_methods else 'None'}",  # Report the configured feature-set strategies
-            f"Feature-set workers: full={feature_set_workers['full']}, ga={feature_set_workers['ga']}, pca={feature_set_workers['pca']}, rfe={feature_set_workers['rfe']}, extra_trees={feature_set_workers['extra_trees']} | start method: {FEATURE_PROCESS_START_METHOD}",  # Report process isolation configuration
-            f"Auto-restart on OOM: {'ON' if auto_restart_on_oom else 'OFF'}",  # Report OOM restart setting.
-            f"Historical model recovery: {'ON' if model_recovery_enabled else 'OFF'}",  # Report recovery state.
-            f"Skip combinations: {len(skip_rules)} rule(s) from {skip_source}" + (f" | {', '.join(rule.canonical for rule in skip_rules)}" if skip_rules else ""),  # Report skip-rule source and normalized rules.
-            f"Only combinations: {len(only_rules)} rule(s) from {only_source}" + (f" | {', '.join(rule.canonical for rule in only_rules)}" if only_rules else ""),  # Report allowlist source and normalized rules.
-            f"Test data augmentation: {'ON' if test_data_augmentation else 'OFF'}",  # Report the independent augmented-test toggle
-        ]
-
-        if augmentation_enabled and test_data_augmentation:
-            lines.append(f"Data augmentation ratios: {', '.join(f'{int(r * 100)}%' for r in augmentation_ratios)}")  # Report configured ratios without Python list formatting
-
-        if include_attack_types and attack_types_list:
-            lines.append(f"Attack types: {len(attack_types_list)} attack types: {', '.join(str(a) for a in attack_types_list)}")
-
-        return [line for line in lines if line]
+        return notifications.build_telegram_pipeline_summary(
+            config,
+            dataset_path,
+            dataset_name,
+            classification_mode,
+            attack_types_list,
+            include_attack_types,
+            CONFIG=CONFIG,
+            FEATURE_PROCESS_START_METHOD=FEATURE_PROCESS_START_METHOD,
+            classifier_catalog=classifier_catalog,
+            ensure_execution_id=ensure_execution_id,
+            resolve_cached_rerun_count=resolve_cached_rerun_count,
+            validate_experiment_runs=validate_experiment_runs,
+            validate_feature_set_workers=validate_feature_set_workers,
+        )
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
