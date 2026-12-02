@@ -105,7 +105,8 @@ class GradientTrainingTests(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[1]
         tree = ast.parse((root / 'stacking.py').read_text())
-        defaults = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config')
+        defaults_tree = ast.parse((root / 'utils' / 'stacking' / 'defaults.py').read_text())
+        defaults = next(n for n in defaults_tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config')
         settings = next(value for node in ast.walk(defaults) if isinstance(node, ast.Dict)
                         for key, value in zip(node.keys, node.values)
                         if isinstance(key, ast.Constant) and key.value == 'gradient_boosting_performance')
