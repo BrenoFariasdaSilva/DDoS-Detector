@@ -198,6 +198,7 @@ from utils.stacking import feature_artifact_loading
 from utils.stacking import automl_pipeline
 from utils.stacking import memory_lifecycle
 from utils.stacking import model_retention
+from utils.stacking import notification_coordinator
 from utils.stacking import combined_orchestration
 from utils.stacking import dataset_evaluation
 from utils.stacking import worker_lifecycle
@@ -8664,97 +8665,42 @@ def persist_best_result_artifacts_safely(result_entry: dict, y_true: Any, y_pred
 
 
 def register_known_best_result(result_entry: dict) -> None:
-    """
-    Register one known result without sending notifications.
-
-    :param result_entry: Result entry already known to the execution.
-    :return: None.
-    """
-
-    dataset_identity = resolve_result_dataset_identity(result_entry)  # Resolve exact result-row dataset identity.
-    f1_value = resolve_result_metric_float(result_entry, "weighted_f1_score")  # Resolve comparable weighted F1 value with legacy read fallback.
-    if dataset_identity is None or f1_value is None:  # Ignore rows without comparable dataset and F1.
-        return  # Leave best state unchanged.
-    current_best = NEW_BEST_RESULTS_BY_DATASET.get(dataset_identity)  # Read current dataset best state.
-    current_f1 = resolve_result_metric_float(current_best, "weighted_f1_score") if isinstance(current_best, dict) else None  # Resolve current best weighted F1.
-    if current_f1 is None or f1_value > current_f1:  # Use strict F1 improvement for state updates.
-        NEW_BEST_RESULTS_BY_DATASET[dataset_identity] = copy.deepcopy(result_entry)  # Store an isolated copy of the authoritative row.
+    """Delegate to :func:`notification_coordinator.register_known_best_result` using the active domain dependencies."""
+    return notification_coordinator.register_known_best_result(
+        result_entry,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def initialize_new_best_result_state(reference_path: str, cache_dict: Optional[dict], config: Optional[dict] = None) -> None:
-    """
-    Initialize dataset best state from authoritative loaded result sources.
-
-    :param reference_path: Dataset file or directory path used by active result storage.
-    :param cache_dict: Cache mapping loaded by the active execution flow.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Preserve established configuration fallback.
-        config = CONFIG  # Use global configuration.
-    with NEW_BEST_RESULTS_LOCK:  # Serialize initialization with result completion notifications.
-        for known_result in (cache_dict or {}).values():  # Seed from cache rows the active flow loaded.
-            if isinstance(known_result, dict):  # Accept only result mappings.
-                register_known_best_result(known_result)  # Register without notification.
-        for final_path in (get_stacking_results_file_path(reference_path, config=config), Path(get_cache_backup_path(str(get_stacking_results_file_path(reference_path, config=config))))):  # Include active final result and backup when present.
-            if not final_path.is_file():  # Skip absent final sources.
-                continue  # Move to the next source.
-            try:  # Keep legacy final read failures nonfatal.
-                final_df = read_validated_final_results_file(str(final_path), config=config)  # Read through production final-result validation.
-                for final_result in deserialize_cache_dataframe(normalize_cache_dataframe(final_df, config=config)).values():  # Convert final rows into production result entries.
-                    register_known_best_result(final_result)  # Register without notification.
-            except Exception as exc:  # Report unusable final source without blocking experiments.
-                print(f"{BackgroundColors.YELLOW}Warning: New-best initialization skipped final result source {BackgroundColors.CYAN}{final_path}{BackgroundColors.YELLOW}: {exc}{Style.RESET_ALL}")  # Log skipped historical source.
+    """Delegate to :func:`notification_coordinator.initialize_new_best_result_state` using the active domain dependencies."""
+    return notification_coordinator.initialize_new_best_result_state(
+        reference_path,
+        cache_dict,
+        config,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def notify_new_best_result_if_applicable(result_entry: dict, y_true: Any = None, y_pred: Any = None, label_classes: Any = None, cache_ref_file: Optional[str] = None, config: Optional[dict] = None) -> bool:  # Compare through existing semantics and optionally persist exact evaluation evidence.
-    """
-    Notify when one new result establishes a dataset-specific best F1.
-
-    :param result_entry: Newly completed and persisted result entry.
-    :param y_true: Exact true labels used by metric calculation, when locally available.
-    :param y_pred: Exact predictions used by metric calculation, when locally available.
-    :param label_classes: Original class names in fitted encoder order, when locally available.
-    :param cache_ref_file: Dataset reference used by existing cache placement, when locally available.
-    :param config: Active runtime configuration dictionary, when locally available.
-    :return: True when a new-best notification was emitted or attempted.
-    """
-
-    dataset_identity = resolve_result_dataset_identity(result_entry)  # Resolve exact result-row dataset identity.
-    f1_value = resolve_result_metric_float(result_entry, "weighted_f1_score")  # Resolve comparable weighted F1 value with legacy read fallback.
-    if dataset_identity is None or f1_value is None:  # Ignore incomplete or malformed rows.
-        return False  # Report no notification.
-    with NEW_BEST_RESULTS_LOCK:  # Make comparison and update atomic within this process.
-        previous_best = NEW_BEST_RESULTS_BY_DATASET.get(dataset_identity)  # Read prior dataset best before current update.
-        previous_f1 = resolve_result_metric_float(previous_best, "weighted_f1_score") if isinstance(previous_best, dict) else None  # Resolve prior weighted F1.
-        if previous_f1 is not None and f1_value <= previous_f1:  # Enforce strict F1 improvement only.
-            return False  # Report no notification for lower or tied F1.
-        message = build_new_best_result_message(result_entry, previous_best if isinstance(previous_best, dict) else None)  # Build notification before state mutation.
-        NEW_BEST_RESULTS_BY_DATASET[dataset_identity] = copy.deepcopy(result_entry)  # Update best state exactly once for this completed row.
-    print(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}{message}{Style.RESET_ALL}")  # Emit clear terminal notification with existing colors.
-    try:  # Isolate Telegram transport from experiment execution.
-        send_telegram_message(TELEGRAM_BOT, message)  # Reuse established Telegram mechanism.
-    except Exception as telegram_error:  # Preserve existing failure-handling style for notification transport.
-        print(f"{BackgroundColors.YELLOW}New-best Telegram notification failed: {telegram_error}{Style.RESET_ALL}")  # Log transport failure without corrupting execution.
-    if y_true is not None and y_pred is not None and label_classes is not None and cache_ref_file is not None:  # Persist artifacts only when exact local evaluation data accompanies a genuine new best.
-        persist_best_result_artifacts_safely(result_entry, y_true, y_pred, label_classes, cache_ref_file, config if isinstance(config, dict) else CONFIG)  # Preserve evidence after authoritative cache persistence and comparison.
-    return True  # Report notification attempt.
+    """Delegate to :func:`notification_coordinator.notify_new_best_result_if_applicable` using the active domain dependencies."""
+    return notification_coordinator.notify_new_best_result_if_applicable(
+        result_entry,
+        y_true,
+        y_pred,
+        label_classes,
+        cache_ref_file,
+        config,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_feature_process_notification_result(result_entry: dict) -> dict:  # Reduce one persisted result to small Telegram fields
-    """
-    Build a matrix-free notification result from one persisted cache row.
-
-    :param result_entry: Persisted classifier result entry.
-    :return: Small scalar-only notification result mapping.
-    """
-
-    fields = ("dataset", "feature_set", "experiment_run", "hyperparameter_mode", "model_name", "execution_mode", "experiment_mode", "augmentation_ratio", "accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "per_class_f1_scores", "fpr", "fnr", "elapsed_time_s")  # List only fields required for identity, completion, and cache notifications.
-    notification_result = {field: result_entry.get(field) for field in fields}  # Exclude estimators, matrices, predictions, probabilities, and feature lists.
-    for metric_name in ("weighted_precision", "weighted_recall", "weighted_f1_score"):  # Populate canonical weighted metrics from legacy rows.
-        notification_result[metric_name] = resolve_result_metric_float(result_entry, metric_name)  # Apply read-only compatibility aliases.
-    return notification_result  # Return canonical scalar notification fields.
+    """Delegate to :func:`notification_coordinator.build_feature_process_notification_result` using the active domain dependencies."""
+    return notification_coordinator.build_feature_process_notification_result(
+        result_entry,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def describe_process_exit_signal(exitcode: Optional[int]) -> Optional[str]:  # Resolve a multiprocessing negative exit code to a signal name
@@ -9015,204 +8961,76 @@ def report_stacking_execution_failure(category: str, exception: Optional[BaseExc
 
 
 def build_feature_process_training_start_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-start Telegram message.
-    """
-    Build one persistent-process classifier training-start Telegram message.
-
-    :param task: Authoritative feature-process task descriptor.
-    :param dynamic_total: Actual evaluation-plan length.
-    :param eta_label: Factual initial ETA label.
-    :param resource_snapshot: Already-collected resource snapshot.
-    :return: Human-readable Telegram message body.
-    """
-
-    combination_header = build_telegram_combination_header(task["feature_set"], task["classifier_name"], task["augmentation_ratio"], task["hyperparameters_enabled"], include_model=False, experiment_run=task["experiment_run"])  # Build configuration identity without trailing classifier.
-    local_position = task.get("feature_local_position")  # Read feature-local plan position when present.
-    local_total = task.get("feature_local_total")  # Read feature-local plan total when present.
-    local_label = f"{local_position}/{local_total}" if local_position is not None and local_total is not None else "unavailable"  # Format local position without inventing missing data.
-    previous_duration_label = str(task.get("previous_run_duration_label", "unavailable") or "unavailable")  # Read resolved historical duration label.
-    eta_pending_label = str(task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable")  # Read pending-run historical duration label.
-    resource_suffix = f"{format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{format_training_resource_suffix(resource_snapshot, allow_worker_cpu=False)}"  # Format start-time worker and resource suffix.
-    return f"[TRAINING START] Started {task['classifier_name']} classifier training | {combination_header} | Local combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | Initial ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}"  # Return compact start notification.
+    """Delegate to :func:`notification_coordinator.build_feature_process_training_start_message` using the active domain dependencies."""
+    return notification_coordinator.build_feature_process_training_start_message(
+        task,
+        dynamic_total,
+        eta_label,
+        resource_snapshot,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_feature_process_training_eta_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-ETA Telegram message
-    """
-    Build one persistent-process classifier training-ETA Telegram message.
-
-    :param task: Authoritative feature-process task descriptor.
-    :param dynamic_total: Actual evaluation-plan length.
-    :param eta_label: Factual ETA label from the training progress reporter.
-    :param resource_snapshot: Already-collected resource snapshot.
-    :return: Human-readable Telegram message body.
-    """
-
-    combination_prefix = format_training_combination_prefix(task.get("feature_local_position"), task.get("feature_local_total"))  # Reuse the feature-local combination prefix shown in detached training logs.
-    combination_header = build_telegram_combination_header(task["feature_set"], task["classifier_name"], task["augmentation_ratio"], task["hyperparameters_enabled"], include_model=False, experiment_run=task["experiment_run"])  # Build configuration identity without trailing classifier.
-    local_position = task.get("feature_local_position")  # Read feature-local plan position when present.
-    local_total = task.get("feature_local_total")  # Read feature-local plan total when present.
-    local_label = f"{local_position}/{local_total}" if local_position is not None and local_total is not None else "unavailable"  # Format local position without inventing missing data.
-    previous_duration_label = str(task.get("previous_run_duration_label", "unavailable") or "unavailable")  # Read resolved historical duration label.
-    eta_pending_label = str(task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable")  # Read pending-run historical duration label.
-    resource_suffix = f"{format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{format_training_resource_suffix(resource_snapshot, allow_worker_cpu=True)}{str(task.get('estimated_finish_time') or '')}"  # Format active worker, ETA resource suffix, and finish timestamp from already-collected data.
-    return f"{combination_prefix} [TRAINING ETA] {task['classifier_name']} training ETA is now available | {combination_header} | Local combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}" if combination_prefix else f"[TRAINING ETA] {task['classifier_name']} training ETA is now available | {combination_header} | Local combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}"  # Return compact ETA notification.
+    """Delegate to :func:`notification_coordinator.build_feature_process_training_eta_message` using the active domain dependencies."""
+    return notification_coordinator.build_feature_process_training_eta_message(
+        task,
+        dynamic_total,
+        eta_label,
+        resource_snapshot,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def send_feature_process_training_start_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_training_start_global_ids: set, training_start_unavailable_global_ids: set, notification_acknowledgements: dict) -> bool:  # Send one coordinator-owned classifier training-start notification
-    """
-    Send one coordinator-owned classifier training-start notification.
-
-    :param status: Worker lifecycle event from the multiprocessing queue.
-    :param tasks_by_global_id: Authoritative evaluation-plan task mapping.
-    :param dynamic_total: Actual evaluation-plan length.
-    :param notified_training_start_global_ids: Coordinator-owned training-start identity set.
-    :param training_start_unavailable_global_ids: Coordinator-owned identities whose start ETA was unavailable.
-    :param notification_acknowledgements: Per-feature shared acknowledgement values.
-    :return: True when a training-start event was handled.
-    """
-
-    feature_set_name = status.get("feature_set")  # Resolve reporting feature worker identity.
-    global_id = status.get("global_id")  # Resolve original global task identity.
-    acknowledgement = notification_acknowledgements.get(feature_set_name)  # Resolve this feature worker's shared acknowledgement.
-    try:  # Guarantee worker release even when Telegram transport is unavailable.
-        task = tasks_by_global_id.get(global_id)  # Resolve event through authoritative dynamic plan.
-        if task is None or task.get("feature_set") != feature_set_name:  # Reject unknown or cross-feature start events.
-            return True  # Treat malformed start event as handled for deterministic worker release.
-        if global_id in notified_training_start_global_ids:  # Suppress duplicate start events inside one coordinator.
-            return True  # Avoid a second start delivery attempt for one combination.
-        notified_training_start_global_ids.add(global_id)  # Reserve the sole start delivery attempt before external I/O.
-        eta_label = str(status.get("initial_eta") or "unavailable")  # Use only worker-supplied factual ETA text.
-        if eta_label == "unavailable":  # Record that this attempt needs one later factual ETA update.
-            training_start_unavailable_global_ids.add(global_id)  # Track only combinations whose start notification lacked ETA.
-        message_task = {**task, "active_workers": status.get("active_workers"), "runnable_workers": status.get("runnable_workers")}  # Add live worker count without mutating the plan.
-        resource_snapshot = status.get("worker_resource_snapshot") or {}  # Read latest already-collected resource snapshot.
-        telegram_msg = build_feature_process_training_start_message(message_task, dynamic_total, eta_label, resource_snapshot)  # Build message from authoritative task fields.
-        try:  # Isolate Telegram transport from scientific training.
-            send_telegram_message(TELEGRAM_BOT, telegram_msg)  # Send through the established coordinator-owned Telegram path.
-        except Exception:  # Preserve existing Telegram failure isolation under patched senders.
-            pass  # Keep training flow valid when notification delivery fails.
-        return True  # Report handled start event.
-    finally:  # Release exact feature worker after its start notification event is handled.
-        if acknowledgement is not None and global_id is not None:  # Update only a production worker acknowledgement.
-            with acknowledgement.get_lock():  # Serialize shared integer update across coordinator and child.
-                acknowledgement.value = max(int(acknowledgement.value), int(global_id))  # Advance monotonically so stale events cannot block this task.
+    """Delegate to :func:`notification_coordinator.send_feature_process_training_start_notification` using the active domain dependencies."""
+    return notification_coordinator.send_feature_process_training_start_notification(
+        status,
+        tasks_by_global_id,
+        dynamic_total,
+        notified_training_start_global_ids,
+        training_start_unavailable_global_ids,
+        notification_acknowledgements,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def send_feature_process_training_eta_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_training_eta_global_ids: set, training_start_unavailable_global_ids: set) -> bool:  # Send one coordinator-owned classifier training-ETA notification
-    """
-    Send one coordinator-owned classifier training-ETA notification.
-
-    :param status: Worker lifecycle event from the multiprocessing queue.
-    :param tasks_by_global_id: Authoritative evaluation-plan task mapping.
-    :param dynamic_total: Actual evaluation-plan length.
-    :param notified_training_eta_global_ids: Coordinator-owned training-ETA identity set.
-    :param training_start_unavailable_global_ids: Coordinator-owned identities whose start ETA was unavailable.
-    :return: True when a training-ETA event was handled.
-    """
-
-    feature_set_name = status.get("feature_set")  # Resolve reporting feature worker identity.
-    global_id = status.get("global_id")  # Resolve original global task identity.
-    eta_label = str(status.get("eta") or "")  # Read the worker-supplied formatted ETA label.
-    task = tasks_by_global_id.get(global_id)  # Resolve event through authoritative dynamic plan.
-    if task is None or task.get("feature_set") != feature_set_name:  # Reject unknown or cross-feature ETA events.
-        return True  # Treat malformed ETA event as handled without external notification.
-    if global_id not in training_start_unavailable_global_ids:  # Send ETA only after a start notification reported unavailable.
-        return True  # Suppress ETA when start already had factual ETA or no start was sent.
-    if global_id in notified_training_eta_global_ids:  # Suppress duplicate ETA events inside one coordinator.
-        return True  # Avoid a second ETA delivery attempt for one training attempt.
-    if not eta_label or eta_label == "unavailable" or eta_label == "0s":  # Reject unavailable or completion-only ETA labels.
-        return True  # Preserve one meaningful follow-up ETA only.
-    notified_training_eta_global_ids.add(global_id)  # Reserve the sole ETA delivery attempt before external I/O.
-    message_task = {**task, "active_workers": status.get("active_workers"), "runnable_workers": status.get("runnable_workers"), "estimated_finish_time": status.get("estimated_finish_time")}  # Add live worker count and ETA finish time without mutating the plan.
-    resource_snapshot = status.get("worker_resource_snapshot") or {}  # Read latest already-collected resource snapshot.
-    telegram_msg = build_feature_process_training_eta_message(message_task, dynamic_total, eta_label, resource_snapshot)  # Build message from authoritative task fields and factual ETA.
-    try:  # Isolate Telegram transport from scientific training.
-        send_telegram_message(TELEGRAM_BOT, telegram_msg)  # Send through the established coordinator-owned Telegram path.
-    except Exception:  # Preserve existing Telegram failure isolation under patched senders.
-        pass  # Keep training flow valid when notification delivery fails.
-    return True  # Report handled ETA event.
+    """Delegate to :func:`notification_coordinator.send_feature_process_training_eta_notification` using the active domain dependencies."""
+    return notification_coordinator.send_feature_process_training_eta_notification(
+        status,
+        tasks_by_global_id,
+        dynamic_total,
+        notified_training_eta_global_ids,
+        training_start_unavailable_global_ids,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def send_feature_process_result_notification(task: dict, result_entry: dict, event: str, dynamic_total: int, notified_global_ids: set, new_best_decision: Any = None) -> bool:  # Send one coordinator-owned result notification and publish its best-result decision.
-    """
-    Send one computed or cached persistent-process result notification.
-
-    :param task: Authoritative evaluation-plan task descriptor.
-    :param result_entry: Small fields copied from the persisted result row.
-    :param event: Computed or cached terminal event.
-    :param dynamic_total: Actual evaluation-plan length.
-    :param notified_global_ids: Coordinator-owned notification identity set.
-    :param new_best_decision: Optional shared signed global ID receiving the new-best decision.
-    :return: True when this result consumed its sole notification attempt.
-    """
-
-    global_id = int(task["global_id"])  # Resolve the original global combination identity
-    if event not in {"computed", "cached"}:  # Reject nonterminal notification events
-        return False  # Leave unrelated lifecycle events untouched
-    if global_id in notified_global_ids:  # Suppress a duplicate queue event in the single coordinator
-        return False  # Preserve one application-level delivery attempt per combination
-    expected_hyperparameter_mode = "Optimized Hyperparameters" if task["hyperparameters_enabled"] else "Default Hyperparameters"  # Resolve the authoritative plan mode
-    expected_augmentation_ratio = resolve_persisted_augmentation_ratio(task["experiment_mode"], task["augmentation_ratio"])  # Resolve the authoritative persisted testing ratio
-    actual_augmentation_ratio = resolve_persisted_augmentation_ratio(result_entry.get("experiment_mode"), result_entry.get("augmentation_ratio"))  # Normalize the completed result ratio
-    exact_identity_matches = result_entry.get("experiment_run") == task["experiment_run"] and result_entry.get("feature_set") == task["feature_set"] and result_entry.get("model_name") == task["classifier_name"] and result_entry.get("hyperparameter_mode") == expected_hyperparameter_mode and result_entry.get("experiment_mode") == task["experiment_mode"] and actual_augmentation_ratio == expected_augmentation_ratio  # Verify fresh completion metadata against its persisted result
-    legacy_cache_identity_matches = event == "cached" and result_entry.get("experiment_run") in {None, task["experiment_run"]} and result_entry.get("feature_set") in {None, task["feature_set"]} and result_entry.get("model_name") in {None, task["classifier_name"]} and result_entry.get("hyperparameter_mode") in {None, expected_hyperparameter_mode} and result_entry.get("experiment_mode") in {None, task["experiment_mode"]} and (result_entry.get("augmentation_ratio") is None or actual_augmentation_ratio == expected_augmentation_ratio)  # Preserve accepted legacy cache notification semantics
-    identity_matches = (exact_identity_matches or legacy_cache_identity_matches) and 1 <= global_id <= int(dynamic_total)  # Require one authoritative dynamic plan identity for every notification
-    if not identity_matches:  # Isolate malformed notification metadata from scientific completion
-        return False  # Avoid sending stale or cross-feature result data
-    notified_global_ids.add(global_id)  # Reserve the sole application-level delivery attempt before external I/O
-    if event == "computed":  # Restore the historical fresh-completion wording
-        combination_header = build_telegram_combination_header(task["feature_set"], task["classifier_name"], task["augmentation_ratio"], task["hyperparameters_enabled"], include_model=False, experiment_run=task["experiment_run"])  # Reuse the established sequential combination formatter without trailing classifier
-        telegram_msg = f"Finished combination {global_id}/{int(dynamic_total)}: {task['classifier_name']} - {combination_header} with weighted F1: {resolve_result_metric_float(result_entry, 'weighted_f1_score')} in {calculate_execution_time(0, result_entry.get('elapsed_time_s', 0))}"  # Use authoritative weighted F1 with legacy read fallback.
-        telegram_msg += str(result_entry.get("comparison_suffix") or "")  # Add measured comparison only when matching cached baselines exist.
-    else:  # Preserve the established sequential cache-recovery semantics
-        _, telegram_msg = build_cached_telegram_result_messages(result_entry, task["feature_set"], task["classifier_name"], task["augmentation_ratio"], task["hyperparameters_enabled"], task["execution_mode"])  # Reuse the existing cache message construction
-    try:  # Isolate Telegram transport from completed scientific work
-        send_telegram_message(TELEGRAM_BOT, telegram_msg)  # Send through the established host, OS, and script-prefixed utility
-    except Exception:  # Preserve the utility's existing silent delivery-failure semantics under patched or alternate senders
-        pass  # Keep persisted result, status, and future cache recovery valid
-    is_new_best = False  # Default cached and noncomputed events to no artifact publication.
-    if event == "computed":  # Limit new-best detection to newly completed worker results.
-        is_new_best = notify_new_best_result_if_applicable(result_entry)  # Compare and notify from the coordinator after durable persistence.
-    if new_best_decision is not None:  # Return authoritative comparison outcome through tiny shared state instead of transporting evaluation vectors.
-        with new_best_decision.get_lock():  # Serialize decision publication with worker reads.
-            new_best_decision.value = global_id if is_new_best else -global_id  # Encode positive new-best and negative non-best outcomes for this task.
-    return True  # Report that this combination consumed its one notification attempt
+    """Delegate to :func:`notification_coordinator.send_feature_process_result_notification` using the active domain dependencies."""
+    return notification_coordinator.send_feature_process_result_notification(
+        task,
+        result_entry,
+        event,
+        dynamic_total,
+        notified_global_ids,
+        new_best_decision,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def handle_feature_process_result_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_global_ids: set, notification_acknowledgements: dict, new_best_decisions: Optional[dict] = None) -> bool:  # Handle one small worker result event and return authoritative best state.
-    """
-    Handle one persisted worker result event and release its feature worker.
-
-    :param status: Worker lifecycle event from the multiprocessing queue.
-    :param tasks_by_global_id: Authoritative evaluation-plan task mapping.
-    :param dynamic_total: Actual evaluation-plan length.
-    :param notified_global_ids: Coordinator-owned notification identity set.
-    :param notification_acknowledgements: Per-feature shared acknowledgement values.
-    :param new_best_decisions: Optional per-feature shared signed best-result decisions.
-    :return: True when a notification result event was handled.
-    """
-
-    notification_result = status.get("notification_result")  # Read only the small persisted-result fields from the event
-    if not isinstance(notification_result, dict):  # Ignore ordinary lifecycle records and focused probe events
-        return False  # Leave events without notification data unchanged
-    feature_set_name = status.get("feature_set")  # Resolve the reporting feature worker identity
-    global_id = status.get("global_id")  # Resolve the original global task identity
-    acknowledgement = notification_acknowledgements.get(feature_set_name)  # Resolve only this feature worker's shared acknowledgement
-    new_best_decision = (new_best_decisions or {}).get(feature_set_name)  # Resolve this worker's compact best-result response channel.
-    try:  # Guarantee worker release even when notification metadata or transport is unavailable
-        task = tasks_by_global_id.get(global_id)  # Resolve the event through the authoritative dynamic plan
-        if task is None or task.get("feature_set") != feature_set_name:  # Reject unknown or cross-feature result events
-            return True  # Mark malformed notification event as deterministically handled
-        notification_result["comparison_suffix"] = str(status.get("comparison_suffix") or "")  # Attach ephemeral comparison text for Telegram only.
-        send_feature_process_result_notification(task, notification_result, status.get("event"), dynamic_total, notified_global_ids, new_best_decision)  # Send result and publish authoritative comparison outcome.
-        return True  # Report completion-event handling regardless of Telegram delivery outcome
-    finally:  # Release the exact feature worker after its notification event is handled
-        if new_best_decision is not None and global_id is not None:  # Ensure malformed notification data cannot leave worker waiting indefinitely.
-            with new_best_decision.get_lock():  # Serialize fallback decision publication with worker reads.
-                if abs(int(new_best_decision.value)) != int(global_id):  # Preserve only an outcome already published for this exact task.
-                    new_best_decision.value = -int(global_id)  # Release worker with non-best outcome when coordinator could not compare the row.
-        if acknowledgement is not None and global_id is not None:  # Update only a production worker acknowledgement
-            with acknowledgement.get_lock():  # Serialize the shared integer update across coordinator and child
-                acknowledgement.value = max(int(acknowledgement.value), int(global_id))  # Advance monotonically so stale duplicate events cannot release a future task incorrectly
+    """Delegate to :func:`notification_coordinator.handle_feature_process_result_notification` using the active domain dependencies."""
+    return notification_coordinator.handle_feature_process_result_notification(
+        status,
+        tasks_by_global_id,
+        dynamic_total,
+        notified_global_ids,
+        notification_acknowledgements,
+        new_best_decisions,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def submit_classifier_evaluations_to_pool(executor, individual_models, current_combination, name, X_train_df, y_train, X_test_df, y_test, file, scaler, subset_feature_names, total_steps, augmentation_ratio=None, hyperparameters_enabled=False):
