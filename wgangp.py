@@ -64,6 +64,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import notification_context
 from utils import label_detection
 from utils import file_discovery
 from utils import resource_reporting
@@ -2657,15 +2658,13 @@ def setup_telegram_bot(config: Optional[Dict] = None):
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            telegram_module.TELEGRAM_DEVICE_INFO = f"{telegram_module.get_local_ip()} - {platform.system()}"  # Set device info string with IP and OS
-            telegram_module.RUNNING_CODE = os.path.basename(__file__)  # Set currently running script name
+            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
             telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Register the created bot instance in telegram_bot module
         except Exception as e:
             print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
+        notification_context.report_exception(e, send_exception_via_telegram)
         raise
 
 

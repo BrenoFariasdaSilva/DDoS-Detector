@@ -18,6 +18,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import notification_context
 from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
@@ -883,8 +884,7 @@ def setup_telegram_bot(config: dict) -> Any:
         return None  # Return no bot when Telegram support is unavailable
     print(f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}")  # Match stacking.py setup log
     bot = TelegramBot()  # Initialize the shared Telegram bot implementation
-    telegram_module.TELEGRAM_DEVICE_INFO = f"{telegram_module.get_local_ip()} - {platform.system()}"  # Set device prefix like stacking.py
-    telegram_module.RUNNING_CODE = os.path.basename(__file__)  # Set script name prefix like stacking.py
+    notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
     telegram_module.TELEGRAM_BOT = bot  # Share bot with Telegram exception handler
     return bot  # Return configured Telegram bot
 

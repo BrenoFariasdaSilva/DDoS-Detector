@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import notification_context
 from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import label_detection
@@ -2609,8 +2610,7 @@ def setup_telegram_bot(config=None, start_inbound_listener=False):
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
             telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Share the initialized bot with the imported exception sender
-            telegram_module.TELEGRAM_DEVICE_INFO = f"{telegram_module.get_local_ip()} - {platform.system()}"  # Set device info string with IP and OS
-            telegram_module.RUNNING_CODE = os.path.basename(__file__)  # Set currently running script name
+            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
             telegram_module.EXECUTION_ID = ensure_execution_id(config)  # Share the stable execution identity with outbound Telegram formatting
             if start_inbound_listener:  # Only the top-level controller should consume Telegram updates
                 TELEGRAM_BOT.start_inbound_listener()  # Start non-blocking configured-chat inbound delivery
@@ -2618,8 +2618,7 @@ def setup_telegram_bot(config=None, start_inbound_listener=False):
             print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
+        notification_context.report_exception(e, send_exception_via_telegram)
         raise  # Re-raise to preserve original failure semantics
 
 

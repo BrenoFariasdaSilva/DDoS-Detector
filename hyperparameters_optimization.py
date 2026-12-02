@@ -44,6 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
+from utils import notification_context
 from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import file_discovery
@@ -680,8 +681,7 @@ def setup_telegram_bot(config=None):
         bot = TelegramBot(env_file=str(Path(__file__).resolve().parent / ".env"))
         if bot.bot is None:
             return
-        telegram_module.TELEGRAM_DEVICE_INFO = f"{telegram_module.get_local_ip()} - {platform.system()}"
-        telegram_module.RUNNING_CODE = os.path.basename(__file__)
+        notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
         telegram_module.EXECUTION_ID = ensure_execution_id(config)
         TELEGRAM_BOT = bot
     except Exception:
