@@ -268,6 +268,19 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         action='store_false',
         help='Disable runtime-based pending classifier ordering',
     )  # Disable runtime-based pending queue ordering
+    for flag, choice, description in (
+        ("--sort-pending-by-f1", "f1", "weighted F1"),
+        ("--sort-pending-by-accuracy", "accuracy", "accuracy"),
+        ("--sort-pending-by-metrics", "metrics", "weighted F1, then accuracy"),
+    ):
+        pending_sort_group.add_argument(
+            flag, dest="pending_metric_sort", action="store_const", const=choice,
+            help=f"Sort pending classifiers by current-run cached {description}",
+        )
+    pending_sort_group.add_argument(
+        "--no-sort-pending-by-metrics", dest="pending_metric_sort",
+        action="store_const", const="disabled", help="Disable pending metric ordering",
+    )
     # Leave config.yaml in control when neither pending-sort flag is supplied
     parser.set_defaults(sort_pending_by_elapsed_time=None)
     parser.add_argument(  # Add read-only cache-driven rerun count.

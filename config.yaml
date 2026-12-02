@@ -395,6 +395,14 @@ stacking: # Stacking experiment settings
   top_n_features_heatmap: 15 # Number of top features to show in generated heatmaps and CSV exports (int)
   combined_files_evaluation: true # Default: combined files evaluation enabled. If false, runs separate_files single-file evaluation mode.
   sort_pending_by_elapsed_time: false # When true, pending classifier queues run faster historical elapsed_time_s combinations first within comparable groups.
+  pending_sort: # Optional ranking from the active run's validated cache; metric ordering takes precedence.
+    enabled: false
+    criteria:
+      - weighted_f1_score: desc
+      - accuracy: desc
+      - elapsed_time_s: asc
+    cache_scope: current_run
+    missing_metrics: last
   experiment_runs: 1 # Total repeated runs required for every logical experiment.
   skip_combinations: [] # Runtime skip rules for feature/classifier/hyperparameter/augmentation combinations. Empty keeps all generated combinations eligible.
   only_combinations: [] # Runtime allowlist rules using skip-rule syntax. Empty permits every generated combination.

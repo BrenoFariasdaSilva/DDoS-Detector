@@ -58,6 +58,16 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
         "combined_files_evaluation": True,
         # Keep pending queue ordering unchanged unless runtime sorting is enabled
         "sort_pending_by_elapsed_time": False,
+        "pending_sort": {
+            "enabled": False,
+            "criteria": [
+                {"weighted_f1_score": "desc"},
+                {"accuracy": "desc"},
+                {"elapsed_time_s": "asc"},
+            ],
+            "cache_scope": "current_run",
+            "missing_metrics": "last",
+        },
         "model_recovery": False,  # Disable historical persisted-model recovery unless explicitly enabled.
         # Avoid persistent classifier binaries after complete evaluation unless a consumer needs them.
         "keep_trained_models": False,

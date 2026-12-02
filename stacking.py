@@ -217,6 +217,7 @@ from utils.stacking import cache_storage
 from utils.stacking import preprocessing_pipeline
 from utils.stacking import defaults
 from utils.stacking import cli_config
+from utils.stacking import pending_sort
 from utils.stacking import dataset_metadata
 from utils.stacking import notifications
 from utils.stacking import feature_sets
@@ -1990,6 +1991,7 @@ def merge_configs(defaults, file_config, cli_args):
         if not isinstance(config.get("stacking", {}).get("keep_trained_models", False), bool):
             raise ValueError("stacking.keep_trained_models must be a boolean")
         if cli_args is None:  # If no CLI args
+            pending_sort.apply_cli_policy(config, None)
             config = apply_stacking_only_mode(config)  # Apply a stacking-only setting supplied by config.yaml.
             config = apply_automl_only_mode(config)  # Apply an AutoML-only setting supplied by config.yaml.
             config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1))  # Normalize the YAML-over-default run count.
@@ -2008,6 +2010,7 @@ def merge_configs(defaults, file_config, cli_args):
         cli_config.apply_execution_overrides(config, cli_args)
 
         cli_config.apply_resource_and_cache_overrides(config, cli_args, validate_feature_extraction_n_jobs, validate_feature_set_workers, validate_cached_rerun_count, validate_experiment_runs, validate_training_progress_interval_minutes)
+        pending_sort.apply_cli_policy(config, cli_args)
 
         cli_config.apply_feature_and_memory_overrides(config, cli_args)
 
