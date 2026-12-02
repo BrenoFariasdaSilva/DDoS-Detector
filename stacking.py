@@ -681,32 +681,12 @@ def format_estimated_finish_time_suffix(eta_seconds: Optional[float]) -> str:
 
 
 def build_memory_phase_metadata(config: Optional[dict] = None, **metadata: Any) -> dict:  # Build compact phase-state metadata
-    """
-    Build a compact phase-state record for the watcher.
-
-    :param config: Runtime configuration dictionary.
-    :param metadata: Phase-specific metadata values.
-    :return: Phase-state metadata dictionary.
-    """
-
-    cfg = config if isinstance(config, dict) else CONFIG  # Resolve runtime configuration
-    watcher_cfg = get_memory_watcher_config(cfg)  # Read watcher configuration
-    event = {"run_id": watcher_cfg.get("run_id"), "main_pid": os.getpid(), "execution_mode": cfg.get("execution", {}).get("execution_mode") if isinstance(cfg, dict) else None, "watcher_run_dir": watcher_cfg.get("run_directory")}  # Build shared metadata base
-    try:  # Add process/system memory snapshot only when watcher events are already being emitted
-        process_info = psutil.Process(os.getpid()).memory_info()  # Read current process memory counters
-        virtual_memory = psutil.virtual_memory()  # Read system RAM counters
-        swap_memory = psutil.swap_memory()  # Read system swap counters
-        event["process_rss_gb"] = round(process_info.rss / (1024 ** 3), 4)  # Store resident set size in GiB
-        event["process_vms_gb"] = round(process_info.vms / (1024 ** 3), 4)  # Store virtual memory size in GiB
-        event["system_available_gb"] = round(virtual_memory.available / (1024 ** 3), 4)  # Store currently available system RAM
-        event["system_memory_percent"] = virtual_memory.percent  # Store system memory pressure percentage
-        event["swap_used_gb"] = round(swap_memory.used / (1024 ** 3), 4)  # Store current swap usage in GiB
-        event["swap_percent"] = swap_memory.percent  # Store swap pressure percentage
-    except Exception:  # Keep watcher metadata best-effort
-        pass  # Do not let diagnostics interrupt model execution
-    for key, value in metadata.items():  # Merge caller metadata
-        event[key] = sanitize_memory_watcher_value(value)  # Store normalized metadata value
-    return event  # Return compact phase-state metadata
+    """Delegate to :func:`memory_lifecycle.build_memory_phase_metadata` using the active domain dependencies."""
+    return memory_lifecycle.build_memory_phase_metadata(
+        config,
+        metadata,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def write_memory_tracemalloc_report(phase: str, event_id: int, config: Optional[dict] = None) -> None:  # Write optional tracemalloc report
@@ -720,45 +700,13 @@ def write_memory_tracemalloc_report(phase: str, event_id: int, config: Optional[
 
 
 def write_memory_phase_event(phase: str, config: Optional[dict] = None, **metadata: Any) -> None:  # Write atomic phase-state event
-    """
-    Write the latest compact phase-state JSON atomically for the watcher process.
-
-    :param phase: Phase name.
-    :param config: Runtime configuration dictionary.
-    :param metadata: Compact phase metadata.
-    :return: None.
-    """
-
-    global MEMORY_WATCHER_EVENT_COUNTER  # Increment shared phase event counter
-    try:  # Keep diagnostics from interrupting model execution
-        if not memory_watcher_enabled(config):  # Skip phase writes when watcher is disabled
-            return  # Leave without diagnostics
-        state_path = MEMORY_WATCHER_PHASE_STATE_PATH  # Read shared phase-state path
-        if not state_path:  # Skip until watcher startup resolves the state path
-            return  # Leave without diagnostics
-        MEMORY_WATCHER_EVENT_COUNTER += 1  # Increment monotonic event counter
-        event_id = MEMORY_WATCHER_EVENT_COUNTER  # Capture current event id
-        event = build_memory_phase_metadata(config, **metadata)  # Build compact metadata payload
-        event["event_id"] = event_id  # Store phase event id
-        event["timestamp"] = datetime.datetime.now(datetime.timezone.utc).isoformat()  # Store phase timestamp
-        event["phase"] = phase  # Store phase name
-        tmp_path = f"{state_path}.{os.getpid()}.{event_id}.tmp"  # Build same-directory temporary path
-        with open(tmp_path, "w", encoding="utf-8") as file_obj:  # Write temporary phase state
-            json.dump(sanitize_memory_watcher_value(event), file_obj, sort_keys=True)  # Serialize compact phase state
-            file_obj.write("\n")  # Terminate JSON file
-            file_obj.flush()  # Flush Python buffer
-            os.fsync(file_obj.fileno())  # Flush phase-state data to disk
-        os.replace(tmp_path, state_path)  # Atomically publish latest phase state
-        phase_events_path = os.path.join(os.path.dirname(state_path), "phase_events.jsonl")  # Resolve phase events JSONL path
-        with open(phase_events_path, "a", encoding="utf-8") as events_file:  # Append an ordered main-process phase event
-            events_file.write(json.dumps({"timestamp": event["timestamp"], "event_type": "phase_event", "phase_metadata": sanitize_memory_watcher_value(event)}, sort_keys=True) + "\n")  # Write compact phase event row
-            events_file.flush()  # Flush phase event row promptly
-        write_memory_tracemalloc_report(phase, event_id, config=config)  # Write optional tracemalloc report
-    except Exception as exc:  # Swallow watcher write failures
-        try:  # Best-effort warning output
-            print(f"{BackgroundColors.YELLOW}[WARNING] Memory watcher phase write failed for phase {phase}: {exc}{Style.RESET_ALL}")  # Log phase write failure
-        except Exception:  # Ignore logging failure
-            pass  # Continue training
+    """Delegate to :func:`memory_lifecycle.write_memory_phase_event` using the active domain dependencies."""
+    return memory_lifecycle.write_memory_phase_event(
+        phase,
+        config,
+        metadata,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def create_memory_watcher_run_directory(config: Optional[dict] = None) -> Optional[str]:  # Create unique watcher run directory
@@ -778,25 +726,13 @@ def start_memory_watcher(config: Optional[dict] = None) -> Optional[subprocess.P
 
 
 def finalize_memory_watcher(config: Optional[dict] = None, phase: str = "normal_completion", **metadata: Any) -> None:  # Publish terminal watcher phase
-    """
-    Publish terminal watcher phase metadata without waiting for the watcher sidecar.
-
-    :param config: Runtime configuration dictionary.
-    :param phase: Terminal phase name.
-    :param metadata: Additional terminal metadata.
-    :return: None.
-    """
-
-    global MEMORY_WATCHER_FINALIZED  # Prevent duplicate final events
-    try:  # Keep final diagnostics best-effort
-        if not memory_watcher_enabled(config):  # Skip when watcher is disabled
-            return  # Leave without diagnostics
-        if MEMORY_WATCHER_FINALIZED:  # Avoid duplicate terminal phase writes
-            return  # Leave without duplicate event
-        write_memory_phase_event(phase, config=config, **metadata)  # Publish terminal phase state
-        MEMORY_WATCHER_FINALIZED = True  # Mark terminal phase written
-    except Exception:  # Never fail main cleanup due to watcher finalization
-        pass  # Continue process shutdown
+    """Delegate to :func:`memory_lifecycle.finalize_memory_watcher` using the active domain dependencies."""
+    return memory_lifecycle.finalize_memory_watcher(
+        config,
+        phase,
+        metadata,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def resolve_path_represents_directory(dataset_path: str) -> bool:
