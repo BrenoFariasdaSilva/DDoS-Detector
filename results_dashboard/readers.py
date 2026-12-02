@@ -1,0 +1,155 @@
+"""Read bounded artifact snapshots without modifying producer files."""
+
+import csv
+import io
+import json
+import os
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+MAX_BYTES = 32 * 1024 * 1024
+MAX_ROWS = 50_000
+
+
+class ArtifactError(ValueError):
+    """An artifact cannot safely be presented."""
+
+
+@dataclass(frozen=True)
+class Table:
+    """Parsed table with explicit truncation information."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]
+    truncated: bool
+
+
+def safe_path(root: Path, relative: str) -> Path:
+    """Reject absolute paths, traversal and symbolic-link components."""
+    root = root.resolve(strict=True)
+    candidate = Path(relative)
+
+    if candidate.is_absolute() or ".." in candidate.parts:
+        raise ArtifactError("Invalid relative artifact path")
+
+    current = root
+
+    for part in candidate.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ArtifactError("Symbolic links are not supported")
+
+    resolved = current.resolve(strict=True)
+
+    if not resolved.is_relative_to(root):
+        raise ArtifactError("Artifact is outside the configured root")
+
+    return resolved
+
+
+def read_bytes(
+    root: Path,
+    relative: str,
+    max_bytes: int = MAX_BYTES,
+) -> bytes:
+    """Read a size-limited regular file and detect in-place changes."""
+    if max_bytes < 1:
+        raise ValueError("max_bytes must be positive")
+
+    path = safe_path(root, relative)
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+
+    with os.fdopen(descriptor, "rb") as stream:
+        before = os.fstat(stream.fileno())
+
+        if not stat.S_ISREG(before.st_mode):
+            raise ArtifactError("Artifact is not a regular file")
+
+        if before.st_size > max_bytes:
+            raise ArtifactError("Artifact exceeds the configured byte limit")
+
+        content = stream.read(max_bytes + 1)
+        after = os.fstat(stream.fileno())
+
+    if len(content) > max_bytes:
+        raise ArtifactError("Artifact exceeds the configured byte limit")
+
+    if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+        raise ArtifactError("Artifact changed during reading; refresh")
+
+    return content
+
+
+def parse_table(content: bytes, max_rows: int = MAX_ROWS) -> Table:
+    """Parse one CSV snapshot without inventing malformed records."""
+    if max_rows < 1:
+        raise ValueError("max_rows must be positive")
+
+    text = content.decode("utf-8-sig")
+    reader = csv.reader(io.StringIO(text), strict=True)
+
+    header = next(reader, None)
+
+    if not header:
+        raise ArtifactError("CSV contains no header")
+
+    if any(not item.strip() for item in header):
+        raise ArtifactError("CSV contains empty column names")
+
+    if len(set(header)) != len(header):
+        raise ArtifactError("CSV contains duplicate column names")
+
+    rows = []
+    truncated = False
+
+    for row in reader:
+        if not row:
+            continue
+
+        if len(row) != len(header):
+            raise ArtifactError("CSV contains an inconsistent row width")
+
+        if len(rows) == max_rows:
+            truncated = True
+            break
+
+        rows.append(tuple(row))
+
+    return Table(tuple(header), tuple(rows), truncated)
+
+
+def read_table(root: Path, relative: str) -> Table:
+    """Load one bounded CSV result."""
+    return parse_table(read_bytes(root, relative))
+
+
+def read_json(root: Path, relative: str) -> Any:
+    """Decode JSON metadata without executing serialized objects."""
+    return json.loads(read_bytes(root, relative).decode("utf-8-sig"))
+
+
+def json_records(value: Any) -> list[dict]:
+    """Convert common list-of-records and column-array histories."""
+    if isinstance(value, list) and all(isinstance(item, dict) for item in value):
+        return value[:MAX_ROWS]
+
+    if isinstance(value, dict):
+        arrays = {key: item for key, item in value.items() if isinstance(item, list)}
+
+        lengths = {len(item) for item in arrays.values()}
+
+        if arrays and len(lengths) == 1:
+            count = min(next(iter(lengths)), MAX_ROWS)
+
+            return [
+                {key: item[index] for key, item in arrays.items()}
+                for index in range(count)
+            ]
+
+    return []
