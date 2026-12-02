@@ -93,7 +93,7 @@ from utils.table_images import preflight_table_images, render_table_image  # Sha
 import datetime  # For getting the current date and time
 import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
 import gc  # For explicit garbage collection to reclaim memory from deleted objects
-import glob  # For file pattern matching
+import glob as glob  # For file pattern matching
 from utils.artifact_integrity import sha256_stream
 import hashlib  # Build stable digests for compact classifier metadata
 import json  # Import json for handling JSON strings within the CSV
@@ -104,7 +104,7 @@ matplotlib.use('Agg')  # Use non-interactive backend for server environments
 import matplotlib.pyplot as plt  # For creating t-SNE visualization plots
 import multiprocessing as mp  # For process-isolated explainability execution  # noqa: F401 (runtime dependency)
 import numpy as np  # Import numpy for numerical operations
-import optuna  # For Bayesian hyperparameter optimization (AutoML)
+import optuna as optuna  # For Bayesian hyperparameter optimization (AutoML)
 import os  # For running a command in the terminal
 import pandas as pd  # Import pandas for data manipulation
 import pickle  # For loading PCA objects
@@ -134,14 +134,14 @@ from classifiers import random_forest as random_forest_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled as fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training  # noqa: F401 (runtime dependency)
 from utils.stacking.gradient_training import validate_gradient_training_workers
-from classifiers.gradient_boosting import gradient_prediction_rows, predict_gradient_bounded
+from classifiers.gradient_boosting import gradient_prediction_rows as gradient_prediction_rows, predict_gradient_bounded as predict_gradient_bounded
 from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
-from classifiers.knn import predict_exact as predict_knn
-from classifiers.random_forest import predict_exact as predict_random_forest
+from classifiers.knn import predict_exact as predict_knn  # noqa: F401 (live domain collaborators)
+from classifiers.random_forest import predict_exact as predict_random_forest  # noqa: F401 (live domain collaborators)
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings, validate_rf_prediction_workers
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap as gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
-from utils.stacking.disk_arrays import DiskSyntheticSource as DiskSyntheticSource, allocate_matrix, copy_matrix as copy_matrix, merge_scaled_training as merge_scaled_training
+from utils.stacking.disk_arrays import DiskSyntheticSource as DiskSyntheticSource, allocate_matrix as allocate_matrix, copy_matrix as copy_matrix, merge_scaled_training as merge_scaled_training
 from utils.stacking.combined_data import CombinedDatasetSession as CombinedDatasetSession, CombinedRunSplits as CombinedRunSplits, source_signatures as source_signatures
 from utils.stacking.disk_forest import DiskForestTrees as DiskForestTrees, append_tree as append_tree, is_disk_forest, load_classifier_bundle as load_classifier_bundle, write_disk_forest_bundle
 from lime.lime_tabular import LimeTabularExplainer as LimeTabularExplainer  # Import LIME library
@@ -153,8 +153,8 @@ from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local
 from sklearn.decomposition import PCA  # For Principal Component Analysis
 from sklearn.ensemble import (  # For ensemble models
     ExtraTreesClassifier as ExtraTreesClassifier,
-    GradientBoostingClassifier,
-    RandomForestClassifier,
+    GradientBoostingClassifier as GradientBoostingClassifier,
+    RandomForestClassifier as RandomForestClassifier,
     StackingClassifier,
 )
 from sklearn.inspection import permutation_importance as permutation_importance  # Import permutation importance
@@ -167,7 +167,7 @@ from sklearn.metrics import (  # For performance metrics
     f1_score,
     precision_score,
     recall_score,
-    roc_auc_score,
+    roc_auc_score as roc_auc_score,
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For splitting the dataset and CV
 from sklearn.neighbors import KNeighborsClassifier as KNeighborsClassifier, NearestCentroid as NearestCentroid  # For k-nearest neighbors model
@@ -187,7 +187,7 @@ from tabular_resnet import TabularResNetClassifier as TabularResNetClassifier  #
 from resnet18 import ResNet18Classifier as ResNet18Classifier  # Import the standalone sklearn-compatible one-dimensional ResNet18 classifier
 from autoencoder import AutoencoderClassifier as AutoencoderClassifier  # Import the standalone sklearn-compatible supervised Autoencoder classifier
 from lstm import LSTMClassifier as LSTMClassifier  # Import the standalone sklearn-compatible supervised LSTM sequence classifier
-from training_progress import DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES, TrainingProgress, XGBoostProgressCallback as XGBoostProgressCallback, format_training_combination_fields, format_training_combination_prefix, format_training_feature_set, interactive_terminal_attached  # Import reusable training progress infrastructure.
+from training_progress import DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES, TrainingProgress, XGBoostProgressCallback as XGBoostProgressCallback, format_training_combination_fields, format_training_combination_prefix as format_training_combination_prefix, format_training_feature_set, interactive_terminal_attached  # Import reusable training progress infrastructure.
 from utils.stacking.shap import aggregate_mean_shap_importance as aggregate_mean_shap_importance, build_kernel_explainer, build_shap_progress_description as build_shap_progress_description, compute_shap_values_with_context as compute_shap_values_with_context, create_shap_progress_wrapper, describe_raw_shap_result, get_shap_prediction_function as get_shap_prediction_function, normalize_shap_output as normalize_shap_output, resolve_model_class_count as resolve_model_class_count, resolve_shap_progress_target, sample_shap_test_data as sample_shap_test_data, select_shap_explainer as select_shap_explainer, supports_predict_proba  # Re-export stateless SHAP utilities.
 from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFAULT_POLICY,  # noqa: F401 (runtime dependency)
                                 SCOPED_POLICIES as HPO_SCOPED_POLICIES, POLICIES as HPO_POLICIES,
@@ -232,12 +232,12 @@ from utils.stacking.run_metrics import (  # Generate derived cross-run cache sta
 )
 from utils.execution_identity import assign_execution_id, ensure_execution_id  # For one top-level execution identity shared with workers
 from classifiers.lstm import extract_lstm_row_metadata as extract_lstm_row_metadata, prepare_lstm_sequence_evaluation_inputs as prepare_lstm_sequence_evaluation_inputs  # noqa: E402
-from utils.lstm_sequences import LSTMSequenceMetadataError, build_lstm_sequence_windows  # Build verified partition-local LSTM windows.
-from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, build_exact_oom_skip_rule, capture_oom_baseline as capture_oom_baseline, oom_kill_delta, recover_launch_command as recover_launch_command, schedule_detached_restart, transform_command_with_skip_rule  # Import focused OOM restart planning utilities.
+from utils.lstm_sequences import LSTMSequenceMetadataError as LSTMSequenceMetadataError, build_lstm_sequence_windows as build_lstm_sequence_windows  # Build verified partition-local LSTM windows.
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV, build_exact_oom_skip_rule as build_exact_oom_skip_rule, capture_oom_baseline as capture_oom_baseline, oom_kill_delta as oom_kill_delta, recover_launch_command as recover_launch_command, schedule_detached_restart as schedule_detached_restart, transform_command_with_skip_rule as transform_command_with_skip_rule  # Import focused OOM restart planning utilities.
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
-from utils.runtime_registry import ACTIVE as REGISTRY_ACTIVE, COMPLETED as REGISTRY_COMPLETED, FAILED as REGISTRY_FAILED, RUNTIME_COMBINATION_REGISTRY, SKIPPED as REGISTRY_SKIPPED, STARTING as REGISTRY_STARTING  # Track runtime combination lifecycle in the coordinator.
-from utils.skip_combinations import apply_only_combination_rules as apply_only_combination_rules, apply_skip_combination_rules as apply_skip_combination_rules, build_alias_lookup, compile_only_combination_rules, compile_skip_combination_rules, filter_models_for_plan_group as filter_models_for_plan_group, format_only_rules_for_info as format_only_rules_for_info, format_only_summary_line as format_only_summary_line, format_skip_rule_match_lines as format_skip_rule_match_lines, format_skip_rules_for_info as format_skip_rules_for_info, format_skip_rules_for_telegram as format_skip_rules_for_telegram, format_skip_summary_line as format_skip_summary_line, normalize_plan_augmentation_ratio  # Import reusable combination-rule parsing and plan filtering.
-from utils.telegram_control import format_skip_ack, parse_skip_command  # Parse strict Telegram runtime control commands.
+from utils.runtime_registry import ACTIVE as REGISTRY_ACTIVE, COMPLETED as REGISTRY_COMPLETED, FAILED as REGISTRY_FAILED, RUNTIME_COMBINATION_REGISTRY, SKIPPED as REGISTRY_SKIPPED, STARTING as REGISTRY_STARTING  # Track runtime combination lifecycle in the coordinator.  # noqa: F401 (live domain collaborators)
+from utils.skip_combinations import apply_only_combination_rules as apply_only_combination_rules, apply_skip_combination_rules as apply_skip_combination_rules, build_alias_lookup, compile_only_combination_rules, compile_skip_combination_rules, filter_models_for_plan_group as filter_models_for_plan_group, format_only_rules_for_info as format_only_rules_for_info, format_only_summary_line as format_only_summary_line, format_skip_rule_match_lines as format_skip_rule_match_lines, format_skip_rules_for_info as format_skip_rules_for_info, format_skip_rules_for_telegram as format_skip_rules_for_telegram, format_skip_summary_line as format_skip_summary_line, normalize_plan_augmentation_ratio as normalize_plan_augmentation_ratio  # Import reusable combination-rule parsing and plan filtering.
+from utils.telegram_control import format_skip_ack as format_skip_ack, parse_skip_command as parse_skip_command  # Parse strict Telegram runtime control commands.
 
 
 # Macros:
@@ -6590,7 +6590,7 @@ def get_automl_search_spaces(config: Optional[dict] = None):  # Include neural c
     :param config: Configuration dictionary using global CONFIG when None.
     :return: Dictionary mapping model names to their search space configurations.
     """
-    
+
     try:
         return defaults.get_automl_search_spaces(config, CONFIG=CONFIG)
     except Exception as e:
