@@ -3,6 +3,7 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+
 def extract_attack_label_from_path(file_path, *, BackgroundColors, Path, Style, verbose_output):
     """
     Extract attack type label from file path for combined files evaluation.
@@ -18,7 +19,8 @@ def extract_attack_label_from_path(file_path, *, BackgroundColors, Path, Style, 
     file_path_obj = Path(file_path)  # Create Path object from file path string
     filename_stem = file_path_obj.stem  # Extract filename without extension
 
-    clean_stem = filename_stem.replace("_data_augmented", "").replace("_cleaned", "").replace("_processed", "")  # Remove common suffixes from stem
+    # Remove common suffixes from stem
+    clean_stem = filename_stem.replace("_data_augmented", "").replace("_cleaned", "").replace("_processed", "")
 
     attack_label = clean_stem  # Set attack label to cleaned filename stem
 

@@ -36,7 +36,8 @@ def summarize_runtime_elapsed_seconds(values):
     middle_index = len(ordered_values) // 2  # Locate the median position.
     if len(ordered_values) % 2:  # Odd counts have one middle value.
         return ordered_values[middle_index]  # Return the exact middle value.
-    return (ordered_values[middle_index - 1] + ordered_values[middle_index]) / 2.0  # Average the two middle values for even counts.
+    # Average the two middle values for even counts.
+    return (ordered_values[middle_index - 1] + ordered_values[middle_index]) / 2.0
 
 
 def sort_pending_feature_process_tasks_by_elapsed_time(
@@ -59,7 +60,8 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
     """
 
     config = process_payload.get("config", {})  # Read runtime configuration from the existing process payload.
-    if not resolve_boolean_value(config.get("stacking", {}).get("sort_pending_by_elapsed_time", False), False):  # Preserve default pending order when disabled.
+    # Preserve default pending order when disabled.
+    if not resolve_boolean_value(config.get("stacking", {}).get("sort_pending_by_elapsed_time", False), False):
         return  # Leave queues and logs unchanged.
 
     estimates = build_pending_runtime_estimate_index(cache_dict, process_payload)
@@ -74,7 +76,8 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
     specific_estimated_count = 0  # Count pending tasks with an exact or same-group estimate.
     classifier_average_estimated_count = 0  # Count pending tasks using classifier-level average fallback.
     missing_count = 0  # Count pending tasks without comparable history.
-    grouping_label = "feature_set, execution_mode, data_source, experiment_mode, augmentation_ratio, hyperparameter_mode"  # Describe the preserved sort boundaries.
+    # Describe the preserved sort boundaries.
+    grouping_label = "feature_set, execution_mode, data_source, experiment_mode, augmentation_ratio, hyperparameter_mode"
 
     for feature_set_name, queue_tasks in pending_by_feature.items():  # Sort each feature-owned queue independently.
         grouped_tasks = {}  # Preserve comparable groups within this feature queue.
@@ -82,7 +85,8 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
         for task in queue_tasks:  # Visit tasks in current deterministic pending order.
             estimate, estimate_source = resolve_pending_runtime_estimate(task, process_payload, estimates)
             estimated_by_task_id[id(task)] = estimate  # Store estimate without altering task identity.
-            task["pending_runtime_sort_enabled"] = True  # Mark tasks whose visible pending plan should follow runtime order.
+            # Mark tasks whose visible pending plan should follow runtime order.
+            task["pending_runtime_sort_enabled"] = True
             task["pending_elapsed_time_estimate_s"] = estimate  # Store display-only runtime estimate for plan logging.
             task["pending_elapsed_time_estimate_source"] = estimate_source
             if estimate is None:  # Count unavailable estimates separately.
@@ -91,7 +95,8 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
                 classifier_average_estimated_count += 1  # Increment classifier-average estimate count.
             else:  # Count exact or same-group estimates separately.
                 specific_estimated_count += 1  # Increment specific estimate count.
-            group_key = (task["feature_set"], task["execution_mode"], task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"], task["hyperparameters_enabled"])  # Preserve comparable experiment group boundaries.
+            # Preserve comparable experiment group boundaries.
+            group_key = (task["feature_set"], task["execution_mode"], task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"], task["hyperparameters_enabled"])
             if group_key not in grouped_tasks:  # Record first appearance of this group.
                 grouped_tasks[group_key] = []  # Initialize group task list.
                 group_order.append(group_key)  # Preserve original group order.
@@ -99,23 +104,33 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
         reordered_tasks = []  # Build the new feature-local queue.
         for group_key in group_order:  # Emit groups in original order.
             group_tasks = grouped_tasks[group_key]  # Resolve tasks for this comparable group.
-            sorted_group_tasks = sorted(group_tasks, key=lambda task: (1, 0.0) if estimated_by_task_id[id(task)] is None else (0, float(estimated_by_task_id[id(task)])))  # Stable-sort estimated tasks first by duration.
+            # Stable-sort estimated tasks first by duration.
+            sorted_group_tasks = sorted(group_tasks, key=lambda task: (1, 0.0) if estimated_by_task_id[id(task)] is None else (0, float(estimated_by_task_id[id(task)])))
             reordered_tasks.extend(sorted_group_tasks)  # Append sorted tasks for this comparable group.
         pending_by_feature[feature_set_name] = reordered_tasks  # Replace only this feature-owned pending queue.
 
-    print(f"[PENDING SORT] Runtime-based pending sorting enabled | Specific Estimates={specific_estimated_count} | Classifier Average Estimates={classifier_average_estimated_count} | Without Estimate={missing_count} | Grouping={grouping_label}")  # Log concise runtime-sort summary.
-    sorted_classifier_averages = sorted(classifier_average_estimates.items(), key=lambda item: (item[1], canonical_classifier_order.get(item[0], len(canonical_classifier_order)), item[0]))  # Sort classifier averages from fastest to slowest with deterministic ties.
-    if sorted_classifier_averages:  # Print one classifier-average summary immediately after the main pending-sort summary.
-        classifier_average_parts = [f"{classifier_name}={calculate_execution_time(0, average_seconds)} ({average_seconds:.0f}s, Samples={len(classifier_elapsed_values[classifier_name])})" for classifier_name, average_seconds in sorted_classifier_averages]  # Format every classifier average through the existing duration formatter.
-        classifier_average_line = f"[PENDING SORT] Classifier average runtimes from cache, fastest to slowest: {' -> '.join(classifier_average_parts)}"  # Build the concise classifier-average summary.
+    # Log concise runtime-sort summary.
+    print(f"[PENDING SORT] Runtime-based pending sorting enabled | Specific Estimates={specific_estimated_count} | Classifier Average Estimates={classifier_average_estimated_count} | Without Estimate={missing_count} | Grouping={grouping_label}")
+    # Sort classifier averages from fastest to slowest with deterministic ties.
+    sorted_classifier_averages = sorted(classifier_average_estimates.items(), key=lambda item: (item[1], canonical_classifier_order.get(item[0], len(canonical_classifier_order)), item[0]))
+    # Print one classifier-average summary immediately after the main pending-sort summary.
+    if sorted_classifier_averages:
+        # Format every classifier average through the existing duration formatter.
+        classifier_average_parts = [f"{classifier_name}={calculate_execution_time(0, average_seconds)} ({average_seconds:.0f}s, Samples={len(classifier_elapsed_values[classifier_name])})" for classifier_name, average_seconds in sorted_classifier_averages]
+        # Build the concise classifier-average summary.
+        classifier_average_line = f"[PENDING SORT] Classifier average runtimes from cache, fastest to slowest: {' -> '.join(classifier_average_parts)}"
         if len(classifier_average_line) <= 1000:  # Keep one-line output when it remains readable.
             print(classifier_average_line)  # Emit the complete ordered average summary.
         else:  # Split long summaries into consecutive ordered classifier lines.
-            print("[PENDING SORT] Classifier average runtimes from cache, fastest to slowest:")  # Emit the ordered average heading.
-            for classifier_name, average_seconds in sorted_classifier_averages:  # Emit one average per classifier in sorted order.
-                print(f"[PENDING SORT] {classifier_name}={calculate_execution_time(0, average_seconds)} ({average_seconds:.0f}s, Samples={len(classifier_elapsed_values[classifier_name])})")  # Emit one formatted classifier average.
+            # Emit the ordered average heading.
+            print("[PENDING SORT] Classifier average runtimes from cache, fastest to slowest:")
+            # Emit one average per classifier in sorted order.
+            for classifier_name, average_seconds in sorted_classifier_averages:
+                # Emit one formatted classifier average.
+                print(f"[PENDING SORT] {classifier_name}={calculate_execution_time(0, average_seconds)} ({average_seconds:.0f}s, Samples={len(classifier_elapsed_values[classifier_name])})")
     else:  # Report absence of valid classifier-average data once.
-        print("[PENDING SORT] No valid classifier runtime averages available from cache.")  # Emit factual no-average summary.
+        # Emit factual no-average summary.
+        print("[PENDING SORT] No valid classifier runtime averages available from cache.")
 
 
 def build_cached_rerun_evaluation_plan(
@@ -156,19 +171,24 @@ def build_cached_rerun_evaluation_plan(
     rerun_records = []  # Accumulate generated combinations that exist in the source cache.
     for combination in evaluation_plan:  # Inspect combinations in generated deterministic order.
         task = task_by_combination[combination]  # Resolve the matching generated task descriptor.
-        cached_result = find_cached_rerun_result(task, source_cache)  # Resolve cached source by persisted rerun identity without shape gating.
+        # Resolve cached source by persisted rerun identity without shape gating.
+        cached_result = find_cached_rerun_result(task, source_cache)
         if cached_result is None:  # Skip generated combinations absent from the source cache.
             continue  # Move to the next generated combination.
-        cached_identity = build_cached_rerun_identity_from_row(cached_result)  # Resolve canonical source identity before destination coverage comparison.
-        if any(build_cached_rerun_identity_from_row(result_entry) == cached_identity for result_entry in (destination_cache or {}).values()):  # Omit only destination rows already complete by persisted rerun identity.
+        # Resolve canonical source identity before destination coverage comparison.
+        cached_identity = build_cached_rerun_identity_from_row(cached_result)
+        # Omit only destination rows already complete by persisted rerun identity.
+        if any(build_cached_rerun_identity_from_row(result_entry) == cached_identity for result_entry in (destination_cache or {}).values()):
             continue  # Move to the next generated combination.
         ordering_result: Optional[dict] = cached_result  # Default F1 metadata to the canonical source row.
         if ordering_cache is not None:  # Prefer complete prior-run F1 metadata when available.
-            ordering_result = find_cached_rerun_result(task, ordering_cache)  # Resolve prior row by persisted rerun identity.
+            # Resolve prior row by persisted rerun identity.
+            ordering_result = find_cached_rerun_result(task, ordering_cache)
         if ordering_result is None:  # Require prior-run ordering to cover every canonical experiment when requested.
             if require_all:  # Stop later generations from using a partial previous run.
                 raise ValueError(  # Surface incomplete previous-run ordering data.
-                    f"Cached rerun ordering source is missing required experiment: {combination}"  # Describe missing row.
+                    # Describe missing row.
+                    f"Cached rerun ordering source is missing required experiment: {combination}"
                 )  # Abort before advancing to the requested destination run.
             ordering_result = cached_result  # Fall back to canonical source F1 when full coverage is not required.
         cache_identity = build_cached_rerun_identity_from_row(ordering_result)  # Build persisted rerun identity.
@@ -177,10 +197,13 @@ def build_cached_rerun_evaluation_plan(
         rerun_records.append(  # Store combination, cached F1, and source row order.
             (combination, cached_f1, stable_order)  # Add sortable rerun record.
         )  # Finish rerun record append.
-    rerun_records = sorted(rerun_records, key=lambda record: (-record[1], record[2]))  # Stable-sort by cached F1 descending with source row order ties.
+    # Stable-sort by cached F1 descending with source row order ties.
+    rerun_records = sorted(rerun_records, key=lambda record: (-record[1], record[2]))
     rerun_plan = [record[0] for record in rerun_records]  # Extract ordered combinations for execution.
-    global_ids = {combination: index for index, combination in enumerate(rerun_plan, start=1)}  # Assign rerun global IDs in actual execution order.
-    skip_summary = {"canonical_total": len(rerun_plan), "skipped": 0, "eligible": len(rerun_plan), "global_ids": global_ids, "rule_match_counts": [], "skipped_combinations": [], "source": "Cached rerun", "rules": ()}  # Build cache-driven plan metadata for existing logging.
+    # Assign rerun global IDs in actual execution order.
+    global_ids = {combination: index for index, combination in enumerate(rerun_plan, start=1)}
+    # Build cache-driven plan metadata for existing logging.
+    skip_summary = {"canonical_total": len(rerun_plan), "skipped": 0, "eligible": len(rerun_plan), "global_ids": global_ids, "rule_match_counts": [], "skipped_combinations": [], "source": "Cached rerun", "rules": ()}
     return rerun_plan, skip_summary  # Return ordered rerun work and logging metadata.
 
 
@@ -224,9 +247,11 @@ def partition_evaluation_plan_by_cache(
     cached_results = {}  # Store recoverable cache rows by global combination ID.
     pending_by_feature = {name: [] for name in feature_mode_names}  # Preserve one pending queue per active feature set.
     for task in tasks:  # Preserve authoritative global ordering during cache partitioning.
-        cached_result = feature_process_cache_result(task, cache_dict, attack_types_combined)  # Reuse the production cache identity and shape validation.
+        # Reuse the production cache identity and shape validation.
+        cached_result = feature_process_cache_result(task, cache_dict, attack_types_combined)
         if cached_result is not None:  # Record only rows recoverable under existing rules.
-            cached_results[task["global_id"]] = cached_result  # Preserve original global ID for logging and progress semantics.
+            # Preserve original global ID for logging and progress semantics.
+            cached_results[task["global_id"]] = cached_result
         else:
             pending_by_feature[task["feature_set"]].append(task)  # Preserve feature-local pending execution order.
     return cached_results, pending_by_feature  # Return the cache-aware task split.
@@ -261,32 +286,49 @@ def build_feature_process_plan(
     :return: Ordered small task descriptors preserving every original combination identity.
     """
 
-    feature_totals = {name: sum(1 for planned_name, _, _, _ in evaluation_plan if planned_name == name) for name in feature_metadata}  # Count dynamic feature-local queue totals
+    # Count dynamic feature-local queue totals
+    feature_totals = {name: sum(1 for planned_name, _, _, _ in evaluation_plan if planned_name == name) for name in feature_metadata}
     feature_positions = {name: 0 for name in feature_metadata}  # Track feature-local positions in original global order
     experiment_ids = {}  # Reuse one experiment ID per hyperparameter and testing mode slice
-    run_index = validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Resolve run metadata for every task descriptor.
-    expected_original_test_count = int(math.ceil(original_sample_count * 0.2))  # Mirror the fixed train-test split test cardinality
-    expected_train_count = int(original_sample_count - expected_original_test_count)  # Mirror the fixed train-test split training cardinality
-    stable_global_ids = plan_global_ids or {combination: index for index, combination in enumerate(evaluation_plan, start=1)}  # Resolve stable global IDs for eligible combinations.
-    stable_canonical_total = int(canonical_total if canonical_total is not None else len(evaluation_plan))  # Resolve original canonical denominator for identity display.
+    # Resolve run metadata for every task descriptor.
+    run_index = validate_experiment_runs(experiment_run, "stacking.experiment_run")
+    # Mirror the fixed train-test split test cardinality
+    expected_original_test_count = int(math.ceil(original_sample_count * 0.2))
+    # Mirror the fixed train-test split training cardinality
+    expected_train_count = int(original_sample_count - expected_original_test_count)
+    # Resolve stable global IDs for eligible combinations.
+    stable_global_ids = plan_global_ids or {combination: index for index, combination in enumerate(evaluation_plan, start=1)}
+    # Resolve original canonical denominator for identity display.
+    stable_canonical_total = int(canonical_total if canonical_total is not None else len(evaluation_plan))
     tasks = []  # Accumulate enriched descriptors in authoritative global order
-    for global_index, (feature_set_name, hyperparameters_enabled, augmentation_ratio, classifier_name) in enumerate(evaluation_plan, start=1):  # Preserve every original global combination ID
-        stable_global_index = int(stable_global_ids.get((feature_set_name, hyperparameters_enabled, augmentation_ratio, classifier_name), global_index))  # Preserve original ID when skip filtering supplied it.
+    # Preserve every original global combination ID
+    for global_index, (feature_set_name, hyperparameters_enabled, augmentation_ratio, classifier_name) in enumerate(evaluation_plan, start=1):
+        # Preserve original ID when skip filtering supplied it.
+        stable_global_index = int(stable_global_ids.get((feature_set_name, hyperparameters_enabled, augmentation_ratio, classifier_name), global_index))
         feature_positions[feature_set_name] += 1  # Advance this feature set's local ordering
-        experiment_mode = "original_only" if augmentation_ratio is None else "original_training_augmented_training"  # Resolve baseline or train-time augmentation semantics.
+        # Resolve baseline or train-time augmentation semantics.
+        experiment_mode = "original_only" if augmentation_ratio is None else "original_training_augmented_training"
         if augmentation_ratio is None:  # Build the established original-data label and sample count
-            data_source_label = "Original Combined Files" if execution_mode_str == "combined_files" else "Original"  # Preserve the existing baseline data-source identity
+            # Preserve the existing baseline data-source identity
+            data_source_label = "Original Combined Files" if execution_mode_str == "combined_files" else "Original"
             expected_test_count = expected_original_test_count  # Use the deterministic original split test count
         else:  # Build the train-augmentation label and fixed original test count.
-            ratio_percent = int(float(augmentation_ratio) * 100)  # Convert the active ratio to its existing label percentage
-            data_source_label = f"TrainingAugmented@{ratio_percent}%_CombinedFiles" if execution_mode_str == "combined_files" else f"TrainingAugmented@{ratio_percent}%"  # Preserve train-time augmentation identity.
-            expected_test_count = expected_original_test_count  # Keep exact held-out original test cardinality across ratios.
-        experiment_key = (bool(hyperparameters_enabled), augmentation_ratio)  # Identify one existing HP and testing-mode slice
+            # Convert the active ratio to its existing label percentage
+            ratio_percent = int(float(augmentation_ratio) * 100)
+            # Preserve train-time augmentation identity.
+            data_source_label = f"TrainingAugmented@{ratio_percent}%_CombinedFiles" if execution_mode_str == "combined_files" else f"TrainingAugmented@{ratio_percent}%"
+            # Keep exact held-out original test cardinality across ratios.
+            expected_test_count = expected_original_test_count
+        # Identify one existing HP and testing-mode slice
+        experiment_key = (bool(hyperparameters_enabled), augmentation_ratio)
         if experiment_key not in experiment_ids:  # Generate the slice experiment ID once
-            identity_mode = "combined_files_original_only" if execution_mode_str == "combined_files" and augmentation_ratio is None else ("combined_files_original_training_augmented_training" if execution_mode_str == "combined_files" else experiment_mode)  # Preserve distinct baseline and train-augmentation experiment identities.
-            experiment_ids[experiment_key] = generate_experiment_id(file, identity_mode, augmentation_ratio)  # Generate the existing traceability identity
+            # Preserve distinct baseline and train-augmentation experiment identities.
+            identity_mode = "combined_files_original_only" if execution_mode_str == "combined_files" and augmentation_ratio is None else ("combined_files_original_training_augmented_training" if execution_mode_str == "combined_files" else experiment_mode)
+            # Generate the existing traceability identity
+            experiment_ids[experiment_key] = generate_experiment_id(file, identity_mode, augmentation_ratio)
         descriptor = feature_metadata[feature_set_name]  # Resolve small feature metadata for this combination
-        tasks.append({"feature_set": feature_set_name, "worker_key": resolve_feature_set_worker_key(feature_set_name), "global_id": stable_global_index, "canonical_total": stable_canonical_total, "total_combinations": len(evaluation_plan), "feature_local_position": feature_positions[feature_set_name], "feature_local_total": feature_totals[feature_set_name], "hyperparameters_enabled": bool(hyperparameters_enabled), "augmentation_ratio": augmentation_ratio, "classifier_name": classifier_name, "experiment_mode": experiment_mode, "data_source_label": data_source_label, "experiment_id": experiment_ids[experiment_key], "experiment_run": run_index, "execution_mode": execution_mode_str, "dataset": file, "expected_n_features": descriptor["feature_count"], "expected_feature_names": list(descriptor["feature_names"]), "expected_n_samples_train": expected_train_count if augmentation_ratio is None else None, "expected_n_samples_test": expected_test_count, "requires_model_artifact": False})  # Defer augmented train count until exact per-class selection occurs.
+        # Defer augmented train count until exact per-class selection occurs.
+        tasks.append({"feature_set": feature_set_name, "worker_key": resolve_feature_set_worker_key(feature_set_name), "global_id": stable_global_index, "canonical_total": stable_canonical_total, "total_combinations": len(evaluation_plan), "feature_local_position": feature_positions[feature_set_name], "feature_local_total": feature_totals[feature_set_name], "hyperparameters_enabled": bool(hyperparameters_enabled), "augmentation_ratio": augmentation_ratio, "classifier_name": classifier_name, "experiment_mode": experiment_mode, "data_source_label": data_source_label, "experiment_id": experiment_ids[experiment_key], "experiment_run": run_index, "execution_mode": execution_mode_str, "dataset": file, "expected_n_features": descriptor["feature_count"], "expected_feature_names": list(descriptor["feature_names"]), "expected_n_samples_train": expected_train_count if augmentation_ratio is None else None, "expected_n_samples_test": expected_test_count, "requires_model_artifact": False})
     return tasks  # Return the complete authoritative task sequence
 
 
@@ -309,21 +351,29 @@ def partition_feature_process_tasks(
     :return: Tuple of cached result mapping and pending tasks partitioned by feature set.
     """
 
-    basic_cached = {task["global_id"]: feature_process_cache_result(task, cache_dict, process_payload["attack_types_combined"]) for task in tasks}  # Classify every result row by complete identity and shape
+    # Classify every result row by complete identity and shape
+    basic_cached = {task["global_id"]: feature_process_cache_result(task, cache_dict, process_payload["attack_types_combined"]) for task in tasks}
     cached_results = {}  # Cache result validity does not depend on retaining a previously fitted model artifact.
-    pending_by_feature = {name: [] for name in process_payload["feature_mode_names"]}  # Create one ordered queue per active feature set.
+    # Create one ordered queue per active feature set.
+    pending_by_feature = {name: [] for name in process_payload["feature_mode_names"]}
     for task in tasks:  # Preserve authoritative global and feature-local ordering during classification.
-        cached_result = basic_cached[task["global_id"]]  # Validate cached measurements independently of model availability.
+        # Validate cached measurements independently of model availability.
+        cached_result = basic_cached[task["global_id"]]
         task["execution_mode"] = process_payload["execution_mode"]  # Preserve the task's complete cache identity.
-        if cached_result is not None:  # Reuse valid original and augmented measurements without model-artifact requirements.
+        # Reuse valid original and augmented measurements without model-artifact requirements.
+        if cached_result is not None:
             cached_results[task["global_id"]] = cached_result  # Retain the original result row without modification.
         else:  # Queue only experiments with missing or incompatible cached result rows.
             pending_by_feature[task["feature_set"]].append(task)  # Preserve feature-local task ordering.
-    sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature, cache_dict, process_payload)  # Optionally reorder only pending feature queues before queue positions are assigned
-    for queue_tasks in pending_by_feature.values():  # Annotate each dynamic feature-local pending queue after complete cache classification
+    # Optionally reorder only pending feature queues before queue positions are assigned
+    sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature, cache_dict, process_payload)
+    # Annotate each dynamic feature-local pending queue after complete cache classification
+    for queue_tasks in pending_by_feature.values():
         for pending_position, task in enumerate(queue_tasks, start=1):  # Preserve exact one-based pending queue order
-            task["pending_queue_position"] = pending_position  # Store current task position within this feature's pending queue
-            task["pending_queue_total"] = len(queue_tasks)  # Store dynamic initial pending denominator for detached progress logs
+            # Store current task position within this feature's pending queue
+            task["pending_queue_position"] = pending_position
+            # Store dynamic initial pending denominator for detached progress logs
+            task["pending_queue_total"] = len(queue_tasks)
     return cached_results, pending_by_feature  # Return complete cache state and matrix-free pending queues
 
 
@@ -339,22 +389,33 @@ def build_pending_runtime_estimate_index(
 
     exact_elapsed_values: dict[tuple, List[float]] = {}  # Collect exact-shape elapsed values by runtime identity.
     fallback_elapsed_values: dict[tuple, List[float]] = {}  # Collect same-group elapsed values by runtime identity.
-    classifier_elapsed_values: dict[str, List[float]] = {}  # Collect classifier-level elapsed values from the same valid cache rows.
+    # Collect classifier-level elapsed values from the same valid cache rows.
+    classifier_elapsed_values: dict[str, List[float]] = {}
     for result_entry in (cache_dict or {}).values():  # Inspect already loaded cache rows only.
-        elapsed_seconds = resolve_runtime_elapsed_seconds(result_entry.get("elapsed_time_s", None))  # Parse valid positive finite elapsed time.
+        # Parse valid positive finite elapsed time.
+        elapsed_seconds = resolve_runtime_elapsed_seconds(result_entry.get("elapsed_time_s", None))
         if elapsed_seconds is None:  # Ignore unavailable or invalid elapsed-time values.
             continue  # Move to the next cache row.
-        exact_identity = build_feature_process_result_runtime_identity(result_entry, process_payload, True)  # Build most specific runtime identity.
-        fallback_identity = build_feature_process_result_runtime_identity(result_entry, process_payload, False)  # Build same classifier and experiment-group identity.
+        # Build most specific runtime identity.
+        exact_identity = build_feature_process_result_runtime_identity(result_entry, process_payload, True)
+        # Build same classifier and experiment-group identity.
+        fallback_identity = build_feature_process_result_runtime_identity(result_entry, process_payload, False)
         if exact_identity is not None:  # Store exact-shape history when complete metadata exists.
-            exact_elapsed_values.setdefault(exact_identity, []).append(elapsed_seconds)  # Accumulate exact elapsed seconds for median aggregation.
+            # Accumulate exact elapsed seconds for median aggregation.
+            exact_elapsed_values.setdefault(exact_identity, []).append(elapsed_seconds)
         if fallback_identity is not None:  # Store same-group history when identity metadata exists.
-            fallback_elapsed_values.setdefault(fallback_identity, []).append(elapsed_seconds)  # Accumulate fallback elapsed seconds for median aggregation.
-        classifier_name = str(result_entry.get("model_name", "")).strip()  # Resolve the canonical classifier name from cache metadata.
+            # Accumulate fallback elapsed seconds for median aggregation.
+            fallback_elapsed_values.setdefault(fallback_identity, []).append(elapsed_seconds)
+        # Resolve the canonical classifier name from cache metadata.
+        classifier_name = str(result_entry.get("model_name", "")).strip()
         if classifier_name:  # Store classifier averages only for named classifiers.
-            classifier_elapsed_values.setdefault(classifier_name, []).append(elapsed_seconds)  # Accumulate valid classifier elapsed seconds for arithmetic mean logging.
+            # Accumulate valid classifier elapsed seconds for arithmetic mean logging.
+            classifier_elapsed_values.setdefault(classifier_name, []).append(elapsed_seconds)
 
-    exact_estimates = {identity: summarize_runtime_elapsed_seconds(values) for identity, values in exact_elapsed_values.items()}  # Aggregate exact-shape elapsed seconds by median.
-    fallback_estimates = {identity: summarize_runtime_elapsed_seconds(values) for identity, values in fallback_elapsed_values.items()}  # Aggregate same-group elapsed seconds by median.
-    classifier_average_estimates = {classifier_name: sum(values) / len(values) for classifier_name, values in classifier_elapsed_values.items() if values}  # Build classifier-level arithmetic means for fallback and logging.
+    # Aggregate exact-shape elapsed seconds by median.
+    exact_estimates = {identity: summarize_runtime_elapsed_seconds(values) for identity, values in exact_elapsed_values.items()}
+    # Aggregate same-group elapsed seconds by median.
+    fallback_estimates = {identity: summarize_runtime_elapsed_seconds(values) for identity, values in fallback_elapsed_values.items()}
+    # Build classifier-level arithmetic means for fallback and logging.
+    classifier_average_estimates = {classifier_name: sum(values) / len(values) for classifier_name, values in classifier_elapsed_values.items() if values}
     return exact_estimates, fallback_estimates, classifier_average_estimates, classifier_elapsed_values

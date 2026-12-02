@@ -16,25 +16,34 @@ def compute_fpr_fnr(y_test, y_pred, *, confusion_matrix, np):
 
     y_test_arr = np.asarray(y_test)  # Normalize true labels to numpy array for deterministic metric computation
     y_pred_arr = np.asarray(y_pred)  # Normalize predicted labels to numpy array for deterministic metric computation
-    unique_labels = np.unique(y_test_arr)  # Resolve unique labels from true labels to branch binary versus multiclass logic
+    # Resolve unique labels from true labels to branch binary versus multiclass logic
+    unique_labels = np.unique(y_test_arr)
     if len(unique_labels) == 2:  # Verify binary classification case for classic confusion-matrix decomposition
         tn, fp, fn, tp = confusion_matrix(y_test_arr, y_pred_arr).ravel()  # Extract binary confusion matrix components
         fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0  # Calculate binary False Positive Rate with zero-division guard
         fnr = fn / (fn + tp) if (fn + tp) > 0 else 0.0  # Calculate binary False Negative Rate with zero-division guard
     else:  # Handle multiclass classification with one-vs-rest aggregation
-        labels_union = np.unique(np.concatenate((y_test_arr, y_pred_arr)))  # Build deterministic label universe including unseen predictions
-        cm = confusion_matrix(y_test_arr, y_pred_arr, labels=labels_union)  # Build multiclass confusion matrix over full label universe
+        # Build deterministic label universe including unseen predictions
+        labels_union = np.unique(np.concatenate((y_test_arr, y_pred_arr)))
+        # Build multiclass confusion matrix over full label universe
+        cm = confusion_matrix(y_test_arr, y_pred_arr, labels=labels_union)
         tp = np.diag(cm).astype(float)  # Extract per-class true positives from confusion matrix diagonal
-        fp = (cm.sum(axis=0) - np.diag(cm)).astype(float)  # Compute per-class false positives from predicted-column totals
+        # Compute per-class false positives from predicted-column totals
+        fp = (cm.sum(axis=0) - np.diag(cm)).astype(float)
         fn = (cm.sum(axis=1) - np.diag(cm)).astype(float)  # Compute per-class false negatives from true-row totals
-        tn = (cm.sum() - (tp + fp + fn)).astype(float)  # Compute per-class true negatives using one-vs-rest decomposition
-        fpr_per_class = np.divide(fp, fp + tn, out=np.zeros_like(fp, dtype=float), where=(fp + tn) > 0)  # Compute per-class FPR with safe division
-        fnr_per_class = np.divide(fn, fn + tp, out=np.zeros_like(fn, dtype=float), where=(fn + tp) > 0)  # Compute per-class FNR with safe division
+        # Compute per-class true negatives using one-vs-rest decomposition
+        tn = (cm.sum() - (tp + fp + fn)).astype(float)
+        # Compute per-class FPR with safe division
+        fpr_per_class = np.divide(fp, fp + tn, out=np.zeros_like(fp, dtype=float), where=(fp + tn) > 0)
+        # Compute per-class FNR with safe division
+        fnr_per_class = np.divide(fn, fn + tp, out=np.zeros_like(fn, dtype=float), where=(fn + tp) > 0)
         support = cm.sum(axis=1).astype(float)  # Use per-class true-label support for weighted aggregation
         support_sum = float(support.sum())  # Compute total support to guard weighted averaging
         if support_sum > 0.0:  # Verify weighted averaging denominator is valid
-            fpr = float(np.average(fpr_per_class, weights=support))  # Aggregate multiclass FPR as support-weighted one-vs-rest mean
-            fnr = float(np.average(fnr_per_class, weights=support))  # Aggregate multiclass FNR as support-weighted one-vs-rest mean
+            # Aggregate multiclass FPR as support-weighted one-vs-rest mean
+            fpr = float(np.average(fpr_per_class, weights=support))
+            # Aggregate multiclass FNR as support-weighted one-vs-rest mean
+            fnr = float(np.average(fnr_per_class, weights=support))
         else:  # Handle degenerate empty-support case defensively
             fpr = 0.0  # Default multiclass FPR to zero when support is unavailable
             fnr = 0.0  # Default multiclass FNR to zero when support is unavailable
@@ -67,18 +76,28 @@ def compute_classification_metrics(
     y_true_array = np.asarray(y_true)  # Normalize exact evaluated labels without changing their values.
     y_pred_array = np.asarray(y_pred)  # Normalize exact predictions without recomputation.
     if class_labels is None:  # Preserve encoded labels explicitly when no validated original-label mapping exists.
-        metric_labels = np.unique(np.concatenate((y_true_array, y_pred_array)))  # Build deterministic evaluated encoded-label order.
-        serialized_labels = [normalize_metadata_for_json(value) for value in metric_labels.tolist()]  # Preserve exact encoded label values in JSON-compatible form.
+        # Build deterministic evaluated encoded-label order.
+        metric_labels = np.unique(np.concatenate((y_true_array, y_pred_array)))
+        # Preserve exact encoded label values in JSON-compatible form.
+        serialized_labels = [normalize_metadata_for_json(value) for value in metric_labels.tolist()]
     else:  # Use fitted LabelEncoder ordering when caller provides its validated mapping.
-        serialized_labels = [normalize_metadata_for_json(value) for value in np.asarray(class_labels).tolist()]  # Preserve original labels in encoder order.
+        # Preserve original labels in encoder order.
+        serialized_labels = [normalize_metadata_for_json(value) for value in np.asarray(class_labels).tolist()]
         metric_labels = np.arange(len(serialized_labels))  # Match LabelEncoder integer output positions.
-        observed_labels = set(np.unique(np.concatenate((y_true_array, y_pred_array))).tolist())  # Resolve every evaluated encoded value.
-        if not observed_labels.issubset(set(metric_labels.tolist())):  # Reject an incompatible mapping instead of guessing labels.
-            raise ValueError(f"Classification metrics lack mappings for encoded labels: {sorted(observed_labels - set(metric_labels.tolist()))}")  # Surface invalid label metadata.
-    per_class_scores = f1_score(y_true_array, y_pred_array, labels=metric_labels, average=None, zero_division=cast(Any, 0))  # Compute one F1 score per deterministic class position.
-    per_class_json = json.dumps([{"class_label": label, "f1_score": float(score)} for label, score in zip(serialized_labels, per_class_scores)], sort_keys=True, separators=(",", ":"), allow_nan=False)  # Serialize deterministic CSV-safe per-class metrics.
-    fpr, fnr = compute_fpr_fnr(y_true_array, y_pred_array)  # Preserve binary and support-weighted multiclass error-rate semantics.
-    return (accuracy_score(y_true_array, y_pred_array), precision_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), recall_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), f1_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), fpr, fnr, f1_score(y_true_array, y_pred_array, average="macro", zero_division=cast(Any, 0)), per_class_json)  # Return canonical metrics from the same evaluated vectors.
+        # Resolve every evaluated encoded value.
+        observed_labels = set(np.unique(np.concatenate((y_true_array, y_pred_array))).tolist())
+        # Reject an incompatible mapping instead of guessing labels.
+        if not observed_labels.issubset(set(metric_labels.tolist())):
+            # Surface invalid label metadata.
+            raise ValueError(f"Classification metrics lack mappings for encoded labels: {sorted(observed_labels - set(metric_labels.tolist()))}")
+    # Compute one F1 score per deterministic class position.
+    per_class_scores = f1_score(y_true_array, y_pred_array, labels=metric_labels, average=None, zero_division=cast(Any, 0))
+    # Serialize deterministic CSV-safe per-class metrics.
+    per_class_json = json.dumps([{"class_label": label, "f1_score": float(score)} for label, score in zip(serialized_labels, per_class_scores)], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    # Preserve binary and support-weighted multiclass error-rate semantics.
+    fpr, fnr = compute_fpr_fnr(y_true_array, y_pred_array)
+    # Return canonical metrics from the same evaluated vectors.
+    return (accuracy_score(y_true_array, y_pred_array), precision_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), recall_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), f1_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), fpr, fnr, f1_score(y_true_array, y_pred_array, average="macro", zero_division=cast(Any, 0)), per_class_json)
 
 
 def extract_class_metrics(
@@ -148,7 +167,8 @@ def normalize_stacking_metric_columns(df):
         if legacy_column not in normalized_df.columns:  # Leave current-only schemas unchanged.
             continue  # Move to the next compatibility alias.
         if canonical_column not in normalized_df.columns:  # Populate a missing canonical column from legacy storage.
-            normalized_df[canonical_column] = normalized_df[legacy_column]  # Preserve historical numeric values exactly.
+            # Preserve historical numeric values exactly.
+            normalized_df[canonical_column] = normalized_df[legacy_column]
         else:  # Fill only missing canonical values when both columns exist.
             canonical_values = normalized_df[canonical_column]  # Read canonical values once.
             legacy_values = normalized_df[legacy_column]  # Read historical values once.

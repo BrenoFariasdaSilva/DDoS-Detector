@@ -3,6 +3,7 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+
 def read_feature_process_status(status_state, *, FEATURE_PROCESS_STATUS_INDEX):
     """
     Read synchronized feature-process status counters.
@@ -12,8 +13,10 @@ def read_feature_process_status(status_state, *, FEATURE_PROCESS_STATUS_INDEX):
     """
 
     with status_state["lock"]:  # Serialize snapshot reads with every multi-counter transition
-        global_status = {name: int(status_state["global"][index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()}  # Copy global counters into process-local metadata
-        feature_status = {feature_name: {name: int(values[index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()} for feature_name, values in status_state["features"].items()}  # Copy every feature-local counter under the same lock
+        # Copy global counters into process-local metadata
+        global_status = {name: int(status_state["global"][index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()}
+        # Copy every feature-local counter under the same lock
+        feature_status = {feature_name: {name: int(values[index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()} for feature_name, values in status_state["features"].items()}
     return {"global": global_status, "features": feature_status}  # Return only small plain status values
 
 
@@ -35,12 +38,17 @@ def transition_feature_process_status(
     """
 
     with status_state["lock"]:  # Update global and feature-local counters as one indivisible transition
-        counter_groups = (status_state["global"], status_state["features"][task["feature_set"]])  # Resolve both scopes affected by this task
-        if event not in {"started", "cached", "computed", "failed", "skipped", "skipped_running"}:  # Reject unknown lifecycle events before mutating either scope
+        # Resolve both scopes affected by this task
+        counter_groups = (status_state["global"], status_state["features"][task["feature_set"]])
+        # Reject unknown lifecycle events before mutating either scope
+        if event not in {"started", "cached", "computed", "failed", "skipped", "skipped_running"}:
             raise ValueError(f"Unsupported feature-process status event: {event}")  # Prevent partial counter mutation
-        required_field = "pending" if event in {"started", "skipped"} else "running"  # Resolve source state consumed by this transition
-        if any(values[FEATURE_PROCESS_STATUS_INDEX[required_field]] <= 0 for values in counter_groups):  # Validate both scopes before changing either
-            raise RuntimeError(f"Cannot apply {event} to feature-process task outside {required_field}: {task.get('global_id')}")  # Surface duplicate or impossible transition atomically
+        # Resolve source state consumed by this transition
+        required_field = "pending" if event in {"started", "skipped"} else "running"
+        # Validate both scopes before changing either
+        if any(values[FEATURE_PROCESS_STATUS_INDEX[required_field]] <= 0 for values in counter_groups):
+            # Surface duplicate or impossible transition atomically
+            raise RuntimeError(f"Cannot apply {event} to feature-process task outside {required_field}: {task.get('global_id')}")
         for values in counter_groups:  # Apply identical lifecycle movement to global and feature-local counters
             if event == "started":  # Move one dequeued task from pending to running
                 values[FEATURE_PROCESS_STATUS_INDEX["pending"]] -= 1  # Remove one task from its pending queue
@@ -51,8 +59,10 @@ def transition_feature_process_status(
                 values[FEATURE_PROCESS_STATUS_INDEX["completed"]] += 1  # Count cached work as completed exactly once
             elif event == "computed":  # Complete one running task through successful persistence
                 values[FEATURE_PROCESS_STATUS_INDEX["running"]] -= 1  # Remove the task from active execution
-                values[FEATURE_PROCESS_STATUS_INDEX["computed"]] += 1  # Count one successfully computed and persisted result
-                values[FEATURE_PROCESS_STATUS_INDEX["completed"]] += 1  # Count successful work as completed exactly once
+                # Count one successfully computed and persisted result
+                values[FEATURE_PROCESS_STATUS_INDEX["computed"]] += 1
+                # Count successful work as completed exactly once
+                values[FEATURE_PROCESS_STATUS_INDEX["completed"]] += 1
             elif event == "failed":  # Finish one running task without successful completion
                 values[FEATURE_PROCESS_STATUS_INDEX["running"]] -= 1  # Remove the failed task from active execution
                 values[FEATURE_PROCESS_STATUS_INDEX["failed"]] += 1  # Count failure without increasing completed
@@ -63,13 +73,19 @@ def transition_feature_process_status(
                 values[FEATURE_PROCESS_STATUS_INDEX["running"]] -= 1  # Remove skipped task from active worker ownership
                 values[FEATURE_PROCESS_STATUS_INDEX["skipped"]] += 1  # Count skip without claiming success
             total = int(values[FEATURE_PROCESS_STATUS_INDEX["total"]])  # Read fixed plan total for invariant validation
-            accounted = sum(int(values[FEATURE_PROCESS_STATUS_INDEX[name]]) for name in ("pending", "running", "completed", "failed", "skipped"))  # Count every terminal and nonterminal task state
+            # Count every terminal and nonterminal task state
+            accounted = sum(int(values[FEATURE_PROCESS_STATUS_INDEX[name]]) for name in ("pending", "running", "completed", "failed", "skipped"))
             if accounted != total:  # Require every generated task to occupy exactly one lifecycle state
-                raise RuntimeError(f"Feature-process status invariant failed: accounted={accounted}, total={total}")  # Surface lost or duplicated state immediately
-            if int(values[FEATURE_PROCESS_STATUS_INDEX["completed"]]) != int(values[FEATURE_PROCESS_STATUS_INDEX["cached"]]) + int(values[FEATURE_PROCESS_STATUS_INDEX["computed"]]):  # Require completed to mean cached plus computed
-                raise RuntimeError("Feature-process completed counter diverged from cached plus computed")  # Reject incorrect success accounting
-        status_state["running_global_ids"][task["feature_set"]].value = int(task["global_id"]) if event == "started" else 0  # Publish or clear exact active identity atomically with lifecycle counters
-    return read_feature_process_status(status_state)  # Return current authoritative snapshot after releasing transition lock
+                # Surface lost or duplicated state immediately
+                raise RuntimeError(f"Feature-process status invariant failed: accounted={accounted}, total={total}")
+            # Require completed to mean cached plus computed
+            if int(values[FEATURE_PROCESS_STATUS_INDEX["completed"]]) != int(values[FEATURE_PROCESS_STATUS_INDEX["cached"]]) + int(values[FEATURE_PROCESS_STATUS_INDEX["computed"]]):
+                # Reject incorrect success accounting
+                raise RuntimeError("Feature-process completed counter diverged from cached plus computed")
+        # Publish or clear exact active identity atomically with lifecycle counters
+        status_state["running_global_ids"][task["feature_set"]].value = int(task["global_id"]) if event == "started" else 0
+    # Return current authoritative snapshot after releasing transition lock
+    return read_feature_process_status(status_state)
 
 
 def reconcile_feature_process_status_after_failure(
@@ -88,17 +104,24 @@ def reconcile_feature_process_status_after_failure(
     """
 
     with status_state["lock"]:  # Reconcile only after coordinator joined every worker
-        for feature_name, feature_values in status_state["features"].items():  # Resolve any task interrupted before its terminal transition
-            interrupted = int(feature_values[FEATURE_PROCESS_STATUS_INDEX["running"]])  # Count unfinished active tasks for this feature
-            status_state["running_global_ids"][feature_name].value = 0  # Clear every reconciled active identity after all workers exit
+        # Resolve any task interrupted before its terminal transition
+        for feature_name, feature_values in status_state["features"].items():
+            # Count unfinished active tasks for this feature
+            interrupted = int(feature_values[FEATURE_PROCESS_STATUS_INDEX["running"]])
+            # Clear every reconciled active identity after all workers exit
+            status_state["running_global_ids"][feature_name].value = 0
             if interrupted == 0:  # Skip features already terminally accounted
                 continue  # Move to the next feature set
             feature_values[FEATURE_PROCESS_STATUS_INDEX["running"]] = 0  # Clear terminated active work
-            destination = "failed" if feature_name == failing_feature else "pending"  # Count failing work as failed and sibling interruption as resumable pending
-            feature_values[FEATURE_PROCESS_STATUS_INDEX[destination]] += interrupted  # Preserve every interrupted task without claiming completion
+            # Count failing work as failed and sibling interruption as resumable pending
+            destination = "failed" if feature_name == failing_feature else "pending"
+            # Preserve every interrupted task without claiming completion
+            feature_values[FEATURE_PROCESS_STATUS_INDEX[destination]] += interrupted
         global_values = status_state["global"]  # Rebuild global mutable counters from reconciled feature scopes
-        for field_name in ("cached", "pending", "running", "computed", "failed", "skipped", "completed"):  # Aggregate every nonconstant runtime field
-            global_values[FEATURE_PROCESS_STATUS_INDEX[field_name]] = sum(int(values[FEATURE_PROCESS_STATUS_INDEX[field_name]]) for values in status_state["features"].values())  # Restore exact global status from feature-local truth
+        # Aggregate every nonconstant runtime field
+        for field_name in ("cached", "pending", "running", "computed", "failed", "skipped", "completed"):
+            # Restore exact global status from feature-local truth
+            global_values[FEATURE_PROCESS_STATUS_INDEX[field_name]] = sum(int(values[FEATURE_PROCESS_STATUS_INDEX[field_name]]) for values in status_state["features"].values())
     return read_feature_process_status(status_state)  # Return reconciled terminal failure status
 
 
@@ -121,9 +144,11 @@ def build_feature_worker_process_name(
     base_name = str(runtime_process_name or "").strip()  # Reuse the exact parent-selected base runtime identity.
     if not base_name:  # Skip worker suffix generation when the runtime title is unavailable.
         return None  # Leave the process title unchanged.
-    suffix_parts = [sanitize_process_title_fragment(feature_set), f"W{int(worker_index)}"]  # Keep only the stable worker identity between combinations.
+    # Keep only the stable worker identity between combinations.
+    suffix_parts = [sanitize_process_title_fragment(feature_set), f"W{int(worker_index)}"]
     suffix = "-".join(part for part in suffix_parts if part)  # Drop missing fragments without adding empty separators.
-    return f"{base_name}-{suffix}" if suffix else base_name  # Preserve the base name when suffix fragments are unavailable.
+    # Preserve the base name when suffix fragments are unavailable.
+    return f"{base_name}-{suffix}" if suffix else base_name
 
 
 def build_feature_task_process_name(runtime_process_name, task, *, sanitize_process_title_fragment):
@@ -138,9 +163,12 @@ def build_feature_task_process_name(runtime_process_name, task, *, sanitize_proc
     base_name = str(runtime_process_name or "").strip()  # Reuse the exact parent-selected base runtime identity.
     if not base_name or not isinstance(task, dict):  # Reject missing task metadata or absent base runtime names.
         return base_name or None  # Fall back to the unchanged base title when available.
-    augmentation_ratio = task.get("augmentation_ratio")  # Resolve original or augmented testing mode for this active combination.
-    ratio_label = "Orig" if augmentation_ratio is None else f"Aug{int(round(float(augmentation_ratio) * 100))}"  # Keep the testing mode compact and sortable in htop.
-    hyperparameter_label = "Opt" if task.get("hyperparameters_enabled") else "Def"  # Distinguish optimized and default training modes.
+    # Resolve original or augmented testing mode for this active combination.
+    augmentation_ratio = task.get("augmentation_ratio")
+    # Keep the testing mode compact and sortable in htop.
+    ratio_label = "Orig" if augmentation_ratio is None else f"Aug{int(round(float(augmentation_ratio) * 100))}"
+    # Distinguish optimized and default training modes.
+    hyperparameter_label = "Opt" if task.get("hyperparameters_enabled") else "Def"
     suffix_parts = [
         f"G{int(task['global_id'])}" if task.get("global_id") is not None else "",
         sanitize_process_title_fragment(task.get("feature_set")),
@@ -150,7 +178,8 @@ def build_feature_task_process_name(runtime_process_name, task, *, sanitize_proc
         f"Run{int(task['experiment_run'])}" if task.get("experiment_run") is not None else "",
     ]  # Keep only scalar combination identity fragments already present in worker metadata.
     suffix = "-".join(part for part in suffix_parts if part)  # Drop missing fragments without adding empty separators.
-    return f"{base_name}-{suffix}" if suffix else base_name  # Preserve the base name when no suffix fragments survive sanitation.
+    # Preserve the base name when no suffix fragments survive sanitation.
+    return f"{base_name}-{suffix}" if suffix else base_name
 
 
 def create_feature_process_status(process_context, tasks, pending_by_feature):
@@ -164,16 +193,22 @@ def create_feature_process_status(process_context, tasks, pending_by_feature):
     """
 
     feature_names = list(pending_by_feature)  # Preserve active feature-set order from cache partitioning
-    total_pending = sum(len(queue_tasks) for queue_tasks in pending_by_feature.values())  # Derive current global pending count from actual queues
-    global_values = [len(tasks), len(tasks) - total_pending, total_pending, 0, 0, 0, 0, len(tasks) - total_pending]  # Initialize authoritative global totals after cache classification
+    # Derive current global pending count from actual queues
+    total_pending = sum(len(queue_tasks) for queue_tasks in pending_by_feature.values())
+    # Initialize authoritative global totals after cache classification
+    global_values = [len(tasks), len(tasks) - total_pending, total_pending, 0, 0, 0, 0, len(tasks) - total_pending]
     feature_values = {}  # Accumulate one compact shared counter array per active feature set
     running_global_ids = {}  # Track exact active task identities outside queue-feeder timing
     for feature_name in feature_names:  # Build counters from this feature's actual plan and pending queue
-        feature_total = sum(task["feature_set"] == feature_name for task in tasks)  # Derive complete feature-local plan size
+        # Derive complete feature-local plan size
+        feature_total = sum(task["feature_set"] == feature_name for task in tasks)
         feature_pending = len(pending_by_feature[feature_name])  # Derive current feature-local pending queue size
-        feature_values[feature_name] = process_context.Array("q", [feature_total, feature_total - feature_pending, feature_pending, 0, 0, 0, 0, feature_total - feature_pending], lock=False)  # Store synchronized feature-local counters without per-array locks
-        running_global_ids[feature_name] = process_context.Value("q", 0, lock=False)  # Store one shared active Global ID under the common status lock
-    return {"lock": process_context.RLock(), "global": process_context.Array("q", global_values, lock=False), "features": feature_values, "running_global_ids": running_global_ids}  # Return one-lock state suitable for spawn
+        # Store synchronized feature-local counters without per-array locks
+        feature_values[feature_name] = process_context.Array("q", [feature_total, feature_total - feature_pending, feature_pending, 0, 0, 0, 0, feature_total - feature_pending], lock=False)
+        # Store one shared active Global ID under the common status lock
+        running_global_ids[feature_name] = process_context.Value("q", 0, lock=False)
+    # Return one-lock state suitable for spawn
+    return {"lock": process_context.RLock(), "global": process_context.Array("q", global_values, lock=False), "features": feature_values, "running_global_ids": running_global_ids}
 
 
 def format_feature_process_progress(task, status_state, pid, *, os, read_feature_process_status):
@@ -187,10 +222,14 @@ def format_feature_process_progress(task, status_state, pid, *, os, read_feature
     """
 
     process_id = os.getpid() if pid is None else int(pid)  # Resolve process identity shown in detached logs
-    status_snapshot = read_feature_process_status(status_state)  # Read global and feature-local counters under one shared lock
+    # Read global and feature-local counters under one shared lock
+    status_snapshot = read_feature_process_status(status_state)
     global_status = status_snapshot["global"]  # Resolve current global execution status
     feature_status = status_snapshot["features"][task["feature_set"]]  # Resolve current feature-local execution status
     feature_label = task["worker_key"].upper()  # Use concise Full, GA, PCA, or RFE identity
-    queue_position = f"{task['pending_queue_position']}/{task['pending_queue_total']}" if task.get("pending_queue_position") is not None else "cached"  # Distinguish pending queue order from pre-start cache recovery
-    canonical_total = int(task.get("canonical_total", global_status["total"]))  # Resolve original canonical denominator for stable identity display.
-    return f"[{feature_label} {feature_status['completed']}/{feature_status['total']} | Feature Cached {feature_status['cached']} | Feature Pending {feature_status['pending']} | Feature Running {feature_status['running']} | Feature Computed {feature_status['computed']} | Feature Failed {feature_status['failed']} | Feature Skipped {feature_status['skipped']} | Local ID {task['feature_local_position']}/{task['feature_local_total']} | Queue {queue_position} | Global ID {task['global_id']}/{canonical_total} | Completed {global_status['completed']}/{global_status['total']} | Cached {global_status['cached']} | Pending {global_status['pending']} | Running {global_status['running']} | Computed {global_status['computed']} | Failed {global_status['failed']} | Skipped {global_status['skipped']} | PID {process_id}]"  # Return complete dynamic status without fixed denominators
+    # Distinguish pending queue order from pre-start cache recovery
+    queue_position = f"{task['pending_queue_position']}/{task['pending_queue_total']}" if task.get("pending_queue_position") is not None else "cached"
+    # Resolve original canonical denominator for stable identity display.
+    canonical_total = int(task.get("canonical_total", global_status["total"]))
+    # Return complete dynamic status without fixed denominators
+    return f"[{feature_label} {feature_status['completed']}/{feature_status['total']} | Feature Cached {feature_status['cached']} | Feature Pending {feature_status['pending']} | Feature Running {feature_status['running']} | Feature Computed {feature_status['computed']} | Feature Failed {feature_status['failed']} | Feature Skipped {feature_status['skipped']} | Local ID {task['feature_local_position']}/{task['feature_local_total']} | Queue {queue_position} | Global ID {task['global_id']}/{canonical_total} | Completed {global_status['completed']}/{global_status['total']} | Cached {global_status['cached']} | Pending {global_status['pending']} | Running {global_status['running']} | Computed {global_status['computed']} | Failed {global_status['failed']} | Skipped {global_status['skipped']} | PID {process_id}]"
