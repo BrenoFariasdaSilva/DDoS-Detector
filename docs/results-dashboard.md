@@ -110,3 +110,41 @@ With dashboard dependencies installed:
 - Separate source snapshots are not a global experiment transaction.
 - Interactive charts do not replace formal matched statistical analysis.
 - No automatic model or experiment completeness inference is performed.
+
+## Native Makefile commands
+
+Start the dashboard directly from the repository root:
+
+    make dashboard
+
+The default URL is http://127.0.0.1:8501.
+
+Optional configuration:
+
+    make dashboard-dependencies
+    make dashboard DASHBOARD_PORT=8502
+    make dashboard DASHBOARD_RESULTS_ROOT=/path/to/Datasets
+
+The independent dashboard environment is configurable through
+DDOS_DASHBOARD_VENV.
+
+The dashboard does not depend on the scientific framework's existing
+dependencies target.
+
+Producer-specific research visualizations are available whenever
+the selected artifact contains the necessary persisted columns.
+Unsupported historical schemas remain visible in the generic explorer.
+
+Stacking statistics are organized using the existing matched-comparison
+directories. Raw cache observations and aggregate statistical reports
+are not pooled together.
+
+WGAN-GP training histories and quality metadata can be displayed
+without loading model weights or generated dataset samples.
+
+The dashboard binds exclusively to the local loopback interface.
+Use SSH port forwarding for remote deployments.
+
+This initial implementation is an artifact-driven analytics platform.
+Full historical schema coverage and visual parity with the reference
+dashboard gallery require further production validation.
