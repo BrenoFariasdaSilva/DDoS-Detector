@@ -51,6 +51,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import runtime_logging
 from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
@@ -136,12 +137,7 @@ def verbose_output(true_string="", false_string=""):
     """
     
     try:
-        if is_verbose():
-            if true_string:
-                print(true_string)
-        else:
-            if false_string:
-                print(false_string)
+        runtime_logging.emit_verbose(is_verbose(), true_string, false_string, print, truthy_messages=True)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2461,8 +2457,7 @@ if __name__ == "__main__":
         set_runtime_process_name(None, script_path=__file__, config=CONFIG)  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
 
         logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Initialize file logger for this script
-        sys.stdout = logger  # Redirect stdout to logger to capture prints
-        sys.stderr = logger  # Redirect stderr to logger to capture errors
+        runtime_logging.redirect_streams(logger, sys)
         setup_global_exception_hook()  # Install global exception hook that forwards to Telegram
 
         dataset_arg = cli.get("dataset_path") or CONFIG.get("rfe", {}).get("execution", {}).get("dataset_path")  # Resolve dataset path from CLI or config

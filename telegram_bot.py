@@ -58,6 +58,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 import atexit  # For playing a sound when the program finishes
 import asyncio  # For asynchronous operations
 import fcntl  # Provide process-safe Telegram queue serialization
@@ -675,10 +676,7 @@ def verbose_output(true_string="", false_string=""):
     :return: None
     """
 
-    if VERBOSE and true_string != "":  # If VERBOSE is True and a true_string was provided
-        print(true_string)  # Output the true statement string
-    elif false_string != "":  # If a false_string was provided
-        print(false_string)  # Output the false statement string
+    runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
 
 
 def get_local_ip():

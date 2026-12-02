@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 from utils import configuration
 import arff  # Liac-arff, used to load ARFF files
 import argparse  # For parsing command-line arguments
@@ -3051,8 +3052,7 @@ def initialize_logger(config=None):
         log_path = Path(logs_dir) / f"{log_stem}.log"  # Build log file path
         
         logger = Logger(str(log_path), clean=clean, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create one São Paulo timestamped Logger instance
-        sys.stdout = logger  # Redirect stdout to logger
-        sys.stderr = logger  # Redirect stderr to logger
+        runtime_logging.redirect_streams(logger, sys)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -3075,10 +3075,7 @@ def verbose_output(true_string="", false_string="", config=None):
         
         verbose = config.get("execution", {}).get("verbose", False)  # Get verbose flag
         
-        if verbose and true_string != "":  # If verbose is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(verbose, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -20382,8 +20379,7 @@ def initialize_feature_process_logger(config: dict) -> None:  # Initialize one s
     os.makedirs(logs_dir, exist_ok=True)  # Ensure the log directory exists without truncation
     log_path = Path(logs_dir) / f"{Path(__file__).stem}.log"  # Resolve the established stacking.log path
     logger = Logger(str(log_path), clean=False, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Open timestamped append mode so no child can truncate coordinator logs
-    sys.stdout = logger  # Route child stdout through the process-safe shared logger
-    sys.stderr = logger  # Route child stderr through the same process-safe shared logger
+    runtime_logging.redirect_streams(logger, sys)
 
 
 def configure_feature_process_parent_death(coordinator_pid: int) -> None:  # Terminate Linux feature workers when their coordinator exits

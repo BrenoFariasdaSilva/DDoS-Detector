@@ -61,6 +61,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import runtime_logging
 from utils import configuration
 import argparse  # For parsing CLI arguments
 import atexit  # For playing a sound when the program finishes
@@ -393,10 +394,7 @@ def verbose_output(true_string="", false_string=""):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_flag = os.environ.get("DD_DESCRIPTOR_VERBOSE", "False").lower() in ("1", "true", "yes")  # Resolve verbose flag from environment variable
-        if verbose_flag and true_string != "":  # Verify verbose is enabled and true_string is non-empty
-            print(true_string)  # Output the true string when verbose mode is active
-        elif false_string != "":  # Verify false_string is non-empty for non-verbose output
-            print(false_string)  # Output the false string when verbose mode is inactive
+        runtime_logging.emit_verbose(verbose_flag, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

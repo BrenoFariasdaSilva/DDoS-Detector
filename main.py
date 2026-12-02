@@ -70,6 +70,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 import arff as liac_arff  # For loading ARFF files
 import argparse  # For parsing runtime process-name overrides
 import atexit  # For registering a function to run at exit
@@ -141,8 +142,7 @@ TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegr
 
 # Logger Setup:
 logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
-sys.stdout = logger  # Redirect stdout to the logger
-sys.stderr = logger  # Redirect stderr to the logger
+runtime_logging.redirect_streams(logger, sys)
 
 # Constants
 SOUND_COMMANDS = {
@@ -169,10 +169,7 @@ def verbose_output(true_string="", false_string=""):
     """
     
     try:
-        if VERBOSE and true_string != "":  # If VERBOSE is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

@@ -53,6 +53,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
@@ -721,10 +722,7 @@ def verbose_output(true_string="", false_string=""):
     """
     
     try:
-        if VERBOSE and true_string != "":  # If VERBOSE is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2219,8 +2217,7 @@ def main():
         logs_dir = app_cfg.get("paths", {}).get("logs_dir", "./Logs") if isinstance(app_cfg, dict) else "./Logs"  # Resolve logs directory from config
         os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if missing
         logger = Logger(f"{logs_dir}/{Path(__file__).stem}.log", clean=app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True)  # Initialize Logger for file and stdout capture
-        sys.stdout = logger  # Redirect stdout to logger
-        sys.stderr = logger  # Redirect stderr to logger
+        runtime_logging.redirect_streams(logger, sys)
 
         setup_global_exception_hook()  # Register global exception notifier via Telegram
 

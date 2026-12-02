@@ -18,6 +18,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 from utils import configuration
 import argparse  # Parse command-line overrides
 import datetime  # Build timestamp metadata
@@ -921,8 +922,7 @@ def initialize_logger(config: dict) -> Any:
     os.makedirs(logs_dir, exist_ok=True)  # Create logs directory when missing
     log_path = Path(logs_dir) / f"{Path(__file__).stem}.log"  # Build script log path
     logger_instance = Logger(str(log_path), clean=clean_log, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create timestamped project logger
-    sys.stdout = logger_instance  # Redirect stdout to terminal and log file
-    sys.stderr = logger_instance  # Redirect stderr and tqdm output to terminal and log file
+    runtime_logging.redirect_streams(logger_instance, sys)
     print(f"{BackgroundColors.GREEN}[LOGGING] Writing Extra Trees logs to {BackgroundColors.CYAN}{log_path}{Style.RESET_ALL}")  # Log file target
     return logger_instance  # Return active logger
 

@@ -58,6 +58,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
@@ -683,8 +684,7 @@ def initialize_logger(config):
         log_file = f"{logs_dir}/{Path(__file__).stem}.log"  # Construct log file path
 
         logger_instance = Logger(log_file, clean=True)  # Create logger instance
-        sys.stdout = logger_instance  # Redirect stdout to logger
-        sys.stderr = logger_instance  # Redirect stderr to logger
+        runtime_logging.redirect_streams(logger_instance, sys)
 
         return logger_instance  # Return logger instance
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -707,10 +707,7 @@ def verbose_output(true_string="", false_string=""):
 
         verbose = CONFIG.get("execution", {}).get("verbose", False) if CONFIG else False  # Get verbose setting from config
 
-        if verbose and true_string != "":  # If verbose is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(verbose, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

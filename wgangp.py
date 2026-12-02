@@ -64,6 +64,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import runtime_logging
 from utils import configuration
 import argparse  # For CLI argument parsing
 import atexit  # For playing a sound when the program finishes
@@ -2442,8 +2443,7 @@ def initialize_logger(config: Dict):
         clean = config.get("logging", {}).get("clean", True)  # Get clean flag
         
         logger = Logger(log_file, clean=clean)  # Create a Logger instance
-        sys.stdout = logger  # Redirect stdout to the logger
-        sys.stderr = logger  # Redirect stderr to the logger
+        runtime_logging.redirect_streams(logger, sys)
         
         globals()["safe_debug"] = safe_debug  # Make available globally
         globals()["safe_warning"] = safe_warning  # Make available globally
@@ -2617,10 +2617,7 @@ def verbose_output(true_string="", false_string="", config: Optional[Dict] = Non
         
         verbose = config.get("execution", {}).get("verbose", False)  # Get verbose setting from config
         
-        if verbose and true_string != "":  # If verbose is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(verbose, true_string, false_string, print)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

@@ -44,6 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
+from utils import runtime_logging
 from utils import configuration
 import argparse
 
@@ -616,8 +617,7 @@ def init_logger_and_exception_hook():
     logs_dir.mkdir(parents=True, exist_ok=True)  # Create logs directory and any missing parents
     sys.stdout = ORIGINAL_STDOUT  # Restore original stdout before Logger creation to prevent isatty AttributeError
     logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Instantiate Logger with truncated log file
-    sys.stdout = logger  # Redirect stdout to Logger for dual terminal/file output
-    sys.stderr = logger  # Redirect stderr to Logger for dual terminal/file output
+    runtime_logging.redirect_streams(logger, sys)
     # The CLI boundary reports fatal errors once; do not install a second sender.
 
 
@@ -631,10 +631,7 @@ def verbose_output(true_string="", false_string=""):
     """
     
     try:
-        if VERBOSE and true_string != "":  # If VERBOSE is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
     except Exception as e:
         print(str(e))
         log_hpo_exception(type(e), e, e.__traceback__)

@@ -54,6 +54,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import runtime_logging
 from utils import configuration
 import arff  # Liac-arff, used to save ARFF files
 import argparse  # For parsing command-line arguments
@@ -102,8 +103,7 @@ TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegr
 
 # Logger Setup:
 logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
-sys.stdout = logger  # Redirect stdout to the logger
-sys.stderr = logger  # Redirect stderr to the logger
+runtime_logging.redirect_streams(logger, sys)
 
 # Sound Constants:
 SOUND_COMMANDS = {"Darwin": "afplay", "Linux": "aplay", "Windows": "start"}  # Sound play command
@@ -213,10 +213,7 @@ def verbose_output(true_string="", false_string=""):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        if VERBOSE and true_string != "":  # If VERBOSE is True and a true_string was provided
-            print(true_string)  # Output the true statement string
-        elif false_string != "":  # If a false_string was provided
-            print(false_string)  # Output the false statement string
+        runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
