@@ -212,3 +212,30 @@ def test_live_cli_and_yaml_merge(monkeypatch):
     yaml_config = {"stacking": {"pending_sort": {"enabled": True, "criteria": [{"accuracy": "desc"}]}}}
     config = stacking.merge_configs(stacking.get_default_config(), yaml_config, None)
     assert pending_sort.resolve_policy(config).criteria == (("accuracy", "desc"),)
+
+
+def test_independent_seeded_estimators_keep_predictions_when_reordered():
+    """Ordering independent seeded fits must not change their per-model predictions."""
+    from sklearn.base import clone
+    from sklearn.datasets import make_classification
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import accuracy_score, f1_score
+    from sklearn.model_selection import train_test_split
+
+    x, y = make_classification(n_samples=120, n_features=6, random_state=17)
+    x_train, x_test, y_train, y_test = train_test_split(x, y, random_state=19, stratify=y)
+    models = {
+        "RF": RandomForestClassifier(n_estimators=5, random_state=23, n_jobs=1),
+        "LR": LogisticRegression(random_state=23),
+    }
+
+    def evaluate(order):
+        output = {}
+        for name in order:
+            predicted = clone(models[name]).fit(x_train, y_train).predict(x_test)
+            output[name] = (predicted.tolist(), f1_score(y_test, predicted, average="weighted"),
+                            accuracy_score(y_test, predicted))
+        return output
+
+    assert evaluate(["RF", "LR"]) == evaluate(["LR", "RF"])
