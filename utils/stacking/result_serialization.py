@@ -444,3 +444,248 @@ def deduplicate_cache_dataframe(df, *, build_cache_identity_from_row):
     deduped_df = deduped_df.drop(columns=["cache_identity"])  # Remove transient identity column before writing.
 
     return deduped_df  # Return deduplicated cache rows.
+
+
+def flatten_and_serialize_results(
+    results_list,
+    *,
+    has_serialized_value,
+    json,
+    normalize_metadata_for_json,
+    normalize_result_feature_metadata,
+    parse_persisted_experiment_run_value,
+    resolve_boolean_value,
+    resolve_persisted_augmentation_ratio,
+    resolve_persisted_data_augmentation_enabled,
+    resolve_persisted_feature_selection_enabled,
+):
+    """
+    Flattens result dictionaries, truncates numeric metrics, and JSON-serializes nested fields.
+
+    :param results_list: List of result dictionaries from classifier evaluation
+    :return: List of flattened and serialized row dictionaries ready for DataFrame construction
+    """
+
+    flat_rows = []  # Initialize list to collect flattened rows
+    for res in results_list:  # Iterate over each result dictionary
+        row = normalize_result_feature_metadata(res)  # Exclude reserved sequence metadata only when the reported model input count agrees.
+        row["experiment_run"] = parse_persisted_experiment_run_value(row.get("experiment_run", 1), "experiment_run")  # Persist explicit run metadata with legacy run 1 fallback.
+        row["augmentation_ratio"] = resolve_persisted_augmentation_ratio(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None))  # Normalize baseline ratio metadata before DataFrame construction.
+        row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(row.get("feature_set", ""), row.get("feature_selection_enabled", False))  # Normalize row-level feature-selection metadata.
+        row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None), row.get("data_augmentation_enabled", False))  # Normalize row-level data-augmentation metadata.
+
+        for metric in ["accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "fpr", "fnr"]:  # Iterate over canonical numeric metric field names.
+            if metric in row and row[metric] is not None:  # If metric field is present and has a value
+                row[metric] = row[metric]  # Preserve full float precision for classification metrics
+
+        if "features_list" not in row and "top_features" in row:  # Populate features_list from legacy top_features when only the duplicate field exists.
+            row["features_list"] = row["top_features"]  # Preserve feature metadata under the canonical field.
+        if "features_list" in row and not isinstance(row["features_list"], str):  # If features_list is not yet a JSON string
+            row["features_list"] = json.dumps(row["features_list"])  # Serialize features list to JSON string
+        if "top_features" in row and not isinstance(row["top_features"], str):  # If top_features is not yet a JSON string
+            row["top_features"] = json.dumps(row["top_features"])  # Serialize top features to JSON string
+        if "rfe_ranking" in row and row["rfe_ranking"] is not None and not isinstance(row["rfe_ranking"], str):  # If rfe_ranking is present and not yet serialized
+            row["rfe_ranking"] = json.dumps(row["rfe_ranking"])  # Serialize RFE ranking to JSON string
+        if "hyperparameters" in row and row["hyperparameters"] is not None and not isinstance(row["hyperparameters"], str):  # If hyperparameters is present and not yet serialized
+            row["hyperparameters"] = json.dumps(normalize_metadata_for_json(row["hyperparameters"]), sort_keys=True, allow_nan=False)  # Serialize hyperparameters as deterministic valid JSON.
+
+        if "hyperparameter_mode" not in row or not has_serialized_value(row["hyperparameter_mode"]):  # Populate explicit HP mode when the row does not carry one.
+            row["hyperparameter_mode"] = "Optimized Hyperparameters" if resolve_boolean_value(row.get("hyperparameters_enabled"), False) else "Default Hyperparameters"  # Derive HP mode from the semantic HP flag only.
+        row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(row.get("feature_set", ""), row.get("feature_selection_enabled", False))  # Reapply feature-selection semantics after legacy defaults.
+        row["hyperparameters_enabled"] = row["hyperparameter_mode"] == "Optimized Hyperparameters"  # Keep HP boolean aligned with explicit HP mode
+        row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None), row.get("data_augmentation_enabled", False))  # Reapply data-augmentation semantics after legacy defaults.
+
+        flat_rows.append(row)  # Append the processed row to the flat list
+    return flat_rows  # Return the list of flattened and serialized rows
+
+
+def validate_cache_result_payload(
+    result_entry,
+    config,
+    *,
+    CONFIG,
+    assert_predictive_feature_schema,
+    flatten_and_serialize_results,
+    get_cache_results_csv_columns,
+    get_current_experiment_run,
+    has_serialized_value,
+    json,
+    parse_persisted_experiment_run_value,
+    pd,
+    prepare_cache_dataframe,
+):
+    """
+    Validate that one completed atomic result can form a complete canonical cache row.
+
+    :param result_entry: Fully computed classifier result entry.
+    :param config: Configuration dictionary, or None to use the global configuration.
+    :return: None.
+    """
+
+    if config is None:  # Use global configuration when no configuration is provided.
+        config = CONFIG  # Assign the global configuration reference.
+
+    raw_feature_names = result_entry.get("features_list")
+    if isinstance(raw_feature_names, str):
+        try:
+            raw_feature_names = json.loads(raw_feature_names)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("New cache result has invalid serialized predictive feature list") from exc
+    if not isinstance(raw_feature_names, (list, tuple)):
+        raise ValueError("New cache result requires an ordered predictive feature list")
+    assert_predictive_feature_schema(raw_feature_names, "new cache result", expected_width=int(result_entry["n_features"]))
+    flat_rows = flatten_and_serialize_results([result_entry])  # Serialize the atomic result through the production result flattener.
+    if not flat_rows:  # Reject empty serialization before touching the cache file.
+        raise ValueError("Cache result serialization produced no rows")  # Raise a persistence-blocking validation error.
+
+    row_run = parse_persisted_experiment_run_value(flat_rows[0].get("experiment_run", get_current_experiment_run(config)), "experiment_run")  # Resolve row run without lossy conversion.
+    row_df = prepare_cache_dataframe(pd.DataFrame([flat_rows[0]]), config=config, expected_experiment_run=row_run, source_path="cache result row")  # Normalize the row through the production cache schema.
+    cache_columns = get_cache_results_csv_columns(config)  # Resolve the canonical temporary cache column order.
+    missing_columns = [column for column in cache_columns if column not in row_df.columns]  # Locate missing canonical cache columns.
+    if missing_columns:  # Reject rows that cannot satisfy the configured cache schema.
+        raise ValueError(f"Cache result row missing required columns: {missing_columns}")  # Raise with precise missing column names.
+
+    row_values = row_df.iloc[0].to_dict()  # Convert the normalized row to scalar metadata for required-field validation.
+    required_payload_columns = [  # List the fields required to identify and recover a completed atomic classifier result.
+        "experiment_id",  # Require the existing experiment identifier for traceability.
+        "experiment_run",  # Require explicit run metadata for auditability.
+        "experiment_mode",  # Require original-only versus augmented mode.
+        "execution_mode",  # Require separate-files versus combined-files mode.
+        "data_source",  # Require the source label that separates original and augmented rows.
+        "dataset",  # Require dataset identity metadata in the persisted payload.
+        "augmentation_ratio",  # Require explicit numeric baseline or augmented ratio metadata.
+        "feature_set",  # Require feature-set identity.
+        "hyperparameter_mode",  # Require default versus optimized hyperparameter identity.
+        "classifier_type",  # Require individual versus stacking classifier grouping.
+        "model_name",  # Require classifier identity.
+        "model",  # Require concrete estimator class metadata.
+        "n_features",  # Require feature-count metadata.
+        "n_samples_train",  # Require training sample count.
+        "n_samples_test",  # Require test sample count.
+        "accuracy",  # Require completed accuracy metric.
+        "weighted_precision",  # Require completed support-weighted precision.
+        "weighted_recall",  # Require completed support-weighted recall.
+        "weighted_f1_score",  # Require completed authoritative support-weighted F1.
+        "fpr",  # Require completed false-positive-rate metric.
+        "fnr",  # Require completed false-negative-rate metric.
+        "elapsed_time_s",  # Require elapsed-time metric.
+        "cv_method",  # Require evaluation method metadata.
+        "hyperparameters",  # Require effective estimator parameter metadata.
+        "features_list",  # Require complete feature payload for resume and exports.
+    ]  # Complete required payload list.
+    missing_values = [column for column in required_payload_columns if not has_serialized_value(row_values.get(column, None))]  # Locate required fields without meaningful values.
+    if missing_values:  # Reject incomplete result rows before disk persistence.
+        raise ValueError(f"Cache result row missing required values: {missing_values}")  # Raise with precise missing value names.
+
+    if str(row_values.get("execution_mode", "")) == "combined_files" and not has_serialized_value(row_values.get("attack_types_combined", None)):  # Require combined attack scope when combined-files mode is active.
+        raise ValueError("Cache result row missing combined attack scope")  # Raise before writing an ambiguous combined-files row.
+    if str(row_values.get("experiment_mode", "")) in ("original_plus_augmented", "original_training_augmented_testing") and not has_serialized_value(row_values.get("augmentation_ratio", None)):  # Require the exact ratio for augmented rows.
+        raise ValueError("Cache result row missing augmentation ratio")  # Raise before writing an ambiguous augmented row.
+
+
+def build_classifier_result_entry(
+    model_class,
+    file,
+    execution_mode_str,
+    attack_types_combined,
+    feature_set_name,
+    classifier_type,
+    model_name,
+    data_source_label,
+    experiment_id,
+    experiment_mode,
+    augmentation_ratio,
+    n_features,
+    n_samples_train,
+    n_samples_test,
+    metrics_tuple,
+    subset_feature_names,
+    hyperparams_map,
+    hyperparameters_enabled,
+    effective_hyperparameters,
+    experiment_run,
+    phase_runtime_fields,
+    *,
+    PHASE_RUNTIME_COLUMNS,
+    assert_predictive_feature_schema,
+    json,
+    os,
+    resolve_canonical_dataset_identity,
+    resolve_persisted_augmentation_ratio,
+    serialize_result_hyperparameters,
+    validate_experiment_runs,
+):
+    """
+    Build a standardized result entry dictionary for classifier evaluation results.
+
+    :param model_class: Class name of the model
+    :param file: Path to the dataset file
+    :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files')
+    :param attack_types_combined: List of attack types for combined files evaluation or None
+    :param feature_set_name: Name of the feature set used
+    :param classifier_type: Type of classifier ('Individual' or 'Stacking')
+    :param model_name: Name of the model
+    :param data_source_label: Label for the data source
+    :param experiment_id: Unique experiment identifier
+    :param experiment_mode: Experiment mode string
+    :param augmentation_ratio: Augmentation ratio or None
+    :param n_features: Number of features used
+    :param n_samples_train: Number of training samples
+    :param n_samples_test: Number of test samples
+    :param metrics_tuple: Tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed, predictions) with macro and per-class F1 appended.
+    :param subset_feature_names: List of feature names used
+    :param hyperparams_map: Dictionary mapping model names to hyperparameters
+    :param effective_hyperparameters: Effective parameters read from the estimator evaluated for this row
+    :param experiment_run: One-based repeated experiment run index
+    :param phase_runtime_fields: Phase-separated runtime fields in seconds
+    :return: Dictionary containing the result entry
+    """
+
+    acc, weighted_precision, weighted_recall, weighted_f1, fpr, fnr, elapsed = metrics_tuple[:7]  # Preserve established metric tuple positions.
+    macro_f1, per_class_f1 = metrics_tuple[8:10]  # Read metrics appended after the unchanged prediction position.
+    run_index = validate_experiment_runs(experiment_run, "experiment_run")  # Validate row-level run metadata.
+    dataset_identity = resolve_canonical_dataset_identity(file, True) if execution_mode_str == "combined_files" else os.path.relpath(file)  # Resolve result-row dataset identity by execution mode.
+    persisted_augmentation_ratio = resolve_persisted_augmentation_ratio(experiment_mode, augmentation_ratio)  # Resolve explicit baseline or augmented ratio metadata.
+    subset_feature_names = assert_predictive_feature_schema(subset_feature_names, "new classifier result", expected_width=int(n_features))  # Never persist sequence-only columns in newly computed classifier results.
+    serialized_hyperparameters = serialize_result_hyperparameters(model_name, hyperparams_map=hyperparams_map, effective_hyperparameters=effective_hyperparameters)  # Resolve effective estimator parameters for CSV persistence.
+    runtime_fields = {column: None for column in PHASE_RUNTIME_COLUMNS}  # Initialize all phase runtime fields for legacy-safe row creation.
+    runtime_fields.update(phase_runtime_fields or {})  # Overlay measured and artifact-backed runtimes when supplied.
+    return {
+        "model": model_class,  # Model class name for identification
+        "dataset": dataset_identity,  # Store the resolved dataset identity for CSV exports
+        "execution_mode": execution_mode_str,  # Execution mode (separate_files or combined_files)
+        "attack_types_combined": json.dumps(attack_types_combined) if attack_types_combined else None,  # JSON-serialized attack types or None
+        "feature_set": feature_set_name,  # Name of the feature set evaluated
+        "hyperparameter_mode": "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters",  # Explicit HP mode for result separation and resume safety
+        "classifier_type": classifier_type,  # Classifier type (Individual or Stacking)
+        "model_name": model_name,  # Model name for result identification
+        "exported_model_filename": None,  # Leave artifact identity empty until a real classifier export or validated load succeeds.
+        "data_source": data_source_label,  # Data source label for experiment traceability
+        "experiment_id": experiment_id,  # Unique experiment identifier
+        "experiment_run": run_index,  # Persist repeated-run index for auditability.
+        "experiment_mode": experiment_mode,  # Persist original-only or augmented-testing semantics.
+        "augmentation_ratio": persisted_augmentation_ratio,  # Augmentation ratio with 0.0 for original-only rows
+        "n_features": n_features,  # Number of features used in evaluation
+        "n_samples_train": n_samples_train,  # Number of training samples
+        "n_samples_test": n_samples_test,  # Number of test samples
+        "accuracy": acc,  # Accuracy as raw float
+        "weighted_precision": weighted_precision,  # Support-weighted precision as raw float.
+        "weighted_recall": weighted_recall,  # Support-weighted recall as raw float.
+        "weighted_f1_score": weighted_f1,  # Authoritative support-weighted F1 as raw float.
+        "macro_f1_score": macro_f1,  # Unweighted mean per-class F1 as raw float.
+        "per_class_f1_scores": per_class_f1,  # Deterministic CSV-safe per-class F1 JSON.
+        "fpr": fpr,  # False positive rate as raw float
+        "fnr": fnr,  # False negative rate as raw float
+        "elapsed_time_s": int(round(elapsed)),  # Rounded elapsed time in seconds
+        "preprocessing_time_s": runtime_fields.get("preprocessing_time_s"),  # Preprocessing runtime in seconds.
+        "feature_selection_time_s": runtime_fields.get("feature_selection_time_s"),  # Feature-selection runtime in seconds.
+        "hyperparameter_optimization_time_s": runtime_fields.get("hyperparameter_optimization_time_s"),  # Hyperparameter optimization runtime in seconds.
+        **({"hpo_parameter_sources": runtime_fields["hpo_parameter_sources"]} if runtime_fields.get("hpo_parameter_sources") else {}),
+        "training_time_s": runtime_fields.get("training_time_s"),  # Model fit runtime in seconds.
+        "inference_time_s": runtime_fields.get("inference_time_s"),  # Model prediction runtime in seconds.
+        "cv_method": "StratifiedKFold(n_splits=10)",  # Cross-validation method description
+        "top_features": json.dumps(subset_feature_names),  # JSON-serialized subset feature names
+        "rfe_ranking": None,  # RFE ranking placeholder (not computed here)
+        "hyperparameters": serialized_hyperparameters,  # JSON-serialized effective estimator hyperparameters
+        "features_list": subset_feature_names,  # Raw list of feature names for downstream use
+    }  # Return the constructed result entry dictionary
