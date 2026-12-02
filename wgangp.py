@@ -69,6 +69,7 @@ import atexit  # For playing a sound when the program finishes
 import csv  # For writing per-directory results CSV
 import copy  # Isolate checkpoint-restored inference configuration
 import hashlib  # Compute stable experiment fingerprints and sample hashes
+from utils import runtime_timing
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For tracking execution time
 import json  # For saving/loading metrics history
@@ -9461,13 +9462,10 @@ def calculate_execution_time(start_time, finish_time=None):
 def format_estimated_finish_time_suffix(eta_seconds: Optional[float]) -> str:
     """Format ETA-derived finish timestamp in Sao Paulo time."""
 
-    try:
-        if eta_seconds is None or not math.isfinite(float(eta_seconds)) or float(eta_seconds) < 0:
-            return ""
-        finish_time = datetime.datetime.now(ZoneInfo(SAO_PAULO_TIMEZONE_NAME)) + datetime.timedelta(seconds=float(eta_seconds))
-        return f" | Estimated Finish Time: {finish_time.strftime('%Hh:%Mm-%d/%m/%Y')}"
-    except Exception:
-        return ""
+    return runtime_timing.format_estimated_finish_time_suffix(
+        eta_seconds, datetime_module=datetime, zone_info=ZoneInfo,
+        timezone_name=SAO_PAULO_TIMEZONE_NAME,
+    )
 
 
 def get_hardware_specifications(device_used=None):
