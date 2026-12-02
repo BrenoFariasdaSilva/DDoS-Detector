@@ -51,6 +51,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 
+from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
@@ -448,12 +449,7 @@ def verify_dot_env_file():
     """
     
     try:
-        env_path = Path(__file__).parent / ".env"  # Path to the .env file
-        if not env_path.exists():  # If the .env file does not exist
-            print(f"{BackgroundColors.CYAN}.env{BackgroundColors.YELLOW} file not found at {BackgroundColors.CYAN}{env_path}{BackgroundColors.YELLOW}. Telegram messages may not be sent.{Style.RESET_ALL}")
-            return False  # Return False
-
-        return True  # Return True if the .env file exists
+        return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -600,15 +596,7 @@ def sanitize_feature_names(columns):
     """
     
     try:
-        sanitized = []  # List to store sanitized column names
-        
-        for col in columns:  # Iterate over each column name
-            clean_col = re.sub(r"[{}\[\]:,\"\\]", "_", str(col))  # Replace special characters with underscores
-            clean_col = re.sub(r"_+", "_", clean_col)  # Replace multiple underscores with a single underscore
-            clean_col = clean_col.strip("_")  # Remove leading/trailing underscores
-            sanitized.append(clean_col)  # Add sanitized column name to the list
-            
-        return sanitized  # Return the list of sanitized column names
+        return feature_names.sanitize_feature_names(columns)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

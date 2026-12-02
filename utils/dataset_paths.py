@@ -160,3 +160,13 @@ def verify_filepath_exists(
         except Exception:
             continue
     return False
+
+
+def verify_env_file(script_file: str, path_type, output, colors, style) -> bool:
+    """Verify only existence of the caller-adjacent .env; never read credentials."""
+    env_path = path_type(script_file).parent / ".env"
+    if not env_path.exists():
+        output(f"{colors.CYAN}.env{colors.YELLOW} file not found at "
+               f"{colors.CYAN}{env_path}{colors.YELLOW}. Telegram messages may not be sent.{style.RESET_ALL}")
+        return False
+    return True

@@ -58,6 +58,8 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import file_discovery
+from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
@@ -723,12 +725,7 @@ def verify_dot_env_file():
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        env_path = Path(__file__).parent / ".env"  # Path to the .env file
-        if not env_path.exists():  # If the .env file does not exist
-            print(f"{BackgroundColors.CYAN}.env{BackgroundColors.YELLOW} file not found at {BackgroundColors.CYAN}{env_path}{BackgroundColors.YELLOW}. Telegram messages may not be sent.{Style.RESET_ALL}")
-            return False  # Return False
-
-        return True  # Return True if the .env file exists
+        return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -891,26 +888,12 @@ def get_files_to_process(directory_path, file_extension=".csv"):
             )  # Output the verbose message
             return []  # Return an empty list
 
-        files = []  # List to store the files
-
-        for item in os.listdir(directory_path):  # List all items in the directory
-            item_path = os.path.join(directory_path, item)  # Get the full path of the item
-            filename = os.path.basename(item_path)  # Get the filename
-
-            if any(
-                ignore and (ignore == filename or ignore == item_path) for ignore in CONFIG["dataset"]["files_to_ignore"]
-            ):  # If the file is in the FILES_TO_IGNORE list
-                verbose_output(
-                    f"{BackgroundColors.YELLOW}Ignoring file {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} listed in FILES_TO_IGNORE{Style.RESET_ALL}"
-                )
-                continue  # Skip this file
-
-            if os.path.isfile(item_path) and item.lower().endswith(
-                file_extension
-            ):  # If the item is a file and has the specified extension
-                files.append(item_path)  # Add the file to the list
-
-        return sorted(files)  # Return sorted list for consistency
+        return file_discovery.discover_files(
+            directory_path, file_extension, None,
+            lambda filename, item_path: any((ignore and (ignore == filename or ignore == item_path) for ignore in CONFIG['dataset']['files_to_ignore'])),
+            lambda filename: verbose_output(f'{BackgroundColors.YELLOW}Ignoring file {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} listed in FILES_TO_IGNORE{Style.RESET_ALL}'),
+            lambda filename: None, filesystem=os,
+        )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -1569,15 +1552,7 @@ def sanitize_feature_names(columns):
     """
     
     try:  # Wrap full function logic to ensure production-safe execution
-        sanitized = []  # List to store sanitized column names
-        
-        for col in columns:  # Iterate over each column name
-            clean_col = re.sub(r"[{}\[\]:,\"\\]", "_", str(col))  # Replace special characters with underscores
-            clean_col = re.sub(r"_+", "_", clean_col)  # Replace multiple underscores with a single underscore
-            clean_col = clean_col.strip("_")  # Remove leading/trailing underscores
-            sanitized.append(clean_col)  # Add sanitized column name to the list
-            
-        return sanitized  # Return the list of sanitized column names
+        return feature_names.sanitize_feature_names(columns)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

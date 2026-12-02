@@ -64,6 +64,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import file_discovery
 from utils import resource_reporting
 from utils import run_metadata
 from utils import dataframe_reporting
@@ -2630,12 +2631,7 @@ def verify_dot_env_file(config: Optional[Dict] = None):
         if not config.get("telegram", {}).get("verify_env", True):  # If verification disabled
             return True  # Skip verification
         
-        env_path = Path(__file__).parent / ".env"  # Path to the .env file
-        if not env_path.exists():  # If the .env file does not exist
-            print(f"{BackgroundColors.CYAN}.env{BackgroundColors.YELLOW} file not found at {BackgroundColors.CYAN}{env_path}{BackgroundColors.YELLOW}. Telegram messages may not be sent.{Style.RESET_ALL}")
-            return False  # Return False
-
-        return True  # Return True if the .env file exists
+        return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -3066,31 +3062,12 @@ def get_files_to_process(directory_path, file_extension=".csv", config: Optional
                 config=config
             )  # Verbose: applying filename filter
 
-        files = []  # Accumulator for valid files
-
-        for item in os.listdir(directory_path):  # Iterate directory entries
-            item_path = os.path.join(directory_path, item)  # Absolute path
-            filename = os.path.basename(item_path)  # Extract just the filename
-
-            if any(ignore == filename or ignore == item_path for ignore in ignore_files):  # Verify if file is in ignore list
-                verbose_output(
-                    f"{BackgroundColors.YELLOW}Ignoring {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (listed in ignore_files){Style.RESET_ALL}",
-                    config=config
-                )  # Verbose: ignoring file
-                continue  # Skip ignored file
-
-            if os.path.isfile(item_path) and item.lower().endswith(file_extension):  # File matches extension requirement
-                if (
-                    match_names is not None and filename not in match_names
-                ):  # Filename not included in match_filenames_to_process
-                    verbose_output(
-                        f"{BackgroundColors.YELLOW}Skipping {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (not in match_filenames_to_process){Style.RESET_ALL}",
-                        config=config
-                    )  # Verbose: skipping non-matching file
-                    continue  # Skip this file
-                files.append(item_path)  # Add file to result list
-
-        return sorted(files)  # Return sorted list for deterministic output
+        return file_discovery.discover_files(
+            directory_path, file_extension, match_names,
+            lambda filename, item_path: any((ignore == filename or ignore == item_path for ignore in ignore_files)),
+            lambda filename: verbose_output(f'{BackgroundColors.YELLOW}Ignoring {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (listed in ignore_files){Style.RESET_ALL}', config=config),
+            lambda filename: verbose_output(f'{BackgroundColors.YELLOW}Skipping {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (not in match_filenames_to_process){Style.RESET_ALL}', config=config), filesystem=os,
+        )
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

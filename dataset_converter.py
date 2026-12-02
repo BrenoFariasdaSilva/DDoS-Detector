@@ -228,12 +228,7 @@ def verify_dot_env_file():
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        env_path = Path(__file__).parent / ".env"  # Path to the .env file
-        if not env_path.exists():  # If the .env file does not exist
-            print(f"{BackgroundColors.CYAN}.env{BackgroundColors.YELLOW} file not found at {BackgroundColors.CYAN}{env_path}{BackgroundColors.YELLOW}. Telegram messages may not be sent.{Style.RESET_ALL}")
-            return False  # Return False
-
-        return True  # Return True if the .env file exists
+        return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

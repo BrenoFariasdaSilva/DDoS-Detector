@@ -18,6 +18,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
 import argparse  # Parse command-line overrides
@@ -298,13 +299,7 @@ def sanitize_feature_names(columns: Any) -> list[str]:
     :return: Sanitized feature names.
     """
 
-    sanitized = []  # Accumulate sanitized names
-    for column in columns:  # Iterate raw names
-        clean_column = re.sub(r"[{}\[\]:,\"\\]", "_", str(column))  # Replace LightGBM-sensitive characters
-        clean_column = re.sub(r"_+", "_", clean_column)  # Collapse repeated underscores
-        clean_column = clean_column.strip("_")  # Remove edge underscores
-        sanitized.append(clean_column)  # Store sanitized name
-    return sanitized  # Return sanitized names
+    return feature_names.sanitize_feature_names(columns)
 
 
 def preprocess_dataframe(dataframe: pd.DataFrame, remove_zero_variance: bool = True) -> pd.DataFrame:
