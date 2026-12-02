@@ -67,7 +67,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 from utils import notification_context
-from utils import dataset_preprocessing
+from utils import dataset_preprocessing as dataset_preprocessing
 from utils import dataset_readers
 from utils import label_detection
 from utils import file_discovery
@@ -175,7 +175,7 @@ from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label enco
 from sklearn.svm import SVC as SVC  # For Support Vector Machine model
 from sklearn.tree import DecisionTreeClassifier as DecisionTreeClassifier  # For Decision Tree classifier model
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
-from threadpoolctl import threadpool_limits  # For narrowly limiting BLAS and OpenMP threads during feature extraction
+from threadpoolctl import threadpool_limits as threadpool_limits  # For narrowly limiting BLAS and OpenMP threads during feature extraction
 from tqdm import tqdm  # For progress bars
 from typing import (  # For optional and collection typing hints.
     Any, Callable, Dict, Iterator, Optional, List, Set, Tuple, cast,  # Preserve existing annotations.
@@ -193,6 +193,7 @@ from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFA
                                 active_context as hpo_active_context, read_rows as read_hpo_rows,
                                 select_scoped_rows, audited_pca_count, parameter_sources, result_sources,
                                 read_legacy_rows, legacy_context, scope_legacy_models)
+from utils.stacking import preprocessing_pipeline
 from utils.stacking import defaults
 from utils.stacking import cli_config
 from utils.stacking import dataset_metadata
@@ -5577,159 +5578,21 @@ def verify_selected_features_exist(selected_features: list, dataset_columns: lis
 
 
 def preprocess_dataframe(df, remove_zero_variance=True, config=None):
-    """
-    Preprocess a DataFrame by removing rows with NaN or infinite values and
-    dropping zero-variance numeric features.
-
-    :param df: pandas DataFrame to preprocess
-    :param remove_zero_variance: whether to drop numeric columns with zero variance
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: cleaned DataFrame
-    """
-    
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        write_memory_phase_event("before_preprocessing", config=config, row_count=len(df) if df is not None else None, feature_count=len(df.columns) if df is not None else None, event_outcome="starting")  # Publish preprocessing start
-        if remove_zero_variance:  # If remove_zero_variance is set to True
-            verbose_output(
-                f"{BackgroundColors.GREEN}Preprocessing DataFrame: "
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN/infinite rows, and dropping zero-variance numeric features"
-                f"{BackgroundColors.GREEN}.{Style.RESET_ALL}",
-                config=config
-            )
-        else:  # If remove_zero_variance is set to False
-            verbose_output(
-                f"{BackgroundColors.GREEN}Preprocessing DataFrame: "
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names and removing NaN/infinite rows"
-                f"{BackgroundColors.GREEN}.{Style.RESET_ALL}",
-                config=config
-            )
-
-        if df is None:  # If the DataFrame is None
-            write_memory_phase_event("after_preprocessing", config=config, row_count=None, feature_count=None, event_outcome="none_input")  # Publish preprocessing none-input outcome
-            return df  # Return None
-
-        dataset_preprocessing.sanitize_columns(df, sanitize_feature_names)
-
-        df.replace([np.inf, -np.inf], np.nan, inplace=True)  # Replace infinite values with NaN in-place to avoid creating a copy
-        df_clean = df.dropna()  # Drop rows containing NaN values into a new dataframe
-        del df  # Release original dataframe reference to free memory after cleaning
-        gc.collect()  # Force garbage collection to reclaim memory from deleted original dataframe
-
-        df_clean = dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
-
-        write_memory_phase_event("after_preprocessing", config=config, row_count=len(df_clean), feature_count=len(df_clean.columns), event_outcome="completed")  # Publish preprocessing completion
-        return df_clean  # Return the cleaned DataFrame
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Delegate to :func:`preprocessing_pipeline.preprocess_dataframe` with the active runtime."""
+    _owned_df = [df]
+    del df
+    return preprocessing_pipeline.preprocess_dataframe(
+        _owned_df, remove_zero_variance, config, _runtime=sys.modules[__name__],
+    )
 
 
 def scale_and_split(X, y, test_size=0.2, random_state=42, config=None, row_metadata: Optional[pd.DataFrame] = None):
-    """
-    Scales the numeric features using StandardScaler and splits the data
-    into training and testing sets.
-
-    Note: The target encoder is fitted after splitting, using original training labels only.
-
-    :param X: Features DataFrame (must contain numeric features).
-    :param y: Target Series or array.
-    :param test_size: Fraction of the data to reserve for the test set.
-    :param random_state: Seed for the random split for reproducibility.
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Tuple (X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder) plus metadata partitions when row_metadata is supplied
-    """
-    
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Scaling features and splitting data (train/test ratio: {BackgroundColors.CYAN}{1-test_size}/{test_size}{BackgroundColors.GREEN})...{Style.RESET_ALL}",
-            config=config
-        )  # Output the verbose message
-
-        y_series = y if isinstance(y, pd.Series) else pd.Series(y)  # Normalize target to pandas Series only when needed
-
-        if isinstance(X, pd.DataFrame):  # If features are a DataFrame
-            non_numeric_cols = [c for c in X.columns if not pd.api.types.is_numeric_dtype(X[c])]  # Detect non-numeric feature columns for warning and filtering
-            if non_numeric_cols:  # If non-numeric columns were found
-                print(
-                    f"{BackgroundColors.YELLOW}Warning: Dropping non-numeric feature columns for scaling: {BackgroundColors.CYAN}{non_numeric_cols}{Style.RESET_ALL}"
-                )  # Warn about dropped columns
-                numeric_X = X.select_dtypes(include=np.number)  # Select only numeric columns when needed
-                if numeric_X.empty:  # If no numeric features remain after filtering
-                    raise ValueError(
-                        f"{BackgroundColors.RED}No numeric features found in X after filtering.{Style.RESET_ALL}"
-                    )  # Raise an error if no numeric features remain
-                X_values = numeric_X.to_numpy(copy=False)  # Convert numeric DataFrame to numpy view when possible
-                del numeric_X  # Release temporary numeric DataFrame reference to reduce peak memory
-            else:  # If all columns are already numeric
-                X_values = X.to_numpy(copy=False)  # Convert directly to numpy view when possible without extra DataFrame filtering copy
-        else:  # If features are already array-like
-            X_values = np.asarray(X)  # Normalize features to numpy array
-
-        del X  # The numeric array owns its backing storage; do not keep the frame alive during fitting.
-        if X_values.ndim != 2 or X_values.shape[1] == 0:  # If no usable feature columns are available
-            raise ValueError(
-                f"{BackgroundColors.RED}No numeric features found in X after filtering.{Style.RESET_ALL}"
-            )  # Raise an error if X has no valid feature columns
-
-        write_memory_phase_event("before_train_test_split", config=config, train_sample_count=None, test_sample_count=None, feature_count=X_values.shape[1], event_outcome="starting")  # Publish train/test split start
-        random_state = config.get("evaluation", {}).get("random_state", random_state)  # Use the active run seed while preserving the function default.
-        target_values = y_series.to_numpy(copy=False)  # Reuse the original target values for stratified splitting before fitting the encoder.
-        sample_indices = np.arange(target_values.shape[0], dtype=np.int64)  # Build sample index array for index-based stratified splitting
-        train_idx, test_idx = train_test_split(
-            sample_indices, test_size=test_size, random_state=random_state, stratify=target_values
-        )  # Split sample indices to avoid DataFrame duplication during train/test partitioning
-
-        X_train = X_values[train_idx]  # Materialize training features from index split
-        X_test = X_values[test_idx]  # Materialize test features from index split
-        le = LabelEncoder()  # Initialize the target encoder after isolating the original training rows.
-        y_train = np.asarray(le.fit_transform(target_values[train_idx]), dtype=np.int64)  # Fit label encoding only on original training labels.
-        y_test = np.asarray(le.transform(target_values[test_idx]), dtype=np.int64)  # Transform original testing labels without modifying the encoder.
-        write_memory_phase_event("after_train_test_split", config=config, train_sample_count=len(y_train), test_sample_count=len(y_test), feature_count=X_train.shape[1], event_outcome="completed")  # Publish train/test split completion
-
-        train_metadata = row_metadata.iloc[train_idx].reset_index(drop=True) if row_metadata is not None else None  # Preserve train row provenance only when requested.
-        test_metadata = row_metadata.iloc[test_idx].reset_index(drop=True) if row_metadata is not None else None  # Preserve test row provenance only when requested.
-        del sample_indices, X_values, train_idx, test_idx  # Release split helper arrays and base feature view before augmentation/scaling
-        gc.collect()  # Force garbage collection to reclaim memory from released split helpers
-
-        write_memory_phase_event("before_scaling", config=config, train_sample_count=len(y_train), test_sample_count=len(y_test), feature_count=X_train.shape[1], event_outcome="starting")  # Publish scaling start
-        scaler = StandardScaler()  # Initialize the StandardScaler
-
-        scaler.fit(X_train)  # Same fit and fitted scaler parameters.
-        X_train_scaled = np.asarray(scaler.transform(X_train, copy=False))  # Split owns this array; safely reuse it.
-
-        X_test_scaled = np.asarray(scaler.transform(X_test, copy=False))  # Reuse the private original test array.
-        write_memory_phase_event("after_scaling", config=config, train_sample_count=len(y_train), test_sample_count=len(y_test), feature_count=X_train_scaled.shape[1], event_outcome="completed")  # Publish scaling completion
-
-        del X_train, X_test, y_series  # Release large pre-scaled matrices and temporary target Series after scaling
-        gc.collect()  # Force garbage collection to reclaim memory from released pre-scaled matrices
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Data split successful. Training set shape: {BackgroundColors.CYAN}{X_train_scaled.shape}{BackgroundColors.GREEN}. Testing set shape: {BackgroundColors.CYAN}{X_test_scaled.shape}{Style.RESET_ALL}",
-            config=config
-        )  # Output the successful split message
-
-        split_result = (
-            X_train_scaled,
-            X_test_scaled,
-            y_train,
-            y_test,
-            scaler,
-            le,
-        )  # Return scaled features, targets, and fitted preprocessing.
-        if row_metadata is not None:
-            return split_result + (train_metadata, test_metadata)  # Return aligned provenance for verified LSTM windows.
-        return split_result  # Return the original six-value contract.
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Delegate to :func:`preprocessing_pipeline.scale_and_split` with the active runtime."""
+    _owned_X = [X]
+    del X
+    return preprocessing_pipeline.scale_and_split(
+        _owned_X, y, test_size, random_state, config, row_metadata, _runtime=sys.modules[__name__],
+    )
 
 
 def get_models(config=None):
@@ -6444,100 +6307,11 @@ def save_stacking_pca_cache(transformer: PCA, cache_context: dict, artifact_path
 
 
 def apply_pca_transformation(X_train_scaled, X_test_scaled, pca_n_components, file_path=None, config=None, feature_names=None, scaler=None, source_files=None, cache_context=None, fit_row_count=None):  # Apply or safely reuse the fitted PCA transformation for one evaluation split.
-    """
-    Applies Principal Component Analysis (PCA) transformation to the scaled training
-    and testing datasets using the optimal number of components.
-
-    First attempts to load a pre-fitted PCA object from disk. If not found,
-    fits a new PCA model on the training data.
-
-    :param X_train_scaled: Scaled training features (numpy array).
-    :param X_test_scaled: Scaled testing features (numpy array).
-    :param pca_n_components: Optimal number of components (integer), or None/0 if PCA is skipped.
-    :param file_path: Path to the dataset CSV file (optional, for loading pre-fitted PCA).
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :param feature_names: Ordered numeric feature names supplied to the scaled matrices.
-    :param scaler: Fitted scaler that produced the scaled matrices.
-    :param source_files: Ordered source files used to construct the evaluated data.
-    :param cache_context: Split and experiment identity metadata for compatibility validation.
-    :param fit_row_count: Number of leading original training rows used to fit PCA, or None to fit on every training row.
-    :return: Tuple (X_train_pca, X_test_pca, pca) - Transformed features and fitted transformer, or null values.
-    """
-    
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        X_train_pca = None  # Initialize PCA training features
-        X_test_pca = None  # Initialize PCA testing features
-        pca = None  # Initialize the fitted PCA transformer returned for classifier persistence.
-
-        if pca_n_components is not None and pca_n_components > 0:  # If PCA components are specified
-            train_rows = int(X_train_scaled.shape[0])  # Count every training row transformed by PCA.
-            fit_rows = train_rows if fit_row_count is None else int(fit_row_count)  # Resolve the leading original rows that define the PCA fit.
-            if not 0 < fit_rows <= train_rows:  # Require a non-empty fit population inside the training matrix.
-                raise ValueError(f"PCA fit row count {fit_rows} must be within 1 and {train_rows}")  # Refuse an ambiguous PCA fitting population.
-            X_fit_scaled = X_train_scaled[:fit_rows] if fit_rows < train_rows else X_train_scaled  # Fit only on original rows when appended synthetic rows are present.
-            n_features = X_train_scaled.shape[1]  # Get the number of features in the training set
-            n_components = min(
-                pca_n_components, n_features
-            )  # Effective number of components cannot exceed number of features
-
-            if n_components < pca_n_components:  # Verify if the component count was reduced
-                print(
-                    f"{BackgroundColors.YELLOW}Warning: Reduced PCA components from {pca_n_components} to {n_components} due to limited features ({n_features}).{Style.RESET_ALL}"
-                )
-
-            dataset_reference = str(file_path) if file_path else "unspecified dataset"  # Resolve the dataset identity shown in stage logs and Telegram.
-            dataset_scope = "combined dataset" if file_path and resolve_path_represents_directory(str(file_path)) else "dataset"  # Describe directory-backed evaluation accurately.
-            resolved_source_files = list(source_files) if source_files is not None else ([str(file_path)] if file_path and not resolve_path_represents_directory(str(file_path)) else [])  # Use exact caller provenance or the single evaluated dataset file.
-            pca_cache_context = None  # Initialize cache provenance as unavailable until every required field is built.
-            pca_artifact_paths = None  # Initialize artifact paths as unavailable until cache identity succeeds.
-            try:  # Disable cache reuse safely when complete provenance cannot be built.
-                pca_cache_context = build_stacking_pca_cache_context(str(file_path), resolved_source_files, list(feature_names or []), X_fit_scaled, X_test_scaled, scaler, n_components, dict(cache_context or {}), config=config)  # Build strict dataset, split, scaling, and PCA compatibility provenance.
-                pca_artifact_paths = resolve_stacking_pca_artifact_paths(str(file_path), pca_cache_context, config)  # Resolve artifacts under the existing dataset-specific Stacking model directory.
-            except Exception as exc:  # Continue with a fresh in-memory fit when provenance is incomplete.
-                print(f"{BackgroundColors.YELLOW}[WARNING] Fitted PCA cache reuse is unavailable because provenance could not be built: {exc}{Style.RESET_ALL}")  # Report why safe cache reuse is disabled.
-
-            metadata_path_text = str(pca_artifact_paths["metadata_path"]) if pca_artifact_paths is not None else "unavailable"  # Resolve metadata path text for stage logging.
-            transformer_path_text = str(pca_artifact_paths["transformer_path"]) if pca_artifact_paths is not None else "unavailable"  # Resolve transformer path text for stage logging.
-            requested_feature_extraction_n_jobs, effective_feature_extraction_n_jobs, feature_extraction_adjustment_reason = resolve_feature_extraction_n_jobs(config=config)  # Resolve independent requested and RAM-safe PCA thread counts.
-            print(f"{BackgroundColors.GREEN}[INFO] Starting PCA feature extraction for {dataset_scope} using {BackgroundColors.CYAN}{n_components}{BackgroundColors.GREEN} components. PCA_Results.csv selected: {BackgroundColors.CYAN}{pca_n_components}{BackgroundColors.GREEN}. Dataset: {BackgroundColors.CYAN}{dataset_reference}{Style.RESET_ALL}")  # Announce the selected and effective component counts before transformation.
-            print(f"{BackgroundColors.GREEN}[INFO] Feature extraction n_jobs requested: {BackgroundColors.CYAN}{requested_feature_extraction_n_jobs}{Style.RESET_ALL}")  # Report the user-controlled feature extraction request.
-            print(f"{BackgroundColors.GREEN}[INFO] Feature extraction n_jobs effective: {BackgroundColors.CYAN}{effective_feature_extraction_n_jobs}{Style.RESET_ALL}")  # Report the effective thread limit used for PCA numerical work.
-            if feature_extraction_adjustment_reason is not None:  # Report any CPU or RAM safety reduction once at the PCA stage.
-                print(f"{BackgroundColors.YELLOW}[WARNING] Feature extraction n_jobs reduced from {BackgroundColors.CYAN}{requested_feature_extraction_n_jobs}{BackgroundColors.YELLOW} to {BackgroundColors.CYAN}{effective_feature_extraction_n_jobs}{BackgroundColors.YELLOW} because {feature_extraction_adjustment_reason}.{Style.RESET_ALL}")  # Explain why the effective feature extraction value differs.
-            print(f"{BackgroundColors.GREEN}[INFO] Applying feature extraction thread limit during PCA fit/transform: {BackgroundColors.CYAN}{effective_feature_extraction_n_jobs}{Style.RESET_ALL}")  # Announce the narrowly scoped numerical thread limit.
-            print(f"{BackgroundColors.GREEN}[INFO] Expected fitted PCA cache metadata: {BackgroundColors.CYAN}{metadata_path_text}{Style.RESET_ALL}")  # Report the companion provenance path before lookup.
-            print(f"{BackgroundColors.GREEN}[INFO] Expected fitted PCA transformer: {BackgroundColors.CYAN}{transformer_path_text}{Style.RESET_ALL}")  # Report the joblib transformer path before lookup.
-            telegram_adjustment_text = f"\nAdjustment reason: {feature_extraction_adjustment_reason}." if feature_extraction_adjustment_reason is not None else ""  # Format an optional RAM or CPU adjustment line without adding another Telegram message.
-            send_telegram_message(TELEGRAM_BOT, f"PCA feature extraction/transformation started for {dataset_scope}.\nComponents selected from PCA_Results.csv: {pca_n_components}.\nComponents used: {n_components}.\nRequested feature extraction jobs: {requested_feature_extraction_n_jobs}.\nEffective feature extraction jobs: {effective_feature_extraction_n_jobs}.{telegram_adjustment_text}\nDataset: {dataset_reference}\nFitted PCA metadata will be attempted at: {metadata_path_text}\nA compatible fitted transformer will be reused before fitting when provenance matches.")  # Send one stage-level PCA notification through the existing Telegram path.
-
-            pca = load_stacking_pca_cache(pca_cache_context, pca_artifact_paths, config=config) if pca_cache_context is not None and pca_artifact_paths is not None else None  # Load only a strictly compatible provenance-bearing fitted transformer.
-            if pca is None:  # Fit PCA only when no compatible fitted transformer cache is available.
-                print(f"{BackgroundColors.GREEN}[INFO] Compatible fitted PCA transformer cache was not loaded. Fitting PCA and transforming the training matrix now using {BackgroundColors.CYAN}{n_components}{BackgroundColors.GREEN} components.{Style.RESET_ALL}")  # State why computation begins after cache lookup.
-                pca = hpo_compatible_pca(n_components, config)  # Initialize PCA with the effective number of components.
-                with threadpool_limits(limits=effective_feature_extraction_n_jobs):  # Limit only PCA BLAS and OpenMP work without changing process-global defaults permanently.
-                    X_train_pca = pca.fit_transform(X_fit_scaled)  # Fit exact PCA on original training rows only and transform those rows.
-                    if fit_rows < train_rows:  # Project appended synthetic training rows with the same original-fitted PCA.
-                        X_train_pca = np.concatenate((X_train_pca, pca.transform(X_train_scaled[fit_rows:])), axis=0)  # Preserve original-then-synthetic training row order.
-                if pca_cache_context is not None and pca_artifact_paths is not None:  # Persist only when complete provenance and safe dataset-local paths exist.
-                    print(f"{BackgroundColors.GREEN}[INFO] Saving provenance-bearing fitted PCA transformer under: {BackgroundColors.CYAN}{pca_artifact_paths['models_directory']}{Style.RESET_ALL}")  # Announce the existing Stacking model artifact directory.
-                    save_stacking_pca_cache(pca, pca_cache_context, pca_artifact_paths, config=config)  # Atomically save transformer and companion metadata without changing evaluation semantics.
-            else:  # Reuse the validated fitted transformer without fitting again.
-                with threadpool_limits(limits=effective_feature_extraction_n_jobs):  # Limit only cached PCA training transformation numerical work.
-                    X_train_pca = pca.transform(X_train_scaled)  # Transform the current training matrix using the compatible cached fitted PCA.
-
-            with threadpool_limits(limits=effective_feature_extraction_n_jobs):  # Limit only PCA testing transformation numerical work.
-                X_test_pca = pca.transform(X_test_scaled)  # Transform the testing data with the same fitted PCA state.
-
-            print(f"{BackgroundColors.GREEN}[INFO] PCA feature extraction completed. Transformed training data shape: {BackgroundColors.CYAN}{X_train_pca.shape}{BackgroundColors.GREEN}. Transformed test data shape: {BackgroundColors.CYAN}{X_test_pca.shape}{Style.RESET_ALL}")  # Report both dense transformed matrix shapes before model evaluation.
-
-        return X_train_pca, X_test_pca, pca  # Return transformed features and the fitted preprocessing transformer.
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Delegate to :func:`preprocessing_pipeline.apply_pca_transformation` with the active runtime."""
+    return preprocessing_pipeline.apply_pca_transformation(
+        X_train_scaled, X_test_scaled, pca_n_components, file_path, config, feature_names, scaler,
+        source_files, cache_context, fit_row_count, _runtime=sys.modules[__name__],
+    )
 
 
 def get_feature_subset(X_scaled, features, feature_names):
@@ -11611,44 +11385,12 @@ def sanitize_and_verify_feature_selections(ga_selected_features, rfe_selected_fe
 
 
 def prepare_evaluation_data_splits(df, config=None, include_lstm_metadata: bool = False, lstm_source_file: str = "single_file"):
-    """
-    Prepare original-only training and testing data splits.
-
-    :param df: DataFrame with the original dataset
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Tuple of (X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder) plus metadata partitions when requested, or None if single-class target
-    """
-
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        row_metadata = extract_lstm_row_metadata(df, lstm_source_file) if include_lstm_metadata else None  # Capture row provenance before feature-only views are built.
-        numeric_columns = [column for column in df.iloc[:0, :-1].select_dtypes(include=np.number).columns
-                           if not is_lstm_metadata_column(column)]
-        X_full = df[numeric_columns]  # Select numeric predictive columns once.
-        y = df.iloc[:, -1]  # Extract target column as the last column
-        del df  # Drop the original mixed-type frame before allocating split matrices.
-        gc.collect()  # Force garbage collection to reclaim memory from released feature view references
-
-        if len(np.unique(y)) < 2:  # Verify if there is more than one class
-            print(
-                f"{BackgroundColors.RED}Target column has only one class. Cannot perform classification. Skipping.{Style.RESET_ALL}"
-            )  # Output the error message
-            return None  # Return None to signal classification is not possible
-
-        feature_input = [X_full]
-        del X_full
-        split_result = scale_and_split(feature_input.pop(), y, config=config, row_metadata=row_metadata)  # Transfer the numeric input so scaling can release it.
-
-        del y  # Release original split inputs after scale_and_split returns
-        gc.collect()  # Force garbage collection to reclaim memory from released original split inputs
-
-        return split_result  # Return the prepared original-only data splits and preprocessing.
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Delegate to :func:`preprocessing_pipeline.prepare_evaluation_data_splits` with the active runtime."""
+    _owned_df = [df]
+    del df
+    return preprocessing_pipeline.prepare_evaluation_data_splits(
+        _owned_df, config, include_lstm_metadata, lstm_source_file, _runtime=sys.modules[__name__],
+    )
 
 
 def build_evaluation_stacking_model(base_models, config=None):
