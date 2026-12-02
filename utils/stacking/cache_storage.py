@@ -8,6 +8,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 """
 
 from utils.filesystem_sync import flush_and_sync, sync_directory
+from utils.stacking.statistics_export import refresh_cache_statistics
 
 
 def get_cache_thread_lock(
@@ -322,19 +323,40 @@ def remove_cache_file(
                 print(f"{_runtime.BackgroundColors.GREEN}Run-specific cache preserved: {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}")  # Report that result storage remains available.
             else:  # Preserve the established verbose cache-miss behavior.
                 _runtime.verbose_output(f"{_runtime.BackgroundColors.YELLOW}No cache file to preserve at: {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}", config=config)  # Report that no primary or backup existed.
-        run_metrics_result = _runtime.write_run_metrics_summary(  # Rebuild derived cross-run summary from authoritative cache artifacts.
-            cache_path,  # Pass the active run-specific cache path.
-            config,  # Pass the active runtime configuration.
-            _runtime.build_cache_identity_from_row,  # Reuse production cache identity semantics.
-            _runtime.read_validated_cache_file,  # Reuse production cache validation.
-            _runtime.merge_valid_cache_snapshots,  # Reuse production in-memory cache merge semantics.
-            _runtime.cache_file_lock,  # Reuse production cache synchronization.
-        )
-        print(f"{_runtime.BackgroundColors.GREEN}Run metrics summary refreshed: {_runtime.BackgroundColors.CYAN}{run_metrics_result['path']}{_runtime.Style.RESET_ALL}")  # Report derived summary path.
+        if statistics_enabled(config):
+            try:
+                refresh_dataset_statistics(csv_path, config, _runtime=_runtime)
+            except Exception as exc:
+                # Derived reports cannot invalidate a completed, durable experiment.
+                print(f"[CACHE STATISTICS] Report refresh failed: {exc}")
     except Exception as e:
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
+
+def statistics_enabled(config):
+    """Validate the automatic report policy without changing evaluation configuration."""
+    settings = config.get("stacking", {}).get("cache_statistics", {"enabled": True})
+    if not isinstance(settings, dict) or set(settings) - {"enabled"}:
+        raise ValueError("stacking.cache_statistics must contain only enabled")
+    enabled = settings.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError("stacking.cache_statistics.enabled must be a boolean")
+    return enabled
+
+
+def refresh_dataset_statistics(csv_path, config, *, _runtime):
+    """Resolve the existing cache directory and refresh reports without training."""
+    cache_path = _runtime.get_cache_file_path(csv_path, config=config)
+    result = refresh_cache_statistics(
+        cache_path, config, _runtime.build_cache_identity_from_row,
+        _runtime.read_validated_cache_file, _runtime.merge_valid_cache_snapshots,
+        _runtime.cache_file_lock,
+    )
+    print(f"[CACHE STATISTICS] {result['rows']} observations, {result['configurations']} configurations; "
+          f"reports: {result['path']}")
+    return result
 
 
 def sync_cache_file_data(

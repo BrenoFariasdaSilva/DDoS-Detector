@@ -16,6 +16,7 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
         "stacking_only": False,  # Keep the complete classifier pipeline unless isolated stacking is requested.
         "automl_only": False,  # Keep AutoML after the classifier grid unless isolated AutoML is requested.
         "results_filename": "Stacking_Classifiers_Results.csv",  # Separate files evaluation results CSV filename
+        "cache_statistics": {"enabled": True},  # Derived reports at run completion.
         "cache_results_subdir": "Cache_Results",  # Cache results subdirectory inside the stacking results directory
         # Combined files evaluation results CSV filename
         "combined_files_results_filename": "Stacking_Classifiers_CombinedFiles_Results.csv",

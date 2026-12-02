@@ -390,6 +390,8 @@ stacking: # Stacking experiment settings
   stacking_only: false # Run only StackingClassifier on full features with optional stages disabled.
   automl_only: false # Run only AutoML without the regular classifier grid or optional stages.
   results_filename: "Stacking_Classifiers_Results.csv" # Main results CSV filename for separate_files mode
+  cache_statistics:
+    enabled: true # Refresh cache-wide CSV and PNG reports after each completed run
   cache_results_subdir: "Cache_Results" # Subdir inside results_dir to store the cache results
   combined_files_results_filename: "Stacking_Classifiers_CombinedFiles_Results.csv" # Results CSV filename for combined_files mode
   augmentation_comparison_filename: "Data_Augmentation_Comparison_Results.csv" # Data augmentation experiments results CSV

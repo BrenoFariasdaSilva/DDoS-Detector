@@ -902,6 +902,8 @@ def parse_cli_args():
         cli_config.register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments)
         
         parsed_args = parser.parse_args()  # Parse CLI arguments before cross-option validation.
+        if parsed_args.cache_statistics_only and not parsed_args.dataset_path:
+            parser.error("--cache-statistics-only requires an explicit --dataset-path")
         if parsed_args.prune_completed_models and not parsed_args.dataset_path:
             parser.error("--prune-completed-models requires an explicit --dataset-path (one CSV or one combined dataset directory)")
         max_without_rerun = parsed_args.max_cached_experiments is not None  # Track cached-run maximum usage.
@@ -1989,6 +1991,7 @@ def merge_configs(defaults, file_config, cli_args):
             _LEGACY_MODES = {"binary": "separate_files", "multiclass": "combined_files", "multi-class": "combined_files"}  # Backward compatibility map for legacy execution mode names
             config["execution"]["execution_mode"] = _LEGACY_MODES.get(classification_mode, classification_mode)  # Normalize legacy mode name to canonical value before assigning
         
+        cache_storage.statistics_enabled(config)  # Reject invalid report configuration before training.
         if not isinstance(config.get("stacking", {}).get("keep_trained_models", False), bool):
             raise ValueError("stacking.keep_trained_models must be a boolean")
         if cli_args is None:  # If no CLI args
@@ -11525,6 +11528,11 @@ if __name__ == "__main__":
         config = initialize_config(config_path=cli_args.config, cli_args=cli_args)  # Merge configuration from file and CLI
         set_runtime_process_name(cli_args.process_name, script_path=__file__, config=config)  # Re-apply with merged config so config.yaml can override only when CLI omitted the process name.
         CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(cli_args.process_name, script_path=__file__, config=config)  # Preserve one exact resolved runtime title for spawned children.
+        if getattr(cli_args, "cache_statistics_only", False):
+            if not Path(cli_args.dataset_path).exists():
+                raise ValueError(f"Dataset path does not exist: {cli_args.dataset_path}")
+            cache_storage.refresh_dataset_statistics(cli_args.dataset_path, config, _runtime=sys.modules[__name__])
+            raise SystemExit(0)  # Reporting never starts training, the watcher or the main logger.
         if getattr(cli_args, "prune_completed_models", None):
             with acquire_model_retention_session_lock(exclusive=True):
                 prune_completed_classifier_models(cli_args.dataset_path, config, apply=cli_args.prune_completed_models == "apply")

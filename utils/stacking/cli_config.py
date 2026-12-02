@@ -180,7 +180,12 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         help='Avoid unnecessary completed classifier exports when no configured consumer needs them (default)',
     )
     parser.set_defaults(keep_trained_models=None)
-    parser.add_argument(
+    maintenance_group = parser.add_mutually_exclusive_group()
+    maintenance_group.add_argument(
+        '--cache-statistics-only', action='store_true',
+        help='Refresh reports for all cached runs in the explicit dataset output directory; do not train',
+    )
+    maintenance_group.add_argument(
         '--prune-completed-models',
         choices=('preview', 'apply'),
         default=None,
