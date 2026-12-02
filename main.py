@@ -75,10 +75,10 @@ import argparse  # For parsing runtime process-name overrides
 import atexit  # For registering a function to run at exit
 from utils import runtime_timing
 from utils import dataset_paths
+from utils import numeric_formatting
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import lightgbm as lgb  # For LightGBM model
-import math  # For mathematical operations
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
 import pandas as pd  # For data manipulation and analysis
@@ -887,14 +887,7 @@ def truncate_value(value):
     """
     
     try:
-        try:  # Try to format the value
-            if value is None:  # If value is None
-                return None  # Return None
-            v = float(value)  # Convert to float
-            truncated = math.trunc(v * 10000) / 10000.0  # Truncate to 4 decimal places
-            return f"{truncated:.4f}"  # Return formatted string
-        except Exception:  # On failure
-            return None  # Return None
+        return numeric_formatting.truncate_value(value)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

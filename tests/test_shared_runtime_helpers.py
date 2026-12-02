@@ -117,3 +117,13 @@ def test_path_rename_failure_keeps_original(tmp_path, monkeypatch):
     assert entry(str(tmp_path), path.name, "file") == str(path)
     assert path.exists()
     assert "Failed to rename" in output.call_args.kwargs["true_string"]
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(1.23459, "1.2345"), (-1.23459, "-1.2345"), ("2.5", "2.5000"),
+     (-0.00001, "0.0000"), (None, None), (math.nan, None), (math.inf, None),
+     ("bad", None), (True, "1.0000")],
+)
+def test_truncate_value(value, expected):
+    from utils.numeric_formatting import truncate_value
+
+    assert truncate_value(value) == expected

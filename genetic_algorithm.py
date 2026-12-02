@@ -63,12 +63,12 @@ import atexit  # For playing a sound when the program finishes
 import csv  # For writing metrics/features CSVs
 from utils import runtime_timing
 from utils import dataset_paths
+from utils import numeric_formatting
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For file pattern matching
 import hashlib  # For generating state identifiers
 import json  # For structured JSON output and parsing
-import math  # For mathematical operations
 import matplotlib.pyplot as plt  # For plotting graphs
 from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version as package_version
@@ -5989,14 +5989,7 @@ def truncate_value(value):
     """
 
     try:
-        try:  # Try to format the value
-            if value is None:  # If value is None
-                return None  # Return None
-            v = float(value)  # Convert to float
-            truncated = math.trunc(v * 10000) / 10000.0  # Truncate to 4 decimal places
-            return f"{truncated:.4f}"  # Return formatted string
-        except Exception:  # On failure
-            return None  # Return None
+        return numeric_formatting.truncate_value(value)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
