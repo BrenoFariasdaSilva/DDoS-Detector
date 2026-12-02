@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class ExperimentTransactionRuntime(Protocol):
@@ -216,6 +216,7 @@ def process_feature_process_task(
         if combination_lock is not None:  # Close only a successfully acquired reservation descriptor
             combination_lock.close()  # Release exact-combination reservation after every outcome
 
+
 def reload_feature_process_task_cache(
     task,
     process_payload,
@@ -235,6 +236,7 @@ def reload_feature_process_task_cache(
     latest_cache = _runtime.load_cache_results(process_payload["cache_ref_file"], config=process_payload["config"], notify_discovery=False)  # Reload through the process-safe production recovery path
     cached_result = _runtime.feature_process_cache_result(task, latest_cache, process_payload["attack_types_combined"])  # Require exact shape and feature identity after concurrent updates
     return cached_result, latest_cache  # Return the final cache decision and current cache snapshot
+
 
 def acquire_feature_process_combination_lock(
     task,
@@ -256,6 +258,7 @@ def acquire_feature_process_combination_lock(
     lock_directory = _runtime.os.path.join(_runtime.os.path.dirname(cache_path), ".combination_locks")  # Isolate persistent synchronization files from cache result artifacts
     lock_path = _runtime.os.path.join(lock_directory, f"{identity_digest}.lock")  # Resolve one lock shared by independent top-level coordinators
     return _runtime.acquire_stacking_artifact_lock(lock_path, exclusive=True)  # Hold the combination reservation through final cache verification and durable persistence
+
 
 def publish_feature_process_result_event(
     task,
@@ -282,6 +285,7 @@ def publish_feature_process_result_event(
     if comparison_suffix:  # Report the same verified baseline differences in the local log and Telegram.
         print(f"[METRIC COMPARISON] Feature Set: {task['feature_set']} | Classifier: {task['classifier_name']} | Run: {task['experiment_run']} | Training Augmentation Ratio: {task['augmentation_ratio']}{comparison_suffix}")  # Emit persisted weighted-F1 and elapsed-time differences for the matching configuration.
     status_queue.put({"status": "progress", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": event, "notification_result": notification_result, "comparison_suffix": comparison_suffix, "pid": _runtime.os.getpid()})  # Publish completion only after persistence and terminal status transition
+
 
 def ensure_feature_process_original_model_artifact(
     task,
@@ -329,6 +333,7 @@ def ensure_feature_process_original_model_artifact(
         finally:
             _runtime.cleanup_feature_process_original_resources(resources)  # Always release temporary feature memmaps, even on failed fitting.
             _runtime.gc.collect()  # Release trained model memory before augmented model loading.
+
 
 def predict_feature_process_augmented_lstm(
     task,
@@ -409,6 +414,7 @@ def predict_feature_process_augmented_lstm(
         raise _runtime.LSTMSequenceMetadataError("Augmented LSTM produced no valid source-local sequences")
     return _runtime.np.concatenate(labels_parts), _runtime.np.concatenate(prediction_parts), preprocessing_seconds, prediction_seconds  # Return only sequence-level evidence.
 
+
 def build_feature_process_augmented_training_data(
     task,
     process_payload,
@@ -468,6 +474,7 @@ def build_feature_process_augmented_training_data(
         _runtime.cleanup_feature_process_directory(temp_dir, arrays=[X_output, y_output])  # Release exact partial augmented training backing.
         raise  # Preserve materialization failure.
 
+
 def cleanup_feature_process_augmented_training_data(
     training_data,
     *,
@@ -485,6 +492,7 @@ def cleanup_feature_process_augmented_training_data(
     temp_dir = training_data.get("temp_dir")  # Resolve exact worker-owned directory.
     training_data.clear()  # Drop metadata and mappings before directory deletion.
     _runtime.cleanup_feature_process_directory(temp_dir, arrays=arrays)  # Close mappings and delete exact augmented backing.
+
 
 def collect_feature_process_results(
     tasks,

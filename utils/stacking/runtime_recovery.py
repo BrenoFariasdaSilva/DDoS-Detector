@@ -5,10 +5,10 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+from collections.abc import Callable
 from typing import Any, List, Optional, Protocol
 
 from utils.telegram_control import SkipCommand
-from collections.abc import Callable
 
 
 class RuntimeRecoveryRuntime(Protocol):
@@ -80,6 +80,7 @@ def describe_process_exit_signal(
     except ValueError:  # Preserve reporting when Python does not know the signal number.
         return f"Signal {abs(int(exitcode))}"  # Return numeric signal fallback.
 
+
 def capture_stacking_resource_diagnostics(
     context,
     *,
@@ -136,6 +137,7 @@ def capture_stacking_resource_diagnostics(
         diagnostics["cgroup"] = cgroup_values  # Store visible cgroup counters and events.
     return diagnostics  # Return available diagnostics without inferring a root cause.
 
+
 def build_stacking_failure_notification(
     category,
     exception,
@@ -189,6 +191,7 @@ def build_stacking_failure_notification(
         lines.extend(["Traceback:", str(traceback_text)])  # Preserve traceback body after structured metadata.
     return "\n".join(lines)  # Return a single Telegram body.
 
+
 def build_failure_combination_details(
     task,
     *,
@@ -206,6 +209,7 @@ def build_failure_combination_details(
     augmentation_ratio = _runtime.normalize_plan_augmentation_ratio(task.get("augmentation_ratio"))  # Normalize ratio exactly like skip-combination rules.
     return {"Feature set": task.get("feature_set"), "Classifier": task.get("classifier_name"), "Hyperparameter mode": "Optimized Hyperparameters" if task.get("hyperparameters_enabled") else "Default Hyperparameters", "Data augmentation": "Off" if augmentation_ratio == 0 else "On", "Data augmentation ratio": augmentation_ratio, "Run index": task.get("experiment_run"), "Global combination ID": f"{task.get('global_id')}/{task.get('canonical_total') or task.get('total_combinations')}" if task.get("global_id") is not None else None, "Local combination ID": f"{task.get('feature_local_position')}/{task.get('feature_local_total')}" if task.get("feature_local_position") is not None and task.get("feature_local_total") is not None else task.get("feature_local_position")}  # Return complete display fields.
 
+
 def format_failure_combination_details(
     task,
     *,
@@ -221,6 +225,7 @@ def format_failure_combination_details(
     details = _runtime.build_failure_combination_details(task)  # Build normalized detail mapping.
     return [f"{name}: {value}" for name, value in details.items() if value is not None]  # Return populated lines only.
 
+
 def canonicalize_skip_rule_text(
     rule_text,
     *,
@@ -235,6 +240,7 @@ def canonicalize_skip_rule_text(
 
     alias_lookup = _runtime.build_alias_lookup(_runtime.SKIP_RULE_FEATURE_ALIASES, _runtime.SKIP_RULE_CLASSIFIER_ALIASES, _runtime.SKIP_RULE_HYPERPARAMETER_ALIASES)  # Build parser aliases from runtime registries.
     return _runtime.compile_skip_combination_rules([rule_text], "OOM restart", alias_lookup)[0].canonical  # Return parser canonical form.
+
 
 def schedule_oom_restart_if_needed(
     failure,
@@ -312,6 +318,7 @@ def schedule_oom_restart_if_needed(
         print(f"[OOM RESTART] {display_name}: {decision.get(label)}")  # Log one restart decision field.
     return decision  # Return decision metadata.
 
+
 def report_stacking_execution_failure(
     category,
     exception,
@@ -348,11 +355,13 @@ def report_stacking_execution_failure(
         print(f"{_runtime.BackgroundColors.YELLOW}Telegram failure notification failed: {telegram_error}{_runtime.Style.RESET_ALL}")  # Log Telegram transport failure without replacing the primary error.
     return True  # Report that this failure consumed its local delivery attempt.
 
+
 def create_feature_process_runtime_skip_state(process_context: Any, tasks: List[dict]) -> dict:
     """Create spawn-safe runtime skip flags indexed by real global combination ID."""
 
     max_global_id = max((int(task["global_id"]) for task in tasks if task.get("global_id") is not None), default=0)
     return {"lock": process_context.RLock(), "flags": process_context.Array("b", [0] * (max_global_id + 1), lock=False)}
+
 
 def mark_feature_process_runtime_skip(skip_state: Optional[dict], global_id: Optional[int]) -> bool:
     """Mark one pending global ID as runtime-skipped for worker-side checks."""
@@ -367,6 +376,7 @@ def mark_feature_process_runtime_skip(skip_state: Optional[dict], global_id: Opt
         flags[global_index] = 1
     return True
 
+
 def feature_process_runtime_skip_requested(task: dict, process_payload: dict) -> bool:
     """Return whether Telegram control marked this task skipped before fitting."""
 
@@ -380,6 +390,7 @@ def feature_process_runtime_skip_requested(task: dict, process_payload: dict) ->
     with skip_state["lock"]:
         return bool(flags[global_index])
 
+
 def feature_process_active_cancel_supported(
     task,
     *,
@@ -390,6 +401,7 @@ def feature_process_active_cancel_supported(
     if task.get("augmentation_ratio") is not None:
         return True
     return task.get("classifier_name") in _runtime.COOPERATIVE_CANCEL_CLASSIFIERS
+
 
 class SkipRegistry(Protocol):
     """Only the read operations needed for resolving an incoming skip command."""
@@ -418,6 +430,7 @@ def resolve_runtime_skip_command_target(
     if len(matches) > 1:
         return {"matches": matches}, "ambiguous"
     return matches[0], "matched"
+
 
 def handle_feature_process_runtime_skip_message(
     message,
@@ -479,6 +492,7 @@ def handle_feature_process_runtime_skip_message(
         _runtime.send_telegram_message(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Removed from pending execution", execution_id, global_id))
     except ValueError as error:
         _runtime.send_telegram_message(_runtime.TELEGRAM_BOT, _runtime.format_skip_ack("Invalid command", execution_id, detail=str(error)))
+
 
 def drain_feature_process_runtime_skip_messages(
     execution_id,

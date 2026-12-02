@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 from utils.feature_payloads import decode_feature_payload
 
@@ -78,6 +78,7 @@ def find_local_feature_file(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def find_parent_feature_file(
     file_dir,
     filename,
@@ -120,6 +121,7 @@ def find_parent_feature_file(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def find_dataset_level_feature_file(
     file_path,
@@ -177,6 +179,7 @@ def find_dataset_level_feature_file(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def find_feature_file(
     file_path,
     filename,
@@ -231,6 +234,7 @@ def find_feature_file(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def extract_genetic_algorithm_features(
     file_path,
@@ -363,6 +367,7 @@ def extract_genetic_algorithm_features(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def extract_principal_component_analysis_features(
     file_path,
     config,
@@ -474,6 +479,7 @@ def extract_principal_component_analysis_features(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def extract_recursive_feature_elimination_features(
     file_path,
     config,
@@ -561,6 +567,7 @@ def extract_recursive_feature_elimination_features(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def extract_extra_trees_features(
     file_path,
@@ -676,6 +683,7 @@ def extract_extra_trees_features(
         print(str(e))  # Print error to terminal for server logs
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to prevent silent Full Features fallback
+
 
 def load_feature_selection_results(
     file_path,

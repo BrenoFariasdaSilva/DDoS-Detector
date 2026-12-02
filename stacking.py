@@ -370,25 +370,21 @@ def classifier_feature_count(features: Any, fallback: Optional[Any] = None) -> O
 def get_memory_watcher_config(config: Optional[dict] = None) -> dict:  # Resolve memory watcher configuration
     """Delegate to :func:`memory_lifecycle.get_memory_watcher_config` using the active domain dependencies."""
     return memory_lifecycle.get_memory_watcher_config(
-        config,
-        _runtime=sys.modules[__name__],
+        config, _runtime=sys.modules[__name__],
     )
 
 
 def memory_watcher_enabled(config: Optional[dict] = None) -> bool:  # Resolve watcher enabled flag
     """Delegate to :func:`memory_lifecycle.memory_watcher_enabled` using the active domain dependencies."""
     return memory_lifecycle.memory_watcher_enabled(
-        config,
-        _runtime=sys.modules[__name__],
+        config, _runtime=sys.modules[__name__],
     )
 
 
 def sanitize_memory_watcher_value(value: Any, depth: int = 0) -> Any:  # Normalize compact watcher metadata
     """Delegate to :func:`memory_lifecycle.sanitize_memory_watcher_value` using the active domain dependencies."""
     return memory_lifecycle.sanitize_memory_watcher_value(
-        value,
-        depth,
-        _runtime=sys.modules[__name__],
+        value, depth, _runtime=sys.modules[__name__],
     )
 
 
@@ -687,55 +683,42 @@ def format_estimated_finish_time_suffix(eta_seconds: Optional[float]) -> str:
 def build_memory_phase_metadata(config: Optional[dict] = None, **metadata: Any) -> dict:  # Build compact phase-state metadata
     """Delegate to :func:`memory_lifecycle.build_memory_phase_metadata` using the active domain dependencies."""
     return memory_lifecycle.build_memory_phase_metadata(
-        config,
-        metadata,
-        _runtime=sys.modules[__name__],
+        config, metadata, _runtime=sys.modules[__name__],
     )
 
 
 def write_memory_tracemalloc_report(phase: str, event_id: int, config: Optional[dict] = None) -> None:  # Write optional tracemalloc report
     """Delegate to :func:`memory_lifecycle.write_memory_tracemalloc_report` using the active domain dependencies."""
     return memory_lifecycle.write_memory_tracemalloc_report(
-        phase,
-        event_id,
-        config,
-        _runtime=sys.modules[__name__],
+        phase, event_id, config, _runtime=sys.modules[__name__],
     )
 
 
 def write_memory_phase_event(phase: str, config: Optional[dict] = None, **metadata: Any) -> None:  # Write atomic phase-state event
     """Delegate to :func:`memory_lifecycle.write_memory_phase_event` using the active domain dependencies."""
     return memory_lifecycle.write_memory_phase_event(
-        phase,
-        config,
-        metadata,
-        _runtime=sys.modules[__name__],
+        phase, config, metadata, _runtime=sys.modules[__name__],
     )
 
 
 def create_memory_watcher_run_directory(config: Optional[dict] = None) -> Optional[str]:  # Create unique watcher run directory
     """Delegate to :func:`memory_lifecycle.create_memory_watcher_run_directory` using the active domain dependencies."""
     return memory_lifecycle.create_memory_watcher_run_directory(
-        config,
-        _runtime=sys.modules[__name__],
+        config, _runtime=sys.modules[__name__],
     )
 
 
 def start_memory_watcher(config: Optional[dict] = None) -> Optional[subprocess.Popen]:  # Start one watcher sidecar for this run
     """Delegate to :func:`memory_lifecycle.start_memory_watcher` using the active domain dependencies."""
     return memory_lifecycle.start_memory_watcher(
-        config,
-        _runtime=sys.modules[__name__],
+        config, _runtime=sys.modules[__name__],
     )
 
 
 def finalize_memory_watcher(config: Optional[dict] = None, phase: str = "normal_completion", **metadata: Any) -> None:  # Publish terminal watcher phase
     """Delegate to :func:`memory_lifecycle.finalize_memory_watcher` using the active domain dependencies."""
     return memory_lifecycle.finalize_memory_watcher(
-        config,
-        phase,
-        metadata,
-        _runtime=sys.modules[__name__],
+        config, phase, metadata, _runtime=sys.modules[__name__],
     )
 
 
@@ -3867,85 +3850,63 @@ def save_augmentation_comparison_results(file_path, comparison_results, config=N
 def find_local_feature_file(file_dir, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_local_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_local_feature_file(
-        file_dir,
-        filename,
-        config,
-        _runtime=sys.modules[__name__],
+        file_dir, filename, config, _runtime=sys.modules[__name__],
     )
 
 
 def find_parent_feature_file(file_dir, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_parent_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_parent_feature_file(
-        file_dir,
-        filename,
-        config,
-        _runtime=sys.modules[__name__],
+        file_dir, filename, config, _runtime=sys.modules[__name__],
     )
 
 
 def find_dataset_level_feature_file(file_path, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_dataset_level_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_dataset_level_feature_file(
-        file_path,
-        filename,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, filename, config, _runtime=sys.modules[__name__],
     )
 
 
 def find_feature_file(file_path, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_feature_file(
-        file_path,
-        filename,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, filename, config, _runtime=sys.modules[__name__],
     )
 
 
 def extract_genetic_algorithm_features(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.extract_genetic_algorithm_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_genetic_algorithm_features(
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, config, _runtime=sys.modules[__name__],
     )
 
 
 def extract_principal_component_analysis_features(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.extract_principal_component_analysis_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_principal_component_analysis_features(
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, config, _runtime=sys.modules[__name__],
     )
 
 
 def extract_recursive_feature_elimination_features(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.extract_recursive_feature_elimination_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_recursive_feature_elimination_features(
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, config, _runtime=sys.modules[__name__],
     )
 
 
 def extract_extra_trees_features(file_path: str, config: Optional[dict] = None) -> Optional[List[str]]:
     """Delegate to :func:`feature_artifact_loading.extract_extra_trees_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_extra_trees_features(
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, config, _runtime=sys.modules[__name__],
     )
 
 
 def load_feature_selection_results(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.load_feature_selection_results` using the active domain dependencies."""
     return feature_artifact_loading.load_feature_selection_results(
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        file_path, config, _runtime=sys.modules[__name__],
     )
 
 
@@ -4990,64 +4951,49 @@ def get_array_nbytes(array: Any) -> int:
 def resolve_feature_source_spill_base_directory(file: str, config: Optional[dict] = None) -> Path:
     """Delegate to :func:`memory_lifecycle.resolve_feature_source_spill_base_directory` using the active domain dependencies."""
     return memory_lifecycle.resolve_feature_source_spill_base_directory(
-        file,
-        config,
-        _runtime=sys.modules[__name__],
+        file, config, _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_stale_feature_source_directories(base_directory: Path, config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.cleanup_stale_feature_source_directories` using the active domain dependencies."""
     return memory_lifecycle.cleanup_stale_feature_source_directories(
-        base_directory,
-        config,
-        _runtime=sys.modules[__name__],
+        base_directory, config, _runtime=sys.modules[__name__],
     )
 
 
 def close_feature_source_memmap(array: Any, array_name: str) -> None:
     """Delegate to :func:`memory_lifecycle.close_feature_source_memmap` using the active domain dependencies."""
     return memory_lifecycle.close_feature_source_memmap(
-        array,
-        array_name,
-        _runtime=sys.modules[__name__],
+        array, array_name, _runtime=sys.modules[__name__],
     )
 
 
 def spill_array_to_memmap(array: Any, temp_dir: str, name: str) -> Tuple[np.memmap, str]:
     """Delegate to :func:`memory_lifecycle.spill_array_to_memmap` using the active domain dependencies."""
     return memory_lifecycle.spill_array_to_memmap(
-        array,
-        temp_dir,
-        name,
-        _runtime=sys.modules[__name__],
+        array, temp_dir, name, _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_feature_source_arrays(feature_source_arrays: Optional[dict], config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.cleanup_feature_source_arrays` using the active domain dependencies."""
     return memory_lifecycle.cleanup_feature_source_arrays(
-        feature_source_arrays,
-        config,
-        _runtime=sys.modules[__name__],
+        feature_source_arrays, config, _runtime=sys.modules[__name__],
     )
 
 
 def maybe_spill_feature_source_arrays(feature_source_arrays: dict, file: str, config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.maybe_spill_feature_source_arrays` using the active domain dependencies."""
     return memory_lifecycle.maybe_spill_feature_source_arrays(
-        feature_source_arrays,
-        file,
-        config,
-        _runtime=sys.modules[__name__],
+        feature_source_arrays, file, config, _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_tracked_feature_source_directories(config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.cleanup_tracked_feature_source_directories` using the active domain dependencies."""
     return memory_lifecycle.cleanup_tracked_feature_source_directories(
-        config,
-        _runtime=sys.modules[__name__],
+        config, _runtime=sys.modules[__name__],
     )
 
 
@@ -5310,35 +5256,12 @@ def evaluate_individual_classifier(model, model_name, X_train, y_train, X_test, 
     _owned_model = [model]
     del model
     return individual_evaluation.evaluate_individual_classifier(
-        _owned_model,
-        model_name,
-        X_train,
-        y_train,
-        X_test,
-        y_test,
-        dataset_file,
-        scaler,
-        feature_names,
-        feature_set,
-        config,
-        phase_metadata,
-        training_ram_stats,
-        fit_model,
-        notification_context,
-        hyperparameters_enabled,
-        augmentation_ratio,
-        precomputed_predictions,
-        precomputed_prediction_seconds,
-        training_eta_callback,
-        estimated_training_seconds,
-        cancellation_checker,
-        local_combination_index,
-        local_combination_total,
-        active_workers_callback,
-        previous_run_duration_label,
-        eta_pending_run_experiments_label,
-        class_labels,
-        _runtime=sys.modules[__name__],
+        _owned_model, model_name, X_train, y_train, X_test, y_test, dataset_file, scaler, feature_names,
+        feature_set, config, phase_metadata, training_ram_stats, fit_model, notification_context,
+        hyperparameters_enabled, augmentation_ratio, precomputed_predictions, precomputed_prediction_seconds,
+        training_eta_callback, estimated_training_seconds, cancellation_checker, local_combination_index,
+        local_combination_total, active_workers_callback, previous_run_duration_label,
+        eta_pending_run_experiments_label, class_labels, _runtime=sys.modules[__name__],
     )
 
 
@@ -6679,137 +6602,84 @@ def get_automl_search_spaces(config: Optional[dict] = None):  # Include neural c
 def suggest_hyperparameters_for_model(trial, model_name, search_spaces):
     """Delegate to :func:`automl_pipeline.suggest_hyperparameters_for_model` using the active domain dependencies."""
     return automl_pipeline.suggest_hyperparameters_for_model(
-        trial,
-        model_name,
-        search_spaces,
-        _runtime=sys.modules[__name__],
+        trial, model_name, search_spaces, _runtime=sys.modules[__name__],
     )
 
 
 def create_model_from_params(model_name, params, config=None):
     """Delegate to :func:`automl_pipeline.create_model_from_params` using the active domain dependencies."""
     return automl_pipeline.create_model_from_params(
-        model_name,
-        params,
-        config,
-        _runtime=sys.modules[__name__],
+        model_name, params, config, _runtime=sys.modules[__name__],
     )
 
 
 def automl_cross_validate_model(model, X_train, y_train, cv_folds, trial=None, config=None):
     """Delegate to :func:`automl_pipeline.automl_cross_validate_model` using the active domain dependencies."""
     return automl_pipeline.automl_cross_validate_model(
-        model,
-        X_train,
-        y_train,
-        cv_folds,
-        trial,
-        config,
-        _runtime=sys.modules[__name__],
+        model, X_train, y_train, cv_folds, trial, config, _runtime=sys.modules[__name__],
     )
 
 
 def automl_objective(trial, X_train, y_train, cv_folds, config=None):
     """Delegate to :func:`automl_pipeline.automl_objective` using the active domain dependencies."""
     return automl_pipeline.automl_objective(
-        trial,
-        X_train,
-        y_train,
-        cv_folds,
-        config,
-        _runtime=sys.modules[__name__],
+        trial, X_train, y_train, cv_folds, config, _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_model_search(X_train, y_train, file_path, config=None):
     """Delegate to :func:`automl_pipeline.run_automl_model_search` using the active domain dependencies."""
     return automl_pipeline.run_automl_model_search(
-        X_train,
-        y_train,
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        X_train, y_train, file_path, config, _runtime=sys.modules[__name__],
     )
 
 
 def automl_stacking_objective(trial, X_train, y_train, cv_folds, candidate_models, config=None):
     """Delegate to :func:`automl_pipeline.automl_stacking_objective` using the active domain dependencies."""
     return automl_pipeline.automl_stacking_objective(
-        trial,
-        X_train,
-        y_train,
-        cv_folds,
-        candidate_models,
-        config,
-        _runtime=sys.modules[__name__],
+        trial, X_train, y_train, cv_folds, candidate_models, config, _runtime=sys.modules[__name__],
     )
 
 
 def extract_top_automl_models(study, top_n=5):
     """Delegate to :func:`automl_pipeline.extract_top_automl_models` using the active domain dependencies."""
     return automl_pipeline.extract_top_automl_models(
-        study,
-        top_n,
-        _runtime=sys.modules[__name__],
+        study, top_n, _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_stacking_search(X_train, y_train, model_study, file_path, config=None):
     """Delegate to :func:`automl_pipeline.run_automl_stacking_search` using the active domain dependencies."""
     return automl_pipeline.run_automl_stacking_search(
-        X_train,
-        y_train,
-        model_study,
-        file_path,
-        config,
-        _runtime=sys.modules[__name__],
+        X_train, y_train, model_study, file_path, config, _runtime=sys.modules[__name__],
     )
 
 
 def build_automl_stacking_model(best_config, config=None):
     """Delegate to :func:`automl_pipeline.build_automl_stacking_model` using the active domain dependencies."""
     return automl_pipeline.build_automl_stacking_model(
-        best_config,
-        config,
-        _runtime=sys.modules[__name__],
+        best_config, config, _runtime=sys.modules[__name__],
     )
 
 
 def evaluate_automl_model_on_test(model, model_name, X_train, y_train, X_test, y_test, config=None):
     """Delegate to :func:`automl_pipeline.evaluate_automl_model_on_test` using the active domain dependencies."""
     return automl_pipeline.evaluate_automl_model_on_test(
-        model,
-        model_name,
-        X_train,
-        y_train,
-        X_test,
-        y_test,
-        config,
-        _runtime=sys.modules[__name__],
+        model, model_name, X_train, y_train, X_test, y_test, config, _runtime=sys.modules[__name__],
     )
 
 
 def export_automl_search_history(study, output_dir, study_name, dataset_file=None):
     """Delegate to :func:`automl_pipeline.export_automl_search_history` using the active domain dependencies."""
     return automl_pipeline.export_automl_search_history(
-        study,
-        output_dir,
-        study_name,
-        dataset_file,
-        _runtime=sys.modules[__name__],
+        study, output_dir, study_name, dataset_file, _runtime=sys.modules[__name__],
     )
 
 
 def export_automl_best_config(best_model_name, best_params, test_metrics, stacking_config, output_dir, feature_names, dataset_file=None):
     """Delegate to :func:`automl_pipeline.export_automl_best_config` using the active domain dependencies."""
     return automl_pipeline.export_automl_best_config(
-        best_model_name,
-        best_params,
-        test_metrics,
-        stacking_config,
-        output_dir,
-        feature_names,
-        dataset_file,
+        best_model_name, best_params, test_metrics, stacking_config, output_dir, feature_names, dataset_file,
         _runtime=sys.modules[__name__],
     )
 
@@ -6817,53 +6687,29 @@ def export_automl_best_config(best_model_name, best_params, test_metrics, stacki
 def export_automl_best_model(model, scaler, output_dir, model_name, feature_names, dataset_file=None):
     """Delegate to :func:`automl_pipeline.export_automl_best_model` using the active domain dependencies."""
     return automl_pipeline.export_automl_best_model(
-        model,
-        scaler,
-        output_dir,
-        model_name,
-        feature_names,
-        dataset_file,
-        _runtime=sys.modules[__name__],
+        model, scaler, output_dir, model_name, feature_names, dataset_file, _runtime=sys.modules[__name__],
     )
 
 
 def build_automl_results_list(best_model_name, best_params, individual_metrics, stacking_metrics, stacking_config, file_path, feature_names, n_train, n_test, config=None):
     """Delegate to :func:`automl_pipeline.build_automl_results_list` using the active domain dependencies."""
     return automl_pipeline.build_automl_results_list(
-        best_model_name,
-        best_params,
-        individual_metrics,
-        stacking_metrics,
-        stacking_config,
-        file_path,
-        feature_names,
-        n_train,
-        n_test,
-        config,
-        _runtime=sys.modules[__name__],
+        best_model_name, best_params, individual_metrics, stacking_metrics, stacking_config, file_path,
+        feature_names, n_train, n_test, config, _runtime=sys.modules[__name__],
     )
 
 
 def save_automl_results(csv_path, results_list, config=None):
     """Delegate to :func:`automl_pipeline.save_automl_results` using the active domain dependencies."""
     return automl_pipeline.save_automl_results(
-        csv_path,
-        results_list,
-        config,
-        _runtime=sys.modules[__name__],
+        csv_path, results_list, config, _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_stacking_phase(X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, model_study, file, config=None):
     """Delegate to :func:`automl_pipeline.run_automl_stacking_phase` using the active domain dependencies."""
     return automl_pipeline.run_automl_stacking_phase(
-        X_train_scaled,
-        y_train_arr,
-        X_test_scaled,
-        y_test_arr,
-        model_study,
-        file,
-        config,
+        X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, model_study, file, config,
         _runtime=sys.modules[__name__],
     )
 
@@ -6871,63 +6717,37 @@ def run_automl_stacking_phase(X_train_scaled, y_train_arr, X_test_scaled, y_test
 def export_automl_pipeline_artifacts(model_study, stacking_study, stacking_config, stacking_metrics, best_model_name, best_params, individual_metrics, best_individual_model, scaler, file, feature_names, X_train_scaled, y_train_arr, automl_output_dir, config=None):
     """Delegate to :func:`automl_pipeline.export_automl_pipeline_artifacts` using the active domain dependencies."""
     return automl_pipeline.export_automl_pipeline_artifacts(
-        model_study,
-        stacking_study,
-        stacking_config,
-        stacking_metrics,
-        best_model_name,
-        best_params,
-        individual_metrics,
-        best_individual_model,
-        scaler,
-        file,
-        feature_names,
-        X_train_scaled,
-        y_train_arr,
-        automl_output_dir,
-        config,
-        _runtime=sys.modules[__name__],
+        model_study, stacking_study, stacking_config, stacking_metrics, best_model_name, best_params,
+        individual_metrics, best_individual_model, scaler, file, feature_names, X_train_scaled, y_train_arr,
+        automl_output_dir, config, _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_model_search_and_eval(X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, file):
     """Delegate to :func:`automl_pipeline.run_automl_model_search_and_eval` using the active domain dependencies."""
     return automl_pipeline.run_automl_model_search_and_eval(
-        X_train_scaled,
-        y_train_arr,
-        X_test_scaled,
-        y_test_arr,
-        file,
-        _runtime=sys.modules[__name__],
+        X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, file, _runtime=sys.modules[__name__],
     )
 
 
 def prepare_automl_training_data(df, config=None):
     """Delegate to :func:`automl_pipeline.prepare_automl_training_data` using the active domain dependencies."""
     return automl_pipeline.prepare_automl_training_data(
-        df,
-        config,
-        _runtime=sys.modules[__name__],
+        df, config, _runtime=sys.modules[__name__],
     )
 
 
 def print_automl_pipeline_header(file):
     """Delegate to :func:`automl_pipeline.print_automl_pipeline_header` using the active domain dependencies."""
     return automl_pipeline.print_automl_pipeline_header(
-        file,
-        _runtime=sys.modules[__name__],
+        file, _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_pipeline(file, df, feature_names, data_source_label="Original", config=None):
     """Delegate to :func:`automl_pipeline.run_automl_pipeline` using the active domain dependencies."""
     return automl_pipeline.run_automl_pipeline(
-        file,
-        df,
-        feature_names,
-        data_source_label,
-        config,
-        _runtime=sys.modules[__name__],
+        file, df, feature_names, data_source_label, config, _runtime=sys.modules[__name__],
     )
 
 
@@ -8592,169 +8412,121 @@ def persist_best_result_artifacts_safely(result_entry: dict, y_true: Any, y_pred
 def register_known_best_result(result_entry: dict) -> None:
     """Delegate to :func:`notification_coordinator.register_known_best_result` using the active domain dependencies."""
     return notification_coordinator.register_known_best_result(
-        result_entry,
-        _runtime=sys.modules[__name__],
+        result_entry, _runtime=sys.modules[__name__],
     )
 
 
 def initialize_new_best_result_state(reference_path: str, cache_dict: Optional[dict], config: Optional[dict] = None) -> None:
     """Delegate to :func:`notification_coordinator.initialize_new_best_result_state` using the active domain dependencies."""
     return notification_coordinator.initialize_new_best_result_state(
-        reference_path,
-        cache_dict,
-        config,
-        _runtime=sys.modules[__name__],
+        reference_path, cache_dict, config, _runtime=sys.modules[__name__],
     )
 
 
 def notify_new_best_result_if_applicable(result_entry: dict, y_true: Any = None, y_pred: Any = None, label_classes: Any = None, cache_ref_file: Optional[str] = None, config: Optional[dict] = None) -> bool:  # Compare through existing semantics and optionally persist exact evaluation evidence.
     """Delegate to :func:`notification_coordinator.notify_new_best_result_if_applicable` using the active domain dependencies."""
     return notification_coordinator.notify_new_best_result_if_applicable(
-        result_entry,
-        y_true,
-        y_pred,
-        label_classes,
-        cache_ref_file,
-        config,
-        _runtime=sys.modules[__name__],
+        result_entry, y_true, y_pred, label_classes, cache_ref_file, config, _runtime=sys.modules[__name__],
     )
 
 
 def build_feature_process_notification_result(result_entry: dict) -> dict:  # Reduce one persisted result to small Telegram fields
     """Delegate to :func:`notification_coordinator.build_feature_process_notification_result` using the active domain dependencies."""
     return notification_coordinator.build_feature_process_notification_result(
-        result_entry,
-        _runtime=sys.modules[__name__],
+        result_entry, _runtime=sys.modules[__name__],
     )
 
 
 def describe_process_exit_signal(exitcode: Optional[int]) -> Optional[str]:  # Resolve a multiprocessing negative exit code to a signal name
     """Delegate to :func:`runtime_recovery.describe_process_exit_signal` using the active domain dependencies."""
     return runtime_recovery.describe_process_exit_signal(
-        exitcode,
-        _runtime=sys.modules[__name__],
+        exitcode, _runtime=sys.modules[__name__],
     )
 
 
 def capture_stacking_resource_diagnostics(context: Optional[dict] = None) -> dict:  # Capture failure-time memory, swap, process, and cgroup facts
     """Delegate to :func:`runtime_recovery.capture_stacking_resource_diagnostics` using the active domain dependencies."""
     return runtime_recovery.capture_stacking_resource_diagnostics(
-        context,
-        _runtime=sys.modules[__name__],
+        context, _runtime=sys.modules[__name__],
     )
 
 
 def build_stacking_failure_notification(category: str, exception: Optional[BaseException], context: Optional[dict] = None) -> str:  # Build one contextual Telegram failure report
     """Delegate to :func:`runtime_recovery.build_stacking_failure_notification` using the active domain dependencies."""
     return runtime_recovery.build_stacking_failure_notification(
-        category,
-        exception,
-        context,
-        _runtime=sys.modules[__name__],
+        category, exception, context, _runtime=sys.modules[__name__],
     )
 
 
 def build_failure_combination_details(task: Optional[dict]) -> dict:  # Build full failing-combination details from authoritative task metadata.
     """Delegate to :func:`runtime_recovery.build_failure_combination_details` using the active domain dependencies."""
     return runtime_recovery.build_failure_combination_details(
-        task,
-        _runtime=sys.modules[__name__],
+        task, _runtime=sys.modules[__name__],
     )
 
 
 def format_failure_combination_details(task: Optional[dict]) -> List[str]:  # Format full failing-combination details.
     """Delegate to :func:`runtime_recovery.format_failure_combination_details` using the active domain dependencies."""
     return runtime_recovery.format_failure_combination_details(
-        task,
-        _runtime=sys.modules[__name__],
+        task, _runtime=sys.modules[__name__],
     )
 
 
 def canonicalize_skip_rule_text(rule_text: str) -> str:  # Canonicalize one skip rule through the existing parser.
     """Delegate to :func:`runtime_recovery.canonicalize_skip_rule_text` using the active domain dependencies."""
     return runtime_recovery.canonicalize_skip_rule_text(
-        rule_text,
-        _runtime=sys.modules[__name__],
+        rule_text, _runtime=sys.modules[__name__],
     )
 
 
 def schedule_oom_restart_if_needed(failure: dict, task: Optional[dict], process_payload: dict, failure_context: dict) -> dict:  # Schedule one exact OOM restart when safe.
     """Delegate to :func:`runtime_recovery.schedule_oom_restart_if_needed` using the active domain dependencies."""
     return runtime_recovery.schedule_oom_restart_if_needed(
-        failure,
-        task,
-        process_payload,
-        failure_context,
-        _runtime=sys.modules[__name__],
+        failure, task, process_payload, failure_context, _runtime=sys.modules[__name__],
     )
 
 
 def report_stacking_execution_failure(category: str, exception: Optional[BaseException] = None, context: Optional[dict] = None) -> bool:  # Send one deduplicated stacking failure notification
     """Delegate to :func:`runtime_recovery.report_stacking_execution_failure` using the active domain dependencies."""
     return runtime_recovery.report_stacking_execution_failure(
-        category,
-        exception,
-        context,
-        _runtime=sys.modules[__name__],
+        category, exception, context, _runtime=sys.modules[__name__],
     )
 
 
 def build_feature_process_training_start_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-start Telegram message.
     """Delegate to :func:`notification_coordinator.build_feature_process_training_start_message` using the active domain dependencies."""
     return notification_coordinator.build_feature_process_training_start_message(
-        task,
-        dynamic_total,
-        eta_label,
-        resource_snapshot,
-        _runtime=sys.modules[__name__],
+        task, dynamic_total, eta_label, resource_snapshot, _runtime=sys.modules[__name__],
     )
 
 
 def build_feature_process_training_eta_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-ETA Telegram message
     """Delegate to :func:`notification_coordinator.build_feature_process_training_eta_message` using the active domain dependencies."""
     return notification_coordinator.build_feature_process_training_eta_message(
-        task,
-        dynamic_total,
-        eta_label,
-        resource_snapshot,
-        _runtime=sys.modules[__name__],
+        task, dynamic_total, eta_label, resource_snapshot, _runtime=sys.modules[__name__],
     )
 
 
 def send_feature_process_training_start_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_training_start_global_ids: set, training_start_unavailable_global_ids: set, notification_acknowledgements: dict) -> bool:  # Send one coordinator-owned classifier training-start notification
     """Delegate to :func:`notification_coordinator.send_feature_process_training_start_notification` using the active domain dependencies."""
     return notification_coordinator.send_feature_process_training_start_notification(
-        status,
-        tasks_by_global_id,
-        dynamic_total,
-        notified_training_start_global_ids,
-        training_start_unavailable_global_ids,
-        notification_acknowledgements,
-        _runtime=sys.modules[__name__],
+        status, tasks_by_global_id, dynamic_total, notified_training_start_global_ids,
+        training_start_unavailable_global_ids, notification_acknowledgements, _runtime=sys.modules[__name__],
     )
 
 
 def send_feature_process_training_eta_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_training_eta_global_ids: set, training_start_unavailable_global_ids: set) -> bool:  # Send one coordinator-owned classifier training-ETA notification
     """Delegate to :func:`notification_coordinator.send_feature_process_training_eta_notification` using the active domain dependencies."""
     return notification_coordinator.send_feature_process_training_eta_notification(
-        status,
-        tasks_by_global_id,
-        dynamic_total,
-        notified_training_eta_global_ids,
-        training_start_unavailable_global_ids,
-        _runtime=sys.modules[__name__],
+        status, tasks_by_global_id, dynamic_total, notified_training_eta_global_ids,
+        training_start_unavailable_global_ids, _runtime=sys.modules[__name__],
     )
 
 
 def send_feature_process_result_notification(task: dict, result_entry: dict, event: str, dynamic_total: int, notified_global_ids: set, new_best_decision: Any = None) -> bool:  # Send one coordinator-owned result notification and publish its best-result decision.
     """Delegate to :func:`notification_coordinator.send_feature_process_result_notification` using the active domain dependencies."""
     return notification_coordinator.send_feature_process_result_notification(
-        task,
-        result_entry,
-        event,
-        dynamic_total,
-        notified_global_ids,
-        new_best_decision,
+        task, result_entry, event, dynamic_total, notified_global_ids, new_best_decision,
         _runtime=sys.modules[__name__],
     )
 
@@ -8762,13 +8534,8 @@ def send_feature_process_result_notification(task: dict, result_entry: dict, eve
 def handle_feature_process_result_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_global_ids: set, notification_acknowledgements: dict, new_best_decisions: Optional[dict] = None) -> bool:  # Handle one small worker result event and return authoritative best state.
     """Delegate to :func:`notification_coordinator.handle_feature_process_result_notification` using the active domain dependencies."""
     return notification_coordinator.handle_feature_process_result_notification(
-        status,
-        tasks_by_global_id,
-        dynamic_total,
-        notified_global_ids,
-        notification_acknowledgements,
-        new_best_decisions,
-        _runtime=sys.modules[__name__],
+        status, tasks_by_global_id, dynamic_total, notified_global_ids, notification_acknowledgements,
+        new_best_decisions, _runtime=sys.modules[__name__],
     )
 
 
@@ -10633,19 +10400,14 @@ def cleanup_feature_process_ratio_data(ratio_data: Optional[dict]) -> None:  # R
 def build_feature_process_augmented_training_data(task: dict, process_payload: dict, resources: dict, ratio_data: dict) -> dict:
     """Delegate to :func:`experiment_transaction.build_feature_process_augmented_training_data` using the active domain dependencies."""
     return experiment_transaction.build_feature_process_augmented_training_data(
-        task,
-        process_payload,
-        resources,
-        ratio_data,
-        _runtime=sys.modules[__name__],
+        task, process_payload, resources, ratio_data, _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_feature_process_augmented_training_data(training_data: Optional[dict]) -> None:
     """Delegate to :func:`experiment_transaction.cleanup_feature_process_augmented_training_data` using the active domain dependencies."""
     return experiment_transaction.cleanup_feature_process_augmented_training_data(
-        training_data,
-        _runtime=sys.modules[__name__],
+        training_data, _runtime=sys.modules[__name__],
     )
 
 
@@ -10808,25 +10570,14 @@ def evaluate_feature_process_augmented_training_task(task: dict, process_payload
 def ensure_feature_process_original_model_artifact(task: dict, process_payload: dict, model_prototype: Any, status_state: dict, status_queue: Any) -> None:
     """Delegate to :func:`experiment_transaction.ensure_feature_process_original_model_artifact` using the active domain dependencies."""
     return experiment_transaction.ensure_feature_process_original_model_artifact(
-        task,
-        process_payload,
-        model_prototype,
-        status_state,
-        status_queue,
-        _runtime=sys.modules[__name__],
+        task, process_payload, model_prototype, status_state, status_queue, _runtime=sys.modules[__name__],
     )
 
 
 def predict_feature_process_augmented_lstm(task: dict, process_payload: dict, ratio_data: dict, artifact_bundle: dict, y_encoded: np.ndarray, prediction_rows: int, model_feature_indices: Optional[List[int]]) -> Tuple[np.ndarray, np.ndarray, float, float]:
     """Delegate to :func:`experiment_transaction.predict_feature_process_augmented_lstm` using the active domain dependencies."""
     return experiment_transaction.predict_feature_process_augmented_lstm(
-        task,
-        process_payload,
-        ratio_data,
-        artifact_bundle,
-        y_encoded,
-        prediction_rows,
-        model_feature_indices,
+        task, process_payload, ratio_data, artifact_bundle, y_encoded, prediction_rows, model_feature_indices,
         _runtime=sys.modules[__name__],
     )
 
@@ -10842,31 +10593,21 @@ def evaluate_feature_process_augmented_task(task: dict, process_payload: dict, r
 def reload_feature_process_task_cache(task: dict, process_payload: dict, model_prototype: Any) -> Tuple[Optional[dict], dict]:  # Perform final cache validation immediately before data loading or fitting
     """Delegate to :func:`experiment_transaction.reload_feature_process_task_cache` using the active domain dependencies."""
     return experiment_transaction.reload_feature_process_task_cache(
-        task,
-        process_payload,
-        model_prototype,
-        _runtime=sys.modules[__name__],
+        task, process_payload, model_prototype, _runtime=sys.modules[__name__],
     )
 
 
 def acquire_feature_process_combination_lock(task: dict, process_payload: dict) -> Any:  # Serialize one complete combination across independent coordinators
     """Delegate to :func:`experiment_transaction.acquire_feature_process_combination_lock` using the active domain dependencies."""
     return experiment_transaction.acquire_feature_process_combination_lock(
-        task,
-        process_payload,
-        _runtime=sys.modules[__name__],
+        task, process_payload, _runtime=sys.modules[__name__],
     )
 
 
 def publish_feature_process_result_event(task: dict, process_payload: dict, result_entry: dict, event: str, status_queue: Any) -> None:  # Publish one persisted result without blocking feature-queue progress
     """Delegate to :func:`experiment_transaction.publish_feature_process_result_event` using the active domain dependencies."""
     return experiment_transaction.publish_feature_process_result_event(
-        task,
-        process_payload,
-        result_entry,
-        event,
-        status_queue,
-        _runtime=sys.modules[__name__],
+        task, process_payload, result_entry, event, status_queue, _runtime=sys.modules[__name__],
     )
 
 
@@ -11008,8 +10749,7 @@ def await_feature_process_new_best_decision(task: dict, process_payload: dict) -
 def feature_process_active_cancel_supported(task: dict) -> bool:
     """Delegate to :func:`runtime_recovery.feature_process_active_cancel_supported` using the active domain dependencies."""
     return runtime_recovery.feature_process_active_cancel_supported(
-        task,
-        _runtime=sys.modules[__name__],
+        task, _runtime=sys.modules[__name__],
     )
 
 
@@ -11023,33 +10763,21 @@ def resolve_runtime_skip_command_target(command: Any, execution_id: str) -> Tupl
 def handle_feature_process_runtime_skip_message(message: dict, execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None) -> None:
     """Delegate to :func:`runtime_recovery.handle_feature_process_runtime_skip_message` using the active domain dependencies."""
     return runtime_recovery.handle_feature_process_runtime_skip_message(
-        message,
-        execution_id,
-        skip_state,
-        active_cancel_global_ids,
-        _runtime=sys.modules[__name__],
+        message, execution_id, skip_state, active_cancel_global_ids, _runtime=sys.modules[__name__],
     )
 
 
 def drain_feature_process_runtime_skip_messages(execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None) -> None:
     """Delegate to :func:`runtime_recovery.drain_feature_process_runtime_skip_messages` using the active domain dependencies."""
     return runtime_recovery.drain_feature_process_runtime_skip_messages(
-        execution_id,
-        skip_state,
-        active_cancel_global_ids,
-        _runtime=sys.modules[__name__],
+        execution_id, skip_state, active_cancel_global_ids, _runtime=sys.modules[__name__],
     )
 
 
 def process_feature_process_task(task: dict, process_payload: dict, model_maps: dict, resource_state: dict, status_queue: Any, status_state: dict) -> None:  # Process one matrix-free task under a complete combination reservation
     """Delegate to :func:`experiment_transaction.process_feature_process_task` using the active domain dependencies."""
     return experiment_transaction.process_feature_process_task(
-        task,
-        process_payload,
-        model_maps,
-        resource_state,
-        status_queue,
-        status_state,
+        task, process_payload, model_maps, resource_state, status_queue, status_state,
         _runtime=sys.modules[__name__],
     )
 
@@ -11153,9 +10881,7 @@ def execute_feature_set_processes(pending_by_feature: dict, process_payload: dic
 def collect_feature_process_results(tasks: List[dict], process_payload: dict) -> Tuple[List[dict], List[dict]]:  # Reload every final result in original global order and build comparisons
     """Delegate to :func:`experiment_transaction.collect_feature_process_results` using the active domain dependencies."""
     return experiment_transaction.collect_feature_process_results(
-        tasks,
-        process_payload,
-        _runtime=sys.modules[__name__],
+        tasks, process_payload, _runtime=sys.modules[__name__],
     )
 
 
@@ -11623,39 +11349,28 @@ def build_telegram_pipeline_summary(config: Optional[dict], dataset_path: Option
 def acquire_model_retention_session_lock(exclusive: bool) -> Any:
     """Delegate to :func:`model_retention.acquire_model_retention_session_lock` using the active domain dependencies."""
     return model_retention.acquire_model_retention_session_lock(
-        exclusive,
-        _runtime=sys.modules[__name__],
+        exclusive, _runtime=sys.modules[__name__],
     )
 
 
 def validate_retirement_matrix_evidence(row: dict, cache_directory: Path, class_names: List[str]) -> None:
     """Delegate to :func:`model_retention.validate_retirement_matrix_evidence` using the active domain dependencies."""
     return model_retention.validate_retirement_matrix_evidence(
-        row,
-        cache_directory,
-        class_names,
-        _runtime=sys.modules[__name__],
+        row, cache_directory, class_names, _runtime=sys.modules[__name__],
     )
 
 
 def validate_retirement_context(row: dict, reference: str, metadata: dict, config: dict) -> Tuple[dict, dict]:
     """Delegate to :func:`model_retention.validate_retirement_context` using the active domain dependencies."""
     return model_retention.validate_retirement_context(
-        row,
-        reference,
-        metadata,
-        config,
-        _runtime=sys.modules[__name__],
+        row, reference, metadata, config, _runtime=sys.modules[__name__],
     )
 
 
 def prune_completed_classifier_models(reference: str, config: dict, *, apply: bool = False) -> dict:
     """Delegate to :func:`model_retention.prune_completed_classifier_models` using the active domain dependencies."""
     return model_retention.prune_completed_classifier_models(
-        reference,
-        config,
-        apply=apply,
-        _runtime=sys.modules[__name__],
+        reference, config, apply=apply, _runtime=sys.modules[__name__],
     )
 
 

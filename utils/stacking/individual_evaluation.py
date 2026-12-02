@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class IndividualEvaluationRuntime(Protocol):

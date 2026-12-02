@@ -2,7 +2,6 @@
 from collections import defaultdict
 from contextlib import closing
 from concurrent.futures import as_completed
-from utils.artifact_integrity import sha256_stream
 import hashlib
 import json
 import os
@@ -14,6 +13,7 @@ import shutil
 import tempfile
 
 import numpy as np
+from utils.artifact_integrity import sha256_stream
 from utils.filesystem_sync import flush_and_sync, sync_directory
 
 

@@ -1,7 +1,6 @@
 """Strict feature representation and split contracts for hyperparameter search."""
 import ast
 import csv
-from utils.artifact_integrity import sha256_stream
 import hashlib
 import json
 import re
@@ -13,6 +12,7 @@ import pandas as pd
 from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.preprocessing import LabelEncoder
 
+from utils.artifact_integrity import sha256_stream
 from utils.feature_payloads import decode_feature_payload
 from utils.feature_names import sanitize_feature_names
 

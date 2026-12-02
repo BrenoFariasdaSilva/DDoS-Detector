@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class NotificationCoordinatorRuntime(Protocol):
@@ -65,6 +65,7 @@ def register_known_best_result(
     if current_f1 is None or f1_value > current_f1:  # Use strict F1 improvement for state updates.
         _runtime.NEW_BEST_RESULTS_BY_DATASET[dataset_identity] = _runtime.copy.deepcopy(result_entry)  # Store an isolated copy of the authoritative row.
 
+
 def initialize_new_best_result_state(
     reference_path,
     cache_dict,
@@ -96,6 +97,7 @@ def initialize_new_best_result_state(
                     _runtime.register_known_best_result(final_result)  # Register without notification.
             except Exception as exc:  # Report unusable final source without blocking experiments.
                 print(f"{_runtime.BackgroundColors.YELLOW}Warning: New-best initialization skipped final result source {_runtime.BackgroundColors.CYAN}{final_path}{_runtime.BackgroundColors.YELLOW}: {exc}{_runtime.Style.RESET_ALL}")  # Log skipped historical source.
+
 
 def notify_new_best_result_if_applicable(
     result_entry,
@@ -139,6 +141,7 @@ def notify_new_best_result_if_applicable(
         _runtime.persist_best_result_artifacts_safely(result_entry, y_true, y_pred, label_classes, cache_ref_file, config if isinstance(config, dict) else _runtime.CONFIG)  # Preserve evidence after authoritative cache persistence and comparison.
     return True  # Report notification attempt.
 
+
 def build_feature_process_notification_result(
     result_entry,
     *,
@@ -156,6 +159,7 @@ def build_feature_process_notification_result(
     for metric_name in ("weighted_precision", "weighted_recall", "weighted_f1_score"):  # Populate canonical weighted metrics from legacy rows.
         notification_result[metric_name] = _runtime.resolve_result_metric_float(result_entry, metric_name)  # Apply read-only compatibility aliases.
     return notification_result  # Return canonical scalar notification fields.
+
 
 def build_feature_process_training_start_message(
     task,
@@ -184,6 +188,7 @@ def build_feature_process_training_start_message(
     resource_suffix = f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{_runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=False)}"  # Format start-time worker and resource suffix.
     return f"[TRAINING START] Started {task['classifier_name']} classifier training | {combination_header} | Local combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | Initial ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}"  # Return compact start notification.
 
+
 def build_feature_process_training_eta_message(
     task,
     dynamic_total,
@@ -211,6 +216,7 @@ def build_feature_process_training_eta_message(
     eta_pending_label = str(task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable")  # Read pending-run historical duration label.
     resource_suffix = f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{_runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=True)}{str(task.get('estimated_finish_time') or '')}"  # Format active worker, ETA resource suffix, and finish timestamp from already-collected data.
     return f"{combination_prefix} [TRAINING ETA] {task['classifier_name']} training ETA is now available | {combination_header} | Local combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}" if combination_prefix else f"[TRAINING ETA] {task['classifier_name']} training ETA is now available | {combination_header} | Local combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}"  # Return compact ETA notification.
+
 
 def send_feature_process_training_start_notification(
     status,
@@ -260,6 +266,7 @@ def send_feature_process_training_start_notification(
             with acknowledgement.get_lock():  # Serialize shared integer update across coordinator and child.
                 acknowledgement.value = max(int(acknowledgement.value), int(global_id))  # Advance monotonically so stale events cannot block this task.
 
+
 def send_feature_process_training_eta_notification(
     status,
     tasks_by_global_id,
@@ -301,6 +308,7 @@ def send_feature_process_training_eta_notification(
     except Exception:  # Preserve existing Telegram failure isolation under patched senders.
         pass  # Keep training flow valid when notification delivery fails.
     return True  # Report handled ETA event.
+
 
 def send_feature_process_result_notification(
     task,
@@ -355,6 +363,7 @@ def send_feature_process_result_notification(
         with new_best_decision.get_lock():  # Serialize decision publication with worker reads.
             new_best_decision.value = global_id if is_new_best else -global_id  # Encode positive new-best and negative non-best outcomes for this task.
     return True  # Report that this combination consumed its one notification attempt
+
 
 def handle_feature_process_result_notification(
     status,

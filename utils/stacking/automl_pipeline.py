@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class AutomlPipelineRuntime(Protocol):
@@ -118,6 +118,7 @@ def suggest_hyperparameters_for_model(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def create_model_from_params(
     model_name,
     params,
@@ -150,6 +151,7 @@ def create_model_from_params(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def automl_cross_validate_model(
     model,
@@ -204,6 +206,7 @@ def automl_cross_validate_model(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def automl_objective(
     trial,
     X_train,
@@ -250,6 +253,7 @@ def automl_objective(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def run_automl_model_search(
     X_train,
@@ -345,6 +349,7 @@ def run_automl_model_search(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def automl_stacking_objective(
     trial,
     X_train,
@@ -428,6 +433,7 @@ def automl_stacking_objective(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def extract_top_automl_models(
     study,
     top_n,
@@ -465,6 +471,7 @@ def extract_top_automl_models(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def run_automl_stacking_search(
     X_train,
@@ -583,6 +590,7 @@ def run_automl_stacking_search(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def build_automl_stacking_model(
     best_config,
     config,
@@ -632,6 +640,7 @@ def build_automl_stacking_model(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def evaluate_automl_model_on_test(
     model,
@@ -714,6 +723,7 @@ def evaluate_automl_model_on_test(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def export_automl_search_history(
     study,
     output_dir,
@@ -773,6 +783,7 @@ def export_automl_search_history(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def export_automl_best_config(
     best_model_name,
@@ -861,6 +872,7 @@ def export_automl_best_config(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def export_automl_best_model(
     model,
     scaler,
@@ -927,6 +939,7 @@ def export_automl_best_model(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def _build_automl_result_row(
     model_name: str,
@@ -1040,6 +1053,7 @@ def build_automl_results_list(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def save_automl_results(
     csv_path,
     results_list,
@@ -1084,6 +1098,7 @@ def save_automl_results(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def run_automl_stacking_phase(
     X_train_scaled,
@@ -1138,6 +1153,7 @@ def run_automl_stacking_phase(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def export_automl_pipeline_artifacts(
     model_study,
@@ -1216,6 +1232,7 @@ def export_automl_pipeline_artifacts(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def run_automl_model_search_and_eval(
     X_train_scaled,
     y_train_arr,
@@ -1261,6 +1278,7 @@ def run_automl_model_search_and_eval(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def prepare_automl_training_data(
     df,
     config,
@@ -1299,6 +1317,7 @@ def prepare_automl_training_data(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
+
 def print_automl_pipeline_header(
     file,
     *,
@@ -1325,6 +1344,7 @@ def print_automl_pipeline_header(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def run_automl_pipeline(
     file,

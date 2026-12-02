@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class ModelRetentionRuntime(Protocol):
@@ -77,6 +77,7 @@ def acquire_model_retention_session_lock(
         lock.close()
         raise
 
+
 def validate_retirement_matrix_evidence(
     row,
     cache_directory,
@@ -112,6 +113,7 @@ def validate_retirement_matrix_evidence(
     for saved, derived in zip(saved_per_class, derived_per_class):
         if not isinstance(saved, dict) or str(saved.get("class_label")) != str(derived["class_label"]) or not _runtime.math.isclose(float(saved["f1_score"]), float(derived["f1_score"]), rel_tol=1e-12, abs_tol=1e-12):
             raise ValueError("per-class F1 is inconsistent")
+
 
 def validate_retirement_context(
     row,
@@ -200,6 +202,7 @@ def validate_retirement_context(
     if _runtime.Path(paths["model_path"]).name != row.get("exported_model_filename") or metadata.get("model_artifact") != row.get("exported_model_filename"):
         raise ValueError("model basename does not match the exact deterministic identity")
     return context, paths
+
 
 def prune_completed_classifier_models(
     reference,

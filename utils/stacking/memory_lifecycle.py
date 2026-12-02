@@ -5,8 +5,8 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
-from typing import Any, Protocol
 from collections.abc import Callable
+from typing import Any, Protocol
 
 
 class MemoryLifecycleRuntime(Protocol):
@@ -77,6 +77,7 @@ def get_memory_watcher_config(
         default_cfg.update(runtime_cfg)  # Apply runtime watcher overrides
     return default_cfg  # Return resolved watcher configuration
 
+
 def memory_watcher_enabled(
     config,
     *,
@@ -91,6 +92,7 @@ def memory_watcher_enabled(
 
     cfg = _runtime.get_memory_watcher_config(config)  # Read resolved watcher configuration
     return bool(cfg.get("enabled", False))  # Return enabled state
+
 
 def sanitize_memory_watcher_value(
     value,
@@ -119,6 +121,7 @@ def sanitize_memory_watcher_value(
     if isinstance(value, dict):  # Normalize bounded mappings
         return {str(k): _runtime.sanitize_memory_watcher_value(v, depth + 1) for k, v in list(value.items())[:80]}  # Return compact mapping metadata
     return str(value)  # Return safe string representation
+
 
 def write_memory_tracemalloc_report(
     phase,
@@ -165,6 +168,7 @@ def write_memory_tracemalloc_report(
         except Exception:  # Ignore logging failure
             pass  # Continue training
 
+
 def create_memory_watcher_run_directory(
     config,
     *,
@@ -199,6 +203,7 @@ def create_memory_watcher_run_directory(
     except Exception as exc:  # Keep pipeline alive when diagnostics cannot start
         print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to create memory watcher directory: {exc}{_runtime.Style.RESET_ALL}")  # Log directory creation failure
         return None  # Signal unavailable watcher directory
+
 
 def start_memory_watcher(
     config,
@@ -271,6 +276,7 @@ def start_memory_watcher(
         print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to start memory watcher: {exc}{_runtime.Style.RESET_ALL}")  # Log watcher startup failure
         return None  # Return without watcher
 
+
 def resolve_feature_source_spill_base_directory(
     file,
     config,
@@ -296,6 +302,7 @@ def resolve_feature_source_spill_base_directory(
     base_directory.mkdir(parents=True, exist_ok=True)  # Ensure base directory exists
     _runtime.cleanup_stale_feature_source_directories(base_directory, config=config)  # Remove only ownership-proven leftovers from terminated local processes
     return base_directory  # Return base directory path
+
 
 def cleanup_stale_feature_source_directories(
     base_directory,
@@ -339,6 +346,7 @@ def cleanup_stale_feature_source_directories(
         except Exception as exc:
             print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to clean stale feature-source spill directory at {candidate}: {exc}{_runtime.Style.RESET_ALL}")  # Keep stale cleanup best-effort
 
+
 def close_feature_source_memmap(
     array,
     array_name,
@@ -365,6 +373,7 @@ def close_feature_source_memmap(
             mmap_object.close()  # Release the operating-system file mapping explicitly
     except Exception as exc:
         print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to close feature-source memmap {array_name}: {exc}{_runtime.Style.RESET_ALL}")  # Log without hiding the caller's error
+
 
 def spill_array_to_memmap(
     array,
@@ -401,6 +410,7 @@ def spill_array_to_memmap(
                 print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to remove partial feature-source memmap {file_path}: {cleanup_exc}{_runtime.Style.RESET_ALL}")  # Do not hide the original spill error
         raise
 
+
 def cleanup_feature_source_arrays(
     feature_source_arrays,
     config,
@@ -432,6 +442,7 @@ def cleanup_feature_source_arrays(
         print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to clean feature-source spill files at {spill_temp_dir}: {exc}{_runtime.Style.RESET_ALL}")  # Log cleanup failure
     finally:
         feature_source_arrays.clear()  # Clear holder so repeated cleanup is a no-op
+
 
 def maybe_spill_feature_source_arrays(
     feature_source_arrays,
@@ -509,6 +520,7 @@ def maybe_spill_feature_source_arrays(
         feature_source_arrays.pop("spill_temp_dir", None)  # Restore the in-memory holder after failed spilling
         _runtime.write_memory_phase_event("after_feature_source_spill", config=config, dataset_source=file, spilled_total_nbytes=total_nbytes, event_outcome=f"failed:{exc}")  # Publish failed spill event when watcher is active
         print(f"{_runtime.BackgroundColors.YELLOW}[WARNING] Feature-source memmap spill failed; continuing with in-memory arrays: {exc}{_runtime.Style.RESET_ALL}")  # Warn operator that memory-saving spill is unavailable
+
 
 def cleanup_tracked_feature_source_directories(
     config,

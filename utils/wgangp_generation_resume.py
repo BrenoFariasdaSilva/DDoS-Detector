@@ -4,7 +4,6 @@ Only trusted local checkpoint/workspace files may be read. Each committed block
 contains its rows, canonical hashes, counters and post-block RNG state. Atomic
 rename makes a block either entirely committed or entirely absent.
 """
-from utils.artifact_integrity import sha256_stream
 import hashlib
 import json
 import math
@@ -17,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from utils.artifact_integrity import sha256_stream
 from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path
 
