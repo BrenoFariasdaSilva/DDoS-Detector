@@ -1,6 +1,7 @@
 """Strict feature representation and split contracts for hyperparameter search."""
 import ast
 import csv
+from utils.artifact_integrity import sha256_stream
 import hashlib
 import json
 import re
@@ -11,6 +12,9 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.preprocessing import LabelEncoder
+
+from utils.feature_payloads import decode_feature_payload
+from utils.feature_names import sanitize_feature_names
 
 PROTOCOL = 'hpo-fold-train-v1'
 LABELS = {'full': 'Full Features', 'ga': 'Genetic Algorithm', 'rfe': 'RFE Features',
@@ -34,10 +38,7 @@ def digest(value):
 
 def file_digest(path):
     with open(path, 'rb') as stream:
-        h = hashlib.sha256()
-        for block in iter(lambda: stream.read(1024 * 1024), b''):
-            h.update(block)
-    return h.hexdigest()
+        return sha256_stream(stream, digest=hashlib.sha256())
 
 
 def indices_digest(indices):
@@ -45,7 +46,7 @@ def indices_digest(indices):
 
 
 def sanitize(name):
-    return re.sub(r'_+', '_', re.sub(r'[{}\[\]:,"\\]', '_', str(name).strip())).strip('_')
+    return sanitize_feature_names([str(name).strip()])[0]
 
 
 def column_key(name):
@@ -186,14 +187,7 @@ def checked_features(values, predictors):
 
 
 def decode_features(value):
-    for _ in range(2):
-        if not isinstance(value, str):
-            break
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError:
-            value = ast.literal_eval(value)
-    return value
+    return decode_feature_payload(value, json_loads=json.loads, literal_loads=ast.literal_eval)
 
 
 def select_ga(frame, proof):

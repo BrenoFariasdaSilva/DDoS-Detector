@@ -2,6 +2,7 @@
 from collections import defaultdict
 from contextlib import closing
 from concurrent.futures import as_completed
+from utils.artifact_integrity import sha256_stream
 import hashlib
 import json
 import os
@@ -22,10 +23,7 @@ def file_digest(path):
 
 
 def _digest_stream(stream):
-    digest = hashlib.sha256()
-    for block in iter(lambda: stream.read(1024 * 1024), b''):
-        digest.update(block)
-    return digest.hexdigest()
+    return sha256_stream(stream, digest=hashlib.sha256())
 
 
 def identity(*parts):

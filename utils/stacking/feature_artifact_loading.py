@@ -8,6 +8,8 @@ mutable process state, and tests retain their existing semantics.
 from typing import Any, Protocol
 from collections.abc import Callable
 
+from utils.feature_payloads import decode_feature_payload
+
 
 class FeatureArtifactLoadingRuntime(Protocol):
     """Structural contract for live domain collaborators."""
@@ -325,25 +327,10 @@ def extract_genetic_algorithm_features(
 
             best_features_raw = selected_row["best_features"]  # Read serialized best_features payload from the selected row
             parsed_features = best_features_raw  # Initialize parsed payload with raw value before decoding
-            if isinstance(parsed_features, str):  # Decode serialized payload when best_features is stored as string
-                decoded_value = parsed_features.strip()  # Normalize serialized payload whitespace before decoding
-                for _ in range(2):  # Decode at most twice to support nested serialized payloads
-                    if not isinstance(decoded_value, str):  # Stop decoding when payload is no longer a string
-                        break  # Exit decode loop once payload becomes structured data
-                    if decoded_value == "":  # Convert empty payload string into an empty list container
-                        decoded_value = []  # Map empty payload to empty list for downstream normalization
-                        break  # Stop decode loop after empty payload normalization
-                    try:  # Prefer JSON decoding because GA writer exports JSON strings
-                        decoded_value = _runtime.json.loads(decoded_value)  # Decode JSON payload into Python structure
-                        continue  # Continue decode loop for possible nested serialization
-                    except Exception:
-                        pass  # Fall through to Python-literal decode when JSON parsing fails
-                    try:  # Support legacy literal string payloads from older exports
-                        decoded_value = _runtime.ast.literal_eval(decoded_value)  # Decode Python literal payload safely into Python structure
-                        continue  # Continue decode loop for possible nested serialization
-                    except Exception:
-                        break  # Stop decode loop when no decoder can parse the remaining string
-                parsed_features = decoded_value  # Store decoded payload for final normalization
+            parsed_features = decode_feature_payload(
+                parsed_features, permissive=True,
+                json_loads=_runtime.json.loads, literal_loads=_runtime.ast.literal_eval,
+            )
 
             if isinstance(parsed_features, (tuple, set)):  # Normalize tuple/set payloads into ordered list container
                 parsed_features = list(parsed_features)  # Convert tuple/set payload into list for downstream compatibility
@@ -536,25 +523,10 @@ def extract_recursive_feature_elimination_features(
                 top_features_raw = selected_row["top_features"]  # Get the "top_features" from the selected row
 
                 rfe_features = top_features_raw  # Keep raw value and normalize below to avoid string/char splitting
-                if isinstance(rfe_features, str):  # If serialized, decode safely and support double-encoded payloads
-                    decoded_value = rfe_features.strip()  # Normalize whitespace around serialized payload
-                    for _ in range(2):  # Decode at most twice to support nested JSON string payloads
-                        if not isinstance(decoded_value, str):  # Stop when payload is no longer a string
-                            break
-                        if decoded_value == "":  # Empty serialized payload maps to an empty feature list
-                            decoded_value = []
-                            break
-                        try:  # Prefer JSON decoding because RFE exports JSON strings
-                            decoded_value = _runtime.json.loads(decoded_value)
-                            continue
-                        except Exception:
-                            pass
-                        try:  # Fallback for legacy Python-literal serialized payloads
-                            decoded_value = _runtime.ast.literal_eval(decoded_value)
-                            continue
-                        except Exception:
-                            break
-                    rfe_features = decoded_value  # Store decoded payload for type normalization
+                rfe_features = decode_feature_payload(
+                    rfe_features, permissive=True,
+                    json_loads=_runtime.json.loads, literal_loads=_runtime.ast.literal_eval,
+                )
 
                 if isinstance(rfe_features, (tuple, set)):  # Normalize tuple/set payloads to list for downstream compatibility
                     rfe_features = list(rfe_features)

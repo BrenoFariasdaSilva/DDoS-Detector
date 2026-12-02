@@ -94,6 +94,7 @@ import datetime  # For getting the current date and time
 import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
 import gc  # For explicit garbage collection to reclaim memory from deleted objects
 import glob  # For file pattern matching
+from utils.artifact_integrity import sha256_stream
 import hashlib  # Build stable digests for compact classifier metadata
 import json  # Import json for handling JSON strings within the CSV
 import lightgbm as lgb  # For LightGBM model  # noqa: F401 (runtime dependency)
@@ -4839,9 +4840,7 @@ def calculate_file_sha256(file_path: str) -> str:  # Calculate a streaming SHA-2
 
     digest = hashlib.sha256()  # Initialize the artifact integrity digest.
     with open(file_path, "rb") as file_obj:  # Open the artifact for bounded streaming reads.
-        for chunk in iter(lambda: file_obj.read(1024 * 1024), b""):  # Read one MiB chunks without loading the whole artifact into memory.
-            digest.update(chunk)  # Add the current artifact bytes to the digest.
-    return digest.hexdigest()  # Return the completed artifact digest.
+        return sha256_stream(file_obj, digest=digest)
 
 
 def write_stacking_pca_artifact_atomically(value: Any, destination_path: str, artifact_format: str) -> None:  # Write one PCA cache artifact through a same-directory atomic replacement.

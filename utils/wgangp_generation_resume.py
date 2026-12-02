@@ -4,6 +4,7 @@ Only trusted local checkpoint/workspace files may be read. Each committed block
 contains its rows, canonical hashes, counters and post-block RNG state. Atomic
 rename makes a block either entirely committed or entirely absent.
 """
+from utils.artifact_integrity import sha256_stream
 import hashlib
 import json
 import math
@@ -23,9 +24,7 @@ from utils.wgangp_experimental import enabled as experiment_enabled, require_pro
 def file_sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+        return sha256_stream(stream, digest=digest)
 
 
 def identity_sha256(identity):
