@@ -259,3 +259,121 @@ def apply_feature_and_memory_overrides(config, cli_args):
 
     if hasattr(cli_args, "enable_memory_tracemalloc") and cli_args.enable_memory_tracemalloc:  # Optional tracemalloc CLI toggle
         config.setdefault("memory_watcher", {})["capture_tracemalloc"] = True  # Enable optional Python allocation reports
+
+
+def validate_training_progress_interval_minutes(value, source, *, math):
+    """
+    Validate a minutes-based training-progress interval.
+
+    :param value: Configured interval in minutes.
+    :param source: User-facing setting name used in validation errors.
+    :return: Validated finite positive interval in minutes.
+    """
+
+    if isinstance(value, bool) or not isinstance(value, (int, float)):  # Require a genuine YAML or CLI numeric value.
+        raise ValueError(f"{source} must be a positive finite number of minutes")  # Reject empty, textual, and boolean values clearly.
+    resolved = float(value)  # Normalize accepted numeric scalar types once.
+    if not math.isfinite(resolved) or resolved <= 0:  # Reject zero, negatives, NaN, and infinities.
+        raise ValueError(f"{source} must be a positive finite number of minutes")  # Identify the invalid option or configuration key.
+    return resolved  # Return the validated minutes value without converting units here.
+
+
+def validate_experiment_runs(value, source):
+    """
+    Validate repeated stacking experiment run count.
+
+    :param value: Configured repeated-run count.
+    :param source: User-facing setting name used in validation errors.
+    :return: Validated run count.
+    """
+
+    if isinstance(value, bool) or not isinstance(value, int):  # Require a real integer value.
+        raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Reject booleans, floats, and strings.
+    if value < 1:  # Reject zero and negative run counts.
+        raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Match existing configuration error style.
+    return value  # Return the validated run count.
+
+
+def validate_feature_set_workers(value, source, *, FEATURE_SET_WORKER_KEYS):
+    """
+    Normalize persistent feature-set process counts.
+
+    :param value: Mapping or comma-separated feature-set worker specification.
+    :param source: User-facing setting name used in validation errors.
+    :return: Dictionary containing validated Full, GA, PCA, RFE, and Extra Trees process counts.
+    """
+
+    if value is None:  # Preserve disabled sequential execution when no setting is supplied
+        return {key: 0 for key in FEATURE_SET_WORKER_KEYS}  # Return the complete disabled mapping
+    if isinstance(value, str):  # Parse the CLI comma-separated representation
+        entries = [entry.strip() for entry in value.split(",") if entry.strip()]  # Normalize non-empty key-value entries
+        if not entries:  # Reject an empty CLI specification
+            raise ValueError(f"{source} must contain full, ga, pca, rfe, or extra_trees assignments")  # Raise a descriptive empty-value error
+        parsed_value = {}  # Accumulate parsed CLI assignments
+        for entry in entries:  # Parse every requested feature-set count
+            if entry.count("=") != 1:  # Require one unambiguous key-value separator
+                raise ValueError(f"Invalid {source} entry: {entry}")  # Reject malformed CLI syntax
+            key, raw_count = (part.strip().lower() for part in entry.split("=", 1))  # Normalize one feature-set assignment
+            if key in parsed_value:  # Reject duplicate feature-set assignments
+                raise ValueError(f"Duplicate {source} entry for {key}")  # Prevent last-writer ambiguity
+            try:  # Convert the textual count without accepting floats
+                parsed_value[key] = int(raw_count)  # Store the parsed integer count
+            except (TypeError, ValueError):  # Reject non-integer process counts
+                raise ValueError(f"{source}.{key} must be 0 or 1")  # Raise the supported-count contract
+    elif isinstance(value, dict):  # Accept YAML and programmatic mappings
+        parsed_value = dict(value)  # Copy caller-owned configuration before normalization
+    else:  # Reject unsupported configuration representations
+        raise ValueError(f"{source} must be a mapping or comma-separated assignments")  # Raise the accepted representation contract
+    unknown_keys = {str(key).strip().lower() for key in parsed_value} - set(FEATURE_SET_WORKER_KEYS)  # Identify unsupported feature-set identities
+    if unknown_keys:  # Reject unknown identities instead of silently ignoring them
+        raise ValueError(f"Invalid {source} feature sets: {sorted(unknown_keys)}")  # Report every unsupported identity
+    normalized = {key: 0 for key in FEATURE_SET_WORKER_KEYS}  # Start with explicit sequential fallbacks
+    for raw_key, raw_count in parsed_value.items():  # Validate every configured process count
+        key = str(raw_key).strip().lower()  # Normalize the mapping key
+        if isinstance(raw_count, bool) or not isinstance(raw_count, int):  # Require genuine integer counts
+            raise ValueError(f"{source}.{key} must be 0 or 1")  # Reject booleans, floats, and strings from YAML mappings
+        if raw_count > 1:  # Reject unsupported multiple workers per feature set explicitly
+            raise ValueError(f"{source}.{key} values greater than 1 are not safely supported")  # Prevent false multi-worker claims
+        if raw_count < 0:  # Reject negative process counts
+            raise ValueError(f"{source}.{key} must be 0 or 1")  # Raise the supported-count contract
+        normalized[key] = raw_count  # Store the validated zero-or-one count
+    return normalized  # Return the complete normalized mapping
+
+
+def apply_stacking_only_mode(config):
+    """
+    Apply the isolated stacking classifier execution settings.
+
+    :param config: Merged stacking pipeline configuration.
+    :return: Configuration restricted to stacking classifier evaluation when requested.
+    """
+
+    stacking_config = config.setdefault("stacking", {})  # Resolve the stacking section once for mode normalization.
+    if not stacking_config.get("stacking_only", False):  # Preserve normal pipeline behavior when the mode is inactive.
+        return config  # Return the unchanged merged configuration.
+    stacking_config.setdefault("methods", {}).update({"augmentation": False, "automl": False, "feature_selection": False, "hyperparameter_optimization": False, "stacking": True})  # Disable every optional pipeline stage and force stacking evaluation.
+    stacking_config.setdefault("feature_sets_config", {}).update({"use_full": True, "use_pca": False, "use_rfe": False, "use_ga": False, "use_extra_trees": False, "explicit_features": []})  # Restrict evaluation to the unmodified full feature set.
+    config.setdefault("execution", {})["test_data_augmentation"] = False  # Prevent augmented test evaluation in isolated stacking mode.
+    config.setdefault("explainability", {})["enabled"] = False  # Prevent explainability work after the requested classifier evaluation.
+    config.setdefault("memory_watcher", {})["enabled"] = False  # Prevent an additional watcher process in isolated stacking mode.
+    return config  # Return the normalized isolated stacking configuration.
+
+
+def apply_automl_only_mode(config):
+    """
+    Apply the isolated AutoML execution settings.
+
+    :param config: Merged stacking pipeline configuration.
+    :return: Configuration restricted to the AutoML pipeline when requested.
+    """
+
+    stacking_config = config.setdefault("stacking", {})  # Resolve the stacking section once for mode normalization.
+    if not stacking_config.get("automl_only", False):  # Preserve normal pipeline behavior when the mode is inactive.
+        return config  # Return the unchanged merged configuration.
+    if stacking_config.get("stacking_only", False):  # Reject contradictory config.yaml mode selection.
+        raise ValueError("stacking.stacking_only and stacking.automl_only cannot both be true")  # Require one isolated execution path.
+    stacking_config.setdefault("methods", {}).update({"augmentation": False, "automl": True, "feature_selection": False, "hyperparameter_optimization": False, "stacking": False})  # Disable the regular grid and retain only AutoML.
+    config.setdefault("execution", {})["test_data_augmentation"] = False  # Prevent augmented test evaluation in isolated AutoML mode.
+    config.setdefault("explainability", {})["enabled"] = False  # Prevent regular classifier explainability work.
+    config.setdefault("memory_watcher", {})["enabled"] = False  # Prevent an additional watcher process in isolated AutoML mode.
+    return config  # Return the normalized isolated AutoML configuration.

@@ -1393,12 +1393,7 @@ def validate_training_progress_interval_minutes(value: Any, source: str = "evalu
     :return: Validated finite positive interval in minutes.
     """
 
-    if isinstance(value, bool) or not isinstance(value, (int, float)):  # Require a genuine YAML or CLI numeric value.
-        raise ValueError(f"{source} must be a positive finite number of minutes")  # Reject empty, textual, and boolean values clearly.
-    resolved = float(value)  # Normalize accepted numeric scalar types once.
-    if not math.isfinite(resolved) or resolved <= 0:  # Reject zero, negatives, NaN, and infinities.
-        raise ValueError(f"{source} must be a positive finite number of minutes")  # Identify the invalid option or configuration key.
-    return resolved  # Return the validated minutes value without converting units here.
+    return cli_config.validate_training_progress_interval_minutes(value, source, math=math)
 
 
 def validate_experiment_runs(value: Any, source: str = "stacking.experiment_runs") -> int:
@@ -1410,11 +1405,7 @@ def validate_experiment_runs(value: Any, source: str = "stacking.experiment_runs
     :return: Validated run count.
     """
 
-    if isinstance(value, bool) or not isinstance(value, int):  # Require a real integer value.
-        raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Reject booleans, floats, and strings.
-    if value < 1:  # Reject zero and negative run counts.
-        raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Match existing configuration error style.
-    return value  # Return the validated run count.
+    return cli_config.validate_experiment_runs(value, source)
 
 
 def validate_cached_rerun_count(value: Any, source: str = "--rerun-cached-experiments") -> int:
@@ -2334,41 +2325,7 @@ def validate_feature_set_workers(value: Any, source: str = "evaluation.feature_s
     :return: Dictionary containing validated Full, GA, PCA, RFE, and Extra Trees process counts.
     """
 
-    if value is None:  # Preserve disabled sequential execution when no setting is supplied
-        return {key: 0 for key in FEATURE_SET_WORKER_KEYS}  # Return the complete disabled mapping
-    if isinstance(value, str):  # Parse the CLI comma-separated representation
-        entries = [entry.strip() for entry in value.split(",") if entry.strip()]  # Normalize non-empty key-value entries
-        if not entries:  # Reject an empty CLI specification
-            raise ValueError(f"{source} must contain full, ga, pca, rfe, or extra_trees assignments")  # Raise a descriptive empty-value error
-        parsed_value = {}  # Accumulate parsed CLI assignments
-        for entry in entries:  # Parse every requested feature-set count
-            if entry.count("=") != 1:  # Require one unambiguous key-value separator
-                raise ValueError(f"Invalid {source} entry: {entry}")  # Reject malformed CLI syntax
-            key, raw_count = (part.strip().lower() for part in entry.split("=", 1))  # Normalize one feature-set assignment
-            if key in parsed_value:  # Reject duplicate feature-set assignments
-                raise ValueError(f"Duplicate {source} entry for {key}")  # Prevent last-writer ambiguity
-            try:  # Convert the textual count without accepting floats
-                parsed_value[key] = int(raw_count)  # Store the parsed integer count
-            except (TypeError, ValueError):  # Reject non-integer process counts
-                raise ValueError(f"{source}.{key} must be 0 or 1")  # Raise the supported-count contract
-    elif isinstance(value, dict):  # Accept YAML and programmatic mappings
-        parsed_value = dict(value)  # Copy caller-owned configuration before normalization
-    else:  # Reject unsupported configuration representations
-        raise ValueError(f"{source} must be a mapping or comma-separated assignments")  # Raise the accepted representation contract
-    unknown_keys = {str(key).strip().lower() for key in parsed_value} - set(FEATURE_SET_WORKER_KEYS)  # Identify unsupported feature-set identities
-    if unknown_keys:  # Reject unknown identities instead of silently ignoring them
-        raise ValueError(f"Invalid {source} feature sets: {sorted(unknown_keys)}")  # Report every unsupported identity
-    normalized = {key: 0 for key in FEATURE_SET_WORKER_KEYS}  # Start with explicit sequential fallbacks
-    for raw_key, raw_count in parsed_value.items():  # Validate every configured process count
-        key = str(raw_key).strip().lower()  # Normalize the mapping key
-        if isinstance(raw_count, bool) or not isinstance(raw_count, int):  # Require genuine integer counts
-            raise ValueError(f"{source}.{key} must be 0 or 1")  # Reject booleans, floats, and strings from YAML mappings
-        if raw_count > 1:  # Reject unsupported multiple workers per feature set explicitly
-            raise ValueError(f"{source}.{key} values greater than 1 are not safely supported")  # Prevent false multi-worker claims
-        if raw_count < 0:  # Reject negative process counts
-            raise ValueError(f"{source}.{key} must be 0 or 1")  # Raise the supported-count contract
-        normalized[key] = raw_count  # Store the validated zero-or-one count
-    return normalized  # Return the complete normalized mapping
+    return cli_config.validate_feature_set_workers(value, source, FEATURE_SET_WORKER_KEYS=FEATURE_SET_WORKER_KEYS)
 
 
 def apply_stacking_only_mode(config):
@@ -2379,15 +2336,7 @@ def apply_stacking_only_mode(config):
     :return: Configuration restricted to stacking classifier evaluation when requested.
     """
 
-    stacking_config = config.setdefault("stacking", {})  # Resolve the stacking section once for mode normalization.
-    if not stacking_config.get("stacking_only", False):  # Preserve normal pipeline behavior when the mode is inactive.
-        return config  # Return the unchanged merged configuration.
-    stacking_config.setdefault("methods", {}).update({"augmentation": False, "automl": False, "feature_selection": False, "hyperparameter_optimization": False, "stacking": True})  # Disable every optional pipeline stage and force stacking evaluation.
-    stacking_config.setdefault("feature_sets_config", {}).update({"use_full": True, "use_pca": False, "use_rfe": False, "use_ga": False, "use_extra_trees": False, "explicit_features": []})  # Restrict evaluation to the unmodified full feature set.
-    config.setdefault("execution", {})["test_data_augmentation"] = False  # Prevent augmented test evaluation in isolated stacking mode.
-    config.setdefault("explainability", {})["enabled"] = False  # Prevent explainability work after the requested classifier evaluation.
-    config.setdefault("memory_watcher", {})["enabled"] = False  # Prevent an additional watcher process in isolated stacking mode.
-    return config  # Return the normalized isolated stacking configuration.
+    return cli_config.apply_stacking_only_mode(config)
 
 
 def apply_automl_only_mode(config):
@@ -2398,16 +2347,7 @@ def apply_automl_only_mode(config):
     :return: Configuration restricted to the AutoML pipeline when requested.
     """
 
-    stacking_config = config.setdefault("stacking", {})  # Resolve the stacking section once for mode normalization.
-    if not stacking_config.get("automl_only", False):  # Preserve normal pipeline behavior when the mode is inactive.
-        return config  # Return the unchanged merged configuration.
-    if stacking_config.get("stacking_only", False):  # Reject contradictory config.yaml mode selection.
-        raise ValueError("stacking.stacking_only and stacking.automl_only cannot both be true")  # Require one isolated execution path.
-    stacking_config.setdefault("methods", {}).update({"augmentation": False, "automl": True, "feature_selection": False, "hyperparameter_optimization": False, "stacking": False})  # Disable the regular grid and retain only AutoML.
-    config.setdefault("execution", {})["test_data_augmentation"] = False  # Prevent augmented test evaluation in isolated AutoML mode.
-    config.setdefault("explainability", {})["enabled"] = False  # Prevent regular classifier explainability work.
-    config.setdefault("memory_watcher", {})["enabled"] = False  # Prevent an additional watcher process in isolated AutoML mode.
-    return config  # Return the normalized isolated AutoML configuration.
+    return cli_config.apply_automl_only_mode(config)
 
 
 def merge_configs(defaults, file_config, cli_args):
@@ -10515,94 +10455,7 @@ def get_automl_search_spaces(config: Optional[dict] = None):  # Include neural c
     """
     
     try:
-        search_spaces = {  # Build existing model search spaces without changing their defaults
-            "Random Forest": {  # Random Forest search space
-                "n_estimators": ("int", 50, 500),  # Number of trees range
-                "max_depth": ("int_or_none", 3, 50),  # Max depth range or None
-                "min_samples_split": ("int", 2, 20),  # Min samples to split
-                "min_samples_leaf": ("int", 1, 10),  # Min samples per leaf
-                "max_features": ("categorical", ["sqrt", "log2", None]),  # Feature selection method
-            },
-            "XGBoost": {  # XGBoost search space
-                "n_estimators": ("int", 50, 500),  # Number of boosting rounds
-                "max_depth": ("int", 3, 15),  # Max tree depth
-                "learning_rate": ("float_log", 0.01, 0.3),  # Learning rate (log scale)
-                "subsample": ("float", 0.5, 1.0),  # Row subsampling ratio
-                "colsample_bytree": ("float", 0.5, 1.0),  # Column subsampling ratio
-                "min_child_weight": ("int", 1, 10),  # Min child weight
-                "reg_alpha": ("float_log", 1e-8, 10.0),  # L1 regularization
-                "reg_lambda": ("float_log", 1e-8, 10.0),  # L2 regularization
-            },
-            "LightGBM": {  # LightGBM search space
-                "n_estimators": ("int", 50, 500),  # Number of boosting rounds
-                "max_depth": ("int", 3, 15),  # Max tree depth
-                "learning_rate": ("float_log", 0.01, 0.3),  # Learning rate (log scale)
-                "num_leaves": ("int", 15, 127),  # Number of leaves
-                "min_child_samples": ("int", 5, 100),  # Min samples in leaf
-                "subsample": ("float", 0.5, 1.0),  # Row subsampling ratio
-                "colsample_bytree": ("float", 0.5, 1.0),  # Column subsampling ratio
-                "reg_alpha": ("float_log", 1e-8, 10.0),  # L1 regularization
-                "reg_lambda": ("float_log", 1e-8, 10.0),  # L2 regularization
-            },
-            "Logistic Regression": {  # Logistic Regression search space
-                "C": ("float_log", 0.001, 100.0),  # Regularization parameter
-                "solver": ("categorical", ["lbfgs", "saga"]),  # Optimization algorithm
-                "max_iter": ("int", 500, 5000),  # Max iterations
-            },
-            "SVM": {  # SVM search space
-                "C": ("float_log", 0.01, 100.0),  # Regularization parameter
-                "kernel": ("categorical", ["rbf", "linear", "poly"]),  # Kernel function
-                "gamma": ("categorical", ["scale", "auto"]),  # Kernel coefficient
-            },
-            "Extra Trees": {  # Extra Trees search space
-                "n_estimators": ("int", 50, 500),  # Number of trees
-                "max_depth": ("int_or_none", 3, 50),  # Max depth or None
-                "min_samples_split": ("int", 2, 20),  # Min samples to split
-                "min_samples_leaf": ("int", 1, 10),  # Min samples per leaf
-                "max_features": ("categorical", ["sqrt", "log2", None]),  # Feature selection method
-            },
-            "Gradient Boosting": {  # Gradient Boosting search space
-                "n_estimators": ("int", 50, 300),  # Number of boosting rounds
-                "max_depth": ("int", 3, 10),  # Max tree depth
-                "learning_rate": ("float_log", 0.01, 0.3),  # Learning rate
-                "subsample": ("float", 0.5, 1.0),  # Row subsampling ratio
-                "min_samples_split": ("int", 2, 20),  # Min samples to split
-                "min_samples_leaf": ("int", 1, 10),  # Min samples per leaf
-            },
-            "MLP (Neural Net)": {  # MLP Neural Network search space
-                "hidden_layer_sizes_0": ("int", 32, 256),  # First hidden layer size
-                "hidden_layer_sizes_1": ("int", 0, 128),  # Second hidden layer size (0 means single layer)
-                "learning_rate_init": ("float_log", 0.0001, 0.01),  # Initial learning rate
-                "alpha": ("float_log", 1e-6, 0.01),  # L2 penalty (regularization)
-                "max_iter": ("int", 200, 1000),  # Max iterations
-                "activation": ("categorical", ["relu", "tanh"]),  # Activation function
-            },
-            "Decision Tree": {  # Decision Tree search space
-                "max_depth": ("int_or_none", 3, 50),  # Max depth or None
-                "min_samples_split": ("int", 2, 20),  # Min samples to split
-                "min_samples_leaf": ("int", 1, 10),  # Min samples per leaf
-                "criterion": ("categorical", ["gini", "entropy"]),  # Split criterion
-                "max_features": ("categorical", ["sqrt", "log2", None]),  # Feature selection method
-            },
-            "KNN": {  # K-Nearest Neighbors search space
-                "n_neighbors": ("int", 3, 25),  # Number of neighbors
-                "weights": ("categorical", ["uniform", "distance"]),  # Weight function
-                "metric": ("categorical", ["euclidean", "manhattan", "minkowski"]),  # Distance metric
-            },
-        }  # Complete existing AutoML search spaces
-        active_config = config if config is not None else CONFIG  # Resolve runtime configuration without changing direct-call behavior
-        enabled_classifiers = active_config.get("stacking", {}).get("enabled_classifiers", []) if isinstance(active_config, dict) else []  # Read explicit classifier selection
-        if "FT-Transformer" in enabled_classifiers:  # Add expensive FT-Transformer trials only after explicit selection
-            search_spaces["FT-Transformer"] = dict(active_config.get("models", {}).get("ft_transformer", {}).get("search_space", {}))  # Reuse bounded configurable FT-Transformer ranges
-        if "Tabular ResNet" in enabled_classifiers:  # Add expensive Tabular ResNet trials only after explicit selection
-            search_spaces["Tabular ResNet"] = dict(active_config.get("models", {}).get("tabular_resnet", {}).get("search_space", {}))  # Reuse bounded configurable Tabular ResNet ranges
-        if "ResNet18" in enabled_classifiers:  # Add expensive ResNet18 trials only after explicit selection
-            search_spaces["ResNet18"] = dict(active_config.get("models", {}).get("resnet18", {}).get("search_space", {}))  # Reuse bounded configurable ResNet18 ranges
-        if "AutoEncoder" in enabled_classifiers:  # Add expensive Autoencoder trials only after explicit selection
-            search_spaces["AutoEncoder"] = dict(active_config.get("models", {}).get("autoencoder", {}).get("search_space", {}))  # Reuse bounded configurable Autoencoder ranges
-        if "LSTM" in enabled_classifiers:  # Add expensive LSTM trials only after explicit selection
-            search_spaces["LSTM"] = dict(active_config.get("models", {}).get("lstm", {}).get("search_space", {}))  # Reuse bounded configurable LSTM ranges
-        return search_spaces  # Return existing spaces plus explicitly enabled neural spaces
+        return defaults.get_automl_search_spaces(config, CONFIG=CONFIG)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
