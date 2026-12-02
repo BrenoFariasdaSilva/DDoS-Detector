@@ -57,3 +57,63 @@ def test_eta_uses_explicit_timezone_and_rolls_over_midnight():
     clock.datetime.now.assert_called_once_with(ZoneInfo("America/Sao_Paulo"))
     for value in (None, -1, math.nan, math.inf, "invalid"):
         assert runtime_timing.format_estimated_finish_time_suffix(value, **options) == ""
+def path_callbacks():
+    """Build caller-like dependencies without importing ML entry points."""
+    from functools import partial
+    from types import SimpleNamespace
+
+    from utils import dataset_paths
+
+    output = Mock()
+    style = SimpleNamespace(RESET_ALL="")
+    colors = SimpleNamespace(GREEN="", CYAN="", RED="", YELLOW="")
+    options = {"verbose_output": output, "colors": colors, "style": style}
+    entry = partial(dataset_paths.resolve_entry_with_trailing_space, **options)
+    full = partial(dataset_paths.resolve_full_trailing_space_path,
+                   resolve_entry_with_trailing_space=entry, **options)
+    verify = partial(dataset_paths.verify_filepath_exists,
+                     resolve_full_trailing_space_path=full, **options)
+    return entry, full, verify, output
+
+
+def test_path_resolution_preserves_caller_root_and_quotes(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    dataset = repo / "data.csv"
+    dataset.write_text("feature,label\n1,0\n")
+    cwd = tmp_path / "other"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    _, _, verify, _ = path_callbacks()
+    options = {"source_file": str(repo / "stacking.py")}
+    assert verify("data.csv", **options)
+    assert verify(f' "{dataset}" ', **options)
+    for value in (None, "", "  ", "missing.csv", dataset):
+        assert not verify(value, **options)
+
+
+def test_path_resolution_preserves_real_rename_and_fallback(tmp_path):
+    old = tmp_path / "dataset "
+    old.mkdir()
+    (old / "data.csv ").touch()
+    _, full, verify, _ = path_callbacks()
+    expected = tmp_path / "dataset" / "data.csv"
+    # Legacy checker returns False when the repaired path equals the candidate.
+    assert not verify(str(expected), source_file=__file__)
+    assert expected.exists()
+    assert verify(str(expected), source_file=__file__)
+    assert not old.exists()
+    missing = str(tmp_path / "absent" / "data.csv")
+    assert full(missing) == missing
+
+
+def test_path_rename_failure_keeps_original(tmp_path, monkeypatch):
+    from utils import dataset_paths
+
+    path = tmp_path / "file "
+    path.touch()
+    entry, _, _, output = path_callbacks()
+    monkeypatch.setattr(dataset_paths.os, "rename", Mock(side_effect=OSError))
+    assert entry(str(tmp_path), path.name, "file") == str(path)
+    assert path.exists()
+    assert "Failed to rename" in output.call_args.kwargs["true_string"]

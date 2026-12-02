@@ -55,6 +55,7 @@ import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For CSV quoting options
 from utils import runtime_timing
+from utils import dataset_paths
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For finding exported model files
@@ -522,21 +523,10 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     :return: Resolved path after optional rename.
     """
 
-    try:  # Wrap full function logic to ensure safe execution
-        resolved = os.path.join(current_path, entry)  # Build resolved path
-
-        if entry != stripped_part:  # Verify trailing spaces exist
-            corrected = os.path.join(current_path, stripped_part)  # Build corrected path
-            try:  # Attempt to rename entry
-                os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
-                resolved = corrected  # Update resolved path after rename
-            except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
-
-        return resolved  # Return resolved path
-    except Exception:  # Catch unexpected errors
-        return os.path.join(current_path, entry)  # Return fallback resolved path
+    return dataset_paths.resolve_entry_with_trailing_space(
+        current_path, entry, stripped_part, verbose_output=verbose_output,
+        colors=BackgroundColors, style=Style,
+    )
 
 
 def resolve_full_trailing_space_path(filepath: str) -> str:
@@ -547,57 +537,11 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     :return: Corrected full path if matches are found, otherwise original filepath.
     """
 
-    try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
-
-        if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
-            return filepath  # Return original
-
-        filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
-        parts = filepath.split(os.sep)  # Split path into components
-
-        if not parts:  # Verify path parts exist
-            return filepath  # Return original
-
-        if filepath.startswith(os.sep):  # Handle absolute paths
-            current_path = os.sep  # Start from root
-            parts = parts[1:]  # Remove empty root part
-        else:
-            current_path = parts[0] if parts[0] else os.getcwd()  # Initialize base
-            parts = parts[1:] if parts[0] else parts  # Adjust parts
-
-        for part in parts:  # Iterate over each path component
-            if part == "":  # Skip empty parts
-                continue  # Continue iteration
-
-            try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
-            except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
-                return filepath  # Return original
-
-            stripped_part = part.strip()  # Normalize current part
-            match_found = False  # Initialize match flag
-
-            for entry in entries:  # Iterate directory entries
-                try:  # Attempt safe comparison for each entry
-                    if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
-                        match_found = True  # Mark match
-                        break  # Stop searching
-                except Exception:  # Handle any unexpected error during comparison
-                    continue  # Continue on error
-
-            if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
-                return filepath  # Return original
-
-        return current_path  # Return fully resolved path
-
-    except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
-        return filepath  # Return original
+    return dataset_paths.resolve_full_trailing_space_path(
+        filepath, verbose_output=verbose_output,
+        colors=BackgroundColors, style=Style,
+        resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
+    )
 
 
 def verify_filepath_exists(filepath):
@@ -609,65 +553,11 @@ def verify_filepath_exists(filepath):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
-        )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
-            return False  # Return False for invalid input
-
-        if os.path.exists(filepath):  # Fast path: original input exists
-            return True  # Return True immediately
-
-        candidate = str(filepath).strip()  # Normalize input to string and strip surrounding whitespace
-
-        if (candidate.startswith("'") and candidate.endswith("'")) or (
-            candidate.startswith('"') and candidate.endswith('"')
-        ):  # Handle quoted paths from config files
-            candidate = candidate[1:-1].strip()  # Remove wrapping quotes and trim again
-
-        candidate = os.path.expanduser(candidate)  # Expand ~ to user home directory
-        candidate = os.path.normpath(candidate)  # Normalize path separators and structure
-
-        if os.path.exists(candidate):  # Verify normalized candidate directly
-            return True  # Return True if normalized path exists
-
-        repo_dir = os.path.dirname(os.path.abspath(__file__))  # Resolve repository directory
-        cwd = os.getcwd()  # Capture current working directory
-
-        alt = candidate.lstrip(os.sep) if candidate.startswith(os.sep) else candidate  # Prepare relative-safe path
-
-        repo_candidate = os.path.join(repo_dir, alt)  # Build repo-relative candidate
-        cwd_candidate = os.path.join(cwd, alt)  # Build cwd-relative candidate
-
-        for path_variant in (repo_candidate, cwd_candidate):  # Iterate alternative base paths
-            try:
-                normalized_variant = os.path.normpath(path_variant)  # Normalize variant
-                if os.path.exists(normalized_variant):  # Verify existence
-                    return True  # Return True if found
-            except Exception:
-                continue  # Continue safely on error
-
-        try:  # Attempt absolute path resolution as fallback
-            abs_candidate = os.path.abspath(candidate)  # Build absolute path
-            if os.path.exists(abs_candidate):  # Verify existence
-                return True  # Return True if found
-        except Exception:
-            pass  # Ignore resolution errors
-
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
-            try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
-                if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
-                    verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
-                    )  # Log successful resolution
-                    return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
-                continue  # Continue safely on error
-
-        return False  # Not found after all resolution strategies
+        return dataset_paths.verify_filepath_exists(
+            filepath, source_file=__file__, verbose_output=verbose_output,
+            colors=BackgroundColors, style=Style,
+            resolve_full_trailing_space_path=resolve_full_trailing_space_path,
+        )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
