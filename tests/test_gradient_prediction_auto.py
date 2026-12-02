@@ -165,7 +165,7 @@ class AutoPredictionTests(unittest.TestCase):
             spy.assert_called_once_with(self.query)
 
     def test_actual_individual_dispatch(self):
-        path = Path(__file__).resolve().parents[1] / 'stacking.py'
+        path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'individual_evaluation.py'
         tree = ast.parse(path.read_text())
         function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
         stmt = next(n for n in ast.walk(function) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
@@ -174,9 +174,11 @@ class AutoPredictionTests(unittest.TestCase):
                    GradientBoostingClassifier=GradientBoostingClassifier, RandomForestClassifier=RandomForestClassifier,
                    predict_gradient_bounded=predict_gradient_bounded, gradient_prediction_rows=gradient_prediction_rows,
                    check_rf_prediction_cancelled=lambda: None, precomputed_predictions=None)
+        env['_runtime'] = SimpleNamespace(**env)
         exec(code, env)
         exact(self.model.predict(self.query), env['y_pred'])
-        env.update(precomputed_predictions=self.y, predict_gradient_bounded=lambda *a, **kw: self.fail('must not predict'))
+        env['precomputed_predictions'] = self.y
+        env['_runtime'].predict_gradient_bounded = lambda *a, **kw: self.fail('must not predict')
         exec(code, env)
         exact(self.y, env['y_pred'])
 

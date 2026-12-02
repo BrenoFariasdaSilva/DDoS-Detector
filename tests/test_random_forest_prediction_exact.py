@@ -233,7 +233,7 @@ class RandomForestPredictionTests(unittest.TestCase):
         exact(self.model.predict(self.q), self.candidate(self.model, self.q))
 
     def test_evaluator_dispatch_and_precomputed(self):
-        path = Path(__file__).resolve().parents[1]/'stacking.py'
+        path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'individual_evaluation.py'
         tree = ast.parse(path.read_text())
         func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
         stmt = next(n for n in ast.walk(func) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
@@ -242,8 +242,10 @@ class RandomForestPredictionTests(unittest.TestCase):
                    GradientBoostingClassifier=GradientBoostingClassifier, RandomForestClassifier=RandomForestClassifier,
                    predict_random_forest=predict_random_forest, check_rf_prediction_cancelled=lambda: None,
                    predict_knn=lambda *_: self.fail('not KNN'), precomputed_predictions=None)
+        env['_runtime'] = SimpleNamespace(**env)
         exec(code, env); exact(self.model.predict(self.q), env['y_pred'])
-        env.update(precomputed_predictions=self.y, predict_random_forest=lambda *_a, **_kw: self.fail('must not predict'))
+        env['precomputed_predictions'] = self.y
+        env['_runtime'].predict_random_forest = lambda *_a, **_kw: self.fail('must not predict')
         exec(code, env); exact(self.y, env['y_pred'])
 
 

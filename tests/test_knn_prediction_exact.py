@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import pickle
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -117,7 +118,7 @@ class KNNExactTests(unittest.TestCase):
     def test_integration_preserves_precomputed_and_other_estimator_paths(self):
         # Exercise the actual evaluator dispatch assignment without importing
         # the optional full application dependency stack.
-        path = Path(__file__).resolve().parents[1] / 'stacking.py'
+        path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'individual_evaluation.py'
         tree = ast.parse(path.read_text())
         func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
         stmt = next(n for n in ast.walk(func) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
@@ -132,11 +133,13 @@ class KNNExactTests(unittest.TestCase):
                          predict_gradient_bounded=lambda *_: self.fail('GB path'),
                          gradient_prediction_rows=lambda *_: 0, predict_knn=predict_knn,
                          precomputed_predictions=None)
+        namespace['_runtime'] = SimpleNamespace(**namespace)
         exec(code, namespace); exact(self, model.predict(X), namespace['y_pred'])
         namespace['precomputed_predictions'] = y
-        namespace['predict_knn'] = lambda *_: self.fail('precomputed route must not predict')
+        namespace['_runtime'].predict_knn = lambda *_: self.fail('precomputed route must not predict')
         exec(code, namespace); exact(self, y, namespace['y_pred'])
-        namespace.update(model=DummyClassifier().fit(X, y), precomputed_predictions=None, predict_knn=predict_knn)
+        namespace.update(model=DummyClassifier().fit(X, y), precomputed_predictions=None)
+        namespace['_runtime'].predict_knn = predict_knn
         exec(code, namespace); exact(self, namespace['model'].predict(X), namespace['y_pred'])
 
 
