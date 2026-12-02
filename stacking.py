@@ -218,6 +218,7 @@ from utils.stacking import preprocessing_pipeline
 from utils.stacking import defaults
 from utils.stacking import cli_config
 from utils.stacking import pending_sort
+from utils.stacking import pending_metric_order
 from utils.stacking import dataset_metadata
 from utils.stacking import notifications
 from utils.stacking import feature_sets
@@ -9481,6 +9482,17 @@ def order_sequential_combined_tasks_by_runtime(sort_tasks: List[dict], cache_dic
     ]
 
 
+def order_sequential_tasks_by_metrics(evaluation_plan, feature_metadata, sample_count, cache_dict,
+                                      process_payload, skip_summary):
+    """Rank cache-miss slots in the active run without changing canonical group boundaries."""
+    return pending_metric_order.reorder_sequential_plan(
+        evaluation_plan, feature_metadata, sample_count, cache_dict, process_payload,
+        get_current_experiment_run(process_payload["config"]), skip_summary["global_ids"],
+        skip_summary["canonical_total"], build_plan=build_feature_process_plan,
+        cache_result=feature_process_cache_result, sort_queues=sort_pending_feature_process_tasks,
+    )
+
+
 def sequential_combined_reuse_enabled(config):
     """Keep specialized worker, recovery, cached-rerun and AutoML lifecycles unchanged."""
     stacking_cfg = config.get("stacking", {})
@@ -10119,6 +10131,22 @@ def sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature: dict,
         resolve_pending_runtime_estimate=resolve_pending_runtime_estimate,
     )
 
+
+def sort_pending_feature_process_tasks(pending_by_feature: dict, cache_dict: dict, process_payload: dict) -> None:
+    """Dispatch opt-in metric ordering or the unchanged legacy elapsed-time policy."""
+    config = process_payload.get("config", {})
+    policy = pending_sort.resolve_policy(config)
+    if policy.enabled and not resolve_cached_rerun_count(config):
+        pending_metric_order.sort_pending_queues(
+            pending_by_feature, cache_dict or {}, process_payload, get_current_experiment_run(config), policy,
+            task_identity=build_feature_process_task_runtime_identity,
+            result_identity=build_feature_process_result_runtime_identity,
+            parse_run=parse_persisted_experiment_run_value, is_lstm=is_lstm_classifier_name,
+        )
+    else:
+        sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature, cache_dict, process_payload)
+
+
 def build_feature_process_artifact_context(task: dict, process_payload: dict, model_prototype: Any) -> dict:  # Build the unchanged original-model artifact identity from small metadata
     """
     Build an original-trained model artifact context for a process task.
@@ -10193,7 +10221,7 @@ def partition_feature_process_tasks(tasks: List[dict], cache_dict: dict, process
         process_payload,
         model_maps,
         feature_process_cache_result=feature_process_cache_result,
-        sort_pending_feature_process_tasks_by_elapsed_time=sort_pending_feature_process_tasks_by_elapsed_time,
+        sort_pending_feature_process_tasks_by_elapsed_time=sort_pending_feature_process_tasks,
     )
 
 

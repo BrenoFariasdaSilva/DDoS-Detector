@@ -7,6 +7,10 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.stacking.pending_metric_order import preserve_model_order
+from utils.stacking.pending_sort import resolve_policy
+
+
 def process_combined_files_evaluation(
     original_files_list, _owned_combined_files_df, attack_types_list, dataset_name, config=None,
     _data_session=None, _original_signatures=None, *, _runtime,
@@ -267,7 +271,14 @@ def process_combined_files_evaluation(
                 pass  # Preserve the established combined-grid cache cleanup behavior
             return  # Skip the established sequential grid after successful persistent execution
         orchestration_cache = _runtime.load_cache_results(combined_dataset_reference, config=config, notify_discovery=False)  # Recover cache identities before any sequential augmentation load.
-        if (not rerun_cached_experiments and _runtime.resolve_boolean_value(config.get("stacking", {}).get("sort_pending_by_elapsed_time", False), False)
+        metric_sort_active = not rerun_cached_experiments and resolve_policy(config).enabled
+        if metric_sort_active:
+            evaluation_plan = _runtime.order_sequential_tasks_by_metrics(
+                evaluation_plan, feature_metadata_by_name, original_sample_count, orchestration_cache,
+                {"config": config, "file": combined_dataset_reference, "execution_mode": "combined_files",
+                 "attack_types_combined": attack_types_list}, skip_summary,
+            )
+        elif (not rerun_cached_experiments and _runtime.resolve_boolean_value(config.get("stacking", {}).get("sort_pending_by_elapsed_time", False), False)
                 and all(name in feature_metadata_by_name for name in feature_mode_names)):
             sort_tasks = _runtime.build_feature_process_plan(evaluation_plan, feature_metadata_by_name, original_sample_count, combined_dataset_reference, "combined_files", _runtime.get_current_experiment_run(config), skip_summary["global_ids"], skip_summary["canonical_total"])
             evaluation_plan = _runtime.order_sequential_combined_tasks_by_runtime(sort_tasks, orchestration_cache, {"config": config, "file": combined_dataset_reference, "execution_mode": "combined_files", "attack_types_combined": attack_types_list})
@@ -309,6 +320,8 @@ def process_combined_files_evaluation(
                 base_models = _runtime.models_for_feature(base_models, feature_mode_name)
                 hp_params_map = _runtime.models_for_feature(hp_params_map, feature_mode_name)
                 group_models, _, planned_classifier_names = _runtime.filter_models_for_plan_group(base_models, evaluation_plan, feature_mode_name, hyperparameters_enabled, augmentation_ratio)  # Restrict current group to eligible classifiers.
+                if metric_sort_active and "StackingClassifier" in planned_classifier_names:
+                    group_models = preserve_model_order(base_models, group_models)
                 hp_label = "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"  # Build active HP label
                 _runtime.send_telegram_message(_runtime.TELEGRAM_BOT, [f"[COMBINED_FILES] Starting {hp_label} grid | Dataset: {dataset_name}"])  # Announce active HP mode
                 if augmentation_ratio is not None:  # Defer augmented processing until both original hyperparameter slices finish.
@@ -709,12 +722,21 @@ def orchestrate_all_combinations(
                 del df_original  # Release already-loaded dataset before continuing to next file.
                 _runtime.gc.collect()  # Reclaim dataset memory after intentional all-skipped exit.
                 continue  # Move to next file without cache recovery, matrices, workers, or result writes.
+            metric_sort_active = not rerun_cached_experiments and resolve_policy(config).enabled
+            if metric_sort_active:
+                orchestration_cache = _runtime.load_cache_results(file, config=config, notify_discovery=False)
+                evaluation_plan = _runtime.order_sequential_tasks_by_metrics(
+                    evaluation_plan, feature_metadata_by_name, len(df_original), orchestration_cache,
+                    {"config": config, "file": file, "execution_mode": "separate_files",
+                     "attack_types_combined": None}, skip_summary,
+                )
             total_steps = len(evaluation_plan)  # Use the ordered runtime plan as the exact full-grid denominator
             grid_progress = _runtime.create_grid_progress(total_steps, f"{_runtime.os.path.basename(file)} Grid")  # Share one counter across every HP and augmentation mode
             grid_progress["evaluation_plan"] = evaluation_plan  # Reuse the authoritative plan in every evaluation section sharing this progress bar
             all_grid_results = []  # Accumulate every grid result for one consolidated export
             all_comparison_results = []  # Accumulate augmentation comparisons across both HP modes
-            orchestration_cache = _runtime.load_cache_results(file, config=config, notify_discovery=False)  # Recover cache identities before any sequential augmentation load.
+            if not metric_sort_active:
+                orchestration_cache = _runtime.load_cache_results(file, config=config, notify_discovery=False)  # Recover cache identities before any sequential augmentation load.
             cache_tasks = _runtime.build_feature_process_plan(evaluation_plan, feature_metadata_by_name, len(df_original), file, "separate_files", _runtime.get_current_experiment_run(config), skip_summary["global_ids"], skip_summary["canonical_total"]) if all(name in feature_metadata_by_name for name in feature_mode_names) else []  # Build complete validation descriptors only when every active feature mode is known.
             fully_cached_ratios = _runtime.resolve_fully_cached_ratios(cache_tasks, orchestration_cache, None)  # Skip source loading only when the normal provenance policy accepts every ratio task.
             if cache_tasks:  # Use cache-aware grouping only for feature modes with compact descriptors.
@@ -740,6 +762,8 @@ def orchestrate_all_combinations(
                 base_models = _runtime.models_for_feature(base_models, feature_mode_name)
                 hp_params_map = _runtime.models_for_feature(hp_params_map, feature_mode_name)
                 group_models, _, planned_classifier_names = _runtime.filter_models_for_plan_group(base_models, evaluation_plan, feature_mode_name, hyperparameters_enabled, augmentation_ratio)  # Restrict current group to eligible classifiers.
+                if metric_sort_active and "StackingClassifier" in planned_classifier_names:
+                    group_models = preserve_model_order(base_models, group_models)
                 if hyperparameters_enabled and config.get("stacking", {}).get("hpo_sources_by_feature") and "StackingClassifier" in planned_classifier_names:
                     group_models = base_models  # The evaluator filters individual tasks itself; preserve all validated ensemble members.
                 hp_label = "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"  # Build explicit active HP label
