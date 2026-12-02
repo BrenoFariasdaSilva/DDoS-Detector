@@ -31,12 +31,12 @@ for node in tree.body:
         if any(alias.name == 'pandas' or alias.name.startswith('pandas.') for alias in node.names):
             imports.append(node)
     elif isinstance(node, ast.ImportFrom):
-        if node.module in ('__future__', 'typing', 'pathlib', 'utils.table_images') or (node.module or '').startswith('pandas.'):
+        if (node.module == 'utils' and any(a.name == 'dataframe_reporting' for a in node.names)) or node.module in ('__future__', 'typing', 'pathlib', 'utils.table_images') or (node.module or '').startswith('pandas.'):
             imports.append(node)
 functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in
              ('row_style_for_zebra', 'apply_zebra_style', 'export_dataframe_image')]
 assert {n.name for n in functions} >= {'apply_zebra_style', 'export_dataframe_image'}
-namespace = {'send_exception_via_telegram': lambda *args: None}
+namespace = {'send_exception_via_telegram': lambda *args: None, 'log_hpo_exception': lambda *args: None}
 exec(compile(ast.Module(body=imports + functions, type_ignores=[]), str(path), 'exec', dont_inherit=True), namespace)
 for name in ('apply_zebra_style', 'export_dataframe_image'):
     get_type_hints(namespace[name])

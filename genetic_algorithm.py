@@ -58,6 +58,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
 import argparse  # For command-line argument parsing
@@ -7522,8 +7523,7 @@ def row_style_for_zebra(row):
     :return: List[str] of CSS style strings for each cell
     """
 
-    bg = "white" if (row.name % 2) == 0 else "#f2f2f2"  # White for even rows, light gray for odd rows
-    return [f"background-color: {bg};" for _ in row.index]  # Return style for every column in the row
+    return dataframe_reporting.row_stripes(row)
 
 
 def apply_zebra_style(df: pd.DataFrame) -> Styler:
@@ -7535,10 +7535,7 @@ def apply_zebra_style(df: pd.DataFrame) -> Styler:
     """
     
     try:
-        styled = df.style.apply(row_style_for_zebra, axis=1)  # Apply zebra function row-wise using top-level function
-        styled = styled.set_table_attributes('style="border-collapse:collapse; width:100%;"')  # Tight table style
-        styled = cast(Styler, cast(Any, styled).set_properties(**{"border": "1px solid #ddd", "padding": "6px"}))  # Cell padding/border (cast to Any to satisfy typing)
-        return styled  # Return the styled object
+        return dataframe_reporting.style_frame(df, row_style_for_zebra, bordered=True)
     except Exception as e:
         print(str(e))  # Print error for visibility
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram
@@ -7554,9 +7551,8 @@ def export_dataframe_image(styled_df: Styler, output_path: Union[str, Path]):
     :raises: Propagates genuine image-write failures after browser fallback
     """
     try:
-        out_p = Path(output_path)  # Normalize output path to Path
-        out_p.parent.mkdir(parents=True, exist_ok=True)  # Ensure parent directory exists
-        render_table_image(styled_df, out_p)  # Shared verified PNG export
+        out_p = dataframe_reporting.prepare_output_path(output_path, always_mkdir=True)
+        render_table_image(styled_df, out_p)
     except Exception as e:
         print(str(e))  # Print export error for visibility
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram about export failure
@@ -7572,14 +7568,7 @@ def generate_table_image_from_dataframe(df: pd.DataFrame, output_path: Union[str
     :raises: PermissionError if directory is not writable, or other export errors
     """
     try:
-        out_p = Path(output_path)  # Convert to Path for convenience
-        parent = out_p.parent  # Get parent directory
-        if not parent.exists():  # If parent doesn't exist
-            parent.mkdir(parents=True, exist_ok=True)  # Try to create it
-        if not os.access(str(parent), os.W_OK):  # Verify parent directory is writable
-            raise PermissionError(f"Directory not writable: {parent}")  # Raise on non-writable directory
-        styled = apply_zebra_style(df)  # Create styled DataFrame with zebra stripes
-        export_dataframe_image(styled, out_p)  # Export styled DataFrame to PNG
+        dataframe_reporting.render_frame(df, output_path, apply_zebra_style, export_dataframe_image, filesystem=os)
     except Exception:
         raise  # Propagate any exception (no silent failures)
 
@@ -7594,18 +7583,13 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
     :raises: Propagates IO and export errors (no silent failures)
     """
     try:
-        csv_p = Path(csv_path)  # Normalize csv_path to Path
-        parent = csv_p.parent  # Directory for CSV
-        parent.mkdir(parents=True, exist_ok=True)  # Ensure parent directory exists
-        if not os.access(str(parent), os.W_OK):  # Verify write permission on parent
-            raise PermissionError(f"Directory not writable: {parent}")  # Raise when not writable
+        csv_p = dataframe_reporting.prepare_output_path(csv_path, check_writable=True, always_mkdir=True, filesystem=os)
         df.to_csv(str(csv_p), index=False)  # Persist DataFrame to CSV preserving column order and content
-        if is_visualizable and len(df) <= 100:  # Only generate image when visualizable and within the safe row limit
-            try:  # Guard PNG rendering to keep CSV persistence independent from image export
-                png_path = csv_p.with_suffix('.png')  # Construct PNG path by replacing extension
-                generate_table_image_from_dataframe(df, png_path)  # Generate PNG from in-memory DataFrame
-            except Exception as _png_e:  # Contain PNG rendering failures locally
-                print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {csv_p.name}: {_png_e}{Style.RESET_ALL}")  # Warn and continue without propagating PNG errors
+        dataframe_reporting.maybe_render(
+            df, is_visualizable,
+            lambda: generate_table_image_from_dataframe(df, csv_p.with_suffix(".png")),
+            lambda error: print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {csv_p.name}: {error}{Style.RESET_ALL}"),
+        )
     except Exception:
         raise  # Propagate exceptions to caller
 

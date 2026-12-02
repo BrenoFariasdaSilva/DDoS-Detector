@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
 import arff  # Liac-arff, used to load ARFF files
@@ -4903,7 +4904,7 @@ def zebra(row):
     :return: List of CSS styles for each column in the row, alternating background colors
     """
     
-    return ["background-color: #ffffff" if i % 2 == 0 else "background-color: #f2f2f2" for i in range(len(row))]  # Return CSS list per column
+    return dataframe_reporting.column_stripes(row)
 
 
 def apply_zebra_style(df):
@@ -4916,8 +4917,7 @@ def apply_zebra_style(df):
 
     try:
 
-        styled = df.style.apply(zebra, axis=1)  # Create Styler with zebra striping applied
-        return styled  # Return styled object
+        return dataframe_reporting.style_frame(df, zebra)
     except Exception as e:  # If styling fails
         raise  # Propagate exception without swallowing
 
@@ -4932,16 +4932,9 @@ def export_dataframe_image(styled_df, output_path):
     """
 
     try:
-        out_path = Path(output_path)  # Create Path object for output
-        parent = out_path.parent  # Get parent directory
-        if not parent.exists():  # Ensure parent exists
-            parent.mkdir(parents=True, exist_ok=True)  # Create parent directories if missing
-
-        if not os.access(str(parent), os.W_OK):  # Verify write permission on parent
-            raise PermissionError(f"Directory not writable: {parent}")  # Raise if not writable
-
-        render_table_image(styled_df, out_path)  # Shared verified PNG export
-        return  # Return None explicitly
+        out_path = dataframe_reporting.prepare_output_path(output_path, check_writable=True, filesystem=os)
+        render_table_image(styled_df, out_path)
+        return
     except Exception:
         raise  # Propagate any exception (do not swallow)
 
@@ -4955,10 +4948,7 @@ def generate_table_image_from_dataframe(df, csv_path):
     :return: Path to generated PNG image
     """
     try:
-        png_path = str(Path(csv_path).with_suffix('.png'))  # Build PNG path by replacing extension
-        styled = apply_zebra_style(df)  # Apply zebra styling to DataFrame
-        export_dataframe_image(styled, png_path)  # Export styled DataFrame as PNG image
-        return png_path  # Return path to generated PNG
+        return dataframe_reporting.render_frame(df, csv_path, apply_zebra_style, export_dataframe_image, beside_csv=True)
     except Exception:
         raise  # Propagate exceptions to caller
 
@@ -4980,11 +4970,11 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, config=None, **to
         validate_output_path(base, str(out_path))  # Validate target is within its own resolved parent directory
 
         df.to_csv(csv_path, **to_csv_kwargs)  # Save DataFrame to CSV with original kwargs
-        if is_visualizable and len(df) <= 100:  # Generate image only when visualizable and within the safe row limit
-            try:  # Guard PNG rendering to keep CSV persistence independent from image export
-                generate_table_image_from_dataframe(df, csv_path)  # Generate PNG from in-memory DataFrame
-            except Exception as _png_e:  # Contain PNG rendering failures locally
-                print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}: {_png_e}{Style.RESET_ALL}")  # Warn and continue without propagating PNG errors
+        dataframe_reporting.maybe_render(
+            df, is_visualizable,
+            lambda: generate_table_image_from_dataframe(df, csv_path),
+            lambda error: print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}: {error}{Style.RESET_ALL}"),
+        )
         return csv_path  # Return CSV path
     except Exception:
         raise  # Propagate exceptions (no silent failures)
