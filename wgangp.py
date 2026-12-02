@@ -64,6 +64,8 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import resource_reporting
+from utils import run_metadata
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
@@ -1358,19 +1360,7 @@ def format_training_resource_suffix(memory: Any, cpu_percent: Any, process_rss: 
     It does not attribute device utilization to a particular WGAN-GP process.
     """
 
-    if memory is None:
-        ram_label = "N/A"
-    else:
-        ram_label = f"{(memory.total - memory.available) / (1024 ** 3):.1f}/{memory.total / (1024 ** 3):.1f} GiB ({memory.percent:.1f}%)"
-    process_label = f"{process_rss / (1024 ** 3):.2f} GiB" if process_rss is not None else "N/A"
-    cpu_label = f"{float(cpu_percent):.1f}%" if cpu_percent is not None else "N/A"
-    process_cpu_label = f"{float(process_cpu_percent):.1f}%" if process_cpu_percent is not None else "N/A"
-    if devices:
-        gpu_label = ", ".join(f"GPU {index}: {utilization}%" for index, utilization, _, _ in devices)
-        vram_label = ", ".join(f"GPU {index}: {used}/{total} MiB ({100 * used / total:.1f}%)" for index, _, used, total in devices)
-    else:
-        gpu_label, vram_label = "N/A", "N/A"
-    return f" | System RAM: {ram_label} | Process RAM: {process_label} | CPU: {cpu_label} | Process CPU: {process_cpu_label} | GPU Usage: {gpu_label} | GPU VRAM: {vram_label}"
+    return resource_reporting.wgangp_suffix(memory, cpu_percent, process_rss, devices, process_cpu_percent)
 
 
 def get_cached_training_resource_suffix() -> str:
@@ -9332,34 +9322,7 @@ def get_hardware_specifications(device_used=None):
             f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        system = platform.system()  # Identify OS type
-
-        try:  # Try to fetch real CPU model using OS-specific methods
-            if system == "Windows":  # Windows: use WMIC
-                out = subprocess.check_output("wmic cpu get Name", shell=True).decode(errors="ignore")  # Run WMIC
-                cpu_model = out.strip().split("\n")[1].strip()  # Extract model line
-
-            elif system == "Linux":  # Linux: read from /proc/cpuinfo
-                cpu_model = "Unknown"  # Default
-                with open("/proc/cpuinfo") as f:  # Open cpuinfo
-                    for line in f:  # Iterate lines
-                        if "model name" in line:  # Model name entry
-                            cpu_model = line.split(":", 1)[1].strip()  # Extract name
-                            break  # Stop after first match
-
-            elif system == "Darwin":  # MacOS: use sysctl
-                out = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"])  # Run sysctl
-                cpu_model = out.decode().strip()  # Extract model string
-
-            else:  # Unsupported OS
-                cpu_model = "Unknown"  # Fallback
-
-        except Exception:  # If any method fails
-            cpu_model = "Unknown"  # Fallback on failure
-
-        cores = psutil.cpu_count(logical=False) if psutil else None  # Physical core count
-        ram_gb = round(psutil.virtual_memory().total / (1024**3), 1) if psutil else None  # Total RAM in GB
-        os_name = f"{platform.system()} {platform.release()}"  # OS name + version
+        host = run_metadata.get_hardware_specifications(psutil, platform, subprocess, optional_psutil=True)
 
         try:  # Detect GPU availability and build GPU summary
             cuda_available = torch.cuda.is_available() if hasattr(torch, "cuda") else False  # Whether CUDA is available
@@ -9400,16 +9363,7 @@ def get_hardware_specifications(device_used=None):
         except Exception:
             device_used_str = "Unknown"  # Fallback on failure
 
-        return {  # Build final dictionary including GPU and CUDA info
-            "cpu_model": cpu_model,  # CPU model string
-            "cores": cores,  # Physical cores
-            "ram_gb": ram_gb,  # RAM in gigabytes
-            "os": os_name,  # Operating system
-            "gpu": gpu_summary if gpu_summary else None,  # GPU summary string or None
-            "cuda": "Yes" if cuda_available else "No",  # CUDA availability
-            "device_used": device_used_str,  # Device used label
-            "gpu_count": gpu_count,  # Number of GPUs detected
-        }
+        return {**host, 'gpu': gpu_summary if gpu_summary else None, 'cuda': 'Yes' if cuda_available else 'No', 'device_used': device_used_str, 'gpu_count': gpu_count}
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

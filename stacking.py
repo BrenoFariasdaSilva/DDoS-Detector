@@ -66,6 +66,7 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+from utils import resource_reporting
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
@@ -424,7 +425,7 @@ def read_system_ram_percent() -> float:
     :return: Current system RAM usage percentage.
     """
 
-    return float(psutil.virtual_memory().percent)  # Return the current system RAM usage percentage from psutil.
+    return resource_reporting.read_system_ram_percent(psutil)
 
 
 def sample_training_ram_usage(stop_event: threading.Event, samples: List[float], interval_seconds: float) -> None:
@@ -753,15 +754,7 @@ def read_latest_training_resource_snapshot(config: Optional[dict] = None) -> dic
         cfg = config if isinstance(config, dict) else CONFIG  # Resolve active configuration without requiring callers to pass it.
         watcher_cfg = cfg.get("memory_watcher", {}) if isinstance(cfg, dict) else {}  # Read watcher configuration.
         run_dir = watcher_cfg.get("run_directory") or MEMORY_WATCHER_RUN_DIR  # Resolve existing watcher output directory.
-        if not run_dir:  # Treat absent watcher output as missing resource data.
-            return {}  # Return empty snapshot.
-        sample_path = os.path.join(str(run_dir), "memory_samples.jsonl")  # Resolve the existing watcher sample stream.
-        latest_line = ""  # Store the newest complete sample row.
-        with open(sample_path, "r", encoding="utf-8") as samples_file:  # Open the existing watcher sample file.
-            for line in samples_file:  # Iterate to the newest emitted sample.
-                if line.strip():  # Ignore empty lines.
-                    latest_line = line  # Retain latest non-empty row.
-        return json.loads(latest_line) if latest_line else {}  # Decode the newest sample when present.
+        return resource_reporting.read_latest_snapshot(run_dir)
     except Exception:  # Preserve original messages when resource data is unavailable.
         return {}  # Return empty snapshot.
 
@@ -774,13 +767,7 @@ def format_training_resource_percent(value: Any) -> str:  # Format one resource 
     :return: One-decimal percentage or unavailable.
     """
 
-    try:  # Keep individual metric formatting isolated.
-        numeric_value = float(value)  # Normalize numeric metric text or number.
-    except (TypeError, ValueError):  # Treat missing or nonnumeric values as unavailable.
-        return "unavailable"  # Return established unavailable marker.
-    if not math.isfinite(numeric_value):  # Reject NaN and infinite values.
-        return "unavailable"  # Return established unavailable marker.
-    return f"{numeric_value:.1f}%"  # Return one-decimal percentage.
+    return resource_reporting.format_percent(value)
 
 
 def format_training_resource_gib(value: Any) -> str:  # Format one byte value as GiB.
@@ -791,13 +778,7 @@ def format_training_resource_gib(value: Any) -> str:  # Format one byte value as
     :return: One-decimal GiB value or unavailable.
     """
 
-    try:  # Keep byte formatting isolated.
-        numeric_value = float(value)  # Normalize byte count.
-    except (TypeError, ValueError):  # Treat missing or nonnumeric values as unavailable.
-        return "unavailable"  # Return established unavailable marker.
-    if not math.isfinite(numeric_value) or numeric_value < 0:  # Reject invalid byte counts.
-        return "unavailable"  # Return established unavailable marker.
-    return f"{numeric_value / (1024 ** 3):.1f} GiB"  # Return one-decimal GiB.
+    return resource_reporting.format_gib(value)
 
 
 def format_training_resource_gib_number(value: Any) -> str:  # Format one byte value as a GiB number.
@@ -808,8 +789,7 @@ def format_training_resource_gib_number(value: Any) -> str:  # Format one byte v
     :return: One-decimal GiB number or unavailable.
     """
 
-    gib_value = format_training_resource_gib(value)  # Reuse byte normalization.
-    return gib_value.replace(" GiB", "") if gib_value != "unavailable" else gib_value  # Return numeric text for combined RAM labels.
+    return resource_reporting.format_gib_number(value, format_training_resource_gib)
 
 
 def resolve_training_resource_value(snapshot: dict, *keys: str) -> Any:  # Resolve the first present resource value.
@@ -821,10 +801,7 @@ def resolve_training_resource_value(snapshot: dict, *keys: str) -> Any:  # Resol
     :return: First present value, or None.
     """
 
-    for key in keys:  # Try known field names in priority order.
-        if isinstance(snapshot, dict) and snapshot.get(key) is not None:  # Use only present values.
-            return snapshot.get(key)  # Return matching value.
-    return None  # Return missing value marker.
+    return resource_reporting.first_resource_value(snapshot, *keys)
 
 
 def format_training_resource_suffix(snapshot: Optional[dict] = None, allow_worker_cpu: bool = True) -> str:  # Format compact training resource suffix.
@@ -836,21 +813,11 @@ def format_training_resource_suffix(snapshot: Optional[dict] = None, allow_worke
     :return: Delimiter-prefixed resource suffix.
     """
 
-    resource_snapshot = snapshot if isinstance(snapshot, dict) else {}  # Normalize missing snapshots.
-    worker_cpu_value = resolve_training_resource_value(resource_snapshot, "worker_cpu_percent", "process_tree_cpu_percent", "target_cpu_percent") if allow_worker_cpu else None  # Resolve worker CPU only when valid for this message.
-    system_cpu_value = resolve_training_resource_value(resource_snapshot, "system_cpu_percent", "system_cpu_used_percent", "host_cpu_percent")  # Resolve host CPU from existing snapshot fields.
-    worker_ram_value = resolve_training_resource_value(resource_snapshot, "worker_rss_bytes", "process_tree_rss_bytes", "recursive_child_process_nondedup_rss_bytes", "target_rss_bytes")  # Resolve worker/process-tree RAM bytes.
-    system_total_value = resolve_training_resource_value(resource_snapshot, "system_total_memory_bytes", "system_memory_total_bytes", "total_memory_bytes")  # Resolve system total RAM bytes.
-    system_used_value = resolve_training_resource_value(resource_snapshot, "system_used_memory_bytes", "system_memory_used_bytes", "used_memory_bytes")  # Resolve system used RAM bytes.
-    system_available_value = resolve_training_resource_value(resource_snapshot, "system_available_memory_bytes", "system_memory_available_bytes", "available_memory_bytes")  # Resolve system available RAM bytes.
-    if system_used_value is None and system_total_value is not None and system_available_value is not None:  # Derive used RAM only from the same snapshot.
-        system_used_value = max(0, float(system_total_value) - float(system_available_value))  # Compute used bytes from snapshot total and available bytes.
-    system_ram_percent_value = resolve_training_resource_value(resource_snapshot, "system_memory_percent", "system_memory_used_percent", "system_ram_percent")  # Resolve system RAM percentage.
-    system_ram_used = format_training_resource_gib_number(system_used_value)  # Format used system RAM number.
-    system_ram_total = format_training_resource_gib_number(system_total_value)  # Format total system RAM number.
-    system_ram_percent = format_training_resource_percent(system_ram_percent_value)  # Format system RAM percentage.
-    system_ram_label = "unavailable" if "unavailable" in (system_ram_used, system_ram_total, system_ram_percent) else f"{system_ram_used}/{system_ram_total} GiB ({system_ram_percent})"  # Format combined system RAM only when complete.
-    return f" | Worker CPU: {format_training_resource_percent(worker_cpu_value)} | System CPU: {format_training_resource_percent(system_cpu_value)} | Worker RAM: {format_training_resource_gib(worker_ram_value)} | System RAM: {system_ram_label} | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS"  # Return required suffix fields.
+    return resource_reporting.stacking_suffix(
+        snapshot, allow_worker_cpu, resolve=resolve_training_resource_value,
+        percent=format_training_resource_percent, gib=format_training_resource_gib,
+        gib_number=format_training_resource_gib_number,
+    )
 
 
 def format_active_workers_suffix(active_workers: Optional[Any], runnable_workers: Optional[Any]) -> str:

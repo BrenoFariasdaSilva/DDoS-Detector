@@ -22,6 +22,7 @@ def get_dataset_name(input_path: str) -> str:
 
 def get_hardware_specifications(
     psutil: Any, platform: Any = platform, subprocess: Any = subprocess,
+    *, optional_psutil: bool = False,
 ) -> dict[str, Any]:
     """Collect the historical CPU, physical-core, RAM and OS metadata."""
     system = platform.system()
@@ -45,7 +46,7 @@ def get_hardware_specifications(
             cpu_model = "Unknown"
     except Exception:
         cpu_model = "Unknown"
-    cores = psutil.cpu_count(logical=False)
-    ram_gb = round(psutil.virtual_memory().total / (1024**3), 1)
+    cores = psutil.cpu_count(logical=False) if not optional_psutil or psutil else None
+    ram_gb = round(psutil.virtual_memory().total / (1024**3), 1) if not optional_psutil or psutil else None
     os_name = f"{platform.system()} {platform.release()}"
     return {"cpu_model": cpu_model, "cores": cores, "ram_gb": ram_gb, "os": os_name}
