@@ -8,6 +8,7 @@ import streamlit as st
 
 from results_dashboard.catalog import discover
 from results_dashboard.profiles import PROFILES
+from results_dashboard.sections import artifact_section
 from results_dashboard.views import (
     artifact_view,
     converter_view,
@@ -123,6 +124,15 @@ def main() -> None:
     if not selected:
         st.info("No supported artifacts available for this selection.")
         return
+
+    sections = sorted({artifact_section(item) for item in selected})
+    section = st.selectbox(
+        "Analysis section",
+        ["All sections", *sections],
+    )
+
+    if section != "All sections":
+        selected = [item for item in selected if artifact_section(item) == section]
 
     category = st.selectbox(
         "Artifact type",
