@@ -69,6 +69,7 @@ def test_native_automl_export_through_discovery(tmp_path):
     runtime = SimpleNamespace(
         CONFIG={}, get_stacking_output_dir=lambda *args: str(target.parent),
         validate_output_path=lambda *args: None, Path=Path, os=os, pd=pd,
+        generate_csv_and_image=lambda frame, path, **kwargs: frame.to_csv(path, index=False),
         BackgroundColors=SimpleNamespace(GREEN="", RED="", YELLOW="", CYAN=""),
         Style=SimpleNamespace(RESET_ALL=""),
     )
