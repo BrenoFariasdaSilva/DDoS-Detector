@@ -57,6 +57,7 @@ from utils import dataset_readers
 from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
+from utils.runtime_progress import format_count_progress
 from utils import configuration
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
@@ -84,7 +85,7 @@ import traceback  # For formatting and printing exception tracebacks
 import yaml  # For loading configuration from YAML files
 from colorama import Style  # For coloring the terminal
 from joblib import dump, load  # For exporting and loading trained models and scalers
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from sklearn.ensemble import RandomForestClassifier  # For the Random Forest model
 from sklearn.feature_selection import RFE  # For Recursive Feature Elimination
@@ -2007,8 +2008,9 @@ def run_cv_fold_loop(X_train_scaled: np.ndarray, y_train_array: np.ndarray, n_sp
         total_elapsed = 0.0  # Accumulator for training times across folds
         total_feature_extraction = float(scaling_time_s)  # Accumulator for total feature extraction time (scaling + selector fits)
 
+        cv_started = time.monotonic()
         for fold_idx, (train_idx, test_idx) in enumerate(skf.split(X_train_scaled, y_train_array), start=1):  # Iterate over each fold
-            verbose_output(f"{BackgroundColors.CYAN}Running fold {fold_idx}/{n_splits}{Style.RESET_ALL}")  # Optional fold progress
+            print(f"[RFE][CV] {Path(csv_path).stem} | Fold {fold_idx}/{n_splits} | Status: Started", flush=True)
 
             X_train_fold = X_train_scaled[train_idx]  # Slice training data for this fold
             X_test_fold = X_train_scaled[test_idx]  # Slice testing data for this fold
@@ -2027,6 +2029,7 @@ def run_cv_fold_loop(X_train_scaled: np.ndarray, y_train_array: np.ndarray, n_sp
             fold_supports.append(selector.support_.astype(int))  # Append per-fold support mask as integers
             total_elapsed += metrics_tuple[6]  # Accumulate training time from this fold
             total_feature_extraction += float(feat_time)  # Accumulate selector fit time into total feature extraction
+            print(f"[RFE][CV] {Path(csv_path).stem} | {format_count_progress(fold_idx, n_splits, elapsed=time.monotonic() - cv_started, unit='folds')} | F1: {metrics_tuple[3]:.6f}", flush=True)
 
             send_telegram_message(
                 TELEGRAM_BOT,
@@ -2421,7 +2424,7 @@ if __name__ == "__main__":
         CONFIG.update(cfg)  # Populate global CONFIG with merged config
         set_runtime_process_name(None, script_path=__file__, config=CONFIG)  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
 
-        logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Initialize file logger for this script
+        logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Initialize file logger for this script
         runtime_logging.redirect_streams(logger, sys)
         setup_global_exception_hook()  # Install global exception hook that forwards to Telegram
 
