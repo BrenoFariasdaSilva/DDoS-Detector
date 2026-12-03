@@ -94,7 +94,7 @@ import time  # For measuring time taken by operations
 import traceback  # For formatting and printing exception tracebacks
 from colorama import Style  # For terminal text styling
 from lime.lime_tabular import LimeTabularExplainer  # For LIME explanations
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from typing import Any, cast  # For static typing helpers
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier  # For Gradient Boosting model
@@ -110,7 +110,7 @@ from sklearn.neural_network import MLPClassifier  # For neural network model
 from sklearn.preprocessing import LabelEncoder, StandardScaler  # For preprocessing data
 from sklearn.svm import SVC  # For Support Vector Machine model
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
-from tqdm import tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
 
@@ -143,7 +143,7 @@ DATASETS = {  # Dictionary containing dataset paths and feature files
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
+logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
 runtime_logging.redirect_streams(logger, sys)
 
 # Constants

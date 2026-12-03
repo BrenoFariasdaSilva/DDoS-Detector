@@ -90,14 +90,14 @@ import warnings  # For suppressing pandas warnings when requested
 import yaml  # For optional config.yaml loading when locating WGANGP outputs
 from colorama import Style  # For coloring the terminal
 from inspect import isgenerator, signature  # For inspecting function signatures and verifying generator objects
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from mpl_toolkits.mplot3d import Axes3D  # For 3D plotting
 from pathlib import Path  # For handling file paths
 from PIL import Image  # For verifying image dimensions and upscaling if necessary
 from sklearn.manifold import TSNE  # For t-SNE dimensionality reduction
 from sklearn.preprocessing import StandardScaler  # For feature scaling
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages and exceptions to Telegram
-from tqdm import tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import Any, cast, Iterator, Optional  # For type hinting and streaming batch generator
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -311,7 +311,7 @@ def init_runtime(config: dict):
 
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve logs directory from config with default
     os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if it does not exist
-    logger = Logger(os.path.join(logs_dir, f"{Path(__file__).stem}.log"), clean=True)  # Initialize a fresh logger for this run
+    logger = Logger(os.path.join(logs_dir, f"{Path(__file__).stem}.log"), clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Initialize a fresh logger for this run
 
     runtime = {
         "logger": logger,  # Logger instance for output redirection

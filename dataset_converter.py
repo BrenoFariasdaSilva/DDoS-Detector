@@ -74,14 +74,14 @@ import traceback  # For printing tracebacks on exceptions
 import yaml  # For loading configuration from YAML file
 from colorama import Style  # For coloring the terminal output
 from fastparquet import ParquetFile  # For handling Parquet file format
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
 from scipy.io import arff as scipy_arff  # Used to read ARFF files
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For Telegram utilities and global exception hook
-from tqdm import tqdm  # For showing a progress bar
+from utils.runtime_progress import DurableTqdm as tqdm  # For showing a progress bar
 from typing import Any, Optional, cast  # For optional typing hints
 from utils import runtime_timing
 from utils import dataset_paths
@@ -106,7 +106,7 @@ DEFAULTS = None  # Will hold the default configuration loaded from YAML or hardc
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
+logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
 runtime_logging.redirect_streams(logger, sys)
 
 # Sound Constants:
