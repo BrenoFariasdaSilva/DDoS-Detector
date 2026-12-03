@@ -92,3 +92,10 @@ def test_native_provider_priority():
     from Dashboards.research.registry import analysis_providers
     assert analysis_providers("stacking", pd.DataFrame({"classifier_type": ["AutoML Base"]}))[0].__name__ == "automl_analyses"
     assert analysis_providers("stacking", pd.DataFrame({"feature": ["a"], "shap_importance": [.2]}))[0].__name__ == "explainability_analyses"
+
+
+def test_native_hyperparameter_labels():
+    from Dashboards.research.identity import consistent_identity
+    identity = ["separate_files", "Original", "original_only", "0.0", "None", "optimized", "Full Features", "RF"]
+    assert consistent_identity({"hyperparameter_mode": "Optimized Hyperparameters", "attack_types_combined": "[]"}, identity)
+    assert not consistent_identity({"hyperparameter_mode": "Default Hyperparameters"}, identity)
