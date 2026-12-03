@@ -773,6 +773,8 @@ def export_automl_search_history(
         df = _runtime.pd.DataFrame(trials_data)  # Convert trials data to DataFrame
         output_path = _runtime.os.path.join(output_dir, f"{study_name}_search_history.csv")  # Build output file path
         _runtime.generate_csv_and_image(df, output_path, is_visualizable=True, index=False)  # Save to CSV and generate PNG image
+        from utils.stacking.automl_study_metadata import publish_study_trials
+        publish_study_trials(study, output_path)  # Export exact trial distributions for offline analysis.
 
         print(
             f"{_runtime.BackgroundColors.GREEN}AutoML search history exported to: {_runtime.BackgroundColors.CYAN}{output_path}{_runtime.Style.RESET_ALL}"
