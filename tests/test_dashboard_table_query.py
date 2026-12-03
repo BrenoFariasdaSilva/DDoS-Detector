@@ -63,3 +63,32 @@ def test_widget_namespace_and_reset_isolation():
     state = {a + "search": "test", a + "page": 2, b + "search": "other", "theme": "dark"}
     reset_table_state(state, a)
     assert state == {b + "search": "other", "theme": "dark"}
+
+
+def test_export_all_matches_in_server_order_with_visible_columns():
+    import csv
+    import io
+
+    from Dashboards.table_query import table_csv
+
+    frame = pd.DataFrame({"hidden": ["RF"] * 120, "score": list(range(120)), "note": ["=1+1"] * 120})
+    matched = query_table(frame, search="rf", sort_column="score", descending=True)
+    rows = list(csv.reader(io.StringIO(table_csv(matched, ["note", "score"]).decode("utf-8-sig"))))
+    assert rows[0] == ["note", "score"]
+    assert len(rows) == 121
+    assert rows[1] == ["'=1+1", "119"]
+    assert rows[-1] == ["'=1+1", "0"]
+    assert list(frame.columns) == ["hidden", "score", "note"]
+
+
+def test_sort_typed_numeric_and_timestamp():
+    frame = pd.DataFrame({"num": [10, 2, 1], "date": pd.to_datetime(["2024-01-03", "2024-01-01", "2024-01-02"], utc=True)})
+    assert query_table(frame, sort_column="num").num.tolist() == [1, 2, 10]
+    assert query_table(frame, sort_column="date").num.tolist() == [2, 1, 10]
+
+
+def test_empty_and_structured_values_are_safe():
+    frame = pd.DataFrame({"data": [{"a": "Value"}, ["second"], None]})
+    assert len(query_table(frame, search="value")) == 1
+    assert len(query_table(frame, search="second")) == 1
+    assert query_table(frame.iloc[:0], search="x").empty

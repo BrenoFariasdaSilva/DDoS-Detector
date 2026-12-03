@@ -1,9 +1,12 @@
 """Read-only, headless query operations for dashboard presentation tables."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import isfinite
 
 import pandas as pd
+
+from Dashboards.analytics import export_csv
 
 
 @dataclass(frozen=True)
@@ -119,7 +122,9 @@ def query_table(
         values = result[sort_column]
         if numeric_sort:
             order = _numbers(values)
-        elif pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
+        elif pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(
+            values
+        ):
             order = values
         else:
             order = _text(values)
@@ -136,3 +141,11 @@ def page_bounds(total: int, size: int, requested: int) -> tuple[int, int]:
         raise ValueError("Invalid table pagination bounds")
     pages = max(1, (total + size - 1) // size)
     return min(max(1, requested), pages), pages
+
+
+def table_csv(matched: pd.DataFrame, visible: Sequence[str]) -> bytes:
+    """Export every matched row in server query order, never just the grid page."""
+    if not visible or len(set(visible)) != len(visible):
+        raise ValueError("Select unique visible columns for export")
+    projected = matched.loc[:, list(visible)]
+    return export_csv(projected.columns, projected.itertuples(index=False, name=None))
