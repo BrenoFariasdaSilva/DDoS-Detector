@@ -280,10 +280,7 @@ DASHBOARD_PYTHON := $(DDOS_DASHBOARD_VENV)/bin/python
 endif
 
 dashboard-dependencies:
-	@echo "Preparing independent dashboard environment..."
-	@"$(PYTHON_CMD)" -c "import pathlib, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'venv', sys.argv[1]]) if not pathlib.Path(sys.argv[2]).is_file() else None" "$(DDOS_DASHBOARD_VENV)" "$(DASHBOARD_PYTHON)"
-	@"$(DASHBOARD_PYTHON)" -m pip install --disable-pip-version-check --no-user -r requirements-dashboard.txt
-	@"$(DASHBOARD_PYTHON)" -m pip check
+	@"$(PYTHON_CMD)" -m results_dashboard.environment --venv "$(DDOS_DASHBOARD_VENV)" --requirements requirements-dashboard.txt
 
 dashboards: export DDOS_RESULTS_ROOT := $(DASHBOARD_RESULTS_ROOT)
 dashboards: export PYTHONPATH := $(CURDIR)
