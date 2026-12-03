@@ -1,6 +1,7 @@
 """Per-class reports and labelled confusion matrix transformations."""
 
 import pandas as pd
+import numpy as np
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.structured import payload
@@ -57,11 +58,22 @@ def classification_analyses(frame, raw=None):
         columns = [column for column in frame if column != "true_label"]
         if len(set(labels)) == len(labels) and set(labels) == set(columns):
             values = frame[labels].apply(pd.to_numeric, errors="coerce")
-            if values.notna().all().all() and (values >= 0).all().all():
+            # Raw matrices have integral counts. Normalized matrices require an
+            # explicit artifact kind supplied by the caller; unknown fractional
+            # units are not assumed to be counts.
+            normalized = isinstance(raw, dict) and raw.get("matrix_kind") == "normalized_true"
+            valid = np.isfinite(values.to_numpy()).all() and (values >= 0).all().all()
+            if normalized:
+                totals = values.sum(axis=1).to_numpy()
+                valid = valid and (values <= 1).all().all() and np.all(
+                    np.isclose(totals, 1) | np.isclose(totals, 0))
+            else:
+                valid = valid and (values % 1 == 0).all().all()
+            if valid:
                 values.insert(0, "true_label", labels)
                 result.append(
                     Analysis(
-                        "Confusion matrix (persisted values)",
+                        "Confusion matrix (row-normalized)" if normalized else "Confusion matrix (raw counts)",
                         values,
                         "true_label",
                         "true_label",

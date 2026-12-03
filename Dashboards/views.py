@@ -400,7 +400,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             )
         else:
             render_analyses(
-                analyze(artifact.producer, normalize_frame(frame, artifact.producer)),
+                analyze(artifact.producer, normalize_frame(frame, artifact.producer),
+                        {"matrix_kind": "normalized_true"}
+                        if Path(artifact.path).name.endswith("confusion_matrix_normalized_true.csv") else None),
                 artifact.path,
             )
         table_dashboard(frame, artifact.producer)

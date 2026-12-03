@@ -45,3 +45,13 @@ def test_classification_invalid_domains_are_excluded():
 
     raw = {"Benign": {"precision": 1.5, "recall": -0.2, "f1-score": float("inf"), "support": -1}}
     assert all(view.frame.empty for view in classification_analyses(pd.DataFrame(), raw))
+
+
+def test_confusion_matrix_validates_units_and_finiteness():
+    from Dashboards.research.classification import classification_analyses
+
+    frame = pd.DataFrame({"true_label": ["a", "b"], "a": [0.8, 0.1], "b": [0.2, 0.9]})
+    assert not classification_analyses(frame)
+    assert classification_analyses(frame, {"matrix_kind": "normalized_true"})[0].chart == "heatmap"
+    frame.loc[0, "a"] = float("inf")
+    assert not classification_analyses(frame, {"matrix_kind": "normalized_true"})
