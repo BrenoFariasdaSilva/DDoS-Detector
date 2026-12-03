@@ -260,3 +260,11 @@ def test_pair_budget_counts_cohorts(monkeypatch):
     monkeypatch.setattr(pair_budget.stats, "matched_pairs", lambda rows, dimension: ["exact"])
     assert pair_budget.bounded_pairs(list(range(2400)), "Classifiers", limit=1) == ["exact"]
     assert pair_budget.bounded_pairs([1] * 2400, "Classifiers") is None
+
+
+def test_paired_metric_and_rank_biserial():
+    from Dashboards.research.statistical import paired_tests
+    rows = [{"experiment_run": i, "delta_accuracy": delta} for i, delta in enumerate([0.1, 0.2, -0.05], 1)]
+    result = paired_tests(rows, "accuracy")
+    assert result.iloc[0].metric == "accuracy"
+    assert result.iloc[0].rank_biserial == pytest.approx(2 / 3)
