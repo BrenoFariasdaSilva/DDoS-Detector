@@ -52,3 +52,14 @@ def test_page_bounds_clamp_and_empty():
     assert page_bounds(101, 100, 8) == (2, 2)
     assert page_bounds(0, 100, 8) == (1, 1)
     assert page_bounds(300, 100, 0) == (1, 3)
+
+
+def test_widget_namespace_and_reset_isolation():
+    from Dashboards.table_view import reset_table_state, table_prefix
+
+    a = table_prefix("first", ["a", "b"])
+    b = table_prefix("second", ["a", "b"])
+    assert a != b != table_prefix("second", ["b", "a"])
+    state = {a + "search": "test", a + "page": 2, b + "search": "other", "theme": "dark"}
+    reset_table_state(state, a)
+    assert state == {b + "search": "other", "theme": "dark"}
