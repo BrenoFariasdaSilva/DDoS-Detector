@@ -479,3 +479,20 @@ process-attributed GPU energy, saved filters/favorites/metric preferences,
 individual-view lazy evaluation and large matched analyses beyond current
 budgets. The local installer runs Ruff, full production tests, browser preference
 and theme checks, and static exports before publishing any commits.
+
+### Separate analytical and rendering dependency contracts
+
+The scientific environment can import the analytical provider registry, calculate
+Nemenyi critical differences, and encode parallel coordinates without Plotly,
+Streamlit or Kaleido. Plotly is imported only when a figure is constructed. Do not
+add visualization dependencies to the training environment to satisfy analytical
+tests.
+
+From the repository root, `python -m Dashboards.headless_check` runs the dashboard
+and cache-statistics regression suite with UI-only imports deliberately blocked.
+`python -m Dashboards.figure_check` is a mandatory independent rendering check
+in the dashboard environment; it validates actual Plotly Nemenyi and parallel
+coordinate traces. The ordinary complete framework test suite remains mandatory,
+as do Streamlit navigation, real Chromium preference restoration and static
+figure exports. Oversized parallel-coordinate category sets retain analytical
+tables and exports, with an explicit visualization warning.
