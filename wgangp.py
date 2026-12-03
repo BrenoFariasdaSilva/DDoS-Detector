@@ -2044,6 +2044,8 @@ def assess_generated_flow_quality(args: Any, config: Dict, generated: pd.DataFra
                 fake_corr = normalized.T @ normalized / len(normalized)  # Compare all real-variable pairs without dropping collapsed columns.
                 report["correlation_collapsed_features"] = [numeric_columns[index] for index in valid_features[synthetic_std <= 1e-4]]  # Name features whose generated Pearson correlations are undefined.
                 report["correlation_collapse_convention"] = "Undefined generated correlations use zero association; real-variable pairs are retained"  # Disclose the diagnostic convention rather than claiming defined Pearson coefficients.
+                if persist_report and len(valid_features) <= 128 and np.isfinite(real_corr).all() and np.isfinite(fake_corr).all():
+                    report["correlation_matrices"] = {"features": [str(numeric_columns[index]) for index in valid_features], "reference": real_corr.tolist(), "generated_diagnostic": fake_corr.tolist()}
                 triangle = np.triu_indices(len(valid_features), k=1)
                 differences = np.abs(real_corr[triangle] - fake_corr[triangle])
             corr_shift = float(np.mean(differences)) if len(differences) else None
