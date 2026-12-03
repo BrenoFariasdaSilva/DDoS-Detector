@@ -34,3 +34,13 @@ def test_statistics_manifest(tmp_path):
     report.write_bytes(b"metric\n0.8\n")
     with pytest.raises(ArtifactError, match="digest"):
         verify_snapshot(tmp_path, "Manifest.csv")
+
+
+def test_descriptor_distributions():
+    import pandas as pd
+    from results_dashboard.research.descriptor import descriptor_analyses
+
+    frame = pd.DataFrame({"Dataset Name": ["a"], "Class Distribution": ["{Benign: 100 (80%), Attack: 25 (20%)}"]})
+    output = descriptor_analyses(frame)[0].frame
+    assert output["count"].tolist() == [100, 25]
+    assert output["percent"].tolist() == [80, 20]
