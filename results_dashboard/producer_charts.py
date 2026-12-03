@@ -274,6 +274,12 @@ CHARTS = {
         ),
     ),
     "wgangp": (
+        ChartSpec("Critic loss by training step", "steps", "loss_D"),
+        ChartSpec("Generator loss by training step", "steps", "loss_G"),
+        ChartSpec("Gradient penalty by training step", "steps", "gp"),
+        ChartSpec("Wasserstein estimate by training step", "steps", "wasserstein"),
+        ChartSpec("Real critic score by training step", "steps", "D_real"),
+        ChartSpec("Generated critic score by training step", "steps", "D_fake"),
         ChartSpec(
             "Critic convergence",
             "epoch",
