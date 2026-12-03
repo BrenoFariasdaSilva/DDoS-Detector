@@ -33,7 +33,12 @@ def main():
     paths = sorted(str(path) for path in Path("tests").glob("test_dashboard*.py"))
     if not paths:
         raise RuntimeError("Run headless_check from the repository root")
-    paths.extend(["tests/test_cache_statistics_analysis.py", "tests/test_cache_statistics_export.py"])
+    paths.extend(
+        [
+            "tests/test_cache_statistics_analysis.py",
+            "tests/test_cache_statistics_export.py",
+        ]
+    )
     return pytest.main(["-q", "--tb=short", *paths])
 
 

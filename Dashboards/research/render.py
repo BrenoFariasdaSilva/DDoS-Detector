@@ -52,7 +52,9 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             "box": px.box,
         }.get(analysis.chart, px.scatter)
         if analysis.chart == "critical_difference":
-            from Dashboards.research.critical_difference import critical_difference_figure
+            from Dashboards.research.critical_difference import (
+                critical_difference_figure,
+            )
 
             figure = critical_difference_figure(frame, analysis.title)
         elif analysis.chart == "parallel":
@@ -61,7 +63,9 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             try:
                 figure = parallel_figure(data, analysis.title)
             except ValueError as error:
-                st.warning(f"Parallel-coordinate chart unavailable: {error}. The analytical table and exports remain available.")
+                st.warning(
+                    f"Parallel-coordinate chart unavailable: {error}. The analytical table and exports remain available."
+                )
         elif analysis.chart in {"heatmap", "matrix"}:
             matrix = data.set_index(analysis.x)
             figure = px.imshow(
@@ -103,7 +107,9 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 **errors,
             )
         if figure is not None:
-            st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
+            st.plotly_chart(
+                figure, theme="streamlit", width="stretch", key=f"plot-{key}"
+            )
             with st.expander("Publication figure export"):
                 format_name = st.selectbox(
                     "Figure format", ["png", "svg", "pdf"], key=f"format-{key}"
@@ -122,11 +128,24 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                             f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard environment."
                         )
     with st.expander("Publication bundle (table, metadata and displayed figure)"):
-        include_static = st.checkbox("Include a static PNG", key=f"bundle-static-{key}", disabled=figure is None)
+        include_static = st.checkbox(
+            "Include a static PNG", key=f"bundle-static-{key}", disabled=figure is None
+        )
         if st.button("Prepare publication ZIP", key=f"bundle-prepare-{key}"):
             try:
-                content = publication_bundle(analysis, key, figure, "png" if include_static and figure is not None else None)
-                st.download_button("Download publication ZIP", content, "publication.zip", key=f"bundle-download-{key}", on_click="ignore")
+                content = publication_bundle(
+                    analysis,
+                    key,
+                    figure,
+                    "png" if include_static and figure is not None else None,
+                )
+                st.download_button(
+                    "Download publication ZIP",
+                    content,
+                    "publication.zip",
+                    key=f"bundle-download-{key}",
+                    on_click="ignore",
+                )
             except (ValueError, RuntimeError, OSError, ImportError) as error:
                 st.error(str(error))
     if st.button("Prepare LaTeX table", key=f"latex-{key}"):

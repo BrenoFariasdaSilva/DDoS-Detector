@@ -44,7 +44,12 @@ def publish_quality(output, quality):
             if not isinstance(item, dict) or not isinstance(item.get("class"), str):
                 return False
             row = {"class": item["class"]}
-            for key in ("mean_shift_standardized", "joint_correlation_absolute_difference_mean", "low_variance_feature_fraction", "reference_near_match_fraction"):
+            for key in (
+                "mean_shift_standardized",
+                "joint_correlation_absolute_difference_mean",
+                "low_variance_feature_fraction",
+                "reference_near_match_fraction",
+            ):
                 value = item.get(key)
                 if type(value) in (int, float) and math.isfinite(value) and value >= 0:
                     row[key] = value
@@ -53,7 +58,17 @@ def publish_quality(output, quality):
             return False
         event = uuid4().hex
         path = Path(output)
-        return publish_metadata(path.with_name(f"{path.name}.{event}.synthetic_quality_meta.json"), {"schema_version": 1, "event_kind": "synthetic_quality_output_snapshot", "event_id": event, "recorded_utc": datetime.now(timezone.utc).isoformat(), "source": snapshot, "classes": rows})
+        return publish_metadata(
+            path.with_name(f"{path.name}.{event}.synthetic_quality_meta.json"),
+            {
+                "schema_version": 1,
+                "event_kind": "synthetic_quality_output_snapshot",
+                "event_id": event,
+                "recorded_utc": datetime.now(timezone.utc).isoformat(),
+                "source": snapshot,
+                "classes": rows,
+            },
+        )
     except Exception:
         return False
 
@@ -65,20 +80,60 @@ def publish_utility(runtime, payload, task, ratio_data, training_data, result):
         if not isinstance(snapshot, dict):
             return False
         score = result["weighted_f1_score"]
-        if type(score) is bool or not math.isfinite(float(score)) or not 0 <= float(score) <= 1:
+        if (
+            type(score) is bool
+            or not math.isfinite(float(score))
+            or not 0 <= float(score) <= 1
+        ):
             return False
-        path = Path(runtime.get_cache_file_path(payload["cache_ref_file"], config=payload["config"]))
+        path = Path(
+            runtime.get_cache_file_path(
+                payload["cache_ref_file"], config=payload["config"]
+            )
+        )
         parsed = parse_logical_run_filename(path.name)
         if parsed is None or parsed[1] != task["experiment_run"]:
             return False
-        directory = statistics_root(path.parent, payload["config"]).parent / "Dashboard_Events"
+        directory = (
+            statistics_root(path.parent, payload["config"]).parent / "Dashboard_Events"
+        )
         if directory.is_symlink():
             return False
         directory.mkdir(exist_ok=True)
-        identity = runtime.build_resume_cache_key(payload["execution_mode"], task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"], payload["attack_types_combined"], task["feature_set"], task["classifier_name"], task["hyperparameters_enabled"])
+        identity = runtime.build_resume_cache_key(
+            payload["execution_mode"],
+            task["data_source_label"],
+            task["experiment_mode"],
+            task["augmentation_ratio"],
+            payload["attack_types_combined"],
+            task["feature_set"],
+            task["classifier_name"],
+            task["hyperparameters_enabled"],
+        )
         if len(identity) != 8 or not all(isinstance(value, str) for value in identity):
             return False
         event = uuid4().hex
-        return publish_metadata(directory / f"{event}.synthetic_utility_meta.json", {"schema_version": 1, "event_kind": "synthetic_utility_source_observation", "event_id": event, "recorded_utc": datetime.now(timezone.utc).isoformat(), "source": snapshot, "cache_family": parsed[0], "cache_identity": list(identity), "experiment_run": parsed[1], "dataset": str(result.get("dataset", "")), "model_name": task["classifier_name"], "feature_set": task["feature_set"], "augmentation_ratio": float(task["augmentation_ratio"]), "synthetic_rows": int(training_data["synthetic_rows"]), "n_samples_train": int(result["n_samples_train"]), "n_samples_test": int(result["n_samples_test"]), "weighted_f1_score": float(score), "original_split_identity": payload.get("original_split_identity")})
+        return publish_metadata(
+            directory / f"{event}.synthetic_utility_meta.json",
+            {
+                "schema_version": 1,
+                "event_kind": "synthetic_utility_source_observation",
+                "event_id": event,
+                "recorded_utc": datetime.now(timezone.utc).isoformat(),
+                "source": snapshot,
+                "cache_family": parsed[0],
+                "cache_identity": list(identity),
+                "experiment_run": parsed[1],
+                "dataset": str(result.get("dataset", "")),
+                "model_name": task["classifier_name"],
+                "feature_set": task["feature_set"],
+                "augmentation_ratio": float(task["augmentation_ratio"]),
+                "synthetic_rows": int(training_data["synthetic_rows"]),
+                "n_samples_train": int(result["n_samples_train"]),
+                "n_samples_test": int(result["n_samples_test"]),
+                "weighted_f1_score": float(score),
+                "original_split_identity": payload.get("original_split_identity"),
+            },
+        )
     except Exception:
         return False

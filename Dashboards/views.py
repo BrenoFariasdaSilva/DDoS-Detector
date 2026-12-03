@@ -433,12 +433,30 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             with st.expander("Raw projected page from the complete bounded CSV"):
                 from Dashboards.research.projected_page import projected_page
 
-                columns = st.multiselect("Raw page columns", table.columns, default=list(table.columns)[:8], key=f"raw-columns-{artifact.path}")
-                page = st.number_input("Raw page (1,000 rows)", min_value=1, step=1, key=f"raw-page-{artifact.path}")
-                if columns and st.button("Read raw page", key=f"raw-read-{artifact.path}"):
-                    content = verified_content if verified_content is not None else read_bytes(root, artifact.path)
+                columns = st.multiselect(
+                    "Raw page columns",
+                    table.columns,
+                    default=list(table.columns)[:8],
+                    key=f"raw-columns-{artifact.path}",
+                )
+                page = st.number_input(
+                    "Raw page (1,000 rows)",
+                    min_value=1,
+                    step=1,
+                    key=f"raw-page-{artifact.path}",
+                )
+                if columns and st.button(
+                    "Read raw page", key=f"raw-read-{artifact.path}"
+                ):
+                    content = (
+                        verified_content
+                        if verified_content is not None
+                        else read_bytes(root, artifact.path)
+                    )
                     total, rows = projected_page(content, artifact.path, columns, page)
-                    st.caption(f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied.")
+                    st.caption(
+                        f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied."
+                    )
                     st.dataframe(pd.DataFrame(rows, columns=columns), width="stretch")
 
         full = normalize_frame(

@@ -54,12 +54,39 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
         if mode == "Synthetic quality and downstream observations":
             from Dashboards.research.synthetic_utility import utility_analyses
 
-            quality = st.multiselect("Quality source snapshots", [item for item in artifacts if item.path.endswith(".synthetic_quality_meta.json")], format_func=lambda item: item.path, max_selections=20)
-            evaluations = st.multiselect("Fresh evaluation observations", [item for item in artifacts if item.path.endswith(".synthetic_utility_meta.json")], format_func=lambda item: item.path, max_selections=200)
+            quality = st.multiselect(
+                "Quality source snapshots",
+                [
+                    item
+                    for item in artifacts
+                    if item.path.endswith(".synthetic_quality_meta.json")
+                ],
+                format_func=lambda item: item.path,
+                max_selections=20,
+            )
+            evaluations = st.multiselect(
+                "Fresh evaluation observations",
+                [
+                    item
+                    for item in artifacts
+                    if item.path.endswith(".synthetic_utility_meta.json")
+                ],
+                format_func=lambda item: item.path,
+                max_selections=200,
+            )
             if quality and evaluations:
-                if sum(item.size_bytes for item in [*quality, *evaluations]) > 32 * 1024**2:
+                if (
+                    sum(item.size_bytes for item in [*quality, *evaluations])
+                    > 32 * 1024**2
+                ):
                     raise ValueError("Selected observations exceed 32 MiB")
-                render_analyses(utility_analyses({item.path: read_json(root, item.path) for item in quality}, {item.path: read_json(root, item.path) for item in evaluations}), "synthetic-utility")
+                render_analyses(
+                    utility_analyses(
+                        {item.path: read_json(root, item.path) for item in quality},
+                        {item.path: read_json(root, item.path) for item in evaluations},
+                    ),
+                    "synthetic-utility",
+                )
         elif mode == "Recorded producer telemetry":
             kind = st.selectbox("Telemetry producer", ["ga", "hpo", "stacking"])
             suffix = {
@@ -95,14 +122,27 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
 
             chosen = st.multiselect(
                 "Full Extra Trees ranking artifacts",
-                [item for item in artifacts if item.producer == "extra_trees" and item.kind == "csv"],
-                format_func=lambda item: item.path, max_selections=8,
+                [
+                    item
+                    for item in artifacts
+                    if item.producer == "extra_trees" and item.kind == "csv"
+                ],
+                format_func=lambda item: item.path,
+                max_selections=8,
             )
             if len(chosen) < 2:
                 return
-            if len({item.dataset for item in chosen}) != 1 or sum(item.size_bytes for item in chosen) > 32 * 1024**2:
+            if (
+                len({item.dataset for item in chosen}) != 1
+                or sum(item.size_bytes for item in chosen) > 32 * 1024**2
+            ):
                 raise ValueError("Select one dataset scope within 32 MiB")
-            render_analyses(importance_stability({item.path: load_complete_table(root, item) for item in chosen}), "importance-stability")
+            render_analyses(
+                importance_stability(
+                    {item.path: load_complete_table(root, item) for item in chosen}
+                ),
+                "importance-stability",
+            )
         elif mode == "PCA principal subspace stability":
             chosen = st.multiselect(
                 "PCA coefficient sidecars (same preprocessing)",
@@ -200,13 +240,25 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
 
                 if len(frames) != 1:
                     raise ValueError("Choose one verified observation report")
-                cohort = filter_frame(frames[0], PROFILES["stacking"].dimensions, "equivalence")
+                cohort = filter_frame(
+                    frames[0], PROFILES["stacking"].dimensions, "equivalence"
+                )
                 dimension = st.selectbox("Matched dimension", stats.DIMENSIONS)
                 metric = st.selectbox("Equivalence metric", stats.METRICS)
-                margin = st.number_input("Predeclared symmetric margin (metric units)", min_value=0.0, value=0.0, format="%.6f")
+                margin = st.number_input(
+                    "Predeclared symmetric margin (metric units)",
+                    min_value=0.0,
+                    value=0.0,
+                    format="%.6f",
+                )
                 alpha = st.selectbox("Significance level", [0.01, 0.05, 0.10], index=1)
-                if margin > 0 and st.checkbox("I have specified the margin independently of the observed results"):
-                    render_analyses(equivalence_analyses(cohort, dimension, metric, margin, alpha), "equivalence")
+                if margin > 0 and st.checkbox(
+                    "I have specified the margin independently of the observed results"
+                ):
+                    render_analyses(
+                        equivalence_analyses(cohort, dimension, metric, margin, alpha),
+                        "equivalence",
+                    )
             elif mode == "Metric correlations and confidence intervals":
                 if len(frames) != 1:
                     raise ValueError("Choose exactly one verified observation report")

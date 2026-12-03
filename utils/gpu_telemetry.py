@@ -9,7 +9,14 @@ import time
 from datetime import datetime, timezone
 
 
-FIELDS = ("index", "uuid", "utilization.gpu", "memory.used", "memory.total", "power.draw")
+FIELDS = (
+    "index",
+    "uuid",
+    "utilization.gpu",
+    "memory.used",
+    "memory.total",
+    "power.draw",
+)
 
 
 def parse_device_samples(text):
@@ -24,14 +31,27 @@ def parse_device_samples(text):
             raise ValueError("Invalid or duplicate GPU identity")
         seen.add(uuid)
         record = {"device_index": int(index), "device_uuid": uuid}
-        for key, raw in (("gpu_utilization_percent", utilization), ("memory_used_mib", used), ("memory_total_mib", total), ("power_w", power)):
+        for key, raw in (
+            ("gpu_utilization_percent", utilization),
+            ("memory_used_mib", used),
+            ("memory_total_mib", total),
+            ("power_w", power),
+        ):
             try:
                 value = float(raw)
             except ValueError:
                 continue
-            if math.isfinite(value) and value >= 0 and (key != "gpu_utilization_percent" or value <= 100):
+            if (
+                math.isfinite(value)
+                and value >= 0
+                and (key != "gpu_utilization_percent" or value <= 100)
+            ):
                 record[key] = value
-        if "memory_used_mib" in record and "memory_total_mib" in record and record["memory_used_mib"] > record["memory_total_mib"]:
+        if (
+            "memory_used_mib" in record
+            and "memory_total_mib" in record
+            and record["memory_used_mib"] > record["memory_total_mib"]
+        ):
             record.pop("memory_used_mib")
         records.append(record)
     return records
@@ -40,7 +60,9 @@ def parse_device_samples(text):
 class GpuSampler:
     """No CUDA context creation, no shell, and no repeated failed rapid queries."""
 
-    def __init__(self, enabled, interval=30, *, clock=time.monotonic, runner=subprocess.run):
+    def __init__(
+        self, enabled, interval=30, *, clock=time.monotonic, runner=subprocess.run
+    ):
         self.path = shutil.which("nvidia-smi") if enabled else None
         self.interval = max(30, interval)
         self.clock = clock
@@ -53,11 +75,25 @@ class GpuSampler:
             return []
         self.next_due = now + self.interval
         try:
-            result = self.runner([self.path, "--query-gpu=" + ",".join(FIELDS), "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=2, check=True, env={**os.environ, "LC_ALL": "C"})
+            result = self.runner(
+                [
+                    self.path,
+                    "--query-gpu=" + ",".join(FIELDS),
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=True,
+                env={**os.environ, "LC_ALL": "C"},
+            )
             if len(result.stdout) > 65536:
                 return []
             rows = parse_device_samples(result.stdout)
             stamp = datetime.now(timezone.utc).isoformat()
-            return [{"schema_version": 1, "timestamp": stamp, "scope": "device_wide", **row} for row in rows]
+            return [
+                {"schema_version": 1, "timestamp": stamp, "scope": "device_wide", **row}
+                for row in rows
+            ]
         except (OSError, ValueError, subprocess.SubprocessError):
             return []

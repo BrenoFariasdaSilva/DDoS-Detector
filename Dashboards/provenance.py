@@ -9,10 +9,16 @@ from Dashboards.readers import ArtifactError, read_bytes
 
 
 def verify_snapshot(
-    root: Path, manifest: str, *, byte_budget: int = 128 * 1024**2, manifest_content: bytes | None = None
+    root: Path,
+    manifest: str,
+    *,
+    byte_budget: int = 128 * 1024**2,
+    manifest_content: bytes | None = None,
 ) -> list[dict]:
     """Verify each manifest member and ensure the manifest remained unchanged."""
-    content = read_bytes(root, manifest) if manifest_content is None else manifest_content
+    content = (
+        read_bytes(root, manifest) if manifest_content is None else manifest_content
+    )
     rows = list(csv.DictReader(io.StringIO(content.decode("utf-8-sig"))))
     if not rows or any(row.get("status") != "complete" for row in rows):
         raise ArtifactError("Statistics snapshot is incomplete")

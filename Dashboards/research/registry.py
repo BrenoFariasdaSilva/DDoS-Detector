@@ -8,7 +8,10 @@ from Dashboards.research.contracts import Analyzer
 from Dashboards.research.converter import conversion_analyses
 from Dashboards.research.descriptor import descriptor_analyses
 from Dashboards.research.dataset_compatibility import compatibility_analyses
-from Dashboards.research.descriptor_sets import feature_universe_analyses, class_drift_analyses
+from Dashboards.research.descriptor_sets import (
+    feature_universe_analyses,
+    class_drift_analyses,
+)
 from Dashboards.research.extra_trees import extra_trees_analyses
 from Dashboards.research.features import feature_analyses
 from Dashboards.research.ranking_stability import ranking_stability_analyses
@@ -34,13 +37,28 @@ from Dashboards.research.repeated_pareto import repeated_pareto_analyses
 
 ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "converter": (conversion_analyses,),
-    "descriptor": (descriptor_analyses, compatibility_analyses, feature_universe_analyses, class_drift_analyses),
+    "descriptor": (
+        descriptor_analyses,
+        compatibility_analyses,
+        feature_universe_analyses,
+        class_drift_analyses,
+    ),
     "ga": (feature_analyses, ga_analyses, population_analyses),
-    "rfe": (feature_analyses, ranking_stability_analyses, selection_size_analyses, fold_analyses),
+    "rfe": (
+        feature_analyses,
+        ranking_stability_analyses,
+        selection_size_analyses,
+        fold_analyses,
+    ),
     "extra_trees": (feature_analyses, extra_trees_analyses),
     "hpo": (hpo_analyses, trial_state_analyses),
     "pca": (pca_analyses, loading_analyses),
-    "wgangp": (wgangp_analyses, quality_analyses, correlation_analyses, distribution_analyses),
+    "wgangp": (
+        wgangp_analyses,
+        quality_analyses,
+        correlation_analyses,
+        distribution_analyses,
+    ),
     "stacking": (
         stacking_analyses,
         repeated_analyses,
@@ -71,7 +89,10 @@ def analysis_providers(producer, frame=None, raw=None):
         ):
             preferred = classification_analyses
         if isinstance(raw, dict):
-            if raw.get("event_kind") in {"stacking_cache_persistence", "stacking_coordinator_transition"}:
+            if raw.get("event_kind") in {
+                "stacking_cache_persistence",
+                "stacking_coordinator_transition",
+            }:
                 preferred = lifecycle_analyses
             elif raw.get("study_kind") == "automl_optuna":
                 preferred = study_metadata_analyses

@@ -23,14 +23,23 @@ def bounded_snapshot(path):
             return "not_regular", None, None
         if original.st_size > MAX_VERIFY_BYTES:
             return "oversized", original.st_size, None
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        flags = (
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
         with os.fdopen(os.open(path, flags), "rb") as stream:
             before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode) or _identity(before) != _identity(original):
+            if not stat.S_ISREG(before.st_mode) or _identity(before) != _identity(
+                original
+            ):
                 return "changed", None, None
             data = stream.read(MAX_VERIFY_BYTES + 1)
             after = os.fstat(stream.fileno())
-        if len(data) != before.st_size or len(data) > MAX_VERIFY_BYTES or _identity(before) != _identity(after) or _identity(after) != _identity(path.lstat()):
+        if (
+            len(data) != before.st_size
+            or len(data) > MAX_VERIFY_BYTES
+            or _identity(before) != _identity(after)
+            or _identity(after) != _identity(path.lstat())
+        ):
             return "changed", None, None
         return "snapshot", len(data), data
     except (OSError, ValueError, TypeError):
@@ -52,11 +61,19 @@ def inspect_output(path):
     state, size, data = bounded_snapshot(path)
     if data is None:
         return {"output_verification": state}
-    result = {"output_sha256": hashlib.sha256(data).hexdigest(), "output_size_bytes": size, "output_verification": "digest_only"}
+    result = {
+        "output_sha256": hashlib.sha256(data).hexdigest(),
+        "output_size_bytes": size,
+        "output_verification": "digest_only",
+    }
     try:
         suffix = path.suffix.casefold()
         if suffix in {".csv", ".txt"}:
-            reader = csv.reader(io.StringIO(data.decode("utf-8-sig")), delimiter="\t" if suffix == ".txt" else ",", strict=True)
+            reader = csv.reader(
+                io.StringIO(data.decode("utf-8-sig")),
+                delimiter="\t" if suffix == ".txt" else ",",
+                strict=True,
+            )
             header = next(reader, None)
             kind = suffix[1:]
             if not header or len(set(header)) != len(header):
@@ -66,13 +83,22 @@ def inspect_output(path):
                 if len(row) != len(header):
                     return {**result, "output_verification": f"invalid_{kind}"}
                 rows += 1
-            result.update(output_verification=f"{kind}_verified", output_rows=rows, output_columns=header)
+            result.update(
+                output_verification=f"{kind}_verified",
+                output_rows=rows,
+                output_columns=header,
+            )
         elif suffix == ".parquet":
             try:
                 import pyarrow as pa
                 import pyarrow.parquet as pq
+
                 parquet = pq.ParquetFile(pa.BufferReader(data))
-                result.update(output_verification="parquet_metadata_verified", output_rows=parquet.metadata.num_rows, output_columns=parquet.schema_arrow.names)
+                result.update(
+                    output_verification="parquet_metadata_verified",
+                    output_rows=parquet.metadata.num_rows,
+                    output_columns=parquet.schema_arrow.names,
+                )
             except ImportError:
                 pass
         return result

@@ -19,7 +19,9 @@ def _wait_storage(page, dashboard, dataset):
 
 def _scope_count(page, dataset):
     """Assert the server-rendered scope and actual filtered artifact count."""
-    pattern = re.compile(rf"^Active dataset scope: {re.escape(dataset)} \((\d+) artifacts\)$")
+    pattern = re.compile(
+        rf"^Active dataset scope: {re.escape(dataset)} \((\d+) artifacts\)$"
+    )
     caption = page.get_by_test_id("stSidebar").get_by_text(pattern)
     caption.wait_for(timeout=_TIMEOUT)
     match = pattern.fullmatch(caption.inner_text())

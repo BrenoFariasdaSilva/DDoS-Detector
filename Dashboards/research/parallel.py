@@ -14,13 +14,17 @@ def parallel_dimensions(frame):
                 "Too many parameter levels for parallel coordinates; narrow the cohort"
             )
         codes = {value: index for index, value in enumerate(levels)}
-        dimensions.append({
-            "label": column[7:],
-            "values": frame[column].map(codes).tolist(),
-            "tickvals": list(codes.values()),
-            "ticktext": levels,
-        })
-    dimensions.append({"label": "F1", "values": frame.f1_score.tolist(), "range": [0, 1]})
+        dimensions.append(
+            {
+                "label": column[7:],
+                "values": frame[column].map(codes).tolist(),
+                "tickvals": list(codes.values()),
+                "ticktext": levels,
+            }
+        )
+    dimensions.append(
+        {"label": "F1", "values": frame.f1_score.tolist(), "range": [0, 1]}
+    )
     return dimensions
 
 
@@ -31,8 +35,13 @@ def parallel_figure(frame, title):
     return go.Figure(
         go.Parcoords(
             dimensions=parallel_dimensions(frame),
-            line={"color": frame.f1_score, "colorscale": "Viridis", "cmin": 0,
-                  "cmax": 1, "showscale": True},
+            line={
+                "color": frame.f1_score,
+                "colorscale": "Viridis",
+                "cmin": 0,
+                "cmax": 1,
+                "showscale": True,
+            },
         ),
         layout={"title": title},
     )

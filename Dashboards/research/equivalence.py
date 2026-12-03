@@ -28,10 +28,18 @@ def tost(deltas, margin, alpha=0.05):
     lower_p = float(t.sf((center + margin) / se, n - 1))
     upper_p = float(t.cdf((center - margin) / se, n - 1))
     half = float(t.ppf(1 - alpha, n - 1) * se)
-    return {"matched_runs": n, "mean_delta": center, "margin": margin, "alpha": alpha,
-            "ci_lower": center - half, "ci_upper": center + half,
-            "confidence": 1 - 2 * alpha, "p_lower": lower_p, "p_upper": upper_p,
-            "p_tost": max(lower_p, upper_p)}
+    return {
+        "matched_runs": n,
+        "mean_delta": center,
+        "margin": margin,
+        "alpha": alpha,
+        "ci_lower": center - half,
+        "ci_upper": center + half,
+        "confidence": 1 - 2 * alpha,
+        "p_lower": lower_p,
+        "p_upper": upper_p,
+        "p_tost": max(lower_p, upper_p),
+    }
 
 
 def equivalence_analyses(frame, dimension, metric, margin, alpha):
@@ -43,7 +51,16 @@ def equivalence_analyses(frame, dimension, metric, margin, alpha):
     pairs = bounded_pairs(rows, dimension)
     if pairs is None:
         raise ValueError("Narrow filters: exact comparison budget exceeded")
-    keys = ("cache_family", "dataset", "execution_mode", "cv_method", "n_samples_test", "attack_scope", "baseline_identity", "candidate_identity")
+    keys = (
+        "cache_family",
+        "dataset",
+        "execution_mode",
+        "cv_method",
+        "n_samples_test",
+        "attack_scope",
+        "baseline_identity",
+        "candidate_identity",
+    )
     groups = defaultdict(dict)
     duplicate = set()
     for pair in pairs:
@@ -62,5 +79,10 @@ def equivalence_analyses(frame, dimension, metric, margin, alpha):
     for record, p in zip(records, holm([record["p_tost"] for record in records])):
         record["p_holm"] = p
         record["equivalence_supported_holm"] = p < alpha
-    return [Analysis(f"Paired equivalence (TOST) — {dimension}: {metric}", pd.DataFrame(records),
-                     note="Declare margin before inspecting results. Paired t assumptions and independent runs are required. Holm controls the displayed family; an inconclusive result is not evidence of non-equivalence.")]
+    return [
+        Analysis(
+            f"Paired equivalence (TOST) — {dimension}: {metric}",
+            pd.DataFrame(records),
+            note="Declare margin before inspecting results. Paired t assumptions and independent runs are required. Holm controls the displayed family; an inconclusive result is not evidence of non-equivalence.",
+        )
+    ]

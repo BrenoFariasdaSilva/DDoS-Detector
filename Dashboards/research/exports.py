@@ -27,7 +27,9 @@ def figure_bytes(figure, format_name):
 
 def publication_bundle(analysis, source, figure=None, static_format=None):
     """Package exact analytical rows, escaped LaTeX, optional rendered figure and manifest."""
-    csv_bytes = export_csv(analysis.frame.columns, analysis.frame.itertuples(index=False, name=None))
+    csv_bytes = export_csv(
+        analysis.frame.columns, analysis.frame.itertuples(index=False, name=None)
+    )
     if len(csv_bytes) > 32 * 1024**2:
         raise ValueError("Publication table exceeds the 32 MiB budget")
     members = {"analysis.csv": csv_bytes, "analysis.tex": latex_table(analysis.frame)}
@@ -37,8 +39,22 @@ def publication_bundle(analysis, source, figure=None, static_format=None):
             members[f"figure.{static_format}"] = figure_bytes(figure, static_format)
     if sum(map(len, members.values())) > 64 * 1024**2:
         raise ValueError("Publication bundle exceeds the 64 MiB budget")
-    metadata = {"schema_version": 1, "analysis_title": analysis.title, "source_context": source, "note": analysis.note, "analytical_rows": len(analysis.frame), "csv_representation": "spreadsheet-safe", "figure_represents_display_sample": figure is not None, "files": {name: hashlib.sha256(content).hexdigest() for name, content in members.items()}}
-    members["manifest.json"] = json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+    metadata = {
+        "schema_version": 1,
+        "analysis_title": analysis.title,
+        "source_context": source,
+        "note": analysis.note,
+        "analytical_rows": len(analysis.frame),
+        "csv_representation": "spreadsheet-safe",
+        "figure_represents_display_sample": figure is not None,
+        "files": {
+            name: hashlib.sha256(content).hexdigest()
+            for name, content in members.items()
+        },
+    }
+    members["manifest.json"] = json.dumps(
+        metadata, ensure_ascii=False, indent=2, allow_nan=False
+    ).encode("utf-8")
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, content in members.items():
