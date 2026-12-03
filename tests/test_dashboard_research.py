@@ -138,3 +138,14 @@ def test_ga_fitness_database_read_only(tmp_path):
     rows, truncated = read_fitness(tmp_path, path.name)
     assert rows[0]["selected_count"] == 2 and not truncated
     assert path.read_bytes() == before
+
+
+def test_metadata_atomic_failure_preserves_previous(tmp_path):
+    from utils.dashboard_metadata import publish_metadata
+
+    target = tmp_path / "sidecar.json"
+    assert publish_metadata(target, {"value": 1})
+    before = target.read_bytes()
+    assert not publish_metadata(target, {"value": float("nan")})
+    assert target.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [target]
