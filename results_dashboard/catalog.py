@@ -131,6 +131,9 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     if suffix == ".json" and any(marker in name for marker in JSON_MARKERS):
         return producer, dataset, "json"
 
+    if producer == "ga" and suffix == ".sqlite3" and name.startswith("fitness-") and "ga_progress" in directories:
+        return producer, dataset, "sqlite"
+
     if suffix != ".csv":
         return None
 

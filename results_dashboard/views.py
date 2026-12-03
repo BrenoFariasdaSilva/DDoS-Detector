@@ -15,6 +15,7 @@ from results_dashboard.provenance import verify_snapshot
 from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.research.registry import analyze
 from results_dashboard.research.render import render_analyses
+from results_dashboard.sqlite_reader import read_fitness
 from results_dashboard.readers import (
     json_records,
     read_bytes,
@@ -410,6 +411,14 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
 
             if len(text) > 50_000:
                 st.caption("Metadata preview truncated.")
+
+    elif artifact.kind == "sqlite":
+        records, truncated = read_fitness(root, artifact.path)
+        if truncated:
+            st.warning("Fitness cache display is limited to 50,000 rows.")
+        frame = pd.DataFrame(records)
+        render_analyses(analyze(artifact.producer, frame), artifact.path)
+        st.dataframe(frame, width="stretch")
 
     elif artifact.kind == "image":
         st.image(read_bytes(root, artifact.path))

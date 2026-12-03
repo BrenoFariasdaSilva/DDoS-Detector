@@ -123,3 +123,18 @@ def test_ga_history_preserves_unequal_lengths():
 
     charts = ga_analyses(pd.DataFrame(), {"history_data": {"best_f1": [0.8, 0.9], "diversity": [0.5]}})
     assert [len(chart.frame) for chart in charts] == [2, 1]
+
+
+def test_ga_fitness_database_read_only(tmp_path):
+    import json
+    import sqlite3
+    from results_dashboard.sqlite_reader import read_fitness
+
+    path = tmp_path / "fitness-a.sqlite3"
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE fitness(mask TEXT PRIMARY KEY, metrics TEXT)")
+        connection.execute("INSERT INTO fitness VALUES (?, ?)", ("101", json.dumps([0.5]*12+[2])))
+    before = path.read_bytes()
+    rows, truncated = read_fitness(tmp_path, path.name)
+    assert rows[0]["selected_count"] == 2 and not truncated
+    assert path.read_bytes() == before
