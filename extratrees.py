@@ -22,6 +22,7 @@ from utils import notification_context
 from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
+from utils import run_metadata
 import argparse  # Parse command-line overrides
 import datetime  # Build timestamp metadata
 import json  # Serialize configuration metadata
@@ -670,7 +671,7 @@ def get_hardware_specifications() -> dict:
     :return: Hardware metadata dictionary.
     """
 
-    return {"platform": platform.platform(), "processor": platform.processor(), "cpu_count": os.cpu_count(), "memory_gb": round(psutil.virtual_memory().total / (1024 ** 3), 3)}  # Return compact host metadata
+    return run_metadata.get_hardware_specifications(psutil)
 
 
 def build_results_dataframe(ranked: pd.DataFrame, config: dict, csv_path: str, selector_params: dict, selector_elapsed: float, testing_elapsed: float, cv_metrics: dict, test_metrics: dict, cv_method: str, split_metadata: dict, started_at: datetime.datetime, finished_at: datetime.datetime) -> pd.DataFrame:  # Build configured Extra Trees CSV rows
@@ -734,7 +735,7 @@ def build_results_dataframe(ranked: pd.DataFrame, config: dict, csv_path: str, s
     ranked["training_time_s"] = int(round(float(selector_elapsed)))  # Store selector training duration as integer seconds
     ranked["testing_time_s"] = int(round(float(testing_elapsed)))  # Store held-out prediction duration as integer seconds
     ranked["elapsed_run_time"] = int(round((finished_at - started_at).total_seconds()))  # Store full script duration as integer seconds
-    ranked["hardware"] = json.dumps(get_hardware_specifications(), default=str, sort_keys=True)  # Store hardware metadata
+    ranked["hardware"] = run_metadata.current_hardware(get_hardware_specifications)  # Store the stacking-format hardware label
     selected_features = ranked.loc[ranked["selected"], "feature_name"].tolist()  # Resolve ranked selected features for GA-compatible summary columns
     ranked["best_features"] = json.dumps(selected_features, ensure_ascii=False)  # Store selected features in GA-compatible payload column
     ranked["union_features_across_runs"] = json.dumps(selected_features, ensure_ascii=False)  # Store single-run selected feature union

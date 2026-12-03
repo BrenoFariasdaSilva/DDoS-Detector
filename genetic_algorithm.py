@@ -4806,6 +4806,7 @@ def generate_run_comparison_table(results_dict, csv_path, dataset_name, min_pop,
             comparison_filename = f"{base_dataset_name}_multi_run_comparison.csv"  # Deterministic filename
             comparison_path = os.path.join(comparison_dir, comparison_filename)  # Full path
 
+            df_comparison = run_metadata.annotate_hardware(df_comparison, column="Report_Hardware")
             generate_csv_and_image(df_comparison, comparison_path, is_visualizable=True)  # Save CSV and generate PNG image
 
             verbose_output(
@@ -6063,17 +6064,9 @@ def populate_hardware_column(df, column_name="hardware"):
     """
 
     try:
-        try:  # Try to fetch hardware specifications
-            hardware_specs = get_hardware_specifications()  # Get system specs
-            hardware_str = (  # Build readable hardware string
-                f"{hardware_specs.get('cpu_model','Unknown')} | Cores: {hardware_specs.get('cores', 'N/A')}"
-                f" | RAM: {hardware_specs.get('ram_gb', 'N/A')} GB | OS: {hardware_specs.get('os','Unknown')}"
-            )
-            df[column_name] = hardware_str  # Set the hardware column
-        except Exception:  # On any failure
-            df[column_name] = None  # Set hardware column to None
-
-        return df  # Return the modified DataFrame
+        return run_metadata.annotate_hardware(
+            df, column=column_name, specifications_provider=get_hardware_specifications,
+        )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -6218,9 +6211,8 @@ def write_consolidated_csv(rows, output_dir):
                     raise ValueError("genetic_algorithm.export.results_filename must end with .csv")
                 csv_out = os.path.join(output_dir, results_filename)  # Build path for consolidated CSV
 
-                df_out = merge_and_sort_with_existing_csv(df_new, csv_out, results_cols)  # Merge new rows with existing CSV (if present) and sort by timestamp
-
-                df_out = populate_hardware_column(df_out, column_name="hardware")  # Populate hardware column using system specs
+                df_new = populate_hardware_column(df_new, column_name="hardware")
+                df_out = merge_and_sort_with_existing_csv(df_new, csv_out, results_cols)  # Preserve historical hardware
 
                 df_out = ensure_expected_columns(df_out, results_cols or [])  # Add any missing expected columns with None values
 
@@ -6596,7 +6588,7 @@ def build_and_write_run_results(
             "training_time_s": round(float(training_time_local), 6) if training_time_local is not None else None,  # Model training duration in seconds
             "testing_time_s": round(float(testing_time_local), 6) if testing_time_local is not None else None,  # Model testing duration in seconds
             "elapsed_run_time": round(float(elapsed_run_time), 6) if elapsed_run_time is not None else None,  # Total GA run elapsed time in seconds
-            "hardware": json.dumps(get_hardware_specifications()),  # JSON-encoded hardware specification string
+            "hardware": run_metadata.current_hardware(get_hardware_specifications),  # Capture the new run host
             "best_features": json.dumps(best_features),  # JSON-encoded list of selected feature names
             "union_features_across_runs": json.dumps(union_features_across_runs) if union_features_across_runs is not None else None,  # JSON-encoded union of features across all runs
             "rfe_ranking": json.dumps(rfe_ranking),  # JSON-encoded RFE ranking dictionary
@@ -6935,6 +6927,7 @@ def analyze_top_features(df, y, top_features, csv_path="."):
         summary.columns = [f"{col}_{stat}" for col, stat in summary.columns]  # Flatten MultiIndex columns
 
         summary_csv_path = f"{output_dir}/{base_dataset_name}_feature_summary.csv"  # Path to save the summary CSV
+        summary = run_metadata.annotate_hardware(summary)
         generate_csv_and_image(summary, summary_csv_path, is_visualizable=True)  # Save summary CSV and generate PNG image
         print(
             f"\n{BackgroundColors.GREEN}Features summary saved to {BackgroundColors.CYAN}{summary_csv_path}{Style.RESET_ALL}"

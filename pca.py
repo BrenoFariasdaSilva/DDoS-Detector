@@ -1352,12 +1352,9 @@ def populate_hardware_column(df, column_name="Hardware"):
     """
     
     try:
-        try:  # Try to fetch hardware specifications
-            hardware_specs = get_hardware_specifications()  # Get system specs
-            hardware_str = f"{hardware_specs.get('cpu_model','Unknown')} | Cores: {hardware_specs.get('cores', 'N/A')} | RAM: {hardware_specs.get('ram_gb',  'N/A')} GB | OS: {hardware_specs.get('os','Unknown')}"  # Build hardware string
-            df[column_name] = hardware_str  # Set the hardware column
-        except Exception:  # On any failure
-            df[column_name] = None  # Set hardware column to None
+        df = run_metadata.annotate_hardware(
+            df, column=column_name, specifications_provider=get_hardware_specifications,
+        )
 
         if "elapsed_time_s" in df.columns:  # If elapsed_time_s exists, reposition Hardware after it
             cols = list(df.columns)  # Get current columns
@@ -1749,8 +1746,8 @@ def save_pca_results(csv_path, all_results, cfg=None):
         if not header:  # Verify if header was found
             raise ValueError("PCA results CSV header is missing from configuration: pca.export.results_csv_columns")  # Raise on missing header
 
-        df_out = merge_or_create_results_df(csv_output, comparison_df, header)  # Merge with existing CSV or use new rows
-        df_out = populate_hardware_column(df_out, column_name="hardware")  # Add hardware specs column (lowercase)
+        comparison_df = populate_hardware_column(comparison_df, column_name="hardware")
+        df_out = merge_or_create_results_df(csv_output, comparison_df, header)  # Preserve historical hardware
 
         try:
             df_out = df_out.reindex(columns=header)  # Reorder columns to match the configured header

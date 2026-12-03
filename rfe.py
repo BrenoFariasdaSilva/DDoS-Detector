@@ -1041,17 +1041,9 @@ def populate_hardware_column_and_order(df, config: Optional[Dict[str, Any]] = No
     """
     
     try:
-        df_results = df.copy()  # Copy DataFrame to modify
-        hardware_specs = get_hardware_specifications()  # Get system specs
-        df_results[column_name] = (
-            hardware_specs["cpu_model"]
-            + " | Cores: "
-            + str(hardware_specs["cores"])
-            + " | RAM: "
-            + str(hardware_specs["ram_gb"])
-            + " GB | OS: "
-            + hardware_specs["os"]
-        )  # Add hardware specs column
+        df_results = run_metadata.annotate_hardware(
+            df, column=column_name, specifications_provider=get_hardware_specifications,
+        )
 
         cols = get_results_csv_columns(config)
         columns_order = [(column_name if str(c).lower() == "hardware" else c) for c in cols]
@@ -1540,9 +1532,10 @@ def save_rfe_results(csv_path, run_results):
 
         resolved_dir, run_csv_path = resolve_results_export_path(csv_path)  # Resolve destination directory and full CSV path
 
-        df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)  # Load existing CSV and merge with new rows
-
-        df_out = populate_hardware_column_and_order(df_out, CONFIG if CONFIG else None, column_name="hardware")
+        # The configured frame has an empty placeholder before new-row annotation.
+        df_new = df_new.drop(columns="hardware", errors="ignore")
+        df_new = populate_hardware_column_and_order(df_new, CONFIG if CONFIG else None, column_name="hardware")
+        df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)  # Preserve historical hardware
 
         try:
             generate_csv_and_image(df_out, run_csv_path, is_visualizable=True)  # Save CSV and generate PNG image
