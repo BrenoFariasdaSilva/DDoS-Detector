@@ -45,9 +45,11 @@ Assumptions & Notes:
     - <Mention platform or OS-specific notes — e.g., sound disabled on Windows.>
     - <Note on output structure or reusability.>
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -90,7 +92,9 @@ class BackgroundColors:  # Colors for the terminal
 VERBOSE = False  # Set to True to output verbose messages
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -142,10 +146,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -161,10 +174,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -185,9 +205,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -196,20 +223,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -223,11 +260,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -269,15 +314,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -289,11 +342,11 @@ def verify_filepath_exists(filepath):
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     if obj is None:  # None can't be converted
         return None  # Signal failure to convert
     if isinstance(obj, (int, float)):  # Already numeric (seconds or timestamp)
@@ -381,11 +434,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -396,18 +452,46 @@ def parse_watcher_args():  # Parse watcher arguments without target script names
     :return: Namespace containing watcher runtime settings.
     """
 
-    parser = argparse.ArgumentParser(description="Sample memory, swap, process, and phase state for a target PID.")  # Create watcher parser
+    parser = argparse.ArgumentParser(
+        description="Sample memory, swap, process, and phase state for a target PID."
+    )  # Create watcher parser
     parser.add_argument("--target-pid", type=int, required=True, help="Target process PID")  # Accept target PID
-    parser.add_argument("--target-create-time", type=float, default=None, help="Target process creation timestamp")  # Accept target identity marker
-    parser.add_argument("--run-dir", type=str, required=True, help="Unique watcher run directory")  # Accept output directory
-    parser.add_argument("--phase-state-path", type=str, required=True, help="Atomic phase-state JSON file path")  # Accept phase-state path
-    parser.add_argument("--sample-interval-seconds", type=float, default=2.0, help="Sampling interval in seconds")  # Accept sample interval
-    parser.add_argument("--system-memory-threshold-percent", type=float, default=90.0, help="System memory pressure threshold percent")  # Accept system threshold
-    parser.add_argument("--process-rss-threshold-gb", type=float, default=None, help="Target RSS threshold in GB")  # Accept optional process RSS threshold
-    parser.add_argument("--capture-process-tree", action="store_true", default=False, help="Record recursive child process rows")  # Enable process-tree rows
-    parser.add_argument("--capture-gpu", action="store_true", default=False, help="Record NVIDIA device-wide samples at most every 30 seconds")
-    parser.add_argument("--capture-tracemalloc", action="store_true", default=False, help="Record tracemalloc mode in summary")  # Record tracemalloc mode
-    parser.add_argument("--keep-after-target-exit-seconds", type=float, default=5.0, help="Seconds to remain alive after target disappears")  # Accept terminal grace period
+    parser.add_argument(
+        "--target-create-time", type=float, default=None, help="Target process creation timestamp"
+    )  # Accept target identity marker
+    parser.add_argument(
+        "--run-dir", type=str, required=True, help="Unique watcher run directory"
+    )  # Accept output directory
+    parser.add_argument(
+        "--phase-state-path", type=str, required=True, help="Atomic phase-state JSON file path"
+    )  # Accept phase-state path
+    parser.add_argument(
+        "--sample-interval-seconds", type=float, default=2.0, help="Sampling interval in seconds"
+    )  # Accept sample interval
+    parser.add_argument(
+        "--system-memory-threshold-percent", type=float, default=90.0, help="System memory pressure threshold percent"
+    )  # Accept system threshold
+    parser.add_argument(
+        "--process-rss-threshold-gb", type=float, default=None, help="Target RSS threshold in GB"
+    )  # Accept optional process RSS threshold
+    parser.add_argument(
+        "--capture-process-tree", action="store_true", default=False, help="Record recursive child process rows"
+    )  # Enable process-tree rows
+    parser.add_argument(
+        "--capture-gpu",
+        action="store_true",
+        default=False,
+        help="Record NVIDIA device-wide samples at most every 30 seconds",
+    )
+    parser.add_argument(
+        "--capture-tracemalloc", action="store_true", default=False, help="Record tracemalloc mode in summary"
+    )  # Record tracemalloc mode
+    parser.add_argument(
+        "--keep-after-target-exit-seconds",
+        type=float,
+        default=5.0,
+        help="Seconds to remain alive after target disappears",
+    )  # Accept terminal grace period
     return parser.parse_args()  # Return parsed watcher arguments
 
 
@@ -439,7 +523,9 @@ def sanitize_json_value(value: Any, depth: int = 0) -> Any:  # Normalize values 
     if isinstance(value, (list, tuple, set)):  # Normalize sequence values
         return [sanitize_json_value(item, depth + 1) for item in list(value)[:50]]  # Return bounded normalized list
     if isinstance(value, dict):  # Normalize mapping values
-        return {str(k): sanitize_json_value(v, depth + 1) for k, v in list(value.items())[:80]}  # Return bounded normalized mapping
+        return {
+            str(k): sanitize_json_value(v, depth + 1) for k, v in list(value.items())[:80]
+        }  # Return bounded normalized mapping
     return str(value)  # Return safe string representation
 
 
@@ -459,7 +545,9 @@ def append_jsonl(filepath: str, record: Dict[str, Any]) -> bool:  # Append a JSO
             file_obj.flush()  # Flush row promptly for killed-target diagnostics
         return True  # Report successful write
     except Exception as exc:  # Keep watcher alive on output errors
-        print(f"{BackgroundColors.YELLOW}[WARNING] Failed to append JSONL record to {filepath}: {exc}{Style.RESET_ALL}")  # Log persistence failure
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] Failed to append JSONL record to {filepath}: {exc}{Style.RESET_ALL}"
+        )  # Log persistence failure
         return False  # Report failed write
 
 
@@ -475,7 +563,9 @@ def atomic_write_json(filepath: str, record: Dict[str, Any]) -> bool:  # Write J
     tmp_path = None  # Track temporary file path for cleanup
     try:  # Protect atomic JSON persistence
         os.makedirs(os.path.dirname(filepath), exist_ok=True)  # Ensure destination directory exists
-        fd, tmp_path = tempfile.mkstemp(prefix=".tmp_memory_watcher_", suffix=".json", dir=os.path.dirname(filepath))  # Create temporary JSON file
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=".tmp_memory_watcher_", suffix=".json", dir=os.path.dirname(filepath)
+        )  # Create temporary JSON file
         with os.fdopen(fd, "w", encoding="utf-8") as file_obj:  # Open temporary file descriptor
             json.dump(sanitize_json_value(record), file_obj, indent=2, sort_keys=True)  # Write normalized summary JSON
             file_obj.write("\n")  # Terminate JSON with newline
@@ -484,7 +574,9 @@ def atomic_write_json(filepath: str, record: Dict[str, Any]) -> bool:  # Write J
         os.replace(tmp_path, filepath)  # Atomically replace destination file
         return True  # Report successful atomic write
     except Exception as exc:  # Keep watcher alive on summary errors
-        print(f"{BackgroundColors.YELLOW}[WARNING] Failed to write JSON file {filepath}: {exc}{Style.RESET_ALL}")  # Log atomic write failure
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] Failed to write JSON file {filepath}: {exc}{Style.RESET_ALL}"
+        )  # Log atomic write failure
         return False  # Report failed write
     finally:  # Remove leftover temporary file
         if tmp_path and os.path.exists(tmp_path):  # Verify temporary path remains after failure
@@ -494,7 +586,9 @@ def atomic_write_json(filepath: str, record: Dict[str, Any]) -> bool:  # Write J
                 pass  # Leave filesystem state unchanged on cleanup failure
 
 
-def load_phase_state(phase_state_path: str, previous_state: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:  # Load latest atomic phase state
+def load_phase_state(
+    phase_state_path: str, previous_state: Dict[str, Any]
+) -> Tuple[Dict[str, Any], Optional[str]]:  # Load latest atomic phase state
     """
     Load the latest valid phase-state JSON, preserving the previous state on transient failures.
 
@@ -523,11 +617,34 @@ def get_phase_identity(phase_state: Dict[str, Any]) -> Dict[str, Any]:  # Extrac
     :return: Compact identity mapping.
     """
 
-    fields = ["event_id", "run_id", "timestamp", "phase", "execution_mode", "dataset_identity", "dataset_source", "attack_scope", "data_source", "experiment_mode", "augmentation_ratio", "feature_set_name", "hyperparameter_mode", "classifier_name", "classifier_params_digest", "classifier_params_reference", "n_jobs", "cache_identity", "cache_reference", "event_outcome"]  # Define compact identity fields
+    fields = [
+        "event_id",
+        "run_id",
+        "timestamp",
+        "phase",
+        "execution_mode",
+        "dataset_identity",
+        "dataset_source",
+        "attack_scope",
+        "data_source",
+        "experiment_mode",
+        "augmentation_ratio",
+        "feature_set_name",
+        "hyperparameter_mode",
+        "classifier_name",
+        "classifier_params_digest",
+        "classifier_params_reference",
+        "n_jobs",
+        "cache_identity",
+        "cache_reference",
+        "event_outcome",
+    ]  # Define compact identity fields
     return {field: phase_state.get(field) for field in fields if field in phase_state}  # Return present identity fields
 
 
-def emit_phase_event(run_dir: str, event_type: str, phase_state: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> None:  # Emit watcher event row
+def emit_phase_event(
+    run_dir: str, event_type: str, phase_state: Dict[str, Any], details: Optional[Dict[str, Any]] = None
+) -> None:  # Emit watcher event row
     """
     Write a watcher event to phase_events.jsonl.
 
@@ -538,7 +655,12 @@ def emit_phase_event(run_dir: str, event_type: str, phase_state: Dict[str, Any],
     :return: None.
     """
 
-    event = {"timestamp": utc_timestamp(), "event_type": event_type, "phase_metadata": get_phase_identity(phase_state), "details": details or {}}  # Build compact event row
+    event = {
+        "timestamp": utc_timestamp(),
+        "event_type": event_type,
+        "phase_metadata": get_phase_identity(phase_state),
+        "details": details or {},
+    }  # Build compact event row
     append_jsonl(os.path.join(run_dir, "phase_events.jsonl"), event)  # Append phase event row
 
 
@@ -553,12 +675,18 @@ def summarize_cmdline(process: psutil.Process) -> Dict[str, Any]:  # Summarize c
     try:  # Protect command-line access
         cmdline = process.cmdline()  # Read process command-line list
         first_arg = os.path.basename(cmdline[0]) if cmdline else None  # Capture executable basename only
-        return {"argc": len(cmdline), "program": first_arg, "contains_target_script_literal": any("stacking.py" in str(arg) for arg in cmdline)}  # Return bounded command-line metadata
+        return {
+            "argc": len(cmdline),
+            "program": first_arg,
+            "contains_target_script_literal": any("stacking.py" in str(arg) for arg in cmdline),
+        }  # Return bounded command-line metadata
     except Exception as exc:  # Handle access-denied and disappearing children
         return {"argc": None, "program": None, "error": str(exc)}  # Return explicit unavailable summary
 
 
-def read_process_memory(process: psutil.Process) -> Dict[str, Optional[int]]:  # Read memory metrics with optional USS and swap
+def read_process_memory(
+    process: psutil.Process,
+) -> Dict[str, Optional[int]]:  # Read memory metrics with optional USS and swap
     """
     Read process memory metrics.
 
@@ -578,14 +706,25 @@ def read_process_memory(process: psutil.Process) -> Dict[str, Optional[int]]:  #
         pass  # Preserve null metrics
     try:  # Read extended memory metrics when supported
         full_info = process.memory_full_info()  # Read USS and swap metrics when available
-        uss_bytes = int(getattr(full_info, "uss", uss_bytes)) if getattr(full_info, "uss", None) is not None else uss_bytes  # Store USS bytes when available
-        swap_bytes = int(getattr(full_info, "swap", swap_bytes)) if getattr(full_info, "swap", None) is not None else swap_bytes  # Store swap bytes when available
+        uss_bytes = (
+            int(getattr(full_info, "uss", uss_bytes)) if getattr(full_info, "uss", None) is not None else uss_bytes
+        )  # Store USS bytes when available
+        swap_bytes = (
+            int(getattr(full_info, "swap", swap_bytes)) if getattr(full_info, "swap", None) is not None else swap_bytes
+        )  # Store swap bytes when available
     except Exception:  # Keep extended metrics unavailable on this platform
         pass  # Preserve null extended metrics
-    return {"rss_bytes": rss_bytes, "vms_bytes": vms_bytes, "uss_bytes": uss_bytes, "swap_bytes": swap_bytes}  # Return process memory metrics
+    return {
+        "rss_bytes": rss_bytes,
+        "vms_bytes": vms_bytes,
+        "uss_bytes": uss_bytes,
+        "swap_bytes": swap_bytes,
+    }  # Return process memory metrics
 
 
-def get_target_process(target_pid: int, expected_create_time: Optional[float]) -> Tuple[Optional[psutil.Process], Optional[str], Optional[float]]:  # Resolve target identity
+def get_target_process(
+    target_pid: int, expected_create_time: Optional[float]
+) -> Tuple[Optional[psutil.Process], Optional[str], Optional[float]]:  # Resolve target identity
     """
     Resolve the target process and verify its creation timestamp when provided.
 
@@ -597,7 +736,9 @@ def get_target_process(target_pid: int, expected_create_time: Optional[float]) -
     try:  # Resolve process by PID
         process = psutil.Process(target_pid)  # Create process handle
         actual_create_time = float(process.create_time())  # Read creation timestamp
-        if expected_create_time is not None and abs(actual_create_time - expected_create_time) > 1.0:  # Detect PID reuse by creation time
+        if (
+            expected_create_time is not None and abs(actual_create_time - expected_create_time) > 1.0
+        ):  # Detect PID reuse by creation time
             return None, "target_identity_mismatch", actual_create_time  # Treat mismatched PID as disappeared target
         return process, None, actual_create_time  # Return verified process handle
     except psutil.NoSuchProcess:  # Target PID is gone
@@ -606,7 +747,9 @@ def get_target_process(target_pid: int, expected_create_time: Optional[float]) -
         return None, f"target_unavailable:{exc}", None  # Return unavailable status
 
 
-def collect_child_process_rows(process: psutil.Process, timestamp: str, phase_state: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], int, int, int, Optional[str]]:  # Collect recursive child process metrics
+def collect_child_process_rows(
+    process: psutil.Process, timestamp: str, phase_state: Dict[str, Any]
+) -> Tuple[List[Dict[str, Any]], int, int, int, Optional[str]]:  # Collect recursive child process metrics
     """
     Collect metrics for actual child processes only.
 
@@ -644,13 +787,35 @@ def collect_child_process_rows(process: psutil.Process, timestamp: str, phase_st
                 parent_pid = child.ppid()  # Read parent PID
             except Exception:  # Keep unavailable parent PID null
                 parent_pid = None  # Store null parent PID
-            rows.append({"timestamp": timestamp, "target_pid": process.pid, "child_pid": child.pid, "parent_pid": parent_pid, "name": child_name, "status": child_status, "rss_bytes": memory.get("rss_bytes"), "vms_bytes": memory.get("vms_bytes"), "thread_count": child_threads, "cmdline_summary": summarize_cmdline(child), "phase_metadata": get_phase_identity(phase_state)})  # Append child row
+            rows.append(
+                {
+                    "timestamp": timestamp,
+                    "target_pid": process.pid,
+                    "child_pid": child.pid,
+                    "parent_pid": parent_pid,
+                    "name": child_name,
+                    "status": child_status,
+                    "rss_bytes": memory.get("rss_bytes"),
+                    "vms_bytes": memory.get("vms_bytes"),
+                    "thread_count": child_threads,
+                    "cmdline_summary": summarize_cmdline(child),
+                    "phase_metadata": get_phase_identity(phase_state),
+                }
+            )  # Append child row
         return rows, direct_count, recursive_count, nondedup_rss, None  # Return collected process-tree metrics
     except Exception as exc:  # Preserve watcher loop on process-tree errors
-        return rows, direct_count, recursive_count, nondedup_rss, str(exc)  # Return partial process-tree metrics and error
+        return (
+            rows,
+            direct_count,
+            recursive_count,
+            nondedup_rss,
+            str(exc),
+        )  # Return partial process-tree metrics and error
 
 
-def build_sample_record(args: argparse.Namespace, process: psutil.Process, phase_state: Dict[str, Any], phase_error: Optional[str]) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Optional[str]]:  # Build one sample row
+def build_sample_record(
+    args: argparse.Namespace, process: psutil.Process, phase_state: Dict[str, Any], phase_error: Optional[str]
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]], Optional[str]]:  # Build one sample row
     """
     Build one memory sample record and optional process-tree rows.
 
@@ -699,7 +864,9 @@ def build_sample_record(args: argparse.Namespace, process: psutil.Process, phase
         swap_percent = None  # Store null swap percent
         sample_error = str(exc)  # Store sampling error
     if args.capture_process_tree:  # Record child process rows only when enabled
-        child_rows, direct_count, recursive_count, nondedup_child_rss, process_tree_error = collect_child_process_rows(process, timestamp, phase_state)  # Collect process-tree rows
+        child_rows, direct_count, recursive_count, nondedup_child_rss, process_tree_error = collect_child_process_rows(
+            process, timestamp, phase_state
+        )  # Collect process-tree rows
         if process_tree_error:  # Preserve process-tree error in sample
             sample_error = process_tree_error  # Store process-tree error as sample error
     else:  # Still count children without row expansion when disabled
@@ -708,11 +875,33 @@ def build_sample_record(args: argparse.Namespace, process: psutil.Process, phase
             recursive_count = len(process.children(recursive=True))  # Count recursive child processes
         except Exception as exc:  # Capture child-count failure
             sample_error = str(exc)  # Store child-count error
-    sample = {"timestamp": timestamp, "target_pid": args.target_pid, "target_create_time": args.target_create_time, "target_status": status, "target_cpu_percent": cpu_percent, "target_rss_bytes": memory.get("rss_bytes"), "target_vms_bytes": memory.get("vms_bytes"), "target_uss_bytes": memory.get("uss_bytes"), "target_swap_bytes": memory.get("swap_bytes"), "target_thread_count": thread_count, "direct_child_process_count": direct_count, "recursive_child_process_count": recursive_count, "recursive_child_process_nondedup_rss_bytes": nondedup_child_rss, "system_available_memory_bytes": available_memory, "system_memory_used_percent": memory_percent, "system_swap_used_percent": swap_percent, "phase_metadata": get_phase_identity(phase_state), "phase_state_error": phase_error, "sampling_error": sample_error}  # Build memory sample record
+    sample = {
+        "timestamp": timestamp,
+        "target_pid": args.target_pid,
+        "target_create_time": args.target_create_time,
+        "target_status": status,
+        "target_cpu_percent": cpu_percent,
+        "target_rss_bytes": memory.get("rss_bytes"),
+        "target_vms_bytes": memory.get("vms_bytes"),
+        "target_uss_bytes": memory.get("uss_bytes"),
+        "target_swap_bytes": memory.get("swap_bytes"),
+        "target_thread_count": thread_count,
+        "direct_child_process_count": direct_count,
+        "recursive_child_process_count": recursive_count,
+        "recursive_child_process_nondedup_rss_bytes": nondedup_child_rss,
+        "system_available_memory_bytes": available_memory,
+        "system_memory_used_percent": memory_percent,
+        "system_swap_used_percent": swap_percent,
+        "phase_metadata": get_phase_identity(phase_state),
+        "phase_state_error": phase_error,
+        "sampling_error": sample_error,
+    }  # Build memory sample record
     return sample, child_rows, sample_error  # Return sample and process-tree rows
 
 
-def update_peak(summary: Dict[str, Any], sample: Dict[str, Any], phase_state: Dict[str, Any], run_dir: str) -> None:  # Update peak metrics and emit meaningful peak events
+def update_peak(
+    summary: Dict[str, Any], sample: Dict[str, Any], phase_state: Dict[str, Any], run_dir: str
+) -> None:  # Update peak metrics and emit meaningful peak events
     """
     Update summary peak fields and emit bounded peak events.
 
@@ -723,7 +912,15 @@ def update_peak(summary: Dict[str, Any], sample: Dict[str, Any], phase_state: Di
     :return: None.
     """
 
-    peak_rules = [("target_rss_bytes", "peak_target_rss_bytes", 64 * 1024 * 1024), ("target_vms_bytes", "peak_target_vms_bytes", 64 * 1024 * 1024), ("target_uss_bytes", "peak_target_uss_bytes", 64 * 1024 * 1024), ("system_memory_used_percent", "peak_system_memory_used_percent", 1.0), ("system_swap_used_percent", "peak_system_swap_used_percent", 1.0), ("target_thread_count", "peak_target_thread_count", 1), ("recursive_child_process_count", "peak_recursive_child_process_count", 1)]  # Define meaningful peak increments
+    peak_rules = [
+        ("target_rss_bytes", "peak_target_rss_bytes", 64 * 1024 * 1024),
+        ("target_vms_bytes", "peak_target_vms_bytes", 64 * 1024 * 1024),
+        ("target_uss_bytes", "peak_target_uss_bytes", 64 * 1024 * 1024),
+        ("system_memory_used_percent", "peak_system_memory_used_percent", 1.0),
+        ("system_swap_used_percent", "peak_system_swap_used_percent", 1.0),
+        ("target_thread_count", "peak_target_thread_count", 1),
+        ("recursive_child_process_count", "peak_recursive_child_process_count", 1),
+    ]  # Define meaningful peak increments
     for sample_key, peak_key, increment in peak_rules:  # Iterate peak rule definitions
         value = sample.get(sample_key)  # Read sample value
         if value is None:  # Skip unavailable values
@@ -733,12 +930,32 @@ def update_peak(summary: Dict[str, Any], sample: Dict[str, Any], phase_state: Di
             summary[peak_key] = value  # Store new peak value
             summary[f"{peak_key}_phase"] = get_phase_identity(phase_state)  # Store phase identity at peak
             if previous is None or value >= previous + increment:  # Emit only meaningful peak event increments
-                event_details = {"metric": sample_key, "previous": previous, "value": value, "rss_vms_warning": "RSS and VMS do not identify the exact allocation source."}  # Build peak event details
+                event_details = {
+                    "metric": sample_key,
+                    "previous": previous,
+                    "value": value,
+                    "rss_vms_warning": "RSS and VMS do not identify the exact allocation source.",
+                }  # Build peak event details
                 emit_phase_event(run_dir, "peak", phase_state, event_details)  # Write peak event row
-                summary.setdefault("peak_events", []).append({"timestamp": utc_timestamp(), "metric": sample_key, "previous": previous, "value": value, "phase_metadata": get_phase_identity(phase_state)})  # Store summary peak event
+                summary.setdefault("peak_events", []).append(
+                    {
+                        "timestamp": utc_timestamp(),
+                        "metric": sample_key,
+                        "previous": previous,
+                        "value": value,
+                        "phase_metadata": get_phase_identity(phase_state),
+                    }
+                )  # Store summary peak event
 
 
-def update_thresholds(args: argparse.Namespace, summary: Dict[str, Any], sample: Dict[str, Any], phase_state: Dict[str, Any], threshold_state: Dict[str, bool], run_dir: str) -> None:  # Update threshold state transitions
+def update_thresholds(
+    args: argparse.Namespace,
+    summary: Dict[str, Any],
+    sample: Dict[str, Any],
+    phase_state: Dict[str, Any],
+    threshold_state: Dict[str, bool],
+    run_dir: str,
+) -> None:  # Update threshold state transitions
     """
     Emit threshold-enter and threshold-exit events only at transitions.
 
@@ -753,9 +970,23 @@ def update_thresholds(args: argparse.Namespace, summary: Dict[str, Any], sample:
 
     rules = []  # Initialize threshold rules
     if args.system_memory_threshold_percent is not None:  # Enable system memory threshold when configured
-        rules.append(("system_memory", sample.get("system_memory_used_percent"), float(args.system_memory_threshold_percent), "percent"))  # Add system memory threshold rule
+        rules.append(
+            (
+                "system_memory",
+                sample.get("system_memory_used_percent"),
+                float(args.system_memory_threshold_percent),
+                "percent",
+            )
+        )  # Add system memory threshold rule
     if args.process_rss_threshold_gb is not None:  # Enable process RSS threshold when configured
-        rules.append(("process_rss", sample.get("target_rss_bytes"), float(args.process_rss_threshold_gb) * 1024 * 1024 * 1024, "bytes"))  # Add process RSS threshold rule
+        rules.append(
+            (
+                "process_rss",
+                sample.get("target_rss_bytes"),
+                float(args.process_rss_threshold_gb) * 1024 * 1024 * 1024,
+                "bytes",
+            )
+        )  # Add process RSS threshold rule
     for name, value, threshold, unit in rules:  # Iterate threshold rules
         if value is None:  # Skip unavailable metrics
             continue  # Continue to next threshold
@@ -763,14 +994,46 @@ def update_thresholds(args: argparse.Namespace, summary: Dict[str, Any], sample:
         previous_active = threshold_state.get(name, False)  # Read prior active state
         if active and not previous_active:  # Emit enter event only once per crossing
             threshold_state[name] = True  # Mark threshold active
-            event_details = {"threshold_name": name, "state": "enter", "value": value, "threshold": threshold, "unit": unit}  # Build threshold-enter details
+            event_details = {
+                "threshold_name": name,
+                "state": "enter",
+                "value": value,
+                "threshold": threshold,
+                "unit": unit,
+            }  # Build threshold-enter details
             emit_phase_event(run_dir, "threshold_enter", phase_state, event_details)  # Write threshold-enter event row
-            summary.setdefault("threshold_crossings", []).append({"timestamp": utc_timestamp(), "threshold_name": name, "state": "enter", "value": value, "threshold": threshold, "unit": unit, "phase_metadata": get_phase_identity(phase_state)})  # Store threshold-enter summary
+            summary.setdefault("threshold_crossings", []).append(
+                {
+                    "timestamp": utc_timestamp(),
+                    "threshold_name": name,
+                    "state": "enter",
+                    "value": value,
+                    "threshold": threshold,
+                    "unit": unit,
+                    "phase_metadata": get_phase_identity(phase_state),
+                }
+            )  # Store threshold-enter summary
         elif not active and previous_active:  # Emit exit event only once per crossing
             threshold_state[name] = False  # Mark threshold inactive
-            event_details = {"threshold_name": name, "state": "exit", "value": value, "threshold": threshold, "unit": unit}  # Build threshold-exit details
+            event_details = {
+                "threshold_name": name,
+                "state": "exit",
+                "value": value,
+                "threshold": threshold,
+                "unit": unit,
+            }  # Build threshold-exit details
             emit_phase_event(run_dir, "threshold_exit", phase_state, event_details)  # Write threshold-exit event row
-            summary.setdefault("threshold_crossings", []).append({"timestamp": utc_timestamp(), "threshold_name": name, "state": "exit", "value": value, "threshold": threshold, "unit": unit, "phase_metadata": get_phase_identity(phase_state)})  # Store threshold-exit summary
+            summary.setdefault("threshold_crossings", []).append(
+                {
+                    "timestamp": utc_timestamp(),
+                    "threshold_name": name,
+                    "state": "exit",
+                    "value": value,
+                    "threshold": threshold,
+                    "unit": unit,
+                    "phase_metadata": get_phase_identity(phase_state),
+                }
+            )  # Store threshold-exit summary
 
 
 def build_initial_summary(args: argparse.Namespace) -> Dict[str, Any]:  # Build initial summary state
@@ -781,7 +1044,38 @@ def build_initial_summary(args: argparse.Namespace) -> Dict[str, Any]:  # Build 
     :return: Summary dictionary.
     """
 
-    return {"target_pid": args.target_pid, "target_create_time": args.target_create_time, "watcher_pid": os.getpid(), "start_timestamp": utc_timestamp(), "end_timestamp": None, "target_completion_status": "running", "total_samples": 0, "peak_target_rss_bytes": None, "peak_target_vms_bytes": None, "peak_target_uss_bytes": None, "peak_system_memory_used_percent": None, "peak_system_swap_used_percent": None, "peak_target_thread_count": None, "peak_direct_child_process_count": None, "peak_recursive_child_process_count": None, "threshold_crossings": [], "peak_events": [], "sampling_errors": [], "tracemalloc_enabled": bool(args.capture_tracemalloc), "native_thread_note": "Native library threads are represented in target_thread_count when the OS exposes them through psutil.", "sleeping_entry_note": "Sleeping htop entries are not classified from appearance alone; child PIDs are recorded only from the OS process tree.", "rss_vms_warning": "RSS and VMS do not identify the exact allocation source, and non-deduplicated RSS aggregates can double count shared pages."}  # Return summary state
+    return {
+        "target_pid": args.target_pid,
+        "target_create_time": args.target_create_time,
+        "watcher_pid": os.getpid(),
+        "start_timestamp": utc_timestamp(),
+        "end_timestamp": None,
+        "target_completion_status": "running",
+        "total_samples": 0,
+        "peak_target_rss_bytes": None,
+        "peak_target_vms_bytes": None,
+        "peak_target_uss_bytes": None,
+        "peak_system_memory_used_percent": None,
+        "peak_system_swap_used_percent": None,
+        "peak_target_thread_count": None,
+        "peak_direct_child_process_count": None,
+        "peak_recursive_child_process_count": None,
+        "threshold_crossings": [],
+        "peak_events": [],
+        "sampling_errors": [],
+        "tracemalloc_enabled": bool(args.capture_tracemalloc),
+        "native_thread_note": (
+            "Native library threads are represented in target_thread_count when the OS exposes them through psutil."
+        ),
+        "sleeping_entry_note": (
+            "Sleeping htop entries are not classified from appearance alone; child PIDs are recorded only from the OS"
+            " process tree."
+        ),
+        "rss_vms_warning": (
+            "RSS and VMS do not identify the exact allocation source, and non-deduplicated RSS aggregates can double"
+            " count shared pages."
+        ),
+    }  # Return summary state
 
 
 def write_final_summary(run_dir: str, summary: Dict[str, Any], status: str) -> None:  # Write terminal summary JSON
@@ -810,6 +1104,7 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
     run_dir = os.path.abspath(args.run_dir)  # Resolve run directory
     os.makedirs(run_dir, exist_ok=True)  # Ensure watcher run directory exists
     from utils.gpu_telemetry import GpuSampler
+
     gpu_sampler = GpuSampler(getattr(args, "capture_gpu", False))
     gpu_samples_path = os.path.join(run_dir, "gpu_samples.jsonl")
     memory_samples_path = os.path.join(run_dir, "memory_samples.jsonl")  # Resolve sample output path
@@ -820,31 +1115,51 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
     summary = build_initial_summary(args)  # Build mutable summary state
     missing_since = None  # Track first target disappearance time
     final_status = "target_disappeared"  # Default final status when loop exits
-    print(f"{BackgroundColors.GREEN}[DEBUG] Memory watcher started. Target PID: {BackgroundColors.CYAN}{args.target_pid}{Style.RESET_ALL}")  # Log watcher start
-    process, identity_status, _ = get_target_process(args.target_pid, args.target_create_time)  # Resolve target once before loop
+    print(
+        f"{BackgroundColors.GREEN}[DEBUG] Memory watcher started. Target PID:"
+        f" {BackgroundColors.CYAN}{args.target_pid}{Style.RESET_ALL}"
+    )  # Log watcher start
+    process, identity_status, _ = get_target_process(
+        args.target_pid, args.target_create_time
+    )  # Resolve target once before loop
     if process is not None:  # Prime CPU percent for non-blocking deltas
         try:  # Protect CPU priming
             process.cpu_percent(interval=None)  # Prime psutil CPU percent baseline
         except Exception:  # Ignore CPU priming failure
             pass  # Continue without CPU baseline
     while True:  # Sample until target terminal condition is confirmed
-        phase_state, phase_error = load_phase_state(args.phase_state_path, phase_state)  # Read latest compact phase state
+        phase_state, phase_error = load_phase_state(
+            args.phase_state_path, phase_state
+        )  # Read latest compact phase state
         current_event_id = phase_state.get("event_id")  # Read current phase event ID
         if current_event_id is not None and current_event_id != last_phase_event_id:  # Emit phase-state event on change
-            emit_phase_event(run_dir, "phase_state", phase_state, {"phase_state_path": args.phase_state_path})  # Record observed phase transition
+            emit_phase_event(
+                run_dir, "phase_state", phase_state, {"phase_state_path": args.phase_state_path}
+            )  # Record observed phase transition
             last_phase_event_id = current_event_id  # Remember emitted phase event ID
-        process, identity_status, actual_create_time = get_target_process(args.target_pid, args.target_create_time)  # Resolve target for this sample
+        process, identity_status, actual_create_time = get_target_process(
+            args.target_pid, args.target_create_time
+        )  # Resolve target for this sample
         if process is None:  # Target is absent or no longer matches identity
             if missing_since is None:  # Record first disappearance only once
                 missing_since = time.time()  # Store disappearance timestamp
                 final_status = identity_status or "target_disappeared"  # Store final disappearance status
-                emit_phase_event(run_dir, "target_disappeared", phase_state, {"status": final_status, "actual_create_time": actual_create_time})  # Record target terminal event
-            if time.time() - missing_since >= max(0.0, float(args.keep_after_target_exit_seconds)):  # Wait configured grace period after disappearance
+                emit_phase_event(
+                    run_dir,
+                    "target_disappeared",
+                    phase_state,
+                    {"status": final_status, "actual_create_time": actual_create_time},
+                )  # Record target terminal event
+            if time.time() - missing_since >= max(
+                0.0, float(args.keep_after_target_exit_seconds)
+            ):  # Wait configured grace period after disappearance
                 break  # Exit watcher loop after terminal grace period
             time.sleep(max(0.1, float(args.sample_interval_seconds)))  # Sleep before re-reading terminal state
             continue  # Continue terminal grace loop
         missing_since = None  # Reset disappearance timer while target exists
-        sample, child_rows, sample_error = build_sample_record(args, process, phase_state, phase_error)  # Build one sample record
+        sample, child_rows, sample_error = build_sample_record(
+            args, process, phase_state, phase_error
+        )  # Build one sample record
         append_jsonl(memory_samples_path, sample)  # Write memory sample row
         for gpu_sample in gpu_sampler.sample():
             append_jsonl(gpu_samples_path, gpu_sample)  # Device-wide evidence only; no target attribution.
@@ -854,9 +1169,13 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
         summary["total_samples"] = int(summary.get("total_samples", 0)) + 1  # Increment total sample count
         if sample.get("direct_child_process_count") is not None:  # Update direct child process peak
             previous_direct = summary.get("peak_direct_child_process_count")  # Read previous direct child peak
-            summary["peak_direct_child_process_count"] = max(previous_direct or 0, int(sample.get("direct_child_process_count") or 0))  # Store direct child peak
+            summary["peak_direct_child_process_count"] = max(
+                previous_direct or 0, int(sample.get("direct_child_process_count") or 0)
+            )  # Store direct child peak
         if sample_error or phase_error:  # Store sampling or phase errors
-            summary.setdefault("sampling_errors", []).append({"timestamp": sample.get("timestamp"), "sampling_error": sample_error, "phase_state_error": phase_error})  # Append bounded error record
+            summary.setdefault("sampling_errors", []).append(
+                {"timestamp": sample.get("timestamp"), "sampling_error": sample_error, "phase_state_error": phase_error}
+            )  # Append bounded error record
         update_peak(summary, sample, phase_state, run_dir)  # Update peak summary and events
         update_thresholds(args, summary, sample, phase_state, threshold_state, run_dir)  # Update threshold transitions
         time.sleep(max(0.1, float(args.sample_interval_seconds)))  # Sleep until next sample interval
@@ -877,9 +1196,19 @@ def main():
         run_memory_watcher(args)  # Execute watcher sampling loop
     finally:  # Preserve template timing output
         finish_time = datetime.datetime.now()  # Get watcher finish time
-        print(f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}")  # Output watcher timing
-        print(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}")  # Output watcher completion message
-        (atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None)  # Register sound only when explicitly enabled
+        print(
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        )  # Output watcher timing
+        print(
+            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
+        )  # Output watcher completion message
+        (
+            atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None
+        )  # Register sound only when explicitly enabled
 
 
 if __name__ == "__main__":

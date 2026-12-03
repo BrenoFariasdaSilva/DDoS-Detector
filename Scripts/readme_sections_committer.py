@@ -54,9 +54,11 @@ Assumptions & Notes:
     - Separator between sections is standardized to 2 newlines (1 empty line)
     - Sound notification disabled on Windows platform
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -78,6 +80,7 @@ if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 
+
 # Macros:
 class BackgroundColors:  # Colors for the terminal
     CYAN = "\033[96m"  # Cyan
@@ -98,7 +101,9 @@ COMMIT_PREFIX = "DOCS: Adding the"  # Prefix for Git commit messages
 SECTION_SEPARATOR = "\n\n"  # Standardized separator between sections (2 newlines -> 1 empty line)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -150,10 +155,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -169,10 +183,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -193,9 +214,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -204,20 +232,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -231,11 +269,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -277,15 +323,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -303,8 +357,10 @@ def extract_section_names(text):
     """
 
     pattern = r"^##\s+([^\n]+)"  # Regex pattern to match level 2 headers
-    found_names = [m.group(1).strip() for m in re.finditer(pattern, text, flags=re.MULTILINE)]  # Extract all section names
-    
+    found_names = [
+        m.group(1).strip() for m in re.finditer(pattern, text, flags=re.MULTILINE)
+    ]  # Extract all section names
+
     return found_names  # Return the list of section names
 
 
@@ -319,16 +375,22 @@ def verify_markers_exist(start_name, end_name, found_names):
     """
 
     problems = []  # List to collect validation problems
-    
+
     if not start_name or not end_name:  # If either marker is not set
-        problems.append("Both START_SECTION and END_SECTION must be set to section names.")  # Add problem if markers are not set
+        problems.append(
+            "Both START_SECTION and END_SECTION must be set to section names."
+        )  # Add problem if markers are not set
 
     if start_name and start_name not in found_names:  # If START_SECTION is set but not found in the file
-        problems.append(f"START_SECTION '{start_name}' not found in {FILE_PATH.name}.")  # Add problem if START_SECTION is not found
-    
+        problems.append(
+            f"START_SECTION '{start_name}' not found in {FILE_PATH.name}."
+        )  # Add problem if START_SECTION is not found
+
     if end_name and end_name not in found_names:  # If END_SECTION is set but not found in the file
-        problems.append(f"END_SECTION '{end_name}' not found in {FILE_PATH.name}.")  # Add problem if END_SECTION is not found
-    
+        problems.append(
+            f"END_SECTION '{end_name}' not found in {FILE_PATH.name}."
+        )  # Add problem if END_SECTION is not found
+
     return problems  # Return the list of problems
 
 
@@ -342,16 +404,22 @@ def display_validation_errors(problems, found_names):
     """
 
     print(f"{BackgroundColors.RED}Validation error with START/END section markers:{Style.RESET_ALL}")
-    
+
     for p in problems:  # Print each problem in the validation
         print(f"{BackgroundColors.YELLOW}- {p}{Style.RESET_ALL}")
 
     if found_names:  # If there are any sections found, list them to help the user
-        print(f"{BackgroundColors.GREEN}Available level-2 sections in the file:{BackgroundColors.CYAN} {', '.join(found_names)}{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.GREEN}Available level-2 sections in the file:{BackgroundColors.CYAN}"
+            f" {', '.join(found_names)}{Style.RESET_ALL}"
+        )
     else:  # If no sections were found, inform the user
         print(f"{BackgroundColors.YELLOW}No level-2 sections were detected in {FILE_PATH.name}.{Style.RESET_ALL}")
 
-    print(f"{BackgroundColors.GREEN}Please set `START_SECTION` and `END_SECTION` to valid section names before running the script.{Style.RESET_ALL}")
+    print(
+        f"{BackgroundColors.GREEN}Please set `START_SECTION` and `END_SECTION` to valid section names before running"
+        f" the script.{Style.RESET_ALL}"
+    )
 
 
 def validate_markers(start_name, end_name, text):
@@ -363,7 +431,7 @@ def validate_markers(start_name, end_name, text):
     :param text: The full text content of the README file
     :return: True if validation passes, False otherwise
     """
-    
+
     verbose_output(f"{BackgroundColors.GREEN}Validating START_SECTION and END_SECTION markers...{Style.RESET_ALL}")
 
     found_names = extract_section_names(text)  # Extract all level-2 section names from the file
@@ -393,7 +461,9 @@ def run_git_commit(section_name: str):
 
     subprocess.run(["git", "-C", str(git_dir), "add", str(FILE_PATH)], check=True)  # Stage the file
 
-    verbose_output(f"{BackgroundColors.GREEN}Running Git commit with message: {BackgroundColors.CYAN}{commit_msg}{Style.RESET_ALL}")
+    verbose_output(
+        f"{BackgroundColors.GREEN}Running Git commit with message: {BackgroundColors.CYAN}{commit_msg}{Style.RESET_ALL}"
+    )
 
     subprocess.run(["git", "-C", str(git_dir), "commit", "-m", commit_msg], check=True)  # Commit the changes
 
@@ -409,19 +479,26 @@ def extract_sections_between(text, start_name, end_name):
              Each section in the list is a tuple: (name, content, start_pos, end_pos)
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Extracting sections between {BackgroundColors.CYAN}{start_name}{BackgroundColors.GREEN} and {BackgroundColors.CYAN}{end_name}{Style.RESET_ALL}")
-    
+    verbose_output(
+        f"{BackgroundColors.GREEN}Extracting sections between"
+        f" {BackgroundColors.CYAN}{start_name}{BackgroundColors.GREEN} and"
+        f" {BackgroundColors.CYAN}{end_name}{Style.RESET_ALL}"
+    )
+
     pattern = r"^##\s+([^\n]+).*?(?=^##\s|\Z)"  # Regex pattern for level 2 headers
     matches = list(re.finditer(pattern, text, flags=re.DOTALL | re.MULTILINE))  # Find all matches
     sections = [(m.group(1).strip(), m.group(0), m.start(), m.end()) for m in matches]  # Extract section details
     start_idx = next(i for i, s in enumerate(sections) if s[0] == start_name)  # Find start section index
     end_idx = next(i for i, s in enumerate(sections) if s[0] == end_name)  # Find end section index
-    selected = sections[start_idx:end_idx + 1]  # Get all sections in range (inclusive)
-    prefix = text[:selected[0][2]]  # Text before the first selected section
-    suffix = text[selected[-1][3]:]  # Text after the last selected section
-    
-    verbose_output(f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(selected)}{BackgroundColors.GREEN} sections between markers{Style.RESET_ALL}")
-    
+    selected = sections[start_idx : end_idx + 1]  # Get all sections in range (inclusive)
+    prefix = text[: selected[0][2]]  # Text before the first selected section
+    suffix = text[selected[-1][3] :]  # Text after the last selected section
+
+    verbose_output(
+        f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(selected)}{BackgroundColors.GREEN} sections between"
+        f" markers{Style.RESET_ALL}"
+    )
+
     return prefix, suffix, selected  # Return the components
 
 
@@ -435,9 +512,9 @@ def write_file(path, content):
     """
 
     verbose_output(f"{BackgroundColors.GREEN}Writing content to file: {BackgroundColors.CYAN}{path}{Style.RESET_ALL}")
-    
+
     content = content.rstrip() + "\n"  # Remove trailing whitespace and add exactly one newline
-    
+
     path.write_text(content, encoding="utf-8")  # Write the content to the file
 
 
@@ -450,18 +527,21 @@ def extract_subsections(section_content):
     """
 
     verbose_output(f"{BackgroundColors.GREEN}Verifying for subsections within section...{Style.RESET_ALL}")
-    
+
     pattern = r"^###\s+([^\n]+).*?(?=^###\s|\Z)"  # Regex pattern for level 3 headers
     matches = list(re.finditer(pattern, section_content, flags=re.DOTALL | re.MULTILINE))  # Find all subsection matches
-    
+
     if not matches:  # If no subsections found
         verbose_output(f"{BackgroundColors.YELLOW}No subsections found in this section.{Style.RESET_ALL}")
         return []  # Return empty list
-    
+
     subsections = [(m.group(1).strip(), m.group(0)) for m in matches]  # Extract subsection details (name, content)
-    
-    verbose_output(f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(subsections)}{BackgroundColors.GREEN} subsections{Style.RESET_ALL}")
-    
+
+    verbose_output(
+        f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(subsections)}{BackgroundColors.GREEN}"
+        f" subsections{Style.RESET_ALL}"
+    )
+
     return subsections  # Return the list of subsections
 
 
@@ -474,10 +554,12 @@ def extract_section_intro(section_body):
     """
 
     first_subsection_pos = section_body.find("###")  # Find the position of the first subsection marker
-    
+
     if first_subsection_pos > 0:  # If there is content before the first subsection
-        return section_body[:first_subsection_pos].rstrip("\n")  # Extract and return the introductory text with trailing newlines removed
-    
+        return section_body[:first_subsection_pos].rstrip(
+            "\n"
+        )  # Extract and return the introductory text with trailing newlines removed
+
     return ""  # Return empty string if no introductory text exists
 
 
@@ -491,10 +573,10 @@ def build_base_section_content(section_header, section_intro):
     """
 
     base_content = section_header  # Start with the section header
-    
+
     if section_intro:  # If there is introductory text
         base_content += "\n\n" + section_intro  # Add the intro with proper spacing
-    
+
     return base_content  # Return the constructed base content
 
 
@@ -509,11 +591,11 @@ def build_section_with_subsections(base_content, subsections, end_index):
     """
 
     section_content = base_content  # Start with the base section content
-    
+
     for i in range(end_index):  # Iterate through subsections up to the specified index
         sub_content = subsections[i][1].rstrip("\n")  # Get subsection content and remove trailing blank lines
         section_content += "\n\n" + sub_content  # Add the subsection with proper spacing
-    
+
     return section_content  # Return the constructed section content
 
 
@@ -526,20 +608,24 @@ def execute_git_commit_for_subsection(subsection_name):
     """
 
     commit_msg = f"{COMMIT_PREFIX} {subsection_name} subsection to {FILE_PATH.name}"  # Create the commit message
-    
+
     verbose_output(f"{BackgroundColors.GREEN}Running Git add for: {BackgroundColors.CYAN}{FILE_PATH}{Style.RESET_ALL}")
-    
+
     absolute_file_path = FILE_PATH.resolve()  # Resolve FILE_PATH to an absolute path
     git_dir = absolute_file_path.parent  # Get the directory containing the file
-    
+
     subprocess.run(["git", "-C", str(git_dir), "add", str(FILE_PATH)], check=True)  # Stage the file
-    
-    verbose_output(f"{BackgroundColors.GREEN}Running Git commit with message: {BackgroundColors.CYAN}{commit_msg}{Style.RESET_ALL}")
-    
+
+    verbose_output(
+        f"{BackgroundColors.GREEN}Running Git commit with message: {BackgroundColors.CYAN}{commit_msg}{Style.RESET_ALL}"
+    )
+
     subprocess.run(["git", "-C", str(git_dir), "commit", "-m", commit_msg], check=True)  # Commit the changes
 
 
-def commit_section_with_subsections(name, section_header, section_body, subsections, prefix, suffix, current_body, commit_count):
+def commit_section_with_subsections(
+    name, section_header, section_body, subsections, prefix, suffix, current_body, commit_count
+):
     """
     Commits a section that contains subsections by committing each subsection separately.
 
@@ -558,21 +644,40 @@ def commit_section_with_subsections(name, section_header, section_body, subsecti
     :return: Tuple of (updated_current_body, updated_commit_count)
     """
 
-    print(f"{BackgroundColors.YELLOW}Section '{BackgroundColors.CYAN}{name}{BackgroundColors.YELLOW}' contains {BackgroundColors.CYAN}{len(subsections)}{BackgroundColors.YELLOW} subsections. Committing each separately...{Style.RESET_ALL}")
+    print(
+        f"{BackgroundColors.YELLOW}Section '{BackgroundColors.CYAN}{name}{BackgroundColors.YELLOW}' contains"
+        f" {BackgroundColors.CYAN}{len(subsections)}{BackgroundColors.YELLOW} subsections. Committing each"
+        f" separately...{Style.RESET_ALL}"
+    )
 
     section_intro = extract_section_intro(section_body)  # Extract introductory text before the first subsection
-    base_section_content = build_base_section_content(section_header, section_intro)  # Build the base section content with header and intro
+    base_section_content = build_base_section_content(
+        section_header, section_intro
+    )  # Build the base section content with header and intro
     previous_sections_body = current_body  # Store the body content of all previously committed sections
 
-    for subsection_index, (subsection_name, subsection_content) in enumerate(subsections, start=1):  # Process each subsection in order (top to bottom)
-        current_section_content = build_section_with_subsections(base_section_content, subsections, subsection_index)  # Build section with all subsections up to current index
-        current_body = previous_sections_body + current_section_content + SECTION_SEPARATOR if previous_sections_body else current_section_content + SECTION_SEPARATOR  # Combine previous sections with current section
-        
+    for subsection_index, (subsection_name, subsection_content) in enumerate(
+        subsections, start=1
+    ):  # Process each subsection in order (top to bottom)
+        current_section_content = build_section_with_subsections(
+            base_section_content, subsections, subsection_index
+        )  # Build section with all subsections up to current index
+        current_body = (
+            previous_sections_body + current_section_content + SECTION_SEPARATOR
+            if previous_sections_body
+            else current_section_content + SECTION_SEPARATOR
+        )  # Combine previous sections with current section
+
         new_content = prefix + current_body + suffix  # Combine prefix, current body, and suffix
         write_file(FILE_PATH, new_content)  # Write the updated content to the file
 
         commit_count += 1  # Increment the commit counter
-        verbose_output(f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{commit_count}{BackgroundColors.BOLD}]{Style.RESET_ALL} {BackgroundColors.GREEN}Committing subsection: {BackgroundColors.CYAN}{subsection_name}{BackgroundColors.GREEN} (from section {BackgroundColors.CYAN}{name}{BackgroundColors.GREEN}){Style.RESET_ALL}")
+        verbose_output(
+            f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{commit_count}{BackgroundColors.BOLD}]{Style.RESET_ALL}"
+            f" {BackgroundColors.GREEN}Committing subsection:"
+            f" {BackgroundColors.CYAN}{subsection_name}{BackgroundColors.GREEN} (from section"
+            f" {BackgroundColors.CYAN}{name}{BackgroundColors.GREEN}){Style.RESET_ALL}"
+        )
 
         execute_git_commit_for_subsection(subsection_name)  # Execute Git add and commit for this subsection
 
@@ -598,13 +703,18 @@ def commit_whole_section(name, content, prefix, suffix, current_body, commit_cou
 
     content = content.rstrip("\n")  # Remove trailing blank lines from the section content
 
-    current_body = current_body + content + SECTION_SEPARATOR if current_body else content + SECTION_SEPARATOR  # Add the section to the document body
+    current_body = (
+        current_body + content + SECTION_SEPARATOR if current_body else content + SECTION_SEPARATOR
+    )  # Add the section to the document body
 
     new_content = prefix + current_body + suffix  # Combine prefix, current body, and suffix
     write_file(FILE_PATH, new_content)  # Write the updated content to the file
 
     commit_count += 1  # Increment the commit counter
-    verbose_output(f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{commit_count}{BackgroundColors.BOLD}]{Style.RESET_ALL} {BackgroundColors.GREEN}Committing section: {BackgroundColors.CYAN}{name}{Style.RESET_ALL}")
+    verbose_output(
+        f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{commit_count}{BackgroundColors.BOLD}]{Style.RESET_ALL}"
+        f" {BackgroundColors.GREEN}Committing section: {BackgroundColors.CYAN}{name}{Style.RESET_ALL}"
+    )
 
     run_git_commit(name)  # Commit the section
 
@@ -625,37 +735,39 @@ def process_all_sections(sections, prefix, suffix):
     total_sections = len(sections)  # Get the total number of sections
     commit_count = 0  # Initialize commit counter
 
-    verbose_output(f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{total_sections}{BackgroundColors.GREEN} sections...{Style.RESET_ALL}")
-    
-    for section_index, (name, content, *_) in enumerate(sections, start=1):  # Process each section in order (top to bottom)
+    verbose_output(
+        f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{total_sections}{BackgroundColors.GREEN}"
+        f" sections...{Style.RESET_ALL}"
+    )
+
+    for section_index, (name, content, *_) in enumerate(
+        sections, start=1
+    ):  # Process each section in order (top to bottom)
         section_header = f"## {name}"  # Construct the section header
-        section_body = content[len(section_header):].strip("\n")  # Extract the section body by removing the header
+        section_body = content[len(section_header) :].strip("\n")  # Extract the section body by removing the header
 
         subsections = extract_subsections(section_body)  # Verify if the section contains level 3 subsections (###)
 
         if subsections:  # If subsections are present, commit each subsection separately
             current_body, commit_count = commit_section_with_subsections(
-                name, section_header, section_body, subsections,
-                prefix, suffix, current_body, commit_count
+                name, section_header, section_body, subsections, prefix, suffix, current_body, commit_count
             )
         else:  # If no subsections are present, commit the entire section as one unit
-            current_body, commit_count = commit_whole_section(
-                name, content, prefix, suffix, current_body, commit_count
-            )
-            
+            current_body, commit_count = commit_whole_section(name, content, prefix, suffix, current_body, commit_count)
+
         time.sleep(3)  # Sleep for a short time between commits to ensure proper Git history
-    
+
     return commit_count  # Return the total number of commits made
 
 
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     if obj is None:  # None can't be converted
         return None  # Signal failure to convert
     if isinstance(obj, (int, float)):  # Already numeric (seconds or timestamp)
@@ -743,11 +855,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -759,41 +874,68 @@ def main():
     :return: None
     """
 
-    print(f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}README Sections Committer{BackgroundColors.GREEN} program!{Style.RESET_ALL}", end="\n\n")  # Output the welcome message
-    
+    print(
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}README Sections Committer{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        end="\n\n",
+    )  # Output the welcome message
+
     start_time = datetime.datetime.now()  # Get the start time of the program
-    
+
     file_path_str = str(FILE_PATH)  # Convert FILE_PATH to string for processing
-    
+
     if not verify_filepath_exists(file_path_str):  # If the file does not exist
-        print(f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{file_path_str}{BackgroundColors.RED} not found!{Style.RESET_ALL}")  # Output error message
+        print(
+            f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{file_path_str}{BackgroundColors.RED} not"
+            f" found!{Style.RESET_ALL}"
+        )  # Output error message
         return  # Exit the function
 
     original_text = FILE_PATH.read_text(encoding="utf-8")  # Read the original file content
 
-    if not validate_markers(START_SECTION, END_SECTION, original_text):  # If the START_SECTION and END_SECTION markers are not valid
+    if not validate_markers(
+        START_SECTION, END_SECTION, original_text
+    ):  # If the START_SECTION and END_SECTION markers are not valid
         return  # Exit the function
-    
-    print(f"{BackgroundColors.GREEN}Extracting sections between {BackgroundColors.CYAN}{START_SECTION}{BackgroundColors.GREEN} and {BackgroundColors.CYAN}{END_SECTION}{Style.RESET_ALL}")  # Output extraction message
-    
-    prefix, suffix, sections = extract_sections_between(original_text, START_SECTION, END_SECTION)  # Extract the sections between markers
-    
-    verbose_output(f"{BackgroundColors.YELLOW}Removing {BackgroundColors.CYAN}{len(sections)}{BackgroundColors.YELLOW} sections from the file...{Style.RESET_ALL}")  # Output removal message
-    
+
+    print(
+        f"{BackgroundColors.GREEN}Extracting sections between"
+        f" {BackgroundColors.CYAN}{START_SECTION}{BackgroundColors.GREEN} and"
+        f" {BackgroundColors.CYAN}{END_SECTION}{Style.RESET_ALL}"
+    )  # Output extraction message
+
+    prefix, suffix, sections = extract_sections_between(
+        original_text, START_SECTION, END_SECTION
+    )  # Extract the sections between markers
+
+    verbose_output(
+        f"{BackgroundColors.YELLOW}Removing {BackgroundColors.CYAN}{len(sections)}{BackgroundColors.YELLOW} sections"
+        f" from the file...{Style.RESET_ALL}"
+    )  # Output removal message
+
     write_file(FILE_PATH, prefix + suffix)  # Write the file without the target sections
-    
-    verbose_output(f"{BackgroundColors.GREEN}Sections removed. Starting staged commits...{Style.RESET_ALL}")  # Output staged commits start message
-    
+
+    verbose_output(
+        f"{BackgroundColors.GREEN}Sections removed. Starting staged commits...{Style.RESET_ALL}"
+    )  # Output staged commits start message
+
     commit_count = process_all_sections(sections, prefix, suffix)  # Process all sections and commit them incrementally
-    
+
     git_dir = FILE_PATH.resolve().parent  # Get the directory containing the file
     subprocess.run(["git", "-C", str(git_dir), "push"], check=True)  # Push all commits to the remote repository
-        
-    print(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}All sections and subsections committed successfully! Total commits: {BackgroundColors.CYAN}{commit_count}{Style.RESET_ALL}", end="\n\n")  # Output success message with commit count
+
+    print(
+        f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}All sections and subsections committed successfully! Total"
+        f" commits: {BackgroundColors.CYAN}{commit_count}{Style.RESET_ALL}",
+        end="\n\n",
+    )  # Output success message with commit count
 
     finish_time = datetime.datetime.now()  # Get the finish time of the program
     print(
-        f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Start time:"
+        f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time:"
+        f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+        f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
     )  # Output the start and finish times
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"

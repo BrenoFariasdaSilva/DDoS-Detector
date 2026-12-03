@@ -53,9 +53,11 @@ Assumptions & Notes:
     - Separator between functions is standardized to 3 newlines (2 empty lines)
     - Sound notification disabled on Windows platform
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -77,6 +79,7 @@ if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 
+
 # Macros:
 class BackgroundColors:  # Colors for the terminal
     CYAN = "\033[96m"  # Cyan
@@ -97,7 +100,9 @@ COMMIT_PREFIX = "FEAT: Adding the"  # Prefix for Git commit messages
 FUNCTION_SEPARATOR = "\n\n\n"  # Standardized separator between top-level functions (3 newlines -> 2 empty lines)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -149,10 +154,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -168,10 +182,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -192,9 +213,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -203,20 +231,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -230,11 +268,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -276,15 +322,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -302,20 +356,28 @@ def validate_markers(start_name, end_name, text):
     :param text: The full text content of the Python file
     :return: True if validation passes, False otherwise
     """
-    
+
     verbose_output(f"{BackgroundColors.GREEN}Validating START_FUNCTION and END_FUNCTION markers...{Style.RESET_ALL}")
 
     problems = []  # List to collect validation problems
     if not start_name or not end_name:  # If either marker is not set
-        problems.append("Both START_FUNCTION and END_FUNCTION must be set to function names.")  # Add problem if markers are not set
+        problems.append(
+            "Both START_FUNCTION and END_FUNCTION must be set to function names."
+        )  # Add problem if markers are not set
 
     pattern = r"^def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\("  # Regex pattern to find top-level function names
-    found_names = [m.group(1) for m in re.finditer(pattern, text, flags=re.MULTILINE)]  # Extract all top-level function names from the file
+    found_names = [
+        m.group(1) for m in re.finditer(pattern, text, flags=re.MULTILINE)
+    ]  # Extract all top-level function names from the file
 
     if start_name and start_name not in found_names:  # If START_FUNCTION is set but not found in the file
-        problems.append(f"START_FUNCTION '{start_name}' not found in {FILE_PATH.name}.")  # Add problem if START_FUNCTION is not found
+        problems.append(
+            f"START_FUNCTION '{start_name}' not found in {FILE_PATH.name}."
+        )  # Add problem if START_FUNCTION is not found
     if end_name and end_name not in found_names:  # If END_FUNCTION is set but not found in the file
-        problems.append(f"END_FUNCTION '{end_name}' not found in {FILE_PATH.name}.")  # Add problem if END_FUNCTION is not found
+        problems.append(
+            f"END_FUNCTION '{end_name}' not found in {FILE_PATH.name}."
+        )  # Add problem if END_FUNCTION is not found
 
     if problems:  # If there are any validation problems, print them and return False
         print(f"{BackgroundColors.RED}Validation error with START/END function markers:{Style.RESET_ALL}")
@@ -323,11 +385,19 @@ def validate_markers(start_name, end_name, text):
             print(f"{BackgroundColors.YELLOW}- {p}{Style.RESET_ALL}")
 
         if found_names:  # If there are any top-level functions found, list them to help the user
-            print(f"{BackgroundColors.GREEN}Available top-level functions in the file:{BackgroundColors.CYAN} {', '.join(found_names)}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.GREEN}Available top-level functions in the file:{BackgroundColors.CYAN}"
+                f" {', '.join(found_names)}{Style.RESET_ALL}"
+            )
         else:  # If no top-level functions were found, inform the user
-            print(f"{BackgroundColors.YELLOW}No top-level functions were detected in {FILE_PATH.name}.{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}No top-level functions were detected in {FILE_PATH.name}.{Style.RESET_ALL}"
+            )
 
-        print(f"{BackgroundColors.GREEN}Please set `START_FUNCTION` and `END_FUNCTION` to valid function names before running the script.{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.GREEN}Please set `START_FUNCTION` and `END_FUNCTION` to valid function names before"
+            f" running the script.{Style.RESET_ALL}"
+        )
         return False  # Validation failed
 
     return True  # Validation passed
@@ -350,7 +420,9 @@ def run_git_commit(function_name: str):
 
     subprocess.run(["git", "-C", str(git_dir), "add", str(absolute_file_path)], check=True)  # Stage the file
 
-    verbose_output(f"{BackgroundColors.GREEN}Running Git commit with message: {BackgroundColors.CYAN}{commit_msg}{Style.RESET_ALL}")
+    verbose_output(
+        f"{BackgroundColors.GREEN}Running Git commit with message: {BackgroundColors.CYAN}{commit_msg}{Style.RESET_ALL}"
+    )
 
     subprocess.run(["git", "-C", str(git_dir), "commit", "-m", commit_msg], check=True)  # Commit the changes
 
@@ -366,15 +438,23 @@ def extract_functions_between(text, start_name, end_name):
              Each function in the list is a tuple: (name, code, start_pos, end_pos)
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Extracting functions between {BackgroundColors.CYAN}{start_name}{BackgroundColors.GREEN} and {BackgroundColors.CYAN}{end_name}{Style.RESET_ALL}")  # Log extraction start
-    
-    pattern = r"^def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(.*?\)\s*(?:->.*?)?\s*:.*?(?=^def\s|\Z)"  # Regex pattern for top-level defs with optional return type annotations.
+    verbose_output(
+        f"{BackgroundColors.GREEN}Extracting functions between"
+        f" {BackgroundColors.CYAN}{start_name}{BackgroundColors.GREEN} and"
+        f" {BackgroundColors.CYAN}{end_name}{Style.RESET_ALL}"
+    )  # Log extraction start
+
+    pattern = (  # Regex pattern for top-level defs with optional return type annotations.
+        r"^def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(.*?\)\s*(?:->.*?)?\s*:.*?(?=^def\s|\Z)"
+    )
     name_matches = list(re.finditer(pattern, text, flags=re.MULTILINE))  # Find all name occurrences
     funcs = []  # Container for (name, code, start, end)
     for i, m in enumerate(name_matches):
         func_name = m.group(1)  # Extract function name from match group
         start_pos = m.start()  # Start index of this function definition in the text
-        end_pos = name_matches[i + 1].start() if i + 1 < len(name_matches) else len(text)  # End index (next def start or EOF)
+        end_pos = (
+            name_matches[i + 1].start() if i + 1 < len(name_matches) else len(text)
+        )  # End index (next def start or EOF)
         func_code = text[start_pos:end_pos]  # Slice function code block from start to end
         funcs.append((func_name, func_code, start_pos, end_pos))  # Append tuple for downstream processing
 
@@ -390,12 +470,15 @@ def extract_functions_between(text, start_name, end_name):
         available = [f[0] for f in funcs]  # Collect available function names for error message
         raise ValueError(f"END function '{end_name}' not found. Available: {available}")  # Inform caller
 
-    selected = funcs[start_idx:end_idx + 1]  # Select functions inclusively between markers
+    selected = funcs[start_idx : end_idx + 1]  # Select functions inclusively between markers
     prefix = text[: selected[0][2]] if selected else text  # Text before the first selected function
     suffix = text[selected[-1][3] :] if selected else ""  # Text after the last selected function
-    
-    verbose_output(f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(selected)}{BackgroundColors.GREEN} functions between markers{Style.RESET_ALL}")  # Log count
-    
+
+    verbose_output(
+        f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(selected)}{BackgroundColors.GREEN} functions"
+        f" between markers{Style.RESET_ALL}"
+    )  # Log count
+
     return prefix, suffix, selected  # Return the components
 
 
@@ -409,20 +492,20 @@ def write_file(path, content):
     """
 
     verbose_output(f"{BackgroundColors.GREEN}Writing content to file: {BackgroundColors.CYAN}{path}{Style.RESET_ALL}")
-    
+
     content = content.rstrip() + "\n"  # Remove trailing whitespace and add exactly one newline
-    
+
     path.write_text(content, encoding="utf-8")  # Write the content to the file
 
 
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     if obj is None:  # None can't be converted
         return None  # Signal failure to convert
     if isinstance(obj, (int, float)):  # Already numeric (seconds or timestamp)
@@ -510,11 +593,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -526,60 +612,94 @@ def main():
     :return: None
     """
 
-    print(f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Functions Committer{BackgroundColors.GREEN} program!{Style.RESET_ALL}", end="\n\n")  # Output the welcome message
-    
+    print(
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}Functions Committer{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        end="\n\n",
+    )  # Output the welcome message
+
     start_time = datetime.datetime.now()  # Get the start time of the program
-    
+
     file_path_str = str(FILE_PATH)  # Convert FILE_PATH to string for logging
-    
+
     if not verify_filepath_exists(file_path_str):  # If the target file does not exist, output an error message and exit
-        print(f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{file_path_str}{BackgroundColors.RED} not found!{Style.RESET_ALL}")  # Output error message
+        print(
+            f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{file_path_str}{BackgroundColors.RED} not"
+            f" found!{Style.RESET_ALL}"
+        )  # Output error message
         return  # Exit the function
-    
+
     original_text = FILE_PATH.read_text(encoding="utf-8")  # Read the original file content
 
-    if not validate_markers(START_FUNCTION, END_FUNCTION, original_text):  # If the markers are not valid, exit the function
+    if not validate_markers(
+        START_FUNCTION, END_FUNCTION, original_text
+    ):  # If the markers are not valid, exit the function
         return  # Exit the function if validation fails
 
-    print(f"{BackgroundColors.GREEN}Extracting functions between {BackgroundColors.CYAN}{START_FUNCTION}{BackgroundColors.GREEN} and {BackgroundColors.CYAN}{END_FUNCTION}{Style.RESET_ALL}")  # Output extraction message
-    
-    prefix, suffix, functions = extract_functions_between(original_text, START_FUNCTION, END_FUNCTION)  # Extract the functions between markers
-    
-    verbose_output(f"{BackgroundColors.YELLOW}Removing {BackgroundColors.CYAN}{len(functions)}{BackgroundColors.YELLOW} functions from the file...{Style.RESET_ALL}")  # Output removal message
-    
+    print(
+        f"{BackgroundColors.GREEN}Extracting functions between"
+        f" {BackgroundColors.CYAN}{START_FUNCTION}{BackgroundColors.GREEN} and"
+        f" {BackgroundColors.CYAN}{END_FUNCTION}{Style.RESET_ALL}"
+    )  # Output extraction message
+
+    prefix, suffix, functions = extract_functions_between(
+        original_text, START_FUNCTION, END_FUNCTION
+    )  # Extract the functions between markers
+
+    verbose_output(
+        f"{BackgroundColors.YELLOW}Removing {BackgroundColors.CYAN}{len(functions)}{BackgroundColors.YELLOW} functions"
+        f" from the file...{Style.RESET_ALL}"
+    )  # Output removal message
+
     write_file(FILE_PATH, prefix + suffix)  # Write the file without the target functions
-    
-    verbose_output(f"{BackgroundColors.GREEN}Functions removed. Starting staged commits...{Style.RESET_ALL}")  # Output staged commits start message
-    
+
+    verbose_output(
+        f"{BackgroundColors.GREEN}Functions removed. Starting staged commits...{Style.RESET_ALL}"
+    )  # Output staged commits start message
+
     current_body = ""  # Initialize the current body content
     total_functions = len(functions)  # Get the total number of functions
-    
-    for index, (name, code, *_) in enumerate(reversed(functions), start=1):  # Iterate through functions in reverse order with index
+
+    for index, (name, code, *_) in enumerate(
+        reversed(functions), start=1
+    ):  # Iterate through functions in reverse order with index
         code = code.strip("\n")  # Remove all surrounding blank lines safely
-        
+
         if current_body:  # If there is already content in the body
             current_body = code + FUNCTION_SEPARATOR + current_body.lstrip("\n")  # Add function with separator
         else:  # If this is the first function being added
             current_body = code + FUNCTION_SEPARATOR  # Add function with separator at the end
-            
+
         new_content = prefix + current_body + suffix  # Construct the new file content
-        
+
         write_file(FILE_PATH, new_content)  # Write the updated content to the file
-        
-        verbose_output(f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{index}{BackgroundColors.CYAN}/{BackgroundColors.YELLOW}{total_functions}{BackgroundColors.BOLD}]{Style.RESET_ALL} {BackgroundColors.GREEN}Committing function: {BackgroundColors.CYAN}{name}{Style.RESET_ALL}")  # Output commit message with progress indicator
-        
+
+        verbose_output(
+            f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{index}{BackgroundColors.CYAN}/{BackgroundColors.YELLOW}{total_functions}{BackgroundColors.BOLD}]{Style.RESET_ALL}"
+            f" {BackgroundColors.GREEN}Committing function: {BackgroundColors.CYAN}{name}{Style.RESET_ALL}"
+        )  # Output commit message with progress indicator
+
         run_git_commit(name)  # Run Git add and commit
-        
-        time.sleep(3)  # Optional: Sleep for a short time between commits to avoid overwhelming the system (adjust as needed)
+
+        time.sleep(
+            3
+        )  # Optional: Sleep for a short time between commits to avoid overwhelming the system (adjust as needed)
 
     git_dir = FILE_PATH.resolve().parent  # Get the directory containing the file
     subprocess.run(["git", "-C", str(git_dir), "push"], check=True)  # Push all commits to the remote repository
-    
-    print(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}All {len(functions)} functions committed successfully!{Style.RESET_ALL}", end="\n\n")  # Output success message
+
+    print(
+        f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}All {len(functions)} functions committed"
+        f" successfully!{Style.RESET_ALL}",
+        end="\n\n",
+    )  # Output success message
 
     finish_time = datetime.datetime.now()  # Get the finish time of the program
     print(
-        f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Start time:"
+        f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time:"
+        f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+        f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
     )  # Output the start and finish times
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"

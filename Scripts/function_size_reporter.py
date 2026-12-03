@@ -48,13 +48,14 @@ Assumptions & Notes:
     - Function size is defined as end_lineno - lineno + 1
     - Sound notification disabled on Windows platform
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
-
 
 
 import ast  # For parsing Python source files into an abstract syntax tree
@@ -68,7 +69,6 @@ import sys  # For system-specific parameters and functions
 from colorama import Style  # For coloring the terminal
 from pathlib import Path  # For handling file paths
 from typing import Optional  # For optional type hints in function signatures
-
 
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
@@ -91,10 +91,14 @@ class BackgroundColors:  # Colors for the terminal
 VERBOSE = False  # Set to True to output verbose messages
 TARGET_FILE_PATH = ""  # Path to the target Python file to analyze
 OUTPUT_FILE = None  # Output path computed at runtime from TARGET_FILE_PATH
-MIN_FUNCTION_SIZE = 0  # Minimum function size in lines to include in the report (functions smaller than this are removed)
+MIN_FUNCTION_SIZE = (
+    0  # Minimum function size in lines to include in the report (functions smaller than this are removed)
+)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -138,12 +142,14 @@ def resolve_target_path(target_file_path: Optional[str]) -> Optional[Path]:
     :return: A resolved Path object if conversion succeeds, or None if the input is invalid or empty.
     """
 
-    if target_file_path is not None and str(target_file_path).strip():  # Verify if target_file_path is not None and not empty before attempting to create a Path object
+    if (
+        target_file_path is not None and str(target_file_path).strip()
+    ):  # Verify if target_file_path is not None and not empty before attempting to create a Path object
         try:  # Attempt to create a Path object from target_file_path for further validation
             return Path(str(target_file_path))  # Return the Path object created from the target_file_path string
         except Exception:  # Handle any exceptions that occur during Path object creation
             return None  # Return None if an error occurs during Path creation
-    
+
     return None  # Return None if target_file_path is None or empty
 
 
@@ -164,10 +170,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -183,10 +198,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -207,9 +229,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -218,20 +247,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -245,11 +284,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -291,15 +338,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -330,7 +385,9 @@ def read_source_file(filepath: Path) -> str:
     :return: The full text content of the file as a UTF-8 decoded string.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Reading source file: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log the file read operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Reading source file: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+    )  # Log the file read operation
 
     return filepath.read_text(encoding="utf-8")  # Read and return the file content with UTF-8 encoding
 
@@ -344,7 +401,9 @@ def parse_ast_tree(source_text: str, filepath: Path) -> ast.Module:
     :return: The root ast.Module node of the parsed abstract syntax tree.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Parsing AST for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log the AST parsing operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Parsing AST for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+    )  # Log the AST parsing operation
 
     return ast.parse(source_text, filename=str(filepath))  # Parse the source text and return the module node
 
@@ -357,10 +416,12 @@ def build_parent_map(tree: ast.Module) -> dict:
     :return: A dictionary mapping id(child_node) to its direct parent AST node.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Building AST parent map...{Style.RESET_ALL}")  # Log the parent map construction
+    verbose_output(
+        f"{BackgroundColors.GREEN}Building AST parent map...{Style.RESET_ALL}"
+    )  # Log the parent map construction
 
     parent_map = {}  # Initialize empty dictionary to store parent relationships
-    
+
     for parent_node in ast.walk(tree):  # Walk every node in the AST tree
         for child_node in ast.iter_child_nodes(parent_node):  # Iterate over immediate children of the current node
             parent_map[id(child_node)] = parent_node  # Map the child node's id to its parent node
@@ -377,13 +438,13 @@ def get_node_end_lineno(node: ast.AST) -> int:
     """
 
     max_lineno = getattr(node, "end_lineno", None)  # Try direct end_lineno attribute first
-   
+
     if max_lineno is None:  # Verify if end_lineno was not provided by the parser
         max_lineno = getattr(node, "lineno", 0)  # Fallback to the node.lineno or zero when missing
-    
+
     for child in ast.walk(node):  # Iterate all descendant nodes to find the largest line number
         child_end = getattr(child, "end_lineno", None)  # Attempt to read child's end_lineno attribute
-        
+
         if child_end is not None:  # Verify the child provides an explicit end_lineno
             if child_end > max_lineno:  # Compare child's end with current maximum
                 max_lineno = child_end  # Update maximum when child's end is larger
@@ -404,10 +465,12 @@ def collect_class_methods(tree: ast.Module, parent_map: dict) -> dict:
     :return: A dictionary mapping "Class ClassName" keys to sorted lists of method metadata.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Collecting class methods from AST...{Style.RESET_ALL}")  # Log the class method collection operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Collecting class methods from AST...{Style.RESET_ALL}"
+    )  # Log the class method collection operation
 
     classes = {}  # Initialize empty dictionary to store class method data
-    
+
     for node in ast.walk(tree):  # Walk every node in the AST tree
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the node is a function definition
             parent_node = parent_map.get(id(node))  # Retrieve the parent node for the current function
@@ -438,10 +501,12 @@ def collect_top_level_functions(tree: ast.Module, parent_map: dict) -> list:
     :return: A list of top-level function metadata dictionaries sorted by size descending.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Collecting top-level functions from AST...{Style.RESET_ALL}")  # Log the top-level function collection operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Collecting top-level functions from AST...{Style.RESET_ALL}"
+    )  # Log the top-level function collection operation
 
     top_level = []  # Initialize empty list to store top-level function data
-    
+
     for node in ast.walk(tree):  # Walk every node in the AST tree
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the node is a function definition
             parent_node = parent_map.get(id(node))  # Retrieve the parent node for the current function
@@ -470,14 +535,18 @@ def collect_nested_functions(tree: ast.Module, parent_map: dict) -> list:
     :return: A list of nested function metadata dictionaries sorted by size descending.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Collecting nested functions from AST...{Style.RESET_ALL}")  # Log the nested function collection operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Collecting nested functions from AST...{Style.RESET_ALL}"
+    )  # Log the nested function collection operation
 
     nested = []  # Initialize empty list to store nested function data
-    
+
     for node in ast.walk(tree):  # Walk every node in the AST tree
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the node is a function definition
             parent_node = parent_map.get(id(node))  # Retrieve the parent node for the current function
-            if isinstance(parent_node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the parent is also a function definition
+            if isinstance(
+                parent_node, (ast.FunctionDef, ast.AsyncFunctionDef)
+            ):  # Verify if the parent is also a function definition
                 end_ln = get_node_end_lineno(node)  # Get best-effort end line for the nested function node
                 size = end_ln - node.lineno + 1  # Compute function size as the line span using best-effort end
                 entry = {  # Build the nested function metadata dictionary
@@ -510,17 +579,21 @@ def filter_functions_by_min_size(classes: dict, top_level: list, nested: list, m
 
     norm_min = int(min_size)  # Normalize the provided min_size to integer
 
-    top_level = [e for e in top_level if e.get("function_size", 0) >= norm_min]  # Filter out top-level functions smaller than threshold
+    top_level = [
+        e for e in top_level if e.get("function_size", 0) >= norm_min
+    ]  # Filter out top-level functions smaller than threshold
     top_level.sort(key=lambda e: e["function_size"], reverse=True)  # Sort resulting top-level functions by size desc
 
-    nested = [e for e in nested if e.get("function_size", 0) >= norm_min]  # Filter out nested functions smaller than threshold
+    nested = [
+        e for e in nested if e.get("function_size", 0) >= norm_min
+    ]  # Filter out nested functions smaller than threshold
     nested.sort(key=lambda e: e["function_size"], reverse=True)  # Sort resulting nested functions by size desc
 
     new_classes = {}  # Prepare a new mapping for classes that have remaining methods
-    
+
     for class_key, methods in classes.items():  # Iterate each class and its methods list
         filtered = [m for m in methods if m.get("function_size", 0) >= norm_min]  # Keep only methods meeting threshold
-        
+
         if filtered:  # Verify filtered list is not empty before adding to new mapping
             filtered.sort(key=lambda e: e["function_size"], reverse=True)  # Sort the filtered methods by size desc
             new_classes[class_key] = filtered  # Store the filtered and sorted list for the class
@@ -551,7 +624,9 @@ def compute_avg_function_size(classes: dict, top_level: list, nested: list, tota
         for entry in class_methods:  # Iterate each method entry inside the class methods list
             total_function_size += entry.get("function_size", 0)  # Add each class method size to accumulator
 
-    avg = (total_function_size / total_functions) if total_functions > 0 else 0  # Compute average size or zero when no functions
+    avg = (
+        (total_function_size / total_functions) if total_functions > 0 else 0
+    )  # Compute average size or zero when no functions
 
     return float(avg)  # Return the computed average as float
 
@@ -564,23 +639,35 @@ def build_report(tree: ast.Module) -> dict:
     :return: A dictionary representing the complete function size report.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Building function size report...{Style.RESET_ALL}")  # Log the report build operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Building function size report...{Style.RESET_ALL}"
+    )  # Log the report build operation
 
     parent_map = build_parent_map(tree)  # Build the parent map for the entire AST tree
     classes = collect_class_methods(tree, parent_map)  # Collect all class method metadata
     top_level = collect_top_level_functions(tree, parent_map)  # Collect all top-level function metadata
     nested = collect_nested_functions(tree, parent_map)  # Collect all nested function metadata
 
-    total_methods = sum(len(methods) for methods in classes.values())  # Compute the total method count across all classes
+    total_methods = sum(
+        len(methods) for methods in classes.values()
+    )  # Compute the total method count across all classes
     total_functions = total_methods + len(top_level) + len(nested)  # Compute the grand total across all categories
 
-    avg_function_size = compute_avg_function_size(classes, top_level, nested, total_functions)  # Compute average size using the totals
-    filtered_result = filter_functions_by_min_size(classes, top_level, nested, MIN_FUNCTION_SIZE)  # Call function to filter structures by MIN_FUNCTION_SIZE
+    avg_function_size = compute_avg_function_size(
+        classes, top_level, nested, total_functions
+    )  # Compute average size using the totals
+    filtered_result = filter_functions_by_min_size(
+        classes, top_level, nested, MIN_FUNCTION_SIZE
+    )  # Call function to filter structures by MIN_FUNCTION_SIZE
     classes, top_level, nested = filtered_result  # Unpack filtered structures replacing originals
 
-    total_methods = sum(len(methods) for methods in classes.values())  # Compute total method count across filtered classes
+    total_methods = sum(
+        len(methods) for methods in classes.values()
+    )  # Compute total method count across filtered classes
     total_functions = total_methods + len(top_level) + len(nested)  # Compute grand total across filtered categories
-    avg_function_size = compute_avg_function_size(classes, top_level, nested, total_functions)  # Recompute average for filtered set
+    avg_function_size = compute_avg_function_size(
+        classes, top_level, nested, total_functions
+    )  # Recompute average for filtered set
 
     report = {  # Build the complete report dictionary after filtering and recomputation
         "total_functions": total_functions,  # Store the total function count after filtering
@@ -602,12 +689,18 @@ def save_report(report: dict, output_path: Path) -> None:
     :return: None
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Saving report to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}")  # Log the report save operation
+    verbose_output(
+        f"{BackgroundColors.GREEN}Saving report to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
+    )  # Log the report save operation
 
-    with open(output_path, "w", encoding="utf-8") as report_file:  # Open the output file for writing with UTF-8 encoding
+    with open(
+        output_path, "w", encoding="utf-8"
+    ) as report_file:  # Open the output file for writing with UTF-8 encoding
         json.dump(report, report_file, indent=2, ensure_ascii=False)  # Serialize the report dictionary with indentation
 
-    print(f"{BackgroundColors.GREEN}Report saved to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}")  # Log the successful save confirmation
+    print(
+        f"{BackgroundColors.GREEN}Report saved to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
+    )  # Log the successful save confirmation
 
 
 def process_single_file(target_path: Optional[Path], target_file_path: str) -> bool:
@@ -620,20 +713,32 @@ def process_single_file(target_path: Optional[Path], target_file_path: str) -> b
     """
 
     if not verify_filepath_exists(target_file_path):  # Verify if the target file exists
-        print(f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{target_file_path}{BackgroundColors.RED} not found!{Style.RESET_ALL}")  # Log the missing file error
+        print(
+            f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{target_file_path}{BackgroundColors.RED}"
+            f" not found!{Style.RESET_ALL}"
+        )  # Log the missing file error
         return False  # Return False to signal early exit due to missing file
 
-    print(f"{BackgroundColors.GREEN}Analyzing file: {BackgroundColors.CYAN}{target_file_path}{Style.RESET_ALL}")  # Log the analysis start message
+    print(
+        f"{BackgroundColors.GREEN}Analyzing file: {BackgroundColors.CYAN}{target_file_path}{Style.RESET_ALL}"
+    )  # Log the analysis start message
 
-    if target_path is None:  # Verify if target_path is still None after validation, which indicates an invalid path format
+    if (
+        target_path is None
+    ):  # Verify if target_path is still None after validation, which indicates an invalid path format
         print(f"{BackgroundColors.RED}Error: Invalid TARGET_FILE_PATH: {target_file_path}{Style.RESET_ALL}")
         return False  # Return False to signal early exit due to invalid path format
 
     if not target_path.exists() or not target_path.is_file():  # Verify if the target_path exists and is a file
-        print(f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{target_path}{BackgroundColors.RED} not found or is not a file!{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.RED}Error: Target file {BackgroundColors.CYAN}{target_path}{BackgroundColors.RED} not"
+            f" found or is not a file!{Style.RESET_ALL}"
+        )
         return False  # Return False to signal early exit due to missing file or invalid file type
 
-    output_path = Path(f"./Scripts/function_size_report-{target_path.stem}.json")  # Build the output path using the target file stem
+    output_path = Path(
+        f"./Scripts/function_size_report-{target_path.stem}.json"
+    )  # Build the output path using the target file stem
     report = analyze_file(target_path)  # Analyze the single target file
     final_report = {"filename": target_path.name, **report}  # Prepend filename as first entry in the final report
     save_report(final_report, output_path)  # Save the single-file report to disk
@@ -643,10 +748,18 @@ def process_single_file(target_path: Optional[Path], target_file_path: str) -> b
     top_count = len(final_report["top-level functions"])  # Retrieve the top-level function count
     nested_count = len(final_report["nested functions"])  # Retrieve the nested function count
 
-    print(f"{BackgroundColors.GREEN}Total functions detected: {BackgroundColors.CYAN}{total}{Style.RESET_ALL}")  # Log the total function count
-    print(f"{BackgroundColors.GREEN}Class methods: {BackgroundColors.CYAN}{class_count}{Style.RESET_ALL}")  # Log the class method count
-    print(f"{BackgroundColors.GREEN}Top-level functions: {BackgroundColors.CYAN}{top_count}{Style.RESET_ALL}")  # Log the top-level function count
-    print(f"{BackgroundColors.GREEN}Nested functions: {BackgroundColors.CYAN}{nested_count}{Style.RESET_ALL}")  # Log the nested function count
+    print(
+        f"{BackgroundColors.GREEN}Total functions detected: {BackgroundColors.CYAN}{total}{Style.RESET_ALL}"
+    )  # Log the total function count
+    print(
+        f"{BackgroundColors.GREEN}Class methods: {BackgroundColors.CYAN}{class_count}{Style.RESET_ALL}"
+    )  # Log the class method count
+    print(
+        f"{BackgroundColors.GREEN}Top-level functions: {BackgroundColors.CYAN}{top_count}{Style.RESET_ALL}"
+    )  # Log the top-level function count
+    print(
+        f"{BackgroundColors.GREEN}Nested functions: {BackgroundColors.CYAN}{nested_count}{Style.RESET_ALL}"
+    )  # Log the nested function count
 
     return True  # Return True to signal successful completion of single-file processing
 
@@ -712,11 +825,15 @@ def sort_files_by_largest_function(files_data: dict) -> dict:
 
         max_sizes[fname] = max_fn_size  # Store the computed maximum function size for this file
 
-    sorted_fnames = sorted(max_sizes.items(), key=lambda kv: kv[1], reverse=True)  # Sort tuples (filename, max_size) by max_size desc
+    sorted_fnames = sorted(
+        max_sizes.items(), key=lambda kv: kv[1], reverse=True
+    )  # Sort tuples (filename, max_size) by max_size desc
 
     sorted_files = {}  # Initialize ordered mapping for sorted files to preserve JSON insertion order
     for fname, _ in sorted_fnames:  # Iterate sorted filenames in desired order
-        sorted_files[fname] = files_data[fname]  # Copy original per-file report into ordered mapping maintaining internal structure
+        sorted_files[fname] = files_data[
+            fname
+        ]  # Copy original per-file report into ordered mapping maintaining internal structure
 
     return sorted_files  # Return ordered mapping of files sorted by largest function size
 
@@ -729,18 +846,25 @@ def process_multiple_files() -> None:
     :return: None
     """
 
-    output_path = Path("./Scripts/function_size_report-general.json")  # Build the output path with the general suffix for multi-file mode
+    output_path = Path(
+        "./Scripts/function_size_report-general.json"
+    )  # Build the output path with the general suffix for multi-file mode
     python_files = discover_python_files()  # Discover all Python files in the current and Scripts directories
 
-    print(f"{BackgroundColors.GREEN}Discovered {BackgroundColors.CYAN}{len(python_files)}{BackgroundColors.GREEN} Python files for analysis.{Style.RESET_ALL}")  # Log the number of discovered files
+    print(
+        f"{BackgroundColors.GREEN}Discovered {BackgroundColors.CYAN}{len(python_files)}{BackgroundColors.GREEN} Python"
+        f" files for analysis.{Style.RESET_ALL}"
+    )  # Log the number of discovered files
 
     files_data = {}  # Initialize empty dictionary to store per-file analysis results
 
     for filepath in python_files:  # Iterate over each discovered Python file
-        print(f"{BackgroundColors.GREEN}Analyzing file: {BackgroundColors.CYAN}{filepath.name}{Style.RESET_ALL}")  # Log the current file being analyzed
+        print(
+            f"{BackgroundColors.GREEN}Analyzing file: {BackgroundColors.CYAN}{filepath.name}{Style.RESET_ALL}"
+        )  # Log the current file being analyzed
         file_report = analyze_file(filepath)  # Analyze the current Python file
         files_data[filepath.name] = file_report  # Store the per-file report under the filename key
-    
+
     sorted_files = sort_files_by_largest_function(files_data)  # Sort files by largest function size descending
 
     multi_report = {  # Build the multi-file report dictionary with sorted files mapping
@@ -750,7 +874,9 @@ def process_multiple_files() -> None:
 
     save_report(multi_report, output_path)  # Save the multi-file report to disk
 
-    print(f"{BackgroundColors.GREEN}Total files processed: {BackgroundColors.CYAN}{len(python_files)}{Style.RESET_ALL}")  # Log the total number of processed files
+    print(
+        f"{BackgroundColors.GREEN}Total files processed: {BackgroundColors.CYAN}{len(python_files)}{Style.RESET_ALL}"
+    )  # Log the total number of processed files
 
 
 def to_seconds(obj):
@@ -845,11 +971,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Execute the OS-specific sound command
         else:  # Handle unsupported operating system for sound playback
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )  # Log the unsupported OS error message
     else:  # Handle missing sound file
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )  # Log the missing sound file error message
 
 
@@ -861,11 +990,17 @@ def main():
     :return: None
     """
 
-    print(f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Function Size Reporter{BackgroundColors.GREEN} program!{Style.RESET_ALL}", end="\n\n")  # Output the welcome message
+    print(
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}Function Size Reporter{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        end="\n\n",
+    )  # Output the welcome message
 
     start_time = datetime.datetime.now()  # Get the start time of the program
 
-    target_path = resolve_target_path(TARGET_FILE_PATH)  # Resolve the configured TARGET_FILE_PATH to a validated Path object or None
+    target_path = resolve_target_path(
+        TARGET_FILE_PATH
+    )  # Resolve the configured TARGET_FILE_PATH to a validated Path object or None
 
     is_multi_file_mode = (
         TARGET_FILE_PATH is None
@@ -874,14 +1009,19 @@ def main():
     )  # Determine if multi-file mode is active based on TARGET_FILE_PATH value
 
     if not is_multi_file_mode:  # Verify if single-file mode is active
-        if not process_single_file(target_path, TARGET_FILE_PATH):  # Process the single target file and verify if it completed successfully
+        if not process_single_file(
+            target_path, TARGET_FILE_PATH
+        ):  # Process the single target file and verify if it completed successfully
             return  # Exit the main function early if single-file processing failed
     else:  # Handle multi-file mode when TARGET_FILE_PATH is None or empty
         process_multiple_files()  # Process all discovered Python files in multi-file mode
 
     finish_time = datetime.datetime.now()  # Get the finish time of the program
     print(
-        f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Start time:"
+        f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time:"
+        f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+        f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
     )  # Log the execution timing information
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
