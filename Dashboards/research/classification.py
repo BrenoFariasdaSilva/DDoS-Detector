@@ -60,6 +60,7 @@ def classification_analyses(frame, raw=None):
                 clean,
                 "label",
                 "f1-score",
+                "scatter",
                 note=f"Only F1 is persisted; {int((~valid).sum())} invalid observations excluded.",
             )
         )

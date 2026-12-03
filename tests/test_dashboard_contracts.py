@@ -40,3 +40,9 @@ def test_explainability_separate_root(tmp_path):
     assert root == tmp_path
     assert inventory.artifacts[0].dataset == "D"
     assert (root / inventory.artifacts[0].path) == artifact
+
+
+def test_cached_class_scores_not_stacked():
+    from Dashboards.research.classification import classification_analyses
+    frame = pd.DataFrame({"per_class_f1_scores": ['[{"class_label":"a","f1_score":0.9}]', '[{"class_label":"a","f1_score":0.8}]']})
+    assert classification_analyses(frame)[0].chart == "scatter"
