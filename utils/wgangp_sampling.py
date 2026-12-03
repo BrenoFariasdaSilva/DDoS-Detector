@@ -189,8 +189,8 @@ def compute_generation_counts_and_labels(args, config, class_distribution, label
     :return: Tuple of (n_per_class, labels, n).
     """
 
-    small_class_threshold = int(config.get("generation", {}).get("small_class_threshold", 100))  # Get small class threshold and cast to int
-    small_class_min_samples = int(config.get("generation", {}).get("small_class_min_samples", 10))  # Get min samples for small classes and cast to int
+    small_class_threshold = int(config.get("generation", {}).get("small_class_threshold", 100))  # noqa: F841 - preserve legacy configuration coercion
+    small_class_min_samples = int(config.get("generation", {}).get("small_class_min_samples", 10))  # noqa: F841 - preserve legacy configuration coercion
     n_per_class = None  # Initialize per-class count dictionary
     args._last_selected_original_preprocessed_num_samples = None  # Reset the percentage denominator before choosing the generation classes.
     if args.n_samples <= 1.0:  # Percentage mode: generate percentage of original dataset size (1.0 == 100%)
