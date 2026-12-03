@@ -58,13 +58,20 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
   - [Introduction](#introduction)
   - [Architecture](#architecture)
     - [Methodology-to-Code Workflow](#methodology-to-code-workflow)
-  - [Capabilities](#capabilities)
-  - [Supported Classifiers](#supported-classifiers)
+  - [Features/Capabilities](#featurescapabilities)
+    - [Supported Classifiers](#supported-classifiers)
+    - [Execution-local combined dataset reuse](#execution-local-combined-dataset-reuse)
+    - [Stacking cache statistics](#stacking-cache-statistics)
+    - [Genetic Algorithm parallelism and recovery](#genetic-algorithm-parallelism-and-recovery)
+      - [Hybrid CPU scheduling (opt-in)](#hybrid-cpu-scheduling-opt-in)
+      - [Experimental remainder-aware GA performance mode](#experimental-remainder-aware-ga-performance-mode)
+      - [Recovering the preceding parallel-GA release after this source update](#recovering-the-preceding-parallel-ga-release-after-this-source-update)
+    - [WGAN-GP isolated performance experiments](#wgan-gp-isolated-performance-experiments)
   - [Setup](#setup)
     - [Git](#git)
-        - [Linux](#linux)
-        - [macOS](#macos)
-        - [Windows](#windows)
+      - [Linux](#linux)
+      - [macOS](#macos)
+      - [Windows](#windows)
     - [Clone the Repository](#clone-the-repository)
     - [Python, Pip and Venv](#python-pip-and-venv)
       - [Linux](#linux-1)
@@ -83,12 +90,6 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
   - [Collaborators](#collaborators)
   - [License](#license)
     - [Apache License 2.0](#apache-license-20)
-    - [Execution-local combined dataset reuse](#execution-local-combined-dataset-reuse)
-    - [Genetic Algorithm parallelism and recovery](#genetic-algorithm-parallelism-and-recovery)
-      - [Hybrid CPU scheduling (opt-in)](#hybrid-cpu-scheduling-opt-in)
-      - [Experimental remainder-aware GA performance mode](#experimental-remainder-aware-ga-performance-mode)
-      - [Recovering the preceding parallel-GA release after this source update](#recovering-the-preceding-parallel-ga-release-after-this-source-update)
-    - [WGAN-GP isolated performance experiments](#wgan-gp-isolated-performance-experiments)
 
 ## Introduction
 
@@ -206,7 +207,7 @@ The paper's dashed block describes **training-only** WGAN-GP augmentation. The c
 
 Ancillary modules: `training_progress.py` and `classifier_eta.py` report progress and estimates; `utils/stacking/planning.py` builds experiment plans; `utils/stacking/run_metrics.py` aggregates run caches; `utils/stacking/shap.py` implements SHAP helpers. `Makefile` launches scripts independently.
 
-## Capabilities
+## Features/Capabilities
 
 - Dataset conversion: `dataset_converter.py` recursively converts ARFF, CSV, Parquet, TXT, PCAP, and stats inputs to ARFF, CSV, Parquet, or TXT outputs under `Converted/`.
 - Dataset description: `dataset_descriptor.py` writes dataset summaries under `Dataset_Description/`, optional preprocessing summaries, class distributions, feature statistics, t-SNE plots, and cross-dataset compatibility reports.
@@ -221,7 +222,7 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 - Data augmentation: `wgangp.py` implements conditional WGAN-GP generation for tabular flow features, with checkpoints, generated CSV output, and optional augmented-test evaluation in `stacking.py`.
 - Notifications: scripts integrate optional sound and Telegram notifications; `stacking.py` also starts an inbound Telegram listener for validated runtime control messages when configured. Standalone HPO reports recovery, durable trial milestones, final model publication and terminal outcomes via the shared outbound queue; see [HPO Telegram notifications](docs/hpo-telegram.md).
 
-## Supported Classifiers
+### Supported Classifiers
 
 `stacking.py` can instantiate these classifiers from current source/configuration:
 
@@ -230,247 +231,6 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 - Ensemble: scikit-learn `StackingClassifier`.
 
 Both `stacking.py` and `hyperparameters_optimization.py` support all 16 base classifier families through `classifiers/`. The existing default HPO schedule contains nine classifiers; the other seven, including sequence-aware LSTM, are opt-in through `--models` or YAML. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration and LSTM protocol](docs/shared-classifiers.md).
-
-## Setup
-
-This section provides instructions for installing Git, Python, Pip, Make, then to clone the repository (if not done yet) and all required project dependencies. 
-
-### Git
-
-`git` is a distributed version control system that is widely used for tracking changes in source code during software development. In this project, `git` is used to download and manage the analyzed repositories, as well as to clone the project and its submodules. To install `git`, follow the instructions below based on your operating system:
-
-##### Linux
-
-To install `git` on Linux, run:
-
-```bash
-sudo apt install git -y # For Debian-based distributions (e.g., Ubuntu)
-```
-
-##### macOS
-
-If you don't have Homebrew installed, you can install it by running the following command in your terminal:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-```
-
-To install `git` on MacOS, you can use Homebrew:
-
-```bash
-brew install git
-```
-
-##### Windows
-
-On Windows, you can download `git` from the official website [here](https://git-scm.com/downloads) and follow the installation instructions provided there.
-
-### Clone the Repository
-
-Now that git is installed, it's time to clone this repository with all required submodules, use:
-
-``` bash
-git clone --recurse-submodules https://github.com/BrenoFariasdaSilva/DDoS-Detector.git
-```
-
-If you clone without submodules (not recommended):
-
-``` bash
-git clone https://github.com/BrenoFariasdaSilva/DDoS-Detector
-cd DDoS-Detector
-```
-
-To initialize submodules manually:
-
-``` bash
-git submodule init
-git submodule update
-```
-
-### Python, Pip and Venv
-
-You must have Python 3, Pip, and the `venv` module installed.
-
-#### Linux
-
-``` bash
-sudo apt install python3 python3-pip python3-venv -y
-```
-
-#### macOS
-
-``` bash
-brew install python3
-```
-
-#### Windows
-
-If you do not have Chocolatey installed, you can install it by running the following command in an **elevated PowerShell (Run as Administrator)**:
-
-```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
-```
-
-Once Chocolatey is installed, you can install Python using:
-
-``` bash
-choco install python3
-```
-
-Or download the installer from the official website [here](https://www.python.org/downloads/windows/) and follow the installation instructions provided there. Make sure to check the option "Add Python to PATH" during installation ans restart your terminal/computer.
-
-### Make 
-
-`Make` is used to run automated tasks defined in the project's Makefile, such as setting up environments, executing scripts, and managing Python dependencies.
-
-#### Linux
-
-``` bash
-sudo apt install make -y
-```
-
-#### macOS
-
-``` bash
-brew install make
-```
-
-#### Windows
-
-Available via Cygwin, MSYS2, or WSL.
-
-### Dependencies/Requirements
-
-1. Install the project dependencies with the following command:
-
-   ```bash
-   cd DDoS-Detector # Only if not in the repository root directory yet
-   make dependencies
-   ```
-
-   This command creates the project virtual environment in `venv/`, installs the pinned Python dependencies in that environment, and automatically provisions and checks Chromium for table-image exports. Every existing Make execution target uses this dependency setup; no separate `playwright install chromium` command is required.
-
-   **Automatic table-image setup (Linux, macOS and Windows):** the shared renderer uses the active virtual environment's interpreter and stores Playwright-managed browser binaries in `venv/playwright-browsers/`. A real headless screenshot verifies the installed revision before an experiment starts. If it is missing or incompatible, the setup installs the matching Chromium version. Concurrent experiments serialize browser installation with a file lock. On Linux, missing system libraries are installed when the process has root or non-interactive sudo access. No password prompt is attempted by detached jobs.
-
-   When a browser download or system-library installation is restricted, a working system Chromium/Chrome/Edge is tried; otherwise the verified browser-free PNG renderer preserves the displayed table values, headers and row striping (CSS-specific styling may differ). If a browser stops working during a run, the exporter automatically switches to the browser-free renderer. The PNG is validated and atomically replaces its destination only after successful rendering. CSV/model generation and experiment settings are unchanged.
-
-   Direct invocations such as `venv/bin/python pca.py` (Windows: `venv\Scripts\python.exe pca.py`) also check rendering before computation; imported exporters check lazily. For supported operating systems and browser networking requirements, see [Playwright's browser documentation](https://playwright.dev/python/docs/browsers). Browser setup cannot bypass network restrictions, administrator policy, insufficient disk space or unsupported operating systems. Other project dependencies retain their existing platform requirements.
-
-   The rendering setup can be independently verified using `venv/bin/python -m utils.table_images` (Windows: `venv\Scripts\python.exe -m utils.table_images`). Regression tests run with `venv/bin/python -m unittest discover -s tests -p test_table_images.py -v`. The portability workflow checks managed Chromium installation and PNG exports in clean Linux, macOS and Windows virtual environments.
-
-Download supported benchmark datasets:
-
-```bash
-make download_datasets
-```
-
-`download_datasets.sh` currently downloads CICDDoS2019 (`CSV-01-12.zip`, `CSV-03-11.zip`) into `Datasets/CICDDoS2019` and CIC-IDS-2017 labelled flows into `Datasets/CICIDS2017`, using `wget` and `unzip`.
-
-Manual dataset layout example:
-
-```text
-Datasets/
-  CICDDoS2019/
-    01-12/
-    03-11/
-  CICIDS2017/
-    TrafficLabelling/
-```
-
-## Usage
-
-Make targets verified against the current `Makefile`:
-
-```bash
-make dataset_converter
-make dataset_descriptor
-make genetic_algorithm
-make extratrees
-make pca
-make rfe
-make hyperparameters_optimization
-make stacking
-make stacking ARGS="--combined-files --dataset-path ./Datasets/CICDDoS2019/01-12 --disable-augmentation --disable-automl"
-make stacking-full
-make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
-```
-
-Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combination`, `--only-combination`, and `--disable-explainability`.
-
-Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
-
-### Completed model retention
-
-By default, completed classifier binaries are omitted only after their cache row and per-run confusion-matrix evidence are durable, all metrics validate, and no configured consumer requires the fitted artifact. The fitted instance is still used for prediction and metrics. PCA and AutoML artifacts are unaffected. Use `--keep-trained-models` (or `stacking.keep_trained_models: true`) to retain completed classifiers; `--discard-completed-models` restores the default. Historical model recovery, skip-train reuse, baseline explainability, explicit artifact requirements, unknown modes, and incomplete evidence retain the model.
-
-To retire already exported classifier binaries, stop **all** training, explainability, inference, and artifact readers/writers for that dataset, including older script versions and other checkouts. The session lock coordinates only this version in this checkout. Preview first, then apply only after reviewing every candidate:
-
-```bash
-python stacking.py --dataset-path ./Datasets/CICDDoS2019/01-12/ \
-  --disable-model-recovery --disable-explainability \
-  --discard-completed-models --prune-completed-models preview
-
-python stacking.py --dataset-path ./Datasets/CICDDoS2019/01-12/ \
-  --disable-model-recovery --disable-explainability \
-  --discard-completed-models --prune-completed-models apply
-```
-
-Pruning is fail-closed: it preserves results, caches, backups, matrices, PCA, and AutoML artifacts, and deletes only uniquely referenced, hash-verified classifier binaries with matching primary/backup rows and complete evidence. A receipt is retained before deletion. Artifact-dependent analysis after pruning may require retraining.
-
-## Results
-
-Major results below use only the CICDDoS2019 `01-12` combined-files multi-class Run 1 stacking cache, with 13 labels: BENIGN, DrDoS_DNS, DrDoS_LDAP, DrDoS_MSSQL, DrDoS_NTP, DrDoS_NetBIOS, DrDoS_SNMP, DrDoS_SSDP, DrDoS_UDP, Syn, TFTP, UDP-lag, and WebDDoS.
-
-| Rank | Feature Set | Classifier | Hyperparameters | F1-Score | Accuracy | Precision | Recall | FPR | FNR | Features | Runtime (s) |
-| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | RFE Features | LSTM | Default | 0.894754 | 0.907271 | 0.909585 | 0.907271 | 0.007285 | 0.092729 | 10 | 9,909 |
-| 2 | GA Features | LSTM | Default | 0.890487 | 0.899561 | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 20 | 584 |
-| 3 | Extra Trees Features | LSTM | Default | 0.882844 | 0.891874 | 0.895705 | 0.891874 | 0.008303 | 0.108126 | 20 | 14,407 |
-| 4 | Full Features | Random Forest | Default | 0.876252 | 0.881026 | 0.876501 | 0.881026 | 0.009991 | 0.118974 | 70 | 8,879 |
-| 5 | Full Features | Random Forest | Optimized | 0.875035 | 0.888302 | 0.888312 | 0.888302 | 0.009790 | 0.111698 | 70 | 2,890 |
-
-Best F1-Score and best Accuracy are the same Run 1 configuration: **LSTM with RFE Features and Default Hyperparameters**. The strongest optimized-hyperparameter row is **Random Forest with Full Features**, with **0.875035 F1-Score** and **0.888302 Accuracy**.
-
-See [RESULTS.md](RESULTS.md) for feature-selection artifacts, detailed top-results tables, and reproducibility context.
-
-## How to Cite?
-
-If you use DDoS-Detector in your research, cite:
-
-```bibtex
-@misc{softwareDDoS-Detector:2025,
-  title = {A Framework for DDoS Attack Detection Using Hyperparameter Optimization, WGAN-GP-Based Data Augmentation, Feature Extraction via Genetic Algorithms, RFE, PCA, Extra Trees, Ensemble Classifiers, and Multi-Dataset Evaluation},
-  author = {Breno Farias da Silva},
-  year = {2025},
-  howpublished = {https://github.com/BrenoFariasdaSilva/DDoS-Detector},
-  note = {Accessed on October 6, 2026}
-}
-```
-
-`main.bib` also contains a BibTeX entry for this project.
-
-## Contributing
-
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for commit standards and pull request guidance.
-
-## Collaborators
-
-<table>
-  <tr>
-    <td align="center">
-      <a href="https://github.com/BrenoFariasdaSilva" title="Breno Farias da Silva (Founder)">
-        <img src="https://github.com/BrenoFariasdaSilva.png" width="100px;" alt="Breno Farias da Silva (Founder)"/><br>
-        <sub><b>Breno Farias da Silva</b></sub>
-      </a>
-    </td>
-  </tr>
-</table>
-
-## License
-
-### Apache License 2.0
-
-This project is licensed under the [Apache License 2.0](LICENSE).
 
 ### Execution-local combined dataset reuse
 
@@ -484,6 +244,11 @@ The default `stacking.memory_management.reuse_combined_preprocessing: true` avoi
 - Disk storage increases during execution; check available space on the spill filesystem, including space for one original snapshot, one candidate population, one run split, one active augmented matrix pair, transient feature arrays and model artifacts. Initial CSV preprocessing/concatenation still requires memory. Memory mapping reduces anonymous allocations but does not impose a hard RSS or swap limit.
 
 The existing `stacking-full` command is unchanged. For regression testing, run `OMP_NUM_THREADS=1 venv/bin/python -m unittest discover -s tests -p 'test_stacking_combined_data_reuse.py' -v`.
+
+### Stacking cache statistics
+
+Cache-wide stacking comparisons, including a report-only CLI, are documented in
+[Stacking cache statistics](docs/stacking-cache-statistics.md).
 
 ### Genetic Algorithm parallelism and recovery
 
@@ -673,5 +438,244 @@ not production CLI/configuration options and must not be used to publish or
 migrate production artifacts. See [WGAN-GP performance experiments](docs/WGANGP-performance-experiments.md)
 for the comparison commands, limits, and release gates.
 
-Cache-wide stacking comparisons, including a report-only CLI, are documented in
-[Stacking cache statistics](docs/stacking-cache-statistics.md).
+## Setup
+
+This section provides instructions for installing Git, Python, Pip, Make, then to clone the repository (if not done yet) and all required project dependencies. 
+
+### Git
+
+`git` is a distributed version control system that is widely used for tracking changes in source code during software development. In this project, `git` is used to download and manage the analyzed repositories, as well as to clone the project and its submodules. To install `git`, follow the instructions below based on your operating system:
+
+#### Linux
+
+To install `git` on Linux, run:
+
+```bash
+sudo apt install git -y # For Debian-based distributions (e.g., Ubuntu)
+```
+
+#### macOS
+
+If you don't have Homebrew installed, you can install it by running the following command in your terminal:
+
+```bash
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+```
+
+To install `git` on MacOS, you can use Homebrew:
+
+```bash
+brew install git
+```
+
+#### Windows
+
+On Windows, you can download `git` from the official website [here](https://git-scm.com/downloads) and follow the installation instructions provided there.
+
+### Clone the Repository
+
+Now that git is installed, it's time to clone this repository with all required submodules, use:
+
+``` bash
+git clone --recurse-submodules https://github.com/BrenoFariasdaSilva/DDoS-Detector.git
+```
+
+If you clone without submodules (not recommended):
+
+``` bash
+git clone https://github.com/BrenoFariasdaSilva/DDoS-Detector
+cd DDoS-Detector
+```
+
+To initialize submodules manually:
+
+``` bash
+git submodule init
+git submodule update
+```
+
+### Python, Pip and Venv
+
+You must have Python 3, Pip, and the `venv` module installed.
+
+#### Linux
+
+``` bash
+sudo apt install python3 python3-pip python3-venv -y
+```
+
+#### macOS
+
+``` bash
+brew install python3
+```
+
+#### Windows
+
+If you do not have Chocolatey installed, you can install it by running the following command in an **elevated PowerShell (Run as Administrator)**:
+
+```powershell
+Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+```
+
+Once Chocolatey is installed, you can install Python using:
+
+``` bash
+choco install python3
+```
+
+Or download the installer from the official website [here](https://www.python.org/downloads/windows/) and follow the installation instructions provided there. Make sure to check the option "Add Python to PATH" during installation ans restart your terminal/computer.
+
+### Make 
+
+`Make` is used to run automated tasks defined in the project's Makefile, such as setting up environments, executing scripts, and managing Python dependencies.
+
+#### Linux
+
+``` bash
+sudo apt install make -y
+```
+
+#### macOS
+
+``` bash
+brew install make
+```
+
+#### Windows
+
+Available via Cygwin, MSYS2, or WSL.
+
+### Dependencies/Requirements
+
+1. Install the project dependencies with the following command:
+
+   ```bash
+   cd DDoS-Detector # Only if not in the repository root directory yet
+   make dependencies
+   ```
+
+   This command creates the project virtual environment in `venv/`, installs the pinned Python dependencies in that environment, and automatically provisions and checks Chromium for table-image exports. Every existing Make execution target uses this dependency setup; no separate `playwright install chromium` command is required.
+
+   **Automatic table-image setup (Linux, macOS and Windows):** the shared renderer uses the active virtual environment's interpreter and stores Playwright-managed browser binaries in `venv/playwright-browsers/`. A real headless screenshot verifies the installed revision before an experiment starts. If it is missing or incompatible, the setup installs the matching Chromium version. Concurrent experiments serialize browser installation with a file lock. On Linux, missing system libraries are installed when the process has root or non-interactive sudo access. No password prompt is attempted by detached jobs.
+
+   When a browser download or system-library installation is restricted, a working system Chromium/Chrome/Edge is tried; otherwise the verified browser-free PNG renderer preserves the displayed table values, headers and row striping (CSS-specific styling may differ). If a browser stops working during a run, the exporter automatically switches to the browser-free renderer. The PNG is validated and atomically replaces its destination only after successful rendering. CSV/model generation and experiment settings are unchanged.
+
+   Direct invocations such as `venv/bin/python pca.py` (Windows: `venv\Scripts\python.exe pca.py`) also check rendering before computation; imported exporters check lazily. For supported operating systems and browser networking requirements, see [Playwright's browser documentation](https://playwright.dev/python/docs/browsers). Browser setup cannot bypass network restrictions, administrator policy, insufficient disk space or unsupported operating systems. Other project dependencies retain their existing platform requirements.
+
+   The rendering setup can be independently verified using `venv/bin/python -m utils.table_images` (Windows: `venv\Scripts\python.exe -m utils.table_images`). Regression tests run with `venv/bin/python -m unittest discover -s tests -p test_table_images.py -v`. The portability workflow checks managed Chromium installation and PNG exports in clean Linux, macOS and Windows virtual environments.
+
+Download supported benchmark datasets:
+
+```bash
+make download_datasets
+```
+
+`download_datasets.sh` currently downloads CICDDoS2019 (`CSV-01-12.zip`, `CSV-03-11.zip`) into `Datasets/CICDDoS2019` and CIC-IDS-2017 labelled flows into `Datasets/CICIDS2017`, using `wget` and `unzip`.
+
+Manual dataset layout example:
+
+```text
+Datasets/
+  CICDDoS2019/
+    01-12/
+    03-11/
+  CICIDS2017/
+    TrafficLabelling/
+```
+
+## Usage
+
+Make targets verified against the current `Makefile`:
+
+```bash
+make dataset_converter
+make dataset_descriptor
+make dashboards
+make genetic_algorithm
+make extratrees
+make pca
+make rfe
+make hyperparameters_optimization
+make stacking
+make stacking ARGS="--combined-files --dataset-path ./Datasets/CICDDoS2019/01-12 --disable-augmentation --disable-automl"
+make stacking-full
+make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
+```
+
+Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combination`, `--only-combination`, and `--disable-explainability`.
+
+Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
+
+### Completed model retention
+
+By default, completed classifier binaries are omitted only after their cache row and per-run confusion-matrix evidence are durable, all metrics validate, and no configured consumer requires the fitted artifact. The fitted instance is still used for prediction and metrics. PCA and AutoML artifacts are unaffected. Use `--keep-trained-models` (or `stacking.keep_trained_models: true`) to retain completed classifiers; `--discard-completed-models` restores the default. Historical model recovery, skip-train reuse, baseline explainability, explicit artifact requirements, unknown modes, and incomplete evidence retain the model.
+
+To retire already exported classifier binaries, stop **all** training, explainability, inference, and artifact readers/writers for that dataset, including older script versions and other checkouts. The session lock coordinates only this version in this checkout. Preview first, then apply only after reviewing every candidate:
+
+```bash
+python stacking.py --dataset-path ./Datasets/CICDDoS2019/01-12/ \
+  --disable-model-recovery --disable-explainability \
+  --discard-completed-models --prune-completed-models preview
+
+python stacking.py --dataset-path ./Datasets/CICDDoS2019/01-12/ \
+  --disable-model-recovery --disable-explainability \
+  --discard-completed-models --prune-completed-models apply
+```
+
+Pruning is fail-closed: it preserves results, caches, backups, matrices, PCA, and AutoML artifacts, and deletes only uniquely referenced, hash-verified classifier binaries with matching primary/backup rows and complete evidence. A receipt is retained before deletion. Artifact-dependent analysis after pruning may require retraining.
+
+## Results
+
+Major results below use only the CICDDoS2019 `01-12` combined-files multi-class Run 1 stacking cache, with 13 labels: BENIGN, DrDoS_DNS, DrDoS_LDAP, DrDoS_MSSQL, DrDoS_NTP, DrDoS_NetBIOS, DrDoS_SNMP, DrDoS_SSDP, DrDoS_UDP, Syn, TFTP, UDP-lag, and WebDDoS.
+
+| Rank | Feature Set | Classifier | Hyperparameters | F1-Score | Accuracy | Precision | Recall | FPR | FNR | Features | Runtime (s) |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | RFE Features | LSTM | Default | 0.894754 | 0.907271 | 0.909585 | 0.907271 | 0.007285 | 0.092729 | 10 | 9,909 |
+| 2 | GA Features | LSTM | Default | 0.890487 | 0.899561 | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 20 | 584 |
+| 3 | Extra Trees Features | LSTM | Default | 0.882844 | 0.891874 | 0.895705 | 0.891874 | 0.008303 | 0.108126 | 20 | 14,407 |
+| 4 | Full Features | Random Forest | Default | 0.876252 | 0.881026 | 0.876501 | 0.881026 | 0.009991 | 0.118974 | 70 | 8,879 |
+| 5 | Full Features | Random Forest | Optimized | 0.875035 | 0.888302 | 0.888312 | 0.888302 | 0.009790 | 0.111698 | 70 | 2,890 |
+
+Best F1-Score and best Accuracy are the same Run 1 configuration: **LSTM with RFE Features and Default Hyperparameters**. The strongest optimized-hyperparameter row is **Random Forest with Full Features**, with **0.875035 F1-Score** and **0.888302 Accuracy**.
+
+See [RESULTS.md](RESULTS.md) for feature-selection artifacts, detailed top-results tables, and reproducibility context.
+
+## How to Cite?
+
+If you use DDoS-Detector in your research, cite:
+
+```bibtex
+@misc{softwareDDoS-Detector:2025,
+  title = {A Framework for DDoS Attack Detection Using Hyperparameter Optimization, WGAN-GP-Based Data Augmentation, Feature Extraction via Genetic Algorithms, RFE, PCA, Extra Trees, Ensemble Classifiers, and Multi-Dataset Evaluation},
+  author = {Breno Farias da Silva},
+  year = {2025},
+  howpublished = {https://github.com/BrenoFariasdaSilva/DDoS-Detector},
+  note = {Accessed on October 6, 2026}
+}
+```
+
+`main.bib` also contains a BibTeX entry for this project.
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for commit standards and pull request guidance.
+
+## Collaborators
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/BrenoFariasdaSilva" title="Breno Farias da Silva (Founder)">
+        <img src="https://github.com/BrenoFariasdaSilva.png" width="100px;" alt="Breno Farias da Silva (Founder)"/><br>
+        <sub><b>Breno Farias da Silva</b></sub>
+      </a>
+    </td>
+  </tr>
+</table>
+
+## License
+
+### Apache License 2.0
+
+This project is licensed under the [Apache License 2.0](LICENSE).
