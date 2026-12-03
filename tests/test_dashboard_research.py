@@ -109,3 +109,9 @@ def test_confusion_matrix_preserves_label_order():
     result = classification_analyses(frame)[0]
     assert result.chart == "heatmap"
     assert list(result.frame.columns) == ["true_label", "b", "a"]
+
+
+def test_pareto_retains_ties_and_excludes_dominated():
+    from results_dashboard.research.pareto import nondominated
+
+    assert nondominated([1, 1, 1, 2, 3], [0.8, 0.8, 0.7, 0.8, 0.9]) == [True, True, False, False, True]
