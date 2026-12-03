@@ -6,6 +6,7 @@ import pandas as pd
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.structured import payload
+from Dashboards.research.feature_payload import selected_names
 
 
 def feature_sets(frame, raw=None):
@@ -20,13 +21,9 @@ def feature_sets(frame, raw=None):
             "features_list",
             "selected_features",
         ):
-            value = payload(row.get(column))
-            if (
-                isinstance(value, list)
-                and value
-                and all(isinstance(item, str) for item in value)
-            ):
-                selections[str(index)] = set(value)
+            names = selected_names(row.get(column), legacy=column == "features_list")
+            if names:
+                selections[str(index)] = names
                 break
     if {"feature_name", "selected"}.issubset(frame.columns):
         selected = frame[frame.selected.astype(str).str.casefold().isin({"true", "1"})]
