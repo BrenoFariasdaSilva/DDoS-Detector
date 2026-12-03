@@ -216,3 +216,17 @@ def test_plan_records_reuse_runtime_identity_builder():
     assert rows[0]["cache_identity"][1] == "Original Combined Files"
     assert rows[1]["cache_identity"][1] == "TrainingAugmented@25%_CombinedFiles"
     assert rows[1]["skip"] and rows[1]["experiment_run"] == 2
+
+
+def test_runtime_plan_scope_must_match_observation_root():
+    from Dashboards.research.runtime_coverage import runtime_coverage
+
+    frame = canonical_fixture()
+    records = [{"cache_family": "f", "experiment_run": 1,
+                "cache_identity": __import__("json").loads(frame.cache_identity.iloc[0])}]
+    plan = {"schema_version": 1, "plan_kind": "runtime_stacking_plan", "cache_family": "f",
+            "experiment_run": 1, "execution_mode": "separate_files", "records": records}
+    plan_path = "D/Stacking/Dashboard_Plans/p.plan_meta.json"
+    assert runtime_coverage(plan, frame, plan_path, "D/Stacking/Statistics/Observations.csv").status.tolist() == ["completed"]
+    with pytest.raises(ValueError, match="different source roots"):
+        runtime_coverage(plan, frame, plan_path, "Other/Stacking/Statistics/Observations.csv")
