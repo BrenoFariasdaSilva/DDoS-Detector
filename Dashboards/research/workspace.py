@@ -7,8 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from Dashboards.catalog import Artifact
-from Dashboards.provenance import verified_member
-from Dashboards.readers import parse_artifact_table, read_json, read_table
+from Dashboards.readers import read_json, read_table
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.pca_stability import stability_analyses
 from Dashboards.research.metric_relationships import metric_relationships
@@ -16,7 +15,7 @@ from Dashboards.research.telemetry_collection import telemetry_collection
 from Dashboards.research.coverage import coverage
 from Dashboards.research.runtime_coverage import runtime_coverage, same_plan_scope
 from Dashboards.research.features import agreement, feature_sets
-from Dashboards.research.identity import canonical_observations
+from Dashboards.research.observation_snapshot import verified_observation_frame
 from Dashboards.research.render import render_analyses
 from Dashboards.research.source_comparisons import source_analyses
 
@@ -31,18 +30,7 @@ def load_complete_table(root, artifact):
 
 def observation_frame(root, artifact):
     """Require the production exporter manifest and canonical observation schema."""
-    parts = Path(artifact.path).parts
-    index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
-    manifest = Path(*parts[: index + 1], "Manifest.csv").as_posix()
-    table = parse_artifact_table(
-        verified_member(root, manifest, artifact.path), artifact.path
-    )
-    if table.truncated:
-        raise ValueError("Observation report is truncated")
-    frame = pd.DataFrame(table.rows, columns=table.columns)
-    if not canonical_observations(frame) and not frame.empty:
-        raise ValueError("No unambiguous canonical observation set")
-    return frame
+    return verified_observation_frame(root, artifact.path)
 
 
 def research_workspace(root: Path, artifacts: list[Artifact]) -> None:

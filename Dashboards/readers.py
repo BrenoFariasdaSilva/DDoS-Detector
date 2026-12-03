@@ -158,11 +158,14 @@ def is_top_features_report(relative: str) -> bool:
     )
 
 
-def parse_artifact_table(content: bytes, relative: str) -> Table:
+def parse_artifact_table(
+    content: bytes, relative: str, *, max_rows: int = MAX_ROWS
+) -> Table:
     """Parse a persisted CSV using its explicitly supported schema."""
     return parse_table(
         content,
         allow_feature_index=is_top_features_report(relative),
+        max_rows=max_rows,
     )
 
 
