@@ -1,6 +1,8 @@
 """Bounded CSV schema screening; unknown artifacts remain visible as inventory."""
 import csv
 import io
+import os
+import stat
 from pathlib import Path
 
 STACKING_SIGNATURES = (
@@ -26,8 +28,15 @@ def screened_kind(path, producer, kind):
     if producer != "stacking" or kind != "csv":
         return kind
     try:
-        with Path(path).open("rb") as stream:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with os.fdopen(os.open(Path(path), flags), "rb") as stream:
+            before = os.fstat(stream.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                return "unrecognized_csv"
             prefix = stream.read(65537)
+            after = os.fstat(stream.fileno())
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            return "unrecognized_csv"
         # A complete first line must be present, unless this is a complete short file.
         if len(prefix) > 65536 and b"\n" not in prefix[:65536]:
             return "unrecognized_csv"
