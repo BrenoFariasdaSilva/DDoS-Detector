@@ -162,3 +162,14 @@ def test_explainability_compares_ranks_not_raw_scales():
                           "model_importance": [30, 20, 10]})
     result = explainability_analyses(frame)[-1].frame
     assert result.loc[0, "model_importance"] == -1
+
+
+def test_descriptor_compatibility_counts():
+    from Dashboards.research.dataset_compatibility import compatibility_analyses
+    from Dashboards.catalog import classify
+
+    frame = pd.DataFrame({"Dataset A": ["a"], "Dataset B": ["b"], "N Common Features": [4],
+                          "N Extra Features in A": [2], "N Extra Features in B": [2]})
+    data = compatibility_analyses(frame)[0].frame
+    assert data.jaccard.iloc[0] == 0.5 and data.union_features.iloc[0] == 8
+    assert classify("D/Cross_description.csv")[0] == "descriptor"
