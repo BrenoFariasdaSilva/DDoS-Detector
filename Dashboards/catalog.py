@@ -34,6 +34,7 @@ PRODUCER_MARKERS = (
     ("stacking", "stacking"),
     ("automl", "stacking"),
     ("explainability", "stacking"),
+    ("memory_watch", "stacking"),
     ("hyperparameter_optimization", "hpo"),
     ("classifiers_hyperparameters", "hpo"),
     ("genetic_algorithm", "ga"),
@@ -132,6 +133,11 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
         len(parts) - 1,
     )
     dataset = "/".join(parts[:scope_end]) or "Root dataset"
+
+    if "memory_watch" in directories:
+        if name in {"phase_events.jsonl", "memory_samples.jsonl"}:
+            return "stacking", "Memory watcher diagnostics", "jsonl"
+        return None
 
     if "explainability" in directories:
         index = directories.index("explainability")

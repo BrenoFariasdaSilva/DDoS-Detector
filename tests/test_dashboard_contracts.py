@@ -1,4 +1,6 @@
 """Native producer contracts and scientific regression probes."""
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -128,3 +130,22 @@ def test_pca_subspace_rotation_and_feature_reordering():
     b = {"feature_names": ["b", "c", "a"], "component_coefficients": [[-1,0,0],[0,0,1]]}
     result = stability_analyses({"a": a, "b": b})[0].frame
     assert result.principal_angle_degrees.max() < 1e-5
+
+
+
+def test_native_memory_watcher_discovery_and_telemetry(tmp_path):
+    import json
+    from Dashboards.catalog import discover
+    from Dashboards.discovery_roots import combined_inventory
+    from Dashboards.research.watcher import watcher_analyses
+    results = tmp_path / "Datasets"
+    results.mkdir()
+    root = tmp_path / "custom-logs"
+    root.mkdir()
+    sample = {"timestamp": "2026-12-03T00:00:00Z", "target_cpu_percent": 250, "target_rss_bytes": 1024, "phase_metadata": {"phase": "before_classifier_fit"}}
+    file = root / "memory_samples.jsonl"
+    file.write_text(json.dumps(sample) + "\n")
+    common, inventory = combined_inventory(results, None, lambda path: discover(Path(path)), root)
+    assert common == tmp_path and inventory.artifacts[0].kind == "jsonl"
+    result = watcher_analyses(file.read_bytes(), file.name)
+    assert next(a for a in result if a.title.endswith("target_cpu_percent")).frame.target_cpu_percent.tolist() == [250.0]

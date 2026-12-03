@@ -55,7 +55,8 @@ def main() -> None:
 
     try:
         root, inventory = combined_inventory(
-            root, os.environ.get("DDOS_EXPLAINABILITY_ROOT", "./Explainability"), load_inventory
+            root, os.environ.get("DDOS_EXPLAINABILITY_ROOT", "./Explainability"), load_inventory,
+            os.environ.get("DDOS_MEMORY_WATCH_ROOT", "./Logs/Memory_Watch")
         )
     except (OSError, ValueError) as error:
         st.error(str(error))

@@ -505,6 +505,11 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             if len(text) > 50_000:
                 st.caption("Metadata preview truncated.")
 
+    elif artifact.kind == "jsonl":
+        from Dashboards.research.watcher import watcher_analyses
+
+        render_analyses(watcher_analyses(read_bytes(root, artifact.path), Path(artifact.path).name), artifact.path)
+
     elif artifact.kind == "sqlite":
         records, truncated = read_fitness(root, artifact.path)
         if truncated:

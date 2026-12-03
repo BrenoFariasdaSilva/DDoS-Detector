@@ -23,6 +23,8 @@ def artifact_section(artifact: Artifact) -> str:
     name = path.name.casefold()
 
     if artifact.producer == "stacking":
+        if artifact.kind == "jsonl":
+            return "Recorded lifecycle and resource telemetry"
         if "statistics" in parts:
             for part in parts:
                 if part in STATISTICS_SECTIONS:
