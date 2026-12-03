@@ -351,7 +351,13 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
 
     st.subheader("Data explorer")
 
-    st.dataframe(frame, width="stretch")
+    display_columns = st.multiselect("Explorer columns", list(frame.columns), default=list(frame.columns))
+    if display_columns:
+        size = 1000
+        pages = max(1, (len(frame) + size - 1) // size)
+        page = st.number_input("Explorer page", min_value=1, max_value=pages, value=1) if pages > 1 else 1
+        st.dataframe(frame.loc[:, display_columns].iloc[(page - 1) * size:page * size], width="stretch")
+    st.caption("Column selection and pagination affect display only; download includes the entire filtered loaded table.")
 
     st.download_button(
         "Download filtered CSV",
