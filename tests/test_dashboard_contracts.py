@@ -18,3 +18,9 @@ def test_runtime_scope_rejects_unknown_family():
     frame = pd.DataFrame([dict(cache_family="known", execution_mode="separate_files")])
     with pytest.raises(ValueError, match="scope"):
         runtime_coverage(plan, frame, "D/Stacking/Dashboard_Plans/a.plan_meta.json", "D/Stacking/Statistics/Within_Runs/Observations.csv")
+
+
+def test_hardware_native_string():
+    from Dashboards.research.hardware import normalize_hardware
+    assert normalize_hardware("CPU | Cores: 12 | RAM: 62.5 GB | OS: Linux") == {"cpu_model": "CPU", "cores": 12, "ram_gb": 62.5, "os": "Linux"}
+    assert normalize_hardware("CPU | Cores: 0 | RAM: 62 GB | OS: Linux") == {}

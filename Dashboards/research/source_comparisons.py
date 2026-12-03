@@ -4,7 +4,7 @@ import pandas as pd
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.identity import canonical_observations
-from Dashboards.research.structured import payload
+from Dashboards.research.hardware import normalize_hardware
 from utils.stacking.statistics_analysis import metric_value
 
 
@@ -13,8 +13,7 @@ def source_analyses(frames):
     records = []
     for frame in frames:
         for row in canonical_observations(frame):
-            hardware = payload(row.get("Hardware", row.get("hardware")))
-            hardware = hardware if isinstance(hardware, dict) else {}
+            hardware = normalize_hardware(row.get("Hardware", row.get("hardware")))
             record = {
                 key: row.get(key)
                 for key in (
