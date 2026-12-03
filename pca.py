@@ -87,7 +87,7 @@ import traceback  # For formatting and printing exception tracebacks
 import yaml  # For loading configuration from YAML files
 from colorama import Style  # For coloring the terminal
 from joblib import dump  # For saving scalers and models
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from sklearn.decomposition import PCA  # For Principal Component Analysis
 from sklearn.ensemble import RandomForestClassifier  # For the Random Forest model
@@ -101,7 +101,7 @@ from sklearn.metrics import (  # For performance metrics
 from sklearn.model_selection import train_test_split, StratifiedKFold  # For splitting and cross-validation
 from sklearn.preprocessing import StandardScaler  # For scaling the data (standardization)
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
-from tqdm import tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm, format_count_progress  # For progress bars
 from typing import Any, Union, cast  # For type hints used by functions
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -1050,7 +1050,9 @@ def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: Strat
         total_training_time = 0.0  # Accumulator for all model.fit durations
         total_testing_time = 0.0  # Accumulator for all prediction+metric durations
 
+        cv_started = time.monotonic()
         for fold_idx, (train_idx, val_idx) in enumerate(skf.split(X_train_pca, y_train), start=1):  # Loop folds
+            print(f"[PCA][CV] Components: {n_components} | Fold {fold_idx}/{n_folds} | Status: Started", flush=True)
             send_telegram_message(TELEGRAM_BOT, f"Starting CV fold {fold_idx}/{n_folds} for n_components={n_components}")  # Notify
             X_train_fold = X_train_pca[train_idx]  # Training data for this fold
             X_val_fold = X_train_pca[val_idx]  # Validation data for this fold
@@ -1079,6 +1081,7 @@ def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: Strat
             cv_f1s.append(f1_fold)  # Store F1
             pred_elapsed = round(time.perf_counter() - start_pred, 6)  # Stop timer after prediction+metrics and round
             total_testing_time += pred_elapsed  # Accumulate testing durations for CV
+            print(f"[PCA][CV] Components: {n_components} | {format_count_progress(fold_idx, n_folds, elapsed=time.monotonic() - cv_started, unit='folds')} | F1: {f1_fold:.6f}", flush=True)
             send_telegram_message(TELEGRAM_BOT, f"Finished CV fold {fold_idx}/{n_folds} for n_components={n_components} with F1: {f1_fold}")  # Notify fold completion
 
         return cv_accs, cv_precs, cv_recs, cv_f1s, total_training_time, total_testing_time  # Return all accumulated CV metrics
@@ -2196,7 +2199,7 @@ def main():
 
         logs_dir = app_cfg.get("paths", {}).get("logs_dir", "./Logs") if isinstance(app_cfg, dict) else "./Logs"  # Resolve logs directory from config
         os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if missing
-        logger = Logger(f"{logs_dir}/{Path(__file__).stem}.log", clean=app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True)  # Initialize Logger for file and stdout capture
+        logger = Logger(f"{logs_dir}/{Path(__file__).stem}.log", clean=app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Initialize Logger for file and stdout capture
         runtime_logging.redirect_streams(logger, sys)
 
         setup_global_exception_hook()  # Register global exception notifier via Telegram
