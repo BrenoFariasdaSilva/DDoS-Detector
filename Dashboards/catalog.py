@@ -26,11 +26,13 @@ OUTPUT_ROOTS = {
     "stacking",
     "data_augmentation",
     "converted",
+    "explainability",
 }
 
 PRODUCER_MARKERS = (
     ("stacking", "stacking"),
     ("automl", "stacking"),
+    ("explainability", "stacking"),
     ("hyperparameter_optimization", "hpo"),
     ("classifiers_hyperparameters", "hpo"),
     ("genetic_algorithm", "ga"),
@@ -129,6 +131,13 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
         len(parts) - 1,
     )
     dataset = "/".join(parts[:scope_end]) or "Root dataset"
+
+    if "explainability" in directories:
+        index = directories.index("explainability")
+        if len(parts) > index + 3:
+            dataset = parts[index + 2]
+        if suffix == ".csv" and not name.endswith(("_importance.csv", "_combined_importance.csv")):
+            return None
 
     if producer == "converter":
         if suffix == ".json" and name.endswith(".conversion_meta.json"):

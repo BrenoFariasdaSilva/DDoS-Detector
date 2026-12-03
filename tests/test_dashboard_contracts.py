@@ -24,3 +24,19 @@ def test_hardware_native_string():
     from Dashboards.research.hardware import normalize_hardware
     assert normalize_hardware("CPU | Cores: 12 | RAM: 62.5 GB | OS: Linux") == {"cpu_model": "CPU", "cores": 12, "ram_gb": 62.5, "os": "Linux"}
     assert normalize_hardware("CPU | Cores: 0 | RAM: 62 GB | OS: Linux") == {}
+
+
+def test_explainability_separate_root(tmp_path):
+    from Dashboards.catalog import discover
+    from Dashboards.discovery_roots import combined_inventory
+    from pathlib import Path
+    results = tmp_path / "Datasets"
+    results.mkdir()
+    explain = tmp_path / "Custom"
+    artifact = explain / "combined_files/D/Run_1/Full/RF/D_RF_combined_importance.csv"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("feature,shap_importance\na,0.1\n")
+    root, inventory = combined_inventory(results, explain, lambda path: discover(Path(path)))
+    assert root == tmp_path
+    assert inventory.artifacts[0].dataset == "D"
+    assert (root / inventory.artifacts[0].path) == artifact

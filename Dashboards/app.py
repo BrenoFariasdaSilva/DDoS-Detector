@@ -7,6 +7,7 @@ from pathlib import Path
 import streamlit as st
 
 from Dashboards.catalog import discover
+from Dashboards.discovery_roots import combined_inventory
 from Dashboards.configuration import load_config
 from Dashboards.incremental_index import discover_incremental
 from Dashboards.profiles import PROFILES
@@ -53,7 +54,9 @@ def main() -> None:
         load_inventory.clear()
 
     try:
-        inventory = load_inventory(str(root))
+        root, inventory = combined_inventory(
+            root, os.environ.get("DDOS_EXPLAINABILITY_ROOT", "./Explainability"), load_inventory
+        )
     except (OSError, ValueError) as error:
         st.error(str(error))
         return
