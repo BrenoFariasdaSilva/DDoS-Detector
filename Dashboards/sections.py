@@ -23,6 +23,8 @@ def artifact_section(artifact: Artifact) -> str:
     name = path.name.casefold()
 
     if artifact.producer == "stacking":
+        if name.endswith(".synthetic_utility_meta.json"):
+            return "Synthetic source observations"
         if artifact.kind == "jsonl" or name.endswith(".lifecycle_meta.json"):
             return "Recorded lifecycle and resource telemetry"
         if "statistics" in parts:

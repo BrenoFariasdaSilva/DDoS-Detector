@@ -47,10 +47,20 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             "Metric correlations and confidence intervals",
             "Paired equivalence testing",
             "Recorded producer telemetry",
+            "Synthetic quality and downstream observations",
         ],
     )
     try:
-        if mode == "Recorded producer telemetry":
+        if mode == "Synthetic quality and downstream observations":
+            from Dashboards.research.synthetic_utility import utility_analyses
+
+            quality = st.multiselect("Quality source snapshots", [item for item in artifacts if item.path.endswith(".synthetic_quality_meta.json")], format_func=lambda item: item.path, max_selections=20)
+            evaluations = st.multiselect("Fresh evaluation observations", [item for item in artifacts if item.path.endswith(".synthetic_utility_meta.json")], format_func=lambda item: item.path, max_selections=200)
+            if quality and evaluations:
+                if sum(item.size_bytes for item in [*quality, *evaluations]) > 32 * 1024**2:
+                    raise ValueError("Selected observations exceed 32 MiB")
+                render_analyses(utility_analyses({item.path: read_json(root, item.path) for item in quality}, {item.path: read_json(root, item.path) for item in evaluations}), "synthetic-utility")
+        elif mode == "Recorded producer telemetry":
             kind = st.selectbox("Telemetry producer", ["ga", "hpo", "stacking"])
             suffix = {
                 "ga": ".population_meta.json",

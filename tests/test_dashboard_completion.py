@@ -297,3 +297,18 @@ def test_bounded_synthetic_output_and_fresh_evaluation_observations(tmp_path):
     assert len(records) == 2 and records[0]["source"] == records[1]["source"]
     source.write_text("changed")
     assert stable_source_observation(snapshot, [source]) is None
+
+
+def test_synthetic_utility_joins_digest_not_filename():
+    import pytest
+    from Dashboards.research.synthetic_utility import utility_analyses
+
+    key = {"sha256": "a" * 64, "size_bytes": 12}
+    quality = {"schema_version": 1, "event_kind": "synthetic_quality_output_snapshot", "event_id": "q", "source": key, "classes": [{"class": "A", "mean_shift_standardized": .2}]}
+    result = {"schema_version": 1, "event_kind": "synthetic_utility_source_observation", "event_id": "e", "source": key, "weighted_f1_score": .9, "synthetic_rows": 5, "n_samples_train": 25, "augmentation_ratio": .25, "model_name": "RF"}
+    views = utility_analyses({"quality.json": quality}, {"different.json": result})
+    assert views[0].frame.weighted_f1_score.tolist() == [.9]
+    assert views[1].frame.actual_synthetic_to_original_train_ratio.tolist() == [.25]
+    assert utility_analyses({"quality.json": quality}, {"same-name.json": {**result, "source": {**key, "sha256": "b" * 64}}}) == []
+    with pytest.raises(ValueError, match="ambiguous"):
+        utility_analyses({"a": quality, "b": {**quality, "event_id": "q2"}}, {"e": result})
