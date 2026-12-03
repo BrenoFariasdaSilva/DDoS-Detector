@@ -9,10 +9,10 @@ from Dashboards.readers import ArtifactError, read_bytes
 
 
 def verify_snapshot(
-    root: Path, manifest: str, *, byte_budget: int = 128 * 1024**2
+    root: Path, manifest: str, *, byte_budget: int = 128 * 1024**2, manifest_content: bytes | None = None
 ) -> list[dict]:
     """Verify each manifest member and ensure the manifest remained unchanged."""
-    content = read_bytes(root, manifest)
+    content = read_bytes(root, manifest) if manifest_content is None else manifest_content
     rows = list(csv.DictReader(io.StringIO(content.decode("utf-8-sig"))))
     if not rows or any(row.get("status") != "complete" for row in rows):
         raise ArtifactError("Statistics snapshot is incomplete")
@@ -62,7 +62,7 @@ def verify_snapshot(
 def verified_member(root: Path, manifest: str, relative: str) -> bytes:
     """Return the exact checked member bytes, not a second unchecked read."""
     manifest_content = read_bytes(root, manifest)
-    report = verify_snapshot(root, manifest)
+    report = verify_snapshot(root, manifest, manifest_content=manifest_content)
     if read_bytes(root, manifest) != manifest_content:
         raise ArtifactError("Manifest changed during member verification")
     if relative == manifest:
@@ -73,4 +73,6 @@ def verified_member(root: Path, manifest: str, relative: str) -> bytes:
     content = read_bytes(root, relative)
     if hashlib.sha256(content).hexdigest() != match["sha256"]:
         raise ArtifactError("Artifact changed after manifest verification")
+    if read_bytes(root, manifest) != manifest_content:
+        raise ArtifactError("Manifest changed during final member read")
     return content

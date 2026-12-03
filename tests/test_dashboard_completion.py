@@ -7,7 +7,7 @@ def test_verified_manifest_never_returns_unchecked_bytes(monkeypatch, tmp_path):
 
     values = iter([b"first", b"replacement"])
     monkeypatch.setattr(provenance, "read_bytes", lambda *args: next(values))
-    monkeypatch.setattr(provenance, "verify_snapshot", lambda *args: [])
+    monkeypatch.setattr(provenance, "verify_snapshot", lambda *args, **kwargs: [])
     with pytest.raises(ValueError, match="Manifest changed"):
         provenance.verified_member(tmp_path, "Manifest.csv", "Manifest.csv")
 
