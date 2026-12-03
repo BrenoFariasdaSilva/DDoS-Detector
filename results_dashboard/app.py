@@ -7,6 +7,7 @@ from pathlib import Path
 import streamlit as st
 
 from results_dashboard.catalog import discover
+from results_dashboard.configuration import load_config
 from results_dashboard.profiles import PROFILES
 from results_dashboard.sections import artifact_section
 from results_dashboard.research.workspace import research_workspace
@@ -68,7 +69,19 @@ def main() -> None:
         "Metric Definitions",
     ]
 
+    try:
+        settings = load_config()
+    except (OSError, ValueError) as error:
+        st.error(f"Invalid dashboard configuration: {error}")
+        return
+    pages = [name for name in pages if name not in settings.hidden_pages]
+    if not pages:
+        st.error("No dashboard pages enabled.")
+        return
     page = st.sidebar.selectbox("Dashboard", pages)
+    theme_options = ["auto", "light", "dark"]
+    st.session_state["research_theme"] = st.sidebar.selectbox("Research chart theme", theme_options, index=theme_options.index(settings.theme))
+    st.session_state["research_plot_rows"] = settings.max_plot_rows
 
     datasets = sorted({item.dataset for item in inventory.artifacts})
 

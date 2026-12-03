@@ -172,3 +172,15 @@ def test_latex_escapes_control_characters():
 
     data = latex_table(pd.DataFrame({"metric_name": ["a&b"]})).decode()
     assert r"metric\_name" in data and r"a\&b" in data
+
+
+def test_dashboard_configuration_validation(tmp_path):
+    import pytest
+    from results_dashboard.configuration import load_config
+
+    config = tmp_path / "dashboard.json"
+    config.write_text('{"theme":"dark","max_plot_rows":123,"hidden_pages":["Overview"]}')
+    assert load_config(config).max_plot_rows == 123
+    config.write_text('{"max_plot_rows":0}')
+    with pytest.raises(ValueError):
+        load_config(config)
