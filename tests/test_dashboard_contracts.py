@@ -179,3 +179,11 @@ def test_ga_population_snapshot_preserves_ties_and_members():
     assert result["feature_selection_counts"] == [2, 2]
     assert [row["pareto_optimal"] for row in result["members"]] == [True, True, False]
     assert [list(member) for member in members] == [[1,0], [0,1], [1,1]]
+
+
+
+def test_wgan_correlation_matrices_preserve_collapse_convention():
+    from Dashboards.research.wgan_correlations import correlation_analyses
+    raw = {"classes": [{"class": "A", "correlation_matrices": {"features": ["a", "b"], "reference": [[1,.5],[.5,1]], "generated_diagnostic": [[1,0],[0,0]]}}]}
+    result = correlation_analyses(pd.DataFrame(), raw)
+    assert len(result) == 3 and result[-1].frame.b.tolist() == [.5, 1.]
