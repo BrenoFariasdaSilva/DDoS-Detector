@@ -498,6 +498,7 @@ def get_default_config(
             "system_memory_threshold_percent": 90,  # Emit threshold events at high system memory pressure
             "process_rss_threshold_gb": None,  # Leave process RSS threshold disabled unless configured
             "capture_process_tree": True,  # Record actual recursive child process rows
+            "capture_gpu": False,  # Optional device-wide NVIDIA telemetry.
             "capture_tracemalloc": False,  # Keep Python allocation tracing disabled by default
             "tracemalloc_frame_depth": 25,  # Use bounded stack depth for optional tracemalloc snapshots
             "output_directory": "Logs/Memory_Watch",  # Store watcher runs under project logs

@@ -71,7 +71,7 @@ def get_memory_watcher_config(
 
     if config is None:  # Use global configuration when none is provided
         config = _runtime.CONFIG  # Read global configuration
-    default_cfg = {"enabled": False, "sample_interval_seconds": 2, "system_memory_threshold_percent": 90, "process_rss_threshold_gb": None, "capture_process_tree": True, "capture_tracemalloc": False, "tracemalloc_frame_depth": 25, "output_directory": "Logs/Memory_Watch", "keep_watcher_after_target_exit_seconds": 5}  # Define watcher defaults
+    default_cfg = {"enabled": False, "sample_interval_seconds": 2, "system_memory_threshold_percent": 90, "process_rss_threshold_gb": None, "capture_process_tree": True, "capture_gpu": False, "capture_tracemalloc": False, "tracemalloc_frame_depth": 25, "output_directory": "Logs/Memory_Watch", "keep_watcher_after_target_exit_seconds": 5}  # Define watcher defaults
     runtime_cfg = config.get("memory_watcher", {}) if isinstance(config, dict) else {}  # Read configured watcher section
     if isinstance(runtime_cfg, dict):  # Merge configured watcher values
         default_cfg.update(runtime_cfg)  # Apply runtime watcher overrides
@@ -250,6 +250,8 @@ def start_memory_watcher(
             command.extend(["--process-rss-threshold-gb", str(cfg.get("process_rss_threshold_gb"))])  # Add process RSS threshold arguments
         if cfg.get("capture_process_tree", True):  # Add process-tree capture flag
             command.append("--capture-process-tree")  # Enable recursive child process rows
+        if cfg.get("capture_gpu", False):
+            command.append("--capture-gpu")
         if cfg.get("capture_tracemalloc", False):  # Add tracemalloc mode flag for summary parity
             command.append("--capture-tracemalloc")  # Mark tracemalloc mode in watcher summary
         popen_kwargs = {"stdout": _runtime.subprocess.DEVNULL, "stderr": _runtime.subprocess.DEVNULL, "stdin": _runtime.subprocess.DEVNULL, "cwd": str(_runtime.Path(_runtime.__file__).resolve().parent), "close_fds": True}  # Build detached process settings

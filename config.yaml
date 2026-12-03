@@ -181,6 +181,7 @@ memory_watcher: # Low-overhead process and memory diagnostics
   system_memory_threshold_percent: 90 # System memory pressure threshold for transition events
   process_rss_threshold_gb: null # Optional target RSS threshold in GB
   capture_process_tree: true # Record actual recursive child processes separately from threads
+  capture_gpu: false # Optional NVIDIA device-wide telemetry (30-second minimum interval)
   capture_tracemalloc: false # Optional Python-level allocation tracing
   tracemalloc_frame_depth: 25 # Frame depth for optional tracemalloc snapshots
   output_directory: "Logs/Memory_Watch" # Project-relative watcher output root

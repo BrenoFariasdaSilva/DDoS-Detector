@@ -367,3 +367,23 @@ def test_native_optuna_distribution_export_and_fanova(tmp_path):
     importance = results[0].frame.set_index("parameter").importance
     assert importance["x"] > importance["y"]
     assert abs(importance.sum() - 1) < 1e-8
+
+
+def test_gpu_sampler_optional_and_throttled(monkeypatch):
+    from types import SimpleNamespace
+    from utils import gpu_telemetry as gpu
+
+    monkeypatch.setattr(gpu.shutil, "which", lambda name: "/mock/nvidia-smi")
+    calls = []
+    def runner(command, **kwargs):
+        calls.append(command)
+        assert kwargs["timeout"] == 2
+        return SimpleNamespace(stdout="0, GPU-a, 50, 100, 200, N/A\n")
+    clock = [0]
+    sampler = gpu.GpuSampler(True, clock=lambda: clock[0], runner=runner)
+    assert sampler.sample()[0]["gpu_utilization_percent"] == 50
+    assert sampler.sample() == []
+    clock[0] = 30
+    assert "power_w" not in sampler.sample()[0]
+    assert len(calls) == 2
+    assert gpu.GpuSampler(False, runner=runner).sample() == []

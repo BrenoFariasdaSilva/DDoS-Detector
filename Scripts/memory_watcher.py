@@ -405,6 +405,7 @@ def parse_watcher_args():  # Parse watcher arguments without target script names
     parser.add_argument("--system-memory-threshold-percent", type=float, default=90.0, help="System memory pressure threshold percent")  # Accept system threshold
     parser.add_argument("--process-rss-threshold-gb", type=float, default=None, help="Target RSS threshold in GB")  # Accept optional process RSS threshold
     parser.add_argument("--capture-process-tree", action="store_true", default=False, help="Record recursive child process rows")  # Enable process-tree rows
+    parser.add_argument("--capture-gpu", action="store_true", default=False, help="Record NVIDIA device-wide samples at most every 30 seconds")
     parser.add_argument("--capture-tracemalloc", action="store_true", default=False, help="Record tracemalloc mode in summary")  # Record tracemalloc mode
     parser.add_argument("--keep-after-target-exit-seconds", type=float, default=5.0, help="Seconds to remain alive after target disappears")  # Accept terminal grace period
     return parser.parse_args()  # Return parsed watcher arguments
@@ -808,6 +809,9 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
 
     run_dir = os.path.abspath(args.run_dir)  # Resolve run directory
     os.makedirs(run_dir, exist_ok=True)  # Ensure watcher run directory exists
+    from utils.gpu_telemetry import GpuSampler
+    gpu_sampler = GpuSampler(getattr(args, "capture_gpu", False))
+    gpu_samples_path = os.path.join(run_dir, "gpu_samples.jsonl")
     memory_samples_path = os.path.join(run_dir, "memory_samples.jsonl")  # Resolve sample output path
     process_tree_path = os.path.join(run_dir, "process_tree.jsonl")  # Resolve process-tree output path
     phase_state = {}  # Initialize latest phase state
@@ -842,6 +846,8 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
         missing_since = None  # Reset disappearance timer while target exists
         sample, child_rows, sample_error = build_sample_record(args, process, phase_state, phase_error)  # Build one sample record
         append_jsonl(memory_samples_path, sample)  # Write memory sample row
+        for gpu_sample in gpu_sampler.sample():
+            append_jsonl(gpu_samples_path, gpu_sample)  # Device-wide evidence only; no target attribution.
         if args.capture_process_tree:  # Persist child process rows when enabled
             for child_row in child_rows:  # Iterate actual child process rows
                 append_jsonl(process_tree_path, child_row)  # Write process-tree row
