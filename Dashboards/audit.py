@@ -3,6 +3,7 @@
 import argparse
 import collections
 import csv
+import json
 import zipfile
 from pathlib import Path
 
@@ -15,6 +16,7 @@ def audit_archive(path: Path) -> dict:
     counts = collections.Counter()
     validated = collections.Counter()
     errors = []
+    coverage = collections.Counter()
     remaining = 64 * 1024 * 1024
 
     with zipfile.ZipFile(path) as archive:
@@ -30,12 +32,14 @@ def audit_archive(path: Path) -> dict:
             producer, _, kind = classified
             counts[producer] += 1
 
-            if (
-                kind != "csv"
-                or validated[producer] >= 3
-                or member.file_size > MAX_BYTES
-                or member.file_size > remaining
-            ):
+            if kind not in {"csv", "json"}:
+                coverage[f"{producer}/{kind}/not-parsed"] += 1
+                continue
+            if member.file_size > MAX_BYTES:
+                coverage[f"{producer}/{kind}/oversized"] += 1
+                continue
+            if member.file_size > remaining:
+                coverage[f"{producer}/{kind}/budget-excluded"] += 1
                 continue
 
             remaining -= member.file_size
@@ -47,15 +51,22 @@ def audit_archive(path: Path) -> dict:
                 if len(content) > MAX_BYTES:
                     continue
 
-                parse_artifact_table(content, member.filename)
-                validated[producer] += 1
+                if kind == "csv":
+                    table = parse_artifact_table(content, member.filename)
+                    coverage[f"{producer}/{kind}/{'preview' if table.truncated else 'syntax-validated'}"] += 1
+                    validated[producer] += 1
+                else:
+                    json.loads(content.decode("utf-8-sig"))
+                    coverage[f"{producer}/{kind}/syntax-validated"] += 1
 
             except (OSError, ValueError, csv.Error) as error:
+                coverage[f"{producer}/{kind}/invalid"] += 1
                 errors.append((member.filename, str(error)))
 
     return {
         "recognized_artifacts": dict(counts),
         "validated_csv_samples": dict(validated),
+        "coverage": dict(coverage),
         "errors": errors,
     }
 
