@@ -10,3 +10,11 @@ def select_observations(frame, filters):
         if values:
             result = result[result[column].astype(str).isin(values)]
     return result
+
+
+def scientific_frame(full, selected):
+    """Ranking rows and confusion matrices are indivisible analytical evidence."""
+    columns = set(full.columns)
+    if {"feature_name", "importance_rank"}.issubset(columns) or "true_label" in columns or {"feature", "shap_importance"}.issubset(columns):
+        return full
+    return selected

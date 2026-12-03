@@ -46,3 +46,11 @@ def test_cached_class_scores_not_stacked():
     from Dashboards.research.classification import classification_analyses
     frame = pd.DataFrame({"per_class_f1_scores": ['[{"class_label":"a","f1_score":0.9}]', '[{"class_label":"a","f1_score":0.8}]']})
     assert classification_analyses(frame)[0].chart == "scatter"
+
+
+def test_ranking_context_remains_complete():
+    from Dashboards.research.filtering import scientific_frame
+    frame = pd.DataFrame({"feature_name": ["a", "b"], "importance_rank": [1, 2]})
+    assert scientific_frame(frame, frame.iloc[:1]) is frame
+    ordinary = pd.DataFrame({"accuracy": [.8, .9]})
+    assert len(scientific_frame(ordinary, ordinary.iloc[:1])) == 1

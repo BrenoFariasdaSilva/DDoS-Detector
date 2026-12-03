@@ -14,7 +14,7 @@ from Dashboards.producer_charts import render_producer_charts
 from Dashboards.provenance import verified_member
 from Dashboards.profiles import METRIC_NOTES, PROFILES
 from Dashboards.research.registry import analyze, analysis_providers
-from Dashboards.research.filtering import select_observations
+from Dashboards.research.filtering import select_observations, scientific_frame
 from Dashboards.research.full_summary import full_metric_summary
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
@@ -414,10 +414,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
 
+        full = normalize_frame(pd.DataFrame(table.rows, columns=table.columns), artifact.producer)
         frame = filter_frame(
-            normalize_frame(
-                pd.DataFrame(table.rows, columns=table.columns), artifact.producer
-            ),
+            full,
             PROFILES[artifact.producer].dimensions,
             artifact.path,
         )
@@ -454,9 +453,12 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                     )
                 )
         else:
+            scientific = scientific_frame(full, frame)
+            if scientific is full and len(frame) != len(full):
+                st.caption("Ranking/matrix scientific analysis retains complete artifact context; filters affect the explorer only.")
             render_provider(
                 artifact,
-                frame,
+                scientific,
                 {"matrix_kind": "normalized_true"}
                 if Path(artifact.path).name.endswith(
                     "confusion_matrix_normalized_true.csv"
