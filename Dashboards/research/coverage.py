@@ -4,7 +4,7 @@ import json
 
 import pandas as pd
 
-from results_dashboard.research.identity import canonical_observations
+from Dashboards.research.identity import canonical_observations
 from utils.stacking.statistics_analysis import metric_value
 
 KEYS = ("cache_family", "cache_identity", "experiment_run")

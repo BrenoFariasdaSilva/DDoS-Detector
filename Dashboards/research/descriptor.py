@@ -4,7 +4,7 @@ import re
 
 import pandas as pd
 
-from results_dashboard.research.contracts import Analysis
+from Dashboards.research.contracts import Analysis
 
 CLASS_PATTERN = re.compile(r"(?:^|,\s*)([^:,{}]+):\s*([0-9]+)\s*\(([0-9.]+)%\)")
 MISSING_PATTERN = re.compile(r"(?:^|,\s*)([^,]+?)\s*\(([0-9]+)\)")

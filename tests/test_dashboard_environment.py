@@ -3,7 +3,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from results_dashboard.environment import (
+from Dashboards.environment import (
     ensure_environment,
     environment_python,
 )
@@ -21,10 +21,10 @@ def test_ready_environment_does_not_install(tmp_path):
 
     with (
         patch(
-            "results_dashboard.environment.dependencies_ready",
+            "Dashboards.environment.dependencies_ready",
             return_value=True,
         ),
-        patch("results_dashboard.environment.subprocess.run") as run,
+        patch("Dashboards.environment.subprocess.run") as run,
     ):
         ensure_environment(environment, requirements)
 
@@ -43,10 +43,10 @@ def test_missing_dependencies_are_installed(tmp_path):
 
     with (
         patch(
-            "results_dashboard.environment.dependencies_ready",
+            "Dashboards.environment.dependencies_ready",
             side_effect=[False, True],
         ),
-        patch("results_dashboard.environment.subprocess.run") as run,
+        patch("Dashboards.environment.subprocess.run") as run,
     ):
         ensure_environment(environment, requirements)
 

@@ -5,7 +5,7 @@ import hashlib
 import io
 from pathlib import Path, PurePosixPath
 
-from results_dashboard.readers import ArtifactError, read_bytes
+from Dashboards.readers import ArtifactError, read_bytes
 
 
 def verify_snapshot(

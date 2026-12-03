@@ -10,8 +10,8 @@ import time
 from pathlib import Path
 from urllib.request import urlopen
 
-from results_dashboard.fixtures import create_fixtures
-from results_dashboard.profiles import PROFILES
+from Dashboards.fixtures import create_fixtures
+from Dashboards.profiles import PROFILES
 
 
 def main():
@@ -42,7 +42,7 @@ def main():
                     "-m",
                     "streamlit",
                     "run",
-                    "results_dashboard/app.py",
+                    "Dashboards/app.py",
                     "--server.address=127.0.0.1",
                     f"--server.port={port}",
                     "--server.headless=true",

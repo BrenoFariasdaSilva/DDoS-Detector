@@ -5,7 +5,7 @@ import json
 import stat
 from pathlib import Path
 
-from results_dashboard.catalog import MAX_FILES, Artifact, Inventory, classify
+from Dashboards.catalog import MAX_FILES, Artifact, Inventory, classify
 from utils.dashboard_metadata import publish_metadata
 
 VERSION = 1

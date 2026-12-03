@@ -3,9 +3,9 @@
 import plotly.express as px
 import streamlit as st
 
-from results_dashboard.analytics import export_csv
-from results_dashboard.research.contracts import Analysis
-from results_dashboard.research.exports import figure_bytes, latex_table
+from Dashboards.analytics import export_csv
+from Dashboards.research.contracts import Analysis
+from Dashboards.research.exports import figure_bytes, latex_table
 
 
 def render_analyses(analyses: list[Analysis], key: str) -> None:

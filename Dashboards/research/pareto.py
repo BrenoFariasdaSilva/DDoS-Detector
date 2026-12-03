@@ -4,8 +4,8 @@ import math
 
 import pandas as pd
 
-from results_dashboard.research.contracts import Analysis
-from results_dashboard.research.identity import canonical_observations
+from Dashboards.research.contracts import Analysis
+from Dashboards.research.identity import canonical_observations
 from utils.stacking import statistics_analysis as stats
 
 

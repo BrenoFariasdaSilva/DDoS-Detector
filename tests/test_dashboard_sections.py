@@ -2,8 +2,8 @@
 
 import pytest
 
-from results_dashboard.catalog import Artifact, classify
-from results_dashboard.sections import artifact_section
+from Dashboards.catalog import Artifact, classify
+from Dashboards.sections import artifact_section
 
 
 @pytest.mark.parametrize(

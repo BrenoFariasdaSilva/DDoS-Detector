@@ -16,7 +16,7 @@ def test_smoke_checker_import_without_site_packages():
             "-c",
             (
                 "import sys; "
-                "import results_dashboard.smoke_check; "
+                "import Dashboards.smoke_check; "
                 "assert 'streamlit' not in sys.modules"
             ),
         ],
@@ -29,5 +29,5 @@ def test_smoke_checker_is_not_a_pytest_module():
     """Prevent the standalone checker from being collected as a test."""
     root = Path(__file__).resolve().parents[1]
 
-    assert not (root / "results_dashboard" / "smoke_test.py").exists()
-    assert (root / "results_dashboard" / "smoke_check.py").is_file()
+    assert not (root / "Dashboards" / "smoke_test.py").exists()
+    assert (root / "Dashboards" / "smoke_check.py").is_file()

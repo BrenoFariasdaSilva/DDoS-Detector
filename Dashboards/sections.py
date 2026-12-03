@@ -2,7 +2,7 @@
 
 from pathlib import PurePosixPath
 
-from results_dashboard.catalog import Artifact
+from Dashboards.catalog import Artifact
 
 STATISTICS_SECTIONS = {
     "within_runs": "Within-run results and classifier rankings",

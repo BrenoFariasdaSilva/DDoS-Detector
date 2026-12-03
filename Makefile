@@ -281,20 +281,20 @@ DASHBOARD_PYTHON := $(DDOS_DASHBOARD_VENV)/bin/python
 endif
 
 dashboard-dependencies:
-	@"$(PYTHON_CMD)" -m results_dashboard.environment --venv "$(DDOS_DASHBOARD_VENV)" --requirements requirements-dashboard.txt
+	@"$(PYTHON_CMD)" -m Dashboards.environment --venv "$(DDOS_DASHBOARD_VENV)" --requirements requirements-dashboard.txt
 
 dashboards: export DDOS_RESULTS_ROOT := $(DASHBOARD_RESULTS_ROOT)
 dashboards: export PYTHONPATH := $(CURDIR)
 dashboards: dashboard-dependencies
 	@echo "Starting DDoS-Detector Results Dashboard..."
 	@echo "URL: http://127.0.0.1:$(DASHBOARD_PORT)"
-	@"$(DASHBOARD_PYTHON)" -m streamlit run results_dashboard/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=$(DASHBOARD_HEADLESS) --server.showEmailPrompt=false --browser.serverAddress=127.0.0.1 --browser.serverPort=$(DASHBOARD_PORT) --browser.gatherUsageStats=false --logger.hideWelcomeMessage=true --server.fileWatcherType=$(DASHBOARD_FILE_WATCHER)
+	@"$(DASHBOARD_PYTHON)" -m streamlit run Dashboards/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=$(DASHBOARD_HEADLESS) --server.showEmailPrompt=false --browser.serverAddress=127.0.0.1 --browser.serverPort=$(DASHBOARD_PORT) --browser.gatherUsageStats=false --logger.hideWelcomeMessage=true --server.fileWatcherType=$(DASHBOARD_FILE_WATCHER)
 
 # Backward-compatible launcher alias.
 dashboard: dashboards
 
 dashboards-test: export PYTHONPATH := $(CURDIR)
 dashboards-test: dashboard-dependencies
-	@"$(DASHBOARD_PYTHON)" -m results_dashboard.smoke_check
+	@"$(DASHBOARD_PYTHON)" -m Dashboards.smoke_check
 
 .PHONY: dashboard dashboards dashboard-dependencies dashboards-test

@@ -1,0 +1,41 @@
+"""Register research transformations independently of navigation."""
+
+from Dashboards.research.classification import classification_analyses
+from Dashboards.research.contracts import Analyzer
+from Dashboards.research.converter import conversion_analyses
+from Dashboards.research.descriptor import descriptor_analyses
+from Dashboards.research.extra_trees import extra_trees_analyses
+from Dashboards.research.features import feature_analyses
+from Dashboards.research.ga import ga_analyses
+from Dashboards.research.hpo import hpo_analyses
+from Dashboards.research.pareto import pareto_analyses
+from Dashboards.research.pca import pca_analyses
+from Dashboards.research.wgangp import wgangp_analyses
+from Dashboards.research.statistical import statistical_analyses
+from Dashboards.research.stacking import stacking_analyses
+
+ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
+    "converter": (conversion_analyses,),
+    "descriptor": (descriptor_analyses,),
+    "ga": (feature_analyses, ga_analyses),
+    "rfe": (feature_analyses,),
+    "extra_trees": (feature_analyses, extra_trees_analyses),
+    "hpo": (hpo_analyses,),
+    "pca": (pca_analyses,),
+    "wgangp": (wgangp_analyses,),
+    "stacking": (
+        stacking_analyses,
+        classification_analyses,
+        pareto_analyses,
+        statistical_analyses,
+    ),
+}
+
+
+def analyze(producer, frame, raw=None):
+    """Dispatch registered analyses for the selected artifact only."""
+    return [
+        result
+        for analyzer in ANALYZERS.get(producer, ())
+        for result in analyzer(frame, raw)
+    ]

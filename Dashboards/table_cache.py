@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from results_dashboard.readers import ArtifactError, read_table, safe_path
+from Dashboards.readers import ArtifactError, read_table, safe_path
 
 
 @lru_cache(maxsize=8)

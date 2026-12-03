@@ -7,7 +7,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from results_dashboard.readers import ArtifactError, safe_path
+from Dashboards.readers import ArtifactError, safe_path
 
 
 def read_fitness(root: Path, relative: str, limit: int = 50000):

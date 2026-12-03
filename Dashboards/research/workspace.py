@@ -6,14 +6,14 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from results_dashboard.catalog import Artifact
-from results_dashboard.provenance import verified_member
-from results_dashboard.readers import parse_artifact_table, read_json, read_table
-from results_dashboard.research.contracts import Analysis
-from results_dashboard.research.coverage import coverage
-from results_dashboard.research.features import agreement, feature_sets
-from results_dashboard.research.identity import canonical_observations
-from results_dashboard.research.render import render_analyses
+from Dashboards.catalog import Artifact
+from Dashboards.provenance import verified_member
+from Dashboards.readers import parse_artifact_table, read_json, read_table
+from Dashboards.research.contracts import Analysis
+from Dashboards.research.coverage import coverage
+from Dashboards.research.features import agreement, feature_sets
+from Dashboards.research.identity import canonical_observations
+from Dashboards.research.render import render_analyses
 
 
 def load_complete_table(root, artifact):

@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from results_dashboard.research.contracts import Analysis
+from Dashboards.research.contracts import Analysis
 
 
 def conversion_analyses(frame, raw=None):

@@ -19,7 +19,7 @@ From the repository root:
 
     export DDOS_RESULTS_ROOT="$PWD/Datasets"
     "$HOME/.venvs/ddos-results-dashboard/bin/python" \
-        -m streamlit run results_dashboard/app.py \
+        -m streamlit run Dashboards/app.py \
         --server.address=127.0.0.1 \
         --server.port=8501 \
         --browser.gatherUsageStats=false
@@ -88,18 +88,18 @@ performed by the dashboard.
 
 Run:
 
-    python3 -m pytest tests/test_results_dashboard.py -q -rs
+    python3 -m pytest tests/test_dashboards.py -q -rs
 
 For an actual result archive:
 
-    python3 -m results_dashboard.audit /path/to/CICDDoS2019.zip
+    python3 -m Dashboards.audit /path/to/CICDDoS2019.zip
 
 The archive audit does not extract samples or checkpoints.
 It reports recognized artifacts and bounded CSV validation coverage.
 
 With dashboard dependencies installed:
 
-    python3 -m results_dashboard.smoke_check
+    python3 -m Dashboards.smoke_check
 
 ## Current limitations
 
@@ -262,10 +262,10 @@ Static export is explicit, never launched during training.
 ### Validation and scientific limitations
 
 ```bash
-python -m pytest -q tests/test_results_dashboard.py tests/test_dashboard_sections.py tests/test_dashboard_environment.py tests/test_dashboard_smoke_check.py tests/test_dashboard_research.py
-python -m results_dashboard.smoke_check
+python -m pytest -q tests/test_dashboards.py tests/test_dashboard_sections.py tests/test_dashboard_environment.py tests/test_dashboard_smoke_check.py tests/test_dashboard_research.py
+python -m Dashboards.smoke_check
 python -m playwright install chromium
-python -m results_dashboard.browser_check --output /tmp/ddos-dashboard-gallery
+python -m Dashboards.browser_check --output /tmp/ddos-dashboard-gallery
 ```
 
 The browser gallery uses synthetic fixtures, not research data. Actual historical

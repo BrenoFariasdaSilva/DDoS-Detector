@@ -2,9 +2,9 @@
 
 import pandas as pd
 
-from results_dashboard.research.contracts import Analysis
-from results_dashboard.research.structured import scalar_fields
-from results_dashboard.readers import json_records
+from Dashboards.research.contracts import Analysis
+from Dashboards.research.structured import scalar_fields
+from Dashboards.readers import json_records
 
 
 def wgangp_analyses(frame, raw=None):

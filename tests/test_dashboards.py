@@ -4,14 +4,14 @@ import zipfile
 
 import pytest
 
-from results_dashboard.analytics import (
+from Dashboards.analytics import (
     export_csv,
     finite_number,
     summarize,
 )
-from results_dashboard.audit import audit_archive
-from results_dashboard.catalog import classify, discover
-from results_dashboard.readers import (
+from Dashboards.audit import audit_archive
+from Dashboards.catalog import classify, discover
+from Dashboards.readers import (
     ArtifactError,
     json_records,
     parse_artifact_table,

@@ -7,17 +7,17 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from results_dashboard.analytics import export_csv, summarize
-from results_dashboard.catalog import Artifact
-from results_dashboard.normalization import normalize_frame, numeric_series
-from results_dashboard.producer_charts import render_producer_charts
-from results_dashboard.provenance import verified_member
-from results_dashboard.profiles import METRIC_NOTES, PROFILES
-from results_dashboard.research.registry import analyze
-from results_dashboard.research.render import render_analyses
-from results_dashboard.sqlite_reader import read_fitness
-from results_dashboard.table_cache import cached_table
-from results_dashboard.readers import (
+from Dashboards.analytics import export_csv, summarize
+from Dashboards.catalog import Artifact
+from Dashboards.normalization import normalize_frame, numeric_series
+from Dashboards.producer_charts import render_producer_charts
+from Dashboards.provenance import verified_member
+from Dashboards.profiles import METRIC_NOTES, PROFILES
+from Dashboards.research.registry import analyze
+from Dashboards.research.render import render_analyses
+from Dashboards.sqlite_reader import read_fitness
+from Dashboards.table_cache import cached_table
+from Dashboards.readers import (
     json_records,
     read_bytes,
     read_json,

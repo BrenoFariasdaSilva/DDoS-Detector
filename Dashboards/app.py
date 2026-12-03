@@ -6,13 +6,13 @@ from pathlib import Path
 
 import streamlit as st
 
-from results_dashboard.catalog import discover
-from results_dashboard.configuration import load_config
-from results_dashboard.incremental_index import discover_incremental
-from results_dashboard.profiles import PROFILES
-from results_dashboard.sections import artifact_section
-from results_dashboard.research.workspace import research_workspace
-from results_dashboard.views import (
+from Dashboards.catalog import discover
+from Dashboards.configuration import load_config
+from Dashboards.incremental_index import discover_incremental
+from Dashboards.profiles import PROFILES
+from Dashboards.sections import artifact_section
+from Dashboards.research.workspace import research_workspace
+from Dashboards.views import (
     artifact_view,
     converter_view,
     definitions,

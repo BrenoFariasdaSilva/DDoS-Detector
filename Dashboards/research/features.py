@@ -4,8 +4,8 @@ from itertools import combinations
 
 import pandas as pd
 
-from results_dashboard.research.contracts import Analysis
-from results_dashboard.research.structured import payload
+from Dashboards.research.contracts import Analysis
+from Dashboards.research.structured import payload
 
 
 def feature_sets(frame, raw=None):

@@ -6,8 +6,8 @@ import csv
 import zipfile
 from pathlib import Path
 
-from results_dashboard.catalog import classify
-from results_dashboard.readers import MAX_BYTES, parse_artifact_table
+from Dashboards.catalog import classify
+from Dashboards.readers import MAX_BYTES, parse_artifact_table
 
 
 def audit_archive(path: Path) -> dict:

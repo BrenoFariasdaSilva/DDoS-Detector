@@ -4,8 +4,8 @@ import os
 import tempfile
 from pathlib import Path
 
-from results_dashboard.profiles import PROFILES
-from results_dashboard.fixtures import create_fixtures
+from Dashboards.profiles import PROFILES
+from Dashboards.fixtures import create_fixtures
 
 
 def main() -> None:

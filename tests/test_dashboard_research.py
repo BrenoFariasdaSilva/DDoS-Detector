@@ -2,7 +2,7 @@
 
 
 def test_native_hpo_paths():
-    from results_dashboard.catalog import classify
+    from Dashboards.catalog import classify
 
     for prefix in ("D/01", "D/Converted"):
         assert classify(
@@ -12,7 +12,7 @@ def test_native_hpo_paths():
 
 def test_descriptor_counts():
     import pandas as pd
-    from results_dashboard.normalization import normalize_frame, numeric_series
+    from Dashboards.normalization import normalize_frame, numeric_series
 
     frame = pd.DataFrame({"Number of Samples": ["2,369,649"], "label": ["1,000"]})
     normalized = normalize_frame(frame, "descriptor")
@@ -24,8 +24,8 @@ def test_descriptor_counts():
 def test_statistics_manifest(tmp_path):
     import hashlib
     import pytest
-    from results_dashboard.provenance import verify_snapshot
-    from results_dashboard.readers import ArtifactError
+    from Dashboards.provenance import verify_snapshot
+    from Dashboards.readers import ArtifactError
 
     report = tmp_path / "report.csv"
     report.write_bytes(b"metric\n0.9\n")
@@ -42,7 +42,7 @@ def test_statistics_manifest(tmp_path):
 
 def test_descriptor_distributions():
     import pandas as pd
-    from results_dashboard.research.descriptor import descriptor_analyses
+    from Dashboards.research.descriptor import descriptor_analyses
 
     frame = pd.DataFrame(
         {
@@ -57,7 +57,7 @@ def test_descriptor_distributions():
 
 def test_feature_selection_frequency_and_agreement():
     import pandas as pd
-    from results_dashboard.research.features import feature_analyses
+    from Dashboards.research.features import feature_analyses
 
     frame = pd.DataFrame({"top_features": ['["a", "b"]', '["b", "c"]']})
     frequency, overlap = feature_analyses(frame)
@@ -67,7 +67,7 @@ def test_feature_selection_frequency_and_agreement():
 
 def test_extra_trees_cumulative_importance():
     import pandas as pd
-    from results_dashboard.research.extra_trees import extra_trees_analyses
+    from Dashboards.research.extra_trees import extra_trees_analyses
 
     frame = pd.DataFrame(
         {
@@ -85,7 +85,7 @@ def test_extra_trees_cumulative_importance():
 
 def test_hpo_observed_best():
     import pandas as pd
-    from results_dashboard.research.hpo import hpo_analyses
+    from Dashboards.research.hpo import hpo_analyses
 
     frame = pd.DataFrame(
         {
@@ -101,7 +101,7 @@ def test_hpo_observed_best():
 
 def test_pca_component_variance_is_not_inferred():
     import pandas as pd
-    from results_dashboard.research.pca import pca_analyses
+    from Dashboards.research.pca import pca_analyses
 
     data = pd.DataFrame({"n_components": [2], "explained_variance": [0.9]})
     assert len(pca_analyses(data)) == 1
@@ -115,7 +115,7 @@ def test_pca_component_variance_is_not_inferred():
 
 def test_wgangp_native_history_and_nested_quality():
     import pandas as pd
-    from results_dashboard.research.wgangp import wgangp_analyses
+    from Dashboards.research.wgangp import wgangp_analyses
 
     history = {
         "steps": [1, 2],
@@ -139,7 +139,7 @@ def test_wgangp_native_history_and_nested_quality():
 def test_canonical_observations_reject_duplicates():
     import json
     import pandas as pd
-    from results_dashboard.research.identity import canonical_observations
+    from Dashboards.research.identity import canonical_observations
 
     row = {
         "cache_family": "a",
@@ -168,7 +168,7 @@ def test_canonical_observations_reject_duplicates():
 
 def test_confusion_matrix_preserves_label_order():
     import pandas as pd
-    from results_dashboard.research.classification import classification_analyses
+    from Dashboards.research.classification import classification_analyses
 
     frame = pd.DataFrame({"true_label": ["b", "a"], "a": [1, 9], "b": [8, 2]})
     result = classification_analyses(frame)[0]
@@ -177,7 +177,7 @@ def test_confusion_matrix_preserves_label_order():
 
 
 def test_pareto_retains_ties_and_excludes_dominated():
-    from results_dashboard.research.pareto import nondominated
+    from Dashboards.research.pareto import nondominated
 
     assert nondominated([1, 1, 1, 2, 3], [0.8, 0.8, 0.7, 0.8, 0.9]) == [
         True,
@@ -190,7 +190,7 @@ def test_pareto_retains_ties_and_excludes_dominated():
 
 def test_ga_history_preserves_unequal_lengths():
     import pandas as pd
-    from results_dashboard.research.ga import ga_analyses
+    from Dashboards.research.ga import ga_analyses
 
     charts = ga_analyses(
         pd.DataFrame(), {"history_data": {"best_f1": [0.8, 0.9], "diversity": [0.5]}}
@@ -201,7 +201,7 @@ def test_ga_history_preserves_unequal_lengths():
 def test_ga_fitness_database_read_only(tmp_path):
     import json
     import sqlite3
-    from results_dashboard.sqlite_reader import read_fitness
+    from Dashboards.sqlite_reader import read_fitness
 
     path = tmp_path / "fitness-a.sqlite3"
     with sqlite3.connect(path) as connection:
@@ -227,14 +227,14 @@ def test_metadata_atomic_failure_preserves_previous(tmp_path):
 
 
 def test_holm_adjustment():
-    from results_dashboard.research.statistical import holm
+    from Dashboards.research.statistical import holm
 
     assert holm([0.01, 0.04, 0.03, None]) == [0.03, 0.06, 0.06, None]
 
 
 def test_explicit_coverage_marks_pending_not_failed():
     import pandas as pd
-    from results_dashboard.research.coverage import coverage
+    from Dashboards.research.coverage import coverage
 
     identity = [
         "separate_files",
@@ -260,7 +260,7 @@ def test_explicit_coverage_marks_pending_not_failed():
 
 def test_latex_escapes_control_characters():
     import pandas as pd
-    from results_dashboard.research.exports import latex_table
+    from Dashboards.research.exports import latex_table
 
     data = latex_table(pd.DataFrame({"metric_name": ["a&b"]})).decode()
     assert r"metric\_name" in data and r"a\&b" in data
@@ -268,7 +268,7 @@ def test_latex_escapes_control_characters():
 
 def test_dashboard_configuration_validation(tmp_path):
     import pytest
-    from results_dashboard.configuration import load_config
+    from Dashboards.configuration import load_config
 
     config = tmp_path / "dashboard.json"
     config.write_text(
@@ -282,8 +282,8 @@ def test_dashboard_configuration_validation(tmp_path):
 
 def test_conversion_reports_are_not_raw_data(tmp_path):
     import pandas as pd
-    from results_dashboard.catalog import classify
-    from results_dashboard.research.converter import conversion_analyses
+    from Dashboards.catalog import classify
+    from Dashboards.research.converter import conversion_analyses
 
     assert classify("D/Converted/a.conversion_meta.json") == ("converter", "D", "json")
     raw = {
@@ -298,7 +298,7 @@ def test_conversion_reports_are_not_raw_data(tmp_path):
 
 
 def test_cached_table_invalidates_replacement(tmp_path):
-    from results_dashboard.table_cache import cached_table
+    from Dashboards.table_cache import cached_table
 
     file = tmp_path / "sample.csv"
     file.write_text("metric\n1\n")
@@ -310,7 +310,7 @@ def test_cached_table_invalidates_replacement(tmp_path):
 
 
 def test_incremental_index_detects_modified_added_and_removed_files(tmp_path):
-    from results_dashboard.incremental_index import discover_incremental
+    from Dashboards.incremental_index import discover_incremental
 
     root = tmp_path / "results"
     folder = root / "D" / "Stacking"
@@ -359,11 +359,11 @@ def test_conversion_metadata_preserves_exception_and_output(tmp_path):
 
 
 def test_representative_producer_fixtures_are_discoverable(tmp_path):
-    from results_dashboard.catalog import discover
-    from results_dashboard.fixtures import create_fixtures
-    from results_dashboard.profiles import PROFILES
-    from results_dashboard.readers import read_json, read_table
-    from results_dashboard.research.registry import analyze
+    from Dashboards.catalog import discover
+    from Dashboards.fixtures import create_fixtures
+    from Dashboards.profiles import PROFILES
+    from Dashboards.readers import read_json, read_table
+    from Dashboards.research.registry import analyze
     import pandas as pd
 
     create_fixtures(tmp_path)
