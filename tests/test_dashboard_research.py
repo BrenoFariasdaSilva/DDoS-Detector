@@ -194,3 +194,15 @@ def test_conversion_reports_are_not_raw_data(tmp_path):
     assert classify("D/Converted/a.conversion_meta.json") == ("converter", "D", "json")
     raw = {"schema_version": 1, "conversion_events": [{"format": "csv", "status": "success", "elapsed_time_s": 2}]}
     assert conversion_analyses(pd.DataFrame(), raw)[0].frame.recorded_events.iloc[0] == 1
+
+
+def test_cached_table_invalidates_replacement(tmp_path):
+    from results_dashboard.table_cache import cached_table
+
+    file = tmp_path / "sample.csv"
+    file.write_text("metric\n1\n")
+    assert cached_table(tmp_path, file.name).rows == (("1",),)
+    other = tmp_path / "other.csv"
+    other.write_text("metric\n2\n")
+    other.replace(file)
+    assert cached_table(tmp_path, file.name).rows == (("2",),)

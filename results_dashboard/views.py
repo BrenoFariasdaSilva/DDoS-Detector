@@ -16,6 +16,7 @@ from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.research.registry import analyze
 from results_dashboard.research.render import render_analyses
 from results_dashboard.sqlite_reader import read_fitness
+from results_dashboard.table_cache import cached_table
 from results_dashboard.readers import (
     json_records,
     read_bytes,
@@ -371,7 +372,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         st.caption(f"Statistics manifest verified: {len(report)} files at read time.")
 
     if artifact.kind == "csv":
-        table = read_table(root, artifact.path)
+        table = cached_table(root, artifact.path) if "statistics" not in [part.casefold() for part in parts] else read_table(root, artifact.path)
 
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
