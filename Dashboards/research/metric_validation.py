@@ -4,6 +4,10 @@ import pandas as pd
 import numpy as np
 
 
+BOUNDED = {"weighted_f1_score", "macro_f1_score", "f1_score", "f1", "accuracy", "precision", "recall", "weighted_precision", "weighted_recall", "fpr", "fnr", "roc_auc_score", "explained_variance_ratio", "extra_trees_importance", "best_cv_f1_score", "test_f1_score", "cv_f1_score", "test_accuracy", "cv_accuracy", "test_precision", "test_recall", "test_fpr", "test_fnr"}
+COUNTS = {"support", "n_features", "n_components", "n_samples_train", "n_samples_test", "number_of_samples", "number_of_features", "number_of_labels", "importance_rank", "generation", "experiment_run", "run_index"}
+
+
 def valid_metric(values, *, counts=False):
     """Return numeric values and a mask for finite bounded metrics or counts."""
     data = pd.to_numeric(values, errors="coerce")
@@ -25,11 +29,9 @@ def metric_number(name, value):
     if number is None:
         return None
     name = name.casefold().replace("-", "_").replace(" ", "_")
-    bounded = {"weighted_f1_score", "macro_f1_score", "f1_score", "f1", "accuracy", "precision", "recall", "weighted_precision", "weighted_recall", "fpr", "fnr", "roc_auc_score", "explained_variance_ratio", "extra_trees_importance", "best_cv_f1_score", "test_f1_score", "cv_f1_score", "test_accuracy", "cv_accuracy", "test_precision", "test_recall", "test_fpr", "test_fnr"}
-    counts = {"support", "n_features", "n_components", "n_samples_train", "n_samples_test", "number_of_samples", "number_of_features", "number_of_labels", "importance_rank", "generation", "experiment_run", "run_index"}
-    if name in bounded and not 0 <= number <= 1:
+    if name in BOUNDED and not 0 <= number <= 1:
         return None
-    if name in counts and (number < 0 or not number.is_integer()):
+    if name in COUNTS and (number < 0 or not number.is_integer()):
         return None
     if (name.endswith("_time_s") or name in {"elapsed_run_time", "elapsed_time_s"}) and number < 0:
         return None
