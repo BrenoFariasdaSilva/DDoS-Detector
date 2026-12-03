@@ -29,3 +29,12 @@ def test_nested_wgan_history_preserves_final_step():
     analysis = wgangp_analyses(pd.DataFrame(), {"metrics_history": history})[0]
     assert len(analysis.frame) == 50001
     assert analysis.frame.steps.iloc[-1] == 50000
+
+
+def test_cached_class_f1_has_no_invented_support():
+    from Dashboards.research.classification import classification_analyses
+
+    frame = pd.DataFrame({"per_class_f1_scores": ['[{"class_label":"Benign","f1_score":0.95}]']})
+    data = classification_analyses(frame)[0].frame
+    assert data["f1-score"].tolist() == [0.95]
+    assert "support" not in data

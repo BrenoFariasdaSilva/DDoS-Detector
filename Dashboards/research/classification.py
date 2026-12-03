@@ -3,6 +3,7 @@
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
+from Dashboards.research.structured import payload
 
 RESERVED = {"accuracy", "macro avg", "weighted avg", "micro avg", "samples avg"}
 
@@ -10,6 +11,24 @@ RESERVED = {"accuracy", "macro avg", "weighted avg", "micro avg", "samples avg"}
 def classification_analyses(frame, raw=None):
     """Only accept actual classification report and matrix schemas."""
     result = []
+    cached = []
+    if "per_class_f1_scores" in frame:
+        for index, row in frame.iterrows():
+            values = payload(row.get("per_class_f1_scores"))
+            if isinstance(values, list):
+                for item in values:
+                    if isinstance(item, dict) and {"class_label", "f1_score"}.issubset(item):
+                        cached.append({**{key: row.get(key) for key in (
+                            "cache_identity", "experiment_run", "model_name", "feature_set", "augmentation_ratio"
+                        )}, "observation": str(index), "label": item["class_label"], "f1-score": item["f1_score"]})
+    elif isinstance(raw, list):
+        cached = [{"label": item["class_label"], "f1-score": item["f1_score"]}
+                  for item in raw if isinstance(item, dict) and {"class_label", "f1_score"}.issubset(item)]
+    if cached:
+        data = pd.DataFrame(cached)
+        data["f1-score"] = pd.to_numeric(data["f1-score"], errors="coerce")
+        result.append(Analysis("Cached per-class F1", data, "label", "f1-score",
+                               note="Only F1 is persisted; precision, recall and support are unavailable."))
     if isinstance(raw, dict):
         raw = raw.get("per_class", raw)
         rows = (
