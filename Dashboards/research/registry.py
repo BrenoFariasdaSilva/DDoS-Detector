@@ -11,6 +11,7 @@ from Dashboards.research.extra_trees import extra_trees_analyses
 from Dashboards.research.features import feature_analyses
 from Dashboards.research.ranking_stability import ranking_stability_analyses
 from Dashboards.research.ga import ga_analyses
+from Dashboards.research.ga_population import population_analyses
 from Dashboards.research.hpo import hpo_analyses
 from Dashboards.research.pareto import pareto_analyses
 from Dashboards.research.pca import pca_analyses
@@ -26,7 +27,7 @@ from Dashboards.research.repeated_pareto import repeated_pareto_analyses
 ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "converter": (conversion_analyses,),
     "descriptor": (descriptor_analyses, compatibility_analyses),
-    "ga": (feature_analyses, ga_analyses),
+    "ga": (feature_analyses, ga_analyses, population_analyses),
     "rfe": (feature_analyses, ranking_stability_analyses),
     "extra_trees": (feature_analyses, extra_trees_analyses),
     "hpo": (hpo_analyses,),
@@ -72,6 +73,8 @@ def analysis_providers(producer, frame=None, raw=None):
             preferred = automl_analyses
         if "feature" in columns and columns.intersection({"shap_importance", "permutation_importance_mean", "model_importance"}):
             preferred = explainability_analyses
+    elif producer == "ga" and isinstance(raw, dict) and "population_count" in raw:
+        preferred = population_analyses
     elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
         preferred = ga_analyses
     elif (
