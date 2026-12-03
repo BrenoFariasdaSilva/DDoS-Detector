@@ -91,7 +91,7 @@ def test_matched_parameter_contrasts_and_parallel():
     import json
     import pandas as pd
     from Dashboards.research.hpo_interactions import interaction_analyses
-    from Dashboards.research.parallel import parallel_figure
+    from Dashboards.research.parallel import parallel_dimensions
 
     records = []
     for background, baseline in [(2, 0.4), (3, 0.5)]:
@@ -103,9 +103,13 @@ def test_matched_parameter_contrasts_and_parallel():
     import pytest
     assert row.mean_delta_f1 == pytest.approx(0.2)
     assert result[1].chart == "parallel"
-    figure = parallel_figure(result[1].frame, "test")
-    assert figure.data[0].type == "parcoords"
-    assert len(figure.data[0].dimensions) == 3
+    dimensions = parallel_dimensions(result[1].frame)
+    assert len(dimensions) == 3
+    model = next(dimension for dimension in dimensions if dimension["label"] == "model")
+    assert model["ticktext"] == ['"a"', '"b"']
+    assert model["values"] == [0, 1, 0, 1]
+    assert dimensions[-1]["values"] == pytest.approx([.4, .6, .5, .7])
+    assert dimensions[-1]["range"] == [0, 1]
 
 
 def test_explicit_ranking_variability_and_size():

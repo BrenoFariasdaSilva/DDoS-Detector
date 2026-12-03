@@ -27,9 +27,33 @@ def check_critical_difference():
     return figure
 
 
+def check_parallel():
+    """Verify real Plotly coordinate dimensions, category labels and score range."""
+    import pandas as pd
+
+    from Dashboards.research.parallel import parallel_figure
+
+    frame = pd.DataFrame({
+        "param: model": ['"a"', '"b"', '"a"', '"b"'],
+        "param: depth": ["2", "2", "3", "3"],
+        "f1_score": [.4, .6, .5, .7],
+    })
+    figure = parallel_figure(frame, "Parallel coordinates regression")
+    trace = figure.data[0]
+    assert trace.type == "parcoords"
+    assert len(trace.dimensions) == 3
+    assert list(trace.dimensions[0].ticktext) == ['"a"', '"b"']
+    assert list(trace.dimensions[0].values) == [0, 1, 0, 1]
+    assert list(trace.dimensions[2].values) == [.4, .6, .5, .7]
+    assert list(trace.dimensions[2].range) == [0, 1]
+    assert trace.line.cmin == 0 and trace.line.cmax == 1
+    return figure
+
+
 def main():
     check_critical_difference()
-    print("Critical-difference figure regression passed.")
+    check_parallel()
+    print("Critical-difference and parallel-coordinate figure regressions passed.")
 
 
 if __name__ == "__main__":
