@@ -106,3 +106,19 @@ def test_matched_parameter_contrasts_and_parallel():
     figure = parallel_figure(result[1].frame, "test")
     assert figure.data[0].type == "parcoords"
     assert len(figure.data[0].dimensions) == 3
+
+
+def test_explicit_ranking_variability_and_size():
+    import pandas as pd
+    import pytest
+    from Dashboards.research.rank_comparisons import importance_stability, selection_size_analyses
+
+    a = pd.DataFrame({"feature_name": ["a", "b"], "importance_rank": [1, 2], "extra_trees_importance": [.8, .2], "selected": [True, False]})
+    b = a.assign(extra_trees_importance=[.6, .4])
+    result = importance_stability({"a": a, "b": b})
+    assert result[0].frame.set_index("feature_name").loc["a", "mean"] == pytest.approx(.7)
+    assert result[2].frame.spearman.iloc[0] == pytest.approx(1)
+    with pytest.raises(ValueError, match="universes"):
+        importance_stability({"a": a, "b": b.assign(feature_name=["a", "c"])})
+    subset = pd.DataFrame([{"top_features": '["a", "b"]', "test_f1_score": .9}])
+    assert selection_size_analyses(subset)[0].frame.selected_count.tolist() == [2]

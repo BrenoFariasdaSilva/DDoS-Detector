@@ -41,6 +41,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
         [
             "Feature selection agreement",
             "PCA principal subspace stability",
+            "Extra Trees ranking variability",
             "Experimental completeness",
             "Cross-dataset and hardware observations",
             "Metric correlations and confidence intervals",
@@ -78,6 +79,19 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 ),
                 "telemetry-collection",
             )
+        elif mode == "Extra Trees ranking variability":
+            from Dashboards.research.rank_comparisons import importance_stability
+
+            chosen = st.multiselect(
+                "Full Extra Trees ranking artifacts",
+                [item for item in artifacts if item.producer == "extra_trees" and item.kind == "csv"],
+                format_func=lambda item: item.path, max_selections=8,
+            )
+            if len(chosen) < 2:
+                return
+            if len({item.dataset for item in chosen}) != 1 or sum(item.size_bytes for item in chosen) > 32 * 1024**2:
+                raise ValueError("Select one dataset scope within 32 MiB")
+            render_analyses(importance_stability({item.path: load_complete_table(root, item) for item in chosen}), "importance-stability")
         elif mode == "PCA principal subspace stability":
             chosen = st.multiselect(
                 "PCA coefficient sidecars (same preprocessing)",

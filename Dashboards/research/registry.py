@@ -10,6 +10,7 @@ from Dashboards.research.dataset_compatibility import compatibility_analyses
 from Dashboards.research.extra_trees import extra_trees_analyses
 from Dashboards.research.features import feature_analyses
 from Dashboards.research.ranking_stability import ranking_stability_analyses
+from Dashboards.research.rank_comparisons import selection_size_analyses
 from Dashboards.research.ga import ga_analyses
 from Dashboards.research.ga_population import population_analyses
 from Dashboards.research.hpo import hpo_analyses
@@ -31,7 +32,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "converter": (conversion_analyses,),
     "descriptor": (descriptor_analyses, compatibility_analyses),
     "ga": (feature_analyses, ga_analyses, population_analyses),
-    "rfe": (feature_analyses, ranking_stability_analyses),
+    "rfe": (feature_analyses, ranking_stability_analyses, selection_size_analyses),
     "extra_trees": (feature_analyses, extra_trees_analyses),
     "hpo": (hpo_analyses, trial_state_analyses),
     "pca": (pca_analyses, loading_analyses),
