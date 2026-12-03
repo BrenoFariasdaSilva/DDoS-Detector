@@ -903,7 +903,7 @@ def preprocess_dataframe(df, remove_zero_variance=True):
 
         dataset_preprocessing.sanitize_columns(df, sanitize_feature_names)
 
-        df_clean = df.replace([np.inf, -np.inf], np.nan).dropna()  # Remove rows with NaN or infinite values
+        df_clean = dataset_preprocessing.drop_nonfinite_rows(df, infinity=np.inf, nan=np.nan)  # Remove rows with NaN or infinite values
 
         df_clean = dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
 

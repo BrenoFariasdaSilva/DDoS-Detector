@@ -12,6 +12,7 @@ import pandas as pd
 from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.preprocessing import LabelEncoder
 
+from utils import dataset_preprocessing
 from utils.artifact_integrity import sha256_stream
 from utils.feature_payloads import decode_feature_payload
 from utils.feature_names import sanitize_feature_names
@@ -128,7 +129,7 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
 
         # Reject malformed provenance before cleaning can hide it.
         sequence_metadata, sequence_mode = metadata_from_frame(df, str(path))
-    df = df.replace([np.inf, -np.inf], np.nan).dropna()
+    df = dataset_preprocessing.drop_nonfinite_rows(df, infinity=np.inf, nan=np.nan)
     if sequence_metadata is not None:
         sequence_metadata = sequence_metadata.iloc[df.index].reset_index(drop=True)
     labels = df[target].to_numpy()

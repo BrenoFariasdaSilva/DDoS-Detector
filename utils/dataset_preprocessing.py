@@ -20,3 +20,13 @@ def drop_zero_variance_numeric(df: Any, enabled: bool) -> Any:
             if zero_var_cols:
                 df = df.drop(columns=zero_var_cols)
     return df
+
+
+def drop_nonfinite_rows(df: Any, *, infinity: Any, nan: Any) -> Any:
+    """Replace both infinities and drop missing rows without mutating the source.
+
+    Preserve the original index (including gaps), pandas dtype behavior, and
+    all-column dropna policy used by the callers. In-place and imputation
+    pipelines deliberately retain their own policies.
+    """
+    return df.replace([infinity, -infinity], nan).dropna()
