@@ -365,7 +365,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
 
 def render_provider(artifact, frame, raw=None):
     """Compute only the chosen analytical family, with explicit large-report opt-in."""
-    providers = analysis_providers(artifact.producer)
+    providers = analysis_providers(artifact.producer, frame, raw)
     if not providers:
         return
     provider = st.selectbox("Scientific analysis family", providers,

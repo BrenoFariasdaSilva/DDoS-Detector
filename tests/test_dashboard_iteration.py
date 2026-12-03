@@ -323,3 +323,9 @@ def test_native_fixture_feature_and_class_data(tmp_path):
     assert list(feature_sets(ga).values()) == [{"a", "b"}]
     assert len(feature_sets(extra)) == 1
     assert not classification_analyses(stack)[0].frame.empty
+
+
+def test_native_cached_report_defaults_to_classification():
+    from Dashboards.research.registry import analysis_providers
+    providers = analysis_providers("stacking", pd.DataFrame({"per_class_f1_scores": []}))
+    assert providers[0].__name__ == "classification_analyses"

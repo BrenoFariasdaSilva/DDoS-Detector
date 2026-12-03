@@ -46,9 +46,30 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
 }
 
 
-def analysis_providers(producer):
-    """Return registered analytical providers without executing transformations."""
-    return ANALYZERS.get(producer, ())
+def analysis_providers(producer, frame=None, raw=None):
+    """Prefer native artifact-specific analyses without computing any transformations."""
+    providers = ANALYZERS.get(producer, ())
+    if frame is None:
+        return providers
+    columns = set(frame.columns)
+    preferred = None
+    if producer == "stacking":
+        if {"true_label", "per_class_f1_scores", "label"} & columns or isinstance(raw, list):
+            preferred = classification_analyses
+        if isinstance(raw, dict):
+            if "best_stacking_config" in raw:
+                preferred = automl_analyses
+            elif "per_class" in raw or any(isinstance(value, dict) and "f1-score" in value for value in raw.values()):
+                preferred = classification_analyses
+        if {"cache_family", "cache_identity", "experiment_run"}.issubset(columns):
+            preferred = stacking_analyses
+    elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
+        preferred = ga_analyses
+    elif producer == "pca" and isinstance(raw, dict) and "component_coefficients" in raw:
+        preferred = loading_analyses
+    if preferred in providers:
+        return (preferred, *(provider for provider in providers if provider != preferred))
+    return providers
 
 
 def analyze(producer, frame, raw=None):
