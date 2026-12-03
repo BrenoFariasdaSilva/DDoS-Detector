@@ -422,3 +422,43 @@ def test_browser_workspace_choices_are_scoped_to_available_options():
 
     assert valid_preferences({"workspace_page": "Data Sources", "workspace_dataset": "D", "path": "/secret"}, ["Overview", "Data Sources"], ["All datasets", "D"]) == {"workspace_page": "Data Sources", "workspace_dataset": "D"}
     assert valid_preferences({"workspace_page": "Hidden", "workspace_dataset": ["D"]}, ["Overview"], ["All datasets"]) == {}
+
+
+def test_workspace_restore_survives_widget_cleanup_and_revalidates():
+    from Dashboards.preferences import prepare_workspace_state, stage_workspace_restore
+
+    pages = ["Overview", "Data Sources"]
+    datasets = ["All datasets", "Example"]
+    state = {}
+    prepare_workspace_state(state, pages, datasets)
+    payload = {
+        "kind": "restore",
+        "preferences": {"workspace_page": "Data Sources", "workspace_dataset": "Example"},
+    }
+    assert stage_workspace_restore(state, payload, pages, datasets)
+    # An interrupted run may drop widget-associated keys before the next run.
+    del state["workspace_page"]
+    del state["workspace_dataset"]
+    prepare_workspace_state(state, pages, datasets)
+    assert state["workspace_page"] == "Data Sources"
+    assert state["workspace_dataset"] == "Example"
+    assert not stage_workspace_restore(state, payload, pages, datasets)
+    prepare_workspace_state(state, pages, ["All datasets"])
+    assert state["workspace_dataset"] == "All datasets"
+
+
+def test_workspace_pending_restore_does_not_overwrite_user_action():
+    from Dashboards.preferences import prepare_workspace_state, stage_workspace_restore
+
+    pages = ["Overview", "Data Sources"]
+    datasets = ["All datasets", "Example"]
+    state = {"workspace_page": "Overview", "workspace_dataset": "All datasets"}
+    assert stage_workspace_restore(
+        state,
+        {"kind": "restore", "preferences": {"workspace_dataset": "Example"}},
+        pages,
+        datasets,
+    )
+    state["_workspace_preferences_changed"] = True
+    prepare_workspace_state(state, pages, datasets)
+    assert state["workspace_dataset"] == "All datasets"

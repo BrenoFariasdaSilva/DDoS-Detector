@@ -108,6 +108,8 @@ def main() -> None:
         if dataset == "All datasets" or item.dataset == dataset
     ]
 
+    st.sidebar.caption(f"Active dataset scope: {dataset} ({len(selected)} artifacts)")
+
     if page == "Research Workspace":
         research_workspace(root, selected)
         return
