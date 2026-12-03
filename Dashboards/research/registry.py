@@ -14,6 +14,7 @@ from Dashboards.research.wgangp import wgangp_analyses
 from Dashboards.research.statistical import statistical_analyses
 from Dashboards.research.stacking import stacking_analyses
 from Dashboards.research.repeated import repeated_analyses
+from Dashboards.research.repeated_pareto import repeated_pareto_analyses
 
 ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "converter": (conversion_analyses,),
@@ -27,6 +28,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "stacking": (
         stacking_analyses,
         repeated_analyses,
+        repeated_pareto_analyses,
         classification_analyses,
         pareto_analyses,
         statistical_analyses,

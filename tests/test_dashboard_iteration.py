@@ -126,3 +126,11 @@ def test_repeated_metrics_are_not_only_weighted_f1():
     accuracy = next(view for view in views if view.title.endswith("— accuracy"))
     assert accuracy.frame["Sample Count"].tolist() == [3, 3]
     assert accuracy.frame.Mean.tolist() == pytest.approx([0.9, 0.8])
+
+
+def test_repeated_pareto_requires_matched_runs():
+    from Dashboards.research.repeated_pareto import repeated_pareto_analyses
+
+    frame = canonical_fixture()
+    assert repeated_pareto_analyses(frame)[0].frame.pareto_optimal.tolist() == [True, True]
+    assert not repeated_pareto_analyses(frame.iloc[:-1])
