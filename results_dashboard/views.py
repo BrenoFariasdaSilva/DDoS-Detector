@@ -9,6 +9,7 @@ import streamlit as st
 
 from results_dashboard.analytics import export_csv, summarize
 from results_dashboard.catalog import Artifact
+from results_dashboard.normalization import normalize_frame, numeric_series
 from results_dashboard.producer_charts import render_producer_charts
 from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.readers import (
@@ -132,20 +133,6 @@ def converter_view(artifacts: list[Artifact]) -> None:
     )
 
 
-def numeric_series(frame: pd.DataFrame) -> dict[str, pd.Series]:
-    """Discover finite numeric columns without treating blanks as zeros."""
-    output = {}
-
-    for column in frame.columns:
-        values = pd.to_numeric(frame[column], errors="coerce")
-        values = values.replace([float("inf"), float("-inf")], float("nan"))
-
-        if values.notna().any():
-            output[str(column)] = values
-
-    return output
-
-
 def filter_frame(
     frame: pd.DataFrame,
     dimensions: tuple[str, ...],
@@ -183,7 +170,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
         st.info("The selected result has no observations.")
         return
 
-    frame = filter_frame(frame, profile.dimensions)
+    frame = filter_frame(normalize_frame(frame, producer), profile.dimensions)
 
     st.metric("Selected observations", len(frame))
 
