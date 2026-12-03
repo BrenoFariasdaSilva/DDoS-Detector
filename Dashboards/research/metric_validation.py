@@ -97,7 +97,7 @@ def metric_number(name, value):
     if name in COUNTS and (number < 0 or not number.is_integer()):
         return None
     if (
-        name.endswith(("_time_s", "_seconds")) or name in {"elapsed_run_time", "elapsed_time_s"}
+        name.endswith(("_time_s", "_seconds", "duration_s")) or name in {"elapsed_run_time", "elapsed_time_s"}
     ) and number < 0:
         return None
     if (

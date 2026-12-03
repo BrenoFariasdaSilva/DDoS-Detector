@@ -51,3 +51,36 @@ def test_complete_observation_snapshot_cache_isolated(monkeypatch):
     import pytest
     with pytest.raises(ValueError, match="row budget"):
         snapshot.complete_observation_frame(stream.getvalue().encode(), "Observations.csv")
+
+
+def test_native_automl_export_through_discovery(tmp_path):
+    from types import SimpleNamespace
+    import os
+    from pathlib import Path
+    from datetime import timedelta
+    import pandas as pd
+    from utils.stacking.automl_pipeline import export_automl_search_history
+    from Dashboards.catalog import discover
+    from Dashboards.readers import read_table
+    from Dashboards.research.registry import analysis_providers
+    from Dashboards.research.automl import automl_analyses
+
+    target = tmp_path / "D/Stacking/AutoML"
+    runtime = SimpleNamespace(
+        CONFIG={}, get_stacking_output_dir=lambda *args: str(target.parent),
+        validate_output_path=lambda *args: None, Path=Path, os=os, pd=pd,
+        BackgroundColors=SimpleNamespace(GREEN="", RED="", YELLOW="", CYAN=""),
+        Style=SimpleNamespace(RESET_ALL=""),
+    )
+    trials = [SimpleNamespace(number=i, value=value, state=SimpleNamespace(name=state),
+                              duration=timedelta(seconds=2), params={"model_name": "RF"})
+              for i, (value, state) in enumerate([(0.7, "COMPLETE"), (0.8, "COMPLETE"), (None, "FAIL")])]
+    export_automl_search_history(SimpleNamespace(trials=trials), str(target), "model_search", "D.csv", _runtime=runtime)
+    artifact = discover(tmp_path).artifacts[0]
+    assert artifact.kind == "csv"
+    table = read_table(tmp_path, artifact.path)
+    frame = pd.DataFrame(table.rows, columns=table.columns)
+    assert analysis_providers("stacking", frame)[0] is automl_analyses
+    views = automl_analyses(frame)
+    assert views[1].frame.best_recorded_objective.tolist() == [0.7, 0.8]
+    assert views[0].frame.trials.sum() == 3

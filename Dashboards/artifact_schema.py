@@ -27,6 +27,7 @@ STACKING_SIGNATURES = (
     {"", "total"},
     {"source_path", "status"},
     {"classifier_type", "model_name"},
+    {"trial_number", "value", "state", "duration_s"},
 )
 
 

@@ -3,13 +3,14 @@
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
+from Dashboards.research.automl_history import search_history_analyses
 from Dashboards.research.structured import payload
 from Dashboards.research.metric_validation import valid_metric
 
 
 def automl_analyses(frame, raw=None):
     """Expose composition and observed metrics without retraining models."""
-    output = []
+    output = search_history_analyses(frame)
     configs = []
     if isinstance(raw, dict) and isinstance(raw.get("best_stacking_config"), dict):
         configs.append(("published best ensemble", raw["best_stacking_config"]))

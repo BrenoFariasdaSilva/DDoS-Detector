@@ -73,6 +73,8 @@ def analysis_providers(producer, frame=None, raw=None):
                 for value in raw.values()
             ):
                 preferred = classification_analyses
+        if {"trial_number", "value", "state", "duration_s"}.issubset(columns):
+            preferred = automl_analyses
         if {"cache_family", "cache_identity", "experiment_run"}.issubset(columns):
             preferred = stacking_analyses
         if (
