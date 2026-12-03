@@ -111,6 +111,8 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     if producer in {None, "converter"} and name == ("data_augmentation_results.csv"):
         producer = "wgangp"
 
+    if name.endswith(".conversion_meta.json"):
+        producer = "converter"
     if producer is None:
         return None
 

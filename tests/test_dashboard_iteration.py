@@ -66,3 +66,9 @@ def test_coverage_rejects_unrelated_families():
                dataset="a", execution_mode="separate_files", cv_method="StratifiedKFold", n_samples_test=100)
     with pytest.raises(ValueError, match="outside"):
         coverage([dict(row, cache_family="b")], pd.DataFrame([row]))
+
+
+def test_in_place_conversion_metadata():
+    from Dashboards.catalog import classify
+
+    assert classify("D/data.csv.conversion_meta.json") == ("converter", "D", "json")
