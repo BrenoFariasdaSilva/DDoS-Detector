@@ -1,5 +1,6 @@
 """Register research transformations independently of navigation."""
 
+from results_dashboard.research.classification import classification_analyses
 from results_dashboard.research.contracts import Analyzer
 from results_dashboard.research.descriptor import descriptor_analyses
 from results_dashboard.research.extra_trees import extra_trees_analyses
@@ -18,7 +19,7 @@ ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), extra_trees_analy
 ANALYZERS["hpo"] = (*ANALYZERS.get("hpo", ()), hpo_analyses)
 ANALYZERS["pca"] = (*ANALYZERS.get("pca", ()), pca_analyses)
 ANALYZERS["wgangp"] = (*ANALYZERS.get("wgangp", ()), wgangp_analyses)
-ANALYZERS["stacking"] = (stacking_analyses,)
+ANALYZERS["stacking"] = (stacking_analyses, classification_analyses)
 
 
 def analyze(producer, frame, raw=None):

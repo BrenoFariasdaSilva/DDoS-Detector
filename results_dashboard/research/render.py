@@ -25,6 +25,10 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
         if len(frame) > len(data):
             st.warning("Chart shows the first 5,000 analytical rows; table is not sampled further.")
         builder = {"bar": px.bar, "line": px.line, "scatter": px.scatter, "box": px.box}.get(analysis.chart, px.scatter)
-        figure = builder(data, x=analysis.x, y=analysis.y, color=analysis.color, title=analysis.title)
+        if analysis.chart == "heatmap":
+            matrix = data.set_index("true_label")
+            figure = px.imshow(matrix, labels={"x": "Predicted class", "y": "True class"}, title=analysis.title)
+        else:
+            figure = builder(data, x=analysis.x, y=analysis.y, color=analysis.color, title=analysis.title)
         st.plotly_chart(figure, width="stretch", key=f"plot-{key}")
     st.download_button("Download analytical CSV", export_csv(frame.columns, frame.itertuples(index=False, name=None)), file_name="analysis.csv", key=f"download-{key}")

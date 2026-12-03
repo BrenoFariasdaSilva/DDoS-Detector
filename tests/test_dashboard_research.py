@@ -99,3 +99,13 @@ def test_canonical_observations_reject_duplicates():
     row = {"cache_family": "a", "cache_identity": json.dumps(["separate_files", "Original", "original_only", "0", "", "default", "Full Features", "RF"]), "experiment_run": "1", "dataset": "a", "execution_mode": "separate_files", "cv_method": "StratifiedKFold", "n_samples_test": "100", "weighted_f1_score": "0.9"}
     assert len(canonical_observations(pd.DataFrame([row]))) == 1
     assert canonical_observations(pd.DataFrame([row, row])) == []
+
+
+def test_confusion_matrix_preserves_label_order():
+    import pandas as pd
+    from results_dashboard.research.classification import classification_analyses
+
+    frame = pd.DataFrame({"true_label": ["b", "a"], "a": [1, 9], "b": [8, 2]})
+    result = classification_analyses(frame)[0]
+    assert result.chart == "heatmap"
+    assert list(result.frame.columns) == ["true_label", "b", "a"]
