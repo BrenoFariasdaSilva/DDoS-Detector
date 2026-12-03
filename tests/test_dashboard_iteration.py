@@ -38,3 +38,10 @@ def test_cached_class_f1_has_no_invented_support():
     data = classification_analyses(frame)[0].frame
     assert data["f1-score"].tolist() == [0.95]
     assert "support" not in data
+
+
+def test_classification_invalid_domains_are_excluded():
+    from Dashboards.research.classification import classification_analyses
+
+    raw = {"Benign": {"precision": 1.5, "recall": -0.2, "f1-score": float("inf"), "support": -1}}
+    assert all(view.frame.empty for view in classification_analyses(pd.DataFrame(), raw))

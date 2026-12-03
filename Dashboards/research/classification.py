@@ -4,6 +4,7 @@ import pandas as pd
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.structured import payload
+from Dashboards.research.metric_validation import valid_metric
 
 RESERVED = {"accuracy", "macro avg", "weighted avg", "micro avg", "samples avg"}
 
@@ -26,9 +27,9 @@ def classification_analyses(frame, raw=None):
                   for item in raw if isinstance(item, dict) and {"class_label", "f1_score"}.issubset(item)]
     if cached:
         data = pd.DataFrame(cached)
-        data["f1-score"] = pd.to_numeric(data["f1-score"], errors="coerce")
-        result.append(Analysis("Cached per-class F1", data, "label", "f1-score",
-                               note="Only F1 is persisted; precision, recall and support are unavailable."))
+        data["f1-score"], valid = valid_metric(data["f1-score"])
+        result.append(Analysis("Cached per-class F1", data[valid], "label", "f1-score",
+                               note=f"Only F1 is persisted; {int((~valid).sum())} invalid observations excluded."))
     if isinstance(raw, dict):
         raw = raw.get("per_class", raw)
         rows = (
@@ -47,8 +48,10 @@ def classification_analyses(frame, raw=None):
     if {"label", "precision", "recall", "f1-score", "support"}.issubset(frame.columns):
         data = frame[~frame.label.isin(RESERVED)].copy()
         for metric in ("precision", "recall", "f1-score", "support"):
-            data[metric] = pd.to_numeric(data[metric], errors="coerce")
-            result.append(Analysis(f"Per-class {metric}", data.copy(), "label", metric))
+            values, valid = valid_metric(data[metric], counts=metric == "support")
+            clean = data.loc[valid, ["label"]].assign(**{metric: values[valid]})
+            result.append(Analysis(f"Per-class {metric}", clean, "label", metric,
+                                   note=f"{int((~valid).sum())} invalid observations excluded."))
     if "true_label" in frame:
         labels = frame.true_label.astype(str).tolist()
         columns = [column for column in frame if column != "true_label"]
