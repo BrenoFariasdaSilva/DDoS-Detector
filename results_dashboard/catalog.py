@@ -22,6 +22,7 @@ OUTPUT_ROOTS = {
     "data_separability",
     "feature_analysis",
     "hyperparameter_optimization",
+    "classifiers_hyperparameters",
     "stacking",
     "data_augmentation",
     "converted",
@@ -30,6 +31,7 @@ OUTPUT_ROOTS = {
 PRODUCER_MARKERS = (
     ("stacking", "stacking"),
     ("hyperparameter_optimization", "hpo"),
+    ("classifiers_hyperparameters", "hpo"),
     ("genetic_algorithm", "ga"),
     ("extra_trees", "extra_trees"),
     ("pca", "pca"),
