@@ -6,6 +6,7 @@ import math
 import re
 
 from Dashboards.normalization import DESCRIPTOR_COUNTS
+from Dashboards.research.metric_validation import metric_number
 from Dashboards.readers import (
     ArtifactError,
     is_top_features_report,
@@ -41,11 +42,8 @@ def full_metric_summary(content, relative, metric, *, producer=""):
             and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
         ):
             value = value.replace(",", "")
-        try:
-            number = float(value)
-        except ValueError:
-            continue
-        if not math.isfinite(number):
+        number = metric_number(metric, value)
+        if number is None:
             continue
         valid += 1
         delta = number - mean

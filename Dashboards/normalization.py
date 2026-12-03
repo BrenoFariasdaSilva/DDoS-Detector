@@ -3,6 +3,7 @@
 import re
 
 import pandas as pd
+from Dashboards.research.metric_validation import metric_number
 
 DESCRIPTOR_COUNTS = frozenset(
     {"Number of Samples", "Number of Features", "Number of Labels"}
@@ -29,8 +30,7 @@ def numeric_series(frame: pd.DataFrame) -> dict[str, pd.Series]:
     """Discover finite numeric observations without imputing blanks."""
     output = {}
     for column in frame.columns:
-        values = pd.to_numeric(frame[column], errors="coerce")
-        values = values.replace([float("inf"), float("-inf")], float("nan"))
+        values = pd.to_numeric(frame[column].map(lambda value: metric_number(str(column), value)), errors="coerce")
         if values.notna().any():
             output[str(column)] = values
     return output

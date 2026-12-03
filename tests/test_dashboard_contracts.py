@@ -54,3 +54,11 @@ def test_ranking_context_remains_complete():
     assert scientific_frame(frame, frame.iloc[:1]) is frame
     ordinary = pd.DataFrame({"accuracy": [.8, .9]})
     assert len(scientific_frame(ordinary, ordinary.iloc[:1])) == 1
+
+
+def test_metric_domains_across_explorers():
+    from Dashboards.research.full_summary import full_metric_summary
+    from Dashboards.normalization import numeric_series
+    result = full_metric_summary(b"weighted_f1_score\n0.8\n1.5\n-0.2\n", "results.csv", "weighted_f1_score")
+    assert result["valid"] == 1 and result["mean"] == 0.8
+    assert numeric_series(pd.DataFrame({"accuracy": [.8, 1.5, -.2]}))["accuracy"].count() == 1
