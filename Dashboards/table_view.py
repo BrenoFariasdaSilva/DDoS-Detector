@@ -60,8 +60,8 @@ def interactive_table(frame, *, key, scope="Loaded table", default_page_size=100
         st.info("No columns available in this table.")
         return
     prefix = table_prefix(key, columns)
+    st.caption(scope + ". Table controls affect presentation only, not charts or scientific analyses.")
     with st.expander("Table controls"):
-        st.caption(scope + ". Table controls affect presentation only, not charts or scientific analyses.")
         st.button("Reset table controls", key=prefix + "reset", on_click=reset_table_state, args=(st.session_state, prefix))
         search = st.text_input("Search table", key=prefix + "search", help="Literal, case-insensitive search across all columns, including hidden columns.")
         visible = st.multiselect("Visible columns", columns, default=columns, key=prefix + "visible", help="Hide columns or reorder them by selecting them in the desired order.")
