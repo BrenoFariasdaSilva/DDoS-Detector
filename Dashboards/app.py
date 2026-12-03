@@ -18,6 +18,7 @@ from Dashboards.preferences import (
     mark_workspace_changed,
 )
 from Dashboards.sections import artifact_section
+from Dashboards.table_view import interactive_table
 from Dashboards.research.workspace import research_workspace
 from Dashboards.views import (
     artifact_view,
@@ -122,7 +123,7 @@ def main() -> None:
         return
 
     if page == "Overview":
-        overview(selected)
+        overview(selected, key=f"overview:{dataset}")
         return
 
     st.header(page)
@@ -133,9 +134,10 @@ def main() -> None:
 
     if page == "Data Sources":
         st.metric("Filesystem entries examined", inventory.examined)
-        st.dataframe(
+        interactive_table(
             inventory_frame(selected),
-            width="stretch",
+            key=f"sources:{dataset}",
+            scope="Discovered inventory within the selected dataset scope",
         )
 
         if inventory.errors:
@@ -155,7 +157,7 @@ def main() -> None:
         selected = [item for item in selected if item.producer == producer]
 
         if producer == "converter":
-            converter_view(selected)
+            converter_view(selected, key=f"converter:{dataset}")
             history_files = [
                 item
                 for item in selected

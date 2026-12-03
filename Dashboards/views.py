@@ -19,6 +19,7 @@ from Dashboards.research.full_summary import grouped_full_summary
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
 from Dashboards.table_cache import cached_table
+from Dashboards.table_view import interactive_table
 from Dashboards.readers import (
     json_records,
     read_bytes,
@@ -48,7 +49,7 @@ def inventory_frame(artifacts: list[Artifact]) -> pd.DataFrame:
     )
 
 
-def overview(artifacts: list[Artifact]) -> None:
+def overview(artifacts: list[Artifact], *, key="overview") -> None:
     """Display artifact coverage and storage distribution."""
     frame = inventory_frame(artifacts)
 
@@ -95,13 +96,15 @@ def overview(artifacts: list[Artifact]) -> None:
         )
 
     st.subheader("Recently modified artifacts")
-    st.dataframe(
-        frame.sort_values("modified_utc", ascending=False).head(100),
-        width="stretch",
+    interactive_table(
+        frame.sort_values("modified_utc", ascending=False, kind="stable"),
+        key=key,
+        scope="Complete discovered inventory, initially most recently modified first",
+        default_page_size=100,
     )
 
 
-def converter_view(artifacts: list[Artifact]) -> None:
+def converter_view(artifacts: list[Artifact], *, key="converter") -> None:
     """Show conversion inventory without reading raw data."""
     frame = inventory_frame(artifacts)
 
@@ -132,7 +135,7 @@ def converter_view(artifacts: list[Artifact]) -> None:
             width="stretch",
         )
 
-    st.dataframe(frame, width="stretch")
+    interactive_table(frame, key=key, scope="Discovered conversion inventory")
 
     st.caption(
         "Conversion success rates and row-level integrity require "
@@ -170,7 +173,7 @@ def filter_frame(
     return result
 
 
-def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> None:
+def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=False) -> None:
     """Provide exploration without combining unrelated artifact families."""
     profile = PROFILES[producer]
 
@@ -179,7 +182,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
         return
 
     if not filtered:
-        frame = filter_frame(normalize_frame(frame, producer), profile.dimensions)
+        frame = filter_frame(normalize_frame(frame, producer), profile.dimensions, key)
 
     st.metric("Selected observations", len(frame))
 
@@ -280,7 +283,11 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
                 width="stretch",
             )
 
-            st.dataframe(grouped, width="stretch")
+            interactive_table(
+                grouped,
+                key=f"grouped:{key}:{metric}:{group}",
+                scope="Descriptive summary of the selected observation cohort",
+            )
 
             st.caption(
                 "Grouping is descriptive. Differing run coverage, "
@@ -351,27 +358,15 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
 
     st.subheader("Data explorer")
 
-    display_columns = st.multiselect(
-        "Explorer columns", list(frame.columns), default=list(frame.columns)
+    interactive_table(
+        frame,
+        key=f"explorer:{key}",
+        scope="Loaded observations after cohort filters; may be a bounded preview",
     )
-    if display_columns:
-        size = 1000
-        pages = max(1, (len(frame) + size - 1) // size)
-        page = (
-            st.number_input("Explorer page", min_value=1, max_value=pages, value=1)
-            if pages > 1
-            else 1
-        )
-        st.dataframe(
-            frame.loc[:, display_columns].iloc[(page - 1) * size : page * size],
-            width="stretch",
-        )
-    st.caption(
-        "Column selection and pagination affect display only; download includes the entire filtered loaded table."
-    )
+    st.caption("The cohort CSV below includes all loaded observations after observation filters, independently of table controls.")
 
     st.download_button(
-        "Download filtered CSV",
+        "Download complete loaded cohort CSV",
         data=export_csv(frame.columns, frame.itertuples(index=False, name=None)),
         file_name="filtered-results.csv",
         mime="text/csv",
@@ -519,7 +514,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 )
                 else None,
             )
-        table_dashboard(frame, artifact.producer, filtered=True)
+        table_dashboard(frame, artifact.producer, key=artifact.path, filtered=True)
 
     elif artifact.kind == "json":
         value = (
@@ -547,7 +542,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 for record in records
             ]
 
-            table_dashboard(pd.DataFrame(normalized), artifact.producer)
+            table_dashboard(pd.DataFrame(normalized), artifact.producer, key=artifact.path)
 
         else:
             st.info("Metadata-only artifact; no tabular schema inferred.")
@@ -573,7 +568,11 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             st.warning("Fitness cache display is limited to 50,000 rows.")
         frame = pd.DataFrame(records)
         render_analyses(analyze(artifact.producer, frame), artifact.path)
-        st.dataframe(frame, width="stretch")
+        interactive_table(
+            frame,
+            key=f"fitness-cache:{artifact.path}",
+            scope="Loaded fitness cache records; may be a bounded preview",
+        )
 
     elif artifact.kind == "image":
         st.image(
@@ -592,14 +591,15 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
 
 def definitions() -> None:
     """Explain metric semantics and interpretation boundaries."""
-    st.dataframe(
+    interactive_table(
         pd.DataFrame(
             [
                 {"metric": name, "definition": definition}
                 for name, definition in METRIC_NOTES.items()
             ]
         ),
-        width="stretch",
+        key="metric-definitions",
+        scope="Metric definitions",
     )
 
     st.warning(

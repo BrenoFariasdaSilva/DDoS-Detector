@@ -7,7 +7,8 @@ import streamlit as st
 from Dashboards.analytics import export_csv
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.exports import figure_bytes, latex_table, publication_bundle
-from Dashboards.research.pagination import page_slice, plot_sample
+from Dashboards.research.pagination import plot_sample
+from Dashboards.table_view import interactive_table
 
 
 def render_analyses(analyses: list[Analysis], key: str) -> None:
@@ -23,18 +24,11 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
         st.caption(analysis.note)
     frame = analysis.frame
     figure = None
-    page_size = 1000
-    if len(frame) > page_size:
-        pages = (len(frame) + page_size - 1) // page_size
-        page = st.number_input(
-            "Analytical table page", 1, pages, key=f"page-{key}-{selected}"
-        )
-        st.caption(
-            f"Page {page} of {pages}; exports contain the full analytical table."
-        )
-        st.dataframe(page_slice(frame, page, page_size), width="stretch")
-    else:
-        st.dataframe(frame, width="stretch")
+    interactive_table(
+        frame,
+        key=f"analysis:{key}:{selected}",
+        scope="Complete selected analytical result; original analytical exports remain unchanged",
+    )
     if analysis.x and analysis.y and {analysis.x, analysis.y}.issubset(frame.columns):
         data = (
             frame
@@ -156,7 +150,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             key=f"tex-download-{key}",
         )
     st.download_button(
-        "Download analytical CSV",
+        "Download complete analytical CSV",
         export_csv(frame.columns, frame.itertuples(index=False, name=None)),
         file_name="analysis.csv",
         key=f"download-{key}",
