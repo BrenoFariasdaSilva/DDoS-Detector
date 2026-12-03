@@ -162,3 +162,20 @@ def test_conversion_integrity_native_csv(tmp_path):
     assert event["output_verification"] == "csv_verified" and event["output_rows"] == 2
     assert event["rows_preserved_after_cleaning"] and event["column_names_preserved"]
     assert len(event["output_sha256"]) == 64
+
+
+
+def test_ga_population_snapshot_preserves_ties_and_members():
+    from types import SimpleNamespace
+    from utils.ga_dashboard import population_snapshot
+    class Member(list):
+        pass
+    members = []
+    for mask, score in [([1,0], .8), ([0,1], .8), ([1,1], .7)]:
+        member = Member(mask)
+        member.fitness = SimpleNamespace(valid=True, values=(score, -sum(mask)))
+        members.append(member)
+    result = population_snapshot(members, {"computed_unique_masks": 2})
+    assert result["feature_selection_counts"] == [2, 2]
+    assert [row["pareto_optimal"] for row in result["members"]] == [True, True, False]
+    assert [list(member) for member in members] == [[1,0], [0,1], [1,1]]

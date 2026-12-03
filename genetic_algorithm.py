@@ -83,6 +83,7 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
+from utils.ga_dashboard import publish_generation
 from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit, fit_with_reserved_jobs
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
                                 hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources, read_hybrid_manifest, verify_snapshot_file)
@@ -2825,6 +2826,7 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
             GA_BATCH_ACTIVE = False
     print(f"{context} completed={total}, recovered={recovered_count}, unique={len(set(map(tuple, invalid_feature_masks)))}, "
           f"new_unique={computed_unique}, batch_seconds={time.perf_counter() - batch_start:.3f}", flush=True)
+    toolbox.dashboard_batch = {"requested_masks": total, "completed_mask_requests": completed_count, "recovered_mask_requests": recovered_count, "computed_unique_masks": computed_unique, "unique_masks": len(set(map(tuple, invalid_feature_masks))), "batch_seconds": time.perf_counter() - batch_start}
     return results
 
 
@@ -3446,6 +3448,7 @@ def run_genetic_algorithm_loop(
             gen_range = ()  # Previously completed early-stop generation.
 
         for gen in gen_range:  # Loop for the specified number of generations
+            toolbox.dashboard_batch = None  # Distinguish no recorded evaluation batch from a recovered batch.
             (
                 update_progress_bar(
                     progress_bar,
@@ -3480,6 +3483,7 @@ def run_genetic_algorithm_loop(
                 fitness_history, best_features_history, avg_f1_history, avg_features_history,
                 pareto_size_history, hypervolume_history, diversity_history,
             )
+            publish_generation(output_dir, state_id, gen, n_generations, run, population, toolbox.dashboard_batch)
             if should_stop:  # If early stopping was triggered
                 gens_ran = gen  # Record how many generations were executed before early stopping
                 with global_state_lock:  # Thread-safe update
