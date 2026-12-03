@@ -9,6 +9,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from utils.stacking.pending_metric_order import preserve_model_order
 from utils.stacking.pending_sort import resolve_policy
+from utils.stacking.dashboard_plan import publish_runtime_plan
 
 
 def process_combined_files_evaluation(
@@ -250,6 +251,8 @@ def process_combined_files_evaluation(
             skip_rule_count = len(config.get("stacking", {}).get("compiled_skip_combinations", ()))  # Count resolved skip rules for Telegram.
             _runtime.send_telegram_message(_runtime.TELEGRAM_BOT, [f"[COMBINED_FILES] All combinations skipped | Rules={skip_rule_count} | Skipped={skip_summary['skipped']} | Eligible=0"])  # Send concise all-skipped summary.
             return  # Avoid cache recovery, matrices, workers, and result writes.
+        publish_runtime_plan(_runtime, combined_dataset_reference, config, evaluation_plan,
+                             skip_summary, "combined_files", attack_types_list)
         persistent_workers_enabled = _runtime.persistent_feature_set_processes_enabled(  # Resolve path.
             feature_mode_names,  # Pass active features.
             config=config  # Pass runtime config.
@@ -722,6 +725,8 @@ def orchestrate_all_combinations(
                 del df_original  # Release already-loaded dataset before continuing to next file.
                 _runtime.gc.collect()  # Reclaim dataset memory after intentional all-skipped exit.
                 continue  # Move to next file without cache recovery, matrices, workers, or result writes.
+            publish_runtime_plan(_runtime, file, config, evaluation_plan,
+                                 skip_summary, "separate_files", None)
             metric_sort_active = not rerun_cached_experiments and resolve_policy(config).enabled
             if metric_sort_active:
                 orchestration_cache = _runtime.load_cache_results(file, config=config, notify_discovery=False)

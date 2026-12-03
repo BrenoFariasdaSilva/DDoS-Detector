@@ -202,3 +202,17 @@ def test_conversion_history_retains_independent_attempts(tmp_path):
     for _ in range(2):
         observed_conversion(lambda data, target: data.to_csv(target, index=False), frame, path)
     assert len(list(tmp_path.glob("data.csv.*.conversion_meta.json"))) == 2
+
+
+def test_plan_records_reuse_runtime_identity_builder():
+    from utils.stacking.dashboard_plan import plan_records
+
+    def builder(mode, source, experiment, ratio, attacks, feature, classifier, optimized):
+        return (mode, source, experiment, str(ratio or 0), "None", "optimized" if optimized else "default", feature, classifier)
+
+    rows = plan_records([("Full Features", False, None, "RF")],
+                        [("GA Features", True, 0.25, "LR")], "family.csv", 2,
+                        "combined_files", None, builder)
+    assert rows[0]["cache_identity"][1] == "Original Combined Files"
+    assert rows[1]["cache_identity"][1] == "TrainingAugmented@25%_CombinedFiles"
+    assert rows[1]["skip"] and rows[1]["experiment_run"] == 2
