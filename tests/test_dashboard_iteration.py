@@ -192,3 +192,13 @@ def test_hpo_parameter_association_requires_replication():
                           "f1_score": [0.2, 0.2, 0.9, 0.9]})
     assert parameter_effects(table).eta_squared.iloc[0] == pytest.approx(1)
     assert parameter_effects(table.iloc[:-1]).empty
+
+
+def test_conversion_history_retains_independent_attempts(tmp_path):
+    from utils.conversion_metadata import observed_conversion
+
+    frame = pd.DataFrame({"a": [1]})
+    path = tmp_path / "data.csv"
+    for _ in range(2):
+        observed_conversion(lambda data, target: data.to_csv(target, index=False), frame, path)
+    assert len(list(tmp_path.glob("data.csv.*.conversion_meta.json"))) == 2

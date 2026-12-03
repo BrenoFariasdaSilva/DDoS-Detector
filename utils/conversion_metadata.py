@@ -1,6 +1,8 @@
 """Capture conversion execution metadata without reading raw output rows again."""
 
 import time
+from uuid import uuid4
+from datetime import datetime, timezone
 from pathlib import Path
 
 from utils.dashboard_metadata import publish_metadata
@@ -17,6 +19,9 @@ def observed_conversion(converter, frame, destination):
     finally:
         try:
             event = {
+                "event_id": uuid4().hex,
+                "recorded_utc": datetime.now(timezone.utc).isoformat(),
+                "input_columns": [str(column) for column in frame.columns],
                 "format": path.suffix.lstrip("."),
                 "destination": path.name,
                 "status": status,
@@ -27,6 +32,10 @@ def observed_conversion(converter, frame, destination):
                 if status == "success"
                 else None,
             }
+            # Unique event files avoid read-modify-write races between converters.
+            if not publish_metadata(path.with_name(path.name + "." + event["event_id"] + ".conversion_meta.json"),
+                                    {"schema_version": 1, "conversion_events": [event]}):
+                print("[DASHBOARD] Conversion history event unavailable.")
             if not publish_metadata(
                 path.with_name(path.name + ".conversion_meta.json"),
                 {"schema_version": 1, "conversion_events": [event]},
