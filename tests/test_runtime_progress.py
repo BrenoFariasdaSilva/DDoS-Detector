@@ -54,3 +54,45 @@ def test_recovery_eta_excludes_cached_trials():
     assert "ETA: unavailable" in format_count_progress(8, 10, elapsed=0, recovered=8)
     assert "ETA: 20s" in format_count_progress(9, 10, elapsed=20, recovered=8)
     assert "100.0%" in format_count_progress(10, 10, elapsed=40, recovered=8)
+
+
+def test_nested_bars_and_tqdm_write_do_not_rewrite_records():
+    stream = io.StringIO()
+    with DurableTqdm(total=2, file=stream, desc="outer") as outer:
+        with DurableTqdm(total=1, file=stream, desc="inner", leave=False) as inner:
+            inner.update()
+            DurableTqdm.write("message", file=stream)
+        outer.update(2)
+    text = stream.getvalue()
+    assert "\r" not in text and "\x1b" not in text
+    assert "inner" in text and "1/1" in text and "2/2" in text
+    assert "message\n" in text
+
+
+def test_progress_record_without_logger_is_timestamped():
+    import re
+
+    from utils.runtime_progress import emit_progress_record
+
+    stream = io.StringIO()
+    emit_progress_record("\x1b[92m[PCA][CV] Fold 1/10\x1b[0m", stream)
+    assert re.fullmatch(
+        r"\d{2}/\d{2}/\d{4} - \d{2}h\d{2}m\d{2}s: \[PCA\]\[CV\] Fold 1/10\n",
+        stream.getvalue(),
+    )
+    original = stream.getvalue()
+    stream = io.StringIO()
+    emit_progress_record(original, stream)
+    assert stream.getvalue() == original
+
+
+def test_failed_iteration_does_not_report_full_completion():
+    import pytest
+
+    stream = io.StringIO()
+    with pytest.raises(RuntimeError, match="fixture"):
+        with DurableTqdm(range(4), file=stream, leave=False) as bar:
+            for item in bar:
+                if item == 2:
+                    raise RuntimeError("fixture")
+    assert "2/4" in stream.getvalue() and "4/4" not in stream.getvalue()

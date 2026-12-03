@@ -257,7 +257,12 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
         prefix = f'{dataset.path.name} | {representation.strategy} | {model_name} | {experiment[:12]}'
         start = time.monotonic()
         jobs = available_jobs(n_jobs)
-        progress(f'{prefix}: recovered {len(trials)}/{len(combinations)}, pending {len(pending)}, ETA unknown')
+        initial_progress = format_count_progress(
+            recovered_count, len(combinations), elapsed=0.0,
+            recovered=recovered_count, unit='trials')
+        recovery_eta = 'ETA unknown' if pending else 'trial ETA 0s'
+        progress(f'{prefix}: recovered {len(trials)}/{len(combinations)}, '
+                 f'pending {len(pending)}, {recovery_eta} | {initial_progress}')
         emit_progress(progress_callback, SearchProgress('recovered', len(trials), len(combinations), 0.0))
         if pending:
             X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
@@ -295,8 +300,11 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
                 elapsed = time.monotonic() - start
-                progress(f'[HPO][PROGRESS] {prefix}: durable ' + format_count_progress(
-                    len(trials), len(combinations), elapsed=elapsed, recovered=recovered_count, unit='trials'))
+                snapshot = format_count_progress(
+                    len(trials), len(combinations), elapsed=elapsed,
+                    recovered=recovered_count, unit='trials')
+                progress(f'{prefix}: durable {len(trials)}/{len(combinations)} trials, '
+                         f'elapsed={elapsed:.1f}s | [HPO][PROGRESS] {snapshot}')
                 emit_progress(progress_callback, SearchProgress(
                     'durable', len(trials), len(combinations), time.monotonic() - start))
             # A failed trial is not completion. Parallel successes are persisted even if another fails.
@@ -328,6 +336,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             meta = json.loads(manifest.read_text())
             valid_export = (meta.get('experiment') == experiment and meta.get('winner') == winner and
                             meta.get('bundle_sha256') == file_digest(bundle) and meta.get('identity') == identity)
+        phase = 'Reusing verified model export' if valid_export else 'Refitting winning model'
+        progress(f'[HPO] {prefix} | Phase: {phase} | Trials saved: {len(trials)}/{len(combinations)}')
         emit_progress(progress_callback, SearchProgress(
             'reuse' if valid_export else 'refit', len(trials), len(combinations), time.monotonic() - start))
         if not valid_export:

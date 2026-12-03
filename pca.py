@@ -101,7 +101,7 @@ from sklearn.metrics import (  # For performance metrics
 from sklearn.model_selection import train_test_split, StratifiedKFold  # For splitting and cross-validation
 from sklearn.preprocessing import StandardScaler  # For scaling the data (standardization)
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
-from utils.runtime_progress import DurableTqdm as tqdm, format_count_progress  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm, emit_progress_record, format_count_progress  # For progress bars
 from typing import Any, Union, cast  # For type hints used by functions
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -1052,7 +1052,10 @@ def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: Strat
 
         cv_started = time.monotonic()
         for fold_idx, (train_idx, val_idx) in enumerate(skf.split(X_train_pca, y_train), start=1):  # Loop folds
-            print(f"[PCA][CV] Components: {n_components} | Fold {fold_idx}/{n_folds} | Status: Started", flush=True)
+            emit_progress_record(
+                f"[PCA][CV] Components: {n_components} | "
+                f"Fold {fold_idx}/{n_folds} | Status: Started"
+            )
             send_telegram_message(TELEGRAM_BOT, f"Starting CV fold {fold_idx}/{n_folds} for n_components={n_components}")  # Notify
             X_train_fold = X_train_pca[train_idx]  # Training data for this fold
             X_val_fold = X_train_pca[val_idx]  # Validation data for this fold
@@ -1081,7 +1084,12 @@ def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: Strat
             cv_f1s.append(f1_fold)  # Store F1
             pred_elapsed = round(time.perf_counter() - start_pred, 6)  # Stop timer after prediction+metrics and round
             total_testing_time += pred_elapsed  # Accumulate testing durations for CV
-            print(f"[PCA][CV] Components: {n_components} | {format_count_progress(fold_idx, n_folds, elapsed=time.monotonic() - cv_started, unit='folds')} | F1: {f1_fold:.6f}", flush=True)
+            progress = format_count_progress(
+                fold_idx, n_folds, elapsed=time.monotonic() - cv_started, unit="folds"
+            )
+            emit_progress_record(
+                f"[PCA][CV] Components: {n_components} | {progress} | F1: {f1_fold:.6f}"
+            )
             send_telegram_message(TELEGRAM_BOT, f"Finished CV fold {fold_idx}/{n_folds} for n_components={n_components} with F1: {f1_fold}")  # Notify fold completion
 
         return cv_accs, cv_precs, cv_recs, cv_f1s, total_training_time, total_testing_time  # Return all accumulated CV metrics

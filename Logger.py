@@ -60,6 +60,7 @@ from zoneinfo import ZoneInfo  # Resolve the standard-library São Paulo timezon
 ANSI_ESCAPE_REGEX = re.compile(r"\x1B\[[0-9;]*[a-zA-Z]")  # Pattern to remove ANSI colors
 LEADING_ANSI_ESCAPE_REGEX = re.compile(r"^(?:\x1B\[[0-9;]*[a-zA-Z])+")  # Preserve leading terminal controls before the visible timestamp
 LOG_TIMESTAMP_PREFIX_REGEX = re.compile(r"^\d{2}/\d{2}/\d{4} - \d{2}h\d{2}m\d{2}s: ")  # Recognize the exact durable timestamp prefix
+LOG_TIMESTAMP_FORMAT = "%d/%m/%Y - %Hh%Mm%Ss: "
 SAO_PAULO_TIMEZONE_NAME = "America/Sao_Paulo"  # Define the explicit Brazilian runtime log timezone
 
 # Classes Definitions:
@@ -123,7 +124,7 @@ class Logger:
         if self.timestamp_zone is None:  # Preserve callers that do not opt into timestamp formatting
             return message  # Return the original record unchanged
         emitted_at = self.timestamp_now(self.timestamp_zone)  # Obtain the current explicit-zone time when the record is emitted
-        timestamp_prefix = emitted_at.strftime("%d/%m/%Y - %Hh%Mm%Ss: ")  # Format the exact zero-padded Brazilian timestamp
+        timestamp_prefix = emitted_at.strftime(LOG_TIMESTAMP_FORMAT)  # Format the exact zero-padded Brazilian timestamp
         formatted_lines = []  # Collect physical lines while preserving original line endings
         for line in message.splitlines(keepends=True):  # Format every physical line in one locked logical record
             leading_match = LEADING_ANSI_ESCAPE_REGEX.match(line)  # Locate leading terminal controls such as screen clearing and colors

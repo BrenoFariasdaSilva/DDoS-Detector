@@ -3,22 +3,57 @@
 The tqdm adapter changes presentation only: iteration, updates, and task
 ownership remain with the callers. Detached progress never rewrites lines.
 """
+
 from __future__ import annotations
 
 import sys
 import time
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from tqdm import tqdm as NativeTqdm
 
-from Logger import ANSI_ESCAPE_REGEX
-
+from Logger import (
+    ANSI_ESCAPE_REGEX,
+    LOG_TIMESTAMP_FORMAT,
+    LOG_TIMESTAMP_PREFIX_REGEX,
+    SAO_PAULO_TIMEZONE_NAME,
+)
 
 DETACHED_INTERVAL_SECONDS = 30.0
 
 
-def format_count_progress(completed: int, total: int, *, elapsed: float,
-                          recovered: int = 0, unit: str = "units") -> str:
+def emit_progress_record(message: str, stream: Any = None) -> None:
+    """Write one complete record, including in spawned workers without Logger."""
+    stream = sys.stdout if stream is None else stream
+    message = " ".join(ANSI_ESCAPE_REGEX.sub("", message).splitlines()).strip()
+    if not message:
+        return
+    if (
+        not getattr(stream, "timestamp_zone", None)
+        and not LOG_TIMESTAMP_PREFIX_REGEX.match(message)
+    ):
+        prefix = datetime.now(ZoneInfo(SAO_PAULO_TIMEZONE_NAME)).strftime(
+            LOG_TIMESTAMP_FORMAT
+        )
+        message = prefix + message
+    try:
+        stream.write(message + "\n")
+        stream.flush()
+    except (OSError, ValueError):
+        # An unavailable output stream must not interrupt a scientific run.
+        pass
+
+
+def format_count_progress(
+    completed: int,
+    total: int,
+    *,
+    elapsed: float,
+    recovered: int = 0,
+    unit: str = "units",
+) -> str:
     """Render observed counts and an ETA based only on newly completed work."""
     if total <= 0 or not 0 <= recovered <= completed <= total:
         raise ValueError("Invalid progress counts")
@@ -31,8 +66,10 @@ def format_count_progress(completed: int, total: int, *, elapsed: float,
         eta = f"{elapsed / new * (total - completed):.0f}s"
     else:
         eta = "unavailable"
-    return (f"[{('#' * filled).ljust(20, '-')}] {percent:5.1f}% | "
-            f"{completed}/{total} {unit} | Elapsed: {elapsed:.1f}s | ETA: {eta}")
+    return (
+        f"[{('#' * filled).ljust(20, '-')}] {percent:5.1f}% | "
+        f"{completed}/{total} {unit} | Elapsed: {elapsed:.1f}s | ETA: {eta}"
+    )
 
 
 class DurableTqdm(NativeTqdm):
@@ -47,8 +84,11 @@ class DurableTqdm(NativeTqdm):
         stream = kwargs.get("file")
         if stream is None:
             stream = sys.stderr
-        self._durable = (hasattr(stream, "is_tty") or
-                         not getattr(stream, "isatty", lambda: False)())
+        try:
+            interactive = bool(getattr(stream, "isatty", lambda: False)())
+        except (OSError, ValueError):
+            interactive = False
+        self._durable = hasattr(stream, "is_tty") or not interactive
         self._last_snapshot: str | None = None
         self._last_snapshot_time = float("-inf")
         self._force_snapshot = False
@@ -65,13 +105,15 @@ class DurableTqdm(NativeTqdm):
         if msg == "":
             return False
         now = time.monotonic()
-        if not self._force_snapshot and now - self._last_snapshot_time < DETACHED_INTERVAL_SECONDS:
+        if (
+            not self._force_snapshot
+            and now - self._last_snapshot_time < DETACHED_INTERVAL_SECONDS
+        ):
             return False
         snapshot = ANSI_ESCAPE_REGEX.sub("", str(self) if msg is None else msg)
         snapshot = " ".join(snapshot.splitlines()).strip()
         if snapshot and snapshot != self._last_snapshot:
-            self.fp.write(f"[PROGRESS] {snapshot}\n")
-            self.fp.flush()
+            emit_progress_record(f"[PROGRESS] {snapshot}", self.fp)
             self._last_snapshot = snapshot
             self._last_snapshot_time = now
         return False
@@ -85,7 +127,9 @@ class DurableTqdm(NativeTqdm):
         """Preserve the last observed count, including incomplete work."""
         if getattr(self, "_durable", False) and not getattr(self, "disable", True):
             self._force_snapshot = True
-            with self.get_lock():
-                self.display()
-            self._force_snapshot = False
+            try:
+                with self.get_lock():
+                    self.display()
+            finally:
+                self._force_snapshot = False
         super().close()

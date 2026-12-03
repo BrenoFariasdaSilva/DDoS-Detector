@@ -92,15 +92,22 @@ def test_real_search_events_are_coordinator_owned_and_durable(search_args, paral
         records = list(cache.glob("*/[0-9]*.json"))
         events.append((event, threading.get_ident(), len(records)))
 
-    kwargs = dict(n_jobs=2, parallel_trials=parallel, progress=lambda _: None)
+    log = []
+    kwargs = dict(n_jobs=2, parallel_trials=parallel, progress=log.append)
     row = run_search(*search_args, progress_callback=observe, **kwargs)
     assert [e.phase for e, _, _ in events] == ["recovered", "durable", "durable", "refit"]
     assert [e.completed for e, _, _ in events] == [0, 1, 2, 2]
     assert all(thread == owner and e.completed == count for e, thread, count in events)
+    assert any("durable 1/2 trials" in line and "50.0%" in line for line in log)
+    assert any("durable 2/2 trials" in line and "100.0%" in line for line in log)
+    assert any("Phase: Refitting winning model" in line for line in log)
     baseline_params = json.loads(row["best_params"])
     events.clear()
+    log.clear()
     replay = run_search(*search_args, progress_callback=observe, skip_existing=True, **kwargs)
     assert [e.phase for e, _, _ in events] == ["recovered", "reuse"]
+    assert any("Phase: Reusing verified model export" in line for line in log)
+    assert not any("durable 1/2 trials" in line for line in log)
     assert replay["experiment_id"] == row["experiment_id"]
     assert json.loads(replay["best_params"]) == baseline_params
     assert replay["best_cv_f1_score"] == row["best_cv_f1_score"]
