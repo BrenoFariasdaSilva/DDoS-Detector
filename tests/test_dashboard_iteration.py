@@ -20,3 +20,12 @@ def test_ranked_rows_are_not_independent_selections():
     assert list(feature_sets(frame).values()) == [{"a", "b"}]
     frame.loc[0, "best_features"] = '["c"]'
     assert not feature_sets(frame)
+
+
+def test_nested_wgan_history_preserves_final_step():
+    from Dashboards.research.wgangp import wgangp_analyses
+
+    history = {"steps": list(range(50001)), "loss_D": [1] * 50001}
+    analysis = wgangp_analyses(pd.DataFrame(), {"metrics_history": history})[0]
+    assert len(analysis.frame) == 50001
+    assert analysis.frame.steps.iloc[-1] == 50000

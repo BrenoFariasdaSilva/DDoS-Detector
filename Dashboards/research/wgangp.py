@@ -4,7 +4,6 @@ import pandas as pd
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.structured import scalar_fields
-from Dashboards.readers import json_records
 
 
 def wgangp_analyses(frame, raw=None):
@@ -12,8 +11,10 @@ def wgangp_analyses(frame, raw=None):
     result = []
     if isinstance(raw, dict):
         history = raw.get("metrics_history", raw)
-        if isinstance(history, dict) and "steps" in history:
-            data = pd.DataFrame(json_records(history))
+        if isinstance(history, dict) and isinstance(history.get("steps"), list):
+            arrays = {key: value for key, value in history.items()
+                      if isinstance(value, list) and len(value) == len(history["steps"])}
+            data = pd.DataFrame(arrays)
             if "steps" in data:
                 for metric in (
                     "loss_D",
