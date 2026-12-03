@@ -8,6 +8,7 @@ import streamlit as st
 
 from results_dashboard.catalog import discover
 from results_dashboard.configuration import load_config
+from results_dashboard.incremental_index import discover_incremental
 from results_dashboard.profiles import PROFILES
 from results_dashboard.sections import artifact_section
 from results_dashboard.research.workspace import research_workspace
@@ -29,7 +30,10 @@ st.set_page_config(
 @st.cache_data(ttl=15, max_entries=4, show_spinner=False)
 def load_inventory(root: str):
     """Cache metadata discovery briefly, never experiment contents."""
-    return discover(Path(root))
+    try:
+        return discover_incremental(Path(root))
+    except (OSError, ValueError):
+        return discover(Path(root))
 
 
 def main() -> None:

@@ -206,3 +206,22 @@ def test_cached_table_invalidates_replacement(tmp_path):
     other.write_text("metric\n2\n")
     other.replace(file)
     assert cached_table(tmp_path, file.name).rows == (("2",),)
+
+
+def test_incremental_index_detects_modified_added_and_removed_files(tmp_path):
+    from results_dashboard.incremental_index import discover_incremental
+
+    root = tmp_path / "results"
+    folder = root / "D" / "Stacking"
+    folder.mkdir(parents=True)
+    cache = tmp_path / "index"
+    original = folder / "a.csv"
+    original.write_text("a\n1\n")
+    first = discover_incremental(root, cache)
+    original.write_text("a\n12345\n")
+    second = discover_incremental(root, cache)
+    assert second.artifacts[0].size_bytes > first.artifacts[0].size_bytes
+    original.unlink()
+    (folder / "b.csv").write_text("b\n2\n")
+    assert [item.path for item in discover_incremental(root, cache).artifacts] == ["D/Stacking/b.csv"]
+    assert list(cache.glob("*.json"))
