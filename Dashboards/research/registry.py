@@ -13,6 +13,7 @@ from Dashboards.research.ranking_stability import ranking_stability_analyses
 from Dashboards.research.ga import ga_analyses
 from Dashboards.research.ga_population import population_analyses
 from Dashboards.research.hpo import hpo_analyses
+from Dashboards.research.hpo_states import trial_state_analyses
 from Dashboards.research.pareto import pareto_analyses
 from Dashboards.research.pca import pca_analyses
 from Dashboards.research.pca_loadings import loading_analyses
@@ -31,7 +32,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "ga": (feature_analyses, ga_analyses, population_analyses),
     "rfe": (feature_analyses, ranking_stability_analyses),
     "extra_trees": (feature_analyses, extra_trees_analyses),
-    "hpo": (hpo_analyses,),
+    "hpo": (hpo_analyses, trial_state_analyses),
     "pca": (pca_analyses, loading_analyses),
     "wgangp": (wgangp_analyses, quality_analyses, correlation_analyses),
     "stacking": (
@@ -74,6 +75,8 @@ def analysis_providers(producer, frame=None, raw=None):
             preferred = automl_analyses
         if "feature" in columns and columns.intersection({"shap_importance", "permutation_importance_mean", "model_importance"}):
             preferred = explainability_analyses
+    elif producer == "hpo" and isinstance(raw, dict) and "evaluation_state" in raw:
+        preferred = trial_state_analyses
     elif producer == "ga" and isinstance(raw, dict) and "population_count" in raw:
         preferred = population_analyses
     elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
