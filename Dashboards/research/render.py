@@ -50,7 +50,11 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             "scatter": px.scatter,
             "box": px.box,
         }.get(analysis.chart, px.scatter)
-        if analysis.chart in {"heatmap", "matrix"}:
+        if analysis.chart == "parallel":
+            from Dashboards.research.parallel import parallel_figure
+
+            figure = parallel_figure(data, analysis.title)
+        elif analysis.chart in {"heatmap", "matrix"}:
             matrix = data.set_index(analysis.x)
             figure = px.imshow(
                 matrix,

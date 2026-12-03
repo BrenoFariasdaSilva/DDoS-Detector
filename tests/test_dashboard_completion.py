@@ -84,3 +84,24 @@ def test_native_automl_export_through_discovery(tmp_path):
     views = automl_analyses(frame)
     assert views[1].frame.best_recorded_objective.tolist() == [0.7, 0.8]
     assert views[0].frame.trials.sum() == 3
+
+
+def test_matched_parameter_contrasts_and_parallel():
+    import json
+    import pandas as pd
+    from Dashboards.research.hpo_interactions import interaction_analyses
+    from Dashboards.research.parallel import parallel_figure
+
+    records = []
+    for background, baseline in [(2, 0.4), (3, 0.5)]:
+        for level, gain in [("a", 0), ("b", 0.2)]:
+            records.append({"params": json.dumps({"model": level, "depth": background}), "f1_score": baseline + gain})
+    result = interaction_analyses(pd.DataFrame(records), "test")
+    row = result[0].frame.query("parameter == 'model'").iloc[0]
+    assert row.matched_backgrounds == 2
+    import pytest
+    assert row.mean_delta_f1 == pytest.approx(0.2)
+    assert result[1].chart == "parallel"
+    figure = parallel_figure(result[1].frame, "test")
+    assert figure.data[0].type == "parcoords"
+    assert len(figure.data[0].dimensions) == 3

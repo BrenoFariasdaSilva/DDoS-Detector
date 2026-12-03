@@ -6,6 +6,7 @@ from Dashboards.research.contracts import Analysis
 from Dashboards.research.metric_validation import valid_metric
 from Dashboards.research.structured import payload
 from Dashboards.research.parameter_importance import parameter_effects
+from Dashboards.research.hpo_interactions import interaction_analyses
 
 
 def hpo_analyses(frame, raw=None):
@@ -97,6 +98,7 @@ def hpo_analyses(frame, raw=None):
                     note="Sum of valid recorded trial durations, not wall clock or all search costs.",
                 )
             )
+        result.extend(interaction_analyses(valid, label))
         params = []
         for _, row in valid.iterrows():
             value = payload(row.get("params"))
