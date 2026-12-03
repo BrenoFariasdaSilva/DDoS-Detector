@@ -191,3 +191,93 @@ Run the independent Streamlit integration checks:
 The dashboard smoke checker intentionally does not match pytest's
 automatic test-module discovery patterns. Streamlit is imported only
 when the independent integration check is executed.
+
+## Research analytics expansion
+
+The artifact explorer now has a separate `Research Workspace` and registered
+producer-specific scientific analyses. Select a dataset, producer, artifact and
+scientific analysis. Research comparisons are deliberately not inferred from
+raw cache CSVs: use Stacking `Statistics/Within_Runs/Observations.csv` produced
+by the existing statistics exporter. Its manifest and file digests must pass
+bounded validation. This is a read-time integrity check, not a guarantee of a
+transactional snapshot across the whole running framework.
+
+- Descriptor: class counts and proportions, feature types, missing counts,
+  preprocessing measurements and composition.
+- GA: explicit selected-feature frequencies and agreement, history and run
+  diagnostics, bounded read-only fitness-cache inspection. Active journal/WAL
+  databases are refused; no pickle is read. New GA plot generation emits a
+  best-effort history JSON sidecar.
+- HPO: native trial cache discovery, chronological best-observed objective,
+  trial results, observed parameter relationships and recorded trial availability.
+- PCA: fitted dimensionality, total explained variance and explicit component
+  variance sidecars from future model exports. Historical scalar variance is not
+  converted into a fabricated scree plot.
+- RFE and Extra Trees: selected features, explicit rankings, cumulative
+  importance and observed overlap.
+- Stacking: existing framework cohort rankings, repeated-run statistics,
+  matched contrasts, timing, Pareto frontiers, class reports, confusion matrices,
+  paired tests, Cohen's dz and Holm adjustment on weighted F1 contrasts.
+- WGAN-GP: native steps, generator/critic loss, gradient penalty, critic scores,
+  Wasserstein estimates, class-quality reports, persisted quantiles and throughput.
+- Converter: metadata about future conversion attempts and cleaned input shape;
+  these metadata do not establish output row preservation or source integrity.
+
+The workspace compares explicitly selected artifacts (up to eight feature
+selection artifacts or four observation reports). It does not infer shared
+feature universes or transfer generalization. For completeness, upload a JSON
+array of explicitly planned combinations. Each record must contain
+`cache_family`, `cache_identity` (the exact eight-element producer resume key),
+`experiment_run`, and optionally `skip: true`. Missing rows are pending, not
+failed. A valid weighted F1 observation is evidence of completion, not proof of
+all downstream artifacts. Running/failed state requires authoritative telemetry.
+
+Example plan (replace all identity fields with your actual producer values):
+
+```json
+[
+  {
+    "cache_family": "Results.csv",
+    "cache_identity": ["separate_files", "Original", "original_only", "0.0", "None", "default", "Full Features", "RF"],
+    "experiment_run": 1
+  }
+]
+```
+
+### Configuration and exports
+
+Copy `dashboard-config.example.json` to a user-owned path and set
+`DDOS_DASHBOARD_CONFIG` to that path. `hidden_pages` controls navigation,
+`theme` controls new research charts, and `max_plot_rows` controls their plot
+row budget. The Streamlit application and legacy charts retain their own theme
+behavior. The incremental directory-listing index is stored under
+`~/.cache/ddos-detector/dashboard-index`; producer directories are never written
+by dashboard indexing. Files are still re-statted each refresh. If this cache
+cannot be used, discovery falls back to the original scan.
+
+The selected research table can be exported as CSV or escaped LaTeX. Static PNG,
+SVG and PDF require Kaleido and an available compatible Chrome installation.
+Static export is explicit, never launched during training.
+
+### Validation and scientific limitations
+
+```bash
+python -m pytest -q tests/test_results_dashboard.py tests/test_dashboard_sections.py tests/test_dashboard_environment.py tests/test_dashboard_smoke_check.py tests/test_dashboard_research.py
+python -m results_dashboard.smoke_check
+python -m playwright install chromium
+python -m results_dashboard.browser_check --output /tmp/ddos-dashboard-gallery
+```
+
+The browser gallery uses synthetic fixtures, not research data. Actual historical
+archives must be checked separately. Specialized comparisons are disabled for
+truncated CSVs and expensive selected reports over the interactive row budget.
+Current statistical manifest verification refuses members larger than its byte
+budget. Pairing inherits the framework's persisted evaluation context and cannot
+establish identical underlying samples when source identifiers are absent.
+
+Still outstanding: automatic plan generation and live execution states, complete
+historical schema coverage, full parameter importance and search-space inference,
+true transfer evaluation, hardware utilization telemetry, complete resource and
+scientific provenance, loadings export, GA historical individual Pareto members,
+Friedman tests, richer filter persistence, and comprehensive actual-data and
+performance validation. No result is invented to fill these gaps.
