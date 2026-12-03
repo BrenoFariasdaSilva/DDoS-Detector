@@ -27,6 +27,10 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         create_fixtures(root)
+        # A second scope makes restoration tests detect incorrect server filtering.
+        other = root / "Other" / "Converted" / "data.csv"
+        other.parent.mkdir(parents=True)
+        other.write_text("feature,label\n2,Benign\n", encoding="utf-8")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
