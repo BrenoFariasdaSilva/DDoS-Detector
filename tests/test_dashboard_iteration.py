@@ -310,3 +310,16 @@ def test_conversion_history_deduplicates_latest_and_history():
     doc = {"schema_version": 1, "conversion_events": [event]}
     result = history_analyses([doc, doc])
     assert result[0].frame.recorded_events.tolist() == [1]
+
+
+def test_native_fixture_feature_and_class_data(tmp_path):
+    from Dashboards.fixtures import create_fixtures
+    from Dashboards.research.features import feature_sets
+    from Dashboards.research.classification import classification_analyses
+    create_fixtures(tmp_path)
+    ga = pd.read_csv(next(tmp_path.rglob("GA_Results.csv")))
+    extra = pd.read_csv(next(tmp_path.rglob("ranking.csv")))
+    stack = pd.read_csv(next(tmp_path.rglob("Results_Run_1.csv")))
+    assert list(feature_sets(ga).values()) == [{"a", "b"}]
+    assert len(feature_sets(extra)) == 1
+    assert not classification_analyses(stack)[0].frame.empty

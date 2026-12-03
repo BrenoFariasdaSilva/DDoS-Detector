@@ -14,8 +14,8 @@ def create_fixtures(root: Path) -> None:
             ["data", "1,000", "{Benign: 800 (80%), Attack: 200 (20%)}"],
         ],
         "Example/Feature_Analysis/Genetic_Algorithm/GA_Results.csv": [
-            ["run_id", "best_f1_final", "best_features"],
-            [1, 0.91, '["a", "b"]'],
+            ["run_id", "best_f1_final", "features_list"],
+            [1, 0.91, "[a,b]"],
         ],
         "Example/Classifiers_Hyperparameters/Cache_Hyperparameter_Trials_data.csv": [
             [
@@ -37,13 +37,13 @@ def create_fixtures(root: Path) -> None:
             ['["a"]', '{"a":1,"b":2}'],
         ],
         "Example/Feature_Analysis/Extra_Trees/ranking.csv": [
-            ["feature_name", "extra_trees_importance", "importance_rank", "selected"],
-            ["a", 0.8, 1, True],
-            ["b", 0.2, 2, False],
+            ["feature_name", "extra_trees_importance", "importance_rank", "selected", "best_features"],
+            ["a", 0.8, 1, True, '["a"]'],
+            ["b", 0.2, 2, False, '["a"]'],
         ],
         "Example/Stacking/Cache_Results/Results_Run_1.csv": [
-            ["model", "experiment_run", "weighted_f1_score", "accuracy"],
-            ["RF", 1, 0.9, 0.92],
+            ["model", "experiment_run", "weighted_f1_score", "accuracy", "per_class_f1_scores"],
+            ["RF", 1, 0.9, 0.92, '[{"class_label":"Benign","f1_score":0.91}]'],
         ],
         "Example/Data_Augmentation/data_augmentation_results.csv": [
             ["original_file", "generated_num_samples", "generated_time_s"],
@@ -69,7 +69,8 @@ def create_fixtures(root: Path) -> None:
             "classes": [{"class": "Benign", "generated_rows": 100, "accepted": True}]
         },
         "Example/Feature_Analysis/PCA/Models/model.variance.json": {
-            "explained_variance_ratio": [0.6, 0.3]
+            "explained_variance_ratio": [0.6, 0.3],
+            "feature_names": ["a", "b"], "component_coefficients": [[1, 0], [0, 1]], "n_components": 2
         },
         "Example/Converted/data.csv.conversion_meta.json": {
             "schema_version": 1,
