@@ -62,3 +62,11 @@ def test_extra_trees_cumulative_importance():
 
     frame = pd.DataFrame({"feature_name": ["a", "b"], "extra_trees_importance": [0.2, 0.8], "importance_rank": [2, 1], "selected": [False, True]})
     assert extra_trees_analyses(frame)[1].frame.cumulative_importance.tolist() == [0.8, 1.0]
+
+
+def test_hpo_observed_best():
+    import pandas as pd
+    from results_dashboard.research.hpo import hpo_analyses
+
+    frame = pd.DataFrame({"trial_hash": ["a", "b"], "model_name": ["RF", "RF"], "feature_set": ["full", "full"], "f1_score": [0.9, 0.7], "timestamp_full": ["2026-01-01", "2026-01-02"]})
+    assert hpo_analyses(frame)[0].frame.best_observed_f1.tolist() == [0.9, 0.9]
