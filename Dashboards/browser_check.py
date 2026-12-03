@@ -33,6 +33,8 @@ def main():
         env = {
             **os.environ,
             "DDOS_RESULTS_ROOT": str(root),
+            "DDOS_EXPLAINABILITY_ROOT": str(root / "Explainability"),
+            "DDOS_MEMORY_WATCH_ROOT": str(root / "Memory_Watch"),
             "PYTHONPATH": str(Path.cwd()),
         }
         env.pop("DDOS_DASHBOARD_CONFIG", None)

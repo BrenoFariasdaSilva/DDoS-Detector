@@ -20,6 +20,8 @@ def main() -> None:
         create_fixtures(root)
 
         os.environ["DDOS_RESULTS_ROOT"] = str(root)
+        os.environ["DDOS_EXPLAINABILITY_ROOT"] = str(root / "Explainability")
+        os.environ["DDOS_MEMORY_WATCH_ROOT"] = str(root / "Memory_Watch")
 
         test = AppTest.from_file(str(application))
         test.run(timeout=60)
