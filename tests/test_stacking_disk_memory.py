@@ -149,7 +149,7 @@ class ProductionIntegrationTests(unittest.TestCase):
         incompatible = (
             RandomForestClassifier(n_estimators=3, n_jobs=2, random_state=42),
             RandomForestClassifier(n_estimators=3, n_jobs=1, random_state=None),
-            RandomForestClassifier(n_estimators=3, n_jobs=1, random_state=42, oob_score=True),
+            RandomForestClassifier(n_estimators=64, n_jobs=1, random_state=42, oob_score=True),
             RandomForestClassifier(n_estimators=3, n_jobs=1, random_state=42, warm_start=True),
         )
         for model in incompatible:
