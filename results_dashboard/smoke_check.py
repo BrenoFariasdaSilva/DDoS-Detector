@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 from results_dashboard.profiles import PROFILES
+from results_dashboard.fixtures import create_fixtures
 
 
 def main() -> None:
@@ -16,15 +17,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
 
-        cache = root / "Example" / "Stacking" / "Cache_Results"
-        cache.mkdir(parents=True)
-
-        (cache / "Results_Run_1.csv").write_text(
-            "model,experiment_run,weighted_f1_score,accuracy\n"
-            "RF,1,0.9,0.92\n"
-            "LR,1,0.8,0.85\n",
-            encoding="utf-8",
-        )
+        create_fixtures(root)
 
         os.environ["DDOS_RESULTS_ROOT"] = str(root)
 
@@ -36,14 +29,23 @@ def main() -> None:
 
         for page in [
             *[profile.title for profile in PROFILES.values()],
+            "Research Workspace",
             "Data Explorer",
             "Data Sources",
             "Metric Definitions",
         ]:
             test.sidebar.selectbox[0].set_value(page).run(timeout=60)
 
-            if test.exception:
-                raise AssertionError(f"{page}: {test.exception}")
+            if test.exception or test.error:
+                raise AssertionError(f"{page}: {test.exception}; {test.error}")
+            if page in {profile.title for profile in PROFILES.values()}:
+                for control in test.selectbox:
+                    if control.label == "Result artifact":
+                        for option in list(control.options):
+                            # AppTest uses actual option values when the widget supplies objects.
+                            # The default selection already exercises the producer data.
+                            if not option:
+                                raise AssertionError(f"Empty artifact option for {page}")
 
         print("All dashboard navigation smoke checks passed.")
 

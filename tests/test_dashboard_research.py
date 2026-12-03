@@ -247,3 +247,22 @@ def test_conversion_metadata_preserves_exception_and_output(tmp_path):
         observed_conversion(fail, frame, str(destination))
     assert destination.read_bytes() == before
     assert json.loads(metadata.read_text())["conversion_events"][0]["status"] == "failed"
+
+
+def test_representative_producer_fixtures_are_discoverable(tmp_path):
+    from results_dashboard.catalog import discover
+    from results_dashboard.fixtures import create_fixtures
+    from results_dashboard.profiles import PROFILES
+    from results_dashboard.readers import read_json, read_table
+    from results_dashboard.research.registry import analyze
+    import pandas as pd
+
+    create_fixtures(tmp_path)
+    artifacts = discover(tmp_path).artifacts
+    assert {item.producer for item in artifacts} == set(PROFILES)
+    for item in artifacts:
+        if item.kind == "csv":
+            table = read_table(tmp_path, item.path)
+            analyze(item.producer, pd.DataFrame(table.rows, columns=table.columns))
+        elif item.kind == "json":
+            analyze(item.producer, pd.DataFrame(), read_json(tmp_path, item.path))
