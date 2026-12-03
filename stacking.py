@@ -214,6 +214,8 @@ from utils.stacking import reporting_pipeline
 from utils.stacking import explainability_pipeline
 from utils.stacking import model_artifacts
 from utils.stacking import cache_storage
+from utils.stacking import path_orchestration
+from utils.stacking import run_storage
 from utils.stacking import preprocessing_pipeline
 from utils.stacking import defaults
 from utils.stacking import cli_config
@@ -1260,308 +1262,112 @@ def get_stacking_results_file_path(csv_path: str, config: Optional[dict] = None,
     return dataset_root / stacking_results_dir / output_filename  # Return the complete final result path.
 
 
-def migrate_legacy_final_results_file_for_run(csv_path: str, config: Optional[dict] = None) -> None:
-    """
-    Copy an unsuffixed final-result CSV into the run 1 filename when needed.
-
-    :param csv_path: Dataset file or directory identity used for output placement.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    if get_current_experiment_run(config) != 1:  # Legacy unsuffixed rows represent run 1 only.
-        return  # Leave later run files untouched.
-    legacy_path = get_stacking_results_file_path(csv_path, config=config, experiment_run=1, legacy=True)  # Resolve the old unsuffixed final path.
-    run_path = get_stacking_results_file_path(csv_path, config=config, experiment_run=1, legacy=False)  # Resolve the new run 1 final path.
-    if legacy_path == run_path or not legacy_path.is_file() or run_path.is_file():  # Copy only when the legacy file is the sole final result source.
-        return  # Preserve existing run 1 and unrelated files.
-    os.makedirs(run_path.parent, exist_ok=True)  # Ensure the target directory exists before staging the copy.
-    temporary_path = None  # Track the staged copy path for cleanup on failure.
-    try:  # Stage, synchronize, and publish the migrated final CSV atomically.
-        temporary_fd, temporary_path = tempfile.mkstemp(dir=str(run_path.parent), prefix=f".{run_path.name}.legacy.", suffix=".tmp")  # Allocate a same-directory migration file.
-        with os.fdopen(temporary_fd, "wb") as temporary_file, open(legacy_path, "rb") as legacy_file:  # Open source and target streams.
-            shutil.copyfileobj(legacy_file, temporary_file)  # Copy the exact legacy bytes into the staged file.
-            sync_cache_file_data(temporary_file)  # Synchronize migrated bytes before publication.
-        replace_cache_file_atomically(temporary_path, str(run_path))  # Publish the migrated run 1 final file atomically.
-        temporary_path = None  # Mark the staged file as consumed.
-        print(f"{BackgroundColors.GREEN}[LEGACY MIGRATION] Copied final results {BackgroundColors.CYAN}{legacy_path}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{run_path}{Style.RESET_ALL}")  # Report non-destructive final migration.
-    finally:  # Remove any unconsumed migration staging file.
-        remove_cache_temporary_file(temporary_path)  # Remove a failed migration temporary file.
+def migrate_legacy_final_results_file_for_run(csv_path: str, config: Optional[dict]=None) -> None:
+    """Copy an unsuffixed final-result CSV into the run 1 filename when needed."""
+    return run_storage.migrate_legacy_final_results_file_for_run(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
 def parse_result_storage_run_index(file_path: str, legacy_path: str) -> int:
-    """
-    Parse the run index encoded by one result-storage filename.
-
-    :param file_path: Cache or final-result CSV path.
-    :param legacy_path: Unsuffixed legacy CSV path for the same dataset and storage kind.
-    :return: One-based run index encoded by the filename.
-    """
-
-    path_name = Path(str(file_path)).name  # Read the current result-storage filename.
-    legacy_name = Path(str(legacy_path)).name  # Read the matching unsuffixed filename.
-    if path_name == legacy_name:  # Treat the original unsuffixed file as run 1.
-        return 1  # Return the legacy run index.
-    candidate_name = path_name[:-4] if path_name.endswith(".bak") else path_name  # Remove the existing backup suffix before filename parsing.
-    legacy_file = Path(legacy_name)  # Parse the configured legacy filename once.
-    pattern = rf"{re.escape(legacy_file.stem)}_Run_(\d+){re.escape(legacy_file.suffix)}"  # Build the exact run-specific filename pattern.
-    match = re.fullmatch(pattern, candidate_name)  # Match only files that belong to this dataset and storage kind.
-    if match is None:  # Reject unrelated filenames in the relevant output directory.
-        raise ValueError(f"Result-storage filename does not match expected run pattern: {path_name}")  # Surface the unexpected filename.
-    return validate_experiment_runs(parse_persisted_experiment_run_value(match.group(1), "filename experiment_run"), "filename experiment_run")  # Return the validated filename run.
+    """Parse the run index encoded by one result-storage filename."""
+    return run_storage.parse_result_storage_run_index(
+        file_path, legacy_path, _runtime=sys.modules[__name__],
+    )
 
 
 def discover_result_storage_files(legacy_path: str) -> List[Tuple[Path, int, bool]]:
-    """
-    Discover legacy and run-specific result-storage CSV files.
-
-    :param legacy_path: Unsuffixed legacy CSV path for one dataset and storage kind.
-    :return: Existing matching primary or backup paths with run index and legacy marker.
-    """
-
-    legacy_file = Path(str(legacy_path))  # Normalize the configured unsuffixed path.
-    discovered = []  # Accumulate matching files only.
-    legacy_backup = Path(get_cache_backup_path(str(legacy_file)))  # Resolve the matching legacy backup file.
-    if legacy_file.is_file():  # Include the unsuffixed legacy source when present.
-        discovered.append((legacy_file, 1, True))  # Record legacy input as run 1.
-    if legacy_backup.is_file():  # Include backup-only legacy storage as active run 1 input.
-        discovered.append((legacy_backup, 1, True))  # Record legacy backup input as run 1.
-    if legacy_file.parent.is_dir():  # Scan only the relevant output directory.
-        for candidate in legacy_file.parent.iterdir():  # Inspect sibling files for run-specific names.
-            candidate_name = candidate.name[:-4] if candidate.name.endswith(".bak") else candidate.name  # Parse backups by their primary CSV name.
-            if not candidate.is_file() or candidate.name in {legacy_file.name, legacy_backup.name} or not candidate_name.endswith(legacy_file.suffix):  # Skip nonfiles, legacy inputs, and nonmatching siblings.
-                continue  # Move to the next sibling.
-            try:  # Keep discovery restricted to exact matching run-specific filenames.
-                run_index = parse_result_storage_run_index(str(candidate), str(legacy_file))  # Parse the run encoded in this filename.
-            except ValueError:  # Ignore unrelated CSVs in the same output directory.
-                continue  # Move to the next sibling.
-            discovered.append((candidate, run_index, False))  # Record one run-specific result-storage file.
-    discovered.sort(key=lambda item: (item[1], item[2], item[0].name))  # Keep deterministic migration order.
-    return discovered  # Return every relevant existing primary CSV.
+    """Discover legacy and run-specific result-storage CSV files."""
+    return run_storage.discover_result_storage_files(
+        legacy_path, _runtime=sys.modules[__name__],
+    )
 
 
 def strip_cache_artifact_suffix(filename: str) -> str:
-    """
-    Strip cache artifact suffixes used by primary, backup, and lock files.
-
-    :param filename: Cache artifact filename.
-    :return: Primary CSV filename text.
-    """
-
-    candidate_name = str(filename)  # Normalize the filename input to text.
-    for suffix in (".bak", ".lock"):  # Remove known cache artifact suffixes only.
-        if candidate_name.endswith(suffix):  # Detect one supported artifact suffix.
-            candidate_name = candidate_name[: -len(suffix)]  # Remove the matched suffix.
-    return candidate_name  # Return the primary CSV-style filename.
+    """Strip cache artifact suffixes used by primary, backup, and lock files."""
+    return run_storage.strip_cache_artifact_suffix(
+        filename, _runtime=sys.modules[__name__],
+    )
 
 
 def parse_cache_artifact_run_index(file_path: str, legacy_path: str) -> Optional[int]:
-    """
-    Parse the run index encoded by one cache artifact filename.
-
-    :param file_path: Cache primary, backup, or lock path.
-    :param legacy_path: Unsuffixed legacy cache CSV path for the same dataset.
-    :return: One-based run index, or None for unrelated artifacts.
-    """
-
-    path_name = strip_cache_artifact_suffix(Path(str(file_path)).name)  # Normalize primary, backup, and lock filenames.
-    legacy_name = Path(str(legacy_path)).name  # Read the matching unsuffixed cache filename.
-    if path_name == legacy_name:  # Treat the unsuffixed legacy artifact as run 1.
-        return 1  # Return legacy run index.
-    legacy_file = Path(legacy_name)  # Parse the configured legacy filename once.
-    pattern = rf"{re.escape(legacy_file.stem)}_Run_(\d+){re.escape(legacy_file.suffix)}"  # Build the exact run-specific filename pattern.
-    match = re.fullmatch(pattern, path_name)  # Match only cache artifacts for this dataset identity.
-    if match is None:  # Ignore unrelated files in the cache directory.
-        return None  # Return no run index for unrelated names.
-    return validate_experiment_runs(parse_persisted_experiment_run_value(match.group(1), "filename experiment_run"), "filename experiment_run")  # Return the validated filename run.
+    """Parse the run index encoded by one cache artifact filename."""
+    return run_storage.parse_cache_artifact_run_index(
+        file_path, legacy_path, _runtime=sys.modules[__name__],
+    )
 
 
-def discover_cache_artifact_run_numbers(csv_path: str, config: Optional[dict] = None) -> List[int]:
-    """
-    Discover cache run numbers from primary, backup, and lock artifacts.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: Sorted run numbers discovered from cache artifacts.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established global fallback.
-    legacy_path = Path(get_cache_file_path(csv_path, config=config, experiment_run=1, legacy=True))  # Resolve the unsuffixed cache filename for matching.
-    cache_directory = legacy_path.parent  # Resolve the cache artifact directory.
-    run_numbers = set()  # Accumulate unique run numbers from all artifact kinds.
-    if not cache_directory.is_dir():  # Return no runs when the cache directory does not exist.
-        return []  # Return an empty ordered list.
-    for candidate in cache_directory.iterdir():  # Inspect every sibling artifact once.
-        if not candidate.is_file():  # Ignore directories and other nonfile entries.
-            continue  # Move to the next sibling.
-        run_index = parse_cache_artifact_run_index(str(candidate), str(legacy_path))  # Parse this cache artifact if it belongs to the dataset.
-        if run_index is not None:  # Keep only matching cache artifact names.
-            run_numbers.add(run_index)  # Record the discovered run number.
-    return sorted(run_numbers)  # Return deterministic ascending run numbers.
+def discover_cache_artifact_run_numbers(csv_path: str, config: Optional[dict]=None) -> List[int]:
+    """Discover cache run numbers from primary, backup, and lock artifacts."""
+    return run_storage.discover_cache_artifact_run_numbers(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
 def resolve_cached_rerun_target_runs(
-    csv_paths: List[str],  # Receive cache family references.
-    requested_count: int,  # Receive requested total run count.
-    config: Optional[dict] = None,  # Receive runtime configuration.
-    max_cached_experiments: Optional[int] = None  # Receive optional logical run cap.
-) -> List[int]:  # Return ordered run sequence.
-    """
-    Resolve target cache run indices for canonical cached experiment coverage.
-
-    :param csv_paths: Dataset file or directory identities used for cache placement.
-    :param requested_count: Requested total run count.
-    :param config: Runtime configuration dictionary.
-    :param max_cached_experiments: Optional maximum logical cached run count.
-    :return: Sorted run numbers to reconcile or generate.
-    """
-
-    target_run_count = validate_cached_rerun_count(requested_count)  # Resolve requested total run coverage.
-    if max_cached_experiments is not None:  # Apply the configured cached-run ceiling.
-        target_run_count = min(target_run_count, max_cached_experiments)  # Cap target runs.
-    return list(range(1, target_run_count + 1))  # Return every target run index exactly once.
+    csv_paths: List[str],
+    requested_count: int,
+    config: Optional[dict]=None,
+    max_cached_experiments: Optional[int]=None,
+) -> List[int]:
+    """Resolve target cache run indices for canonical cached experiment coverage."""
+    return run_storage.resolve_cached_rerun_target_runs(
+        csv_paths, requested_count, config, max_cached_experiments,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def emit_cached_rerun_limit_message(current_count: int, max_count: int) -> None:
-    """
-    Emit the cached-rerun maximum completion message.
-
-    :param current_count: Current logical cached run count.
-    :param max_count: Configured maximum logical cached run count.
-    :return: None.
-    """
-
-    message = f"Maximum cached experiment runs reached: {current_count}/{max_count}. No additional cached reruns will be created."  # Build operator-facing completion text.
-    print(f"{BackgroundColors.GREEN}[RERUN CACHE] {message}{Style.RESET_ALL}")  # Emit console completion message.
-    send_telegram_message(TELEGRAM_BOT, [f"[RERUN CACHE] {message}"])  # Reuse existing Telegram notification path.
+    """Emit the cached-rerun maximum completion message."""
+    return run_storage.emit_cached_rerun_limit_message(
+        current_count, max_count, _runtime=sys.modules[__name__],
+    )
 
 
-def resolve_cached_rerun_runs(csv_path: str, config: Optional[dict] = None) -> Tuple[int, int]:
-    """
-    Resolve source and destination run numbers for cache-driven rerun mode.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: Tuple of source run and destination run.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established global fallback.
-    source_cache, source_runs = load_cached_rerun_source_cache(csv_path, config=config)  # Load all valid historical source rows before allocating a destination.
-    source_run = max(source_runs) if source_runs else 0  # Report the newest valid contributing source run.
-    if not source_cache or source_run < 1:  # Require recoverable source rows for compatibility callers.
-        raise ValueError(f"No recoverable cached results found for rerun mode: {csv_path}")  # Fail before destination writes.
-    destination_run = resolve_cached_rerun_destination_run(csv_path, config=config)  # Allocate after the highest existing artifact number.
-    return source_run, destination_run  # Return resolved source and destination runs.
+def resolve_cached_rerun_runs(csv_path: str, config: Optional[dict]=None) -> Tuple[int, int]:
+    """Resolve source and destination run numbers for cache-driven rerun mode."""
+    return run_storage.resolve_cached_rerun_runs(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
-def load_cached_rerun_source_cache(csv_path: str, config: Optional[dict] = None) -> Tuple[dict, List[int]]:
-    """
-    Load latest valid cached rows across all discovered source runs.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: Tuple of latest cached rows by identity and contributing run numbers.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established global fallback.
-    run_numbers = discover_cache_artifact_run_numbers(csv_path, config=config)  # Discover every allocated cache run artifact.
-    if not run_numbers:  # Require at least one historical source artifact.
-        raise FileNotFoundError(f"No cache run artifacts found for rerun mode: {csv_path}")  # Surface missing source cache explicitly.
-    source_cache: Dict[tuple, dict] = {}  # Accumulate latest valid rows by persisted rerun identity.
-    source_runs: List[int] = []  # Track runs that contributed recoverable rows.
-    for run_number in run_numbers:  # Load historical runs from oldest to newest.
-        run_config = build_experiment_run_config(config, run_number)  # Build run-specific config for production recovery.
-        run_cache = load_cache_results(csv_path, config=run_config, notify_discovery=True)  # Recover primary and backup rows through existing cache logic.
-        if not run_cache:  # Ignore allocated runs with no recoverable rows.
-            continue  # Move to the next discovered run.
-        for result_entry in run_cache.values():  # Apply this run's recovered row order.
-            cache_identity = build_cached_rerun_identity_from_row(result_entry)  # Preserve only exact persisted rerun duplicates across runs.
-            source_cache.pop(cache_identity, None)  # Remove older duplicate identity before storing newer metadata.
-            source_cache[cache_identity] = result_entry  # Let newer valid rows supply ordering metadata for duplicate identities.
-        source_runs.append(run_number)  # Record one valid contributing source run.
-    if not source_cache:  # Reject rerun mode when artifacts contain no usable experiment rows.
-        raise ValueError(f"No recoverable cached results found for rerun mode: {csv_path}")  # Fail before destination writes.
-    return source_cache, source_runs  # Return latest rows and contributing run numbers.
+def load_cached_rerun_source_cache(
+    csv_path: str,
+    config: Optional[dict]=None,
+) -> Tuple[dict, List[int]]:
+    """Load latest valid cached rows across all discovered source runs."""
+    return run_storage.load_cached_rerun_source_cache(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
-def resolve_cached_rerun_destination_run(csv_path: str, config: Optional[dict] = None) -> int:
-    """
-    Resolve the next destination run number for cache-driven rerun mode.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: Next available destination run number.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established global fallback.
-    target_run = config.get("stacking", {}).get("cached_rerun_target_run", None)  # Read fixed rerun target.
-    if target_run is not None:  # Preserve partial target runs instead of allocating past them.
-        return validate_experiment_runs(target_run, "stacking.cached_rerun_target_run")  # Return validated target run.
-    run_numbers = discover_cache_artifact_run_numbers(csv_path, config=config)  # Discover every allocated cache artifact.
-    if not run_numbers:  # Require a source cache allocation before rerun mode.
-        raise FileNotFoundError(f"No cache run artifacts found for rerun mode: {csv_path}")  # Surface missing source cache explicitly.
-    destination_run = max(run_numbers) + 1  # Allocate immediately after the highest existing artifact number.
-    destination_path = get_cache_file_path(csv_path, config=config, experiment_run=destination_run, legacy=False)  # Resolve destination primary path.
-    destination_conflicts = [destination_path, get_cache_backup_path(destination_path), get_cache_lock_path(destination_path)]  # Include all destination artifact paths.
-    existing_conflicts = [path for path in destination_conflicts if os.path.exists(path)]  # Detect unexpected destination collisions.
-    if existing_conflicts:  # Prevent overwrite or reuse of an existing destination run.
-        raise FileExistsError(f"Rerun destination cache run {destination_run} already has artifacts: {existing_conflicts}")  # Surface collision before execution.
-    return destination_run  # Return the safe destination run number.
+def resolve_cached_rerun_destination_run(csv_path: str, config: Optional[dict]=None) -> int:
+    """Resolve the next destination run number for cache-driven rerun mode."""
+    return run_storage.resolve_cached_rerun_destination_run(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
 def resolve_cached_rerun_f1_score(result_entry: dict) -> float:
-    """
-    Resolve cached F1 score used for cache-driven rerun ordering.
-
-    :param result_entry: Cached result entry loaded through the production cache reader.
-    :return: Finite cached F1 score.
-    """
-
-    f1_value = resolve_result_metric_float(result_entry, "weighted_f1_score")  # Read canonical weighted F1 with legacy f1_score fallback.
-    if f1_value is None:  # Reject missing, malformed, and non-finite F1 values.
-        raise ValueError(f"Cached result has invalid weighted_f1_score for rerun ordering: {result_entry.get('model_name')}")  # Surface bad source-cache metrics.
-    return f1_value  # Return finite F1 score.
+    """Resolve cached F1 score used for cache-driven rerun ordering."""
+    return run_storage.resolve_cached_rerun_f1_score(
+        result_entry, _runtime=sys.modules[__name__],
+    )
 
 
 def build_cached_rerun_evaluation_plan(
-    evaluation_plan: List[Tuple[str, bool, Optional[float], str]],  # Receive the current runtime plan.
-    source_cache: dict,  # Receive canonical source cache rows.
-    tasks: List[dict],  # Receive generated task descriptors.
-    attack_types_combined: Any,  # Receive combined attack scope.
-    require_all: bool = False,  # Require full ordering coverage when true.
-    ordering_cache: Optional[dict] = None,  # Receive optional F1 ordering cache.
-    destination_cache: Optional[dict] = None  # Receive destination rows already completed.
-) -> Tuple[List[Tuple[str, bool, Optional[float], str]], dict]:  # Return ordered plan and skip metadata.
-    """
-    Build a rerun plan from cached entries ordered by descending cached F1.
-
-    :param evaluation_plan: Current generated runtime combinations.
-    :param source_cache: Read-only source cache loaded through production recovery.
-    :param tasks: Current generated task descriptors.
-    :param attack_types_combined: Combined attack scope, or None.
-    :param require_all: Whether every generated combination must exist in the source cache.
-    :param ordering_cache: Optional complete prior-run cache used only for F1 scheduling.
-    :param destination_cache: Optional destination-run cache used only for completed-identity suppression.
-    :return: Tuple of rerun evaluation plan and skip-summary metadata.
-    """
-
-    return runtime_planning.build_cached_rerun_evaluation_plan(
-        evaluation_plan,
-        source_cache,
-        tasks,
-        attack_types_combined,
-        require_all,
-        ordering_cache,
-        destination_cache,
-        build_cached_rerun_identity_from_row=build_cached_rerun_identity_from_row,
-        find_cached_rerun_result=find_cached_rerun_result,
-        resolve_cached_rerun_f1_score=resolve_cached_rerun_f1_score,
+    evaluation_plan: List[Tuple[str, bool, Optional[float], str]],
+    source_cache: dict,
+    tasks: List[dict],
+    attack_types_combined: Any,
+    require_all: bool=False,
+    ordering_cache: Optional[dict]=None,
+    destination_cache: Optional[dict]=None,
+) -> Tuple[List[Tuple[str, bool, Optional[float], str]], dict]:
+    """Build a rerun plan from cached entries ordered by descending cached F1."""
+    return run_storage.build_cached_rerun_evaluation_plan(
+        evaluation_plan, source_cache, tasks, attack_types_combined, require_all, ordering_cache,
+        destination_cache, _runtime=sys.modules[__name__],
     )
 
 
@@ -1694,201 +1500,37 @@ def persist_final_results_dataframe_atomically(final_path: str, result_df: pd.Da
     )
 
 
-def migrate_cache_storage_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
-    """
-    Normalize cache CSV files for one dataset reference before planning.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    legacy_path = Path(get_cache_file_path(csv_path, config=config, experiment_run=1, legacy=True))  # Resolve the old unsuffixed cache path.
-    discovered = discover_result_storage_files(str(legacy_path))  # Discover relevant legacy and run-specific cache files.
-    grouped_runs = sorted({run_index for _, run_index, _ in discovered})  # Resolve every run with existing cache storage.
-    for run_index in grouped_runs:  # Normalize each run-specific cache independently.
-        target_path = Path(get_cache_file_path(csv_path, config=config, experiment_run=run_index, legacy=False))  # Resolve the destination run-specific cache.
-        backup_path = Path(get_cache_backup_path(str(target_path)))  # Resolve the destination backup cache.
-        source_paths = []  # Accumulate sources in recovery precedence order.
-        legacy_backup = Path(get_cache_backup_path(str(legacy_path)))  # Resolve the optional legacy backup source.
-        if run_index == 1 and legacy_path.is_file():  # Include the unsuffixed cache only as run 1.
-            source_paths.append(legacy_path)  # Read legacy cache before current run storage.
-        if run_index == 1 and legacy_backup.is_file():  # Include legacy backup even when the legacy primary is missing.
-            source_paths.append(legacy_backup)  # Read legacy backup before run-specific storage.
-        if backup_path.is_file():  # Include existing run-specific backup before primary.
-            source_paths.append(backup_path)  # Preserve backup recovery semantics.
-        if target_path.is_file():  # Include existing run-specific primary last.
-            source_paths.append(target_path)  # Let primary rows win duplicate identities.
-        source_frames = []  # Accumulate valid normalized sources.
-        primary_df = None  # Track the validated target primary.
-        backup_df = None  # Track the validated target backup.
-        with cache_file_lock(str(target_path), exclusive=True):  # Serialize migration with writers for this run.
-            for source_path in source_paths:  # Read every source under the target lock.
-                try:  # Validate each source through the production cache reader.
-                    source_df, _ = read_validated_cache_file(str(source_path), config=config, expected_experiment_run=run_index)  # Normalize missing run columns from the filename.
-                except Exception as exc:  # Exclude unusable or conflicting files from the merge.
-                    print(f"{BackgroundColors.YELLOW}Warning: Cache migration skipped unusable source {BackgroundColors.CYAN}{source_path}{BackgroundColors.YELLOW}: {exc}{Style.RESET_ALL}")  # Report the exact source failure.
-                    continue  # Continue with remaining recovery sources.
-                if source_path == target_path:  # Remember the valid primary for backup preservation.
-                    primary_df = source_df  # Store validated primary rows.
-                elif source_path == backup_path:  # Remember the valid backup for rollback preservation.
-                    backup_df = source_df  # Store validated backup rows.
-                source_frames.append(source_df)  # Retain valid rows for merging.
-            if not source_frames:  # Leave storage untouched when no valid source exists.
-                continue  # Move to the next run.
-            merged_df = prepare_cache_dataframe(pd.concat(source_frames, ignore_index=True), config=config, expected_experiment_run=run_index)  # Merge and dedupe by canonical identity.
-            recovered_count = 0  # Keep artifact recovery absent when historical model recovery is disabled.
-            if config.get("stacking", {}).get("model_recovery", False):  # Gate artifact recovery at its boundary.
-                artifact_root = target_path.parent  # Resolve run cache artifact directory.
-                merged_df, recovered_count = backfill_saved_evaluation_metrics(  # Recover historical artifacts.
-                    merged_df, artifact_root
-                )
-            if recovered_count:  # Report successful cache-row artifact recovery.
-                message = f"[ARTIFACT RECOVERY] Recovered {recovered_count} cache row(s): "  # Build message.
-                output = f"{BackgroundColors.GREEN}{message}{BackgroundColors.CYAN}"  # Add colors.
-                output += f"{target_path}{Style.RESET_ALL}"  # Add target path.
-                print(output)  # Report count.
-            storage_is_current = (  # Detect a fully synchronized canonical cache without mutating it.
-                primary_df is not None  # Require validated primary content.
-                and backup_df is not None  # Require validated backup content.
-                and cache_file_schema_is_current(str(target_path), config=config)  # Require canonical primary columns.
-                and cache_file_schema_is_current(str(backup_path), config=config)  # Require canonical backup columns.
-                and primary_df.reset_index(drop=True).equals(  # Require authoritative primary content.
-                    merged_df.reset_index(drop=True)  # Compare normalized authoritative rows.
-                )  # Finish primary content comparison.
-                and backup_df.reset_index(drop=True).equals(  # Require synchronized backup content.
-                    merged_df.reset_index(drop=True)  # Compare normalized authoritative rows.
-                )  # Finish backup content comparison.
-            )  # Finish canonical cache state comparison.
-            if storage_is_current:  # Keep repeated migration byte-stable once primary and backup are canonical mirrors.
-                continue  # Skip unnecessary atomic replacement.
-            persist_cache_dataframe_atomically(str(target_path), merged_df, primary_df, backup_df, config=config, expected_experiment_run=run_index)  # Publish normalized cache and backup atomically.
-            print(f"{BackgroundColors.GREEN}[STARTUP MIGRATION] Normalized cache results for run {run_index}: {BackgroundColors.CYAN}{target_path}{Style.RESET_ALL}")  # Report cache migration.
+def migrate_cache_storage_for_reference(csv_path: str, config: Optional[dict]=None) -> None:
+    """Normalize cache CSV files for one dataset reference before planning."""
+    return run_storage.migrate_cache_storage_for_reference(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
-def migrate_final_storage_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
-    """
-    Normalize final-result CSV files for one dataset reference before planning.
-
-    :param csv_path: Dataset file or directory identity used for final-result placement.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    legacy_path = get_stacking_results_file_path(csv_path, config=config, experiment_run=1, legacy=True)  # Resolve the old unsuffixed final-result path.
-    discovered = discover_result_storage_files(str(legacy_path))  # Discover relevant legacy and run-specific final files.
-    grouped_runs = sorted({run_index for _, run_index, _ in discovered})  # Resolve every run with existing final-result storage.
-    for run_index in grouped_runs:  # Normalize each run-specific final file independently.
-        target_path = get_stacking_results_file_path(csv_path, config=config, experiment_run=run_index, legacy=False)  # Resolve the destination run-specific final file.
-        backup_path = Path(get_cache_backup_path(str(target_path)))  # Resolve the final-result backup path.
-        source_paths = []  # Accumulate sources in recovery precedence order.
-        legacy_backup = Path(get_cache_backup_path(str(legacy_path)))  # Resolve the optional legacy final backup source.
-        if run_index == 1 and legacy_path.is_file():  # Include the unsuffixed final only as run 1.
-            source_paths.append(legacy_path)  # Read legacy final before current run storage.
-        if run_index == 1 and legacy_backup.is_file():  # Include legacy backup even when the legacy primary is missing.
-            source_paths.append(legacy_backup)  # Read legacy backup before run-specific storage.
-        if backup_path.is_file():  # Include existing run-specific backup before primary.
-            source_paths.append(backup_path)  # Preserve backup recovery semantics.
-        if target_path.is_file():  # Include existing run-specific primary last.
-            source_paths.append(target_path)  # Let primary rows win duplicate identities.
-        source_frames = []  # Accumulate valid normalized final sources.
-        primary_df = None  # Track the validated target primary.
-        backup_df = None  # Track the validated target backup.
-        with cache_file_lock(str(target_path), exclusive=True):  # Serialize migration with final writers for this run.
-            for source_path in source_paths:  # Read every source under the target lock.
-                try:  # Validate each source through the final-result reader.
-                    source_df = read_validated_final_results_file(str(source_path), config=config, expected_experiment_run=run_index)  # Normalize missing run columns from the filename.
-                except Exception as exc:  # Exclude unusable or conflicting files from the merge.
-                    print(f"{BackgroundColors.YELLOW}Warning: Final-result migration skipped unusable source {BackgroundColors.CYAN}{source_path}{BackgroundColors.YELLOW}: {exc}{Style.RESET_ALL}")  # Report the exact source failure.
-                    continue  # Continue with remaining recovery sources.
-                if source_path == target_path:  # Remember the valid primary for backup preservation.
-                    primary_df = source_df  # Store validated primary rows.
-                elif source_path == backup_path:  # Remember the valid backup for rollback preservation.
-                    backup_df = source_df  # Store validated backup rows.
-                source_frames.append(source_df)  # Retain valid rows for merging.
-            if not source_frames:  # Leave storage untouched when no valid source exists.
-                continue  # Move to the next run.
-            merged_df = normalize_final_results_dataframe(pd.concat(source_frames, ignore_index=True), config, run_index, str(target_path))  # Merge and dedupe final rows by canonical identity.
-            recovered_count = 0  # Keep artifact recovery absent when historical model recovery is disabled.
-            if config.get("stacking", {}).get("model_recovery", False):  # Gate artifact recovery at its boundary.
-                cache_path = get_cache_file_path(  # Resolve run-specific cache store.
-                    csv_path, config=config, experiment_run=run_index, legacy=False  # Use exact result reference and run.
-                )  # Finish cache path resolution.
-                artifact_root = Path(cache_path).parent  # Resolve scientific artifact directory.
-                merged_df, recovered_count = backfill_saved_evaluation_metrics(  # Recover historical artifacts.
-                    merged_df, artifact_root
-                )
-            if recovered_count:  # Report successful final-row artifact recovery.
-                message = f"[ARTIFACT RECOVERY] Recovered {recovered_count} final row(s): "  # Build message.
-                output = f"{BackgroundColors.GREEN}{message}{BackgroundColors.CYAN}"  # Add colors.
-                output += f"{target_path}{Style.RESET_ALL}"  # Add target path.
-                print(output)  # Report count.
-            final_columns = get_stacking_results_csv_columns(config)  # Resolve canonical final-result order once.
-            primary_is_current = (  # Preserve authoritative canonical primary content when merge adds nothing.
-                primary_df is not None  # Require validated primary content.
-                and result_file_schema_is_current(  # Require canonical primary columns.
-                    str(target_path), final_columns, allow_additional_columns=True  # Inspect the primary header.
-                )  # Finish primary schema comparison.
-                and primary_df.reset_index(drop=True).equals(  # Require unchanged authoritative content.
-                    merged_df.reset_index(drop=True)  # Compare normalized authoritative rows.
-                )  # Finish authoritative content comparison.
-            )  # Finish primary state comparison.
-            backup_schema_is_current = (  # Require migrated backup columns before idempotent skip.
-                backup_df is not None  # Require validated backup content.
-                and result_file_schema_is_current(  # Require canonical backup columns.
-                    str(backup_path), final_columns, allow_additional_columns=True  # Inspect the backup header.
-                )  # Finish backup schema comparison.
-            )  # Finish backup schema comparison.
-            if primary_is_current and backup_schema_is_current:  # Preserve byte-stable rolling final storage.
-                continue  # Skip unnecessary atomic replacement.
-            persist_final_results_dataframe_atomically(str(target_path), merged_df, primary_df, backup_df, config=config, expected_experiment_run=run_index)  # Publish normalized final and backup atomically.
-            print(f"{BackgroundColors.GREEN}[STARTUP MIGRATION] Normalized final results for run {run_index}: {BackgroundColors.CYAN}{target_path}{Style.RESET_ALL}")  # Report final-result migration.
+def migrate_final_storage_for_reference(csv_path: str, config: Optional[dict]=None) -> None:
+    """Normalize final-result CSV files for one dataset reference before planning."""
+    return run_storage.migrate_final_storage_for_reference(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
-def migrate_result_storage_files_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
-    """
-    Normalize cache and final-result CSV files for one dataset reference.
-
-    :param csv_path: Dataset file or directory identity used for result placement.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    migrate_cache_storage_for_reference(csv_path, config=config)  # Normalize cache storage before cache lookup.
-    migrate_final_storage_for_reference(csv_path, config=config)  # Normalize final-result storage before final publication.
+def migrate_result_storage_files_for_reference(csv_path: str, config: Optional[dict]=None) -> None:
+    """Normalize cache and final-result CSV files for one dataset reference."""
+    return run_storage.migrate_result_storage_files_for_reference(
+        csv_path, config, _runtime=sys.modules[__name__],
+    )
 
 
-def migrate_experiment_result_files_for_startup(input_path: str, files_to_process: List[str], execution_mode: str, config: Optional[dict] = None) -> None:
-    """
-    Normalize active experiment result files before scheduling begins.
-
-    :param input_path: Dataset path currently being processed.
-    :param files_to_process: Ordered dataset files selected for the active execution.
-    :param execution_mode: Resolved execution mode.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    references = []  # Accumulate dataset references relevant to this execution mode.
-    if execution_mode in ("both", "separate_files"):  # Include every separate-file result store used by this execution.
-        references.extend((str(file_path), config) for file_path in files_to_process)  # Add file-scoped cache and final stores.
-    if execution_mode in ("both", "combined_files") and files_to_process:  # Include the combined directory result store used by this execution.
-        combined_reference = resolve_combined_files_dataset_identity(files_to_process).rstrip("/")  # Derive the combined result reference before planning.
-        combined_config = copy.deepcopy(config)  # Isolate the combined final filename override.
-        combined_stacking_config = dict(combined_config.get("stacking", {}))  # Copy stacking settings for the override.
-        combined_stacking_config["results_filename"] = combined_stacking_config.get("combined_files_results_filename", "Stacking_Classifiers_CombinedFiles_Results.csv")  # Use the combined final CSV base.
-        combined_config["stacking"] = combined_stacking_config  # Store the isolated combined stacking config.
-        references.append((combined_reference, combined_config))  # Add combined cache and final stores.
-    for reference_path, reference_config in references:  # Normalize every active storage reference once.
-        migrate_result_storage_files_for_reference(reference_path, config=reference_config)  # Complete migration before any plan construction.
+def migrate_experiment_result_files_for_startup(
+    input_path: str,
+    files_to_process: List[str],
+    execution_mode: str,
+    config: Optional[dict]=None,
+) -> None:
+    """Normalize active experiment result files before scheduling begins."""
+    return run_storage.migrate_experiment_result_files_for_startup(
+        input_path, files_to_process, execution_mode, config, _runtime=sys.modules[__name__],
+    )
 
 
 FEATURE_PROCESS_START_METHOD = "spawn"  # Select clean-interpreter feature workers without inheriting initialized native thread pools
@@ -8887,42 +8529,10 @@ def evaluate_on_dataset(
 
 
 def determine_files_to_process(csv_file, input_path, config=None):
-    """
-    Determines which files to process based on CLI override or directory scan.
-
-    :param csv_file: Optional CSV file path from CLI argument
-    :param input_path: Directory path to search for CSV files
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: List of file paths to process
-    """
-    
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Determining files to process from path: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config
-        )  # Output the verbose message
-
-        if csv_file:  # If a specific CSV file is provided via CLI
-            try:  # Attempt to validate CSV file path
-                abs_csv = os.path.abspath(csv_file)  # Get absolute path of CSV file
-                abs_input = os.path.abspath(input_path)  # Get absolute path of input directory
-                if abs_csv.startswith(abs_input):  # If CSV file belongs to this input path
-                    return [csv_file]  # Return list with single CSV file
-                else:  # CSV override does not belong to this path
-                    return []  # Return empty list to skip this path
-            except Exception:  # If validation fails
-                return []  # Return empty list on error
-        else:  # No CLI override, scan directory for dataset files
-            dataset_format = config.get("stacking", {}).get("dataset_file_format", "csv")  # Read configured dataset file format
-            dataset_extension = resolve_format_extension(dataset_format)  # Resolve format string to file extension
-            return get_files_to_process(input_path, file_extension=dataset_extension, config=config)  # Get list of dataset files to process
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Determines which files to process based on CLI override or directory scan."""
+    return path_orchestration.determine_files_to_process(
+        csv_file, input_path, config, _runtime=sys.modules[__name__],
+    )
 
 
 def combine_dataset_if_needed(files_to_process, config=None):
@@ -11086,112 +10696,24 @@ def execute_combined_files_mode_pipeline(files_to_process, local_dataset_name, c
 
 
 def execute_binary_mode_pipeline(files_to_process, local_dataset_name, config=None):
-    """
-    Execute separate files evaluation classification pipeline only.
-
-    :param files_to_process: List of file paths to process
-    :param local_dataset_name: Name of the dataset being processed
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: None
-    """
-
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.BOLD}{BackgroundColors.CYAN}Execution Mode: SEPARATE FILES EVALUATION{Style.RESET_ALL}",
-            config=config
-        )  # Output execution mode
-
-        for file_idx, file in enumerate(files_to_process, start=1):  # Iterate each file independently to avoid data leakage between files
-            print(f"\n{BackgroundColors.BOLD}{BackgroundColors.CYAN}[DEBUG] [SEPARATE_FILES] [{file_idx}/{len(files_to_process)}] Evaluating file: {os.path.basename(file)}{Style.RESET_ALL}")  # Log file index and name
-            send_telegram_message(TELEGRAM_BOT, [f"[SEPARATE_FILES] [{file_idx}/{len(files_to_process)}] Evaluating: {os.path.basename(file)}"])  # Notify Telegram about per-file evaluation start
-            orchestrate_all_combinations(file, dataset_name=local_dataset_name, config=config)  # Orchestrate all combinations for separate files evaluation mode
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    """Execute separate files evaluation classification pipeline only."""
+    return path_orchestration.execute_binary_mode_pipeline(
+        files_to_process, local_dataset_name, config, _runtime=sys.modules[__name__],
+    )
 
 
 def process_files_in_path(input_path, dataset_name, config=None):
-    """
-    Processes all files in a given input path including file discovery and dataset combination.
-
-    :param input_path: Directory path containing files to process
-    :param dataset_name: Name of the dataset being processed
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: None
-    """
-    
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Processing files in path: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config
-        )  # Output the verbose message
-
-        if not verify_filepath_exists(input_path):  # If the input path does not exist
-            verbose_output(
-                f"{BackgroundColors.YELLOW}Skipping missing path: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-                config=config
-            )  # Output skip message
-            return  # Exit function early
-        
-        csv_file = config.get("execution", {}).get("csv_file", None)  # Get CSV file override from config
-        execution_mode = config.get("execution", {}).get("execution_mode", "both")  # Get execution mode from config (separate_files/combined_files/both, default: both)
-
-        print(f"{BackgroundColors.BOLD}{BackgroundColors.CYAN}[DEBUG] Classification mode: {execution_mode}{Style.RESET_ALL}")  # Log the resolved classification mode
-
-        write_memory_phase_event("before_combined_file_discovery", config=config, dataset_source=input_path, dataset_identity=dataset_name, event_outcome="starting")  # Publish file discovery start
-        files_to_process = determine_files_to_process(csv_file, input_path, config=config)  # Determine which files to process
-        write_memory_phase_event("after_combined_file_discovery", config=config, dataset_source=input_path, dataset_identity=dataset_name, source_file_count=len(files_to_process), source_files=[os.path.basename(str(path)) for path in files_to_process], event_outcome="completed")  # Publish file discovery completion
-        if not config.get("stacking", {}).get("automl_only", False):  # Leave regular stacking results untouched in isolated AutoML mode.
-            migrate_experiment_result_files_for_startup(input_path, files_to_process, execution_mode, config=config)  # Normalize active result storage before any experiment planning.
-
-        local_dataset_name = dataset_name or get_dataset_name(input_path)  # Use provided dataset name or infer from path
-
-        if execution_mode == "both":  # If BOTH execution modes are enabled (run separate files first, then combined files)
-            print(f"{BackgroundColors.CYAN}[DEBUG] Running separate files and combined files classification pipelines sequentially{Style.RESET_ALL}")  # Log both mode execution
-            execute_both_mode_pipeline(files_to_process, local_dataset_name, config=config)  # Run separate files + combined files pipelines sequentially
-        elif execution_mode == "combined_files":  # If combined files evaluation execution mode is enabled
-            print(f"{BackgroundColors.CYAN}[DEBUG] Running combined files evaluation classification pipeline{Style.RESET_ALL}")  # Log combined files evaluation pipeline start
-            execute_combined_files_mode_pipeline(files_to_process, local_dataset_name, config=config)  # Run combined files evaluation pipeline only
-        else:  # If separate files evaluation execution mode (default)
-            print(f"{BackgroundColors.CYAN}[DEBUG] Running separate files evaluation classification pipeline{Style.RESET_ALL}")  # Log separate files evaluation pipeline start
-            execute_binary_mode_pipeline(files_to_process, local_dataset_name, config=config)  # Run separate files evaluation pipeline only
-    except Exception as e:
-        print(str(e))
-        report_stacking_execution_failure("Path processing failure", e, {"dataset": dataset_name, "dataset_path": input_path, "execution_mode": execution_mode if "execution_mode" in locals() else None})  # Notify before re-raising path processing failure
-        raise
+    """Processes all files in a given input path including file discovery and dataset combination."""
+    return path_orchestration.process_files_in_path(
+        input_path, dataset_name, config, _runtime=sys.modules[__name__],
+    )
 
 
 def process_dataset_paths(dataset_name, paths, config=None):
-    """
-    Processes all paths for a given dataset.
-
-    :param dataset_name: Name of the dataset
-    :param paths: List of paths to process for this dataset
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: None
-    """
-    
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        print(
-            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing dataset: {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
-        )  # Print dataset name
-
-        for input_path in paths:  # For each path in the dataset's paths list
-            process_files_in_path(input_path, dataset_name, config=config)  # Process all files in  this path
-    except Exception as e:
-        print(str(e))
-        report_stacking_execution_failure("Dataset path processing failure", e, {"dataset": dataset_name})  # Notify before re-raising dataset processing failure
-        raise
+    """Processes all paths for a given dataset."""
+    return path_orchestration.process_dataset_paths(
+        dataset_name, paths, config, _runtime=sys.modules[__name__],
+    )
 
 
 def run_stacking_pipeline(config_path=None, **config_overrides):
