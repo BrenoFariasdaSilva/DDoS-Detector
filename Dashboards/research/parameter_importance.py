@@ -16,6 +16,12 @@ def parameter_effects(table):
         if total <= 0:
             continue
         between = (counts * (levels.mean() - grand) ** 2).sum()
-        records.append({"parameter": parameter, "eta_squared": float(between / total),
-                        "observations": len(group), "levels": len(counts)})
+        records.append(
+            {
+                "parameter": parameter,
+                "eta_squared": float(between / total),
+                "observations": len(group),
+                "levels": len(counts),
+            }
+        )
     return pd.DataFrame(records)

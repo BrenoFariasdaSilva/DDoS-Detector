@@ -12,8 +12,11 @@ def wgangp_analyses(frame, raw=None):
     if isinstance(raw, dict):
         history = raw.get("metrics_history", raw)
         if isinstance(history, dict) and isinstance(history.get("steps"), list):
-            arrays = {key: value for key, value in history.items()
-                      if isinstance(value, list) and len(value) == len(history["steps"])}
+            arrays = {
+                key: value
+                for key, value in history.items()
+                if isinstance(value, list) and len(value) == len(history["steps"])
+            }
             data = pd.DataFrame(arrays)
             if "steps" in data:
                 for metric in (

@@ -25,14 +25,21 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
     page_size = 1000
     if len(frame) > page_size:
         pages = (len(frame) + page_size - 1) // page_size
-        page = st.number_input("Analytical table page", 1, pages, key=f"page-{key}-{selected}")
-        st.caption(f"Page {page} of {pages}; exports contain the full analytical table.")
+        page = st.number_input(
+            "Analytical table page", 1, pages, key=f"page-{key}-{selected}"
+        )
+        st.caption(
+            f"Page {page} of {pages}; exports contain the full analytical table."
+        )
         st.dataframe(page_slice(frame, page, page_size), width="stretch")
     else:
         st.dataframe(frame, width="stretch")
     if analysis.x and analysis.y and {analysis.x, analysis.y}.issubset(frame.columns):
-        data = frame if analysis.chart in {"heatmap", "matrix"} else plot_sample(
-            frame, st.session_state.get("research_plot_rows", 5000))
+        data = (
+            frame
+            if analysis.chart in {"heatmap", "matrix"}
+            else plot_sample(frame, st.session_state.get("research_plot_rows", 5000))
+        )
         if len(frame) > len(data):
             st.warning(
                 f"Chart shows {len(data):,} evenly spaced analytical rows; exports remain complete."
@@ -47,20 +54,31 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             matrix = data.set_index(analysis.x)
             figure = px.imshow(
                 matrix,
-                labels={"x": "Predicted class", "y": "True class"} if analysis.chart == "heatmap"
+                labels={"x": "Predicted class", "y": "True class"}
+                if analysis.chart == "heatmap"
                 else {"x": "Feature", "y": "Component"},
                 title=analysis.title,
             )
         else:
             errors = {}
-            interval_columns = {"Mean": ("95% CI Lower", "95% CI Upper"),
-                                "mean_quality": ("quality_ci_lower", "quality_ci_upper")}
+            interval_columns = {
+                "Mean": ("95% CI Lower", "95% CI Upper"),
+                "mean_quality": ("quality_ci_lower", "quality_ci_upper"),
+            }
             bounds = interval_columns.get(analysis.y)
-            if analysis.chart == "scatter" and bounds and set(bounds).issubset(data.columns):
+            if (
+                analysis.chart == "scatter"
+                and bounds
+                and set(bounds).issubset(data.columns)
+            ):
                 data = data.copy()
                 center = pd.to_numeric(data[analysis.y], errors="coerce")
-                data["__ci_minus"] = (center - pd.to_numeric(data[bounds[0]], errors="coerce")).clip(lower=0)
-                data["__ci_plus"] = (pd.to_numeric(data[bounds[1]], errors="coerce") - center).clip(lower=0)
+                data["__ci_minus"] = (
+                    center - pd.to_numeric(data[bounds[0]], errors="coerce")
+                ).clip(lower=0)
+                data["__ci_plus"] = (
+                    pd.to_numeric(data[bounds[1]], errors="coerce") - center
+                ).clip(lower=0)
                 errors = {"error_y": "__ci_plus", "error_y_minus": "__ci_minus"}
             figure = builder(
                 data,

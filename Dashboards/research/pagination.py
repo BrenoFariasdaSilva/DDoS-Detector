@@ -5,7 +5,7 @@ def page_slice(frame, page, size):
     """Return a deterministic page of the complete result."""
     if page < 1 or size < 1:
         raise ValueError("Page and size must be positive")
-    return frame.iloc[(page - 1) * size:page * size]
+    return frame.iloc[(page - 1) * size : page * size]
 
 
 def plot_sample(frame, limit):

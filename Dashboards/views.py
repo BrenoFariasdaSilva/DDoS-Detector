@@ -368,13 +368,21 @@ def render_provider(artifact, frame, raw=None):
     providers = analysis_providers(artifact.producer, frame, raw)
     if not providers:
         return
-    provider = st.selectbox("Scientific analysis family", providers,
-                            format_func=lambda item: item.__name__.replace("_analyses", "").replace("_", " ").title(),
-                            key=f"provider-{artifact.path}")
+    provider = st.selectbox(
+        "Scientific analysis family",
+        providers,
+        format_func=lambda item: (
+            item.__name__.replace("_analyses", "").replace("_", " ").title()
+        ),
+        key=f"provider-{artifact.path}",
+    )
     if len(frame) > 2000 and not st.checkbox(
-        "Compute scientific analyses for this filtered report", key=f"large-{artifact.path}"
+        "Compute scientific analyses for this filtered report",
+        key=f"large-{artifact.path}",
     ):
-        st.caption("Large reports are analyzed only on request; narrow filters for costly comparisons.")
+        st.caption(
+            "Large reports are analyzed only on request; narrow filters for costly comparisons."
+        )
         return
     render_analyses(provider(frame, raw), artifact.path)
 
@@ -406,20 +414,55 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
 
-        frame = filter_frame(normalize_frame(pd.DataFrame(table.rows, columns=table.columns),
-                             artifact.producer), PROFILES[artifact.producer].dimensions, artifact.path)
+        frame = filter_frame(
+            normalize_frame(
+                pd.DataFrame(table.rows, columns=table.columns), artifact.producer
+            ),
+            PROFILES[artifact.producer].dimensions,
+            artifact.path,
+        )
         if table.truncated:
-            st.warning("Cohort-based scientific analyses require a complete report; the explorer below is a preview.")
-            metric = st.selectbox("Full bounded CSV metric", table.columns, key=f"full-metric-{artifact.path}")
-            if st.button("Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"):
-                content = verified_content if verified_content is not None else read_bytes(root, artifact.path)
-                st.caption("Full read-time snapshot; this summary does not apply preview filters.")
-                st.dataframe(pd.DataFrame([full_metric_summary(content, artifact.path, metric,
-                                                              producer=artifact.producer)]))
+            st.warning(
+                "Cohort-based scientific analyses require a complete report; the explorer below is a preview."
+            )
+            metric = st.selectbox(
+                "Full bounded CSV metric",
+                table.columns,
+                key=f"full-metric-{artifact.path}",
+            )
+            if st.button(
+                "Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"
+            ):
+                content = (
+                    verified_content
+                    if verified_content is not None
+                    else read_bytes(root, artifact.path)
+                )
+                st.caption(
+                    "Full read-time snapshot; this summary does not apply preview filters."
+                )
+                st.dataframe(
+                    pd.DataFrame(
+                        [
+                            full_metric_summary(
+                                content,
+                                artifact.path,
+                                metric,
+                                producer=artifact.producer,
+                            )
+                        ]
+                    )
+                )
         else:
-            render_provider(artifact, frame,
-                            {"matrix_kind": "normalized_true"}
-                            if Path(artifact.path).name.endswith("confusion_matrix_normalized_true.csv") else None)
+            render_provider(
+                artifact,
+                frame,
+                {"matrix_kind": "normalized_true"}
+                if Path(artifact.path).name.endswith(
+                    "confusion_matrix_normalized_true.csv"
+                )
+                else None,
+            )
         table_dashboard(frame, artifact.producer, filtered=True)
 
     elif artifact.kind == "json":

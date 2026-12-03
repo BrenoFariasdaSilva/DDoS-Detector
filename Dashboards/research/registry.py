@@ -54,21 +54,31 @@ def analysis_providers(producer, frame=None, raw=None):
     columns = set(frame.columns)
     preferred = None
     if producer == "stacking":
-        if {"true_label", "per_class_f1_scores", "label"} & columns or isinstance(raw, list):
+        if {"true_label", "per_class_f1_scores", "label"} & columns or isinstance(
+            raw, list
+        ):
             preferred = classification_analyses
         if isinstance(raw, dict):
             if "best_stacking_config" in raw:
                 preferred = automl_analyses
-            elif "per_class" in raw or any(isinstance(value, dict) and "f1-score" in value for value in raw.values()):
+            elif "per_class" in raw or any(
+                isinstance(value, dict) and "f1-score" in value
+                for value in raw.values()
+            ):
                 preferred = classification_analyses
         if {"cache_family", "cache_identity", "experiment_run"}.issubset(columns):
             preferred = stacking_analyses
     elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
         preferred = ga_analyses
-    elif producer == "pca" and isinstance(raw, dict) and "component_coefficients" in raw:
+    elif (
+        producer == "pca" and isinstance(raw, dict) and "component_coefficients" in raw
+    ):
         preferred = loading_analyses
     if preferred in providers:
-        return (preferred, *(provider for provider in providers if provider != preferred))
+        return (
+            preferred,
+            *(provider for provider in providers if provider != preferred),
+        )
     return providers
 
 

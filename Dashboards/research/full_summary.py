@@ -6,7 +6,11 @@ import math
 import re
 
 from Dashboards.normalization import DESCRIPTOR_COUNTS
-from Dashboards.readers import ArtifactError, is_top_features_report, parse_artifact_table
+from Dashboards.readers import (
+    ArtifactError,
+    is_top_features_report,
+    parse_artifact_table,
+)
 
 
 def full_metric_summary(content, relative, metric, *, producer=""):
@@ -31,7 +35,11 @@ def full_metric_summary(content, relative, metric, *, producer=""):
             raise ArtifactError("CSV contains an inconsistent row width")
         count += 1
         value = row[index]
-        if producer == "descriptor" and metric in DESCRIPTOR_COUNTS and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value):
+        if (
+            producer == "descriptor"
+            and metric in DESCRIPTOR_COUNTS
+            and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
+        ):
             value = value.replace(",", "")
         try:
             number = float(value)
@@ -46,7 +54,15 @@ def full_metric_summary(content, relative, metric, *, producer=""):
         minimum = number if minimum is None else min(minimum, number)
         maximum = number if maximum is None else max(maximum, number)
     if not math.isfinite(mean) or not math.isfinite(m2):
-        raise ArtifactError("Numerical range exceeds floating-point aggregation capacity")
-    return {"rows": count, "valid": valid, "missing_or_invalid": count - valid,
-            "mean": mean if valid else None, "sample_sd": math.sqrt(max(0, m2) / (valid - 1)) if valid > 1 else None,
-            "minimum": minimum, "maximum": maximum}
+        raise ArtifactError(
+            "Numerical range exceeds floating-point aggregation capacity"
+        )
+    return {
+        "rows": count,
+        "valid": valid,
+        "missing_or_invalid": count - valid,
+        "mean": mean if valid else None,
+        "sample_sd": math.sqrt(max(0, m2) / (valid - 1)) if valid > 1 else None,
+        "minimum": minimum,
+        "maximum": maximum,
+    }

@@ -125,15 +125,44 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                     raise ValueError(
                         "Coverage requires one observation report and one explicit matching plan"
                     )
-                plans = [item for item in artifacts if item.kind == "json" and
-                         item.path.endswith(".plan_meta.json") and same_plan_scope(item.path, chosen[0].path)]
-                stored = st.selectbox("Persisted runtime plan", [None, *plans],
-                                      format_func=lambda item: item.path if item else "Upload a manual plan")
+                plans = [
+                    item
+                    for item in artifacts
+                    if item.kind == "json"
+                    and item.path.endswith(".plan_meta.json")
+                    and same_plan_scope(item.path, chosen[0].path)
+                ]
+                stored = st.selectbox(
+                    "Persisted runtime plan",
+                    [None, *plans],
+                    format_func=lambda item: (
+                        item.path if item else "Upload a manual plan"
+                    ),
+                )
                 if stored is not None:
-                    result = runtime_coverage(read_json(root, stored.path), frames[0], stored.path, chosen[0].path)
-                    st.caption("Plan snapshot states, not live process states. Pending does not mean failed or currently running.")
-                    render_analyses([Analysis("Runtime experiment matrix", result),
-                        Analysis("Runtime plan status counts", result.status.value_counts().rename_axis("status").reset_index(name="count"), "status", "count")], "runtime-coverage")
+                    result = runtime_coverage(
+                        read_json(root, stored.path),
+                        frames[0],
+                        stored.path,
+                        chosen[0].path,
+                    )
+                    st.caption(
+                        "Plan snapshot states, not live process states. Pending does not mean failed or currently running."
+                    )
+                    render_analyses(
+                        [
+                            Analysis("Runtime experiment matrix", result),
+                            Analysis(
+                                "Runtime plan status counts",
+                                result.status.value_counts()
+                                .rename_axis("status")
+                                .reset_index(name="count"),
+                                "status",
+                                "count",
+                            ),
+                        ],
+                        "runtime-coverage",
+                    )
                     return
                 plan = st.file_uploader("Expected experiment plan (JSON)", type="json")
                 st.caption(

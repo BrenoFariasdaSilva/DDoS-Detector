@@ -19,7 +19,9 @@ def nondominated(cost, quality):
     ]
     result = [False] * len(cost)
     best = -math.inf
-    for _, grouped in groupby(sorted(points, key=lambda point: point[1]), key=lambda point: point[1]):
+    for _, grouped in groupby(
+        sorted(points, key=lambda point: point[1]), key=lambda point: point[1]
+    ):
         group = list(grouped)
         highest = max(y for _, _, y in group)
         if highest > best:

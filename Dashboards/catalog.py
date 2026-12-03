@@ -106,7 +106,13 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     )
 
     if producer in {None, "converter"} and (
-        name.endswith("_description.csv") or name in {"preprocessing_summary.csv", "cross_description.csv", "cross_dataset_descriptor.csv"}
+        name.endswith("_description.csv")
+        or name
+        in {
+            "preprocessing_summary.csv",
+            "cross_description.csv",
+            "cross_dataset_descriptor.csv",
+        }
     ):
         producer = "descriptor"
 

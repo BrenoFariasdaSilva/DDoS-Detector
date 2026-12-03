@@ -27,13 +27,24 @@ def feature_sets(frame, raw=None):
         ):
             names = selected_names(row.get(column), legacy=column == "features_list")
             if names:
-                fields = ("dataset", "timestamp") if column == "top_features" else (
-                    "run_id", "pop_size") if column == "features_list" else ()
-                if fields and all(key in row and pd.notna(row[key]) and str(row[key]).strip() for key in fields):
+                fields = (
+                    ("dataset", "timestamp")
+                    if column == "top_features"
+                    else ("run_id", "pop_size")
+                    if column == "features_list"
+                    else ()
+                )
+                if fields and all(
+                    key in row and pd.notna(row[key]) and str(row[key]).strip()
+                    for key in fields
+                ):
                     context = tuple((key, str(row[key])) for key in fields)
                     # Extra identity evidence is retained when present.
-                    context += tuple((key, str(row[key])) for key in ("dataset", "timestamp", "random_state")
-                                     if key not in fields and key in row and pd.notna(row[key]))
+                    context += tuple(
+                        (key, str(row[key]))
+                        for key in ("dataset", "timestamp", "random_state")
+                        if key not in fields and key in row and pd.notna(row[key])
+                    )
                     if context in explicit and explicit[context] != names:
                         conflicts.add(context)
                     explicit[context] = names
@@ -48,9 +59,21 @@ def feature_sets(frame, raw=None):
 
 def ranked_selections(frame):
     """One ranked selection per persisted selector context, not per feature row."""
-    keys = [key for key in ("dataset_path", "dataset", "timestamp", "run_index",
-                            "hyperparameters", "random_state") if key in frame]
-    groups = frame.groupby(keys, dropna=False, sort=False) if keys else [("artifact", frame)]
+    keys = [
+        key
+        for key in (
+            "dataset_path",
+            "dataset",
+            "timestamp",
+            "run_index",
+            "hyperparameters",
+            "random_state",
+        )
+        if key in frame
+    ]
+    groups = (
+        frame.groupby(keys, dropna=False, sort=False) if keys else [("artifact", frame)]
+    )
     result = {}
     for index, (_, group) in enumerate(groups):
         flags = group.selected.astype(str).str.casefold()

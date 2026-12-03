@@ -12,7 +12,11 @@ def history_analyses(documents):
         if not isinstance(document, dict) or document.get("schema_version") != 1:
             continue
         for event in document.get("conversion_events", []):
-            if not isinstance(event, dict) or not isinstance(event.get("event_id"), str) or not event["event_id"]:
+            if (
+                not isinstance(event, dict)
+                or not isinstance(event.get("event_id"), str)
+                or not event["event_id"]
+            ):
                 continue
             identity = event["event_id"]
             if identity in events and events[identity] != event:

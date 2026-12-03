@@ -60,8 +60,18 @@ def stacking_analyses(frame, raw=None):
         for dimension in stats.DIMENSIONS:
             pairs = bounded_pairs(rows, dimension)
             if pairs is None:
-                result.append(Analysis(f"Comparison budget — {dimension}",
-                    pd.DataFrame({"status": ["Narrow cohort filters; exact candidate-pair budget exceeded"]})))
+                result.append(
+                    Analysis(
+                        f"Comparison budget — {dimension}",
+                        pd.DataFrame(
+                            {
+                                "status": [
+                                    "Narrow cohort filters; exact candidate-pair budget exceeded"
+                                ]
+                            }
+                        ),
+                    )
+                )
             if pairs:
                 result.append(
                     Analysis(

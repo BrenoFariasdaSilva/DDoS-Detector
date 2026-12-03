@@ -44,7 +44,9 @@ def coverage(plan, observations):
         ):
             raise ValueError("Invalid planned experiment identity")
         if families and row["cache_family"] not in families:
-            raise ValueError("Plan cache family is outside the selected observation scope")
+            raise ValueError(
+                "Plan cache family is outside the selected observation scope"
+            )
         key = (row["cache_family"], json.dumps(identity), run)
         if key in seen:
             raise ValueError("Duplicate planned experiment identity")
