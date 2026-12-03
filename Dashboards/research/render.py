@@ -30,7 +30,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
     else:
         st.dataframe(frame, width="stretch")
     if analysis.x and analysis.y and {analysis.x, analysis.y}.issubset(frame.columns):
-        data = frame if analysis.chart == "heatmap" else plot_sample(
+        data = frame if analysis.chart in {"heatmap", "matrix"} else plot_sample(
             frame, st.session_state.get("research_plot_rows", 5000))
         if len(frame) > len(data):
             st.warning(
@@ -42,11 +42,12 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             "scatter": px.scatter,
             "box": px.box,
         }.get(analysis.chart, px.scatter)
-        if analysis.chart == "heatmap":
-            matrix = data.set_index("true_label")
+        if analysis.chart in {"heatmap", "matrix"}:
+            matrix = data.set_index(analysis.x)
             figure = px.imshow(
                 matrix,
-                labels={"x": "Predicted class", "y": "True class"},
+                labels={"x": "Predicted class", "y": "True class"} if analysis.chart == "heatmap"
+                else {"x": "Feature", "y": "Component"},
                 title=analysis.title,
             )
         else:

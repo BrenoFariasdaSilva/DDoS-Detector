@@ -173,3 +173,13 @@ def test_descriptor_compatibility_counts():
     data = compatibility_analyses(frame)[0].frame
     assert data.jaccard.iloc[0] == 0.5 and data.union_features.iloc[0] == 8
     assert classify("D/Cross_description.csv")[0] == "descriptor"
+
+
+def test_pca_loading_schema_and_coefficients():
+    from Dashboards.research.pca_loadings import loading_analyses
+
+    raw = {"feature_names": ["a", "b"], "component_coefficients": [[0.6, 0.8]], "n_components": 1}
+    views = loading_analyses(pd.DataFrame(), raw)
+    assert views[0].chart == "matrix"
+    assert views[1].frame.squared_contribution.sum() == pytest.approx(1)
+    assert not loading_analyses(pd.DataFrame(), dict(raw, feature_names=["a"]))

@@ -13,6 +13,7 @@ from Dashboards.research.ga import ga_analyses
 from Dashboards.research.hpo import hpo_analyses
 from Dashboards.research.pareto import pareto_analyses
 from Dashboards.research.pca import pca_analyses
+from Dashboards.research.pca_loadings import loading_analyses
 from Dashboards.research.wgangp import wgangp_analyses
 from Dashboards.research.statistical import statistical_analyses
 from Dashboards.research.stacking import stacking_analyses
@@ -26,7 +27,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "rfe": (feature_analyses,),
     "extra_trees": (feature_analyses, extra_trees_analyses),
     "hpo": (hpo_analyses,),
-    "pca": (pca_analyses,),
+    "pca": (pca_analyses, loading_analyses),
     "wgangp": (wgangp_analyses,),
     "stacking": (
         stacking_analyses,
