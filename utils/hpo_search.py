@@ -377,7 +377,17 @@ def upsert_results(path, row):
         old = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame()
         if 'experiment_id' in old:
             old = old[old.experiment_id != row['experiment_id']]
-        merged = pd.concat([old, pd.DataFrame([row])], ignore_index=True, sort=False)
+        incoming = pd.DataFrame([row])
+
+        # Explicitly preserve the legacy floating-point dtype selection
+        # without discarding the historical empty-frame schema.
+        if old.empty:
+            for column in old.columns.intersection(incoming.columns):
+                values = incoming[column]
+                if values.dtype.kind == "f" and values.notna().any():
+                    old[column] = old[column].astype(values.dtype)
+
+        merged = pd.concat([old, incoming], ignore_index=True, sort=False)
         # Legacy rows retain their order; modern rows have deterministic identity order.
         ids = merged.experiment_id.fillna('')
         merged = pd.concat([merged[ids == ''], merged[ids != ''].sort_values('experiment_id', kind='stable')])
