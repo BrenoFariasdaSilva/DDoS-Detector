@@ -268,3 +268,17 @@ def test_paired_metric_and_rank_biserial():
     result = paired_tests(rows, "accuracy")
     assert result.iloc[0].metric == "accuracy"
     assert result.iloc[0].rank_biserial == pytest.approx(2 / 3)
+
+
+def test_friedman_requires_identical_complete_runs(monkeypatch):
+    from Dashboards.research import friedman
+    rows = [{"experiment_run": run, "classifier": name, "weighted_f1_score": value}
+            for run in (1, 2, 3) for name, value in (("A", .2), ("B", .4), ("C", .8))]
+    monkeypatch.setattr(friedman, "canonical_observations", lambda frame: rows)
+    monkeypatch.setattr(friedman.stats, "factor_key", lambda row, dimension: (row["experiment_run"], "cohort"))
+    monkeypatch.setattr(friedman.stats, "level", lambda row, dimension: row["classifier"])
+    output = friedman.friedman_analyses(pd.DataFrame())
+    assert len(output) == 2
+    assert output[0].frame.mean_rank.tolist() == [3, 2, 1]
+    rows.pop()
+    assert friedman.friedman_analyses(pd.DataFrame()) == []
