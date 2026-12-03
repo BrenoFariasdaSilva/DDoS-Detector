@@ -11,6 +11,7 @@ from results_dashboard.analytics import export_csv, summarize
 from results_dashboard.catalog import Artifact
 from results_dashboard.normalization import normalize_frame, numeric_series
 from results_dashboard.producer_charts import render_producer_charts
+from results_dashboard.provenance import verify_snapshot
 from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.readers import (
     json_records,
@@ -357,6 +358,14 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
 def artifact_view(root: Path, artifact: Artifact) -> None:
     """Present a single explicitly selected result artifact."""
     st.caption(artifact.path)
+    parts = Path(artifact.path).parts
+    if artifact.producer == "stacking" and "statistics" in [part.casefold() for part in parts]:
+        index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
+        manifest = Path(*parts[:index + 1], "Manifest.csv").as_posix()
+        report = verify_snapshot(root, manifest)
+        if artifact.path != manifest and artifact.path not in {row["file"] for row in report}:
+            raise ValueError("Artifact is not in the verified statistics snapshot")
+        st.caption(f"Statistics manifest verified: {len(report)} files at read time.")
 
     if artifact.kind == "csv":
         table = read_table(root, artifact.path)

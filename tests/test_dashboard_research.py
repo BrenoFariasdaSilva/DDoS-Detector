@@ -17,3 +17,20 @@ def test_descriptor_counts():
     assert numeric_series(normalized)["Number of Samples"].iloc[0] == 2369649
     assert normalized["label"].iloc[0] == "1,000"
     assert frame["Number of Samples"].iloc[0] == "2,369,649"
+
+
+def test_statistics_manifest(tmp_path):
+    import hashlib
+    import pytest
+    from results_dashboard.provenance import verify_snapshot
+    from results_dashboard.readers import ArtifactError
+
+    report = tmp_path / "report.csv"
+    report.write_bytes(b"metric\n0.9\n")
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    manifest = tmp_path / "Manifest.csv"
+    manifest.write_text(f"status,snapshot_started_utc,file,rows,sha256\ncomplete,2026-01-01,report.csv,1,{digest}\n")
+    assert len(verify_snapshot(tmp_path, "Manifest.csv")) == 1
+    report.write_bytes(b"metric\n0.8\n")
+    with pytest.raises(ArtifactError, match="digest"):
+        verify_snapshot(tmp_path, "Manifest.csv")
