@@ -58,7 +58,10 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
         elif analysis.chart == "parallel":
             from Dashboards.research.parallel import parallel_figure
 
-            figure = parallel_figure(data, analysis.title)
+            try:
+                figure = parallel_figure(data, analysis.title)
+            except ValueError as error:
+                st.warning(f"Parallel-coordinate chart unavailable: {error}. The analytical table and exports remain available.")
         elif analysis.chart in {"heatmap", "matrix"}:
             matrix = data.set_index(analysis.x)
             figure = px.imshow(
@@ -99,24 +102,25 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 **({"barmode": "group"} if analysis.chart == "bar" else {}),
                 **errors,
             )
-        st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
-        with st.expander("Publication figure export"):
-            format_name = st.selectbox(
-                "Figure format", ["png", "svg", "pdf"], key=f"format-{key}"
-            )
-            if st.button("Prepare static figure", key=f"prepare-{key}"):
-                try:
-                    content = figure_bytes(figure, format_name)
-                    st.download_button(
-                        "Download figure",
-                        content,
-                        f"figure.{format_name}",
-                        key=f"figure-{key}",
-                    )
-                except (ValueError, RuntimeError, OSError, ImportError) as error:
-                    st.error(
-                        f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard environment."
-                    )
+        if figure is not None:
+            st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
+            with st.expander("Publication figure export"):
+                format_name = st.selectbox(
+                    "Figure format", ["png", "svg", "pdf"], key=f"format-{key}"
+                )
+                if st.button("Prepare static figure", key=f"prepare-{key}"):
+                    try:
+                        content = figure_bytes(figure, format_name)
+                        st.download_button(
+                            "Download figure",
+                            content,
+                            f"figure.{format_name}",
+                            key=f"figure-{key}",
+                        )
+                    except (ValueError, RuntimeError, OSError, ImportError) as error:
+                        st.error(
+                            f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard environment."
+                        )
     with st.expander("Publication bundle (table, metadata and displayed figure)"):
         include_static = st.checkbox("Include a static PNG", key=f"bundle-static-{key}", disabled=figure is None)
         if st.button("Prepare publication ZIP", key=f"bundle-prepare-{key}"):

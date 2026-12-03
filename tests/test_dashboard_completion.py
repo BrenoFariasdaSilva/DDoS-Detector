@@ -112,6 +112,17 @@ def test_matched_parameter_contrasts_and_parallel():
     assert dimensions[-1]["range"] == [0, 1]
 
 
+def test_parallel_coordinates_reject_excessive_cardinality():
+    import pandas as pd
+    import pytest
+
+    from Dashboards.research.parallel import parallel_dimensions
+
+    frame = pd.DataFrame({"param: depth": [str(i) for i in range(51)], "f1_score": [0.5] * 51})
+    with pytest.raises(ValueError, match="Too many parameter levels"):
+        parallel_dimensions(frame)
+
+
 def test_explicit_ranking_variability_and_size():
     import pandas as pd
     import pytest
