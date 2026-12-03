@@ -3,7 +3,7 @@
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
-from Dashboards.research.metric_validation import valid_metric
+from Dashboards.research.metric_validation import metric_number
 
 
 def conversion_analyses(frame, raw=None):
@@ -73,7 +73,7 @@ def conversion_analyses(frame, raw=None):
     if {"source_size_bytes", "output_size_bytes"}.issubset(data.columns):
         size = data.copy()
         for column in ("source_size_bytes", "output_size_bytes"):
-            size[column] = size[column].map(lambda value: valid_metric(column, value))
+            size[column] = size[column].map(lambda value: metric_number(column, value))
         size = size[(size.source_size_bytes > 0) & (size.output_size_bytes >= 0)].copy()
         if not size.empty:
             size["output_to_source_byte_ratio"] = size.output_size_bytes / size.source_size_bytes

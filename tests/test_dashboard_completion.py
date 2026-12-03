@@ -204,3 +204,13 @@ def test_conversion_source_and_tabular_integrity(tmp_path):
     link = tmp_path / "link.csv"
     link.symlink_to(source)
     assert inspect_output(link)["output_verification"] == "not_regular"
+
+
+def test_conversion_source_ratio():
+    import pandas as pd
+    from Dashboards.research.converter import conversion_analyses
+
+    frame = pd.DataFrame([{"format": "txt", "status": "success", "elapsed_time_s": 1, "source_size_bytes": 10, "output_size_bytes": 8, "source_fingerprint_state": "snapshot"}])
+    views = conversion_analyses(frame)
+    ratio = next(view for view in views if view.title.startswith("Output to"))
+    assert ratio.frame.output_to_source_byte_ratio.tolist() == [.8]
