@@ -28,6 +28,18 @@ BOUNDED = {
     "test_recall",
     "test_fpr",
     "test_fnr",
+    "macro_precision",
+    "macro_recall",
+    "balanced_accuracy",
+    "false_positive_rate",
+    "false_negative_rate",
+    "roc_auc",
+    "average_precision",
+    "best_f1_final",
+    "best_observed_f1",
+    "fitness_f1",
+    "jaccard",
+    "eta_squared",
 }
 COUNTS = {
     "support",
@@ -42,6 +54,19 @@ COUNTS = {
     "generation",
     "experiment_run",
     "run_index",
+    "selected_count",
+    "population_count",
+    "requested_masks",
+    "computed_unique_masks",
+    "recovered_mask_requests",
+    "completed_mask_requests",
+    "expected_folds",
+    "valid_folds",
+    "generated_num_samples",
+    "output_rows",
+    "input_rows_after_cleaning",
+    "output_size_bytes",
+    "source_size_bytes",
 }
 
 
@@ -72,7 +97,7 @@ def metric_number(name, value):
     if name in COUNTS and (number < 0 or not number.is_integer()):
         return None
     if (
-        name.endswith("_time_s") or name in {"elapsed_run_time", "elapsed_time_s"}
+        name.endswith(("_time_s", "_seconds")) or name in {"elapsed_run_time", "elapsed_time_s"}
     ) and number < 0:
         return None
     if (

@@ -3,6 +3,7 @@
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
+from Dashboards.research.metric_validation import valid_metric
 from Dashboards.research.structured import payload
 from Dashboards.research.parameter_importance import parameter_effects
 
@@ -13,7 +14,8 @@ def hpo_analyses(frame, raw=None):
     if not required.issubset(frame.columns):
         return []
     data = frame.copy()
-    data["f1_score"] = pd.to_numeric(data.f1_score, errors="coerce")
+    scores, valid = valid_metric(data.f1_score)
+    data["f1_score"] = scores.where(valid)
     data["timestamp_full"] = pd.to_datetime(data.timestamp_full, errors="coerce")
     dimensions = [
         column
