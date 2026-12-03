@@ -50,3 +50,44 @@ def get_hardware_specifications(
     ram_gb = round(psutil.virtual_memory().total / (1024**3), 1) if not optional_psutil or psutil else None
     os_name = f"{platform.system()} {platform.release()}"
     return {"cpu_model": cpu_model, "cores": cores, "ram_gb": ram_gb, "os": os_name}
+
+
+def format_hardware(specifications: dict[str, Any]) -> str:
+    """Format host capacity using the established stacking CSV convention."""
+    return (
+        f"{specifications['cpu_model']} | Cores: {specifications['cores']}"
+        f" | RAM: {specifications['ram_gb']} GB | OS: {specifications['os']}"
+    )
+
+
+def current_hardware(specifications_provider=None) -> str | None:
+    """Capture the current host, returning no evidence if detection fails.
+
+    An injectable provider keeps entry-point compatibility and permits tests
+    without probing the machine. Never use this to backfill historical rows.
+    """
+    try:
+        if specifications_provider is None:
+            import psutil
+
+            return format_hardware(get_hardware_specifications(psutil))
+        return format_hardware(specifications_provider())
+    except Exception:
+        return None
+
+
+def annotate_hardware(frame: Any, *, column: str = "Hardware",
+                      specifications_provider=None) -> Any:
+    """Annotate a newly produced table without changing its scientific data.
+
+    An existing column (including unknown historical values) is authoritative.
+    New columns are placed immediately after elapsed_time_s when available.
+    The input is not mutated, including its index or column order.
+    """
+    if column in frame.columns:
+        return frame
+    output = frame.copy()
+    position = (output.columns.get_loc("elapsed_time_s") + 1
+                if "elapsed_time_s" in output.columns else len(output.columns))
+    output.insert(position, column, current_hardware(specifications_provider))
+    return output
