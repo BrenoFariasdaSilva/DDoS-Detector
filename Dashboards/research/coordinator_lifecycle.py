@@ -17,7 +17,8 @@ def coordinator_analyses(frame, raw=None):
     data = frame.loc[frame.event_kind.eq("stacking_coordinator_transition")].copy()
     if data.empty:
         return []
-    if data.event_id.duplicated().any() or not data.state.isin(STATES).all():
+    if (data.event_id.duplicated().any() or not data.state.isin(STATES).all()
+            or not all(data[column].map(lambda value: isinstance(value, str) and bool(value.strip())).all() for column in ("event_id", "grid_id", "execution_id", "cache_family"))):
         raise ValueError("Invalid or duplicate coordinator event")
     def identity(value):
         if isinstance(value, list) and len(value) == 8 and all(isinstance(part, str) for part in value):
@@ -36,6 +37,8 @@ def coordinator_analyses(frame, raw=None):
     if data.recorded_utc.isna().any():
         raise ValueError("Invalid coordinator event timestamp")
     keys = ["grid_id", "global_id", "cache_family", "cache_identity", "experiment_run"]
+    if data[keys].drop_duplicates().duplicated(["grid_id", "global_id"]).any():
+        raise ValueError("Contradictory task identity within grid")
     latest = data.sort_values("sequence").drop_duplicates(keys, keep="last")
     note = "Last selected recorded event per task and grid, not current liveness. Missing/older events do not prove failure, and a termination request does not prove termination."
     return [Analysis("Coordinator task transition history", data.sort_values("recorded_utc"), "recorded_utc", "state", "scatter", "grid_id", note),
