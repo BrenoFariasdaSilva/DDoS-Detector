@@ -37,7 +37,7 @@ def fanova_analyses(frame, raw=None):
         seen.add(trial["trial_number"])
         params, distributions = trial.get("params"), trial.get("distributions")
         score = metric_number("f1_score", trial.get("value"))
-        if not isinstance(params, dict) or not isinstance(distributions, dict) or not 1 <= len(params) <= 12 or set(params) != set(distributions) or score is None:
+        if not isinstance(params, dict) or not isinstance(distributions, dict) or not 1 <= len(params) <= 12 or set(params) != set(distributions) or score is None or not all(isinstance(name, str) and isinstance(value, str) for name, value in distributions.items()):
             raise ValueError("Invalid trial distributions or objective")
         key = tuple(sorted(distributions.items()))
         groups[key].append((params, score))
