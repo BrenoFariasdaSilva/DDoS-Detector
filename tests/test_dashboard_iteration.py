@@ -358,3 +358,9 @@ def test_explicit_selector_context_is_not_classifier_evaluation_count():
     assert len(feature_sets(data)) == 1
     data.loc[1, "top_features"] = '["b"]'
     assert feature_sets(data) == {}
+
+
+def test_duplicate_cached_class_labels_are_not_independent_metrics():
+    from Dashboards.research.classification import classification_analyses
+    raw = [{"class_label":"A", "f1_score":0.9}, {"class_label":"A", "f1_score":0.8}]
+    assert classification_analyses(pd.DataFrame(), raw)[0].frame.empty

@@ -29,6 +29,9 @@ def classification_analyses(frame, raw=None):
     if cached:
         data = pd.DataFrame(cached)
         data["f1-score"], valid = valid_metric(data["f1-score"])
+        valid &= data.label.map(lambda value: isinstance(value, str) and bool(value.strip()))
+        identity = ["observation", "label"] if "observation" in data else ["label"]
+        valid &= ~data.duplicated(identity, keep=False)
         clean = data[valid].copy()
         result.append(Analysis("Cached per-class F1", clean, "label", "f1-score",
                                note=f"Only F1 is persisted; {int((~valid).sum())} invalid observations excluded."))
@@ -54,6 +57,7 @@ def classification_analyses(frame, raw=None):
             frame = pd.DataFrame(rows)
     if {"label", "precision", "recall", "f1-score", "support"}.issubset(frame.columns):
         data = frame[~frame.label.isin(RESERVED)].copy()
+        data = data[data.label.map(lambda value: isinstance(value, str) and bool(value.strip())) & ~data.label.duplicated(keep=False)]
         for metric in ("precision", "recall", "f1-score", "support"):
             values, valid = valid_metric(data[metric], counts=metric == "support")
             clean = data.loc[valid, ["label"]].assign(**{metric: values[valid]})
