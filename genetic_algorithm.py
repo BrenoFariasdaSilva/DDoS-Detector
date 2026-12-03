@@ -6156,7 +6156,7 @@ def merge_and_sort_with_existing_csv(df_new, csv_out, results_cols):
     try:
         if verify_filepath_exists(csv_out):  # If the consolidated CSV already exists, we need to merge with existing data
             df_existing = pd.read_csv(csv_out, dtype=str)  # Read existing CSV as strings to avoid type issues
-            _, hardware_column = run_metadata.result_hardware_header(results_cols, "hardware")
+            _, hardware_column = run_metadata.result_hardware_header(results_cols or list(df_new.columns), "hardware")
             df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
             if "timestamp" not in df_existing.columns:  # If the existing CSV is missing the "timestamp" column, add it with a default value based on file modification time
                 print(

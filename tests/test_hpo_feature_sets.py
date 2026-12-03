@@ -300,3 +300,25 @@ def test_width_specific_parameters_are_not_transferred():
     assert transferable_parameters({'max_features': 1, 'monotonic_cst': None}, 1)
     assert not transferable_parameters({'max_features': 2}, 1)
     assert not transferable_parameters({'monotonic_cst': np.array([0, 1])}, 2)
+
+
+def test_hardware_provenance_survives_cross_host_resume(data, monkeypatch):
+    dataset, _ = data
+    representation = resolve_representation(dataset, 'full')
+    monkeypatch.setattr('utils.hpo_search.current_hardware', lambda: 'host A')
+    initial = search(dataset, representation, grid=[{'max_depth': 1}])
+    assert initial['Hardware'] == 'host A'
+    path = dataset.path.parent / 'cache' / initial['experiment_id'] / '000000.json'
+    assert json.loads(path.read_text())['Hardware'] == 'host A'
+    monkeypatch.setattr('utils.hpo_search.current_hardware', lambda: 'host B')
+    recovered = search(dataset, representation, grid=[{'max_depth': 1}], skip=True)
+    assert recovered['Hardware'] == 'host A'
+    record = json.loads(path.read_text())
+    del record['Hardware']
+    path.write_text(json.dumps(record))
+    legacy = search(dataset, representation, grid=[{'max_depth': 1}], skip=True)
+    assert legacy['Hardware'] == 'host A'
+    results = dataset.path.parent / 'Hyperparameter_Optimization' / 'Hyperparameter_Optimization_Results.csv'
+    results.unlink()
+    unknown = search(dataset, representation, grid=[{'max_depth': 1}], skip=True)
+    assert unknown['Hardware'] is None

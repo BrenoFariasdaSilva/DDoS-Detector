@@ -1497,6 +1497,8 @@ def load_and_merge_results_csv(run_csv_path: str, df_new: pd.DataFrame, cols: li
                     df_combined = cast(Any, df_combined).sort_values(by="timestamp", ascending=False)  # Lexicographic fallback sort
 
                 df_out = df_combined.reset_index(drop=True)  # Reset index after sorting
+            except run_metadata.HardwareSchemaError:
+                raise  # Never discard historical results with ambiguous hardware aliases.
             except Exception:  # On any merge failure
                 df_out = df_new  # Fall back to only new results
         else:  # No existing file: use only new results

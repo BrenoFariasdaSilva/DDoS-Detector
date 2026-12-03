@@ -394,6 +394,14 @@ def upsert_results(path, row):
         # Read all columns as strings to preserve legacy text and numeric precision.
         old = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame()
         if 'experiment_id' in old:
+            if row.get('Hardware') is None and {'Hardware', 'best_params'}.issubset(old.columns):
+                # Legacy trials lack hardware evidence; retain a previously recorded
+                # label for the same winning parameters instead of inventing a host.
+                matching = old[(old.experiment_id == row['experiment_id']) &
+                               (old.best_params == row['best_params'])]
+                recorded = {value for value in matching.Hardware if value.strip()}
+                if len(recorded) == 1:
+                    row['Hardware'] = recorded.pop()
             old = old[old.experiment_id != row['experiment_id']]
         incoming = pd.DataFrame([row])
 

@@ -1612,6 +1612,8 @@ def merge_or_create_results_df(csv_output: str, comparison_df: pd.DataFrame, hea
                     df_combined = cast(Any, df_combined).sort_values(by="timestamp", ascending=False)  # Fallback sort by raw timestamp string
 
                 return df_combined.reset_index(drop=True)  # Reset index after merge and sorting
+            except run_metadata.HardwareSchemaError:
+                raise  # Never discard historical results with ambiguous hardware aliases.
             except Exception:
                 return comparison_df  # Return new rows only when existing CSV read fails
 

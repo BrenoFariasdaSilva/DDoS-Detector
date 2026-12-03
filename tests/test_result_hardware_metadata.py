@@ -42,3 +42,37 @@ def test_failed_probe_and_empty_table():
     empty = run_metadata.annotate_hardware(frame.iloc[:0], specifications_provider=unavailable)
     assert list(empty) == ["value", "Hardware"]
     assert empty.empty
+
+
+def test_configured_hardware_aliases_and_order():
+    original = ["dataset", "elapsed_time_s", "score"]
+    header, field = run_metadata.result_hardware_header(original, "hardware")
+    assert header == ["dataset", "elapsed_time_s", "hardware", "score"]
+    assert field == "hardware"
+    assert original == ["dataset", "elapsed_time_s", "score"]
+    assert run_metadata.result_hardware_header(["Hardware", "score"], "hardware") == (
+        ["Hardware", "score"], "Hardware",
+    )
+    old = pd.DataFrame({"Hardware": ["host A", None], "metric": [1, 2]})
+    aligned = run_metadata.align_hardware_column(old, "hardware")
+    pd.testing.assert_frame_equal(aligned, old.rename(columns={"Hardware": "hardware"}))
+    with pytest.raises(run_metadata.HardwareSchemaError):
+        run_metadata.result_hardware_header(["Hardware", "hardware"])
+    with pytest.raises(run_metadata.HardwareSchemaError):
+        run_metadata.align_hardware_column(old.assign(hardware="host B"), "hardware")
+
+
+def test_conversion_records_host_without_changing_data(tmp_path, monkeypatch):
+    import json
+
+    from utils import conversion_metadata
+
+    monkeypatch.setattr(conversion_metadata, "current_hardware", lambda: LABEL)
+    frame = pd.DataFrame({"predictor": [1, 2], "label": ["a", "b"]})
+    path = tmp_path / "converted.csv"
+    conversion_metadata.observed_conversion(
+        lambda data, target: data.to_csv(target, index=False), frame, path,
+    )
+    pd.testing.assert_frame_equal(pd.read_csv(path), frame)
+    metadata = json.loads(path.with_name("converted.csv.conversion_meta.json").read_text())
+    assert metadata["conversion_events"][0]["Hardware"] == LABEL
