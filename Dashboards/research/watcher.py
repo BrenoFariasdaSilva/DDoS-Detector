@@ -24,6 +24,10 @@ SAMPLE_METRICS = (
 
 def watcher_analyses(content, filename):
     """Parse complete JSONL snapshot; reject malformed events and cap records."""
+    if filename == "gpu_samples.jsonl":
+        from Dashboards.research.gpu import gpu_analyses
+
+        return gpu_analyses(content)
     rows = []
     for line in content.decode("utf-8-sig").splitlines():
         if not line.strip():

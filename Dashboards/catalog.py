@@ -135,7 +135,7 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     dataset = "/".join(parts[:scope_end]) or "Root dataset"
 
     if "memory_watch" in directories:
-        if name in {"phase_events.jsonl", "memory_samples.jsonl"}:
+        if name in {"phase_events.jsonl", "memory_samples.jsonl", "gpu_samples.jsonl"}:
             return "stacking", "Memory watcher diagnostics", "jsonl"
         return None
 

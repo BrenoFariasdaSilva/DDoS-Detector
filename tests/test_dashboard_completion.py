@@ -387,3 +387,17 @@ def test_gpu_sampler_optional_and_throttled(monkeypatch):
     assert "power_w" not in sampler.sample()[0]
     assert len(calls) == 2
     assert gpu.GpuSampler(False, runner=runner).sample() == []
+
+
+def test_gpu_native_sample_discovery_and_analysis(tmp_path):
+    import json
+    from Dashboards.catalog import discover
+    from Dashboards.research.watcher import watcher_analyses
+
+    path = tmp_path / "Memory_Watch/run/gpu_samples.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"schema_version": 1, "scope": "device_wide", "timestamp": "2026-12-03T00:00:00Z", "device_uuid": "GPU-a", "gpu_utilization_percent": 50, "memory_used_mib": 100, "memory_total_mib": 200}) + "\n")
+    assert discover(tmp_path).artifacts[0].kind == "jsonl"
+    views = watcher_analyses(path.read_bytes(), path.name)
+    assert views[0].frame.device_memory_fraction.tolist() == [.5]
+    assert "not target-process" in views[0].note
