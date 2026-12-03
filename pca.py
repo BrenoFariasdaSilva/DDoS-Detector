@@ -1677,7 +1677,8 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                         "dataset": base_name,
                         "n_components": n_comp,
                         "explained_variance_ratio": pca_obj.explained_variance_ratio_.tolist(),
-                        "component_coefficients": pca_obj.components_.tolist(),
+                        "component_coefficients": pca_obj.components_.tolist()
+                        if hasattr(pca_obj, "components_") else None,
                         "feature_names": results.get("dashboard_feature_names"),
                     }):
                         print("[DASHBOARD] PCA variance metadata could not be written.")  # Log successful PCA save
@@ -2096,8 +2097,11 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
             )  # Log the empty results warning
             return  # Return without saving
 
-        for result in all_results:
-            result["dashboard_feature_names"] = [str(name) for name in X.columns]
+        # Do not require a DataFrame solely for optional dashboard metadata.
+        columns = getattr(X, "columns", None)
+        if columns is not None:
+            for result in all_results:
+                result["dashboard_feature_names"] = [str(name) for name in columns]
         save_pca_results(csv_path, all_results, cfg)  # Save all results to files (header from config)
 
         print_best_pca_configuration(all_results)  # Print the best configuration found
