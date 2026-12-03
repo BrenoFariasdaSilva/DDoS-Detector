@@ -170,3 +170,16 @@ def test_coordinator_journal_uses_native_task_and_cache_identity(tmp_path):
     assert [row["state"] for row in events] == ["dequeued", "computed"]
     assert all(row["cache_identity"] == identity for row in events)
     assert events[0]["grid_id"] == events[1]["grid_id"]
+
+
+def test_coordinator_last_observed_state_is_grid_scoped():
+    from Dashboards.research.lifecycle import lifecycle_analyses
+    import pandas as pd
+    identity = ["combined_files", "Original", "original_only", "None", "None", "default", "full", "RF"]
+    rows = [{"schema_version": 1, "event_kind": "stacking_coordinator_transition", "event_id": str(i),
+             "grid_id": grid, "execution_id": "x", "sequence": seq, "cache_identity": identity,
+             "cache_family": "D", "experiment_run": 1, "global_id": 1, "state": state, "recorded_utc": "2026-12-03T00:00:00Z"}
+            for i, (grid, seq, state) in enumerate([("g1", 1, "dequeued"), ("g1", 2, "computed"), ("g2", 1, "training_started")])]
+    views = lifecycle_analyses(pd.DataFrame(rows))
+    assert set(views[1].frame.state) == {"computed", "training_started"}
+    assert "not current liveness" in views[1].note

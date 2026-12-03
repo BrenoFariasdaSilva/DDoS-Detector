@@ -65,7 +65,7 @@ def analysis_providers(producer, frame=None, raw=None):
         ):
             preferred = classification_analyses
         if isinstance(raw, dict):
-            if raw.get("event_kind") == "stacking_cache_persistence":
+            if raw.get("event_kind") in {"stacking_cache_persistence", "stacking_coordinator_transition"}:
                 preferred = lifecycle_analyses
             elif "best_stacking_config" in raw:
                 preferred = automl_analyses
