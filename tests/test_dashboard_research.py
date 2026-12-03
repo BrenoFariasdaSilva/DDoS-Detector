@@ -225,3 +225,25 @@ def test_incremental_index_detects_modified_added_and_removed_files(tmp_path):
     (folder / "b.csv").write_text("b\n2\n")
     assert [item.path for item in discover_incremental(root, cache).artifacts] == ["D/Stacking/b.csv"]
     assert list(cache.glob("*.json"))
+
+
+def test_conversion_metadata_preserves_exception_and_output(tmp_path):
+    import json
+    import pandas as pd
+    import pytest
+    from utils.conversion_metadata import observed_conversion
+
+    frame = pd.DataFrame({"a": [1]})
+    destination = tmp_path / "data.csv"
+    observed_conversion(lambda df, path: df.to_csv(path, index=False), frame, str(destination))
+    metadata = destination.with_name("data.csv.conversion_meta.json")
+    assert json.loads(metadata.read_text())["conversion_events"][0]["status"] == "success"
+    before = destination.read_bytes()
+
+    def fail(df, path):
+        raise RuntimeError("original failure")
+
+    with pytest.raises(RuntimeError, match="original failure"):
+        observed_conversion(fail, frame, str(destination))
+    assert destination.read_bytes() == before
+    assert json.loads(metadata.read_text())["conversion_events"][0]["status"] == "failed"
