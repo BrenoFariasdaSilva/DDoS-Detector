@@ -2128,7 +2128,9 @@ def run_rfe_cv(csv_path, X_numeric, y_array, feature_columns, hyperparameters, n
             print_metrics(tuple(mean_metrics))
             print_top_features(top_features, avg_rfe_ranking)
 
-        save_rfe_results(csv_path, run_results)  # Save aggregated run results to CSV
+        dashboard_result_path = save_rfe_results(csv_path, run_results)  # Save aggregated run results to CSV
+        from utils.rfe_dashboard import publish_fold_observations
+        publish_fold_observations(dashboard_result_path, feature_columns, fold_metrics, fold_rankings, fold_supports, random_state, step, total_feature_extraction)  # Observe already computed folds.
         print_run_summary(run_results)  # Concise terminal summary
     except Exception as e:
         print(str(e))

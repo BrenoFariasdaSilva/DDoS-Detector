@@ -321,3 +321,14 @@ def test_ga_evolution_preserves_generation_events():
     result = generation_evolution({"one": raw, "two": {**raw, "generation": 2, "event_id": "e2"}})
     assert result[0].frame.generation.tolist() == [1, 2]
     assert result[1].frame.selected_fraction.tolist() == [1., .5, 1., .5]
+
+
+def test_rfe_native_fold_export(tmp_path):
+    import json
+    from utils.rfe_dashboard import publish_fold_observations
+
+    metrics = [[.8, .8, .8, .8, .2, .2, 5, 1], [.9, .9, .9, .9, .1, .1, 4, 1]]
+    assert publish_fold_observations(tmp_path / "results.csv", ["a", "b"], metrics, [[1, 2], [2, 1]], [[1, 0], [0, 1]], 42, 1, 5)
+    raw = json.loads(next(tmp_path.glob("*.rfe_folds_meta.json")).read_text())
+    assert raw["folds"][1]["weighted_f1_score"] == .9
+    assert raw["random_state"] == 42
