@@ -735,7 +735,8 @@ def build_results_dataframe(ranked: pd.DataFrame, config: dict, csv_path: str, s
     ranked["training_time_s"] = int(round(float(selector_elapsed)))  # Store selector training duration as integer seconds
     ranked["testing_time_s"] = int(round(float(testing_elapsed)))  # Store held-out prediction duration as integer seconds
     ranked["elapsed_run_time"] = int(round((finished_at - started_at).total_seconds()))  # Store full script duration as integer seconds
-    ranked["hardware"] = run_metadata.current_hardware(get_hardware_specifications)  # Store the stacking-format hardware label
+    # Store the stacking-format hardware label.
+    ranked["hardware"] = run_metadata.current_hardware(get_hardware_specifications)
     selected_features = ranked.loc[ranked["selected"], "feature_name"].tolist()  # Resolve ranked selected features for GA-compatible summary columns
     ranked["best_features"] = json.dumps(selected_features, ensure_ascii=False)  # Store selected features in GA-compatible payload column
     ranked["union_features_across_runs"] = json.dumps(selected_features, ensure_ascii=False)  # Store single-run selected feature union

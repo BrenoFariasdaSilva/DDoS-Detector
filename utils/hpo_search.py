@@ -378,7 +378,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                'experiment_id': experiment, 'identity_version': VERSION, 'experiment_identity': canonical(identity),
                'dataset_scope': dataset.identity['scope'], 'source_sha256': dataset.identity['source_sha256'],
                'cv_protocol': identity['sequence']['protocol'] if sequence_mode else PROTOCOL, 'n_trials': len(trials), 'n_samples_train': len(dataset.train),
-               'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample), 'Hardware': best.get('Hardware')}
+               'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample),
+               'Hardware': best.get('Hardware')}
         for output, key in [('accuracy','accuracy'),('precision','precision'),('recall','recall'),('fpr','false_positive_rate'),
                             ('fnr','false_negative_rate'),('tpr','true_positive_rate'),('tnr','true_negative_rate'),
                             ('matthews_corrcoef','matthews_corrcoef'),('roc_auc_score','roc_auc_score'),('cohen_kappa','cohen_kappa')]:
