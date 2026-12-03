@@ -62,3 +62,11 @@ def test_metric_domains_across_explorers():
     result = full_metric_summary(b"weighted_f1_score\n0.8\n1.5\n-0.2\n", "results.csv", "weighted_f1_score")
     assert result["valid"] == 1 and result["mean"] == 0.8
     assert numeric_series(pd.DataFrame({"accuracy": [.8, 1.5, -.2]}))["accuracy"].count() == 1
+
+
+def test_canonical_identity_consistency():
+    from Dashboards.research.identity import consistent_identity
+    key = ["separate_files", "Original", "original_only", "0.0", "None", "default", "Full Features", "RF"]
+    assert consistent_identity({"execution_mode": "separate_files", "augmentation_ratio": "0"}, key)
+    assert not consistent_identity({"execution_mode": "combined_files"}, key)
+    assert not consistent_identity({"model_name": "LR"}, key)

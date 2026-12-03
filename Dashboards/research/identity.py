@@ -2,7 +2,30 @@
 
 import json
 
-from utils.stacking.statistics_analysis import context
+from utils.stacking.statistics_analysis import context, text
+from Dashboards.analytics import finite_number
+
+
+def consistent_identity(row, identity):
+    """Reject contradictions while allowing unavailable historical metadata."""
+    for index, name in ((0, "execution_mode"), (1, "data_source"), (2, "experiment_mode"), (5, "hyperparameter_mode"), (6, "feature_set"), (7, "model_name")):
+        value = text(row.get(name))
+        if value and value != identity[index]:
+            return False
+    ratio = text(row.get("augmentation_ratio"))
+    if ratio:
+        actual, expected = finite_number(ratio), finite_number(identity[3])
+        if actual is None or expected is None or actual != expected:
+            return False
+    attacks = text(row.get("attack_types_combined"))
+    if attacks:
+        try:
+            actual, expected = json.loads(attacks), json.loads(identity[4])
+            if not isinstance(actual, list) or not isinstance(expected, list) or sorted(actual) != sorted(expected):
+                return False
+        except (ValueError, TypeError):
+            return False
+    return True
 
 
 def canonical_observations(frame):
@@ -29,6 +52,7 @@ def canonical_observations(frame):
                 or len(identity) != 8
                 or not all(isinstance(x, str) for x in identity)
                 or run < 1
+                or not consistent_identity(row, identity)
             ):
                 return []
             row["experiment_run"] = run
