@@ -140,6 +140,18 @@ def main() -> None:
 
         if producer == "converter":
             converter_view(selected)
+            history_files = [item for item in selected if item.kind == "json" and item.path.endswith(".conversion_meta.json")]
+            if history_files and st.checkbox("Analyze recorded conversion history"):
+                from Dashboards.research.conversion_history import history_analyses
+                from Dashboards.research.render import render_analyses
+                from Dashboards.readers import read_json
+                try:
+                    if len(history_files) > 1000 or sum(item.size_bytes for item in history_files) > 32 * 1024**2:
+                        raise ValueError("Narrow dataset scope: conversion history read budget exceeded")
+                    st.caption("Only explicit event IDs are counted; duplicate latest sidecars are not additional attempts.")
+                    render_analyses(history_analyses(read_json(root, item.path) for item in history_files), "conversion-history")
+                except (OSError, ValueError) as error:
+                    st.error(str(error))
             selected = [item for item in selected if item.kind == "json"]
             if not selected:
                 return

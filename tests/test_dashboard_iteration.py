@@ -302,3 +302,11 @@ def test_full_summary_includes_rows_beyond_preview():
     assert result["rows"] == 50001
     assert result["maximum"] == 50002
     assert result["mean"] == pytest.approx(2)
+
+
+def test_conversion_history_deduplicates_latest_and_history():
+    from Dashboards.research.conversion_history import history_analyses
+    event = {"event_id": "a", "format": "csv", "status": "success", "elapsed_time_s": 2}
+    doc = {"schema_version": 1, "conversion_events": [event]}
+    result = history_analyses([doc, doc])
+    assert result[0].frame.recorded_events.tolist() == [1]
