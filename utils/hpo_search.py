@@ -30,6 +30,7 @@ from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estima
 from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
+from utils.runtime_progress import format_count_progress
 
 VERSION = 1
 
@@ -251,6 +252,7 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                     not math.isfinite(record['metrics']['f1_score']) or not 0 <= record['metrics']['f1_score'] <= 1):
                     raise ValueError(f'Invalid recovered trial: {path}')
                 trials[i] = record
+        recovered_count = len(trials)
         pending = [i for i in range(len(combinations)) if i not in trials]
         prefix = f'{dataset.path.name} | {representation.strategy} | {model_name} | {experiment[:12]}'
         start = time.monotonic()
@@ -292,7 +294,9 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                 record.update(experiment=experiment, index=i, params=jsonable(combinations[i]))
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
-                progress(f'{prefix}: durable {len(trials)}/{len(combinations)} trials, elapsed={time.monotonic()-start:.1f}s')
+                elapsed = time.monotonic() - start
+                progress(f'[HPO][PROGRESS] {prefix}: durable ' + format_count_progress(
+                    len(trials), len(combinations), elapsed=elapsed, recovered=recovered_count, unit='trials'))
                 emit_progress(progress_callback, SearchProgress(
                     'durable', len(trials), len(combinations), time.monotonic() - start))
             # A failed trial is not completion. Parallel successes are persisted even if another fails.

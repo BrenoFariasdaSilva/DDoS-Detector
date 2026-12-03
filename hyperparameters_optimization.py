@@ -129,7 +129,7 @@ from collections import OrderedDict  # For deterministic results column ordering
 from colorama import Style  # For coloring the terminal
 from itertools import product  # For generating parameter combinations
 from joblib import dump  # For exporting trained models and scalers
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from sklearn.base import clone  # Import necessary modules for cloning
 from sklearn.ensemble import GradientBoostingClassifier as GradientBoostingClassifier, RandomForestClassifier as RandomForestClassifier  # For ensemble models
@@ -152,7 +152,7 @@ from sklearn.svm import LinearSVC, SVC as SVC  # For Support Vector Machine mode
 from telegram_bot import TelegramBot, send_telegram_message  # Shared outbound queue and formatting
 from utils.execution_identity import ensure_execution_id  # noqa: E402
 from utils.hpo_notifications import SearchNotifier, TelegramSettings, notify  # noqa: E402
-from tqdm import tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
 from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
 # Keep these imports after the lightweight CLI bootstrap so --help needs no ML dependencies.
@@ -623,7 +623,7 @@ def init_logger_and_exception_hook():
     logs_dir = Path("./Logs")  # Define the logs directory path
     logs_dir.mkdir(parents=True, exist_ok=True)  # Create logs directory and any missing parents
     sys.stdout = ORIGINAL_STDOUT  # Restore original stdout before Logger creation to prevent isatty AttributeError
-    logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Instantiate Logger with truncated log file
+    logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Instantiate Logger with truncated log file
     runtime_logging.redirect_streams(logger, sys)
     # The CLI boundary reports fatal errors once; do not install a second sender.
 
@@ -1994,7 +1994,7 @@ def update_optimization_progress_bar(
 
             desc = f"{desc} {BackgroundColors.GREEN}({param_display}){Style.RESET_ALL}"  # Append parameter display
 
-            progress_bar.set_description(desc)  # Set progress bar description
+            progress_bar.set_description(desc, refresh=False)  # Render only after updating authoritative counts
             progress_bar.n = overall if overall is not None else (current or getattr(progress_bar, "n", 0))  # Set current count
             progress_bar.total = total_combinations  # Set total combinations
             progress_bar.refresh()  # Refresh the display
