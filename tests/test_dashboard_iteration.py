@@ -86,3 +86,16 @@ def test_filtering_preserves_source_and_applies_all_dimensions():
     frame = pd.DataFrame({"model": ["RF", "RF", "LR"], "run": [1, 2, 1]})
     assert len(select_observations(frame, {"model": ["RF"], "run": ["2"]})) == 1
     assert len(frame) == 3
+
+
+def test_pareto_matches_brute_force():
+    import random
+    from Dashboards.research.pareto import nondominated
+
+    rng = random.Random(42)
+    for _ in range(50):
+        cost = [rng.randrange(8) for _ in range(40)]
+        quality = [rng.randrange(8) for _ in cost]
+        expected = [not any(x <= a and y >= b and (x < a or y > b)
+                            for x, y in zip(cost, quality)) for a, b in zip(cost, quality)]
+        assert nondominated(cost, quality) == expected

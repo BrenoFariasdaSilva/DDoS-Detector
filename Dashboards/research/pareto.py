@@ -1,6 +1,7 @@
 """Exact two-objective non-dominance in comparable cohorts."""
 
 import math
+from itertools import groupby
 
 import pandas as pd
 
@@ -18,11 +19,11 @@ def nondominated(cost, quality):
     ]
     result = [False] * len(cost)
     best = -math.inf
-    for x in sorted({item[1] for item in points}):
-        group = [(i, y) for i, current, y in points if current == x]
-        highest = max(y for _, y in group)
+    for _, grouped in groupby(sorted(points, key=lambda point: point[1]), key=lambda point: point[1]):
+        group = list(grouped)
+        highest = max(y for _, _, y in group)
         if highest > best:
-            for i, y in group:
+            for i, _, y in group:
                 result[i] = y == highest
             best = highest
     return result
