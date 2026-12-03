@@ -89,3 +89,13 @@ def test_wgangp_native_history_and_nested_quality():
     assert sum(item.chart == "line" for item in wgangp_analyses(pd.DataFrame(), history)) == 6
     quality = {"classes": [{"class": "Benign", "generated_rows": 12, "accepted": True}]}
     assert wgangp_analyses(pd.DataFrame(), quality)[0].frame.generated_rows.iloc[0] == 12
+
+
+def test_canonical_observations_reject_duplicates():
+    import json
+    import pandas as pd
+    from results_dashboard.research.identity import canonical_observations
+
+    row = {"cache_family": "a", "cache_identity": json.dumps(["separate_files", "Original", "original_only", "0", "", "default", "Full Features", "RF"]), "experiment_run": "1", "dataset": "a", "execution_mode": "separate_files", "cv_method": "StratifiedKFold", "n_samples_test": "100", "weighted_f1_score": "0.9"}
+    assert len(canonical_observations(pd.DataFrame([row]))) == 1
+    assert canonical_observations(pd.DataFrame([row, row])) == []
