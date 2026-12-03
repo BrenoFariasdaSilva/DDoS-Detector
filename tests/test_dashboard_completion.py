@@ -346,3 +346,24 @@ def test_rfe_fold_analytics_preserve_support(tmp_path):
     result = fold_analyses(pd.DataFrame(), raw)
     assert result[-1].frame.selected_fraction.tolist() == [.5, .5]
     assert result[1].frame.weighted_f1_score.tolist() == [.8, .9]
+
+
+def test_native_optuna_distribution_export_and_fanova(tmp_path):
+    import json
+    import optuna
+    import pandas as pd
+    from utils.stacking.automl_study_metadata import publish_study_trials
+    from Dashboards.research.fanova import fanova_analyses
+
+    study = optuna.create_study(direction="maximize")
+    distributions = {"x": optuna.distributions.IntDistribution(0, 4), "y": optuna.distributions.IntDistribution(0, 4)}
+    for x in range(5):
+        for y in range(5):
+            study.add_trial(optuna.trial.create_trial(params={"x": x, "y": y}, distributions=distributions, value=(x + .01 * y) / 5))
+    assert publish_study_trials(study, tmp_path / "history.csv")
+    raw = json.loads(next(tmp_path.glob("*.optuna_study_meta.json")).read_text())
+    results = fanova_analyses(pd.DataFrame(), raw)
+    assert len(results) == 1
+    importance = results[0].frame.set_index("parameter").importance
+    assert importance["x"] > importance["y"]
+    assert abs(importance.sum() - 1) < 1e-8

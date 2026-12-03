@@ -2,6 +2,7 @@
 
 from Dashboards.research.classification import classification_analyses
 from Dashboards.research.automl import automl_analyses
+from Dashboards.research.fanova import fanova_analyses, study_metadata_analyses
 from Dashboards.research.explainability import explainability_analyses
 from Dashboards.research.contracts import Analyzer
 from Dashboards.research.converter import conversion_analyses
@@ -46,6 +47,8 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
         repeated_pareto_analyses,
         classification_analyses,
         automl_analyses,
+        study_metadata_analyses,
+        fanova_analyses,
         explainability_analyses,
         pareto_analyses,
         statistical_analyses,
@@ -70,6 +73,8 @@ def analysis_providers(producer, frame=None, raw=None):
         if isinstance(raw, dict):
             if raw.get("event_kind") in {"stacking_cache_persistence", "stacking_coordinator_transition"}:
                 preferred = lifecycle_analyses
+            elif raw.get("study_kind") == "automl_optuna":
+                preferred = study_metadata_analyses
             elif "best_stacking_config" in raw:
                 preferred = automl_analyses
             elif "per_class" in raw or any(
