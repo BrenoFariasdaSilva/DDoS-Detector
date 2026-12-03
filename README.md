@@ -60,13 +60,6 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
     - [Methodology-to-Code Workflow](#methodology-to-code-workflow)
   - [Features/Capabilities](#featurescapabilities)
     - [Supported Classifiers](#supported-classifiers)
-    - [Execution-local combined dataset reuse](#execution-local-combined-dataset-reuse)
-    - [Stacking cache statistics](#stacking-cache-statistics)
-    - [Genetic Algorithm parallelism and recovery](#genetic-algorithm-parallelism-and-recovery)
-      - [Hybrid CPU scheduling (opt-in)](#hybrid-cpu-scheduling-opt-in)
-      - [Experimental remainder-aware GA performance mode](#experimental-remainder-aware-ga-performance-mode)
-      - [Recovering the preceding parallel-GA release after this source update](#recovering-the-preceding-parallel-ga-release-after-this-source-update)
-    - [WGAN-GP isolated performance experiments](#wgan-gp-isolated-performance-experiments)
   - [Setup](#setup)
     - [Git](#git)
       - [Linux](#linux)
@@ -209,234 +202,30 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 
 ## Features/Capabilities
 
-- Dataset conversion: `dataset_converter.py` recursively converts ARFF, CSV, Parquet, TXT, PCAP, and stats inputs to ARFF, CSV, Parquet, or TXT outputs under `Converted/`.
-- Dataset description: `dataset_descriptor.py` writes dataset summaries under `Dataset_Description/`, optional preprocessing summaries, class distributions, feature statistics, t-SNE plots, and cross-dataset compatibility reports.
-- Feature selection: Full Features, PCA Components, RFE Features, GA Features, Extra Trees Features, and explicit feature lists are supported by `stacking.py`; standalone feature-selection scripts export their own CSV artifacts.
-- Hyperparameter optimization: `hyperparameters_optimization.py` performs manual grid search over full features or independently selected representations and writes `Hyperparameter_Optimization/Hyperparameter_Optimization_Results.csv` by default; `stacking.py` can load optimized parameters for default-versus-optimized evaluation.
-- AutoML: `stacking.py` uses Optuna for model search and stacking-configuration search. This is hyperparameter/model selection, not a general AutoML system for arbitrary pipelines.
-- Stacking: `stacking.py` can evaluate individual classifiers and `StackingClassifier`; the default stacking meta-estimator is Random Forest, excluding SVM from base estimators.
-- Execution modes: `stacking.py` supports `separate_files`, `combined_files`, and `both`. Combined-files mode merges directory CSVs and treats each attack label as a distinct multi-class target.
-- Cache/resume: stacking cache rows are keyed by execution mode, data source, experiment mode, augmentation ratio, attack set, feature set, classifier, hyperparameter mode, and experiment run. Repeated runs and cached reruns are exposed through CLI flags.
-- Runtime controls: stacking supports skip/only combination rules, optional pending-sort by prior elapsed time, feature-set worker controls, low-memory mode, memory watcher diagnostics, and automatic OOM restart with exact skip rules.
-- Explainability: `stacking.py` includes SHAP, LIME, permutation importance, feature importance, PDP, ICE, and surrogate-model toggles under the `explainability` config section.
-- Data augmentation: `wgangp.py` implements conditional WGAN-GP generation for tabular flow features, with checkpoints, generated CSV output, and optional augmented-test evaluation in `stacking.py`.
-- Notifications: scripts integrate optional sound and Telegram notifications; `stacking.py` also starts an inbound Telegram listener for validated runtime control messages when configured. Standalone HPO reports recovery, durable trial milestones, final model publication and terminal outcomes via the shared outbound queue; see [HPO Telegram notifications](docs/hpo-telegram.md).
+- **Dataset engineering:** Convert ARFF, CSV, Parquet, TXT, PCAP and stats inputs; generate dataset profiles, class distributions, feature statistics, t-SNE plots and compatibility reports.
+- **Feature selection:** Full features, PCA, RFE, Genetic Algorithm (GA), Extra Trees and explicit feature lists.
+- **Hyperparameter optimization (HPO):** Feature-set-aware grid search and default-versus-optimized classifier evaluation. See [HPO configuration](docs/HPO_FEATURE_SETS.md).
+- **AutoML and stacking:** Optuna-based model and ensemble search; out-of-fold stacking with a default Random Forest meta-estimator and SVM excluded from base estimators.
+- **Data augmentation:** Conditional WGAN-GP generation, checkpoint recovery and optional augmented-test evaluation. [Experimental performance modes](docs/WGANGP-performance-experiments.md) are isolated from production.
+- **Experiment execution:** `separate_files`, `combined_files` and `both` execution modes; repeated runs, configurable experiment filters, historical runtime sorting and parallel worker controls.
+- **Performance and memory:** CPU/GPU resource management, disk-backed arrays, execution-local dataset reuse, low-memory mode and automatic OOM recovery.
+- **Caching and recovery:** Persistent experiment results, checkpoint-based GA recovery, parallel feature-mask evaluation and opt-in hybrid CPU scheduling; the remainder-aware GA candidate requires validation before production use.
+- **Explainable AI (XAI):** SHAP, LIME, permutation and feature importance, PDP, ICE and surrogate models.
+- **Monitoring and notifications:** Progress tracking, ETA estimation, sound alerts, Telegram notifications and validated stacking runtime controls. See [HPO Telegram notifications](docs/hpo-telegram.md).
+- **Statistical reporting:** Cache-wide experiment comparisons, across-run statistics and a report-only CLI. See [stacking cache statistics](docs/stacking-cache-statistics.md).
+- **Dashboards:** Independent, read-only Streamlit interface for exploring experiment artifacts without starting training or inference. See [dashboard documentation](docs/results-dashboard.md).
 
 ### Supported Classifiers
 
-`stacking.py` can instantiate these classifiers from current source/configuration:
+| Category | Models |
+| --- | --- |
+| Conventional ML (10) | Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM, Extra Trees, Decision Tree |
+| Neural/deep learning (6) | MLP, FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM |
+| Ensemble | scikit-learn `StackingClassifier` |
 
-- Conventional ML: Random Forest, SVM, XGBoost, Logistic Regression, KNN, Nearest Centroid, Gradient Boosting, LightGBM, Extra Trees, Decision Tree.
-- Neural/deep tabular models: MLP (Neural Net), FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM.
-- Ensemble: scikit-learn `StackingClassifier`.
+All 16 base classifiers are shared by stacking and HPO through `classifiers/`. HPO defaults to nine classifiers; the other seven are opt-in. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration and LSTM protocol](docs/shared-classifiers.md).
 
-Both `stacking.py` and `hyperparameters_optimization.py` support all 16 base classifier families through `classifiers/`. The existing default HPO schedule contains nine classifiers; the other seven, including sequence-aware LSTM, are opt-in through `--models` or YAML. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration and LSTM protocol](docs/shared-classifiers.md).
-
-### Execution-local combined dataset reuse
-
-The default `stacking.memory_management.reuse_combined_preprocessing: true` avoids repeated CSV parsing in the sequential combined-files classifier grid when model recovery, model reuse, explainability, AutoML, cached-rerun mode and feature-set workers are disabled and spilling is enabled. Specialized modes continue to use their existing data lifecycles. Set the option to `false` to restore per-group original data preparation.
-
-- The original cleaned population is snapshotted once in a private, uncompressed joblib file. The synthetic candidate population is loaded lazily once for all experiment runs. Large synthetic populations use the existing disk-backed candidate source; smaller ones remain in memory.
-- The original split, scaler and label encoder are prepared once per run using its established seed. Each group opens private copy-on-write numeric mappings. LSTM row metadata is included only if the run plan requires it.
-- For a disk-backed synthetic source, full augmented matrices and selected encoded labels are prepared once per active ratio and run. The preceding ratio is removed on transition; the run snapshot is removed at run completion. Feature-specific transformations and classifier training remain separate.
-- Snapshots live under the existing process-owned `FeatureSource_*` spill directory (normally `Stacking/Array_Cache`, or configured `spill_directory`). They are removed at session close and are not a durable restart cache. Existing stale-directory ownership checks apply after abnormal termination.
-- Keep original and synthetic source files unchanged during a run. Ordered source path, inode, size and modification/change timestamps are checked before/after creation and at group boundaries. No cross-execution dataset cache is trusted. The result cache, backups, model retention, PCA provenance and resume acceptance rules remain unchanged.
-- Disk storage increases during execution; check available space on the spill filesystem, including space for one original snapshot, one candidate population, one run split, one active augmented matrix pair, transient feature arrays and model artifacts. Initial CSV preprocessing/concatenation still requires memory. Memory mapping reduces anonymous allocations but does not impose a hard RSS or swap limit.
-
-The existing `stacking-full` command is unchanged. For regression testing, run `OMP_NUM_THREADS=1 venv/bin/python -m unittest discover -s tests -p 'test_stacking_combined_data_reuse.py' -v`.
-
-### Stacking cache statistics
-
-Cache-wide stacking comparisons, including a report-only CLI, are documented in
-[Stacking cache statistics](docs/stacking-cache-statistics.md).
-
-### Genetic Algorithm parallelism and recovery
-
-`--cpu-processes N` controls concurrent feature-mask evaluations, independently of
-`--verbose`. Each worker uses one Random Forest job and one native numerical-library
-thread when `N > 1`. With `--cpu-processes 1`, `--n-jobs` controls RF tree training
-parallelism. The worker count is fixed for a sweep (the resource monitor can suggest
-counts for subsequent sweeps); it is capped by the available logical CPUs and largest
-population. Start conservatively and monitor physical memory: model allocations remain
-private to each worker. The training arrays are shared through read-only memory maps.
-For example, `--cpu-processes 6 --n-jobs 1 --verbose --no-monitor` evaluates up to six
-unique masks simultaneously without changing the fixed 100-tree estimator, CV splits,
-fitness objectives or evolutionary operators.
-
-With resume and caching enabled, `ga_progress/fitness-*.sqlite3` commits each completed
-unique mask, including all CV metrics. Cache identities include dataset content, ordered
-features, prepared training data, CV/early-stop settings and software versions/source.
-Results are assigned in original mask order even when workers complete out of order.
-Each generation (including generation zero and the early-stop generation) is atomically
-checkpointed with population fitness, Hall of Fame, histories and Python/NumPy RNG
-states. Completed run checkpoints remain on disk. Compatible recovery may change worker
-counts or verbosity; changing scientific settings or source/dependency versions creates
-new checkpoint identities. Legacy checkpoint and split-cache files are intentionally
-not reused: they lack sufficient identity/state metadata. No legacy files are deleted.
-`--no-resume` disables durable mask and generation/run recovery, and the caching config
-controls the persistent fitness cache. Do not edit the source CSV or upgrade the
-software while a sweep runs. The existing unseeded initial evolutionary randomness is
-unchanged; resume restores the actual prior state rather than choosing a new seed.
-
-The temporary `ga-worker-*` directory contains shared training arrays and is normally
-removed on orderly pool shutdown. A hard kill can leave it behind; remove such a
-scratch directory only after all workers using it have exited. Do not delete the SQLite
-fitness cache or compatible checkpoint files when resuming. Runtime estimates depend on
-unique uncached masks, resource contention and the dataset; no specific speedup or
-bitwise agreement across different library/hardware versions is guaranteed.
-
-
-#### Hybrid CPU scheduling (opt-in)
-
-Use `--cpu-processes 10 --hybrid-cpu-budget 10 --n-jobs 1 --no-monitor`
-for a sweep with up to ten mask processes and a total budget of ten RF training
-jobs. The budget and worker count are capped by the process CPU affinity (or
-CPU count on platforms without affinity support). Uncached unique masks are
-counted after cache lookup. At the start of a batch and after each durable
-completion, the coordinator publishes the number of active-mask slots. Each
-worker reads this number at the next estimator construction, including between
-CV folds, and uses `floor(budget / active_slots)` jobs. For ten, five, three,
-two or one remaining active mask(s) this is one, two, three, five or ten jobs
-per fit, respectively. Integer remainders are deliberately left unallocated;
-a fit already in progress is not interrupted or resized. This bounds aggregate
-RF training jobs without changing mask order, CV folds, estimator seed, tree
-count, early stopping or serial probability accumulation. It is not a hard cap
-on all operating-system threads or memory. The original fixed mode remains the
-default if no hybrid budget is supplied. Coordinator-only final evaluation
-and export continue to use the configured `--n-jobs` behavior.
-
-**Dynamic RF job redistribution (10-job budget)**
-
-<p align="center">
-  <img src=".assets/Images/ga-hybrid-rf-job-redistribution.svg" alt="Hybrid GA job allocation: as active mask slots decrease from ten to one, RF jobs per fit increase from one to ten; gray slots are unallocated." width="1100" />
-</p>
-
-Each colored group represents one active feature-mask slot. Outlined gray slots
-are unallocated jobs in the current budget. The diagram shows the target
-allocation for the next estimator fit, not measured CPU utilization or an
-instantaneous change to fits already running.
-
-| Active mask slots | RF jobs per fit | Allocated RF jobs | Unallocated jobs |
-| ---: | ---: | ---: | ---: |
-| 10 | 1 | 10 / 10 | 0 |
-| 9 | 1 | 9 / 10 | 1 |
-| 8 | 1 | 8 / 10 | 2 |
-| 7 | 1 | 7 / 10 | 3 |
-| 6 | 1 | 6 / 10 | 4 |
-| 5 | 2 | 10 / 10 | 0 |
-| 4 | 2 | 8 / 10 | 2 |
-| 3 | 3 | 9 / 10 | 1 |
-| 2 | 5 | 10 / 10 | 0 |
-| 1 | 10 | 10 / 10 | 0 |
-
-For example, with three active mask slots, each can use three RF jobs at its
-next CV fold, allocating nine of the ten available jobs. When only one remains,
-its next fit can use all ten. Cached masks require no new fit and do not occupy
-a slot. With more than ten uncached masks, extra masks wait for a worker.
-
-Batch summaries now include `new_unique` and `batch_seconds`; completed-run
-summaries include generations and `session_seconds` (time in the current
-invocation, not cumulative time before a restart). These supplement the
-existing per-mask and checkpoint-recovery messages.
-
-#### Experimental remainder-aware GA performance mode
-
-The existing hybrid mode above remains the default. The candidate is explicitly
-opt-in using `--ga-performance-candidate --cpu-processes 12 --n-jobs 1
---hybrid-cpu-budget 16 --no-monitor`. Do not restart a live sweep with new source
-until its recovery and exact numerical equivalence have been verified on the
-production dependency versions and dataset. Budget 20 is a benchmark candidate,
-not a new recommendation or default.
-
-```mermaid
-flowchart TD
-    A[Coordinator: deduplicate and check durable cache] --> B[Reserve CPU jobs per uncached mask]
-    B --> C[Spawn worker: read-only training and split mappings]
-    C --> D[Serial CV folds: RF fit with current reservation]
-    D --> E[Bounded ordered tree probability prediction]
-    E --> F[Return exact fitness in original mask order]
-    F --> G[Coordinator persists fitness and releases reservation]
-    G --> B
-    G --> H[After batch: coordinator-only final RF fit]
-```
-
-For six active uncached masks and budget 16 the initial reservation is
-`3 + 3 + 3 + 3 + 2 + 2`. The coordinator owns allocations and may increase a
-remaining mask's quota at the next estimator construction, never decrease a
-running fit's allocation. No new worker is admitted without available jobs.
-The CPU quota also considers Linux cgroup-v2 limits, where readable. The RF
-uses joblib's threading backend and one native thread per worker. A bounded
-prediction wave retains the historical float64 additions in original tree
-order, including historical class alignment; it falls back to serial for
-unsupported estimators or when its conservative buffer estimate is too high.
-This is not a hard bound on total resident memory or OS threads. CV folds stay
-serial: concurrent folds have not been proven to preserve failure ordering and
-memory safety. Final RF fitting can borrow idle jobs without changing the
-serialized `n_jobs` or final prediction path.
-
-The sweep creates fresh read-only CV index mappings and verifies their label,
-shape, dtype and array hashes before reuse. The source identity includes the
-new helper module; candidate fitness has a separate namespace. Use
-`--migrate-ga-hybrid-from` only with an explicitly validated stopped snapshot
-of the exact approved hybrid baseline `971e168a1bac213a5c0130ac174ad17166850290`.
-The migration validates its manifest, array-derived identities, SQLite rows,
-checkpoint schemas and checksums before copying under the sweep lock. Existing
-progress is not overwritten. An unmatched recovery directory now fails closed
-instead of silently starting a new identity; use a separate results directory
-for a deliberately new experiment.
-
-`Scripts/benchmark_ga_execution.py` benchmarks fixed masks on prepared training
-arrays, in temporary directories with no production cache access. Use identical
-masks, data, early-stop settings, venv and resource conditions on the original
-hybrid checkout and candidate checkout; compare budget 16/16/20. The reported
-synthetic primitive profile (`Scripts/profile_ga_primitives.py`) is not a
-production throughput result. `Scripts/upgrade_latam_ga_performance.sh` and its
-companion Python file offer read-only preflight and online backup; an upgrade
-requires full-array equal-fitness benchmark reports, a passed full test suite,
-and explicit approval. They stage source outside the live checkout and never
-install dependencies or signal WGAN-GP. Do not use the previous pre-hybrid
-upgrade script for this candidate.
-
-#### Recovering the preceding parallel-GA release after this source update
-
-A one-time `--migrate-ga-v2-from /absolute/path/to/stopped-backup` accepts only
-source snapshots matching the approved pre-hybrid GA release (archive commit
-`724215b35e0a58cc982d5ed926d6cdccd31861f6`). The directory must contain
-`genetic_algorithm.py`, `utils/ga_execution.py`, `ga_progress/` with SQLite
-online-backup copies and atomic checkpoints, and optionally `preprocessed/`
-with the exact old split cache. Run it with unchanged scientific settings,
-original CSV path/content, Python and scientific package versions. The old
-namespace is recomputed from these inputs, including the prepared array hashes.
-An exact existing old split cache is reused if available; otherwise the split
-must reproduce the identity. Migration copies only matching fitness and run
-state files to the new source-specific namespace under the exclusive sweep
-lock, checks database integrity and fitness entries, and refuses conflicting
-or missing recovery data. Original files are retained. A completion marker
-makes repeat attempts safe and prevents overwriting newer progress. After the
-first successful migration, ordinary restarts may omit the migration argument
-while retaining the same updated source and scientific settings. For safety,
-use the migration argument only with this tested update, not future source
-changes. Never use recovery pickles from an untrusted source.
-
-For the specific LATAM delta host, `Scripts/upgrade_latam_ga_hybrid.sh` can be
-copied before updating the repository. `--backup-only` creates a live snapshot
-without stopping GA; `--upgrade COORDINATOR_PID` verifies the exact old/new
-source revisions, checks the isolated GA process group, takes live and stopped
-backups, fast-forwards the server, tests the existing venv without installing
-packages, and launches the ten-worker hybrid run with migration. It refuses
-unexpected upstream changes, duplicate GA processes, ambiguous PIDs, missing
-recovery identities or unsuccessful shutdown. It does not signal WGAN-GP.
-Wait for a generation boundary if practical to reduce lost in-flight work;
-completed and committed masks do not need to be recomputed. These are local
-backups on delta, not protection against loss of the entire disk.
-
-### WGAN-GP isolated performance experiments
-
-The V6.5.51 production path remains the default. The experimental performance
-candidates are available only through the isolated comparison harness; they are
-not production CLI/configuration options and must not be used to publish or
-migrate production artifacts. See [WGAN-GP performance experiments](docs/WGANGP-performance-experiments.md)
-for the comparison commands, limits, and release gates.
+For execution settings, performance experiments, cache semantics, recovery procedures, migration safeguards and regression commands, see the [capabilities reference](docs/capabilities-reference.md).
 
 ## Setup
 
