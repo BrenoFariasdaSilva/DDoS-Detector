@@ -426,8 +426,6 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded into the preview.")
             with st.expander("Raw projected page from the complete bounded CSV"):
-                from Dashboards.research.projected_page import projected_page
-
                 columns = st.multiselect(
                     "Raw page columns",
                     table.columns,
@@ -440,19 +438,26 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                     step=1,
                     key=f"raw-page-{artifact.path}",
                 )
-                if columns and st.button(
+                show_raw = st.checkbox(
                     "Read raw page", key=f"raw-read-{artifact.path}"
-                ):
-                    content = (
-                        verified_content
-                        if verified_content is not None
-                        else read_bytes(root, artifact.path)
-                    )
-                    total, rows = projected_page(content, artifact.path, columns, page)
-                    st.caption(
-                        f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied."
-                    )
-                    st.dataframe(pd.DataFrame(rows, columns=columns), width="stretch")
+                )
+            if columns and show_raw:
+                from Dashboards.research.projected_page import projected_page
+
+                content = (
+                    verified_content
+                    if verified_content is not None
+                    else read_bytes(root, artifact.path)
+                )
+                total, rows = projected_page(content, artifact.path, columns, page)
+                st.caption(
+                    f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied."
+                )
+                interactive_table(
+                    pd.DataFrame(rows, columns=columns),
+                    key=f"raw:{artifact.path}:{page}",
+                    scope="Only this projected raw page, not the full on-disk artifact",
+                )
 
         full = normalize_frame(
             pd.DataFrame(table.rows, columns=table.columns), artifact.producer
@@ -477,7 +482,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 max_selections=4,
                 key=f"full-group-{artifact.path}",
             )
-            if st.button(
+            if st.checkbox(
                 "Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"
             ):
                 content = (
@@ -488,7 +493,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 st.caption(
                     "Full read-time snapshot; this summary does not apply preview filters."
                 )
-                st.dataframe(
+                interactive_table(
                     pd.DataFrame(
                         grouped_full_summary(
                             content,
@@ -497,7 +502,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                             producer=artifact.producer,
                             group_by=group_by,
                         )
-                    )
+                    ),
+                    key=f"full-summary:{artifact.path}:{metric}:{tuple(group_by)}",
+                    scope="Complete bounded CSV summary; no preview filters applied",
                 )
         else:
             scientific = scientific_frame(full, frame)
