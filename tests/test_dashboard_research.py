@@ -54,3 +54,11 @@ def test_feature_selection_frequency_and_agreement():
     frequency, overlap = feature_analyses(frame)
     assert frequency.frame.set_index("feature").loc["b", "frequency"] == 1
     assert overlap.frame.iloc[0].jaccard == 1 / 3
+
+
+def test_extra_trees_cumulative_importance():
+    import pandas as pd
+    from results_dashboard.research.extra_trees import extra_trees_analyses
+
+    frame = pd.DataFrame({"feature_name": ["a", "b"], "extra_trees_importance": [0.2, 0.8], "importance_rank": [2, 1], "selected": [False, True]})
+    assert extra_trees_analyses(frame)[1].frame.cumulative_importance.tolist() == [0.8, 1.0]

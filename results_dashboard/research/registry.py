@@ -16,6 +16,9 @@ ANALYZERS["rfe"] = (*ANALYZERS.get("rfe", ()), feature_analyses)
 from results_dashboard.research.features import feature_analyses
 
 ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), feature_analyses)
+from results_dashboard.research.extra_trees import extra_trees_analyses
+
+ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), extra_trees_analyses)
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""
