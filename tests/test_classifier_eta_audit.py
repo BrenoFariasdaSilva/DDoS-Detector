@@ -3,6 +3,7 @@ import io
 import unittest
 
 import numpy as np
+import pandas as pd
 from sklearn.base import clone
 from sklearn.datasets import make_classification
 
@@ -79,7 +80,22 @@ class ClassifierETAAuditTests(unittest.TestCase):
                 baseline.fit(self.X, self.y)
                 with contextlib.redirect_stdout(io.StringIO()):
                     stacking.fit_classifier_with_progress(observed, self.X, self.y, "Full Features", name, config=config)
-                np.testing.assert_array_equal(baseline.predict(self.X), observed.predict(self.X))
+                prediction_input = self.X
+
+                if name == "LightGBM":
+                    np.testing.assert_array_equal(
+                        baseline.feature_names_in_,
+                        observed.feature_names_in_,
+                    )
+                    prediction_input = pd.DataFrame(
+                        self.X,
+                        columns=baseline.feature_names_in_,
+                    )
+
+                np.testing.assert_array_equal(
+                    baseline.predict(prediction_input),
+                    observed.predict(prediction_input),
+                )
 
 
 if __name__ == "__main__":

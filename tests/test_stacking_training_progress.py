@@ -20,6 +20,7 @@ import warnings  # Suppress expected convergence warnings in tiny deterministic 
 
 import lightgbm as lgb  # Exercise the exact installed LightGBM estimator callback.
 import numpy as np  # Compare predictions, probabilities, metrics, and feature importance exactly.
+import pandas as pd
 from sklearn.base import clone  # Create independent baseline and progress-enabled estimators.
 from sklearn.datasets import make_classification  # Build small deterministic classification data.
 from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier, StackingClassifier  # Exercise boosting, forest, and stacking paths.
@@ -169,13 +170,25 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
         :return: None.
         """
 
-        baseline_predictions = baseline.predict(self.X_train)  # Generate baseline predictions on the deterministic fixture.
-        observed_predictions = observed.predict(self.X_train)  # Generate progress-enabled predictions on the same fixture.
+        prediction_input = self.X_train
+
+        if isinstance(baseline, lgb.LGBMClassifier):
+            np.testing.assert_array_equal(
+                baseline.feature_names_in_,
+                observed.feature_names_in_,
+            )
+            prediction_input = pd.DataFrame(
+                self.X_train,
+                columns=baseline.feature_names_in_,
+            )
+
+        baseline_predictions = baseline.predict(prediction_input)  # Generate baseline predictions on the deterministic fixture.
+        observed_predictions = observed.predict(prediction_input)  # Generate progress-enabled predictions on the same fixture.
         np.testing.assert_array_equal(baseline_predictions, observed_predictions)  # Require exact prediction equality.
         self.assertEqual(accuracy_score(self.y_train, baseline_predictions), accuracy_score(self.y_train, observed_predictions))  # Require unchanged accuracy.
         self.assertEqual(f1_score(self.y_train, baseline_predictions), f1_score(self.y_train, observed_predictions))  # Require unchanged F1 score.
         if hasattr(baseline, "predict_proba") and hasattr(observed, "predict_proba"):  # Compare probabilities only when both estimators expose them.
-            np.testing.assert_array_equal(baseline.predict_proba(self.X_train), observed.predict_proba(self.X_train))  # Require exact probability equality.
+            np.testing.assert_array_equal(baseline.predict_proba(prediction_input), observed.predict_proba(prediction_input))  # Require exact probability equality.
         self.assertEqual(pickle.dumps(baseline), pickle.dumps(observed))  # Require byte-identical fitted model serialization.
 
     def test_default_yaml_cli_precedence_and_fractional_conversion(self):  # Verify the single minutes-based configuration source
