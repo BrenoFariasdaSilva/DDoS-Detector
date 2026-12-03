@@ -496,3 +496,50 @@ coordinate traces. The ordinary complete framework test suite remains mandatory,
 as do Streamlit navigation, real Chromium preference restoration and static
 figure exports. Oversized parallel-coordinate category sets retain analytical
 tables and exports, with an explicit visualization warning.
+
+### Interactive table controls
+
+Every dashboard grid uses one read-only table component. Open **Table controls**
+above an inventory, result, cache, definition or research table to:
+
+- Search all supplied columns (including hidden columns) using literal,
+  case-insensitive substring matching. Regular expressions are not interpreted.
+- Combine filters across columns with AND semantics: contains, equals, does not
+  contain, blank/nonblank, and inclusive numeric ranges. Missing/whitespace-only
+  text is blank. Empty text or numeric inputs leave that predicate inactive.
+  Numeric ranges exclude invalid and nonfinite values; invalid bounds are shown
+  as an error instead of silently ignoring the predicate.
+- Choose visible columns in the desired order, or clear the selection to hide all.
+- Click a native Streamlit grid column header to sort its displayed page. For
+  whole-table order, use **Sort entire table by**, descending order, and optional
+  numeric interpretation for numbers encoded as CSV text. Ties retain the
+  original row order and missing sort values appear last. Native text columns
+  sort as text; explicit numeric interpretation is useful for CSV metrics.
+- Change the page size (50, 100, 250, 500, 1,000 or 5,000 rows) and page number.
+  Global search, filtering and sorting precede pagination. Query changes reset
+  the page to one, and shrinking snapshots clamp stale page selections.
+- Reset one table without resetting other tables or workspace/theme preferences.
+- Prepare a filtered CSV of **all matching supplied rows** in the selected column
+  order, not just the displayed page. The CSV uses the existing spreadsheet-safe
+  export contract. Native client-only grid sorting, hiding and rearrangement are
+  not applied to this export; use the explicit server controls to export them.
+
+These controls operate on presentation copies. They never change the producer
+artifact, cache, original cohort filters, charts, statistical analyses, or the
+complete analytical/cohort/publication exports. Row counts describe the supplied
+snapshot, not necessarily all historical records. The ordinary CSV/SQLite preview
+limits still apply; the separately requested projected raw page searches only
+that page. Full bounded summaries and raw projections remain available during
+widget reruns; their cached computations are keyed by source content and are
+limited to four results each for 60 seconds. A refresh reads source bytes again.
+The overview inventory can now be explored beyond its former 100-row display.
+Table controls are per session and schema; browser-local page/dataset/theme
+preferences are unchanged. No new production training dependency is required.
+
+Validation commands: `python -m Dashboards.headless_check` in the scientific
+interpreter, `python -m Dashboards.table_check` in the dashboard interpreter, and
+`python -m Dashboards.browser_check --output dashboard-gallery` with managed
+Chromium. The browser check searches the actual Data Sources fixture and inspects
+the filtered CSV download. The Streamlit check exercises multiple pages, sorting,
+filtering, projection and isolated reset. The native header interaction is
+provided by Streamlit's read-only grid; the explicit sort is independently tested.
