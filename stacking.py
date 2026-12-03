@@ -177,7 +177,7 @@ from sklearn.svm import SVC as SVC  # For Support Vector Machine model
 from sklearn.tree import DecisionTreeClassifier as DecisionTreeClassifier  # For Decision Tree classifier model
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
 from threadpoolctl import threadpool_limits as threadpool_limits  # For narrowly limiting BLAS and OpenMP threads during feature extraction
-from tqdm import tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import (  # For optional and collection typing hints.
     Any, Callable, Dict, Iterator, Optional, List, Set as Set, Tuple, cast,  # Preserve existing annotations.
 )
