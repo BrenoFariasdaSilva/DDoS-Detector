@@ -161,6 +161,9 @@ def execute_feature_set_processes(
     eta_pending_run_experiments_state = _runtime.create_eta_pending_run_experiments_state(context, pending_tasks)  # Build shared pending-run duration state without extra cache reads.
     tasks_by_global_id = {task["global_id"]: task for task in tasks}  # Index the authoritative dynamic plan for completion-event verification
     execution_id = _runtime.ensure_execution_id(process_payload["config"])  # Resolve the one top-level execution identity for coordinator-owned registry updates
+    from utils.stacking.coordinator_journal import CoordinatorJournal
+
+    journal = CoordinatorJournal(_runtime, process_payload, tasks_by_global_id, execution_id)
     runtime_skip_state = _runtime.create_feature_process_runtime_skip_state(context, tasks)  # Create tiny shared skip flags before workers receive task lists
     _runtime.RUNTIME_COMBINATION_REGISTRY.register_tasks(execution_id, tasks)  # Register the authoritative plan before child processes can report lifecycle events
     for task in tasks:  # Mark cache-recovered tasks before accepting Telegram skip commands
@@ -181,6 +184,7 @@ def execute_feature_set_processes(
         prefix = _runtime.format_feature_process_progress(task, status_state, pid=_runtime.os.getpid())  # Build dynamic cache-first status from shared counters
         print(f"{prefix} Cache recovery completed | Feature Set={task['feature_set']} | Classifier={task['classifier_name']} | Hyperparameters={'Optimized' if task['hyperparameters_enabled'] else 'Default'} | Augmentation Ratio={task['augmentation_ratio']} | Testing={'Original' if task['augmentation_ratio'] is None else 'Augmented'}")  # Report valid cached combination without data loading
         _runtime.send_feature_process_result_notification(task, _runtime.build_feature_process_notification_result(cached_results[task["global_id"]]), "cached", len(tasks), notified_global_ids)  # Preserve established sequential cache notification semantics without a Finished message
+        journal.record(task.get("global_id"), "cache_recovered")
     initial_snapshot = _runtime.read_feature_process_status(status_state)  # Read exact startup state before any child transition
     print(f"[PLAN] Global={initial_snapshot['global']} | Features={initial_snapshot['features']}")  # Log complete dynamic cached, pending, and feature-local totals
     capacity_decision = _runtime.resolve_feature_process_worker_capacity(pending_by_feature, process_payload)  # Resolve matrix admission after cache classification and shared-resource creation
@@ -238,6 +242,7 @@ def execute_feature_set_processes(
                         shared_global_id = int(status_state["running_global_ids"][feature_set_name].value)  # Recover active identity even when queue feeder transport was interrupted
                         failure = {"feature_set": feature_set_name, "global_id": running_task.get("global_id") or shared_global_id or None, "error": f"Child exited without terminal status, exitcode={process.exitcode}", "traceback": ""}  # Preserve deterministic child-death evidence
                         _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, failure.get("global_id"), _runtime.REGISTRY_FAILED, worker_pid=process.pid, last_event="child_exit", error=failure["error"])  # Mark the recovered active task failed in the coordinator registry
+                        journal.record(failure.get("global_id"), "child_exit", process.pid)
                         break  # Stop inspecting after the first failure
                 continue  # Resume status monitoring or leave after failure assignment
             except Exception as transport_error:  # Surface lifecycle queue failures as coordinator-owned run failures
@@ -249,6 +254,7 @@ def execute_feature_set_processes(
                 if status.get("global_id") is None:  # Recover task identity when exception transport lacked it
                     status["global_id"] = running_task_by_feature.get(feature_set_name, {}).get("global_id")  # Use last explicit running event from this worker
                 _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, status.get("global_id"), _runtime.REGISTRY_FAILED, worker_pid=status.get("pid"), last_event="error", error=status.get("error"))  # Mark exact child failure without interpreting it operationally
+                journal.record_status(status)
                 failure = status  # Store the surfaced child failure for deterministic sibling termination
                 terminal_features.add(feature_set_name)  # Mark the reporting worker terminal
             elif status_type == "done":  # Record one successful worker terminal state
@@ -257,10 +263,12 @@ def execute_feature_set_processes(
             elif status_type == "started":  # Accept process startup metadata without emitting normal combination output.
                 continue  # Preserve startup status consumption while keeping normal logs active-only.
             elif status_type == "running":  # Track exact current combination for abrupt-death status reconciliation
+                journal.record_status(status)
                 running_task_by_feature[feature_set_name] = status  # Store only small task identity metadata
                 _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, status.get("global_id"), _runtime.REGISTRY_STARTING, worker_pid=status.get("pid"), last_event="running")  # Associate this worker PID with only its current task
             elif status_type == "training_start":  # Send one coordinator-owned start notification before worker fitting begins
                 _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, status.get("global_id"), _runtime.REGISTRY_ACTIVE, worker_pid=status.get("pid"), last_event="training_start")  # Mark expensive classifier work active at the real start event
+                journal.record_status(status)
                 _runtime.send_feature_process_training_start_notification(status, tasks_by_global_id, len(tasks), notified_training_start_global_ids, training_start_unavailable_global_ids, notification_acknowledgements)  # Deliver or isolate the start event and release the worker
             elif status_type == "training_eta":  # Send one coordinator-owned ETA notification after real progress reports ETA
                 _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, status.get("global_id"), _runtime.REGISTRY_ACTIVE, worker_pid=status.get("pid"), last_event="training_eta", eta=status.get("eta"))  # Keep active state and latest ETA metadata only
@@ -269,6 +277,7 @@ def execute_feature_set_processes(
                 running_task_by_feature.pop(feature_set_name, None)  # Clear completed current-task identity
                 registry_state = _runtime.REGISTRY_SKIPPED if status.get("event") == "skipped" else _runtime.REGISTRY_COMPLETED  # Keep skipped work terminal but unsuccessful
                 _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, status.get("global_id"), registry_state, worker_pid=status.get("pid"), last_event=status.get("event"))  # Remove worker PID ownership before the worker can take another task
+                journal.record_status(status)
                 progress_snapshot = _runtime.read_feature_process_status(status_state)  # Read consistent cross-process counters after transition
                 feature_snapshot = progress_snapshot["features"][feature_set_name]  # Resolve feature-local status for concise coordinator logging
                 print(f"[COORDINATOR STATUS] Feature Set={feature_set_name} | Global ID={status.get('global_id')} | Event={status.get('event')} | Global={progress_snapshot['global']} | Feature={feature_snapshot}")  # Log dynamic global and feature-local runtime state
@@ -286,6 +295,7 @@ def execute_feature_set_processes(
                     empty_notification_polls += 1  # Stop after two empty transport windows
                     continue  # Poll once more or continue to sibling termination
                 empty_notification_polls = 0  # Continue draining while queued events remain available
+                journal.record_status(pending_status)
                 if pending_status.get("status") == "training_start":  # Handle any already-queued start event before terminating siblings
                     _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, pending_status.get("global_id"), _runtime.REGISTRY_ACTIVE, worker_pid=pending_status.get("pid"), last_event="training_start")  # Preserve active registry state for already-queued start records
                     _runtime.send_feature_process_training_start_notification(pending_status, tasks_by_global_id, len(tasks), notified_training_start_global_ids, training_start_unavailable_global_ids, notification_acknowledgements)  # Release a worker waiting on start notification handling
@@ -307,6 +317,7 @@ def execute_feature_set_processes(
                 process = record["process"]  # Resolve one tracked child
                 if process.is_alive():  # Avoid signaling a child that already exited
                     process.terminate()  # Request deterministic sibling termination
+                    journal.record(running_task.get("global_id"), "termination_requested", process.pid)
         for record in process_records:  # Join every child after success or termination request
             process = record["process"]  # Resolve one tracked child
             process.join(30.0 if failure is not None else None)  # Wait without a production timeout on healthy long-running classifiers
@@ -317,6 +328,7 @@ def execute_feature_set_processes(
                 running_task = running_task_by_feature.get(record["feature_set"], {})  # Recover last reported active task when available
                 failure = {"feature_set": record["feature_set"], "global_id": running_task.get("global_id"), "error": f"Child exited with code {process.exitcode}", "traceback": ""}  # Preserve exact exit evidence
                 _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(execution_id, failure.get("global_id"), _runtime.REGISTRY_FAILED, worker_pid=process.pid, last_event="child_exit", error=failure["error"])  # Mark missed nonzero child exit in the coordinator registry
+                journal.record(failure.get("global_id"), "child_exit", process.pid)
         if failure is not None:  # Raise the complete child failure after every process has been reaped
             failure_snapshot = _runtime.reconcile_feature_process_status_after_failure(status_state, failure.get("feature_set"))  # Reconcile interrupted sibling tasks without claiming completion
             print(f"[COORDINATOR FAILURE STATUS] Global={failure_snapshot['global']} | Features={failure_snapshot['features']}")  # Persist accurate terminal failure counters

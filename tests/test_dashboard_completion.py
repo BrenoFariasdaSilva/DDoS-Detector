@@ -147,3 +147,26 @@ def test_nemenyi_critical_difference_and_diagram():
     # Published asymptotic studentized-range quantile for k=3 gives ~1.048.
     assert data.critical_difference.iloc[0] == pytest.approx(1.048, abs=.002)
     assert len(critical_difference_figure(data, "test").data) >= 2
+
+
+def test_coordinator_journal_uses_native_task_and_cache_identity(tmp_path):
+    from types import SimpleNamespace
+    import json
+    from utils.stacking.coordinator_journal import CoordinatorJournal
+    from utils.stacking.run_metrics import build_experiment_run_filename
+
+    cache = tmp_path / "Stacking/Cache_Results" / build_experiment_run_filename("D-Stacking_Classifiers_Results.csv", 1)
+    cache.parent.mkdir(parents=True)
+    identity = ["combined_files", "Original Combined Files", "original_only", "None", "None", "default", "full", "RF"]
+    runtime = SimpleNamespace(get_cache_file_path=lambda *args, **kwargs: cache, build_resume_cache_key=lambda *args: tuple(identity))
+    task = {"experiment_run": 1, "data_source_label": identity[1], "experiment_mode": identity[2], "augmentation_ratio": None,
+            "feature_set": "full", "classifier_name": "RF", "hyperparameters_enabled": False}
+    payload = {"config": {}, "cache_ref_file": "D.csv", "execution_mode": "combined_files", "attack_types_combined": []}
+    journal = CoordinatorJournal(runtime, payload, {1: task}, "execution")
+    assert journal.record_status({"status": "running", "global_id": 1, "pid": 123})
+    assert journal.record_status({"status": "progress", "global_id": 1, "event": "computed", "pid": 123})
+    assert not journal.record_status({"status": "training_eta", "global_id": 1})
+    events = sorted((json.loads(path.read_text()) for path in tmp_path.rglob("*.lifecycle_meta.json")), key=lambda row: row["sequence"])
+    assert [row["state"] for row in events] == ["dequeued", "computed"]
+    assert all(row["cache_identity"] == identity for row in events)
+    assert events[0]["grid_id"] == events[1]["grid_id"]
