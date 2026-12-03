@@ -4,6 +4,7 @@ import pandas as pd
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.structured import payload
+from Dashboards.research.parameter_importance import parameter_effects
 
 
 def hpo_analyses(frame, raw=None):
@@ -41,6 +42,9 @@ def hpo_analyses(frame, raw=None):
             valid["elapsed_time_s"] = pd.to_numeric(
                 valid.elapsed_time_s, errors="coerce"
             )
+            seconds = valid.elapsed_time_s
+            if seconds.notna().all() and (seconds >= 0).all() and (seconds < float("inf")).all():
+                valid["cumulative_recorded_seconds"] = seconds.cumsum()
         label = f"{context} [{index}]"
         result.append(
             Analysis(
@@ -76,6 +80,10 @@ def hpo_analyses(frame, raw=None):
                     "scatter",
                 )
             )
+        if "cumulative_recorded_seconds" in valid:
+            result.append(Analysis(f"Recorded trial cost versus best objective — {label}", valid,
+                                   "cumulative_recorded_seconds", "best_observed_f1", "line",
+                                   note="Sum of valid recorded trial durations, not wall clock or all search costs."))
         params = []
         for _, row in valid.iterrows():
             value = payload(row.get("params"))
@@ -91,6 +99,10 @@ def hpo_analyses(frame, raw=None):
                 )
         if params:
             table = pd.DataFrame(params)
+            effects = parameter_effects(table)
+            if not effects.empty:
+                result.append(Analysis(f"Parameter association (eta squared) — {label}", effects,
+                                       "parameter", "eta_squared", note="Unadjusted observed association among replicated values; confounding and adaptive search remain. Not Optuna fANOVA or causal importance."))
             for parameter, observations in table.groupby("parameter"):
                 result.append(
                     Analysis(

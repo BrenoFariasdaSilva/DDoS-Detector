@@ -183,3 +183,12 @@ def test_pca_loading_schema_and_coefficients():
     assert views[0].chart == "matrix"
     assert views[1].frame.squared_contribution.sum() == pytest.approx(1)
     assert not loading_analyses(pd.DataFrame(), dict(raw, feature_names=["a"]))
+
+
+def test_hpo_parameter_association_requires_replication():
+    from Dashboards.research.parameter_importance import parameter_effects
+
+    table = pd.DataFrame({"parameter": ["p"] * 4, "value": ["a", "a", "b", "b"],
+                          "f1_score": [0.2, 0.2, 0.9, 0.9]})
+    assert parameter_effects(table).eta_squared.iloc[0] == pytest.approx(1)
+    assert parameter_effects(table.iloc[:-1]).empty
