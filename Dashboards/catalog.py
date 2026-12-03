@@ -4,6 +4,7 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from Dashboards.artifact_schema import screened_kind
 
 MAX_FILES = 150_000
 
@@ -223,6 +224,7 @@ def discover(root: Path, max_files: int = MAX_FILES) -> Inventory:
                     continue
 
                 producer, dataset, kind = classified
+                kind = screened_kind(file, producer, kind)
 
                 found.append(
                     Artifact(

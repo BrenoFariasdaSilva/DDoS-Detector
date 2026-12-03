@@ -99,3 +99,13 @@ def test_native_hyperparameter_labels():
     identity = ["separate_files", "Original", "original_only", "0.0", "None", "optimized", "Full Features", "RF"]
     assert consistent_identity({"hyperparameter_mode": "Optimized Hyperparameters", "attack_types_combined": "[]"}, identity)
     assert not consistent_identity({"hyperparameter_mode": "Default Hyperparameters"}, identity)
+
+
+def test_unknown_stacking_csv_is_not_scientific(tmp_path):
+    from Dashboards.catalog import discover
+    path = tmp_path / "D/Stacking/anything.csv"
+    path.parent.mkdir(parents=True)
+    path.write_text("foo,bar\n1,2\n")
+    assert discover(tmp_path).artifacts[0].kind == "unrecognized_csv"
+    path.write_text("accuracy\n0.9\n")
+    assert discover(tmp_path).artifacts[0].kind == "csv"

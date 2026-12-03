@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 
 from Dashboards.catalog import MAX_FILES, Artifact, Inventory, classify
+from Dashboards.artifact_schema import screened_kind
 from utils.dashboard_metadata import publish_metadata
 
 VERSION = 1
@@ -107,6 +108,8 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
                     path = child.relative_to(root).as_posix()
                     classification = classify(path)
                     if classification:
+                        producer, dataset, kind = classification
+                        classification = (producer, dataset, screened_kind(child, producer, kind))
                         found.append(
                             Artifact(
                                 path,

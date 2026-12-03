@@ -4,6 +4,7 @@ import stat
 from dataclasses import replace
 from pathlib import Path
 from Dashboards.catalog import Inventory, Artifact, MAX_FILES, classify
+from Dashboards.artifact_schema import screened_kind
 
 
 def combined_inventory(results, explainability, scanner):
@@ -35,7 +36,8 @@ def combined_inventory(results, explainability, scanner):
                 relative = path.relative_to(explainability).as_posix()
                 kind = classify("Explainability/" + relative)
                 if kind:
-                    artifacts.append(Artifact(path.relative_to(root).as_posix(), *kind, info.st_size, info.st_mtime_ns))
+                    producer, dataset, artifact_kind = kind
+                    artifacts.append(Artifact(path.relative_to(root).as_posix(), producer, dataset, screened_kind(path, producer, artifact_kind), info.st_size, info.st_mtime_ns))
             except OSError as error:
                 if len(errors) < 100:
                     errors.append(str(error))

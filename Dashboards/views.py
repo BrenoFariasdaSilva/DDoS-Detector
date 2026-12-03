@@ -520,6 +520,8 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             else read_bytes(root, artifact.path)
         )
 
+    elif artifact.kind == "unrecognized_csv":
+        st.warning("Unrecognized Stacking CSV schema; scientific analytics withheld. Inspect producer schema before use.")
     else:
         st.info("Raw dataset contents are intentionally not loaded.")
 
