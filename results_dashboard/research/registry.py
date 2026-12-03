@@ -22,6 +22,9 @@ ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), extra_trees_analy
 from results_dashboard.research.hpo import hpo_analyses
 
 ANALYZERS["hpo"] = (*ANALYZERS.get("hpo", ()), hpo_analyses)
+from results_dashboard.research.pca import pca_analyses
+
+ANALYZERS["pca"] = (*ANALYZERS.get("pca", ()), pca_analyses)
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""

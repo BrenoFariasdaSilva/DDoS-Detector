@@ -70,3 +70,12 @@ def test_hpo_observed_best():
 
     frame = pd.DataFrame({"trial_hash": ["a", "b"], "model_name": ["RF", "RF"], "feature_set": ["full", "full"], "f1_score": [0.9, 0.7], "timestamp_full": ["2026-01-01", "2026-01-02"]})
     assert hpo_analyses(frame)[0].frame.best_observed_f1.tolist() == [0.9, 0.9]
+
+
+def test_pca_component_variance_is_not_inferred():
+    import pandas as pd
+    from results_dashboard.research.pca import pca_analyses
+
+    data = pd.DataFrame({"n_components": [2], "explained_variance": [0.9]})
+    assert len(pca_analyses(data)) == 1
+    assert pca_analyses(pd.DataFrame(), {"explained_variance_ratio": [0.6, 0.3]})[1].frame.cumulative_variance.iloc[-1] == 0.8999999999999999
