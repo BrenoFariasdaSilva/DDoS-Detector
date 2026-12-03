@@ -8,6 +8,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 """
 
 from utils.filesystem_sync import flush_and_sync, sync_directory
+from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
 
 
@@ -610,10 +611,12 @@ def persist_cache_result_entry(
         _runtime.save_cache_result_entry(cache_ref_file, result_entry, config=config)  # Persist the fully computed atomic result immediately.
         _runtime.verify_cache_result_persisted(cache_ref_file, resume_key, config=config)  # Verify the real resume loader can recover the exact identity.
     except Exception as e:  # If cache persistence or recovery verification fails.
+        publish_cache_event(_runtime, cache_ref_file, config, resume_key, "persistence_failed")
         print(f"{_runtime.BackgroundColors.RED}Failed to persist cache result for identity {resume_key}: {e}{_runtime.Style.RESET_ALL}")  # Log the affected atomic identity clearly.
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify through the existing exception reporting path.
         raise  # Propagate the failure so later combinations do not proceed as cached.
 
+    publish_cache_event(_runtime, cache_ref_file, config, resume_key, "persistence_verified")
     if cache_dict is not None:  # Register successful writes for the remainder of the current process.
         cache_dict[resume_key] = result_entry  # Store the result under its resume identity.
 
