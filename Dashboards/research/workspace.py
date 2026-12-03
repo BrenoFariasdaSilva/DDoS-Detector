@@ -15,6 +15,7 @@ from Dashboards.research.runtime_coverage import runtime_coverage, same_plan_sco
 from Dashboards.research.features import agreement, feature_sets
 from Dashboards.research.identity import canonical_observations
 from Dashboards.research.render import render_analyses
+from Dashboards.research.source_comparisons import source_analyses
 
 
 def load_complete_table(root, artifact):
@@ -146,40 +147,6 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                         [Analysis("Expected experiment matrix", result)], "coverage"
                     )
             else:
-                data = pd.concat(frames, ignore_index=True)
-                st.caption(
-                    "Source-separated observations only. Independently evaluated datasets do not demonstrate transfer generalization. Hardware differences are not causal speedups."
-                )
-                columns = [
-                    name
-                    for name in (
-                        "dataset_scope",
-                        "source_artifact",
-                        "dataset",
-                        "cache_family",
-                        "cache_identity",
-                        "experiment_run",
-                        "model_name",
-                        "feature_set",
-                        "cv_method",
-                        "n_samples_test",
-                        "Hardware",
-                        "hardware",
-                        "weighted_f1_score",
-                        "accuracy",
-                        "elapsed_time_s",
-                        "training_time_s",
-                        "inference_time_s",
-                    )
-                    if name in data
-                ]
-                render_analyses(
-                    [
-                        Analysis(
-                            "Cross-dataset and hardware observations", data[columns]
-                        )
-                    ],
-                    "cross-dataset",
-                )
+                render_analyses(source_analyses(frames), "cross-dataset")
     except (OSError, ValueError, KeyError) as error:
         st.error(str(error))

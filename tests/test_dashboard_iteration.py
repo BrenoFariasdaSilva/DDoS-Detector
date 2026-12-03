@@ -282,3 +282,15 @@ def test_friedman_requires_identical_complete_runs(monkeypatch):
     assert output[0].frame.mean_rank.tolist() == [3, 2, 1]
     rows.pop()
     assert friedman.friedman_analyses(pd.DataFrame()) == []
+
+
+def test_hardware_and_transfer_require_explicit_evidence(monkeypatch):
+    from Dashboards.research import source_comparisons as source
+    row = {"dataset": "A", "dataset_scope": "A", "source_artifact": "a.csv", "weighted_f1_score": .9,
+           "elapsed_time_s": 1, "Hardware": '{"cpu_model":"CPU","cores":2,"ram_gb":4,"os":"OS"}'}
+    monkeypatch.setattr(source, "canonical_observations", lambda frame: [row])
+    names = [item.title for item in source.source_analyses([pd.DataFrame()])]
+    assert "Recorded hardware and runtime" in names
+    assert not any("transfer" in name.lower() for name in names)
+    row.update(train_dataset="A", test_dataset="B", evaluation_protocol="held-out transfer")
+    assert any("transfer" in item.title.lower() for item in source.source_analyses([pd.DataFrame()]))
