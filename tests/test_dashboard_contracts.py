@@ -239,3 +239,11 @@ def test_telemetry_collection_keeps_repeated_generation_events():
     assert len(telemetry_collection({"a":a,"b":b}, "ga")[0].frame) == 2
     with pytest.raises(ValueError, match="duplicate"):
         telemetry_collection({"a":a,"b":a}, "ga")
+
+
+
+def test_hpo_missing_objective_is_not_completed():
+    from utils.hpo_dashboard import evaluated_metrics
+    assert evaluated_metrics({"f1_score": None}, 10, 10).evaluation_state == "objective_unavailable"
+    assert evaluated_metrics({"f1_score": 0.0}, 10, 10).evaluation_state == "completed"
+    assert evaluated_metrics({"f1_score": 0.0}, 9, 10).evaluation_state == "partial_folds"

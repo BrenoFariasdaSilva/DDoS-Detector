@@ -1,10 +1,14 @@
 """Preserve HPO metric mappings while recording explicit evaluation outcomes."""
 
 from datetime import datetime, timezone
+import math
 from pathlib import Path
 from uuid import uuid4
 
 from utils.dashboard_metadata import publish_metadata
+
+
+UNOBSERVED = object()
 
 
 class ObservedMetrics(dict):
@@ -17,8 +21,21 @@ class ObservedMetrics(dict):
         self.expected_folds = expected_folds
 
 
+def evaluated_metrics(metrics, valid_folds, expected_folds):
+    """Capture missing objectives before the historical fallback is applied."""
+    value = metrics.get("f1_score")
+    try:
+        valid = not isinstance(value, bool) and math.isfinite(float(value)) and 0 <= float(value) <= 1
+    except (ValueError, TypeError):
+        valid = False
+    state = "objective_unavailable" if not valid else "completed" if valid_folds == expected_folds else "partial_folds"
+    return ObservedMetrics(metrics, state, valid_folds, expected_folds)
+
+
 def publish_trial_observation(cache_path, row, metrics):
     """Best-effort sidecar; never add fields to the existing cache CSV schema."""
+    if metrics is UNOBSERVED:
+        return False
     try:
         directory = Path(cache_path).parent / "Dashboard_Trials"
         directory.mkdir(parents=True, exist_ok=True)

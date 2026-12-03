@@ -44,7 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
-from utils.hpo_dashboard import ObservedMetrics, publish_trial_observation
+from utils.hpo_dashboard import UNOBSERVED, ObservedMetrics, evaluated_metrics, publish_trial_observation
 from utils import notification_context
 from utils import dataset_preprocessing
 from utils import dataset_readers
@@ -1891,7 +1891,7 @@ def evaluate_single_combination(model, model_name, keys, combination, X_train, y
                         except Exception:  # Fall back to first value when mean computation fails
                             aggregated[k] = vals[0]  # Use first available fold value as fallback aggregate
 
-                metrics = ObservedMetrics(aggregated, "completed" if len(fold_metrics_list) == total_folds else "partial_folds", len(fold_metrics_list), total_folds)
+                metrics = evaluated_metrics(aggregated, len(fold_metrics_list), total_folds)
                 if "f1_score" in metrics:  # Verify if f1_score is present in the aggregated metrics
                     metrics["f1_score"] = metrics.get("f1_score", 0.0) if metrics.get("f1_score") is not None else 0.0  # Ensure f1_score is always a float value and never None
 
@@ -2488,7 +2488,7 @@ def build_partial_trial_row(csv_path, model_name, current_params, metrics, elaps
         raise
 
 
-def persist_partial_trial_result(csv_path, row_dict, *, metrics=None):
+def persist_partial_trial_result(csv_path, row_dict, *, metrics=UNOBSERVED):
     """
     Append a single trial result row to the per-trial partial cache file.
 
@@ -2862,7 +2862,7 @@ def execute_single_combination(task_tuple):
                         except Exception:  # Fall back to first value when mean computation fails
                             aggregated[k] = vals[0]  # Use first available fold value as the fallback aggregate
 
-                metrics = ObservedMetrics(aggregated, "completed" if len(fold_metrics_list) == cv.get_n_splits() else "partial_folds", len(fold_metrics_list), cv.get_n_splits())
+                metrics = evaluated_metrics(aggregated, len(fold_metrics_list), cv.get_n_splits())
 
                 if "f1_score" in metrics:  # Verify if f1_score is present in the aggregated metrics dict
                     metrics["f1_score"] = metrics.get("f1_score", 0.0) if metrics.get("f1_score") is not None else 0.0  # Ensure f1_score is always a non-None float value
