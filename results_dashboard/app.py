@@ -9,6 +9,7 @@ import streamlit as st
 from results_dashboard.catalog import discover
 from results_dashboard.profiles import PROFILES
 from results_dashboard.sections import artifact_section
+from results_dashboard.research.workspace import research_workspace
 from results_dashboard.views import (
     artifact_view,
     converter_view,
@@ -61,6 +62,7 @@ def main() -> None:
     pages = [
         "Overview",
         *[profile.title for profile in PROFILES.values()],
+        "Research Workspace",
         "Data Explorer",
         "Data Sources",
         "Metric Definitions",
@@ -80,6 +82,10 @@ def main() -> None:
         for item in inventory.artifacts
         if dataset == "All datasets" or item.dataset == dataset
     ]
+
+    if page == "Research Workspace":
+        research_workspace(root, selected)
+        return
 
     if page == "Overview":
         overview(selected)

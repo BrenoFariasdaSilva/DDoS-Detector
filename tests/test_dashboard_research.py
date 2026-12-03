@@ -155,3 +155,12 @@ def test_holm_adjustment():
     from results_dashboard.research.statistical import holm
 
     assert holm([0.01, 0.04, 0.03, None]) == [0.03, 0.06, 0.06, None]
+
+
+def test_explicit_coverage_marks_pending_not_failed():
+    import pandas as pd
+    from results_dashboard.research.coverage import coverage
+
+    identity = ["separate_files", "Original", "original_only", "0", "None", "default", "Full Features", "RF"]
+    plan = [{"cache_family": "a", "cache_identity": identity, "experiment_run": run, "skip": run == 2} for run in (1, 2)]
+    assert coverage(plan, pd.DataFrame()).status.tolist() == ["pending", "skipped"]
