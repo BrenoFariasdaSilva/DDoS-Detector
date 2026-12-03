@@ -242,3 +242,15 @@ def test_native_pairwise_feature_universe_and_class_drift():
         feature_universe_analyses(pd.DataFrame(values))
     drift = class_drift_analyses(pd.DataFrame([{"Dataset Name": "A", "Class Distribution": "X: 10 (100.0%)", "Number of Samples": "10"}, {"Dataset Name": "B", "Class Distribution": "Y: 10 (100.0%)", "Number of Samples": "10"}]))
     assert drift[0].frame.class_js_divergence_bits.tolist() == pytest.approx([1.0])
+
+
+def test_projected_page_validates_tail_and_selects_beyond_preview():
+    import pytest
+    from Dashboards.research.projected_page import projected_page
+    from Dashboards.readers import ArtifactError
+
+    content = b"a,b\n" + b"".join(f"{i},x\n".encode() for i in range(50002))
+    total, rows = projected_page(content, "x.csv", ["a"], page=51)
+    assert total == 50002 and rows == [("50000",), ("50001",)]
+    with pytest.raises(ArtifactError, match="width"):
+        projected_page(content + b"bad\n", "x.csv", ["a"])

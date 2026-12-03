@@ -85,19 +85,8 @@ def read_bytes(
     return content
 
 
-def parse_table(
-    content: bytes,
-    max_rows: int = MAX_ROWS,
-    *,
-    allow_feature_index: bool = False,
-) -> Table:
-    """Parse one CSV snapshot without inventing malformed records."""
-    if max_rows < 1:
-        raise ValueError("max_rows must be positive")
-
-    text = content.decode("utf-8-sig")
-    reader = csv.reader(io.StringIO(text), strict=True)
-
+def validated_header(reader, *, allow_feature_index=False):
+    """Validate a CSV header consistently for preview and full projection."""
     header = next(reader, None)
 
     if not header:
@@ -111,7 +100,7 @@ def parse_table(
             if next(reader, None) is not None:
                 raise ArtifactError("Invalid empty feature report")
 
-            return Table(("feature_name",), (), False)
+            return ("feature_name",)
 
         if "total" not in header[1:]:
             raise ArtifactError("Invalid indexed feature report schema")
@@ -123,6 +112,24 @@ def parse_table(
 
     if len(set(header)) != len(header):
         raise ArtifactError("CSV contains duplicate column names")
+
+    return tuple(header)
+
+
+def parse_table(
+    content: bytes,
+    max_rows: int = MAX_ROWS,
+    *,
+    allow_feature_index: bool = False,
+) -> Table:
+    """Parse one CSV snapshot without inventing malformed records."""
+    if max_rows < 1:
+        raise ValueError("max_rows must be positive")
+
+    text = content.decode("utf-8-sig")
+    reader = csv.reader(io.StringIO(text), strict=True)
+
+    header = validated_header(reader, allow_feature_index=allow_feature_index)
 
     rows = []
     truncated = False
