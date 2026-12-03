@@ -5,7 +5,6 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-
 MAX_FILES = 150_000
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg"}

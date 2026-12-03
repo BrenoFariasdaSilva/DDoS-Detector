@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-
 MAX_BYTES = 32 * 1024 * 1024
 MAX_ROWS = 50_000
 

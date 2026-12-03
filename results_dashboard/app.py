@@ -17,7 +17,6 @@ from results_dashboard.views import (
     overview,
 )
 
-
 st.set_page_config(
     page_title="DDoS-Detector Analytics",
     page_icon="📊",

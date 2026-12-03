@@ -9,15 +9,14 @@ import streamlit as st
 
 from results_dashboard.analytics import export_csv, summarize
 from results_dashboard.catalog import Artifact
-from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.producer_charts import render_producer_charts
+from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.readers import (
     json_records,
     read_bytes,
     read_json,
     read_table,
 )
-
 
 MAX_PLOT_ROWS = 5_000
 

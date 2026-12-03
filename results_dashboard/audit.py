@@ -1,8 +1,8 @@
 """Inspect a real results archive without extracting dataset samples."""
 
 import argparse
-import csv
 import collections
+import csv
 import zipfile
 from pathlib import Path
 

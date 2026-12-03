@@ -5,7 +5,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-
 REQUIREMENT_PROBE = """
 import sys
 from importlib.metadata import version
