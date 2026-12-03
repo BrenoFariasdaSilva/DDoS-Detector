@@ -149,3 +149,9 @@ def test_metadata_atomic_failure_preserves_previous(tmp_path):
     assert not publish_metadata(target, {"value": float("nan")})
     assert target.read_bytes() == before
     assert list(tmp_path.iterdir()) == [target]
+
+
+def test_holm_adjustment():
+    from results_dashboard.research.statistical import holm
+
+    assert holm([0.01, 0.04, 0.03, None]) == [0.03, 0.06, 0.06, None]
