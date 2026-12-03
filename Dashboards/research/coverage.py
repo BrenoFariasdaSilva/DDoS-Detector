@@ -14,11 +14,13 @@ def coverage(plan, observations):
     """Compare a declared plan against validated observations; never infer failure."""
     if not isinstance(plan, list) or not plan or len(plan) > 50000:
         raise ValueError("Plan must contain 1–50,000 explicit experiment records")
-    if not canonical_observations(observations) and not observations.empty:
+    records = canonical_observations(observations)
+    if not records and not observations.empty:
         raise ValueError("Observation identities are missing, duplicate or invalid")
+    families = {row["cache_family"] for row in records}
     complete = {
         tuple(row[key] for key in KEYS)
-        for row in canonical_observations(observations)
+        for row in records
         if metric_value(row, "weighted_f1_score") is not None
     }
     seen = set()
@@ -41,6 +43,8 @@ def coverage(plan, observations):
             or not row["cache_family"]
         ):
             raise ValueError("Invalid planned experiment identity")
+        if families and row["cache_family"] not in families:
+            raise ValueError("Plan cache family is outside the selected observation scope")
         key = (row["cache_family"], json.dumps(identity), run)
         if key in seen:
             raise ValueError("Duplicate planned experiment identity")

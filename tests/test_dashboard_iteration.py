@@ -55,3 +55,14 @@ def test_confusion_matrix_validates_units_and_finiteness():
     assert classification_analyses(frame, {"matrix_kind": "normalized_true"})[0].chart == "heatmap"
     frame.loc[0, "a"] = float("inf")
     assert not classification_analyses(frame, {"matrix_kind": "normalized_true"})
+
+
+def test_coverage_rejects_unrelated_families():
+    import json
+    from Dashboards.research.coverage import coverage
+
+    identity = ["separate_files", "Original", "original_only", "0", "", "default", "Full Features", "RF"]
+    row = dict(cache_family="a", cache_identity=json.dumps(identity), experiment_run=1,
+               dataset="a", execution_mode="separate_files", cv_method="StratifiedKFold", n_samples_test=100)
+    with pytest.raises(ValueError, match="outside"):
+        coverage([dict(row, cache_family="b")], pd.DataFrame([row]))
