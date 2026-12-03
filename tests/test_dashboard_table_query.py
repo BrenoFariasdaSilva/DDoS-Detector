@@ -74,9 +74,7 @@ def test_missing_and_literal_filters(operator, expected):
     assert result["row"].tolist() == expected
 
 
-@pytest.mark.parametrize(
-    "lower,upper", [("NaN", ""), ("abc", ""), ("", "inf"), ("9", "2")]
-)
+@pytest.mark.parametrize("lower,upper", [("NaN", ""), ("abc", ""), ("", "inf"), ("9", "2")])
 def test_invalid_numeric_bounds_rejected(lower, upper):
     with pytest.raises(ValueError):
         query_table(
@@ -114,9 +112,7 @@ def test_widget_namespace_and_reset_isolation():
 
 
 def test_export_all_matches_in_server_order_with_visible_columns():
-    frame = pd.DataFrame(
-        {"hidden": ["RF"] * 120, "score": list(range(120)), "note": ["=1+1"] * 120}
-    )
+    frame = pd.DataFrame({"hidden": ["RF"] * 120, "score": list(range(120)), "note": ["=1+1"] * 120})
     matched = query_table(frame, search="rf", sort_column="score", descending=True)
     content = table_csv(matched, ["note", "score"]).decode("utf-8-sig")
     rows = list(csv.reader(io.StringIO(content)))
@@ -131,9 +127,7 @@ def test_sort_typed_numeric_and_timestamp():
     frame = pd.DataFrame(
         {
             "num": [10, 2, 1],
-            "date": pd.to_datetime(
-                ["2024-01-03", "2024-01-01", "2024-01-02"], utc=True
-            ),
+            "date": pd.to_datetime(["2024-01-03", "2024-01-01", "2024-01-02"], utc=True),
         }
     )
     assert query_table(frame, sort_column="num").num.tolist() == [1, 2, 10]
@@ -148,9 +142,7 @@ def test_empty_and_structured_values_are_safe():
 
 
 def test_large_supplied_table_queries_beyond_first_page():
-    frame = pd.DataFrame(
-        {"row": range(50003), "label": ["ordinary"] * 50000 + ["target"] * 3}
-    )
+    frame = pd.DataFrame({"row": range(50003), "label": ["ordinary"] * 50000 + ["target"] * 3})
     result = query_table(frame, search="target", sort_column="row", descending=True)
     assert result.row.tolist() == [50002, 50001, 50000]
     assert page_bounds(len(frame), 1000, 51) == (51, 51)

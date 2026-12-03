@@ -52,13 +52,14 @@ Limitations / TODO
     - Add CLI flags for `sample_size`, `min_class_size`, `CROSS_DATASET_VALIDATE`.
     - Consider structured logging instead of printing/redirecting stdout.
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
-
 
 
 from utils import notification_context
@@ -71,7 +72,10 @@ import atexit  # For playing a sound when the program finishes
 from utils import runtime_timing
 from utils import run_metadata
 from utils import dataset_paths
-from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
+from utils.table_images import (
+    preflight_table_images,
+    render_table_image,
+)  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import gc  # For explicit garbage collection
 import math  # For ceiling division in batch count computation
@@ -97,11 +101,15 @@ from pathlib import Path  # For handling file paths
 from PIL import Image  # For verifying image dimensions and upscaling if necessary
 from sklearn.manifold import TSNE  # For t-SNE dimensionality reduction
 from sklearn.preprocessing import StandardScaler  # For feature scaling
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages and exceptions to Telegram
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For sending progress messages and exceptions to Telegram
 from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import Any, cast, Iterator, Optional  # For type hinting and streaming batch generator
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
-
 
 setup_global_exception_hook()  # Install global exception handler to catch unhandled exceptions
 
@@ -138,7 +146,7 @@ def get_default_config() -> dict:
 
     :return: A dictionary containing default configuration values for dataset_descriptor.py.
     """
-    
+
     return {
         "dataset_descriptor": {
             "low_memory": True,
@@ -207,30 +215,54 @@ def parse_cli_args(argv=None) -> dict:
     """
 
     parser = argparse.ArgumentParser(add_help=False)  # Create argument parser without default help option
-    parser.add_argument("--process-name", type=str, default=None)  # Allow concurrent runs to have distinct operating-system identities.
+    parser.add_argument(
+        "--process-name", type=str, default=None
+    )  # Allow concurrent runs to have distinct operating-system identities.
     low_memory_group = parser.add_mutually_exclusive_group()
     low_memory_group.add_argument("--low-memory", dest="low_memory", action="store_true", default=None)
     low_memory_group.add_argument("--no-low-memory", dest="low_memory", action="store_false", default=None)
-    parser.add_argument("--include_preprocessing_metrics", dest="include_preprocessing_metrics", action="store_true", default=None)
-    parser.add_argument("--no-include_preprocessing_metrics", dest="include_preprocessing_metrics", action="store_false", default=None)
-    parser.add_argument("--include_data_augmentation_info", dest="include_data_augmentation_info", action="store_true", default=None)
-    parser.add_argument("--no-include_data_augmentation_info", dest="include_data_augmentation_info", action="store_false", default=None)
+    parser.add_argument(
+        "--include_preprocessing_metrics", dest="include_preprocessing_metrics", action="store_true", default=None
+    )
+    parser.add_argument(
+        "--no-include_preprocessing_metrics", dest="include_preprocessing_metrics", action="store_false", default=None
+    )
+    parser.add_argument(
+        "--include_data_augmentation_info", dest="include_data_augmentation_info", action="store_true", default=None
+    )
+    parser.add_argument(
+        "--no-include_data_augmentation_info", dest="include_data_augmentation_info", action="store_false", default=None
+    )
     parser.add_argument("--generate_table_image", dest="generate_table_image", action="store_true", default=None)
     parser.add_argument("--no-generate_table_image", dest="generate_table_image", action="store_false", default=None)
     parser.add_argument("--table_image_format", dest="table_image_format", default=None)
     parser.add_argument("--csv_output_suffix", dest="csv_output_suffix", default=None)
     parser.add_argument("--class_column_name", dest="class_column_name", default=None)
     parser.add_argument("--dropna_before_analysis", dest="dropna_before_analysis", action="store_true", default=None)
-    parser.add_argument("--no-dropna_before_analysis", dest="dropna_before_analysis", action="store_false", default=None)
-    parser.add_argument("--compute_class_distribution", dest="compute_class_distribution", action="store_true", default=None)
-    parser.add_argument("--no-compute_class_distribution", dest="compute_class_distribution", action="store_false", default=None)
-    parser.add_argument("--compute_feature_statistics", dest="compute_feature_statistics", action="store_true", default=None)
-    parser.add_argument("--no-compute_feature_statistics", dest="compute_feature_statistics", action="store_false", default=None)
+    parser.add_argument(
+        "--no-dropna_before_analysis", dest="dropna_before_analysis", action="store_false", default=None
+    )
+    parser.add_argument(
+        "--compute_class_distribution", dest="compute_class_distribution", action="store_true", default=None
+    )
+    parser.add_argument(
+        "--no-compute_class_distribution", dest="compute_class_distribution", action="store_false", default=None
+    )
+    parser.add_argument(
+        "--compute_feature_statistics", dest="compute_feature_statistics", action="store_true", default=None
+    )
+    parser.add_argument(
+        "--no-compute_feature_statistics", dest="compute_feature_statistics", action="store_false", default=None
+    )
     parser.add_argument("--round_decimals", dest="round_decimals", type=int, default=None)
-    parser.add_argument("--batch_threshold_gb", dest="batch_threshold_gb", type=float, default=None)  # Threshold in GB above which batched loading is activated
+    parser.add_argument(
+        "--batch_threshold_gb", dest="batch_threshold_gb", type=float, default=None
+    )  # Threshold in GB above which batched loading is activated
     parser.add_argument("--config", dest="config", default="config.yaml")
     args, _ = parser.parse_known_args(argv)  # Parse known args and discard unknown entries
-    set_runtime_process_name(args.process_name, script_path=__file__)  # Apply the generated htop identity before configuration and logging initialization.
+    set_runtime_process_name(
+        args.process_name, script_path=__file__
+    )  # Apply the generated htop identity before configuration and logging initialization.
     delattr(args, "process_name")  # Keep the runtime-only option out of descriptor configuration overrides.
     return {k: v for k, v in vars(args).items() if v is not None}  # Return only non-None values as overrides
 
@@ -267,7 +299,9 @@ def get_config(file_path: str = "config.yaml", cli_args: dict | None = None) -> 
             if key in cli_args and cli_args[key] is not None:  # Verify the CLI arg key is present and non-None
                 dd[key] = cli_args[key]  # Apply the CLI override for this key
         if "verbose" in cli_args and cli_args["verbose"] is not None:  # Verify verbose CLI arg is present and non-None
-            merged.setdefault("execution", {})["verbose"] = cli_args["verbose"]  # Apply verbose CLI override to execution section
+            merged.setdefault("execution", {})["verbose"] = cli_args[
+                "verbose"
+            ]  # Apply verbose CLI override to execution section
     return merged  # Return the fully merged configuration dictionary
 
 
@@ -281,23 +315,37 @@ def resolve_low_memory(cli_args: "argparse.Namespace", config: dict) -> bool:
     :param config: merged configuration dict
     :return: final boolean for low_memory
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring and fallback to defaults on any error
         cli_val = None  # Initialize cli_val to None to detect if it was provided in CLI arguments
-        if isinstance(cli_args, dict):  # Support both argparse.Namespace and dict for CLI arguments to allow flexible calling contexts
-            cli_val = cli_args.get("low_memory", None)  # Attempt to get low_memory from dict, defaulting to None if not present
+        if isinstance(
+            cli_args, dict
+        ):  # Support both argparse.Namespace and dict for CLI arguments to allow flexible calling contexts
+            cli_val = cli_args.get(
+                "low_memory", None
+            )  # Attempt to get low_memory from dict, defaulting to None if not present
         else:  # Assume argparse.Namespace and attempt to get low_memory attribute, defaulting to None if not present
-            cli_val = getattr(cli_args, "low_memory", None)  # Attempt to get low_memory from argparse.Namespace, defaulting to None if not present
+            cli_val = getattr(
+                cli_args, "low_memory", None
+            )  # Attempt to get low_memory from argparse.Namespace, defaulting to None if not present
 
         if cli_val is not None:  # If CLI provided a value (even if False), it takes precedence over config and defaults
             return bool(cli_val)  # Return the CLI value as boolean when it is explicitly provided, even if it is False
 
         if isinstance(config, dict):  # Verify config is a dictionary before accessing nested keys to avoid type errors
-            return bool(config.get("dataset_descriptor", {}).get("low_memory", get_default_config().get("dataset_descriptor", {}).get("low_memory", True)))  # Return the config value for low_memory if it exists, otherwise fallback to default config value
+            return bool(
+                config.get("dataset_descriptor", {}).get(
+                    "low_memory", get_default_config().get("dataset_descriptor", {}).get("low_memory", True)
+                )
+            )  # Return the config value for low_memory if it exists, otherwise fallback to default config value
 
-        return bool(get_default_config().get("dataset_descriptor", {}).get("low_memory", True))  # Fallback to default config value when config is not a dict or does not contain the expected keys
+        return bool(
+            get_default_config().get("dataset_descriptor", {}).get("low_memory", True)
+        )  # Fallback to default config value when config is not a dict or does not contain the expected keys
     except Exception:  # Catch any exception during resolution to ensure production safety and fallback to defaults
-        return bool(get_default_config().get("dataset_descriptor", {}).get("low_memory", True))  # On any error during resolution, fallback to default config value for low_memory
+        return bool(
+            get_default_config().get("dataset_descriptor", {}).get("low_memory", True)
+        )  # On any error during resolution, fallback to default config value for low_memory
 
 
 def init_runtime(config: dict):
@@ -312,15 +360,23 @@ def init_runtime(config: dict):
 
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve logs directory from config with default
     os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if it does not exist
-    logger = Logger(os.path.join(logs_dir, f"{Path(__file__).stem}.log"), clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Initialize a fresh logger for this run
+    logger = Logger(
+        os.path.join(logs_dir, f"{Path(__file__).stem}.log"), clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+    )  # Initialize a fresh logger for this run
 
     runtime = {
         "logger": logger,  # Logger instance for output redirection
         "verbose": bool(config.get("execution", {}).get("verbose", False)),  # Verbose flag from config
-        "results_dir": os.path.join(".", config.get("paths", {}).get("dataset_description_subdir", "Dataset_Description")),  # Results output directory
-        "results_filename_suffix": config.get("dataset_descriptor", {}).get("csv_output_suffix", "_description"),  # CSV output filename suffix
+        "results_dir": os.path.join(
+            ".", config.get("paths", {}).get("dataset_description_subdir", "Dataset_Description")
+        ),  # Results output directory
+        "results_filename_suffix": (
+            config.get("dataset_descriptor", {}).get("csv_output_suffix", "_description")
+        ),  # CSV output filename suffix
         "ignore_files": list(config.get("paths", {}).get("ignore_files", []) or []),  # Files to ignore during scanning
-        "ignore_dirs": list(config.get("execution", {}).get("ignore_dirs", []) or []),  # Directories to ignore during scanning
+        "ignore_dirs": list(
+            config.get("execution", {}).get("ignore_dirs", []) or []
+        ),  # Directories to ignore during scanning
     }  # Assemble runtime dictionary with all required artifacts
     return runtime  # Return the fully assembled runtime dictionary
 
@@ -341,7 +397,11 @@ def log_config_sources(config: dict, cli_args: dict | None = None):
             src = "CLI"  # Mark source as CLI when overridden
         elif k not in (load_config_file().get("dataset_descriptor") or {}):  # Verify if key is absent from config file
             src = "default"  # Mark source as default when not present in config file
-        print(f"{BackgroundColors.GREEN}[CONFIG] {BackgroundColors.CYAN}{k}{BackgroundColors.GREEN} = {BackgroundColors.CYAN}{v}{BackgroundColors.GREEN} (source: {BackgroundColors.CYAN}{src}{BackgroundColors.GREEN})")  # Log configuration key and value with colored output
+        print(
+            f"{BackgroundColors.GREEN}[CONFIG] {BackgroundColors.CYAN}{k}{BackgroundColors.GREEN} ="
+            f" {BackgroundColors.CYAN}{v}{BackgroundColors.GREEN} (source:"
+            f" {BackgroundColors.CYAN}{src}{BackgroundColors.GREEN})"
+        )  # Log configuration key and value with colored output
 
 
 def validate_config_structure(config: dict):
@@ -375,16 +435,24 @@ def validate_config_structure(config: dict):
         if key not in dd:  # Verify required key is present in the section
             raise ValueError(f"Missing required config key: dataset_descriptor.{key}")  # Raise when key is absent
         if not isinstance(dd[key], typ):  # Verify the value has the correct type
-            raise ValueError(f"Invalid type for dataset_descriptor.{key}: expected {typ.__name__}")  # Raise on type mismatch
+            raise ValueError(
+                f"Invalid type for dataset_descriptor.{key}: expected {typ.__name__}"
+            )  # Raise on type mismatch
 
     if dd["round_decimals"] < 0:  # Verify round_decimals is non-negative
         raise ValueError("dataset_descriptor.round_decimals must be >= 0")  # Raise when value is negative
 
-    if "batch_threshold_gb" in dd and dd["batch_threshold_gb"] is not None:  # Verify batch_threshold_gb type when explicitly provided
+    if (
+        "batch_threshold_gb" in dd and dd["batch_threshold_gb"] is not None
+    ):  # Verify batch_threshold_gb type when explicitly provided
         if not isinstance(dd["batch_threshold_gb"], (int, float)):  # Verify batch_threshold_gb is numeric when present
-            raise ValueError("dataset_descriptor.batch_threshold_gb must be a float or None")  # Raise on type mismatch for batch_threshold_gb
+            raise ValueError(
+                "dataset_descriptor.batch_threshold_gb must be a float or None"
+            )  # Raise on type mismatch for batch_threshold_gb
         if float(dd["batch_threshold_gb"]) <= 0.0:  # Verify batch_threshold_gb is positive when specified
-            raise ValueError("dataset_descriptor.batch_threshold_gb must be greater than 0.0 when specified")  # Raise when threshold is non-positive
+            raise ValueError(
+                "dataset_descriptor.batch_threshold_gb must be greater than 0.0 when specified"
+            )  # Raise when threshold is non-positive
 
 
 def verbose_output(true_string="", false_string=""):
@@ -397,7 +465,11 @@ def verbose_output(true_string="", false_string=""):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        verbose_flag = os.environ.get("DD_DESCRIPTOR_VERBOSE", "False").lower() in ("1", "true", "yes")  # Resolve verbose flag from environment variable
+        verbose_flag = os.environ.get("DD_DESCRIPTOR_VERBOSE", "False").lower() in (
+            "1",
+            "true",
+            "yes",
+        )  # Resolve verbose flag from environment variable
         runtime_logging.emit_verbose(verbose_flag, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -426,7 +498,7 @@ def setup_telegram_bot():
 
     :return: None
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
@@ -438,9 +510,13 @@ def setup_telegram_bot():
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -458,8 +534,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -472,8 +552,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -488,8 +570,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -519,15 +604,32 @@ def collect_matching_files(
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Collecting all files with format {BackgroundColors.CYAN}{file_format}{BackgroundColors.GREEN} in directory: {BackgroundColors.CYAN}{input_dir}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Collecting all files with format"
+            f" {BackgroundColors.CYAN}{file_format}{BackgroundColors.GREEN} in directory:"
+            f" {BackgroundColors.CYAN}{input_dir}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         cfg = config or get_default_config()
-        resolved_ignore_files = ignore_files if ignore_files is not None else list(cfg.get("paths", {}).get("ignore_files", []) or [])
-        resolved_ignore_dirs = ignore_dirs if ignore_dirs is not None else list(cfg.get("execution", {}).get("ignore_dirs", ["Cache", "Data_Separability", "Dataset_Description", "Feature_Analysis"]) or ["Cache", "Data_Separability", "Dataset_Description", "Feature_Analysis"])
+        resolved_ignore_files = (
+            ignore_files if ignore_files is not None else list(cfg.get("paths", {}).get("ignore_files", []) or [])
+        )
+        resolved_ignore_dirs = (
+            ignore_dirs
+            if ignore_dirs is not None
+            else list(
+                cfg.get("execution", {}).get(
+                    "ignore_dirs", ["Cache", "Data_Separability", "Dataset_Description", "Feature_Analysis"]
+                )
+                or ["Cache", "Data_Separability", "Dataset_Description", "Feature_Analysis"]
+            )
+        )
 
-        normalized_ignore_files: set[str] = {os.path.normcase(f) for f in (resolved_ignore_files or [])}  # Create normalized set of ignored filenames for fast membership verification
-        normalized_ignore_dirs: set[str] = {os.path.normcase(d) for d in (resolved_ignore_dirs or [])}  # Create normalized set of ignored directory names for fast membership verification
+        normalized_ignore_files: set[str] = {
+            os.path.normcase(f) for f in resolved_ignore_files or []
+        }  # Create normalized set of ignored filenames for fast membership verification
+        normalized_ignore_dirs: set[str] = {
+            os.path.normcase(d) for d in resolved_ignore_dirs or []
+        }  # Create normalized set of ignored directory names for fast membership verification
 
         matching_files = []  # List to store matching file paths
 
@@ -545,9 +647,13 @@ def collect_matching_files(
 
                 basename_norm = os.path.normcase(file)  # Normalize the basename for case-insensitive comparison
                 fullpath = os.path.join(root, file)  # Get the full file path
-                fullpath_norm = os.path.normcase(fullpath)  # Normalize the full file path for case-insensitive comparison
+                fullpath_norm = os.path.normcase(
+                    fullpath
+                )  # Normalize the full file path for case-insensitive comparison
 
-                if basename_norm in normalized_ignore_files or fullpath_norm in normalized_ignore_files:  # If the file is in the ignore set
+                if (
+                    basename_norm in normalized_ignore_files or fullpath_norm in normalized_ignore_files
+                ):  # If the file is in the ignore set
                     verbose_output(f"Skipping ignored file: {fullpath}")  # Output verbose message for ignored file
                     continue  # Continue to the next file
 
@@ -563,7 +669,9 @@ def collect_matching_files(
                 size = 0  # Fallback to zero size to avoid breaking the sort when file is inaccessible
             files_with_size.append((f, size))  # Store tuple of file path and its size for later sorting
 
-        sorted_matching_files = [p for p, _ in sorted(files_with_size, key=lambda x: (-x[1], x[0]))]  # Sort by size descending then by path for determinism
+        sorted_matching_files = [
+            p for p, _ in sorted(files_with_size, key=lambda x: (-x[1], x[0]))
+        ]  # Sort by size descending then by path for determinism
 
         return sorted_matching_files  # Return the list of matching files ordered from biggest to smallest by file size
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -598,8 +706,12 @@ def build_headers_map(filepaths, low_memory=None):
                     try:  # Attempt Latin-1 decoding as first fallback for legacy CSVs
                         df_headers = pd.read_csv(fp, nrows=0, encoding="latin1")  # Read header with Latin-1 encoding
                     except UnicodeDecodeError:  # Handle Latin-1 decode failures specifically
-                        df_headers = pd.read_csv(fp, nrows=0, encoding="cp1252")  # Read header with CP1252 encoding as final fallback
-                df_headers.columns = df_headers.columns.str.strip()  # Remove leading/trailing whitespace from column names
+                        df_headers = pd.read_csv(
+                            fp, nrows=0, encoding="cp1252"
+                        )  # Read header with CP1252 encoding as final fallback
+                df_headers.columns = (
+                    df_headers.columns.str.strip()
+                )  # Remove leading/trailing whitespace from column names
                 cols = df_headers.columns.tolist()  # Get column list
             except Exception:  # If header-only read fails
                 df_tmp = load_dataset(fp, low_memory=low_memory)  # Load full dataset (slow fallback)
@@ -662,7 +774,9 @@ def count_csv_rows(filepath: str) -> int:
         try:  # Attempt chunked UTF-8 read for accurate row counting
             with warnings.catch_warnings():  # Suppress DtypeWarning during counting
                 warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-                for chunk in pd.read_csv(filepath, encoding="utf-8", chunksize=10000, low_memory=True):  # Read fixed-size chunks using UTF-8 encoding
+                for chunk in pd.read_csv(
+                    filepath, encoding="utf-8", chunksize=10000, low_memory=True
+                ):  # Read fixed-size chunks using UTF-8 encoding
                     total += len(chunk)  # Accumulate row count from each chunk
                     del chunk  # Release each chunk immediately after counting to free memory
         except UnicodeDecodeError:  # Handle UTF-8 decode failures
@@ -670,14 +784,18 @@ def count_csv_rows(filepath: str) -> int:
             try:  # Attempt chunked Latin-1 read as first fallback encoding
                 with warnings.catch_warnings():  # Suppress DtypeWarning during Latin-1 counting
                     warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-                    for chunk in pd.read_csv(filepath, encoding="latin1", chunksize=10000, low_memory=True):  # Read chunks using Latin-1 encoding
+                    for chunk in pd.read_csv(
+                        filepath, encoding="latin1", chunksize=10000, low_memory=True
+                    ):  # Read chunks using Latin-1 encoding
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
             except UnicodeDecodeError:  # Handle Latin-1 decode failures
                 total = 0  # Reset counter before final encoding attempt
                 with warnings.catch_warnings():  # Suppress DtypeWarning during CP1252 counting
                     warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-                    for chunk in pd.read_csv(filepath, encoding="cp1252", chunksize=10000, low_memory=True):  # Read chunks using CP1252 encoding as final fallback
+                    for chunk in pd.read_csv(
+                        filepath, encoding="cp1252", chunksize=10000, low_memory=True
+                    ):  # Read chunks using CP1252 encoding as final fallback
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
 
@@ -699,7 +817,7 @@ def get_file_size_gb(filepath: str) -> float:
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         size_bytes = os.path.getsize(filepath)  # Retrieve raw file size in bytes from filesystem
-        size_gb = float(size_bytes) / (1024.0 ** 3)  # Convert bytes to gigabytes using binary prefix
+        size_gb = float(size_bytes) / (1024.0**3)  # Convert bytes to gigabytes using binary prefix
         return size_gb  # Return file size as a float in gigabytes
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -719,7 +837,9 @@ def compute_batch_count(file_size_gb: float, threshold: float) -> int:
     try:  # Wrap full function logic to ensure production-safe monitoring
         if threshold <= 0.0:  # Verify threshold is positive to avoid division by zero
             return 1  # Return single batch when threshold is non-positive
-        batches = int(math.ceil(float(file_size_gb) / float(threshold)))  # Compute ceiling of file size divided by threshold
+        batches = int(
+            math.ceil(float(file_size_gb) / float(threshold))
+        )  # Compute ceiling of file size divided by threshold
         return max(1, batches)  # Ensure at least one batch is always returned
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -738,31 +858,57 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        low_memory_resolved = True if low_memory is None else bool(low_memory)  # Normalize low_memory to boolean with default True
+        low_memory_resolved = (
+            True if low_memory is None else bool(low_memory)
+        )  # Normalize low_memory to boolean with default True
 
         total_rows = count_csv_rows(filepath)  # Count total data rows for chunksize computation
 
         if total_rows <= 0:  # Verify there are rows to process before computing chunk size
-            verbose_output(f"{BackgroundColors.YELLOW}Batch stream: zero rows detected in {filepath}, no batches yielded.{Style.RESET_ALL}")  # Warn about empty file detection
+            verbose_output(
+                f"{BackgroundColors.YELLOW}Batch stream: zero rows detected in {filepath}, no batches"
+                f" yielded.{Style.RESET_ALL}"
+            )  # Warn about empty file detection
             return  # Yield nothing when file has no processable rows
 
-        chunksize = max(1, int(math.ceil(float(total_rows) / float(max(1, num_batches)))))  # Compute row-based chunksize ensuring at least 1 row per chunk
+        chunksize = max(
+            1, int(math.ceil(float(total_rows) / float(max(1, num_batches))))
+        )  # Compute row-based chunksize ensuring at least 1 row per chunk
 
-        print(f"{BackgroundColors.GREEN}[BATCH] Streaming {BackgroundColors.CYAN}{os.path.basename(filepath)}{BackgroundColors.GREEN} in {BackgroundColors.CYAN}{num_batches}{BackgroundColors.GREEN} batch(es) of ~{BackgroundColors.CYAN}{chunksize}{BackgroundColors.GREEN} rows each.{Style.RESET_ALL}")  # Log batch streaming parameters with file and chunk details
+        print(
+            f"{BackgroundColors.GREEN}[BATCH] Streaming"
+            f" {BackgroundColors.CYAN}{os.path.basename(filepath)}{BackgroundColors.GREEN} in"
+            f" {BackgroundColors.CYAN}{num_batches}{BackgroundColors.GREEN} batch(es) of"
+            f" ~{BackgroundColors.CYAN}{chunksize}{BackgroundColors.GREEN} rows each.{Style.RESET_ALL}"
+        )  # Log batch streaming parameters with file and chunk details
 
         with warnings.catch_warnings():  # Suppress DtypeWarning during chunk reading
             warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
             try:  # Attempt chunked UTF-8 read as primary encoding
-                for chunk in tqdm(pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="utf-8"), total=num_batches, desc=f"[BATCH] {os.path.basename(filepath)}", unit="batch"):  # Iterate over CSV chunks with progress bar using UTF-8 encoding
+                for chunk in tqdm(
+                    pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="utf-8"),
+                    total=num_batches,
+                    desc=f"[BATCH] {os.path.basename(filepath)}",
+                    unit="batch",
+                ):  # Iterate over CSV chunks with progress bar using UTF-8 encoding
                     chunk.columns = chunk.columns.str.strip()  # Remove leading/trailing whitespace from column names
                     yield chunk  # Yield each batch DataFrame immediately without accumulation
             except UnicodeDecodeError:  # Handle UTF-8 decode failures
                 try:  # Retry with Latin-1 encoding if UTF-8 fails
-                    for chunk in tqdm(pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="latin-1"), total=num_batches, desc=f"[BATCH] {os.path.basename(filepath)}", unit="batch"):  # Iterate over CSV chunks with progress bar using Latin-1 encoding
-                        chunk.columns = chunk.columns.str.strip()  # Remove leading/trailing whitespace from column names
+                    for chunk in tqdm(
+                        pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="latin-1"),
+                        total=num_batches,
+                        desc=f"[BATCH] {os.path.basename(filepath)}",
+                        unit="batch",
+                    ):  # Iterate over CSV chunks with progress bar using Latin-1 encoding
+                        chunk.columns = (
+                            chunk.columns.str.strip()
+                        )  # Remove leading/trailing whitespace from column names
                         yield chunk  # Yield each batch DataFrame immediately without accumulation
                 except Exception as e_inner:  # Handle all other errors during batch streaming
-                    print(f"{BackgroundColors.RED}Error streaming {filepath} in batches: {e_inner}{Style.RESET_ALL}")  # Log error to terminal
+                    print(
+                        f"{BackgroundColors.RED}Error streaming {filepath} in batches: {e_inner}{Style.RESET_ALL}"
+                    )  # Log error to terminal
                     raise  # Re-raise to preserve original failure semantics
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -770,7 +916,9 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
         raise  # Re-raise to preserve original failure semantics
 
 
-def resolve_dataset_loader(filepath: str, batch_threshold_gb, low_memory=None) -> "pd.DataFrame | Iterator[pd.DataFrame] | None":
+def resolve_dataset_loader(
+    filepath: str, batch_threshold_gb, low_memory=None
+) -> "pd.DataFrame | Iterator[pd.DataFrame] | None":
     """
     Decide whether to load a dataset fully or stream it in batches based on the configured threshold.
 
@@ -789,9 +937,13 @@ def resolve_dataset_loader(filepath: str, batch_threshold_gb, low_memory=None) -
         if file_size_gb <= float(batch_threshold_gb):  # Verify file fits within the configured threshold
             return load_dataset(filepath, low_memory)  # Load normally when file size does not exceed threshold
 
-        num_batches = compute_batch_count(file_size_gb, float(batch_threshold_gb))  # Compute number of batches from file size and threshold
+        num_batches = compute_batch_count(
+            file_size_gb, float(batch_threshold_gb)
+        )  # Compute number of batches from file size and threshold
 
-        return load_dataset_in_batches(filepath, num_batches, low_memory)  # Return batch generator for files exceeding the threshold
+        return load_dataset_in_batches(
+            filepath, num_batches, low_memory
+        )  # Return batch generator for files exceeding the threshold
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -813,51 +965,109 @@ def aggregate_batch_dataset_info(batch_info_list: list, filepath: str) -> "dict 
 
         first = batch_info_list[0]  # Take the first batch as the base for schema-stable fields
 
-        total_original_rows = sum(b.get("original_num_rows", 0) for b in batch_info_list)  # Sum original row counts across all batches
-        total_rows_after_nan_removal = sum(b.get("rows_after_nan_removal", 0) for b in batch_info_list)  # Sum post-NaN-removal row counts across all batches
-        total_removed_rows_nan = sum(b.get("removed_rows_nan", 0) for b in batch_info_list)  # Sum removed-by-NaN row counts across all batches
-        total_rows_after_inf_removal = sum(b.get("rows_after_inf_removal", 0) for b in batch_info_list)  # Sum post-infinite-removal row counts across all batches
-        total_removed_rows_inf = sum(b.get("removed_rows_inf", 0) for b in batch_info_list)  # Sum removed-by-infinite row counts across all batches
-        total_rows_after_nan_inf_removal = sum(b.get("rows_after_nan_inf_removal", 0) for b in batch_info_list)  # Sum post-NaN+infinite-removal row counts across all batches
-        total_removed_rows_nan_inf = sum(b.get("removed_rows_nan_inf", 0) for b in batch_info_list)  # Sum combined NaN+infinite removed row counts across all batches
-        total_rows_after_preprocessing = sum(b.get("rows_after_preprocessing", 0) for b in batch_info_list)  # Sum post-preprocessing row counts across all batches
+        total_original_rows = sum(
+            b.get("original_num_rows", 0) for b in batch_info_list
+        )  # Sum original row counts across all batches
+        total_rows_after_nan_removal = sum(
+            b.get("rows_after_nan_removal", 0) for b in batch_info_list
+        )  # Sum post-NaN-removal row counts across all batches
+        total_removed_rows_nan = sum(
+            b.get("removed_rows_nan", 0) for b in batch_info_list
+        )  # Sum removed-by-NaN row counts across all batches
+        total_rows_after_inf_removal = sum(
+            b.get("rows_after_inf_removal", 0) for b in batch_info_list
+        )  # Sum post-infinite-removal row counts across all batches
+        total_removed_rows_inf = sum(
+            b.get("removed_rows_inf", 0) for b in batch_info_list
+        )  # Sum removed-by-infinite row counts across all batches
+        total_rows_after_nan_inf_removal = sum(
+            b.get("rows_after_nan_inf_removal", 0) for b in batch_info_list
+        )  # Sum post-NaN+infinite-removal row counts across all batches
+        total_removed_rows_nan_inf = sum(
+            b.get("removed_rows_nan_inf", 0) for b in batch_info_list
+        )  # Sum combined NaN+infinite removed row counts across all batches
+        total_rows_after_preprocessing = sum(
+            b.get("rows_after_preprocessing", 0) for b in batch_info_list
+        )  # Sum post-preprocessing row counts across all batches
 
-        removed_rows_nan_proportion = round(total_removed_rows_nan / float(total_original_rows), 6) if total_original_rows > 0 else 0.0  # Recompute NaN removal proportion from aggregated totals
-        removed_rows_nan_inf_proportion = round(total_removed_rows_nan_inf / float(total_original_rows), 6) if total_original_rows > 0 else 0.0  # Recompute NaN+infinite removal proportion from aggregated totals
+        removed_rows_nan_proportion = (
+            round(total_removed_rows_nan / float(total_original_rows), 6) if total_original_rows > 0 else 0.0
+        )  # Recompute NaN removal proportion from aggregated totals
+        removed_rows_nan_inf_proportion = (
+            round(total_removed_rows_nan_inf / float(total_original_rows), 6) if total_original_rows > 0 else 0.0
+        )  # Recompute NaN+infinite removal proportion from aggregated totals
 
-        original_num_features = first.get("original_num_features", 0)  # Use first batch feature count as schema is consistent across batches
-        features_after_preprocessing = first.get("features_after_preprocessing", 0)  # Use first batch post-preprocessing feature count
-        features_after_zero_variance_removal = first.get("features_after_zero_variance_removal", 0)  # Use first batch zero-variance-removal feature count
-        removed_zero_variance_features = first.get("removed_zero_variance_features", 0)  # Use first batch zero-variance removed feature count
-        removed_zero_variance_features_proportion = first.get("removed_zero_variance_features_proportion", 0.0)  # Use first batch zero-variance removal proportion
-        dropped_non_informative_features = first.get("dropped_non_informative_features", 0)  # Use first batch non-informative dropped feature count
-        dropped_non_informative_features_proportion = first.get("dropped_non_informative_features_proportion", 0.0)  # Use first batch non-informative dropped feature proportion
-        features_transformed_for_experiment = first.get("features_transformed_for_experiment", 0)  # Use first batch transformed feature count
-        features_transformed_for_experiment_proportion = first.get("features_transformed_for_experiment_proportion", 0.0)  # Use first batch transformed feature proportion
-        features_cast_to_float64_int64 = first.get("features_cast_to_float64_int64", 0)  # Use first batch cast-to-float64/int64 feature count
-        features_encoded_categorical = first.get("features_encoded_categorical", 0)  # Use first batch encoded categorical feature count
+        original_num_features = first.get(
+            "original_num_features", 0
+        )  # Use first batch feature count as schema is consistent across batches
+        features_after_preprocessing = first.get(
+            "features_after_preprocessing", 0
+        )  # Use first batch post-preprocessing feature count
+        features_after_zero_variance_removal = first.get(
+            "features_after_zero_variance_removal", 0
+        )  # Use first batch zero-variance-removal feature count
+        removed_zero_variance_features = first.get(
+            "removed_zero_variance_features", 0
+        )  # Use first batch zero-variance removed feature count
+        removed_zero_variance_features_proportion = first.get(
+            "removed_zero_variance_features_proportion", 0.0
+        )  # Use first batch zero-variance removal proportion
+        dropped_non_informative_features = first.get(
+            "dropped_non_informative_features", 0
+        )  # Use first batch non-informative dropped feature count
+        dropped_non_informative_features_proportion = first.get(
+            "dropped_non_informative_features_proportion", 0.0
+        )  # Use first batch non-informative dropped feature proportion
+        features_transformed_for_experiment = first.get(
+            "features_transformed_for_experiment", 0
+        )  # Use first batch transformed feature count
+        features_transformed_for_experiment_proportion = first.get(
+            "features_transformed_for_experiment_proportion", 0.0
+        )  # Use first batch transformed feature proportion
+        features_cast_to_float64_int64 = first.get(
+            "features_cast_to_float64_int64", 0
+        )  # Use first batch cast-to-float64/int64 feature count
+        features_encoded_categorical = first.get(
+            "features_encoded_categorical", 0
+        )  # Use first batch encoded categorical feature count
 
         merged_raw_class_counts = {}  # Initialize accumulator for raw per-class counts across all batches
         for batch_info in batch_info_list:  # Iterate over all per-batch info dicts to accumulate class counts
-            for cls, cnt in batch_info.get("_raw_class_counts", {}).items():  # Iterate over per-class raw counts from this batch
-                merged_raw_class_counts[cls] = merged_raw_class_counts.get(cls, 0) + int(cnt)  # Accumulate raw count for this class
+            for cls, cnt in batch_info.get(
+                "_raw_class_counts", {}
+            ).items():  # Iterate over per-class raw counts from this batch
+                merged_raw_class_counts[cls] = merged_raw_class_counts.get(cls, 0) + int(
+                    cnt
+                )  # Accumulate raw count for this class
 
         merged_labels_set = set()  # Initialize set for merged unique labels across all batches
         for batch_info in batch_info_list:  # Iterate over all per-batch info dicts to union label sets
             merged_labels_set.update(batch_info.get("_raw_labels_list", []))  # Union label sets from all batches
-        merged_labels_sorted = sorted(merged_labels_set, key=lambda x: str(x))  # Sort merged labels deterministically by string representation
+        merged_labels_sorted = sorted(
+            merged_labels_set, key=lambda x: str(x)
+        )  # Sort merged labels deterministically by string representation
 
         labels_list_str = format_labels_list(merged_labels_sorted)  # Format merged labels list into stable CSV string
         num_labels = len(merged_labels_sorted)  # Compute total count of distinct labels across all batches
 
-        merged_class_series = pd.Series(merged_raw_class_counts, dtype=int) if merged_raw_class_counts else pd.Series(dtype=int)  # Build pandas Series from aggregated raw class counts for distribution formatting
-        merged_class_series = merged_class_series.sort_values(ascending=False)  # Sort classes by count descending for consistent output order
-        classes_str = ", ".join(str(k) for k in merged_class_series.index.tolist()) if not merged_class_series.empty else ""  # Build comma-separated classes string from sorted index
-        class_dist_str = build_class_distribution_string(merged_class_series) if not merged_class_series.empty else ""  # Build formatted class distribution string from aggregated counts
+        merged_class_series = (
+            pd.Series(merged_raw_class_counts, dtype=int) if merged_raw_class_counts else pd.Series(dtype=int)
+        )  # Build pandas Series from aggregated raw class counts for distribution formatting
+        merged_class_series = merged_class_series.sort_values(
+            ascending=False
+        )  # Sort classes by count descending for consistent output order
+        classes_str = (
+            ", ".join(str(k) for k in merged_class_series.index.tolist()) if not merged_class_series.empty else ""
+        )  # Build comma-separated classes string from sorted index
+        class_dist_str = (
+            build_class_distribution_string(merged_class_series) if not merged_class_series.empty else ""
+        )  # Build formatted class distribution string from aggregated counts
 
         merged_missing = {}  # Initialize accumulator for per-column missing value counts across all batches
         for batch_info in batch_info_list:  # Iterate over all per-batch info dicts to accumulate missing counts
-            for col, cnt in batch_info.get("_raw_missing_count_by_col", {}).items():  # Iterate over per-column missing counts from this batch
+            for col, cnt in batch_info.get(
+                "_raw_missing_count_by_col", {}
+            ).items():  # Iterate over per-column missing counts from this batch
                 merged_missing[col] = merged_missing.get(col, 0) + int(cnt)  # Accumulate missing count for this column
         missing_summary = (  # Build missing values summary string from aggregated per-column counts
             ", ".join(f"{col} ({cnt})" for col, cnt in merged_missing.items() if cnt > 0)
@@ -868,38 +1078,82 @@ def aggregate_batch_dataset_info(batch_info_list: list, filepath: str) -> "dict 
         result = {  # Assemble the aggregated dataset info dict from all accumulated batch metrics
             "Dataset Name": first.get("Dataset Name"),  # Carry dataset name from first batch
             "Size (GB)": first.get("Size (GB)"),  # Carry file size from first batch
-            "Number of Samples": f"{total_rows_after_preprocessing:,}",  # Total samples as aggregated post-preprocessing row count
+            "Number of Samples": (
+                f"{total_rows_after_preprocessing:,}"
+            ),  # Total samples as aggregated post-preprocessing row count
             "Number of Features": f"{features_after_preprocessing:,}",  # Feature count consistent across batches
             "Number of Labels": f"{num_labels:,}",  # Total distinct labels merged across all batches
             "Labels List": labels_list_str,  # Merged labels formatted as stable CSV string
             "original_num_rows": total_original_rows,  # Total original rows summed across all batches
-            "rows_after_nan_removal": total_rows_after_nan_removal,  # Total rows after NaN removal summed across all batches
+            "rows_after_nan_removal": (
+                total_rows_after_nan_removal
+            ),  # Total rows after NaN removal summed across all batches
             "removed_rows_nan": total_removed_rows_nan,  # Total rows removed by NaN filtering summed across all batches
-            "removed_rows_nan_proportion": removed_rows_nan_proportion,  # Recomputed NaN removal proportion from aggregated totals
-            "rows_after_inf_removal": total_rows_after_inf_removal,  # Total rows after infinite removal summed across all batches
-            "removed_rows_inf": total_removed_rows_inf,  # Total rows removed by infinite filtering summed across all batches
-            "rows_after_nan_inf_removal": total_rows_after_nan_inf_removal,  # Total rows after NaN+infinite removal summed across all batches
-            "removed_rows_nan_inf": total_removed_rows_nan_inf,  # Total rows removed by combined NaN+infinite filtering summed across all batches
-            "removed_rows_nan_inf_proportion": removed_rows_nan_inf_proportion,  # Recomputed NaN+infinite removal proportion from aggregated totals
-            "rows_after_preprocessing": total_rows_after_preprocessing,  # Total rows after preprocessing summed across all batches
-            "original_num_features": original_num_features,  # Original feature count from first batch as schema is stable
-            "features_after_zero_variance_removal": features_after_zero_variance_removal,  # Post-zero-variance-removal feature count from first batch
-            "removed_zero_variance_features": removed_zero_variance_features,  # Zero-variance removed feature count from first batch
-            "removed_zero_variance_features_proportion": removed_zero_variance_features_proportion,  # Zero-variance removal proportion from first batch
-            "features_after_preprocessing": features_after_preprocessing,  # Post-preprocessing feature count from first batch
-            "dropped_non_informative_features": dropped_non_informative_features,  # Non-informative dropped feature count from first batch
-            "dropped_non_informative_features_proportion": dropped_non_informative_features_proportion,  # Non-informative dropped feature proportion from first batch
-            "features_transformed_for_experiment": features_transformed_for_experiment,  # Transformed feature count from first batch
-            "features_transformed_for_experiment_proportion": features_transformed_for_experiment_proportion,  # Transformed feature proportion from first batch
-            "features_cast_to_float64_int64": features_cast_to_float64_int64,  # Cast-to-float64/int64 feature count from first batch
-            "features_encoded_categorical": features_encoded_categorical,  # Encoded categorical feature count from first batch
+            "removed_rows_nan_proportion": (
+                removed_rows_nan_proportion
+            ),  # Recomputed NaN removal proportion from aggregated totals
+            "rows_after_inf_removal": (
+                total_rows_after_inf_removal
+            ),  # Total rows after infinite removal summed across all batches
+            "removed_rows_inf": (
+                total_removed_rows_inf
+            ),  # Total rows removed by infinite filtering summed across all batches
+            "rows_after_nan_inf_removal": (
+                total_rows_after_nan_inf_removal
+            ),  # Total rows after NaN+infinite removal summed across all batches
+            "removed_rows_nan_inf": (
+                total_removed_rows_nan_inf
+            ),  # Total rows removed by combined NaN+infinite filtering summed across all batches
+            "removed_rows_nan_inf_proportion": (
+                removed_rows_nan_inf_proportion
+            ),  # Recomputed NaN+infinite removal proportion from aggregated totals
+            "rows_after_preprocessing": (
+                total_rows_after_preprocessing
+            ),  # Total rows after preprocessing summed across all batches
+            "original_num_features": (
+                original_num_features
+            ),  # Original feature count from first batch as schema is stable
+            "features_after_zero_variance_removal": (
+                features_after_zero_variance_removal
+            ),  # Post-zero-variance-removal feature count from first batch
+            "removed_zero_variance_features": (
+                removed_zero_variance_features
+            ),  # Zero-variance removed feature count from first batch
+            "removed_zero_variance_features_proportion": (
+                removed_zero_variance_features_proportion
+            ),  # Zero-variance removal proportion from first batch
+            "features_after_preprocessing": (
+                features_after_preprocessing
+            ),  # Post-preprocessing feature count from first batch
+            "dropped_non_informative_features": (
+                dropped_non_informative_features
+            ),  # Non-informative dropped feature count from first batch
+            "dropped_non_informative_features_proportion": (
+                dropped_non_informative_features_proportion
+            ),  # Non-informative dropped feature proportion from first batch
+            "features_transformed_for_experiment": (
+                features_transformed_for_experiment
+            ),  # Transformed feature count from first batch
+            "features_transformed_for_experiment_proportion": (
+                features_transformed_for_experiment_proportion
+            ),  # Transformed feature proportion from first batch
+            "features_cast_to_float64_int64": (
+                features_cast_to_float64_int64
+            ),  # Cast-to-float64/int64 feature count from first batch
+            "features_encoded_categorical": (
+                features_encoded_categorical
+            ),  # Encoded categorical feature count from first batch
             "preprocessing_metrics": first.get("preprocessing_metrics"),  # Preprocessing step metrics from first batch
             "Feature Types": first.get("Feature Types"),  # Feature type summary from first batch as schema is stable
-            "Categorical Features (object/string)": first.get("Categorical Features (object/string)"),  # Categorical feature names from first batch
+            "Categorical Features (object/string)": first.get(
+                "Categorical Features (object/string)"
+            ),  # Categorical feature names from first batch
             "Missing Values": missing_summary,  # Missing values summary aggregated across all batches
             "Classes": classes_str,  # Classes string rebuilt from aggregated class counts
             "Class Distribution": class_dist_str,  # Class distribution string rebuilt from aggregated counts
-            "data_augmentation_samples": int(first.get("data_augmentation_samples", 0)),  # Augmented sample count from first batch as it is file-level not batch-level
+            "data_augmentation_samples": int(
+                first.get("data_augmentation_samples", 0)
+            ),  # Augmented sample count from first batch as it is file-level not batch-level
         }  # Aggregated info dict fully assembled
 
         return result  # Return the combined result dict to the caller
@@ -922,14 +1176,20 @@ def process_batches_and_aggregate(dataset_result, filepath, low_memory, total_ba
 
     batch_info_list = []  # Initialize accumulator for per-batch metadata dicts
 
-    for current_batch, batch_df in enumerate(dataset_result, start=1):  # Enumerate batches to provide batch index for logging
-        batch_info = get_dataset_file_info(filepath, df=batch_df, low_memory=low_memory, current_batch=current_batch, total_batches=total_batches)  # Extract metadata and pass batch index and total batch count for full progress display
+    for current_batch, batch_df in enumerate(
+        dataset_result, start=1
+    ):  # Enumerate batches to provide batch index for logging
+        batch_info = get_dataset_file_info(
+            filepath, df=batch_df, low_memory=low_memory, current_batch=current_batch, total_batches=total_batches
+        )  # Extract metadata and pass batch index and total batch count for full progress display
         if batch_info is not None:  # Accumulate only valid per-batch results
             batch_info_list.append(batch_info)  # Append batch metadata dict to accumulator
         del batch_df  # Immediately discard batch DataFrame to release memory
         gc.collect()  # Force garbage collection after each batch discard
 
-    info = aggregate_batch_dataset_info(batch_info_list, filepath) if batch_info_list else None  # Aggregate per-batch metadata into a single combined info dict
+    info = (
+        aggregate_batch_dataset_info(batch_info_list, filepath) if batch_info_list else None
+    )  # Aggregate per-batch metadata into a single combined info dict
 
     del batch_info_list  # Release accumulated metadata list after aggregation
     gc.collect()  # Force garbage collection after releasing accumulated batch metadata
@@ -950,17 +1210,23 @@ def load_dataset(filepath, low_memory=None):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         low_memory = True if low_memory is None else bool(low_memory)  # Default to True if low_memory is not provided
-        
+
         try:  # Try to load the dataset
             with warnings.catch_warnings():  # Suppress DtypeWarning warnings
                 warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore DtypeWarning warnings
                 try:  # Attempt to read file using UTF-8 as primary encoding
-                    df = pd.read_csv(filepath, low_memory=low_memory, encoding="utf-8")  # Read dataset using UTF-8 encoding
+                    df = pd.read_csv(
+                        filepath, low_memory=low_memory, encoding="utf-8"
+                    )  # Read dataset using UTF-8 encoding
                 except UnicodeDecodeError:  # If UTF-8 decoding fails, try legacy encodings
                     try:  # Attempt to read file using Latin-1 as fallback encoding
-                        df = pd.read_csv(filepath, low_memory=low_memory, encoding="latin1")  # Read dataset using Latin-1 encoding
+                        df = pd.read_csv(
+                            filepath, low_memory=low_memory, encoding="latin1"
+                        )  # Read dataset using Latin-1 encoding
                     except UnicodeDecodeError:  # If Latin-1 decoding also fails, try CP1252 as final fallback
-                        df = pd.read_csv(filepath, low_memory=low_memory, encoding="cp1252")  # Read dataset using CP1252 encoding
+                        df = pd.read_csv(
+                            filepath, low_memory=low_memory, encoding="cp1252"
+                        )  # Read dataset using CP1252 encoding
                 df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
             return df  # Return the DataFrame
@@ -981,7 +1247,7 @@ def sanitize_feature_names(columns):
     :param columns: pandas Index or list of column names
     :return: list of sanitized column names
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         return feature_names.sanitize_feature_names(columns)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1032,7 +1298,9 @@ def configure_multiprocessing_startup() -> None:
     """
 
     try:  # Wrap startup configuration with module-consistent error handling
-        mp.set_start_method("spawn", force=True)  # Force spawn context to prevent macOS fork-related semaphore lifecycle conflicts
+        mp.set_start_method(
+            "spawn", force=True
+        )  # Force spawn context to prevent macOS fork-related semaphore lifecycle conflicts
     except RuntimeError:  # Ignore context configuration errors when method is already fixed in this process
         pass  # Preserve startup flow when start method cannot be changed
     except Exception as e:  # Capture unexpected failures and keep telemetry behavior consistent
@@ -1055,13 +1323,15 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         if remove_zero_variance:  # If remove_zero_variance is set to True
             verbose_output(
                 f"{BackgroundColors.GREEN}Preprocessing DataFrame: "  # Verify intent message
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN rows, removing infinite rows, and dropping zero-variance numeric features"
+                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN rows, removing infinite"
+                " rows, and dropping zero-variance numeric features"
                 f"{BackgroundColors.GREEN}.{Style.RESET_ALL}"
             )  # Emit verbose message when zero-variance removal is requested
         else:  # If remove_zero_variance is set to False
             verbose_output(
                 f"{BackgroundColors.GREEN}Preprocessing DataFrame: "  # Verify intent message
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN rows, and removing infinite rows"
+                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN rows, and removing"
+                " infinite rows"
                 f"{BackgroundColors.GREEN}.{Style.RESET_ALL}"
             )  # Emit verbose message when zero-variance removal is not requested
 
@@ -1073,74 +1343,147 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         df.columns = sanitize_feature_names(df.columns)  # Sanitize column names to remove special characters
 
         original_row_count = int(len(df))  # Record original row count for metric computations
-        original_feature_count = int(df.shape[1]) if hasattr(df, "shape") else 0  # Record original feature count for metric computations
-        preprocessing_metrics = {"nan_removal": {}, "infinite_removal": {}, "nan_inf": {}, "zero_variance": {}, "final": {}}  # Initialize structured per-step metrics container
+        original_feature_count = (
+            int(df.shape[1]) if hasattr(df, "shape") else 0
+        )  # Record original feature count for metric computations
+        preprocessing_metrics = {
+            "nan_removal": {},
+            "infinite_removal": {},
+            "nan_inf": {},
+            "zero_variance": {},
+            "final": {},
+        }  # Initialize structured per-step metrics container
 
         rows_before_nan_removal = int(len(df))  # Capture row count before NaN/null filtering step
         missing_mask = df.isna().any(axis=1)  # Identify rows that contain any NaN/null values
         df_no_nan = df.loc[~missing_mask]  # Remove rows that contain NaN/null values
         rows_after_nan_removal = int(len(df_no_nan))  # Capture row count after NaN/null filtering step
-        removed_rows_nan = int(rows_before_nan_removal - rows_after_nan_removal)  # Compute rows removed by NaN/null filtering step
+        removed_rows_nan = int(
+            rows_before_nan_removal - rows_after_nan_removal
+        )  # Compute rows removed by NaN/null filtering step
         if rows_before_nan_removal > 0:  # Guard division by zero for NaN/null removed-row proportion
-            removed_rows_nan_proportion = round(float(removed_rows_nan) / float(rows_before_nan_removal), 6)  # Compute NaN/null removed-row proportion
+            removed_rows_nan_proportion = round(
+                float(removed_rows_nan) / float(rows_before_nan_removal), 6
+            )  # Compute NaN/null removed-row proportion
         else:  # Handle empty datasets before NaN/null filtering
             removed_rows_nan_proportion = 0.0  # Set NaN/null removed-row proportion to zero
-        preprocessing_metrics["nan_removal"] = {"rows_before_step": rows_before_nan_removal, "rows_after_step": rows_after_nan_removal, "removed_rows_step": removed_rows_nan, "removed_rows_step_proportion": removed_rows_nan_proportion}  # Store isolated NaN/null step metrics
+        preprocessing_metrics["nan_removal"] = {
+            "rows_before_step": rows_before_nan_removal,
+            "rows_after_step": rows_after_nan_removal,
+            "removed_rows_step": removed_rows_nan,
+            "removed_rows_step_proportion": removed_rows_nan_proportion,
+        }  # Store isolated NaN/null step metrics
 
         rows_before_inf_removal = int(len(df_no_nan))  # Capture row count before infinite-value filtering step
-        numeric_cols = df_no_nan.select_dtypes(include=["number"]).columns  # Identify numeric columns to detect infinite values
+        numeric_cols = df_no_nan.select_dtypes(
+            include=["number"]
+        ).columns  # Identify numeric columns to detect infinite values
         if len(numeric_cols) > 0:  # Only compute infinite masks when numeric columns exist
-            inf_mask = df_no_nan[numeric_cols].isin([np.inf, -np.inf]).any(axis=1)  # Identify rows with any +/-inf in numeric columns
+            inf_mask = (
+                df_no_nan[numeric_cols].isin([np.inf, -np.inf]).any(axis=1)
+            )  # Identify rows with any +/-inf in numeric columns
         else:  # When no numeric columns exist
             inf_mask = pd.Series([False] * len(df_no_nan), index=df_no_nan.index)  # Create false mask to avoid errors
         df_no_inf = df_no_nan.loc[~inf_mask]  # Remove rows that contain infinite values in numeric columns
         del df_no_nan  # Release NaN-filtered intermediate DataFrame to reduce memory footprint after infinite-value filtering is applied
         rows_after_inf_removal = int(len(df_no_inf))  # Capture row count after infinite-value filtering step
-        removed_rows_inf = int(rows_before_inf_removal - rows_after_inf_removal)  # Compute rows removed by infinite-value filtering step
+        removed_rows_inf = int(
+            rows_before_inf_removal - rows_after_inf_removal
+        )  # Compute rows removed by infinite-value filtering step
         if rows_before_inf_removal > 0:  # Guard division by zero for infinite-value removed-row proportion
-            removed_rows_inf_proportion = round(float(removed_rows_inf) / float(rows_before_inf_removal), 6)  # Compute infinite-value removed-row proportion
+            removed_rows_inf_proportion = round(
+                float(removed_rows_inf) / float(rows_before_inf_removal), 6
+            )  # Compute infinite-value removed-row proportion
         else:  # Handle empty datasets before infinite-value filtering
             removed_rows_inf_proportion = 0.0  # Set infinite-value removed-row proportion to zero
-        preprocessing_metrics["infinite_removal"] = {"rows_before_step": rows_before_inf_removal, "rows_after_step": rows_after_inf_removal, "removed_rows_step": removed_rows_inf, "removed_rows_step_proportion": removed_rows_inf_proportion}  # Store isolated infinite-value step metrics
+        preprocessing_metrics["infinite_removal"] = {
+            "rows_before_step": rows_before_inf_removal,
+            "rows_after_step": rows_after_inf_removal,
+            "removed_rows_step": removed_rows_inf,
+            "removed_rows_step_proportion": removed_rows_inf_proportion,
+        }  # Store isolated infinite-value step metrics
 
-        removed_rows_nan_inf = int(original_row_count - rows_after_inf_removal)  # Compute rows removed by NaN+infinite filtering sequence
+        removed_rows_nan_inf = int(
+            original_row_count - rows_after_inf_removal
+        )  # Compute rows removed by NaN+infinite filtering sequence
         if original_row_count > 0:  # Guard division by zero for NaN+infinite removed-row proportion
-            removed_rows_nan_inf_proportion = round(float(removed_rows_nan_inf) / float(original_row_count), 6)  # Compute NaN+infinite removed-row proportion
+            removed_rows_nan_inf_proportion = round(
+                float(removed_rows_nan_inf) / float(original_row_count), 6
+            )  # Compute NaN+infinite removed-row proportion
         else:  # Handle empty original datasets
             removed_rows_nan_inf_proportion = 0.0  # Set NaN+infinite removed-row proportion to zero
-        preprocessing_metrics["nan_inf"] = {"rows_before_step": original_row_count, "rows_after_step": rows_after_inf_removal, "removed_rows_step": removed_rows_nan_inf, "removed_rows_step_proportion": removed_rows_nan_inf_proportion}  # Store aggregated NaN+infinite step metrics
+        preprocessing_metrics["nan_inf"] = {
+            "rows_before_step": original_row_count,
+            "rows_after_step": rows_after_inf_removal,
+            "removed_rows_step": removed_rows_nan_inf,
+            "removed_rows_step_proportion": removed_rows_nan_inf_proportion,
+        }  # Store aggregated NaN+infinite step metrics
 
         df_clean = df_no_inf.replace([np.nan], np.nan)  # Ensure canonical NaN representation after removal steps
         del df_no_inf  # Release infinite-filtered intermediate DataFrame to reduce memory footprint after NaN normalization is applied
-        features_before_zero_variance = int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0  # Capture feature count before zero-variance removal
-        features_after_zero_variance = features_before_zero_variance  # Initialize feature count after zero-variance removal
+        features_before_zero_variance = (
+            int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0
+        )  # Capture feature count before zero-variance removal
+        features_after_zero_variance = (
+            features_before_zero_variance  # Initialize feature count after zero-variance removal
+        )
         removed_zero_variance_features = 0  # Initialize removed zero-variance feature counter
 
         if remove_zero_variance:  # If zero-variance removal is requested
-            numeric_cols_post = df_clean.select_dtypes(include=["number"]).columns  # Identify numeric columns for variance computation
+            numeric_cols_post = df_clean.select_dtypes(
+                include=["number"]
+            ).columns  # Identify numeric columns for variance computation
             if len(numeric_cols_post) > 0:  # Only compute variances when numeric columns exist
                 variances = df_clean[numeric_cols_post].var(axis=0, ddof=0)  # Calculate variances for numeric columns
                 zero_var_cols = variances[variances == 0].index.tolist()  # Collect column names with zero variance
                 if zero_var_cols:  # If there are zero-variance columns found
                     df_clean = df_clean.drop(columns=zero_var_cols)  # Drop the zero-variance columns from DataFrame
-        features_after_zero_variance = int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0  # Capture feature count after zero-variance removal step
-        removed_zero_variance_features = int(features_before_zero_variance - features_after_zero_variance)  # Compute removed zero-variance feature count
-        removed_zero_variance_features = removed_zero_variance_features if removed_zero_variance_features >= 0 else 0  # Clamp negative removed feature count to zero
+        features_after_zero_variance = (
+            int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0
+        )  # Capture feature count after zero-variance removal step
+        removed_zero_variance_features = int(
+            features_before_zero_variance - features_after_zero_variance
+        )  # Compute removed zero-variance feature count
+        removed_zero_variance_features = (
+            removed_zero_variance_features if removed_zero_variance_features >= 0 else 0
+        )  # Clamp negative removed feature count to zero
         if features_before_zero_variance > 0:  # Guard division by zero for zero-variance removed-feature proportion
-            removed_zero_variance_features_proportion = round(float(removed_zero_variance_features) / float(features_before_zero_variance), 6)  # Compute zero-variance removed-feature proportion
+            removed_zero_variance_features_proportion = round(
+                float(removed_zero_variance_features) / float(features_before_zero_variance), 6
+            )  # Compute zero-variance removed-feature proportion
         else:  # Handle empty feature spaces before zero-variance removal
             removed_zero_variance_features_proportion = 0.0  # Set zero-variance removed-feature proportion to zero
-        preprocessing_metrics["zero_variance"] = {"features_before_step": features_before_zero_variance, "features_after_step": features_after_zero_variance, "removed_features_step": removed_zero_variance_features, "removed_features_step_proportion": removed_zero_variance_features_proportion}  # Store isolated zero-variance feature step metrics
+        preprocessing_metrics["zero_variance"] = {
+            "features_before_step": features_before_zero_variance,
+            "features_after_step": features_after_zero_variance,
+            "removed_features_step": removed_zero_variance_features,
+            "removed_features_step_proportion": removed_zero_variance_features_proportion,
+        }  # Store isolated zero-variance feature step metrics
 
         rows_after_preprocessing = int(len(df_clean))  # Capture final row count after preprocessing pipeline
-        removed_rows_total = int(original_row_count - rows_after_preprocessing)  # Compute total removed rows across preprocessing pipeline
-        removed_rows_total = removed_rows_total if removed_rows_total >= 0 else 0  # Clamp negative total removed rows to zero
+        removed_rows_total = int(
+            original_row_count - rows_after_preprocessing
+        )  # Compute total removed rows across preprocessing pipeline
+        removed_rows_total = (
+            removed_rows_total if removed_rows_total >= 0 else 0
+        )  # Clamp negative total removed rows to zero
         if original_row_count > 0:  # Guard division by zero for total removed-row proportion
-            removed_rows_total_proportion = round(float(removed_rows_total) / float(original_row_count), 6)  # Compute total removed-row proportion
+            removed_rows_total_proportion = round(
+                float(removed_rows_total) / float(original_row_count), 6
+            )  # Compute total removed-row proportion
         else:  # Handle empty original datasets
             removed_rows_total_proportion = 0.0  # Set total removed-row proportion to zero
-        preprocessing_metrics["final"] = {"rows_before_step": original_row_count, "rows_after_step": rows_after_preprocessing, "removed_rows_step": removed_rows_total, "removed_rows_step_proportion": removed_rows_total_proportion, "features_before_step": original_feature_count, "features_after_step": int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0}  # Store final aggregated preprocessing metrics
-        df_clean.attrs["preprocessing_metrics"] = preprocessing_metrics  # Attach structured preprocessing metrics to DataFrame metadata
+        preprocessing_metrics["final"] = {
+            "rows_before_step": original_row_count,
+            "rows_after_step": rows_after_preprocessing,
+            "removed_rows_step": removed_rows_total,
+            "removed_rows_step_proportion": removed_rows_total_proportion,
+            "features_before_step": original_feature_count,
+            "features_after_step": int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0,
+        }  # Store final aggregated preprocessing metrics
+        df_clean.attrs["preprocessing_metrics"] = (
+            preprocessing_metrics  # Attach structured preprocessing metrics to DataFrame metadata
+        )
 
         return df_clean  # Return the cleaned DataFrame after sequential preprocessing
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1158,7 +1501,13 @@ def detect_label_column(columns):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        candidates = ["label", "class", "target", "y", "category"]  # Common label column names to verify for exact matches
+        candidates = [
+            "label",
+            "class",
+            "target",
+            "y",
+            "category",
+        ]  # Common label column names to verify for exact matches
 
         return label_detection.detect_label(columns, candidates, missing="")
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1272,7 +1621,9 @@ def extract_labels_info(df: pd.DataFrame) -> tuple:  # Define function to extrac
         label_col = detect_label_column(df.columns)  # Detect potential label column using existing heuristic
         if label_col and label_col in df.columns:  # If label column exists in the DataFrame
             labels = df[label_col].dropna().unique().tolist()  # Extract unique non-NaN labels preserving types
-            labels_sorted = sorted(labels, key=lambda x: str(x))  # Sort labels deterministically by string representation
+            labels_sorted = sorted(
+                labels, key=lambda x: str(x)
+            )  # Sort labels deterministically by string representation
             return int(len(labels_sorted)), labels_sorted  # Return integer count and sorted list of labels
         return 0, []  # Return zero and empty list when no label column is detected
     except Exception as e:  # Catch any exception to preserve existing telemetry behavior
@@ -1292,7 +1643,9 @@ def format_labels_list(labels_list: list) -> str:  # Define function to format l
     try:  # Wrap full function logic to ensure production-safe monitoring
         if not labels_list:  # If the provided labels list is empty
             return "[]"  # Return empty list representation for CSV
-        escaped = ", ".join(repr(x) for x in labels_list)  # Create comma-separated repr string to preserve types and quoting
+        escaped = ", ".join(
+            repr(x) for x in labels_list
+        )  # Create comma-separated repr string to preserve types and quoting
         return f"[{escaped}]"  # Return bracketed representation suitable for CSV ingestion
     except Exception as e:  # Catch any exception to preserve existing telemetry behavior
         print(str(e))  # Print exception to terminal for visibility
@@ -1314,13 +1667,17 @@ def coerce_numeric_columns(df):
             f"{BackgroundColors.GREEN}Extracting or coercing numeric columns from the DataFrame.{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        numeric_df = df.select_dtypes(include=["number"])  # Select numeric columns from the DataFrame; select_dtypes returns a new object so an explicit copy is not needed
+        numeric_df = df.select_dtypes(
+            include=["number"]
+        )  # Select numeric columns from the DataFrame; select_dtypes returns a new object so an explicit copy is not needed
         if numeric_df.empty:  # If there are no numeric columns found
             obj_cols = df.select_dtypes(
                 include=["object", "string"]
             ).columns.tolist()  # List object/string columns as candidates
             for c in obj_cols:  # Iterate over candidate object/string columns
-                coerced = cast(pd.Series, pd.to_numeric(df[c], errors="coerce"))  # Attempt to coerce the column to numeric, invalid -> NaN
+                coerced = cast(
+                    pd.Series, pd.to_numeric(df[c], errors="coerce")
+                )  # Attempt to coerce the column to numeric, invalid -> NaN
                 if int(cast(Any, coerced.notna().sum())) > 0:  # If coercion produced any non-NaN values
                     numeric_df[c] = coerced  # Add the coerced column to the numeric DataFrame
 
@@ -1342,7 +1699,8 @@ def fill_replace_and_drop(numeric_df):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Replacing {BackgroundColors.CYAN}infinities, dropping all-NaN columns, and filling NaNs{BackgroundColors.GREEN} with column medians.{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Replacing {BackgroundColors.CYAN}infinities, dropping all-NaN columns, and"
+            f" filling NaNs{BackgroundColors.GREEN} with column medians.{Style.RESET_ALL}"
         )  # Output the verbose message
 
         numeric_df = numeric_df.replace([np.inf, -np.inf], np.nan)  # Replace +/-infinity with NaN
@@ -1375,7 +1733,9 @@ def compute_initial_alloc(counts, min_per_class):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        initial = {c: min(int(counts[c]), int(min_per_class)) for c in counts.index}  # Compute min(count, min_per_class)
+        initial = {
+            c: min(int(counts[c]), int(min_per_class)) for c in counts.index
+        }  # Compute min(count, min_per_class)
         s = sum(initial.values())  # Sum of initial allocations
 
         return initial, s  # Return tuple (initial_alloc, s_min)
@@ -1409,7 +1769,7 @@ def allocate_with_min(initial_alloc, counts, max_samples):
 
         if total_rem_avail_local > 0 and remaining_local > 0:  # Only proceed if there is capacity to distribute
             float_add_local = {
-                c: (remaining_local * rem_avail_local[c] / total_rem_avail_local) for c in counts.index
+                c: remaining_local * rem_avail_local[c] / total_rem_avail_local for c in counts.index
             }  # Proportional fractional add
             add_alloc_local = {c: int(float_add_local[c]) for c in counts.index}  # Base integer additional allocation
             assigned_local = sum(add_alloc_local.values())  # Sum of base additional allocations
@@ -1452,7 +1812,7 @@ def proportional_alloc(counts, max_samples):
     try:  # Wrap full function logic to ensure production-safe monitoring
         total_local = int(counts.sum())  # Total samples available across classes
         float_alloc_local = {
-            c: (max_samples * int(counts[c]) / total_local) for c in counts.index
+            c: max_samples * int(counts[c]) / total_local for c in counts.index
         }  # Fractional proportional allocation
         base_alloc_local = {c: int(float_alloc_local[c]) for c in counts.index}  # Base integer allocation
         assigned_local = sum(base_alloc_local.values())  # Sum of base allocations
@@ -1468,7 +1828,9 @@ def proportional_alloc(counts, max_samples):
                 base_alloc_local[c] += 1  # Increment base allocation
                 leftover_local -= 1  # Decrement leftover
 
-        final_alloc_local = {c: min(int(counts[c]), base_alloc_local[c]) for c in counts.index}  # Cap by class availability
+        final_alloc_local = {
+            c: min(int(counts[c]), base_alloc_local[c]) for c in counts.index
+        }  # Cap by class availability
 
         return final_alloc_local  # Return proportional allocations
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1590,7 +1952,9 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
         if df is None:  # Verify that a valid DataFrame was provided
             return None, None  # Abort when no DataFrame is available
 
-        cleaned = preprocess_dataframe(df, remove_zero_variance=False)  # Apply basic cleaning without removing zero-variance columns
+        cleaned = preprocess_dataframe(
+            df, remove_zero_variance=False
+        )  # Apply basic cleaning without removing zero-variance columns
         if cleaned is None:  # Verify preprocessing did not fail
             return None, None  # Abort if preprocessing produced no valid output
 
@@ -1599,12 +1963,16 @@ def prepare_numeric_dataset_from_df(df, sample_size=5000, random_state=42):
             del cleaned  # Release cleaned DataFrame before returning from failed coercion path
             return None, None  # Abort when no numeric columns could be obtained
 
-        numeric_df = fill_replace_and_drop(numeric_df)  # Replace infinities, drop all-NaN columns and fill remaining NaNs
+        numeric_df = fill_replace_and_drop(
+            numeric_df
+        )  # Replace infinities, drop all-NaN columns and fill remaining NaNs
         if numeric_df is None:  # Verify fill and drop did not fail
             del cleaned  # Release cleaned DataFrame before returning from failed numeric cleanup path
             return None, None  # Abort when numeric frame became invalid after cleaning
 
-        if numeric_df.shape[0] == 0 or numeric_df.shape[1] == 0:  # Verify numeric frame is not empty after all cleaning steps
+        if (
+            numeric_df.shape[0] == 0 or numeric_df.shape[1] == 0
+        ):  # Verify numeric frame is not empty after all cleaning steps
             del numeric_df  # Release empty numeric DataFrame before returning
             del cleaned  # Release cleaned DataFrame before returning
             return None, None  # Abort when no usable rows or columns remain
@@ -1672,7 +2040,9 @@ def allocate_remaining_budget(counts, allocations, remaining_budget):
         total_extras = sum(extras.values())  # Total extra samples available
 
         if total_extras > 0:  # Only proceed if there are extras to allocate
-            float_alloc = {cls: remaining_budget * extras[cls] / total_extras for cls in extras}  # Fractional allocation
+            float_alloc = {
+                cls: remaining_budget * extras[cls] / total_extras for cls in extras
+            }  # Fractional allocation
             base_alloc = {cls: int(float_alloc[cls]) for cls in float_alloc}  # Base integer allocation
 
             assigned = sum(base_alloc.values())  # Sum of base allocations
@@ -1726,7 +2096,9 @@ def compute_class_aware_allocations(labels, sample_size, min_class_size=50):
         remaining_budget = int(sample_size - sum(allocations.values()))  # Remaining samples to allocate
 
         if remaining_budget > 0:  # If there is remaining budget
-            allocations = allocate_remaining_budget(counts, allocations, remaining_budget)  # Distribute remaining budget
+            allocations = allocate_remaining_budget(
+                counts, allocations, remaining_budget
+            )  # Distribute remaining budget
 
         total_alloc = sum(allocations.values())  # Total allocated samples
         if total_alloc > sample_size:  # Safety verification to reduce overallocation
@@ -1804,13 +2176,18 @@ def downsample_with_class_awareness(numeric_df, labels, sample_size, random_stat
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         if labels is None:  # No labels available -> random sampling
-            return numeric_df.sample(n=sample_size, random_state=random_state), None  # Return random sample and no labels
+            return (
+                numeric_df.sample(n=sample_size, random_state=random_state),
+                None,
+            )  # Return random sample and no labels
 
         try:  # Try class-aware downsampling
             allocations = compute_class_aware_allocations(
                 labels, sample_size, min_class_size=50
             )  # Compute per-class allocations
-            selected_idx = sample_by_class_allocation(labels, allocations, random_state)  # Sample indices per allocations
+            selected_idx = sample_by_class_allocation(
+                labels, allocations, random_state
+            )  # Sample indices per allocations
 
             if not selected_idx:  # If selection failed or empty
                 return numeric_df.sample(n=sample_size, random_state=random_state), None  # Fallback to random sampling
@@ -1820,7 +2197,10 @@ def downsample_with_class_awareness(numeric_df, labels, sample_size, random_stat
                 labels.loc[selected_idx].reset_index(drop=True),
             )  # Return downsampled DataFrame and labels
         except Exception:  # On any error, fallback to random sampling
-            return numeric_df.sample(n=sample_size, random_state=random_state), None  # Return random sample and no labels
+            return (
+                numeric_df.sample(n=sample_size, random_state=random_state),
+                None,
+            )  # Return random sample and no labels
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -1877,10 +2257,10 @@ def sanitize_plot_text(text: str) -> str:
     :param text: Original text string.
     :return: Sanitized text string.
     """
-    
+
     if text is None:  # Handle None inputs gracefully
         return ""  # Return empty string for None inputs
-    
+
     try:  # Try explicit replacements and UTF-8 normalization
         sanitized = str(text).replace("\x96", "-")  # Replace CP1252 EN DASH with ASCII hyphen
         sanitized = sanitized.replace("–", "-")  # Replace Unicode EN DASH with ASCII hyphen
@@ -1915,7 +2295,10 @@ def save_tsne_plot(X_emb, labels, output_path, title):
         target_height_px = 2160  # Desired height in pixels for the output image (e.g., 2160 for 4K UHD)
         dpi_given = 1000  # High DPI to ensure the output image has the desired pixel dimensions when saved
 
-        figsize = (target_width_px / float(dpi_given), target_height_px / float(dpi_given))  # Calculate figure size in inches to achieve target pixel dimensions at the given DPI
+        figsize = (
+            target_width_px / float(dpi_given),
+            target_height_px / float(dpi_given),
+        )  # Calculate figure size in inches to achieve target pixel dimensions at the given DPI
         fig = plt.figure(figsize=figsize)  # Create matplotlib figure (DPI preserved by savefig)
 
         try:  # Try plotting and saving to ensure figure is closed even if an error occurs
@@ -1925,10 +2308,17 @@ def save_tsne_plot(X_emb, labels, output_path, title):
                 unique = list(labels_ser.unique())  # Unique class labels (preserve order)
                 for cls in unique:  # Plot each class separately
                     mask = labels_ser == cls  # Boolean mask for class
-                    plt.scatter(X_emb[mask, 0], X_emb[mask, 1], label=sanitize_plot_text(f"{cls} ({int(cast(Any, counts.get(cls, 0)))})"), s=8)  # Scatter plot for class with sanitized count label
+                    plt.scatter(
+                        X_emb[mask, 0],
+                        X_emb[mask, 1],
+                        label=sanitize_plot_text(f"{cls} ({int(cast(Any, counts.get(cls, 0)))})"),
+                        s=8,
+                    )  # Scatter plot for class with sanitized count label
                 plt.legend(markerscale=2, fontsize="small")  # Add legend for classes
                 try:  # Try to add counts text box
-                    counts_text = "\n".join([f"{str(c)}: {int(counts[c])}" for c in counts.index])  # Prepare counts text
+                    counts_text = "\n".join(
+                        [f"{str(c)}: {int(counts[c])}" for c in counts.index]
+                    )  # Prepare counts text
                     counts_text = sanitize_plot_text(counts_text)  # Sanitize counts text before rendering
                     fig.text(
                         0.99,
@@ -1994,7 +2384,9 @@ def save_tsne_3d_plot(X_emb, labels, output_path, title):
                     X_emb[mask, 0],
                     X_emb[mask, 1],
                     X_emb[mask, 2],
-                    label=sanitize_plot_text(f"{cls} ({int(cast(Any, counts.get(cls, 0)))})"),  # Sanitize class label before passing to matplotlib
+                    label=sanitize_plot_text(
+                        f"{cls} ({int(cast(Any, counts.get(cls, 0)))})"
+                    ),  # Sanitize class label before passing to matplotlib
                     s=8,
                 )  # 3D scatter plot for class with count in label
             ax.legend(markerscale=2, fontsize="small")  # Add legend for classes
@@ -2033,7 +2425,9 @@ def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n
     verbose_output(
         f"{BackgroundColors.GREEN}Computing 2D t-SNE embedding for: {BackgroundColors.CYAN}{base}{Style.RESET_ALL}"
     )  # Announce 2D t-SNE computation start
-    X_emb_2d = initialize_and_fit_tsne(X, n_components=2, perplexity=perplexity, n_iter=n_iter, random_state=random_state)  # Compute the 2D t-SNE embedding
+    X_emb_2d = initialize_and_fit_tsne(
+        X, n_components=2, perplexity=perplexity, n_iter=n_iter, random_state=random_state
+    )  # Compute the 2D t-SNE embedding
     out_name_2d = f"TSNE_2D_{base}.png"  # Build the 2D output PNG filename
     out_path_2d = os.path.join(output_dir, out_name_2d)  # Construct the full absolute path for the 2D PNG
     save_tsne_plot(X_emb_2d, labels, out_path_2d, f"t-SNE 2D: {base}")  # Create and save the 2D scatter plot
@@ -2044,7 +2438,9 @@ def generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n
     verbose_output(
         f"{BackgroundColors.GREEN}Computing 3D t-SNE embedding for: {BackgroundColors.CYAN}{base}{Style.RESET_ALL}"
     )  # Announce 3D t-SNE computation start
-    X_emb_3d = initialize_and_fit_tsne(X, n_components=3, perplexity=perplexity, n_iter=n_iter, random_state=random_state)  # Compute the 3D t-SNE embedding
+    X_emb_3d = initialize_and_fit_tsne(
+        X, n_components=3, perplexity=perplexity, n_iter=n_iter, random_state=random_state
+    )  # Compute the 3D t-SNE embedding
     out_name_3d = f"TSNE_3D_{base}.png"  # Build the 3D output PNG filename
     out_path_3d = os.path.join(output_dir, out_name_3d)  # Construct the full absolute path for the 3D PNG
     save_tsne_3d_plot(X_emb_3d, labels, out_path_3d, f"t-SNE 3D: {base}")  # Create and save the 3D scatter plot
@@ -2067,8 +2463,12 @@ def resolve_tsne_output_directory(filepath, output_dir, config):
 
     if output_dir is None:  # Verify when no explicit directory was provided by the caller
         cfg = config or get_default_config()  # Load the default config when no external config was passed
-        tsne_subdir = cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")  # Read the configured t-SNE subdirectory name with fallback
-        output_dir = os.path.join(os.path.dirname(os.path.abspath(filepath)), tsne_subdir)  # Build the output path relative to the dataset's directory
+        tsne_subdir = cfg.get("paths", {}).get(
+            "data_separability_subdir", "Data_Separability"
+        )  # Read the configured t-SNE subdirectory name with fallback
+        output_dir = os.path.join(
+            os.path.dirname(os.path.abspath(filepath)), tsne_subdir
+        )  # Build the output path relative to the dataset's directory
     os.makedirs(output_dir, exist_ok=True)  # Create the output directory and any missing parents if they do not exist
     return output_dir  # Return the resolved and created output directory path
 
@@ -2108,7 +2508,8 @@ def generate_tsne_plot(
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Generating t-SNE plots (2D and 3D) for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Generating t-SNE plots (2D and 3D) for:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output start message for t-SNE generation
 
         try:  # Main try-catch block for overall failure handling
@@ -2129,11 +2530,15 @@ def generate_tsne_plot(
             if n_rows <= max(3, int(perplexity) + 1):  # Verifies t-SNE feasibility
                 return None, None  # Abort if too few samples for t-SNE
 
-            output_dir = resolve_tsne_output_directory(filepath, output_dir, config)  # Resolve output directory from explicit path or config and create it
+            output_dir = resolve_tsne_output_directory(
+                filepath, output_dir, config
+            )  # Resolve output directory from explicit path or config and create it
 
             base = os.path.splitext(os.path.basename(filepath))[0]  # Base filename
-            
-            out_name_2d, out_name_3d = generate_and_save_tsne_embeddings(X, labels, base, output_dir, perplexity, n_iter, random_state)  # Compute and save 2D and 3D t-SNE embeddings as PNG plots
+
+            out_name_2d, out_name_3d = generate_and_save_tsne_embeddings(
+                X, labels, base, output_dir, perplexity, n_iter, random_state
+            )  # Compute and save 2D and 3D t-SNE embeddings as PNG plots
 
             try:  # Try to delete DataFrame to free memory
                 del numeric_df  # Free numeric DataFrame
@@ -2151,7 +2556,9 @@ def generate_tsne_plot(
 
             return out_name_2d, out_name_3d  # Return both saved filenames
         except Exception as e:  # Catch-all failure
-            print(f"{BackgroundColors.RED}t-SNE generation failed for {filepath}: {e}{Style.RESET_ALL}")  # Verbose error
+            print(
+                f"{BackgroundColors.RED}t-SNE generation failed for {filepath}: {e}{Style.RESET_ALL}"
+            )  # Verbose error
             return None, None  # Indicate failure
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2167,7 +2574,7 @@ def get_augmented_sample_count(original_csv_path, config=None) -> int:
     :param config: Optional configuration dictionary for resolving augmentation directory paths.
     :return: Total number of augmented samples found, or 0 when no augmentation is present.
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         p = Path(original_csv_path)  # Convert original CSV path to a Path object
 
@@ -2183,35 +2590,57 @@ def get_augmented_sample_count(original_csv_path, config=None) -> int:
                 except Exception:  # Ignore errors when loading config to preserve fallback behavior
                     cfg = {}  # Reset config to empty dict on read failure
 
-        data_aug_dir = cfg.get("paths", {}).get("data_augmentation_dir", "Data_Augmentation")  # Resolve augmentation base directory from config
-        data_aug_sample_dir = cfg.get("paths", {}).get("data_augmentation_sample_dir", "Samples")  # Resolve augmentation samples subdirectory from config
-        results_suffix = cfg.get("execution", {}).get("results_suffix", "_data_augmented")  # Resolve results suffix from config
+        data_aug_dir = cfg.get("paths", {}).get(
+            "data_augmentation_dir", "Data_Augmentation"
+        )  # Resolve augmentation base directory from config
+        data_aug_sample_dir = cfg.get("paths", {}).get(
+            "data_augmentation_sample_dir", "Samples"
+        )  # Resolve augmentation samples subdirectory from config
+        results_suffix = cfg.get("execution", {}).get(
+            "results_suffix", "_data_augmented"
+        )  # Resolve results suffix from config
 
-        aug_dir = p.parent / data_aug_dir / data_aug_sample_dir  # Build full augmentation directory path using both config variables
+        aug_dir = (
+            p.parent / data_aug_dir / data_aug_sample_dir
+        )  # Build full augmentation directory path using both config variables
 
-        candidate = aug_dir / f"{p.stem}{results_suffix}{p.suffix}"  # Build candidate augmented CSV path using full directory and stem
+        candidate = (
+            aug_dir / f"{p.stem}{results_suffix}{p.suffix}"
+        )  # Build candidate augmented CSV path using full directory and stem
 
-        if candidate.exists() and candidate.is_file() and candidate.suffix.lower() == ".csv":  # Verify augmented CSV exists, is a file, and has .csv extension
+        if (
+            candidate.exists() and candidate.is_file() and candidate.suffix.lower() == ".csv"
+        ):  # Verify augmented CSV exists, is a file, and has .csv extension
             try:  # Attempt chunked reading to avoid loading the entire augmented CSV into memory
                 total_rows = 0  # Initialize row counter for incremental chunk accumulation
                 try:  # Attempt chunked UTF-8 read to avoid loading the entire augmented CSV into memory
-                    for chunk in pd.read_csv(candidate, encoding="utf-8", chunksize=10000):  # Read fixed-size chunks to limit peak RAM usage per file
+                    for chunk in pd.read_csv(
+                        candidate, encoding="utf-8", chunksize=10000
+                    ):  # Read fixed-size chunks to limit peak RAM usage per file
                         total_rows += len(chunk)  # Accumulate row count from each individual chunk
                         del chunk  # Release each chunk immediately after counting to free memory
                 except UnicodeDecodeError:  # Handle UTF-8 decode failures specifically
                     total_rows = 0  # Reset counter before retrying with fallback encoding
                     try:  # Attempt chunked Latin-1 read as first fallback for legacy CSVs
-                        for chunk in pd.read_csv(candidate, encoding="latin1", chunksize=10000):  # Read fixed-size chunks using Latin-1 encoding
+                        for chunk in pd.read_csv(
+                            candidate, encoding="latin1", chunksize=10000
+                        ):  # Read fixed-size chunks using Latin-1 encoding
                             total_rows += len(chunk)  # Accumulate row count from each individual chunk
                             del chunk  # Release each chunk immediately after counting to free memory
                     except UnicodeDecodeError:  # Handle Latin-1 decode failures specifically
                         total_rows = 0  # Reset counter before retrying with CP1252 encoding
-                        for chunk in pd.read_csv(candidate, encoding="cp1252", chunksize=10000):  # Read fixed-size chunks using CP1252 encoding as final fallback
+                        for chunk in pd.read_csv(
+                            candidate, encoding="cp1252", chunksize=10000
+                        ):  # Read fixed-size chunks using CP1252 encoding as final fallback
                             total_rows += len(chunk)  # Accumulate row count from each individual chunk
                             del chunk  # Release each chunk immediately after counting to free memory
-                return int(total_rows) if total_rows > 0 else 0  # Return total accumulated row count when read successfully
+                return (
+                    int(total_rows) if total_rows > 0 else 0
+                )  # Return total accumulated row count when read successfully
             except Exception as e:  # Raise RuntimeError when augmented CSV cannot be read
-                raise RuntimeError(f"Failed to read augmented CSV '{candidate}': {e}")  # Propagate as RuntimeError with context
+                raise RuntimeError(
+                    f"Failed to read augmented CSV '{candidate}': {e}"
+                )  # Propagate as RuntimeError with context
 
         return 0  # Return 0 when no augmented CSV was found for this dataset
     except Exception:  # Re-raise all exceptions to preserve original failure semantics
@@ -2225,7 +2654,7 @@ def format_percentage(p: float) -> str:
     :param p: Float value to format.
     :return: Formatted percentage string.
     """
-    
+
     string = f"{p:.4f}"  # Format with 4 decimal places
     string = string.rstrip("0").rstrip(".") if "." in string else string  # Trim trailing zeros and dot
     return string  # Return the cleaned percentage string
@@ -2259,7 +2688,9 @@ def build_class_distribution_string(counts: "pd.Series") -> str:
             pct_str = format_percentage(pct)  # Format percentage to trimmed string representation
             parts.append(f"{cls_key}: {int(cnt)} ({pct_str}%)")  # Append formatted entry to parts list
 
-        return "{" + ", ".join(parts) + "}" if parts else ""  # Join parts into final dictionary-like string or return empty string
+        return (
+            "{" + ", ".join(parts) + "}" if parts else ""
+        )  # Join parts into final dictionary-like string or return empty string
     except Exception as e:
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2304,7 +2735,9 @@ def extract_classes_and_distribution(df: "pd.DataFrame") -> tuple:
         classes_list = [str(x) for x in counts_sorted.index.tolist()]  # Convert index values to strings
         classes_str = ", ".join(classes_list) if classes_list else ""  # Comma-separated classes string or empty string
 
-        class_dist_str = build_class_distribution_string(counts_sorted)  # Build class distribution string in the exact format used in reports
+        class_dist_str = build_class_distribution_string(
+            counts_sorted
+        )  # Build class distribution string in the exact format used in reports
 
         return found_col, classes_str, class_dist_str  # Return detected label col and formatted class info
     except Exception as e:  # Preserve exception reporting pattern
@@ -2327,9 +2760,13 @@ def get_process_cpu_usage(process: psutil.Process) -> tuple[int, int, float]:
 
     total_cpu_cores = os.cpu_count() or 1  # Detect total system logical CPU cores
 
-    cpu_affinity = process.cpu_affinity() if hasattr(process, "cpu_affinity") else None  # Retrieve CPU affinity if available
+    cpu_affinity = (
+        process.cpu_affinity() if hasattr(process, "cpu_affinity") else None
+    )  # Retrieve CPU affinity if available
 
-    used_cpu_cores = len(cpu_affinity) if cpu_affinity else total_cpu_cores  # Estimate active/assigned cores or fallback to total
+    used_cpu_cores = (
+        len(cpu_affinity) if cpu_affinity else total_cpu_cores
+    )  # Estimate active/assigned cores or fallback to total
 
     return used_cpu_cores, total_cpu_cores, cpu_percent  # Return CPU usage metrics
 
@@ -2389,15 +2826,17 @@ def report_resources_usage(stage: str, filepath: str) -> tuple[int, int, float, 
     used_cpu_cores, total_cpu_cores, cpu_percent = get_process_cpu_usage(process)  # Retrieve CPU metrics
 
     verbose_output(
-        f"{BackgroundColors.YELLOW}[MEMORY]{Style.RESET_ALL} {stage} {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}: "
-        f"{cpu_percent:.2f}% CPU using {used_cpu_cores}/{total_cpu_cores} cores | "
-        f"{mem_value:.2f} {mem_unit} ({percent:.4f}%) RAM."
+        f"{BackgroundColors.YELLOW}[MEMORY]{Style.RESET_ALL} {stage}"
+        f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}: {cpu_percent:.2f}% CPU using"
+        f" {used_cpu_cores}/{total_cpu_cores} cores | {mem_value:.2f} {mem_unit} ({percent:.4f}%) RAM."
     )  # Print CPU first, then memory usage with structured format
 
     return mem_bytes, total_bytes, percent, used_cpu_cores, total_cpu_cores, cpu_percent  # Return full resource metrics
 
 
-def get_dataset_file_info(filepath, df=None, low_memory=None, current_batch: Optional[int] = None, total_batches: Optional[int] = None):
+def get_dataset_file_info(
+    filepath, df=None, low_memory=None, current_batch: Optional[int] = None, total_batches: Optional[int] = None
+):
     """
     Extract dataset information from a CSV file and return it as a dictionary.
 
@@ -2417,103 +2856,188 @@ def get_dataset_file_info(filepath, df=None, low_memory=None, current_batch: Opt
             batch_suffix = f" [Batch {current_batch}]"  # Append only current batch index
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Extracting dataset information from: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}{batch_suffix}"
+            f"{BackgroundColors.GREEN}Extracting dataset information from:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}{batch_suffix}"
         )  # Output start message for dataset info extraction with batch context
-        send_telegram_message(TELEGRAM_BOT, [f"Extracting dataset information from: {os.path.basename(filepath)}{batch_suffix}"])  # Send Telegram notification indicating start with batch context
-        
-        mem_before, total_mem, percent_before, used_cores_before, total_cores_before, cpu_percent_before = report_resources_usage(f"Before Loading Dataset File", filepath)  # Capture full resource state before dataset load
-        
+        send_telegram_message(
+            TELEGRAM_BOT, [f"Extracting dataset information from: {os.path.basename(filepath)}{batch_suffix}"]
+        )  # Send Telegram notification indicating start with batch context
+
+        mem_before, total_mem, percent_before, used_cores_before, total_cores_before, cpu_percent_before = (
+            report_resources_usage(f"Before Loading Dataset File", filepath)
+        )  # Capture full resource state before dataset load
+
         if df is None:
             df = load_dataset(filepath, low_memory)  # Load the dataset
 
         if df is None:  # If the dataset could not be loaded
             return None  # Return None
-        
-        mem_after, total_mem_after, percent_after, used_cores_after, total_cores_after, cpu_percent_after = report_resources_usage(f"After Loading Dataset File", filepath)  # Capture full resource state after dataset load
+
+        mem_after, total_mem_after, percent_after, used_cores_after, total_cores_after, cpu_percent_after = (
+            report_resources_usage(f"After Loading Dataset File", filepath)
+        )  # Capture full resource state after dataset load
 
         original_num_rows = len(df)  # Capture original number of rows immediately after read
         original_num_features = df.shape[1] if hasattr(df, "shape") else 0  # Capture original feature count
 
         nan_mask = df.isna().any(axis=1)  # Build boolean mask for rows containing any NaN/null values
-        rows_after_nan_removal = int(np.asarray(~nan_mask).sum())  # Capture rows remaining after NaN/null filtering via mask count
-        removed_rows_nan = original_num_rows - rows_after_nan_removal  # Compute removed row count due to NaN/null filtering
+        rows_after_nan_removal = int(
+            np.asarray(~nan_mask).sum()
+        )  # Capture rows remaining after NaN/null filtering via mask count
+        removed_rows_nan = (
+            original_num_rows - rows_after_nan_removal
+        )  # Compute removed row count due to NaN/null filtering
         removed_rows_nan = removed_rows_nan if removed_rows_nan >= 0 else 0  # Clamp negative values to zero for safety
         if original_num_rows > 0:  # Verify original row count is non-zero before percentage division
-            removed_rows_nan_proportion = round(removed_rows_nan / float(original_num_rows), 6)  # Compute rounded removed-row proportion for NaN/null filtering
+            removed_rows_nan_proportion = round(
+                removed_rows_nan / float(original_num_rows), 6
+            )  # Compute rounded removed-row proportion for NaN/null filtering
         else:  # Handle zero-row datasets without division
             removed_rows_nan_proportion = 0.0  # Set removed-row proportion to zero when no rows are present
 
-        numeric_cols_after_nan = df.select_dtypes(include=["number"]).columns  # Identify numeric columns to detect infinite values after NaN removal
+        numeric_cols_after_nan = df.select_dtypes(
+            include=["number"]
+        ).columns  # Identify numeric columns to detect infinite values after NaN removal
         if len(numeric_cols_after_nan) > 0:  # Only compute infinite masks when numeric columns exist
-            inf_mask_after_nan = df[numeric_cols_after_nan].isin([np.inf, -np.inf]).any(axis=1)  # Identify rows with any +/-inf in numeric columns
+            inf_mask_after_nan = (
+                df[numeric_cols_after_nan].isin([np.inf, -np.inf]).any(axis=1)
+            )  # Identify rows with any +/-inf in numeric columns
         else:  # When no numeric columns exist
             inf_mask_after_nan = pd.Series([False] * len(df), index=df.index)  # Create false mask to avoid errors
         valid_nan_mask = ~nan_mask  # Build non-NaN mask to reuse across metric computations
         valid_inf_mask = ~inf_mask_after_nan  # Build non-infinite mask to reuse across metric computations
-        valid_nan_inf_mask = valid_nan_mask & valid_inf_mask  # Combine masks to represent rows surviving NaN and infinite filtering
-        rows_after_nan_inf_removal = int(np.asarray(valid_nan_inf_mask).sum())  # Capture rows remaining after NaN+infinite filtering
-        removed_rows_inf = rows_after_nan_removal - rows_after_nan_inf_removal  # Compute rows removed due to infinite filtering specifically
-        rows_after_inf_removal = rows_after_nan_inf_removal  # Record rows after infinite removal (applied after NaN removal)
-        removed_rows_nan_inf = original_num_rows - rows_after_nan_inf_removal  # Compute total rows removed by NaN+infinite filtering combined
-        removed_rows_nan_inf = removed_rows_nan_inf if removed_rows_nan_inf >= 0 else 0  # Clamp negative values to zero for safety
+        valid_nan_inf_mask = (
+            valid_nan_mask & valid_inf_mask
+        )  # Combine masks to represent rows surviving NaN and infinite filtering
+        rows_after_nan_inf_removal = int(
+            np.asarray(valid_nan_inf_mask).sum()
+        )  # Capture rows remaining after NaN+infinite filtering
+        removed_rows_inf = (
+            rows_after_nan_removal - rows_after_nan_inf_removal
+        )  # Compute rows removed due to infinite filtering specifically
+        rows_after_inf_removal = (
+            rows_after_nan_inf_removal  # Record rows after infinite removal (applied after NaN removal)
+        )
+        removed_rows_nan_inf = (
+            original_num_rows - rows_after_nan_inf_removal
+        )  # Compute total rows removed by NaN+infinite filtering combined
+        removed_rows_nan_inf = (
+            removed_rows_nan_inf if removed_rows_nan_inf >= 0 else 0
+        )  # Clamp negative values to zero for safety
         if original_num_rows > 0:  # Verify original row count is non-zero before percentage division
-            removed_rows_nan_inf_proportion = round(removed_rows_nan_inf / float(original_num_rows), 6)  # Compute rounded removed-row proportion for NaN+infinite filtering
+            removed_rows_nan_inf_proportion = round(
+                removed_rows_nan_inf / float(original_num_rows), 6
+            )  # Compute rounded removed-row proportion for NaN+infinite filtering
         else:  # Handle zero-row datasets without division
             removed_rows_nan_inf_proportion = 0.0  # Set removed-row proportion to zero when no rows are present
 
-        numeric_cols_after_nan_inf = numeric_cols_after_nan  # Reuse numeric columns for zero-variance analysis after NaN+inf removals
+        numeric_cols_after_nan_inf = (
+            numeric_cols_after_nan  # Reuse numeric columns for zero-variance analysis after NaN+inf removals
+        )
         zero_var_cols = []  # Initialize zero-variance feature list
         if len(numeric_cols_after_nan_inf) > 0:  # Verify numeric features are available before variance computation
-            df_after_nan_inf_numeric = df.loc[valid_nan_inf_mask, numeric_cols_after_nan_inf]  # Materialize filtered numeric frame only for variance computation
-            variances_after_nan_inf = df_after_nan_inf_numeric.var(axis=0, ddof=0)  # Compute variance for each numeric feature after NaN+inf filtering
-            zero_var_cols = variances_after_nan_inf[variances_after_nan_inf == 0].index.tolist()  # Collect numeric features with zero variance
+            df_after_nan_inf_numeric = df.loc[
+                valid_nan_inf_mask, numeric_cols_after_nan_inf
+            ]  # Materialize filtered numeric frame only for variance computation
+            variances_after_nan_inf = df_after_nan_inf_numeric.var(
+                axis=0, ddof=0
+            )  # Compute variance for each numeric feature after NaN+inf filtering
+            zero_var_cols = variances_after_nan_inf[
+                variances_after_nan_inf == 0
+            ].index.tolist()  # Collect numeric features with zero variance
             del df_after_nan_inf_numeric  # Release filtered numeric frame immediately after variance computation
             del variances_after_nan_inf  # Release variance series immediately after extracting zero-variance column names
-        removed_zero_variance_features = len(zero_var_cols)  # Capture number of removed zero-variance numerical features
+        removed_zero_variance_features = len(
+            zero_var_cols
+        )  # Capture number of removed zero-variance numerical features
         if original_num_features > 0:  # Verify original feature count is non-zero before percentage division
-            removed_zero_variance_features_proportion = round(removed_zero_variance_features / float(original_num_features), 6)  # Compute rounded removed-feature proportion for zero-variance removal
+            removed_zero_variance_features_proportion = round(
+                removed_zero_variance_features / float(original_num_features), 6
+            )  # Compute rounded removed-feature proportion for zero-variance removal
         else:  # Handle zero-feature datasets without division
-            removed_zero_variance_features_proportion = 0.0  # Set removed-feature proportion to zero when no features are present
+            removed_zero_variance_features_proportion = (
+                0.0  # Set removed-feature proportion to zero when no features are present
+            )
 
         dropped_non_informative_features = 0  # Preserve current behavior because non-informative identifier/metadata dropping is not applied in this module
         if original_num_features > 0:  # Verify original feature count is non-zero before percentage division
-            dropped_non_informative_features_proportion = round(dropped_non_informative_features / float(original_num_features), 6)  # Compute rounded dropped-feature proportion for identifier/metadata step
+            dropped_non_informative_features_proportion = round(
+                dropped_non_informative_features / float(original_num_features), 6
+            )  # Compute rounded dropped-feature proportion for identifier/metadata step
         else:  # Handle zero-feature datasets without division
-            dropped_non_informative_features_proportion = 0.0  # Set dropped-feature proportion to zero when no features are present
+            dropped_non_informative_features_proportion = (
+                0.0  # Set dropped-feature proportion to zero when no features are present
+            )
 
-        features_after_zero_variance_removal = int(df.shape[1]) - int(removed_zero_variance_features)  # Compute feature count after zero-variance removal using original feature count baseline
-        features_after_zero_variance_removal = features_after_zero_variance_removal if features_after_zero_variance_removal >= 0 else 0  # Clamp negative values to zero for safety
+        features_after_zero_variance_removal = int(df.shape[1]) - int(
+            removed_zero_variance_features
+        )  # Compute feature count after zero-variance removal using original feature count baseline
+        features_after_zero_variance_removal = (
+            features_after_zero_variance_removal if features_after_zero_variance_removal >= 0 else 0
+        )  # Clamp negative values to zero for safety
 
         cleaned_df = preprocess_dataframe(df)  # Preprocess the DataFrame
         del df  # Release original DataFrame local reference to reduce memory footprint after preprocessing produces the cleaned copy
 
         rows_after_preprocessing = len(cleaned_df)  # Capture rows after preprocessing
-        features_after_preprocessing = cleaned_df.shape[1] if hasattr(cleaned_df, "shape") else 0  # Capture features after preprocessing
-        preprocessing_step_metrics = cleaned_df.attrs.get("preprocessing_metrics", {}) if hasattr(cleaned_df, "attrs") else {}  # Capture structured preprocessing step metrics from DataFrame metadata
+        features_after_preprocessing = (
+            cleaned_df.shape[1] if hasattr(cleaned_df, "shape") else 0
+        )  # Capture features after preprocessing
+        preprocessing_step_metrics = (
+            cleaned_df.attrs.get("preprocessing_metrics", {}) if hasattr(cleaned_df, "attrs") else {}
+        )  # Capture structured preprocessing step metrics from DataFrame metadata
 
-        label_col, classes_str, class_dist_str = extract_classes_and_distribution(cleaned_df)  # Identify label column and extract classes/distribution
+        label_col, classes_str, class_dist_str = extract_classes_and_distribution(
+            cleaned_df
+        )  # Identify label column and extract classes/distribution
         n_samples, n_features, n_numeric, n_int, n_categorical, n_other, categorical_cols_str = summarize_features(
             cleaned_df
         )  # Summarize features
         missing_summary = summarize_missing_values(cleaned_df)  # Summarize missing values
 
-        num_labels, labels_list = extract_labels_info(cleaned_df)  # Extract number of unique labels and the sorted labels list
+        num_labels, labels_list = extract_labels_info(
+            cleaned_df
+        )  # Extract number of unique labels and the sorted labels list
 
         labels_list_str = format_labels_list(labels_list)  # Format labels list into stable string for CSV inclusion
 
-        raw_class_counts = cleaned_df[label_col].value_counts().to_dict() if label_col and label_col in cleaned_df.columns else {}  # Extract raw per-class count dict for per-batch aggregation
-        raw_missing_count_by_col = {col: int(cnt) for col, cnt in cleaned_df.isnull().sum().items()}  # Extract raw per-column missing count dict for per-batch aggregation
+        raw_class_counts = (
+            cleaned_df[label_col].value_counts().to_dict() if label_col and label_col in cleaned_df.columns else {}
+        )  # Extract raw per-class count dict for per-batch aggregation
+        raw_missing_count_by_col = {
+            col: int(cnt) for col, cnt in cleaned_df.isnull().sum().items()
+        }  # Extract raw per-column missing count dict for per-batch aggregation
 
-        feature_view_df = cleaned_df.drop(columns=[label_col], errors="ignore") if label_col else cleaned_df  # Build feature-only frame by excluding the label column when available
-        numeric_feature_view = feature_view_df.select_dtypes(include=["number"])  # Extract numeric features for cast-to-float64/int64 accounting
-        categorical_feature_view = feature_view_df.select_dtypes(exclude=["number"])  # Extract non-numeric features for categorical encoding accounting
-        features_cast_to_float64_int64 = int((~numeric_feature_view.dtypes.isin([np.dtype("float64"), np.dtype("int64")])).sum()) if not numeric_feature_view.empty else 0  # Count numeric features whose dtypes differ from float64/int64
-        features_encoded_categorical = int(categorical_feature_view.shape[1])  # Count categorical features that require ordinal or one-hot encoding
-        features_transformed_for_experiment = int(features_cast_to_float64_int64) + int(features_encoded_categorical)  # Compute total transformed feature count for experiment-level preprocessing
-        if features_after_preprocessing > 0:  # Verify post-preprocessing feature count is non-zero before percentage division
-            features_transformed_for_experiment_proportion = round(features_transformed_for_experiment / float(features_after_preprocessing), 6)  # Compute rounded transformed-feature proportion after preprocessing
+        feature_view_df = (
+            cleaned_df.drop(columns=[label_col], errors="ignore") if label_col else cleaned_df
+        )  # Build feature-only frame by excluding the label column when available
+        numeric_feature_view = feature_view_df.select_dtypes(
+            include=["number"]
+        )  # Extract numeric features for cast-to-float64/int64 accounting
+        categorical_feature_view = feature_view_df.select_dtypes(
+            exclude=["number"]
+        )  # Extract non-numeric features for categorical encoding accounting
+        features_cast_to_float64_int64 = (
+            int((~numeric_feature_view.dtypes.isin([np.dtype("float64"), np.dtype("int64")])).sum())
+            if not numeric_feature_view.empty
+            else 0
+        )  # Count numeric features whose dtypes differ from float64/int64
+        features_encoded_categorical = int(
+            categorical_feature_view.shape[1]
+        )  # Count categorical features that require ordinal or one-hot encoding
+        features_transformed_for_experiment = int(features_cast_to_float64_int64) + int(
+            features_encoded_categorical
+        )  # Compute total transformed feature count for experiment-level preprocessing
+        if (
+            features_after_preprocessing > 0
+        ):  # Verify post-preprocessing feature count is non-zero before percentage division
+            features_transformed_for_experiment_proportion = round(
+                features_transformed_for_experiment / float(features_after_preprocessing), 6
+            )  # Compute rounded transformed-feature proportion after preprocessing
         else:  # Handle zero-feature datasets without division
-            features_transformed_for_experiment_proportion = 0.0  # Set transformed-feature proportion to zero when no features are present
+            features_transformed_for_experiment_proportion = (
+                0.0  # Set transformed-feature proportion to zero when no features are present
+            )
 
         try:  # Try to get file size in GB
             size_bytes = os.path.getsize(filepath)  # Get file size in bytes
@@ -2532,37 +3056,70 @@ def get_dataset_file_info(filepath, df=None, low_memory=None, current_batch: Opt
             "original_num_rows": original_num_rows,  # Rows immediately after reading CSV
             "rows_after_nan_removal": rows_after_nan_removal,  # Rows remaining after removing NaN/null values only
             "removed_rows_nan": removed_rows_nan,  # Rows removed by NaN/null filtering step
-            "removed_rows_nan_proportion": removed_rows_nan_proportion,  # Proportion of rows removed by NaN/null filtering step
+            "removed_rows_nan_proportion": (
+                removed_rows_nan_proportion
+            ),  # Proportion of rows removed by NaN/null filtering step
             "rows_after_inf_removal": rows_after_inf_removal,  # Rows remaining after removing infinite values only
             "removed_rows_inf": removed_rows_inf,  # Rows removed by infinite-value filtering step
-            "rows_after_nan_inf_removal": rows_after_nan_inf_removal,  # Rows remaining after removing NaN+infinite values
+            "rows_after_nan_inf_removal": (
+                rows_after_nan_inf_removal
+            ),  # Rows remaining after removing NaN+infinite values
             "removed_rows_nan_inf": removed_rows_nan_inf,  # Rows removed by combined NaN+infinite filtering step
-            "removed_rows_nan_inf_proportion": removed_rows_nan_inf_proportion,  # Proportion of rows removed by combined NaN+infinite filtering step
+            "removed_rows_nan_inf_proportion": (
+                removed_rows_nan_inf_proportion
+            ),  # Proportion of rows removed by combined NaN+infinite filtering step
             "rows_after_preprocessing": rows_after_preprocessing,  # Rows after preprocessing
             "original_num_features": original_num_features,  # Features before preprocessing
-            "features_after_zero_variance_removal": features_after_zero_variance_removal,  # Features remaining after zero-variance numerical feature removal
-            "removed_zero_variance_features": removed_zero_variance_features,  # Zero-variance numerical features removed in preprocessing
-            "removed_zero_variance_features_proportion": removed_zero_variance_features_proportion,  # Proportion of zero-variance numerical features removed
+            "features_after_zero_variance_removal": (
+                features_after_zero_variance_removal
+            ),  # Features remaining after zero-variance numerical feature removal
+            "removed_zero_variance_features": (
+                removed_zero_variance_features
+            ),  # Zero-variance numerical features removed in preprocessing
+            "removed_zero_variance_features_proportion": (
+                removed_zero_variance_features_proportion
+            ),  # Proportion of zero-variance numerical features removed
             "features_after_preprocessing": features_after_preprocessing,  # Features after preprocessing
-            "dropped_non_informative_features": dropped_non_informative_features,  # Non-informative identifier/metadata features removed in this module
-            "dropped_non_informative_features_proportion": dropped_non_informative_features_proportion,  # Proportion of non-informative identifier/metadata features removed
-            "features_transformed_for_experiment": features_transformed_for_experiment,  # Features transformed for dtype enforcement and categorical encoding per experiment
-            "features_transformed_for_experiment_proportion": features_transformed_for_experiment_proportion,  # Proportion of transformed features for dtype enforcement and categorical encoding per experiment
-            "features_cast_to_float64_int64": features_cast_to_float64_int64,  # Numeric features requiring cast to float64/int64
-            "features_encoded_categorical": features_encoded_categorical,  # Categorical features requiring ordinal or one-hot encoding
-            "preprocessing_metrics": preprocessing_step_metrics,  # Structured per-step preprocessing metrics for isolated CSV mapping
-            "Feature Types": f"{n_numeric} numeric (float64), {n_int} integer (int64), {n_categorical} categorical (object/category/bool/string), {n_other} other",
+            "dropped_non_informative_features": (
+                dropped_non_informative_features
+            ),  # Non-informative identifier/metadata features removed in this module
+            "dropped_non_informative_features_proportion": (
+                dropped_non_informative_features_proportion
+            ),  # Proportion of non-informative identifier/metadata features removed
+            "features_transformed_for_experiment": (
+                features_transformed_for_experiment
+            ),  # Features transformed for dtype enforcement and categorical encoding per experiment
+            "features_transformed_for_experiment_proportion": (
+                features_transformed_for_experiment_proportion
+            ),  # Proportion of transformed features for dtype enforcement and categorical encoding per experiment
+            "features_cast_to_float64_int64": (
+                features_cast_to_float64_int64
+            ),  # Numeric features requiring cast to float64/int64
+            "features_encoded_categorical": (
+                features_encoded_categorical
+            ),  # Categorical features requiring ordinal or one-hot encoding
+            "preprocessing_metrics": (
+                preprocessing_step_metrics
+            ),  # Structured per-step preprocessing metrics for isolated CSV mapping
+            "Feature Types": (
+                f"{n_numeric} numeric (float64), {n_int} integer (int64), {n_categorical} categorical"
+                f" (object/category/bool/string), {n_other} other"
+            ),
             "Categorical Features (object/string)": categorical_cols_str,
             "Missing Values": missing_summary,
             "Classes": classes_str,
             "Class Distribution": class_dist_str,
             "_raw_labels_list": labels_list,  # Raw labels list for per-batch aggregation
             "_raw_class_counts": raw_class_counts,  # Raw per-class count dict for per-batch aggregation
-            "_raw_missing_count_by_col": raw_missing_count_by_col,  # Raw per-column missing count dict for per-batch aggregation
+            "_raw_missing_count_by_col": (
+                raw_missing_count_by_col
+            ),  # Raw per-column missing count dict for per-batch aggregation
         }
 
         try:  # Attempt to retrieve augmented sample count for this dataset
-            aug_count = get_augmented_sample_count(filepath, None)  # Get augmented sample count from WGANGP output directory
+            aug_count = get_augmented_sample_count(
+                filepath, None
+            )  # Get augmented sample count from WGANGP output directory
         except Exception:  # Re-raise on failure to preserve original semantics
             raise  # Re-raise to preserve original failure semantics
         result["data_augmentation_samples"] = int(aug_count)  # Store integer augmented sample count in result dict
@@ -2578,8 +3135,13 @@ def get_dataset_file_info(filepath, df=None, low_memory=None, current_batch: Opt
         del categorical_feature_view  # Release categorical feature view reference after dtype accounting
         gc.collect()  # Trigger garbage collection after releasing large intermediate objects
 
-        verbose_output(f"{BackgroundColors.GREEN}Finished processing dataset: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}{batch_suffix}")  # Print message indicating completion with batch context
-        send_telegram_message(TELEGRAM_BOT, [f"Finished processing dataset: {os.path.basename(filepath)}{batch_suffix}"])  # Send Telegram notification indicating completion with batch context
+        verbose_output(
+            f"{BackgroundColors.GREEN}Finished processing dataset:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}{batch_suffix}"
+        )  # Print message indicating completion with batch context
+        send_telegram_message(
+            TELEGRAM_BOT, [f"Finished processing dataset: {os.path.basename(filepath)}{batch_suffix}"]
+        )  # Send Telegram notification indicating completion with batch context
         return result  # Return the dataset information
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2675,16 +3237,24 @@ def reorder_report_columns(report_df: "pd.DataFrame") -> "pd.DataFrame":
             if column in report_df.columns and column not in ordered_cols:  # Add when present and not duplicated
                 ordered_cols.append(column)  # Append desired front column when found
 
-        for column in report_df.columns:  # Preserve original column discovery order for remaining non-preprocessing fields
-            if column not in ordered_cols and column not in preprocessing_keys:  # Only include non-preprocessing and not-yet-added columns
+        for (
+            column
+        ) in report_df.columns:  # Preserve original column discovery order for remaining non-preprocessing fields
+            if (
+                column not in ordered_cols and column not in preprocessing_keys
+            ):  # Only include non-preprocessing and not-yet-added columns
                 ordered_cols.append(column)  # Append the remaining non-preprocessing column
 
         for column in preprocessing_keys:  # Iterate known preprocessing keys to place them at the end
-            if column in report_df.columns and column not in ordered_cols:  # Add only when present and not already added
+            if (
+                column in report_df.columns and column not in ordered_cols
+            ):  # Add only when present and not already added
                 ordered_cols.append(column)  # Append preprocessing column
 
         if ordered_cols:  # If we built an ordering
-            return report_df.loc[:, [column for column in ordered_cols if column in report_df.columns]]  # Return reordered DataFrame
+            return report_df.loc[
+                :, [column for column in ordered_cols if column in report_df.columns]
+            ]  # Return reordered DataFrame
         return report_df  # Return original DataFrame when no ordering was computed
     except Exception as e:  # Preserve module-wide exception handling semantics
         print(str(e))  # Print error to terminal for server logs
@@ -2705,7 +3275,9 @@ def write_report(report_rows, base_dir, output_filename, config: dict | None = N
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         report_df = pd.DataFrame(report_rows)  # Create a DataFrame from the report rows
-        report_df = reorder_report_columns(report_df)  # Reorder DataFrame columns to place preprocessing metrics at the end for better readability
+        report_df = reorder_report_columns(
+            report_df
+        )  # Reorder DataFrame columns to place preprocessing metrics at the end for better readability
         cfg = config or get_default_config()
         results_subdir = cfg.get("paths", {}).get("dataset_description_subdir", "Dataset_Description")
         results_dir = os.path.join(base_dir, results_subdir)
@@ -2766,67 +3338,143 @@ def collect_preprocessing_metrics(
 
     try:  # Wrap logic to preserve existing error handling conventions
         filename = os.path.basename(filepath)  # Extract filename from filepath
-        original_num_rows = int(original_num_rows) if original_num_rows is not None else 0  # Normalize original row count to integer
-        rows_after_preprocessing = int(rows_after_preprocessing) if rows_after_preprocessing is not None else 0  # Normalize final row count to integer
-        original_num_features = int(original_num_features) if original_num_features is not None else 0  # Normalize original feature count to integer
-        features_after_preprocessing = int(features_after_preprocessing) if features_after_preprocessing is not None else 0  # Normalize final feature count to integer
-        step_metrics = preprocessing_step_metrics if isinstance(preprocessing_step_metrics, dict) else {}  # Resolve optional structured per-step metrics container
-        nan_inf_metrics = step_metrics.get("nan_inf", {}) if isinstance(step_metrics.get("nan_inf", {}), dict) else {}  # Resolve NaN+infinite step metrics from structured container
-        zero_variance_metrics = step_metrics.get("zero_variance", {}) if isinstance(step_metrics.get("zero_variance", {}), dict) else {}  # Resolve zero-variance step metrics from structured container
-        final_metrics = step_metrics.get("final", {}) if isinstance(step_metrics.get("final", {}), dict) else {}  # Resolve final aggregated metrics from structured container
+        original_num_rows = (
+            int(original_num_rows) if original_num_rows is not None else 0
+        )  # Normalize original row count to integer
+        rows_after_preprocessing = (
+            int(rows_after_preprocessing) if rows_after_preprocessing is not None else 0
+        )  # Normalize final row count to integer
+        original_num_features = (
+            int(original_num_features) if original_num_features is not None else 0
+        )  # Normalize original feature count to integer
+        features_after_preprocessing = (
+            int(features_after_preprocessing) if features_after_preprocessing is not None else 0
+        )  # Normalize final feature count to integer
+        step_metrics = (
+            preprocessing_step_metrics if isinstance(preprocessing_step_metrics, dict) else {}
+        )  # Resolve optional structured per-step metrics container
+        nan_inf_metrics = (
+            step_metrics.get("nan_inf", {}) if isinstance(step_metrics.get("nan_inf", {}), dict) else {}
+        )  # Resolve NaN+infinite step metrics from structured container
+        zero_variance_metrics = (
+            step_metrics.get("zero_variance", {}) if isinstance(step_metrics.get("zero_variance", {}), dict) else {}
+        )  # Resolve zero-variance step metrics from structured container
+        final_metrics = (
+            step_metrics.get("final", {}) if isinstance(step_metrics.get("final", {}), dict) else {}
+        )  # Resolve final aggregated metrics from structured container
 
-        rows_after_nan_inf_value = nan_inf_metrics.get("rows_after_step", rows_after_nan_inf_removal)  # Resolve rows after NaN+infinite filtering from step metrics with fallback
-        rows_after_nan_inf_value = int(rows_after_nan_inf_value) if rows_after_nan_inf_value is not None else 0  # Normalize rows after NaN+infinite filtering to integer
-        removed_rows_nan_inf_value = nan_inf_metrics.get("removed_rows_step", removed_rows_nan_inf)  # Resolve removed rows for NaN+infinite filtering from step metrics with fallback
-        removed_rows_nan_inf_value = int(removed_rows_nan_inf_value) if removed_rows_nan_inf_value is not None else 0  # Normalize removed rows for NaN+infinite filtering to integer
-        removed_rows_nan_inf_value = removed_rows_nan_inf_value if removed_rows_nan_inf_value >= 0 else 0  # Clamp negative removed rows for NaN+infinite filtering to zero
-        removed_rows_nan_inf_proportion_value = nan_inf_metrics.get("removed_rows_step_proportion", removed_rows_nan_inf_proportion)  # Resolve NaN+infinite removed-row proportion from step metrics with fallback
-        removed_rows_nan_inf_proportion_value = round(float(removed_rows_nan_inf_proportion_value), 6) if removed_rows_nan_inf_proportion_value is not None else 0.0  # Normalize NaN+infinite removed-row proportion
+        rows_after_nan_inf_value = nan_inf_metrics.get(
+            "rows_after_step", rows_after_nan_inf_removal
+        )  # Resolve rows after NaN+infinite filtering from step metrics with fallback
+        rows_after_nan_inf_value = (
+            int(rows_after_nan_inf_value) if rows_after_nan_inf_value is not None else 0
+        )  # Normalize rows after NaN+infinite filtering to integer
+        removed_rows_nan_inf_value = nan_inf_metrics.get(
+            "removed_rows_step", removed_rows_nan_inf
+        )  # Resolve removed rows for NaN+infinite filtering from step metrics with fallback
+        removed_rows_nan_inf_value = (
+            int(removed_rows_nan_inf_value) if removed_rows_nan_inf_value is not None else 0
+        )  # Normalize removed rows for NaN+infinite filtering to integer
+        removed_rows_nan_inf_value = (
+            removed_rows_nan_inf_value if removed_rows_nan_inf_value >= 0 else 0
+        )  # Clamp negative removed rows for NaN+infinite filtering to zero
+        removed_rows_nan_inf_proportion_value = nan_inf_metrics.get(
+            "removed_rows_step_proportion", removed_rows_nan_inf_proportion
+        )  # Resolve NaN+infinite removed-row proportion from step metrics with fallback
+        removed_rows_nan_inf_proportion_value = (
+            round(float(removed_rows_nan_inf_proportion_value), 6)
+            if removed_rows_nan_inf_proportion_value is not None
+            else 0.0
+        )  # Normalize NaN+infinite removed-row proportion
 
-        features_after_zero_variance_value = zero_variance_metrics.get("features_after_step", features_after_zero_variance_removal)  # Resolve features after zero-variance removal from step metrics with fallback
-        features_after_zero_variance_value = int(features_after_zero_variance_value) if features_after_zero_variance_value is not None else 0  # Normalize features after zero-variance removal to integer
-        removed_zero_variance_features_value = zero_variance_metrics.get("removed_features_step", removed_zero_variance_features)  # Resolve removed zero-variance features from step metrics with fallback
-        removed_zero_variance_features_value = int(removed_zero_variance_features_value) if removed_zero_variance_features_value is not None else 0  # Normalize removed zero-variance features to integer
-        removed_zero_variance_features_value = removed_zero_variance_features_value if removed_zero_variance_features_value >= 0 else 0  # Clamp negative removed zero-variance features to zero
-        removed_zero_variance_features_proportion_value = zero_variance_metrics.get("removed_features_step_proportion", removed_zero_variance_features_proportion)  # Resolve zero-variance removed-feature proportion from step metrics with fallback
-        removed_zero_variance_features_proportion_value = round(float(removed_zero_variance_features_proportion_value), 6) if removed_zero_variance_features_proportion_value is not None else 0.0  # Normalize zero-variance removed-feature proportion
+        features_after_zero_variance_value = zero_variance_metrics.get(
+            "features_after_step", features_after_zero_variance_removal
+        )  # Resolve features after zero-variance removal from step metrics with fallback
+        features_after_zero_variance_value = (
+            int(features_after_zero_variance_value) if features_after_zero_variance_value is not None else 0
+        )  # Normalize features after zero-variance removal to integer
+        removed_zero_variance_features_value = zero_variance_metrics.get(
+            "removed_features_step", removed_zero_variance_features
+        )  # Resolve removed zero-variance features from step metrics with fallback
+        removed_zero_variance_features_value = (
+            int(removed_zero_variance_features_value) if removed_zero_variance_features_value is not None else 0
+        )  # Normalize removed zero-variance features to integer
+        removed_zero_variance_features_value = (
+            removed_zero_variance_features_value if removed_zero_variance_features_value >= 0 else 0
+        )  # Clamp negative removed zero-variance features to zero
+        removed_zero_variance_features_proportion_value = zero_variance_metrics.get(
+            "removed_features_step_proportion", removed_zero_variance_features_proportion
+        )  # Resolve zero-variance removed-feature proportion from step metrics with fallback
+        removed_zero_variance_features_proportion_value = (
+            round(float(removed_zero_variance_features_proportion_value), 6)
+            if removed_zero_variance_features_proportion_value is not None
+            else 0.0
+        )  # Normalize zero-variance removed-feature proportion
 
-        removed_rows = final_metrics.get("removed_rows_step", original_num_rows - rows_after_preprocessing)  # Resolve total removed rows from final step metrics with fallback
+        removed_rows = final_metrics.get(
+            "removed_rows_step", original_num_rows - rows_after_preprocessing
+        )  # Resolve total removed rows from final step metrics with fallback
         removed_rows = int(removed_rows) if removed_rows is not None else 0  # Normalize total removed rows to integer
         removed_rows = removed_rows if removed_rows >= 0 else 0  # Clamp negative total removed rows to zero for safety
         if original_num_rows > 0:  # Guard division by zero for total removed-row proportion
-            removed_rows_proportion = round(float(removed_rows) / float(original_num_rows), 6)  # Compute total removed-row proportion from normalized values
+            removed_rows_proportion = round(
+                float(removed_rows) / float(original_num_rows), 6
+            )  # Compute total removed-row proportion from normalized values
         else:  # Handle zero-row datasets without division
             removed_rows_proportion = 0.0  # Set total removed-row proportion to zero when no rows are present
 
         removed_features = original_num_features - features_after_preprocessing  # Compute total removed features count
-        removed_features = int(removed_features) if removed_features is not None else 0  # Normalize total removed features to integer
-        removed_features = removed_features if removed_features >= 0 else 0  # Clamp negative total removed features to zero for safety
+        removed_features = (
+            int(removed_features) if removed_features is not None else 0
+        )  # Normalize total removed features to integer
+        removed_features = (
+            removed_features if removed_features >= 0 else 0
+        )  # Clamp negative total removed features to zero for safety
         if original_num_features > 0:  # Guard division by zero for total removed-feature proportion
-            removed_features_proportion = round(float(removed_features) / float(original_num_features), 6)  # Compute total removed-feature proportion from normalized values
+            removed_features_proportion = round(
+                float(removed_features) / float(original_num_features), 6
+            )  # Compute total removed-feature proportion from normalized values
         else:  # Handle zero-feature datasets without division
-            removed_features_proportion = 0.0  # Set total removed-feature proportion to zero when no features are present
+            removed_features_proportion = (
+                0.0  # Set total removed-feature proportion to zero when no features are present
+            )
 
         return {  # Return metrics dict matching required output columns and order
             "filename": filename,  # Base filename
             "original_num_rows": int(original_num_rows),  # Cast to int for CSV
-            "rows_after_nan_inf_removal": int(rows_after_nan_inf_value),  # Persist rows after NaN+infinite filtering only
-            "removed_rows_nan_inf": int(removed_rows_nan_inf_value),  # Persist removed rows from NaN+infinite filtering only
-            "removed_rows_nan_inf_proportion": float(removed_rows_nan_inf_proportion_value),  # Persist removed-row proportion from NaN+infinite filtering only
+            "rows_after_nan_inf_removal": int(
+                rows_after_nan_inf_value
+            ),  # Persist rows after NaN+infinite filtering only
+            "removed_rows_nan_inf": int(
+                removed_rows_nan_inf_value
+            ),  # Persist removed rows from NaN+infinite filtering only
+            "removed_rows_nan_inf_proportion": float(
+                removed_rows_nan_inf_proportion_value
+            ),  # Persist removed-row proportion from NaN+infinite filtering only
             "rows_after_preprocessing": int(rows_after_preprocessing),  # Cast to int
             "removed_rows": int(removed_rows),  # Cast to int
             "removed_rows_proportion": float(removed_rows_proportion),  # Float rounded to 6 decimals
             "original_num_features": int(original_num_features),  # Cast to int
-            "features_after_zero_variance_removal": int(features_after_zero_variance_value),  # Persist features after zero-variance filtering only
-            "removed_zero_variance_features": int(removed_zero_variance_features_value),  # Persist removed zero-variance features only
-            "removed_zero_variance_features_proportion": float(removed_zero_variance_features_proportion_value),  # Persist removed-feature proportion from zero-variance filtering only
+            "features_after_zero_variance_removal": int(
+                features_after_zero_variance_value
+            ),  # Persist features after zero-variance filtering only
+            "removed_zero_variance_features": int(
+                removed_zero_variance_features_value
+            ),  # Persist removed zero-variance features only
+            "removed_zero_variance_features_proportion": float(
+                removed_zero_variance_features_proportion_value
+            ),  # Persist removed-feature proportion from zero-variance filtering only
             "features_after_preprocessing": int(features_after_preprocessing),  # Cast to int
             "removed_features": int(removed_features),  # Cast to int
             "removed_features_proportion": float(removed_features_proportion),  # Float rounded to 6 decimals
             "dropped_non_informative_features": int(dropped_non_informative_features),  # Cast to int for CSV
-            "dropped_non_informative_features_proportion": float(dropped_non_informative_features_proportion),  # Float rounded to 6 decimals
+            "dropped_non_informative_features_proportion": float(
+                dropped_non_informative_features_proportion
+            ),  # Float rounded to 6 decimals
             "features_transformed_for_experiment": int(features_transformed_for_experiment),  # Cast to int for CSV
-            "features_transformed_for_experiment_proportion": float(features_transformed_for_experiment_proportion),  # Float rounded to 6 decimals
+            "features_transformed_for_experiment_proportion": float(
+                features_transformed_for_experiment_proportion
+            ),  # Float rounded to 6 decimals
             "features_cast_to_float64_int64": int(features_cast_to_float64_int64),  # Cast to int for CSV
             "features_encoded_categorical": int(features_encoded_categorical),  # Cast to int for CSV
         }  # End dict
@@ -2877,11 +3525,19 @@ def build_preprocessing_summary_dataframe(metrics_list):
 
         if not df.empty:  # Verify that there is at least one dataset row before computing averages
             numeric_cols = [c for c in cols if c != "filename"]  # Build numeric columns list by excluding filename
-            avg_row: dict[str, Any] = {"filename": "AVERAGE"}  # Initialize the average row with a fixed label and explicit flexible value types
+            avg_row: dict[str, Any] = {
+                "filename": "AVERAGE"
+            }  # Initialize the average row with a fixed label and explicit flexible value types
             for c in numeric_cols:  # Iterate over all numeric columns that require an average value
-                series_num = cast(pd.Series, pd.to_numeric(df[c], errors="coerce"))  # Convert each column to numeric while coercing invalid values
-                avg_row[c] = round(float(cast(Any, series_num.mean())), 6) if bool(cast(Any, series_num.notna().any())) else None  # Compute rounded mean only when valid values exist
-            df = pd.concat([df, pd.DataFrame([avg_row])], ignore_index=True)  # Append the average row as the final record
+                series_num = cast(
+                    pd.Series, pd.to_numeric(df[c], errors="coerce")
+                )  # Convert each column to numeric while coercing invalid values
+                avg_row[c] = (
+                    round(float(cast(Any, series_num.mean())), 6) if bool(cast(Any, series_num.notna().any())) else None
+                )  # Compute rounded mean only when valid values exist
+            df = pd.concat(
+                [df, pd.DataFrame([avg_row])], ignore_index=True
+            )  # Append the average row as the final record
 
         return df  # Return the prepared DataFrame
     except Exception as e:  # Preserve exception handling
@@ -2956,7 +3612,9 @@ def print_preprocessing_summary_table(df):
         col_widths = {}  # Prepare dict to hold widths
         for c in cols:  # For each column compute width
             header_w = len(c)  # Header width
-            max_data_w = max([len(str(x)) for x in df[c].fillna("")]) if c in df.columns and not df[c].isnull().all() else 0  # Max width of data
+            max_data_w = (
+                max([len(str(x)) for x in df[c].fillna("")]) if c in df.columns and not df[c].isnull().all() else 0
+            )  # Max width of data
             col_widths[c] = max(header_w, max_data_w)  # Choose the max
 
         header_parts = []  # Parts for header
@@ -2979,6 +3637,7 @@ def print_preprocessing_summary_table(df):
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
 
+
 def stripe(row):
     """
     Apply zebra striping to a DataFrame row for styling.
@@ -2988,11 +3647,10 @@ def stripe(row):
     """
 
     return [
-        "background-color: #ffffff" if row.name % 2 == 0 else "background-color: #f2f2f2"
-        for _ in row
+        "background-color: #ffffff" if row.name % 2 == 0 else "background-color: #f2f2f2" for _ in row
     ]  # Return alternating background colors per column based on row index parity
-    
-            
+
+
 def apply_zebra_style(df):
     """
     Apply zebra-striping pandas Styler to the provided DataFrame.
@@ -3003,15 +3661,23 @@ def apply_zebra_style(df):
 
     try:  # Wrap function body for consistent error handling
         sanitized_df = df.copy()  # Make a shallow copy to avoid mutating caller DataFrame
-        sanitized_df.columns = [sanitize_plot_text(str(c)) for c in sanitized_df.columns]  # Sanitize all column names to safe UTF-8
+        sanitized_df.columns = [
+            sanitize_plot_text(str(c)) for c in sanitized_df.columns
+        ]  # Sanitize all column names to safe UTF-8
         try:  # Attempt to sanitize index labels when present to avoid glyph issues in table exports
-            sanitized_df.index = sanitized_df.index.map(lambda x: sanitize_plot_text(str(x)) if pd.notnull(x) else x)  # Sanitize index entries
+            sanitized_df.index = sanitized_df.index.map(
+                lambda x: sanitize_plot_text(str(x)) if pd.notnull(x) else x
+            )  # Sanitize index entries
         except Exception:  # Ignore index sanitization errors to preserve original behavior
             pass  # Continue even if index mapping fails
         for col in list(sanitized_df.columns):  # Iterate over a static list of columns to sanitize values
             try:  # Guard per-column sanitization to avoid failing entire styling pipeline
-                if sanitized_df[col].dtype == object or getattr(pd.api.types, "is_string_dtype", lambda x: False)(sanitized_df[col]):  # Detect string-like columns
-                    sanitized_df[col] = sanitized_df[col].apply(lambda x: sanitize_plot_text(str(x)) if pd.notnull(x) else x)  # Sanitize each cell in string columns
+                if sanitized_df[col].dtype == object or getattr(pd.api.types, "is_string_dtype", lambda x: False)(
+                    sanitized_df[col]
+                ):  # Detect string-like columns
+                    sanitized_df[col] = sanitized_df[col].apply(
+                        lambda x: sanitize_plot_text(str(x)) if pd.notnull(x) else x
+                    )  # Sanitize each cell in string columns
             except Exception:  # Ignore individual column sanitization errors to preserve original behavior
                 pass  # Continue processing remaining columns even if one fails
         styled = sanitized_df.style.apply(stripe, axis=1)  # Apply zebra striping across rows on sanitized DataFrame
@@ -3025,12 +3691,12 @@ def apply_zebra_style(df):
 def upscale_image_if_needed(path, fallback=False):
     """
     This function verifies the dimensions of the image at the given path and upscales it if either dimension is below 4k (3840x2160).
-    
+
     :param path: Absolute path to the image file to verify and potentially upscale
     :param fallback: Boolean indicating if this upscale is being attempted after a fallback export (for logging purposes)
     :return: None
     """
-    
+
     try:  # Guard image operations to avoid raising from image processing
         with Image.open(path) as im:  # Open the output image for inspection and possible resizing
             w, h = im.size  # Capture current image width and height
@@ -3041,27 +3707,47 @@ def upscale_image_if_needed(path, fallback=False):
                 new_size = (int(w * scale), int(h * scale))  # Compute new integer dimensions for resizing
                 resample_filter = getattr(Image, "LANCZOS", None)  # Attempt to get LANCZOS attribute from PIL.Image
                 if resample_filter is None:  # If LANCZOS attribute is not present on PIL.Image
-                    resampling_enum = getattr(Image, "Resampling", None)  # Attempt to get Resampling enum from PIL.Image
-                    resample_filter = getattr(resampling_enum, "LANCZOS", None) if resampling_enum is not None else None  # Use Resampling.LANCZOS if available else None
+                    resampling_enum = getattr(
+                        Image, "Resampling", None
+                    )  # Attempt to get Resampling enum from PIL.Image
+                    resample_filter = (
+                        getattr(resampling_enum, "LANCZOS", None) if resampling_enum is not None else None
+                    )  # Use Resampling.LANCZOS if available else None
                 if resample_filter is None:  # If no LANCZOS candidate was found
                     resample_filter = getattr(Image, "BICUBIC", None)  # Attempt to get BICUBIC attribute from PIL.Image
                     if resample_filter is None:  # If BICUBIC is not present on PIL.Image
-                        resampling_enum = getattr(Image, "Resampling", None)  # Attempt to get Resampling enum from PIL.Image again
-                        resample_filter = getattr(resampling_enum, "BICUBIC", None) if resampling_enum is not None else None  # Use Resampling.BICUBIC if available else None
+                        resampling_enum = getattr(
+                            Image, "Resampling", None
+                        )  # Attempt to get Resampling enum from PIL.Image again
+                        resample_filter = (
+                            getattr(resampling_enum, "BICUBIC", None) if resampling_enum is not None else None
+                        )  # Use Resampling.BICUBIC if available else None
                     if resample_filter is None:  # If still no BICUBIC candidate was found
-                        resample_filter = getattr(Image, "NEAREST", 0)  # Fallback to Image.NEAREST constant via getattr with numeric default
-                im_resized = im.resize(new_size, resample=resample_filter)  # Resize using chosen resample filter with explicit resample argument
-                orig_dpi = im.info.get("dpi") if hasattr(im, "info") else None  # Retrieve original DPI metadata if available
-                
+                        resample_filter = getattr(
+                            Image, "NEAREST", 0
+                        )  # Fallback to Image.NEAREST constant via getattr with numeric default
+                im_resized = im.resize(
+                    new_size, resample=resample_filter
+                )  # Resize using chosen resample filter with explicit resample argument
+                orig_dpi = (
+                    im.info.get("dpi") if hasattr(im, "info") else None
+                )  # Retrieve original DPI metadata if available
+
                 if orig_dpi:  # Verify if DPI metadata exists
                     im_resized.save(path, dpi=orig_dpi)  # Save resized image preserving original DPI
                 else:
                     im_resized.save(path)  # Save resized image without explicit DPI metadata
-                
+
                 if fallback:  # Verify whether this upscale was triggered from fallback export
-                    print(f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k (fallback): {BackgroundColors.CYAN}{path}{Style.RESET_ALL}")  # Log fallback upscale event with colored output
+                    print(
+                        f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k (fallback):"
+                        f" {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
+                    )  # Log fallback upscale event with colored output
                 else:  # Verify whether this upscale was a normal upscale
-                    print(f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k: {BackgroundColors.CYAN}{path}{Style.RESET_ALL}")  # Log normal upscale event with colored output
+                    print(
+                        f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k:"
+                        f" {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
+                    )  # Log normal upscale event with colored output
     except Exception:  # Ignore any image processing errors to avoid cascading failures
         pass  # Continue silently on upscale failures to preserve original behavior
 
@@ -3121,13 +3807,19 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
             raise ValueError("csv_path must be a non-empty string")  # Raise when csv_path is missing or invalid
         df = run_metadata.annotate_hardware(df)
         df.to_csv(csv_path, index=False)  # Persist DataFrame to CSV without index
-        img_ext = (config or {}).get("dataset_descriptor", {}).get("table_image_format", "png")  # Resolve table image format from config with png fallback
+        img_ext = (
+            (config or {}).get("dataset_descriptor", {}).get("table_image_format", "png")
+        )  # Resolve table image format from config with png fallback
         image_path = os.path.splitext(csv_path)[0] + f".{img_ext}"  # Build image path using configured format
         if len(df) <= 100:  # Generate image only when DataFrame size is within the safe row limit
             try:  # Guard image rendering to preserve the already-written CSV on PNG export failure
                 generate_table_image_from_dataframe(df, image_path, config=config)  # Generate image from DataFrame
             except Exception as e:  # Contain PNG export failure locally to avoid aborting the pipeline
-                print(f"{BackgroundColors.YELLOW}[WARNING] Failed to generate table image for {BackgroundColors.CYAN}{os.path.basename(csv_path)}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}")  # Warn and continue when PNG rendering fails
+                print(
+                    f"{BackgroundColors.YELLOW}[WARNING] Failed to generate table image for"
+                    f" {BackgroundColors.CYAN}{os.path.basename(csv_path)}{BackgroundColors.YELLOW}:"
+                    f" {e}{Style.RESET_ALL}"
+                )  # Warn and continue when PNG rendering fails
         return csv_path, image_path  # Return both paths for caller use
     except Exception:
         raise  # Re-raise to preserve original failure semantics
@@ -3149,17 +3841,34 @@ def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, outp
         return False  # Signal failure to the caller when no rows were collected
     for i, row in enumerate(report_rows, start=1):  # Assign sequential row numbers starting at 1
         row["#"] = i  # Embed the counter directly into each row dict before writing
-    write_report(report_rows, base_dir, output_filename, config=config)  # Persist all numbered rows as the main report CSV
+    write_report(
+        report_rows, base_dir, output_filename, config=config
+    )  # Persist all numbered rows as the main report CSV
     try:  # Generate the preprocessing summary separately to avoid aborting the main report on failure
         if preprocessing_metrics:  # Only generate a summary when per-file metrics were successfully collected
-            pre_df = build_preprocessing_summary_dataframe(preprocessing_metrics)  # Build a DataFrame from the accumulated metrics list
-            out_path = save_preprocessing_summary_csv(pre_df, base_dir, config=config)  # Save the summary CSV to the results directory
-            print(f"{BackgroundColors.GREEN}Saved preprocessing summary to {BackgroundColors.CYAN}{out_path}{Style.RESET_ALL}")  # Inform the user of the saved summary path
-            if os.environ.get("DD_DESCRIPTOR_VERBOSE", "False").lower() in ("1", "true", "yes"):  # Print table only in verbose mode
-                print_preprocessing_summary_table(pre_df)  # Print the summary table to the terminal when verbose output is enabled
+            pre_df = build_preprocessing_summary_dataframe(
+                preprocessing_metrics
+            )  # Build a DataFrame from the accumulated metrics list
+            out_path = save_preprocessing_summary_csv(
+                pre_df, base_dir, config=config
+            )  # Save the summary CSV to the results directory
+            print(
+                f"{BackgroundColors.GREEN}Saved preprocessing summary to"
+                f" {BackgroundColors.CYAN}{out_path}{Style.RESET_ALL}"
+            )  # Inform the user of the saved summary path
+            if os.environ.get("DD_DESCRIPTOR_VERBOSE", "False").lower() in (
+                "1",
+                "true",
+                "yes",
+            ):  # Print table only in verbose mode
+                print_preprocessing_summary_table(
+                    pre_df
+                )  # Print the summary table to the terminal when verbose output is enabled
             del pre_df  # Release preprocessing summary DataFrame after saving and printing to reduce retained memory
     except Exception as _ps:  # Warn and continue when summary generation fails to preserve the main report
-        print(f"{BackgroundColors.YELLOW}Warning: failed to generate preprocessing summary: {_ps}{Style.RESET_ALL}")  # Warn without aborting
+        print(
+            f"{BackgroundColors.YELLOW}Warning: failed to generate preprocessing summary: {_ps}{Style.RESET_ALL}"
+        )  # Warn without aborting
     return True  # Return True to signal that the main report was written successfully
 
 
@@ -3173,9 +3882,13 @@ def resolve_output_filename(output_filename, cfg):
     """
 
     if output_filename is None:  # Use config-based suffix when no filename was provided by the caller
-        output_filename = cfg.get("dataset_descriptor", {}).get("csv_output_suffix", "description")  # Read configured suffix with hardcoded fallback
+        output_filename = cfg.get("dataset_descriptor", {}).get(
+            "csv_output_suffix", "description"
+        )  # Read configured suffix with hardcoded fallback
     if not isinstance(output_filename, str):  # Convert non-string filename to string using config suffix as fallback
-        output_filename = str(output_filename or cfg.get("dataset_descriptor", {}).get("csv_output_suffix", "_description"))  # Stringify with config fallback when value is falsy
+        output_filename = str(
+            output_filename or cfg.get("dataset_descriptor", {}).get("csv_output_suffix", "_description")
+        )  # Stringify with config fallback when value is falsy
     if not output_filename.lower().endswith(".csv"):  # Append .csv extension when absent
         output_filename = f"{output_filename}.csv"  # Ensure the filename always has the .csv extension
     return output_filename  # Return the fully resolved output filename
@@ -3193,26 +3906,30 @@ def collect_report_input_files(input_path, file_extension, config):
 
     if os.path.isdir(input_path):  # Scan the directory for all matching files
         print(
-            f"{BackgroundColors.GREEN}Scanning directory {BackgroundColors.CYAN}{input_path}{BackgroundColors.GREEN} for {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files...{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Scanning directory {BackgroundColors.CYAN}{input_path}{BackgroundColors.GREEN}"
+            f" for {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files...{Style.RESET_ALL}"
         )  # Announce directory scan start
-        sorted_matching_files = collect_matching_files(input_path, file_extension, config=config)  # Collect all matching files from the directory tree
+        sorted_matching_files = collect_matching_files(
+            input_path, file_extension, config=config
+        )  # Collect all matching files from the directory tree
         base_dir = os.path.abspath(input_path)  # Use the directory itself as the base for relative paths
     elif os.path.isfile(input_path) and input_path.endswith(file_extension):  # Single file provided
-        print(
-            f"{BackgroundColors.GREEN}Processing single file...{Style.RESET_ALL}"
-        )  # Announce single file processing
+        print(f"{BackgroundColors.GREEN}Processing single file...{Style.RESET_ALL}")  # Announce single file processing
         sorted_matching_files = [input_path]  # Wrap the single file in a list for uniform processing
         base_dir = os.path.dirname(os.path.abspath(input_path))  # Use the file's parent directory as base
     else:  # Input is neither a directory nor a valid matching file
         print(
-            f"{BackgroundColors.RED}Input path is neither a directory nor a valid {file_extension} file: {input_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Input path is neither a directory nor a valid {file_extension} file:"
+            f" {input_path}{Style.RESET_ALL}"
         )  # Report the invalid input path
         sorted_matching_files = []  # No files to process when input is invalid
         base_dir = os.path.abspath(input_path)  # Preserve input path as base for any downstream error messages
     return sorted_matching_files, base_dir  # Return the collected files and resolved base directory
 
 
-def enrich_file_info_with_metadata(info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, df_current):
+def enrich_file_info_with_metadata(
+    info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, df_current
+):
     """
     Populate a file info dictionary with relative path, header uniformity, common/extra feature lists, and t-SNE plot path.
 
@@ -3229,17 +3946,13 @@ def enrich_file_info_with_metadata(info, filepath, base_dir, headers_map, common
     """
 
     relative_path = os.path.relpath(filepath, base_dir)  # Get path relative to base_dir
-    info["Dataset Name"] = relative_path.replace(
-        "\\", "/"
-    )  # Use relative path for Dataset Name and normalize slashes
+    info["Dataset Name"] = relative_path.replace("\\", "/")  # Use relative path for Dataset Name and normalize slashes
 
     common_list, extras = get_file_common_and_extras(
         headers_map, filepath, common_features
     )  # Get common and extra features for this file
 
-    info["Headers Match All Files"] = (
-        "Yes" if headers_match_all else "No"
-    )  # Indicate if headers match all files
+    info["Headers Match All Files"] = "Yes" if headers_match_all else "No"  # Indicate if headers match all files
     info["Common Features (in all files)"] = (
         ", ".join(common_list) if common_list else "None"
     )  # Join common features into a string
@@ -3247,7 +3960,9 @@ def enrich_file_info_with_metadata(info, filepath, base_dir, headers_map, common
         ", ".join(extras) if extras else "None"
     )  # Join extra features into a string
 
-    tsne_out_subdir = cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")  # Read t-SNE output subdirectory name from configuration with default fallback
+    tsne_out_subdir = cfg.get("paths", {}).get(
+        "data_separability_subdir", "Data_Separability"
+    )  # Read t-SNE output subdirectory name from configuration with default fallback
     tsne_file = generate_tsne_plot(
         filepath,
         df=df_current,
@@ -3279,24 +3994,45 @@ def append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, fil
             info.get("features_after_preprocessing", 0),  # Features after preprocessing captured earlier
             info.get("rows_after_nan_inf_removal", 0),  # Rows after NaN/infinite removal step
             info.get("removed_rows_nan_inf", 0),  # Rows removed by NaN/infinite filtering step
-            info.get("removed_rows_nan_inf_proportion", 0.0),  # Proportion of rows removed by NaN/infinite filtering step
-            info.get("features_after_zero_variance_removal", 0),  # Features after zero-variance numerical feature removal step
+            info.get(
+                "removed_rows_nan_inf_proportion", 0.0
+            ),  # Proportion of rows removed by NaN/infinite filtering step
+            info.get(
+                "features_after_zero_variance_removal", 0
+            ),  # Features after zero-variance numerical feature removal step
             info.get("removed_zero_variance_features", 0),  # Zero-variance numerical features removed in preprocessing
-            info.get("removed_zero_variance_features_proportion", 0.0),  # Proportion of zero-variance numerical features removed
-            info.get("dropped_non_informative_features", 0),  # Non-informative identifier/metadata features removed in this module
-            info.get("dropped_non_informative_features_proportion", 0.0),  # Proportion of non-informative identifier/metadata features removed
-            info.get("features_transformed_for_experiment", 0),  # Features transformed for dtype enforcement and categorical encoding per experiment
-            info.get("features_transformed_for_experiment_proportion", 0.0),  # Proportion of transformed features for dtype enforcement and categorical encoding per experiment
+            info.get(
+                "removed_zero_variance_features_proportion", 0.0
+            ),  # Proportion of zero-variance numerical features removed
+            info.get(
+                "dropped_non_informative_features", 0
+            ),  # Non-informative identifier/metadata features removed in this module
+            info.get(
+                "dropped_non_informative_features_proportion", 0.0
+            ),  # Proportion of non-informative identifier/metadata features removed
+            info.get(
+                "features_transformed_for_experiment", 0
+            ),  # Features transformed for dtype enforcement and categorical encoding per experiment
+            info.get(
+                "features_transformed_for_experiment_proportion", 0.0
+            ),  # Proportion of transformed features for dtype enforcement and categorical encoding per experiment
             info.get("features_cast_to_float64_int64", 0),  # Numeric features requiring cast to float64/int64
             info.get("features_encoded_categorical", 0),  # Categorical features requiring ordinal or one-hot encoding
-            info.get("preprocessing_metrics", None),  # Structured per-step preprocessing metrics for isolated CSV mapping
+            info.get(
+                "preprocessing_metrics", None
+            ),  # Structured per-step preprocessing metrics for isolated CSV mapping
         )  # Create metrics row dict
         preprocessing_metrics.append(metrics_row)  # Append metrics row to list for this directory
     except Exception as _pm:  # If metrics collection fails
-        print(f"{BackgroundColors.YELLOW}Warning: failed to collect preprocessing metrics for {file_basename}: {_pm}{Style.RESET_ALL}")  # Warn without breaking the progress bar
+        print(
+            f"{BackgroundColors.YELLOW}Warning: failed to collect preprocessing metrics for {file_basename}:"
+            f" {_pm}{Style.RESET_ALL}"
+        )  # Warn without breaking the progress bar
 
 
-def generate_dataset_report(input_path, file_extension=".csv", low_memory=None, output_filename: str | None = None, config: dict | None = None):
+def generate_dataset_report(
+    input_path, file_extension=".csv", low_memory=None, output_filename: str | None = None, config: dict | None = None
+):
     """
     Generate a CSV report for the specified input path.
     The Dataset Name column will include subdirectories if present.
@@ -3314,20 +4050,32 @@ def generate_dataset_report(input_path, file_extension=".csv", low_memory=None, 
         sorted_matching_files = []  # List to store matching files
         preprocessing_metrics = []  # List to collect per-file preprocessing metric dicts
 
-        sorted_matching_files, base_dir = collect_report_input_files(input_path, file_extension, config)  # Collect matching files and resolve base directory from the provided input path
+        sorted_matching_files, base_dir = collect_report_input_files(
+            input_path, file_extension, config
+        )  # Collect matching files and resolve base directory from the provided input path
 
         cfg = config or get_default_config()
-        batch_threshold_gb = cfg.get("dataset_descriptor", {}).get("batch_threshold_gb", None)  # Resolve batch threshold from config; None preserves existing load behavior
-        batch_threshold_gb = float(batch_threshold_gb) if batch_threshold_gb is not None else None  # Normalize batch threshold to float or None for type-safe comparison
+        batch_threshold_gb = cfg.get("dataset_descriptor", {}).get(
+            "batch_threshold_gb", None
+        )  # Resolve batch threshold from config; None preserves existing load behavior
+        batch_threshold_gb = (
+            float(batch_threshold_gb) if batch_threshold_gb is not None else None
+        )  # Normalize batch threshold to float or None for type-safe comparison
 
         if not sorted_matching_files:  # If no matching files were found
             print(f"{BackgroundColors.RED}No matching {file_extension} files found in: {input_path}{Style.RESET_ALL}")
             return False  # Exit the function
 
-        output_filename = resolve_output_filename(output_filename, cfg)  # Resolve the output filename, applying config defaults and ensuring a .csv extension
+        output_filename = resolve_output_filename(
+            output_filename, cfg
+        )  # Resolve the output filename, applying config defaults and ensuring a .csv extension
 
-        headers_map = build_headers_map(sorted_matching_files, low_memory=low_memory)  # Build headers map using lightweight header-only reads to avoid loading all datasets into memory simultaneously
-        common_features, headers_match_all = compute_common_features(headers_map)  # Compute shared features and header uniformity flag from the headers-only map
+        headers_map = build_headers_map(
+            sorted_matching_files, low_memory=low_memory
+        )  # Build headers map using lightweight header-only reads to avoid loading all datasets into memory simultaneously
+        common_features, headers_match_all = compute_common_features(
+            headers_map
+        )  # Compute shared features and header uniformity flag from the headers-only map
 
         progress = tqdm(
             sorted_matching_files,  # Iterate over sorted matching files list
@@ -3337,26 +4085,52 @@ def generate_dataset_report(input_path, file_extension=".csv", low_memory=None, 
             colour="cyan",  # Set progress bar visualization color to cyan
         )  # Create a single in-place progress bar instance
         for idx, filepath in enumerate(progress, 1):  # Process each matching file
-            file_basename = os.path.relpath(filepath, base_dir).replace("\\", "/")  # Get the file path relative to base_dir and normalize slashes
-            py_dir = os.path.dirname(os.path.abspath(__file__))  # Resolve the directory of the running Python file for relative display path computation
-            display_path = os.path.relpath(filepath, py_dir).replace("\\", "/")  # Compute path relative to the Python file's directory for display in the progress bar
-            colored_desc = f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{display_path}{Style.RESET_ALL}"  # Compose colored description using BackgroundColors while keeping length bounded
-            progress.set_description(colored_desc)  # Update progress bar description with colored, truncated filename for inline display
+            file_basename = os.path.relpath(filepath, base_dir).replace(
+                "\\", "/"
+            )  # Get the file path relative to base_dir and normalize slashes
+            py_dir = os.path.dirname(
+                os.path.abspath(__file__)
+            )  # Resolve the directory of the running Python file for relative display path computation
+            display_path = os.path.relpath(filepath, py_dir).replace(
+                "\\", "/"
+            )  # Compute path relative to the Python file's directory for display in the progress bar
+            colored_desc = (  # Compose colored description using BackgroundColors while keeping length bounded
+                f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{display_path}{Style.RESET_ALL}"
+            )
+            progress.set_description(
+                colored_desc
+            )  # Update progress bar description with colored, truncated filename for inline display
 
-            dataset_result = resolve_dataset_loader(filepath, batch_threshold_gb, low_memory)  # Load dataset via full load or batch generator based on configured threshold
+            dataset_result = resolve_dataset_loader(
+                filepath, batch_threshold_gb, low_memory
+            )  # Load dataset via full load or batch generator based on configured threshold
 
             if isgenerator(dataset_result):  # Verify whether the result is a batch generator for large files
-                file_total_batches = compute_batch_count(get_file_size_gb(filepath), batch_threshold_gb) if batch_threshold_gb is not None else None  # Compute total batch count for progress display using the same size and threshold values used by the batch generator
-                info, df_for_enrich = process_batches_and_aggregate(dataset_result, filepath, low_memory, total_batches=file_total_batches)  # Process batches, aggregate metadata, and clean up
+                file_total_batches = (
+                    compute_batch_count(get_file_size_gb(filepath), batch_threshold_gb)
+                    if batch_threshold_gb is not None
+                    else None
+                )  # Compute total batch count for progress display using the same size and threshold values used by the batch generator
+                info, df_for_enrich = process_batches_and_aggregate(
+                    dataset_result, filepath, low_memory, total_batches=file_total_batches
+                )  # Process batches, aggregate metadata, and clean up
             else:  # Full DataFrame load path for files at or below the batch threshold
                 df_for_enrich = dataset_result  # Assign full DataFrame for downstream enrichment
                 if df_for_enrich is None:  # Verify dataset was loaded successfully before processing
-                    print(f"{BackgroundColors.YELLOW}Warning: failed to load {filepath}; skipping.{Style.RESET_ALL}")  # Warn about the skipped file without breaking the progress bar
+                    print(
+                        f"{BackgroundColors.YELLOW}Warning: failed to load {filepath}; skipping.{Style.RESET_ALL}"
+                    )  # Warn about the skipped file without breaking the progress bar
                     continue  # Skip to the next file without accumulating a None entry
-                info = get_dataset_file_info(filepath, df=df_for_enrich, low_memory=low_memory)  # Extract metadata using the already-loaded DataFrame
+                info = get_dataset_file_info(
+                    filepath, df=df_for_enrich, low_memory=low_memory
+                )  # Extract metadata using the already-loaded DataFrame
 
             if info:  # Process and store results only when metadata extraction succeeded
-                for _key in ("_raw_labels_list", "_raw_class_counts", "_raw_missing_count_by_col"):  # Iterate over internal batch aggregation keys
+                for _key in (
+                    "_raw_labels_list",
+                    "_raw_class_counts",
+                    "_raw_missing_count_by_col",
+                ):  # Iterate over internal batch aggregation keys
                     info.pop(_key, None)  # Remove internal batch aggregation field from report row before storing
                 try:  # Release full DataFrame before t-SNE enrichment to eliminate unnecessary N-GB baseline during t-SNE preprocessing
                     if df_for_enrich is not None:  # Release only when a full DataFrame was loaded in the non-batch path
@@ -3365,11 +4139,15 @@ def generate_dataset_report(input_path, file_extension=".csv", low_memory=None, 
                         gc.collect()  # Trigger garbage collection to allow the OS to reclaim pages before t-SNE reloads from disk
                 except Exception:  # Ignore cleanup exceptions to preserve metadata results already extracted
                     pass  # Continue with enrichment even when early release fails
-                enrich_file_info_with_metadata(info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, None)  # Populate Dataset Name, Headers Match, Common/Extra Features, and t-SNE Plot fields in place; pass None for df_current so t-SNE reloads from disk after the full DataFrame is released
+                enrich_file_info_with_metadata(
+                    info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, None
+                )  # Populate Dataset Name, Headers Match, Common/Extra Features, and t-SNE Plot fields in place; pass None for df_current so t-SNE reloads from disk after the full DataFrame is released
 
                 report_rows.append(info)  # Add the info to the report rows
 
-                append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, file_basename)  # Collect and append preprocessing metrics with error-safe handling
+                append_preprocessing_metrics_safe(
+                    filepath, info, preprocessing_metrics, file_basename
+                )  # Collect and append preprocessing metrics with error-safe handling
                 del info  # Release info reference after appending to report structures to reduce retention
 
             try:  # Attempt to release dataset memory to minimize peak RAM consumption
@@ -3379,7 +4157,9 @@ def generate_dataset_report(input_path, file_extension=".csv", low_memory=None, 
                 pass  # Continue without cleanup on delete failure
             gc.collect()  # Force garbage collection to reclaim memory released by deleting the dataset
 
-        return finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, output_filename, config)  # Number rows, write report, generate preprocessing summary, and return success flag
+        return finalize_and_write_report(
+            report_rows, preprocessing_metrics, base_dir, output_filename, config
+        )  # Number rows, write report, generate preprocessing summary, and return success flag
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -3419,7 +4199,9 @@ def collect_group_files(paths, file_extension=".csv", config: dict | None = None
                 size = 0  # Fallback to zero size to avoid breaking the sort when file is inaccessible
             files_with_size.append((f, size))  # Store tuple of file path and its size for later sorting
 
-        return [p for p, _ in sorted(files_with_size, key=lambda x: (-x[1], x[0]))]  # Sort by size descending then by path for determinism
+        return [
+            p for p, _ in sorted(files_with_size, key=lambda x: (-x[1], x[0]))
+        ]  # Sort by size descending then by path for determinism
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -3534,12 +4316,22 @@ def adjust_rows_for_group(report_rows, group_name):
                     "Dataset B": row["Dataset A"],  # Swap Dataset B
                     "Files in A": row["Files in B"],  # Swap file counts
                     "Files in B": row["Files in A"],  # Swap file counts
-                    "N Common Features": int(row.get("N Common Features", 0)),  # Keep common feature count unchanged on swap
+                    "N Common Features": int(
+                        row.get("N Common Features", 0)
+                    ),  # Keep common feature count unchanged on swap
                     "Common Features (A ∩ B)": row["Common Features (A ∩ B)"],  # Keep common features unchanged on swap
-                    "N Extra Features in A": int(row.get("N Extra Features in B", 0)),  # Swap extra feature count so A count reflects former B count
-                    "Extra Features in A (A \\ B)": row["Extra Features in B (B \\ A)"],  # Swap extra features so A receives former B extras
-                    "N Extra Features in B": int(row.get("N Extra Features in A", 0)),  # Swap extra feature count so B count reflects former A count
-                    "Extra Features in B (B \\ A)": row["Extra Features in A (A \\ B)"],  # Swap extra features so B receives former A extras
+                    "N Extra Features in A": int(
+                        row.get("N Extra Features in B", 0)
+                    ),  # Swap extra feature count so A count reflects former B count
+                    "Extra Features in A (A \\ B)": row[
+                        "Extra Features in B (B \\ A)"
+                    ],  # Swap extra features so A receives former B extras
+                    "N Extra Features in B": int(
+                        row.get("N Extra Features in A", 0)
+                    ),  # Swap extra feature count so B count reflects former A count
+                    "Extra Features in B (B \\ A)": row[
+                        "Extra Features in A (A \\ B)"
+                    ],  # Swap extra features so B receives former A extras
                 }
                 adjusted.append(swapped)  # Append swapped row
             else:  # Unrelated row, keep as-is
@@ -3552,7 +4344,9 @@ def adjust_rows_for_group(report_rows, group_name):
         raise  # Re-raise to preserve original failure semantics
 
 
-def generate_cross_dataset_report(datasets_dict, file_extension=".csv", low_memory=None, output_filename=None, config: dict | None = None):
+def generate_cross_dataset_report(
+    datasets_dict, file_extension=".csv", low_memory=None, output_filename=None, config: dict | None = None
+):
     """
     Generate a cross-dataset feature-compatibility report comparing dataset
     groups defined in `datasets_dict`. Produces pairwise comparisons between
@@ -3570,15 +4364,21 @@ def generate_cross_dataset_report(datasets_dict, file_extension=".csv", low_memo
     try:  # Wrap full function logic to ensure production-safe monitoring
         cfg = config or get_default_config()
         if output_filename is None:  # If no output filename is provided
-            suffix = cfg.get("dataset_descriptor", {}).get("csv_output_suffix", "_description")  # Get suffix from config or default
-            output_filename = f"Cross_{suffix.lstrip('_')}" if suffix else "Cross_dataset_descriptor.csv"  # Build cross filename
+            suffix = cfg.get("dataset_descriptor", {}).get(
+                "csv_output_suffix", "_description"
+            )  # Get suffix from config or default
+            output_filename = (
+                f"Cross_{suffix.lstrip('_')}" if suffix else "Cross_dataset_descriptor.csv"
+            )  # Build cross filename
         if not output_filename.lower().endswith(".csv"):  # Verify the output filename has a .csv extension
             output_filename = f"{output_filename}.csv"  # Append .csv extension when missing
 
         group_info = {}  # Map group_name -> {"files": [...], "common": set(), "union": set()}
         for group_name, paths in datasets_dict.items():  # Iterate over dataset groups
             all_files = collect_group_files(paths, file_extension, config=cfg)  # Collect files for this group
-            common_features, union_features = compute_group_features(all_files, low_memory=low_memory)  # Compute features
+            common_features, union_features = compute_group_features(
+                all_files, low_memory=low_memory
+            )  # Compute features
 
             group_info[group_name] = {
                 "files": all_files,
@@ -3612,7 +4412,7 @@ def generate_cross_dataset_report(datasets_dict, file_extension=".csv", low_memo
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
@@ -3635,9 +4435,7 @@ def calculate_execution_time(start_time, finish_time=None):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -3671,11 +4469,13 @@ def play_sound():
                 os.system(f"{sound_cmds[current_os]} {sound_file}")  # Play the sound
             else:  # Unknown OS mapping
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not configured in sound.commands. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not"
+                    f" configured in sound.commands. Please add it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found. Make sure the file exists or set 'sound.file' in config.yaml.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found."
+                f" Make sure the file exists or set 'sound.file' in config.yaml.{Style.RESET_ALL}"
             )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -3695,8 +4495,12 @@ def main():
     try:  # Wrap full function logic to ensure production-safe monitoring
 
         cli_args_dict = parse_cli_args()  # Parse CLI arguments and load configuration as dict
-        config = get_config(file_path=cli_args_dict.get("config", "config.yaml"), cli_args=cli_args_dict)  # Load and merge config with CLI overrides
-        set_runtime_process_name(None, script_path=__file__, config=config)  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
+        config = get_config(
+            file_path=cli_args_dict.get("config", "config.yaml"), cli_args=cli_args_dict
+        )  # Load and merge config with CLI overrides
+        set_runtime_process_name(
+            None, script_path=__file__, config=config
+        )  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
 
         cli_args_ns = argparse.Namespace(**cli_args_dict)  # Convert dict to Namespace for type safety
 
@@ -3706,55 +4510,105 @@ def main():
         sys_stderr_old = sys.stderr  # Save original stderr for later restoration
         runtime_logging.redirect_streams(runtime["logger"], sys)
 
-        os.environ["DD_DESCRIPTOR_VERBOSE"] = str(runtime.get("verbose", False))  # Export verbosity flag via environment for use in other functions
+        os.environ["DD_DESCRIPTOR_VERBOSE"] = str(
+            runtime.get("verbose", False)
+        )  # Export verbosity flag via environment for use in other functions
 
-        print(f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Dataset Descriptor{BackgroundColors.GREEN}!{Style.RESET_ALL}")  # Print welcome message
+        print(
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}Dataset Descriptor{BackgroundColors.GREEN}!{Style.RESET_ALL}"
+        )  # Print welcome message
         start_time = datetime.datetime.now()  # Capture program start time
 
         log_config_sources(config, cli_args_dict)  # Log resolved configuration values with their source
-        low_memory = resolve_low_memory(cli_args_ns, config)  # Determine low memory mode based on CLI and config settings
+        low_memory = resolve_low_memory(
+            cli_args_ns, config
+        )  # Determine low memory mode based on CLI and config settings
 
         setup_telegram_bot()  # Initialize Telegram bot for progress notifications
-        send_telegram_message(TELEGRAM_BOT, [f"Starting Dataset Descriptor at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"])  # Send start notification via Telegram
+        send_telegram_message(
+            TELEGRAM_BOT, [f"Starting Dataset Descriptor at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"]
+        )  # Send start notification via Telegram
 
-        datasets = config.get("dataset_descriptor", {}).get("datasets", {}) or config.get("datasets") or {}  # Resolve datasets mapping from config
-        results_suffix = config.get("dataset_descriptor", {}).get("csv_output_suffix", "_description")  # Resolve output CSV suffix from config
+        datasets = (
+            config.get("dataset_descriptor", {}).get("datasets", {}) or config.get("datasets") or {}
+        )  # Resolve datasets mapping from config
+        results_suffix = config.get("dataset_descriptor", {}).get(
+            "csv_output_suffix", "_description"
+        )  # Resolve output CSV suffix from config
 
         for dataset_name, paths in datasets.items():  # Iterate over configured dataset entries
             dataset_name = str(dataset_name).strip()  # Normalize dataset name by removing leading/trailing spaces
-            verbose_output(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing dataset: {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}")  # Log dataset processing start
-            safe_dataset_name = dataset_name.replace(" ", "_").replace("/", "_")  # Sanitize dataset name for safe filesystem use and remove leading/trailing spaces
+            verbose_output(
+                f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing dataset:"
+                f" {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
+            )  # Log dataset processing start
+            safe_dataset_name = dataset_name.replace(" ", "_").replace(
+                "/", "_"
+            )  # Sanitize dataset name for safe filesystem use and remove leading/trailing spaces
 
             for dir_path in paths:  # Iterate over all configured paths for this dataset
                 dir_path = str(dir_path).strip()  # Normalize directory path by removing leading/trailing spaces
-                print(f"{BackgroundColors.GREEN}Location: {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}")  # Print current directory path
+                print(
+                    f"{BackgroundColors.GREEN}Location: {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
+                )  # Print current directory path
                 if not verify_filepath_exists(dir_path):  # Verify the configured path exists before processing
-                    print(f"{BackgroundColors.RED}The specified input path does not exist: {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}")  # Report missing path to terminal
+                    print(
+                        f"{BackgroundColors.RED}The specified input path does not exist:"
+                        f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
+                    )  # Report missing path to terminal
                     continue  # Skip non-existing paths without aborting the full run
 
-                success = generate_dataset_report(dir_path, file_extension=".csv", low_memory=low_memory, output_filename=None, config=config)  # Generate dataset report for this path
+                success = generate_dataset_report(
+                    dir_path, file_extension=".csv", low_memory=low_memory, output_filename=None, config=config
+                )  # Generate dataset report for this path
                 if not success:  # Verify whether report generation succeeded
-                    print(f"{BackgroundColors.RED}Failed to generate dataset report for: {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}")  # Report failure for this path
+                    print(
+                        f"{BackgroundColors.RED}Failed to generate dataset report for:"
+                        f" {BackgroundColors.CYAN}{dir_path}{Style.RESET_ALL}"
+                    )  # Report failure for this path
                 else:  # Report generation succeeded
-                    print(f"{BackgroundColors.GREEN}Report saved for {BackgroundColors.CYAN}{safe_dataset_name}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{results_suffix}{Style.RESET_ALL}")  # Confirm successful report save
+                    print(
+                        f"{BackgroundColors.GREEN}Report saved for"
+                        f" {BackgroundColors.CYAN}{safe_dataset_name}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{results_suffix}{Style.RESET_ALL}"
+                    )  # Confirm successful report save
 
-        if config.get("execution", {}).get("cross_dataset_validate", True) and len(datasets) > 1:  # Verify cross-dataset validation is enabled and multiple datasets are configured
+        if (
+            config.get("execution", {}).get("cross_dataset_validate", True) and len(datasets) > 1
+        ):  # Verify cross-dataset validation is enabled and multiple datasets are configured
             try:  # Attempt cross-dataset validation with graceful failure handling
-                send_telegram_message(TELEGRAM_BOT, "Starting cross-dataset validation...")  # Notify cross-dataset validation start via Telegram
-                success = generate_cross_dataset_report(datasets, file_extension=".csv", low_memory=low_memory, config=config)  # Generate pairwise cross-dataset feature compatibility report
+                send_telegram_message(
+                    TELEGRAM_BOT, "Starting cross-dataset validation..."
+                )  # Notify cross-dataset validation start via Telegram
+                success = generate_cross_dataset_report(
+                    datasets, file_extension=".csv", low_memory=low_memory, config=config
+                )  # Generate pairwise cross-dataset feature compatibility report
                 if success:  # Verify whether cross-dataset report was saved
-                    print(f"{BackgroundColors.GREEN}Cross-dataset report saved -> {BackgroundColors.CYAN}Cross_{results_suffix.lstrip('_')}{Style.RESET_ALL}")  # Confirm successful cross-dataset report save
+                    print(
+                        f"{BackgroundColors.GREEN}Cross-dataset report saved ->"
+                        f" {BackgroundColors.CYAN}Cross_{results_suffix.lstrip('_')}{Style.RESET_ALL}"
+                    )  # Confirm successful cross-dataset report save
                 else:  # Cross-dataset report generation produced no output
-                    print(f"{BackgroundColors.YELLOW}No cross-dataset comparisons generated (no files found).{Style.RESET_ALL}")  # Warn when no output was produced
+                    print(
+                        f"{BackgroundColors.YELLOW}No cross-dataset comparisons generated (no files"
+                        f" found).{Style.RESET_ALL}"
+                    )  # Warn when no output was produced
             except Exception as e:  # Catch cross-dataset validation errors to avoid aborting the main run
-                print(f"{BackgroundColors.RED}Cross-dataset validation failed: {e}{Style.RESET_ALL}")  # Report cross-dataset validation failure without re-raising
+                print(
+                    f"{BackgroundColors.RED}Cross-dataset validation failed: {e}{Style.RESET_ALL}"
+                )  # Report cross-dataset validation failure without re-raising
 
         sys.stdout = sys_stdout_old  # Restore original stdout after logging session
         sys.stderr = sys_stderr_old  # Restore original stderr after logging session
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output the start and finish times
         print(
             f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"

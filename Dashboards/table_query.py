@@ -108,9 +108,7 @@ def query_table(
     if search:
         matches = pd.Series(False, index=result.index)
         for column in result.columns:
-            matches |= _text(result[column]).str.contains(
-                search.casefold(), regex=False, na=False
-            )
+            matches |= _text(result[column]).str.contains(search.casefold(), regex=False, na=False)
         result = result.loc[matches]
     for rule in filters:
         if rule.column not in result.columns:
@@ -122,15 +120,11 @@ def query_table(
         values = result[sort_column]
         if numeric_sort:
             order = _numbers(values)
-        elif pd.api.types.is_numeric_dtype(
-            values
-        ) or pd.api.types.is_datetime64_any_dtype(values):
+        elif pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(values):
             order = values
         else:
             order = _text(values)
-        indices = order.sort_values(
-            ascending=not descending, kind="stable", na_position="last"
-        ).index
+        indices = order.sort_values(ascending=not descending, kind="stable", na_position="last").index
         result = result.loc[indices]
     return result
 

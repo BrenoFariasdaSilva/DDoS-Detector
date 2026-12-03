@@ -22,17 +22,11 @@ def importance_stability(frames):
         data = views[0].frame
         if set(data.importance_rank) != set(range(1, len(data) + 1)):
             raise ValueError("Ranking is incomplete")
-        if not (
-            abs(data.extra_trees_importance.sum() - 1) <= 1e-6
-            or data.extra_trees_importance.sum() == 0
-        ):
+        if not (abs(data.extra_trees_importance.sum() - 1) <= 1e-6 or data.extra_trees_importance.sum() == 0):
             raise ValueError("Ranking importance total is incomplete")
         rankings[source] = data.set_index("feature_name").extra_trees_importance
         records.append(data.assign(source_artifact=source))
-    if any(
-        set(rank.index) != set(next(iter(rankings.values())).index)
-        for rank in rankings.values()
-    ):
+    if any(set(rank.index) != set(next(iter(rankings.values())).index) for rank in rankings.values()):
         raise ValueError("Feature universes differ")
     observations = pd.concat(records, ignore_index=True)
     summary = (
@@ -50,7 +44,10 @@ def importance_stability(frames):
                     "spearman": float(spearmanr(a, b.reindex(a.index)).statistic),
                 }
             )
-    note = "Explicitly selected snapshots; verify matching source, preprocessing, parameters and independence. Different filenames do not prove independent seeds."
+    note = (
+        "Explicitly selected snapshots; verify matching source, preprocessing, parameters and independence. Different"
+        " filenames do not prove independent seeds."
+    )
     return [
         Analysis(
             "Feature importance variability",
@@ -68,9 +65,7 @@ def importance_stability(frames):
             "box",
             note=note,
         ),
-        Analysis(
-            "Pairwise importance ranking agreement", pd.DataFrame(pairs), note=note
-        ),
+        Analysis("Pairwise importance ranking agreement", pd.DataFrame(pairs), note=note),
     ]
 
 
@@ -86,10 +81,7 @@ def selection_size_analyses(frame, raw=None):
         names = selected_names(row.get("top_features"))
         if not names:
             continue
-        record = {
-            key: row.get(key)
-            for key in ("dataset", "timestamp", "model", "cv_method", "hyperparameters")
-        }
+        record = {key: row.get(key) for key in ("dataset", "timestamp", "model", "cv_method", "hyperparameters")}
         record["selected_count"] = len(names)
         for key in (
             "test_f1_score",

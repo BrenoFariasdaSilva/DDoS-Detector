@@ -36,12 +36,24 @@ def runtime(monkeypatch):
     """Execute original public adapter definitions with a live module namespace."""
     module = ModuleType('_stacking_boundary_probe')
     monkeypatch.setitem(sys.modules, module.__name__, module)
-    module.__dict__.update(sys=sys, os=os, gc=gc, np=np, pd=pd, fcntl=fcntl,
-                           threading=threading, contextmanager=contextmanager, traceback=traceback,
-                           CONFIG={}, verbose_output=Mock(), send_exception_via_telegram=Mock(),
-                           write_memory_phase_event=Mock(), dataset_preprocessing=dataset_preprocessing,
-                           BackgroundColors=SimpleNamespace(GREEN='', CYAN='', RED='', YELLOW='', BOLD=''),
-                           Style=SimpleNamespace(RESET_ALL=''))
+    module.__dict__.update(
+        sys=sys,
+        os=os,
+        gc=gc,
+        np=np,
+        pd=pd,
+        fcntl=fcntl,
+        threading=threading,
+        contextmanager=contextmanager,
+        traceback=traceback,
+        CONFIG={},
+        verbose_output=Mock(),
+        send_exception_via_telegram=Mock(),
+        write_memory_phase_event=Mock(),
+        dataset_preprocessing=dataset_preprocessing,
+        BackgroundColors=SimpleNamespace(GREEN='', CYAN='', RED='', YELLOW='', BOLD=''),
+        Style=SimpleNamespace(RESET_ALL=''),
+    )
     return module
 
 
@@ -51,8 +63,10 @@ def install_adapter(runtime, name, domain):
     tree = ast.parse(source.read_text(encoding='utf-8'))
     node = next(item for item in tree.body if isinstance(item, ast.FunctionDef) and item.name == name)
     runtime.__dict__[domain] = importlib.import_module(f'utils.stacking.{domain}')
-    code = ast.Module(body=[ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')],
-                                          level=0), node], type_ignores=[])
+    code = ast.Module(
+        body=[ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0), node],
+        type_ignores=[],
+    )
     exec(compile(ast.fix_missing_locations(code), str(source), 'exec'), runtime.__dict__)
     return getattr(runtime, name)
 
@@ -64,7 +78,7 @@ def test_split_is_exact_and_transfers_frame_ownership(runtime, dtype, metadata):
     labels = pd.Series(['A', 'B'] * 20)
     provenance = pd.DataFrame({'row': np.arange(40)}) if metadata else None
     indices = np.arange(40, dtype=np.int64)
-    train, test = train_test_split(indices, test_size=.25, random_state=17, stratify=labels.to_numpy())
+    train, test = train_test_split(indices, test_size=0.25, random_state=17, stratify=labels.to_numpy())
     expected_scaler = StandardScaler().fit(frame.to_numpy()[train])
     expected_train = expected_scaler.transform(frame.to_numpy()[train])
     expected_test = expected_scaler.transform(frame.to_numpy()[test])
@@ -80,8 +94,9 @@ def test_split_is_exact_and_transfers_frame_ownership(runtime, dtype, metadata):
 
     runtime.train_test_split = split
     adapter = install_adapter(runtime, 'scale_and_split', 'preprocessing_pipeline')
-    result = adapter(holder.pop(), labels, test_size=.25, config={'evaluation': {'random_state': 17}},
-                     row_metadata=provenance)
+    result = adapter(
+        holder.pop(), labels, test_size=0.25, config={'evaluation': {'random_state': 17}}, row_metadata=provenance
+    )
     np.testing.assert_array_equal(result[0], expected_train)
     np.testing.assert_array_equal(result[1], expected_test)
     np.testing.assert_array_equal(result[2], LabelEncoder().fit_transform(labels.iloc[train]))
@@ -199,17 +214,25 @@ def test_plot_order_and_lifecycle(runtime):
     runtime.plt.subplots.return_value = (figure, axes)
     runtime.ensure_figure_min_4k_and_save = Mock()
     adapter = install_adapter(runtime, 'plot_global_metrics', 'reporting_pipeline')
-    adapter({'accuracy': .75, 'weighted_f1': .5}, 'output.png', 300, 'png')
+    adapter({'accuracy': 0.75, 'weighted_f1': 0.5}, 'output.png', 300, 'png')
     assert axes.bar.call_args.args[0] == ['Accuracy', 'Macro F1', 'Weighted F1', 'Macro Precision', 'Macro Recall']
-    assert axes.bar.call_args.args[1] == [.75, 0., .5, 0., 0.]
+    assert axes.bar.call_args.args[1] == [0.75, 0.0, 0.5, 0.0, 0.0]
     runtime.ensure_figure_min_4k_and_save.assert_called_once()
     runtime.plt.close.assert_called_once_with(figure)
 
 
 def test_classifier_fallback_preserves_fit_inputs(runtime):
     unused = type('UnusedEstimator', (), {})
-    for name in ('XGBClassifier', 'GradientBoostingClassifier', 'RandomForestClassifier', 'AutoencoderClassifier',
-                 'FTTransformerClassifier', 'LSTMClassifier', 'ResNet18Classifier', 'TabularResNetClassifier'):
+    for name in (
+        'XGBClassifier',
+        'GradientBoostingClassifier',
+        'RandomForestClassifier',
+        'AutoencoderClassifier',
+        'FTTransformerClassifier',
+        'LSTMClassifier',
+        'ResNet18Classifier',
+        'TabularResNetClassifier',
+    ):
         setattr(runtime, name, unused)
     runtime.lgb = SimpleNamespace(LGBMClassifier=unused)
     runtime.build_training_progress = Mock(return_value=nullcontext())
@@ -276,10 +299,10 @@ def test_directory_sync_failure_policy(phase, ignore):
             if phase == name:
                 raise OSError(name)
             return result
+
         return call
 
-    backend = SimpleNamespace(O_RDONLY=0, open=operation('open', 7), fsync=operation('sync'),
-                              close=operation('close'))
+    backend = SimpleNamespace(O_RDONLY=0, open=operation('open', 7), fsync=operation('sync'), close=operation('close'))
     if phase != 'none' and not (ignore and phase in {'open', 'sync'}):
         with pytest.raises(OSError, match=phase):
             filesystem_sync.sync_directory('directory', os_module=backend, ignore_open_sync_errors=ignore)

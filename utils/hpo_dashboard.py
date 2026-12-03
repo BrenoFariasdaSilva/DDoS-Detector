@@ -7,7 +7,6 @@ from uuid import uuid4
 
 from utils.dashboard_metadata import publish_metadata
 
-
 UNOBSERVED = object()
 
 
@@ -25,20 +24,10 @@ def evaluated_metrics(metrics, valid_folds, expected_folds):
     """Capture missing objectives before the historical fallback is applied."""
     value = metrics.get("f1_score")
     try:
-        valid = (
-            not isinstance(value, bool)
-            and math.isfinite(float(value))
-            and 0 <= float(value) <= 1
-        )
+        valid = not isinstance(value, bool) and math.isfinite(float(value)) and 0 <= float(value) <= 1
     except (ValueError, TypeError):
         valid = False
-    state = (
-        "objective_unavailable"
-        if not valid
-        else "completed"
-        if valid_folds == expected_folds
-        else "partial_folds"
-    )
+    state = "objective_unavailable" if not valid else "completed" if valid_folds == expected_folds else "partial_folds"
     return ObservedMetrics(metrics, state, valid_folds, expected_folds)
 
 
@@ -85,15 +74,10 @@ def publish_trial_observation(cache_path, row, metrics):
         return False
 
 
-def publish_search_plan(
-    cache_path, model, feature_set, dataset, grid, total, recovered, partial, pending
-):
+def publish_search_plan(cache_path, model, feature_set, dataset, grid, total, recovered, partial, pending):
     """Record the actual expanded grid and resume decisions at scheduling time."""
     try:
-        if (
-            min(total, recovered, partial, pending) < 0
-            or total != recovered + partial + pending
-        ):
+        if min(total, recovered, partial, pending) < 0 or total != recovered + partial + pending:
             return False
         directory = Path(cache_path).parent / "Dashboard_Trials"
         directory.mkdir(parents=True, exist_ok=True)

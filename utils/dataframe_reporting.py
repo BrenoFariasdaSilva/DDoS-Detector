@@ -3,6 +3,7 @@
 Rendering and CSV persistence policies stay with entry points. No browser or
 pandas Styler import is performed by this module at import time.
 """
+
 from __future__ import annotations
 
 import os
@@ -13,8 +14,7 @@ from typing import Any
 
 def column_stripes(row: Any) -> list[str]:
     """Alternate columns, preserving the legacy stacking/main CSS strings."""
-    return ["background-color: #ffffff" if i % 2 == 0 else "background-color: #f2f2f2"
-            for i in range(len(row))]
+    return ["background-color: #ffffff" if i % 2 == 0 else "background-color: #f2f2f2" for i in range(len(row))]
 
 
 def row_stripes(row: Any) -> list[str]:
@@ -32,8 +32,9 @@ def style_frame(frame: Any, stripe: Callable[..., Any], *, bordered: bool = Fals
     return styled
 
 
-def prepare_output_path(path: str | Path, *, check_writable: bool = False,
-                        always_mkdir: bool = False, filesystem: Any = os) -> Path:
+def prepare_output_path(
+    path: str | Path, *, check_writable: bool = False, always_mkdir: bool = False, filesystem: Any = os
+) -> Path:
     """Create an output directory under the caller's existing write-check policy."""
     output = Path(path)
     parent = output.parent
@@ -44,9 +45,15 @@ def prepare_output_path(path: str | Path, *, check_writable: bool = False,
     return output
 
 
-def render_frame(frame: Any, output: str | Path, styler: Callable[..., Any],
-                 exporter: Callable[..., Any], *, beside_csv: bool = False,
-                 filesystem: Any = os) -> str | None:
+def render_frame(
+    frame: Any,
+    output: str | Path,
+    styler: Callable[..., Any],
+    exporter: Callable[..., Any],
+    *,
+    beside_csv: bool = False,
+    filesystem: Any = os,
+) -> str | None:
     """Render via caller callbacks, retaining string/path and return conventions."""
     if beside_csv:
         png_path = str(Path(output).with_suffix(".png"))
@@ -57,8 +64,7 @@ def render_frame(frame: Any, output: str | Path, styler: Callable[..., Any],
     return None
 
 
-def maybe_render(frame: Any, visualizable: Any, render: Callable[[], Any],
-                 warn: Callable[[Exception], Any]) -> None:
+def maybe_render(frame: Any, visualizable: Any, render: Callable[[], Any], warn: Callable[[Exception], Any]) -> None:
     """Render only small tables; leave an already-written CSV intact on failure."""
     if visualizable and len(frame) <= 100:
         try:
@@ -85,11 +91,15 @@ def write_csv_with_optional_image(
     durability and publication mechanisms.
     """
     path = prepare_output_path(
-        output, check_writable=True, always_mkdir=True, filesystem=filesystem,
+        output,
+        check_writable=True,
+        always_mkdir=True,
+        filesystem=filesystem,
     )
     frame.to_csv(str(path), index=False, **csv_options)
     maybe_render(
-        frame, visualizable,
+        frame,
+        visualizable,
         lambda: render(frame, path.with_suffix(".png")),
         lambda error: warn(path, error),
     )

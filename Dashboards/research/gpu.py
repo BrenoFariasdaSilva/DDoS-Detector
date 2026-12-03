@@ -38,25 +38,21 @@ def gpu_analyses(content):
             value = metric_number(metric, raw.get(metric))
             row[metric] = (
                 value
-                if value is not None
-                and value >= 0
-                and (metric != "gpu_utilization_percent" or value <= 100)
+                if value is not None and value >= 0 and (metric != "gpu_utilization_percent" or value <= 100)
                 else None
             )
         used, total = row["memory_used_mib"], row["memory_total_mib"]
         row["device_memory_fraction"] = (
-            used / total
-            if used is not None
-            and total is not None
-            and 0 <= used <= total
-            and total > 0
-            else None
+            used / total if used is not None and total is not None and 0 <= used <= total and total > 0 else None
         )
         rows.append(row)
     if not rows:
         return []
     frame = pd.DataFrame(rows).sort_values("timestamp")
-    note = "Device-wide NVIDIA observations, not target-process utilization, training energy or isolated GPU efficiency. Other processes may contribute."
+    note = (
+        "Device-wide NVIDIA observations, not target-process utilization, training energy or isolated GPU efficiency."
+        " Other processes may contribute."
+    )
     return [Analysis("Recorded NVIDIA device samples", frame, note=note)] + [
         Analysis(
             f"NVIDIA device — {metric}",

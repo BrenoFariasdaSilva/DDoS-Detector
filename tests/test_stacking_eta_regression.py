@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import stacking
 
-
 FILE = "Datasets/ETA/"
 PAYLOAD = {
     "file": FILE,
@@ -101,7 +100,10 @@ class StackingETARegressionTests(unittest.TestCase):
         tasks[0]["eta_runtime_estimate_s"] = 50
         tasks[2].update(previous_run_duration_seconds=70, eta_runtime_estimate_s=10)
         state = stacking.create_eta_pending_run_experiments_state(mp.get_context("spawn"), tasks)
-        self.assertEqual(stacking.resolve_eta_pending_run_experiments_label(state), stacking.build_eta_pending_run_experiments_label(tasks))
+        self.assertEqual(
+            stacking.resolve_eta_pending_run_experiments_label(state),
+            stacking.build_eta_pending_run_experiments_label(tasks),
+        )
         self.assertIn("1 without estimates", stacking.resolve_eta_pending_run_experiments_label(state))
         for item in [tasks[1], tasks[1], tasks[0]]:
             stacking.finish_eta_pending_run_experiment(state, item)

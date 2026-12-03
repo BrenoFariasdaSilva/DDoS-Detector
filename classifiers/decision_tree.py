@@ -11,8 +11,10 @@ def create(**params: Any) -> DecisionTreeClassifier:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
     return create(random_state=automl_random_state, **clean_params)  # Create DT instance
@@ -21,7 +23,7 @@ def from_automl_params(
 def from_stacking_config(config: dict[str, Any]) -> DecisionTreeClassifier:
     """Build an explicitly enabled tree-family stacking prototype."""
     return create(
-        random_state=config.get("models", {}).get("decision_tree", {}).get(
-            "random_state", config.get("evaluation", {}).get("random_state", 42)
-        ),
+        random_state=config.get("models", {})
+        .get("decision_tree", {})
+        .get("random_state", config.get("evaluation", {}).get("random_state", 42)),
     )

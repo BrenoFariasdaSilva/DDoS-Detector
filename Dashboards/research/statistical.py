@@ -16,11 +16,7 @@ from utils.stacking import statistics_analysis as stats
 def holm(pvalues):
     """Holm family-wise adjustment, preserving original ordering."""
     adjusted = [None] * len(pvalues)
-    valid = sorted(
-        (value, index)
-        for index, value in enumerate(pvalues)
-        if value is not None and math.isfinite(value)
-    )
+    valid = sorted((value, index) for index, value in enumerate(pvalues) if value is not None and math.isfinite(value))
     previous = 0.0
     for rank, (value, index) in enumerate(valid):
         previous = max(previous, min(1.0, (len(valid) - rank) * value))
@@ -46,11 +42,7 @@ def paired_tests(pairs, metric="weighted_f1_score"):
     result = []
     for key, rows in groups.items():
         values = [(row["experiment_run"], row.get(f"delta_{metric}")) for row in rows]
-        valid = [
-            (run, value)
-            for run, value in values
-            if value is not None and math.isfinite(value)
-        ]
+        valid = [(run, value) for run, value in values if value is not None and math.isfinite(value)]
         if len({run for run, _ in valid}) != len(valid) or len(valid) < 2:
             continue
         deltas = [value for _, value in valid]
@@ -61,8 +53,7 @@ def paired_tests(pairs, metric="weighted_f1_score"):
         ranks = scipy_stats.rankdata([abs(value) for value in nonzero])
         rank_total = sum(ranks)
         rank_biserial = (
-            sum(rank if value > 0 else -rank for rank, value in zip(ranks, nonzero))
-            / rank_total
+            sum(rank if value > 0 else -rank for rank, value in zip(ranks, nonzero)) / rank_total
             if rank_total
             else None
         )
@@ -72,9 +63,7 @@ def paired_tests(pairs, metric="weighted_f1_score"):
                 "metric": metric,
                 "matched_runs": len(deltas),
                 "rank_biserial": rank_biserial,
-                "shapiro_p": float(scipy_stats.shapiro(deltas).pvalue)
-                if 3 <= len(deltas) <= 5000 and sd > 0
-                else None,
+                "shapiro_p": float(scipy_stats.shapiro(deltas).pvalue) if 3 <= len(deltas) <= 5000 and sd > 0 else None,
                 "mean_delta": mean(deltas),
                 "cohen_dz": mean(deltas) / sd if sd > 0 else None,
                 "paired_t_p": t_p,
@@ -98,13 +87,7 @@ def statistical_analyses(frame, raw=None):
                 result.append(
                     Analysis(
                         f"Test budget — {dimension}",
-                        pd.DataFrame(
-                            {
-                                "status": [
-                                    "Narrow cohort filters; exact candidate-pair budget exceeded"
-                                ]
-                            }
-                        ),
+                        pd.DataFrame({"status": ["Narrow cohort filters; exact candidate-pair budget exceeded"]}),
                     )
                 )
                 continue
@@ -115,7 +98,11 @@ def statistical_analyses(frame, raw=None):
                         Analysis(
                             f"Matched tests — {dimension}: {metric}",
                             table,
-                            note="Exploratory two-sided tests on matched differences. Independence is not established by run labels. Holm correction is per metric, test and dimension. Shapiro is a limited diagnostic, not proof of normality.",
+                            note=(
+                                "Exploratory two-sided tests on matched differences. Independence is not established by"
+                                " run labels. Holm correction is per metric, test and dimension. Shapiro is a limited"
+                                " diagnostic, not proof of normality."
+                            ),
                         )
                     )
     return result

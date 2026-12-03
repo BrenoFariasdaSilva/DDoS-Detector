@@ -3,6 +3,7 @@
 The two public formats deliberately remain distinct: worker/process-tree RSS
 and per-process/GPU telemetry are different measurement contracts.
 """
+
 from __future__ import annotations
 
 import json
@@ -67,14 +68,19 @@ def first_resource_value(snapshot: dict, *keys: str) -> Any:
     return None
 
 
-def wgangp_suffix(memory: Any, cpu_percent: Any, process_rss: int | None,
-                  devices: list[tuple], process_cpu_percent: float | None = None) -> str:
+def wgangp_suffix(
+    memory: Any,
+    cpu_percent: Any,
+    process_rss: int | None,
+    devices: list[tuple],
+    process_cpu_percent: float | None = None,
+) -> str:
     """Format the WGAN-GP host/process/GPU telemetry contract."""
     if memory is None:
         ram_label = "N/A"
     else:
-        used = (memory.total - memory.available) / (1024 ** 3)
-        total = memory.total / (1024 ** 3)
+        used = (memory.total - memory.available) / (1024**3)
+        total = memory.total / (1024**3)
         ram_label = f"{used:.1f}/{total:.1f} GiB ({memory.percent:.1f}%)"
     process_label = f"{process_rss / (1024 ** 3):.2f} GiB" if process_rss is not None else "N/A"
     cpu_label = f"{float(cpu_percent):.1f}%" if cpu_percent is not None else "N/A"
@@ -82,61 +88,86 @@ def wgangp_suffix(memory: Any, cpu_percent: Any, process_rss: int | None,
     if devices:
         gpu_label = ", ".join(f"GPU {index}: {utilization}%" for index, utilization, _, _ in devices)
         vram_label = ", ".join(
-            f"GPU {index}: {used}/{total} MiB ({100 * used / total:.1f}%)"
-            for index, _, used, total in devices
+            f"GPU {index}: {used}/{total} MiB ({100 * used / total:.1f}%)" for index, _, used, total in devices
         )
     else:
         gpu_label, vram_label = "N/A", "N/A"
-    return (f" | System RAM: {ram_label} | Process RAM: {process_label} | CPU: {cpu_label}"
-            f" | Process CPU: {process_cpu_label} | GPU Usage: {gpu_label} | GPU VRAM: {vram_label}")
+    return (
+        f" | System RAM: {ram_label} | Process RAM: {process_label} | CPU: {cpu_label}"
+        f" | Process CPU: {process_cpu_label} | GPU Usage: {gpu_label} | GPU VRAM: {vram_label}"
+    )
 
 
-def stacking_suffix(snapshot: dict | None, allow_worker_cpu: bool, *,
-                    resolve: Callable[..., Any], percent: Callable[..., str],
-                    gib: Callable[..., str], gib_number: Callable[..., str]) -> str:
+def stacking_suffix(
+    snapshot: dict | None,
+    allow_worker_cpu: bool,
+    *,
+    resolve: Callable[..., Any],
+    percent: Callable[..., str],
+    gib: Callable[..., str],
+    gib_number: Callable[..., str],
+) -> str:
     """Format worker and system metrics using existing field aliases and units."""
     resource = snapshot if isinstance(snapshot, dict) else {}
-    worker_cpu = resolve(resource, "worker_cpu_percent", "process_tree_cpu_percent", "target_cpu_percent") \
-        if allow_worker_cpu else None
+    worker_cpu = (
+        resolve(resource, "worker_cpu_percent", "process_tree_cpu_percent", "target_cpu_percent")
+        if allow_worker_cpu
+        else None
+    )
     system_cpu = resolve(resource, "system_cpu_percent", "system_cpu_used_percent", "host_cpu_percent")
-    worker_ram = resolve(resource, "worker_rss_bytes", "process_tree_rss_bytes",
-                         "recursive_child_process_nondedup_rss_bytes", "target_rss_bytes")
+    worker_ram = resolve(
+        resource,
+        "worker_rss_bytes",
+        "process_tree_rss_bytes",
+        "recursive_child_process_nondedup_rss_bytes",
+        "target_rss_bytes",
+    )
     total = resolve(resource, "system_total_memory_bytes", "system_memory_total_bytes", "total_memory_bytes")
     used = resolve(resource, "system_used_memory_bytes", "system_memory_used_bytes", "used_memory_bytes")
-    available = resolve(resource, "system_available_memory_bytes", "system_memory_available_bytes",
-                        "available_memory_bytes")
+    available = resolve(
+        resource, "system_available_memory_bytes", "system_memory_available_bytes", "available_memory_bytes"
+    )
     if used is None and total is not None and available is not None:
         used = max(0, float(total) - float(available))
     ram_percent = resolve(resource, "system_memory_percent", "system_memory_used_percent", "system_ram_percent")
     used_label, total_label, percent_label = gib_number(used), gib_number(total), percent(ram_percent)
-    ram = ("unavailable" if "unavailable" in (used_label, total_label, percent_label)
-           else f"{used_label}/{total_label} GiB ({percent_label})")
-    return (f" | Worker CPU: {percent(worker_cpu)} | System CPU: {percent(system_cpu)}"
-            f" | Worker RAM: {gib(worker_ram)} | System RAM: {ram}"
-            " | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS")
+    ram = (
+        "unavailable"
+        if "unavailable" in (used_label, total_label, percent_label)
+        else f"{used_label}/{total_label} GiB ({percent_label})"
+    )
+    return (
+        f" | Worker CPU: {percent(worker_cpu)} | System CPU: {percent(system_cpu)}"
+        f" | Worker RAM: {gib(worker_ram)} | System RAM: {ram}"
+        " | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS"
+    )
 
 
-def sample_ram(stop_event: threading.Event, samples: list[float], interval: float,
-               read_percent: Callable[[], float]) -> None:
+def sample_ram(
+    stop_event: threading.Event, samples: list[float], interval: float, read_percent: Callable[[], float]
+) -> None:
     """Sample until signaled using the existing interruptible wait."""
     while not stop_event.wait(interval):
         samples.append(read_percent())
 
 
-def start_ram_monitor(interval: float, read_percent: Callable[[], float],
-                      sampler: Callable[..., None], threads: Any = threading) -> dict:
+def start_ram_monitor(
+    interval: float, read_percent: Callable[[], float], sampler: Callable[..., None], threads: Any = threading
+) -> dict:
     """Start one daemon training sampler after recording its immediate first sample."""
     samples = [read_percent()]
     stop_event = threads.Event()
     safe_interval = max(float(interval), 0.1)
-    thread = threads.Thread(target=sampler, args=(stop_event, samples, safe_interval),
-                            name="training-ram-monitor", daemon=True)
+    thread = threads.Thread(
+        target=sampler, args=(stop_event, samples, safe_interval), name="training-ram-monitor", daemon=True
+    )
     thread.start()
     return {"stop_event": stop_event, "samples": samples, "thread": thread, "interval_seconds": safe_interval}
 
 
-def stop_ram_monitor(monitor: dict | None, read_percent: Callable[[], float], default_interval: float,
-                     threads: Any = threading) -> dict:
+def stop_ram_monitor(
+    monitor: dict | None, read_percent: Callable[[], float], default_interval: float, threads: Any = threading
+) -> dict:
     """Record the terminal sample, stop and join briefly, then summarize the samples."""
     if monitor is None:
         current = read_percent()

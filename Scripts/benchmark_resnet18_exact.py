@@ -3,6 +3,7 @@
 Run outside production workers. The baseline must be the unmodified source
 file from the supplied revision; the benchmark never loads production caches.
 """
+
 import argparse
 import contextlib
 import hashlib
@@ -44,8 +45,11 @@ def digest(array):
 def baseline_encode(labels):
     classes = np.unique(labels)
     contiguous = np.array_equal(classes, np.arange(len(classes)))
-    encoded = (np.asarray(labels, dtype=np.int64) if contiguous else
-               np.searchsorted(classes, labels).astype(np.int64, copy=False))
+    encoded = (
+        np.asarray(labels, dtype=np.int64)
+        if contiguous
+        else np.searchsorted(classes, labels).astype(np.int64, copy=False)
+    )
     return classes, encoded, np.bincount(encoded, minlength=len(classes))
 
 
@@ -63,41 +67,53 @@ def paired(functions, repeats):
             results[index].append(result)
     exact = all(item == results[0][0] for group in results for item in group)
     old, new = map(statistics.median, timings)
-    return {'baseline_seconds': timings[0], 'candidate_seconds': timings[1],
-            'baseline_median_seconds': old, 'candidate_median_seconds': new,
-            'speedup': old / new, 'reduction_fraction': 1 - new / old,
-            'exact_and_repeatable': exact, 'result_digest_or_state': results[0][0]}
+    return {
+        'baseline_seconds': timings[0],
+        'candidate_seconds': timings[1],
+        'baseline_median_seconds': old,
+        'candidate_median_seconds': new,
+        'speedup': old / new,
+        'reduction_fraction': 1 - new / old,
+        'exact_and_repeatable': exact,
+        'result_digest_or_state': results[0][0],
+    }
 
 
 def primitive_benchmarks(rng, repeats, label_rows, gather_rows, width):
     labels = rng.integers(12, size=label_rows, dtype=np.int64)
+
     def encode(function):
         # Avoid hashing the full label vector inside the timed region. Exact
         # equality is verified independently before timing.
         classes, encoded, counts = function(labels)
         return (digest(classes), int(encoded.size), digest(counts))
+
     for expected, actual in zip(baseline_encode(labels), resnet18.encode_training_labels(labels)):
         if expected.dtype != actual.dtype or expected.tobytes() != actual.tobytes():
             raise RuntimeError('Label encoding differs from reference')
-    encoding = paired([lambda: encode(baseline_encode),
-                       lambda: encode(resnet18.encode_training_labels)], repeats)
+    encoding = paired([lambda: encode(baseline_encode), lambda: encode(resnet18.encode_training_labels)], repeats)
     del labels
     # Generate one dataset and identical fixed batch indices for both paths.
     features = rng.random((gather_rows, width), dtype=np.float32)
     indices = rng.integers(gather_rows, size=(300, 1024), dtype=np.int64)
+
     def reference(index):
         return features[index]
+
     def candidate(index):
         return resnet18.gather_feature_rows(features, index)
+
     for index in indices:
         if reference(index).tobytes() != candidate(index).tobytes():
             raise RuntimeError('Gather differs from reference')
+
     def gather(function):
         # Avoid retaining all batches, as the real estimator streams them.
         last = None
         for index in indices:
             last = function(index)
         return digest(last)
+
     gathering = paired([lambda: gather(reference), lambda: gather(candidate)], repeats)
     return {'encoding': encoding, 'gathering': gathering}
 
@@ -122,17 +138,22 @@ def fit_trial(estimator_class, x, y, test, truth, parameters):
         rng['cuda'] = [digest(state.cpu().numpy()) for state in torch.cuda.get_rng_state_all()]
     elif parameters['device'] == 'mps':
         rng['mps'] = digest(torch.mps.get_rng_state().cpu().numpy())
-    state = {name: digest(tensor.detach().cpu().numpy())
-             for name, tensor in estimator.model_.state_dict().items()}
+    state = {name: digest(tensor.detach().cpu().numpy()) for name, tensor in estimator.model_.state_dict().items()}
     logits = estimator.predict_logits(test)
     proba = estimator.predict_proba(test)
     prediction = estimator.predict(test)
-    scientific = {'state': state, 'rng': rng, 'classes': digest(estimator.classes_),
-                  'logits': digest(logits), 'probabilities': digest(proba),
-                  'predictions': digest(prediction), 'training_config': estimator.training_config_,
-                  'accuracy': accuracy_score(truth, prediction),
-                  'macro_f1': f1_score(truth, prediction, average='macro', zero_division=0),
-                  'confusion_matrix': confusion_matrix(truth, prediction).tolist()}
+    scientific = {
+        'state': state,
+        'rng': rng,
+        'classes': digest(estimator.classes_),
+        'logits': digest(logits),
+        'probabilities': digest(proba),
+        'predictions': digest(prediction),
+        'training_config': estimator.training_config_,
+        'accuracy': accuracy_score(truth, prediction),
+        'macro_f1': f1_score(truth, prediction, average='macro', zero_division=0),
+        'confusion_matrix': confusion_matrix(truth, prediction).tolist(),
+    }
     return fit_seconds, scientific
 
 
@@ -142,11 +163,17 @@ def fit_benchmark(baseline, rng, args):
     test = rng.normal(size=(min(257, len(x)), args.width)).astype(np.float32)
     truth = np.arange(len(test), dtype=np.int64) % args.classes
     widths = (32, 64, 128, 256) if args.production_architecture else (4, 8, 8, 8)
-    parameters = dict(device=args.device, allow_device_fallback=False,
-                      epochs=args.epochs, batch_size=args.batch_size,
-                      initial_channels=widths[0], stage_widths=widths,
-                      random_state=args.seed, torch_threads=args.threads,
-                      class_weight=args.class_weight)
+    parameters = dict(
+        device=args.device,
+        allow_device_fallback=False,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        initial_channels=widths[0],
+        stage_widths=widths,
+        random_state=args.seed,
+        torch_threads=args.threads,
+        class_weight=args.class_weight,
+    )
     implementations = [baseline.ResNet18Classifier, resnet18.ResNet18Classifier]
     for implementation in implementations:
         fit_trial(implementation, x, y, test, truth, parameters)
@@ -159,13 +186,22 @@ def fit_benchmark(baseline, rng, args):
     old, new = map(statistics.median, times)
     repeatable = all(item == outcomes[0][0] for item in outcomes[0])
     exact = repeatable and all(item == outcomes[0][0] for item in outcomes[1])
-    return {'baseline_seconds': times[0], 'candidate_seconds': times[1],
-            'baseline_median_seconds': old, 'candidate_median_seconds': new,
-            'speedup': old / new, 'reduction_fraction': 1 - new / old,
-            'baseline_repeatable': repeatable, 'exact_and_repeatable': exact,
-            'parameters': parameters, 'input_digest': digest(x), 'target_digest': digest(y),
-            'test_input_digest': digest(test), 'test_target_digest': digest(truth),
-            'outcomes': outcomes}
+    return {
+        'baseline_seconds': times[0],
+        'candidate_seconds': times[1],
+        'baseline_median_seconds': old,
+        'candidate_median_seconds': new,
+        'speedup': old / new,
+        'reduction_fraction': 1 - new / old,
+        'baseline_repeatable': repeatable,
+        'exact_and_repeatable': exact,
+        'parameters': parameters,
+        'input_digest': digest(x),
+        'target_digest': digest(y),
+        'test_input_digest': digest(test),
+        'test_target_digest': digest(truth),
+        'outcomes': outcomes,
+    }
 
 
 def profile_candidate(args, parameters):
@@ -181,14 +217,19 @@ def profile_candidate(args, parameters):
         def wrapped(*values, **kwargs):
             with torch.profiler.record_function(name):
                 return function(*values, **kwargs)
+
         return wrapped
 
     with contextlib.ExitStack() as stack:
         for name in ('encode_training_labels', 'gather_feature_rows', 'train_test_split'):
-            stack.enter_context(patch.object(resnet18, name,
-                named(getattr(resnet18, name), 'resnet18.' + name)))
-        stack.enter_context(patch.object(resnet18.ResNet18Classifier, 'format_features',
-            named(resnet18.ResNet18Classifier.format_features, 'resnet18.format_features')))
+            stack.enter_context(patch.object(resnet18, name, named(getattr(resnet18, name), 'resnet18.' + name)))
+        stack.enter_context(
+            patch.object(
+                resnet18.ResNet18Classifier,
+                'format_features',
+                named(resnet18.ResNet18Classifier.format_features, 'resnet18.format_features'),
+            )
+        )
         with torch.profiler.profile(activities=activities, profile_memory=True) as profiler:
             resnet18.ResNet18Classifier(**parameters).fit(x, y)
         profiler.export_chrome_trace(str(args.profile_output))
@@ -211,26 +252,35 @@ def main():
     parser.add_argument('--threads', type=int, default=1)
     parser.add_argument('--class-weight', choices=('none', 'balanced'), default='none')
     parser.add_argument('--production-architecture', action='store_true')
-    parser.add_argument('--profile-output', type=Path,
-                        help='Optional isolated Chrome trace; never included in benchmark timings')
+    parser.add_argument(
+        '--profile-output', type=Path, help='Optional isolated Chrome trace; never included in benchmark timings'
+    )
     args = parser.parse_args()
-    if args.repeats < 3 or min(args.label_rows, args.gather_rows, args.fit_rows,
-                              args.width, args.epochs, args.batch_size, args.threads) < 1:
+    if (
+        args.repeats < 3
+        or min(args.label_rows, args.gather_rows, args.fit_rows, args.width, args.epochs, args.batch_size, args.threads)
+        < 1
+    ):
         parser.error('At least three repeats and positive sizes are required')
     if args.classes < 2 or args.fit_rows < args.classes * 10:
         parser.error('Need at least ten rows per class for validation')
     baseline = load_baseline(args.baseline)
     rng = np.random.default_rng(args.seed)
-    report = {'environment': {'python': platform.python_version(), 'platform': platform.platform(),
-                              'numpy': np.__version__, 'sklearn': sklearn.__version__,
-                              'torch': str(torch.__version__), 'cuda_available': torch.cuda.is_available(),
-                              'cuda_version': torch.version.cuda},
-              'baseline_sha256': hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
-              'candidate_sha256': hashlib.sha256(Path(resnet18.__file__).read_bytes()).hexdigest(),
-              'arguments': {key: str(value) if isinstance(value, Path) else value
-                            for key, value in vars(args).items()}}
-    report['primitives'] = primitive_benchmarks(rng, args.repeats, args.label_rows,
-                                                args.gather_rows, args.width)
+    report = {
+        'environment': {
+            'python': platform.python_version(),
+            'platform': platform.platform(),
+            'numpy': np.__version__,
+            'sklearn': sklearn.__version__,
+            'torch': str(torch.__version__),
+            'cuda_available': torch.cuda.is_available(),
+            'cuda_version': torch.version.cuda,
+        },
+        'baseline_sha256': hashlib.sha256(args.baseline.read_bytes()).hexdigest(),
+        'candidate_sha256': hashlib.sha256(Path(resnet18.__file__).read_bytes()).hexdigest(),
+        'arguments': {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()},
+    }
+    report['primitives'] = primitive_benchmarks(rng, args.repeats, args.label_rows, args.gather_rows, args.width)
     report['fit'] = fit_benchmark(baseline, rng, args)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
     if args.profile_output is not None:

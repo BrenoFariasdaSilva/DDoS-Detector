@@ -18,9 +18,7 @@ def ranking_stability_analyses(frame, raw=None):
         rankings = {}
         for timestamp, members in group.groupby("timestamp"):
             values = [payload(item) for item in members.rfe_ranking]
-            if not values or any(
-                not isinstance(value, dict) or value != values[0] for value in values
-            ):
+            if not values or any(not isinstance(value, dict) or value != values[0] for value in values):
                 continue
             if all(type(rank) is int and rank >= 1 for rank in values[0].values()):
                 rankings[timestamp] = values[0]
@@ -47,7 +45,10 @@ def ranking_stability_analyses(frame, raw=None):
             Analysis(
                 "RFE ranking stability",
                 pd.DataFrame(records),
-                note="Distinct recorded timestamps, same dataset and feature universe; timestamps are not proof of independent seeds.",
+                note=(
+                    "Distinct recorded timestamps, same dataset and feature universe; timestamps are not proof of"
+                    " independent seeds."
+                ),
             )
         ]
         if records

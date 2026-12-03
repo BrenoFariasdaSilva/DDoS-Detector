@@ -15,7 +15,10 @@ def study_metadata_analyses(frame, raw=None):
         Analysis(
             "Persisted Optuna complete-trial metadata",
             pd.DataFrame(raw.get("complete_trials", [])),
-            note="Recorded COMPLETE objectives can include legacy failure fallbacks. Distributions are native Optuna evidence; use the fANOVA family explicitly to compute importance.",
+            note=(
+                "Recorded COMPLETE objectives can include legacy failure fallbacks. Distributions are native Optuna"
+                " evidence; use the fANOVA family explicitly to compute importance."
+            ),
         )
     ]
 
@@ -25,11 +28,7 @@ def fanova_analyses(frame, raw=None):
 
     No training classifier is executed. A model-based estimate is not causal.
     """
-    if (
-        not isinstance(raw, dict)
-        or raw.get("schema_version") != 1
-        or raw.get("study_kind") != "automl_optuna"
-    ):
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1 or raw.get("study_kind") != "automl_optuna":
         return []
     import optuna
     from optuna.distributions import json_to_distribution
@@ -37,11 +36,7 @@ def fanova_analyses(frame, raw=None):
 
     trials = raw.get("complete_trials")
     direction = raw.get("direction")
-    if (
-        direction not in {"maximize", "minimize"}
-        or not isinstance(trials, list)
-        or len(trials) > 1000
-    ):
+    if direction not in {"maximize", "minimize"} or not isinstance(trials, list) or len(trials) > 1000:
         raise ValueError("Invalid or excessive Optuna metadata")
     groups = defaultdict(list)
     seen = set()
@@ -62,10 +57,7 @@ def fanova_analyses(frame, raw=None):
             or not 1 <= len(params) <= 12
             or set(params) != set(distributions)
             or score is None
-            or not all(
-                isinstance(name, str) and isinstance(value, str)
-                for name, value in distributions.items()
-            )
+            or not all(isinstance(name, str) and isinstance(value, str) for name, value in distributions.items())
         ):
             raise ValueError("Invalid trial distributions or objective")
         key = tuple(sorted(distributions.items()))
@@ -73,9 +65,7 @@ def fanova_analyses(frame, raw=None):
     output = []
     # Bound total fitted surrogate models per rerun; do not silently truncate trials.
     eligible = [
-        (key, rows)
-        for key, rows in groups.items()
-        if len(rows) >= 20 and len({score for _, score in rows}) > 1
+        (key, rows) for key, rows in groups.items() if len(rows) >= 20 and len({score for _, score in rows}) > 1
     ]
     if len(eligible) > 8:
         raise ValueError("Too many eligible conditional distribution contexts")
@@ -85,11 +75,7 @@ def fanova_analyses(frame, raw=None):
             continue
         study = optuna.create_study(direction=direction)
         for params, score in rows:
-            study.add_trial(
-                optuna.trial.create_trial(
-                    params=params, distributions=distribution, value=score
-                )
-            )
+            study.add_trial(optuna.trial.create_trial(params=params, distributions=distribution, value=score))
         evaluator = FanovaImportanceEvaluator(n_trees=32, max_depth=8, seed=0)
         try:
             importance = get_param_importances(study, evaluator=evaluator)
@@ -112,7 +98,11 @@ def fanova_analyses(frame, raw=None):
                     data,
                     "parameter",
                     "importance",
-                    note="Offline surrogate model, exact persisted distribution context, deterministic evaluator seed. At least 20 COMPLETE objectives; conditional groups separated. Legacy zero fallbacks may remain; association, not causal or guaranteed generalizable importance.",
+                    note=(
+                        "Offline surrogate model, exact persisted distribution context, deterministic evaluator seed."
+                        " At least 20 COMPLETE objectives; conditional groups separated. Legacy zero fallbacks may"
+                        " remain; association, not causal or guaranteed generalizable importance."
+                    ),
                 )
             )
     return output

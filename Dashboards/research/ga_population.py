@@ -50,13 +50,9 @@ def population_analyses(frame, raw=None):
     if isinstance(batch, dict):
         summary = dict(batch)
         if batch.get("requested_masks", 0) > 0:
-            summary["recovered_request_fraction"] = (
-                batch["recovered_mask_requests"] / batch["requested_masks"]
-            )
+            summary["recovered_request_fraction"] = batch["recovered_mask_requests"] / batch["requested_masks"]
         if batch.get("batch_seconds", 0) > 0:
-            summary["new_unique_masks_per_second"] = (
-                batch["computed_unique_masks"] / batch["batch_seconds"]
-            )
+            summary["new_unique_masks_per_second"] = batch["computed_unique_masks"] / batch["batch_seconds"]
         output.append(
             Analysis(
                 "Observed fitness evaluation batch",

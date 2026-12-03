@@ -27,11 +27,14 @@ def test_defaults_match_both_yaml_files_and_are_independent():
     assert defaults.get_default_stacking_config(HPO_DEFAULT_POLICY="policy")["pending_sort"] == expected
 
 
-@pytest.mark.parametrize("flag,choice", [
-    ("--sort-pending-by-f1", "f1"),
-    ("--sort-pending-by-accuracy", "accuracy"),
-    ("--sort-pending-by-metrics", "metrics"),
-])
+@pytest.mark.parametrize(
+    "flag,choice",
+    [
+        ("--sort-pending-by-f1", "f1"),
+        ("--sort-pending-by-accuracy", "accuracy"),
+        ("--sort-pending-by-metrics", "metrics"),
+    ],
+)
 def test_cli_flags_override_yaml(flag, choice):
     config = {"stacking": {"sort_pending_by_elapsed_time": True}}
     pending_sort.apply_cli_policy(config, parser().parse_args([flag]))
@@ -54,25 +57,39 @@ def test_absent_cli_preserves_yaml_custom_criteria():
     assert pending_sort.resolve_policy(config).enabled
 
 
-@pytest.mark.parametrize("flags", [
-    ["--sort-pending-by-f1", "--sort-pending-by-accuracy"],
-    ["--sort-pending-by-metrics", "--sort-pending-by-elapsed-time"],
-    ["--sort-pending-by-f1", "--no-sort-pending-by-metrics"],
-])
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--sort-pending-by-f1", "--sort-pending-by-accuracy"],
+        ["--sort-pending-by-metrics", "--sort-pending-by-elapsed-time"],
+        ["--sort-pending-by-f1", "--no-sort-pending-by-metrics"],
+    ],
+)
 def test_conflicting_sort_flags_rejected(flags):
     with pytest.raises(SystemExit):
         parser().parse_args(flags)
 
 
-@pytest.mark.parametrize("raw", [
-    None, [], True, {"enabled": "true"}, {"cache_scope": "all_runs"},
-    {"missing_metrics": "first"}, {"unknown": 1}, {"criteria": []},
-    {"criteria": [{"accuracy": "asc"}]}, {"criteria": [{"unknown": "desc"}]},
-    {"criteria": [{"accuracy": "desc"}, {"accuracy": "desc"}]},
-    {"criteria": [{"elapsed_time_s": "asc"}]},
-    {"criteria": [{"accuracy": "desc"}, {"elapsed_time_s": "asc"}, {"weighted_f1_score": "desc"}]},
-    {"criteria": ["accuracy"]}, {"criteria": [{"accuracy": "desc", "weighted_f1_score": "desc"}]},
-])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        [],
+        True,
+        {"enabled": "true"},
+        {"cache_scope": "all_runs"},
+        {"missing_metrics": "first"},
+        {"unknown": 1},
+        {"criteria": []},
+        {"criteria": [{"accuracy": "asc"}]},
+        {"criteria": [{"unknown": "desc"}]},
+        {"criteria": [{"accuracy": "desc"}, {"accuracy": "desc"}]},
+        {"criteria": [{"elapsed_time_s": "asc"}]},
+        {"criteria": [{"accuracy": "desc"}, {"elapsed_time_s": "asc"}, {"weighted_f1_score": "desc"}]},
+        {"criteria": ["accuracy"]},
+        {"criteria": [{"accuracy": "desc", "weighted_f1_score": "desc"}]},
+    ],
+)
 def test_invalid_policy_rejected(raw):
     with pytest.raises(ValueError, match="stacking.pending_sort"):
         pending_sort.resolve_policy({"stacking": {"pending_sort": raw}})

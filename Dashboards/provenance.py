@@ -16,9 +16,7 @@ def verify_snapshot(
     manifest_content: bytes | None = None,
 ) -> list[dict]:
     """Verify each manifest member and ensure the manifest remained unchanged."""
-    content = (
-        read_bytes(root, manifest) if manifest_content is None else manifest_content
-    )
+    content = read_bytes(root, manifest) if manifest_content is None else manifest_content
     rows = list(csv.DictReader(io.StringIO(content.decode("utf-8-sig"))))
     if not rows or any(row.get("status") != "complete" for row in rows):
         raise ArtifactError("Statistics snapshot is incomplete")
@@ -30,12 +28,7 @@ def verify_snapshot(
     report = []
     for row in rows:
         member = PurePosixPath(row.get("file") or "")
-        if (
-            not member.name
-            or member.is_absolute()
-            or ".." in member.parts
-            or member in seen
-        ):
+        if not member.name or member.is_absolute() or ".." in member.parts or member in seen:
             raise ArtifactError("Invalid or duplicate manifest member")
         seen.add(member)
         relative = (parent / member).as_posix()
@@ -57,9 +50,7 @@ def verify_snapshot(
                 count += 1
             if str(count) != row.get("rows"):
                 raise ArtifactError(f"Snapshot row-count mismatch: {relative}")
-        report.append(
-            {"file": relative, "rows": row.get("rows"), "sha256": row["sha256"]}
-        )
+        report.append({"file": relative, "rows": row.get("rows"), "sha256": row["sha256"]})
     if read_bytes(root, manifest) != content:
         raise ArtifactError("Manifest changed during verification; refresh")
     return report

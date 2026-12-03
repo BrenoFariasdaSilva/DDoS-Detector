@@ -12,9 +12,7 @@ def test_native_observation_scope():
     plan = "D/Stacking/Dashboard_Plans/a.plan_meta.json"
     assert same_plan_scope(plan, "D/Stacking/Statistics/Within_Runs/Observations.csv")
     assert not same_plan_scope(plan, "D/Stacking/Statistics/Observations.csv")
-    assert not same_plan_scope(
-        plan, "Other/Stacking/Statistics/Within_Runs/Observations.csv"
-    )
+    assert not same_plan_scope(plan, "Other/Stacking/Statistics/Within_Runs/Observations.csv")
 
 
 def test_runtime_scope_rejects_unknown_family():
@@ -36,9 +34,7 @@ def test_runtime_scope_rejects_unknown_family():
         cache_family="unknown",
         experiment_run=1,
         execution_mode="separate_files",
-        records=[
-            dict(cache_family="unknown", experiment_run=1, cache_identity=identity)
-        ],
+        records=[dict(cache_family="unknown", experiment_run=1, cache_identity=identity)],
     )
     frame = pd.DataFrame([dict(cache_family="known", execution_mode="separate_files")])
     with pytest.raises(ValueError, match="scope"):
@@ -73,9 +69,7 @@ def test_explainability_separate_root(tmp_path):
     artifact = explain / "combined_files/D/Run_1/Full/RF/D_RF_combined_importance.csv"
     artifact.parent.mkdir(parents=True)
     artifact.write_text("feature,shap_importance\na,0.1\n")
-    root, inventory = combined_inventory(
-        results, explain, lambda path: discover(Path(path))
-    )
+    root, inventory = combined_inventory(results, explain, lambda path: discover(Path(path)))
     assert root == tmp_path
     assert inventory.artifacts[0].dataset == "D"
     assert (root / inventory.artifacts[0].path) == artifact
@@ -108,14 +102,9 @@ def test_metric_domains_across_explorers():
     from Dashboards.research.full_summary import full_metric_summary
     from Dashboards.normalization import numeric_series
 
-    result = full_metric_summary(
-        b"weighted_f1_score\n0.8\n1.5\n-0.2\n", "results.csv", "weighted_f1_score"
-    )
+    result = full_metric_summary(b"weighted_f1_score\n0.8\n1.5\n-0.2\n", "results.csv", "weighted_f1_score")
     assert result["valid"] == 1 and result["mean"] == 0.8
-    assert (
-        numeric_series(pd.DataFrame({"accuracy": [0.8, 1.5, -0.2]}))["accuracy"].count()
-        == 1
-    )
+    assert numeric_series(pd.DataFrame({"accuracy": [0.8, 1.5, -0.2]}))["accuracy"].count() == 1
 
 
 def test_canonical_identity_consistency():
@@ -131,9 +120,7 @@ def test_canonical_identity_consistency():
         "Full Features",
         "RF",
     ]
-    assert consistent_identity(
-        {"execution_mode": "separate_files", "augmentation_ratio": "0"}, key
-    )
+    assert consistent_identity({"execution_mode": "separate_files", "augmentation_ratio": "0"}, key)
     assert not consistent_identity({"execution_mode": "combined_files"}, key)
     assert not consistent_identity({"model_name": "LR"}, key)
 
@@ -159,9 +146,7 @@ def test_importance_rejects_invalid_domains():
 def test_boolean_confusion_counts_rejected():
     from Dashboards.research.classification import classification_analyses
 
-    frame = pd.DataFrame(
-        {"true_label": ["a", "b"], "a": [True, False], "b": [False, True]}
-    )
+    frame = pd.DataFrame({"true_label": ["a", "b"], "a": [True, False], "b": [False, True]})
     assert not classification_analyses(frame)
 
 
@@ -169,15 +154,11 @@ def test_native_provider_priority():
     from Dashboards.research.registry import analysis_providers
 
     assert (
-        analysis_providers(
-            "stacking", pd.DataFrame({"classifier_type": ["AutoML Base"]})
-        )[0].__name__
+        analysis_providers("stacking", pd.DataFrame({"classifier_type": ["AutoML Base"]}))[0].__name__
         == "automl_analyses"
     )
     assert (
-        analysis_providers(
-            "stacking", pd.DataFrame({"feature": ["a"], "shap_importance": [0.2]})
-        )[0].__name__
+        analysis_providers("stacking", pd.DataFrame({"feature": ["a"], "shap_importance": [0.2]}))[0].__name__
         == "explainability_analyses"
     )
 
@@ -202,9 +183,7 @@ def test_native_hyperparameter_labels():
         },
         identity,
     )
-    assert not consistent_identity(
-        {"hyperparameter_mode": "Default Hyperparameters"}, identity
-    )
+    assert not consistent_identity({"hyperparameter_mode": "Default Hyperparameters"}, identity)
 
 
 def test_unknown_stacking_csv_is_not_scientific(tmp_path):
@@ -222,15 +201,11 @@ def test_full_cohort_summary_exceeds_preview():
     from Dashboards.research.full_summary import grouped_full_summary
 
     content = b"model,weighted_f1_score\n" + b"RF,0.8\n" * 50001 + b"LR,0.5\nLR,1.5\n"
-    result = grouped_full_summary(
-        content, "report.csv", "weighted_f1_score", group_by=["model"]
-    )
+    result = grouped_full_summary(content, "report.csv", "weighted_f1_score", group_by=["model"])
     assert result[0]["valid"] == 50001
     assert result[1]["mean"] == 0.5 and result[1]["missing_or_invalid"] == 1
     with pytest.raises(ValueError, match="budget"):
-        grouped_full_summary(
-            content, "report.csv", "weighted_f1_score", group_by=["model"], max_groups=1
-        )
+        grouped_full_summary(content, "report.csv", "weighted_f1_score", group_by=["model"], max_groups=1)
 
 
 def test_pca_subspace_rotation_and_feature_reordering():
@@ -266,14 +241,12 @@ def test_native_memory_watcher_discovery_and_telemetry(tmp_path):
     }
     file = root / "memory_samples.jsonl"
     file.write_text(json.dumps(sample) + "\n")
-    common, inventory = combined_inventory(
-        results, None, lambda path: discover(Path(path)), root
-    )
+    common, inventory = combined_inventory(results, None, lambda path: discover(Path(path)), root)
     assert common == tmp_path and inventory.artifacts[0].kind == "jsonl"
     result = watcher_analyses(file.read_bytes(), file.name)
-    assert next(
-        a for a in result if a.title.endswith("target_cpu_percent")
-    ).frame.target_cpu_percent.tolist() == [250.0]
+    assert next(a for a in result if a.title.endswith("target_cpu_percent")).frame.target_cpu_percent.tolist() == [
+        250.0
+    ]
 
 
 def test_conversion_integrity_native_csv(tmp_path):
@@ -282,12 +255,8 @@ def test_conversion_integrity_native_csv(tmp_path):
 
     frame = pd.DataFrame({"feature": [1, 2], "label": ["a", "b"]})
     output = tmp_path / "sample.csv"
-    observed_conversion(
-        lambda data, path: data.to_csv(path, index=False), frame, output
-    )
-    event = json.loads((tmp_path / "sample.csv.conversion_meta.json").read_text())[
-        "conversion_events"
-    ][0]
+    observed_conversion(lambda data, path: data.to_csv(path, index=False), frame, output)
+    event = json.loads((tmp_path / "sample.csv.conversion_meta.json").read_text())["conversion_events"][0]
     assert event["output_verification"] == "csv_verified" and event["output_rows"] == 2
     assert event["rows_preserved_after_cleaning"] and event["column_names_preserved"]
     assert len(event["output_sha256"]) == 64
@@ -335,16 +304,9 @@ def test_hpo_trial_observation_preserves_legacy_mapping(tmp_path):
     import pickle
     from utils.hpo_dashboard import ObservedMetrics, publish_trial_observation
 
-    metrics = pickle.loads(
-        pickle.dumps(ObservedMetrics({"f1_score": 0.0}, "memory_failure"))
-    )
-    assert (
-        dict(metrics) == {"f1_score": 0.0}
-        and metrics.evaluation_state == "memory_failure"
-    )
-    assert publish_trial_observation(
-        tmp_path / "partial.csv", {"trial_hash": "trial", "f1_score": 0.0}, metrics
-    )
+    metrics = pickle.loads(pickle.dumps(ObservedMetrics({"f1_score": 0.0}, "memory_failure")))
+    assert dict(metrics) == {"f1_score": 0.0} and metrics.evaluation_state == "memory_failure"
+    assert publish_trial_observation(tmp_path / "partial.csv", {"trial_hash": "trial", "f1_score": 0.0}, metrics)
     event = json.loads(next((tmp_path / "Dashboard_Trials").glob("*.json")).read_text())
     assert event["evaluation_state"] == "memory_failure" and event["f1_score"] == 0.0
 
@@ -352,9 +314,7 @@ def test_hpo_trial_observation_preserves_legacy_mapping(tmp_path):
 def test_metric_relationships_respects_domain_and_confidence():
     from Dashboards.research.metric_relationships import metric_relationships
 
-    frame = pd.DataFrame(
-        {"accuracy": [0.2, 0.4, 0.6, 1.5], "weighted_f1_score": [0.1, 0.3, 0.5, 0.7]}
-    )
+    frame = pd.DataFrame({"accuracy": [0.2, 0.4, 0.6, 1.5], "weighted_f1_score": [0.1, 0.3, 0.5, 0.7]})
     result = metric_relationships(frame, ["accuracy", "weighted_f1_score"], 0.90)
     assert result[0].frame.observations.tolist() == [3, 4]
     assert result[1].frame.iloc[0].pair_count == 3
@@ -384,15 +344,11 @@ def test_cache_event_native_scope(tmp_path):
         "full",
         "RF",
     ]
-    assert publish_cache_event(
-        runtime, "data.csv", {}, identity, "persistence_verified"
-    )
+    assert publish_cache_event(runtime, "data.csv", {}, identity, "persistence_verified")
     artifact = discover(tmp_path).artifacts[0]
     assert artifact.path.endswith(".lifecycle_meta.json")
     event = json.loads((tmp_path / artifact.path).read_text())
-    assert lifecycle_analyses(pd.DataFrame(), event)[0].frame.state.tolist() == [
-        "persistence_verified"
-    ]
+    assert lifecycle_analyses(pd.DataFrame(), event)[0].frame.state.tolist() == ["persistence_verified"]
 
 
 def test_telemetry_collection_keeps_repeated_generation_events():
@@ -415,14 +371,9 @@ def test_telemetry_collection_keeps_repeated_generation_events():
 def test_hpo_missing_objective_is_not_completed():
     from utils.hpo_dashboard import evaluated_metrics
 
-    assert (
-        evaluated_metrics({"f1_score": None}, 10, 10).evaluation_state
-        == "objective_unavailable"
-    )
+    assert evaluated_metrics({"f1_score": None}, 10, 10).evaluation_state == "objective_unavailable"
     assert evaluated_metrics({"f1_score": 0.0}, 10, 10).evaluation_state == "completed"
-    assert (
-        evaluated_metrics({"f1_score": 0.0}, 9, 10).evaluation_state == "partial_folds"
-    )
+    assert evaluated_metrics({"f1_score": 0.0}, 9, 10).evaluation_state == "partial_folds"
 
 
 def test_hpo_grid_scheduling_counts(tmp_path):
@@ -430,9 +381,7 @@ def test_hpo_grid_scheduling_counts(tmp_path):
     from Dashboards.research.hpo_states import trial_state_analyses
     import json
 
-    assert publish_search_plan(
-        tmp_path / "partial.csv", "RF", "full", "D", {"depth": [1, 2, 3]}, 3, 1, 1, 1
-    )
+    assert publish_search_plan(tmp_path / "partial.csv", "RF", "full", "D", {"depth": [1, 2, 3]}, 3, 1, 1, 1)
     raw = json.loads(next((tmp_path / "Dashboard_Trials").glob("*.json")).read_text())
     assert trial_state_analyses(pd.DataFrame(), raw)[0].frame.combinations.tolist() == [
         1,
@@ -466,9 +415,7 @@ def test_real_explainability_report_export_and_discovery(tmp_path):
         os=os,
         np=np,
         pd=pd,
-        generate_csv_and_image=lambda frame, path, **kwargs: frame.to_csv(
-            path, index=False
-        ),
+        generate_csv_and_image=lambda frame, path, **kwargs: frame.to_csv(path, index=False),
     )
     path = generate_combined_importance_report(
         {"shap_importance": {"a": 0.8, "b": 0.2}},
@@ -482,14 +429,8 @@ def test_real_explainability_report_export_and_discovery(tmp_path):
         _runtime=runtime,
     )
     assert Path(path).is_file()
-    root, inventory = combined_inventory(
-        results, explain, lambda value: discover(Path(value))
-    )
-    artifact = next(
-        item
-        for item in inventory.artifacts
-        if item.path.endswith("_combined_importance.csv")
-    )
+    root, inventory = combined_inventory(results, explain, lambda value: discover(Path(value)))
+    artifact = next(item for item in inventory.artifacts if item.path.endswith("_combined_importance.csv"))
     table = read_table(root, artifact.path)
     frame = pd.DataFrame(table.rows, columns=table.columns)
     assert analysis_providers("stacking", frame)[0] == explainability_analyses

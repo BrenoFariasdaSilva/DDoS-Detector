@@ -1,4 +1,5 @@
 """Nonblocking samples from the fitting process, not the coordinator watcher."""
+
 import os
 import time
 
@@ -26,6 +27,7 @@ def _host_cpu():
 
 class WorkerResourceSampler:
     """One scope-owned sampler; no sleeping, background sampling or global state."""
+
     def __init__(self):
         self.pid = os.getpid()
         self.process = _read(lambda: psutil.Process(self.pid))
@@ -41,11 +43,15 @@ class WorkerResourceSampler:
         host = _read(_host_cpu)
         memory = _read(lambda: self.process.memory_info())
         system = _read(psutil.virtual_memory)
-        result = {'worker_pid': self.pid, 'worker_cpu_percent': None, 'system_cpu_percent': None,
-                  'worker_rss_bytes': memory.rss if memory is not None else None,
-                  'system_total_memory_bytes': system.total if system is not None else None,
-                  'system_available_memory_bytes': system.available if system is not None else None,
-                  'system_memory_percent': system.percent if system is not None else None}
+        result = {
+            'worker_pid': self.pid,
+            'worker_cpu_percent': None,
+            'system_cpu_percent': None,
+            'worker_rss_bytes': memory.rss if memory is not None else None,
+            'system_total_memory_bytes': system.total if system is not None else None,
+            'system_available_memory_bytes': system.available if system is not None else None,
+            'system_memory_percent': system.percent if system is not None else None,
+        }
         elapsed = now - self.previous_time
         if cpu is not None and self.previous_cpu is not None and elapsed >= 0.05 and cpu >= self.previous_cpu:
             result['worker_cpu_percent'] = 100 * (cpu - self.previous_cpu) / elapsed

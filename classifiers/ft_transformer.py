@@ -36,8 +36,10 @@ def from_stacking_config(config: dict[str, Any]) -> FTTransformerClassifier:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
     ft_defaults = dict(config.get("models", {}).get("ft_transformer", {}))  # Copy configured FT-Transformer defaults

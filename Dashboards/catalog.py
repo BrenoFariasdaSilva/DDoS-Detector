@@ -120,7 +120,7 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     ):
         producer = "descriptor"
 
-    if producer in {None, "converter"} and name == ("data_augmentation_results.csv"):
+    if producer in {None, "converter"} and name == "data_augmentation_results.csv":
         producer = "wgangp"
 
     if name.endswith(".conversion_meta.json"):
@@ -143,9 +143,7 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
         index = directories.index("explainability")
         if len(parts) > index + 3:
             dataset = parts[index + 2]
-        if suffix == ".csv" and not name.endswith(
-            ("_importance.csv", "_combined_importance.csv")
-        ):
+        if suffix == ".csv" and not name.endswith(("_importance.csv", "_combined_importance.csv")):
             return None
 
     if producer == "converter":
@@ -161,12 +159,7 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     if suffix == ".json" and any(marker in name for marker in JSON_MARKERS):
         return producer, dataset, "json"
 
-    if (
-        producer == "ga"
-        and suffix == ".sqlite3"
-        and name.startswith("fitness-")
-        and "ga_progress" in directories
-    ):
+    if producer == "ga" and suffix == ".sqlite3" and name.startswith("fitness-") and "ga_progress" in directories:
         return producer, dataset, "sqlite"
 
     if suffix != ".csv":
@@ -200,17 +193,13 @@ def discover(root: Path, max_files: int = MAX_FILES) -> Inventory:
         if len(errors) < 100:
             errors.append(str(error))
 
-    for directory, subdirs, filenames in os.walk(
-        root, followlinks=False, onerror=on_error
-    ):
+    for directory, subdirs, filenames in os.walk(root, followlinks=False, onerror=on_error):
         current = Path(directory)
 
         subdirs[:] = sorted(
             name
             for name in subdirs
-            if not name.startswith(".")
-            and name not in {"__pycache__", "venv"}
-            and not (current / name).is_symlink()
+            if not name.startswith(".") and name not in {"__pycache__", "venv"} and not (current / name).is_symlink()
         )
 
         for filename in sorted(filenames):

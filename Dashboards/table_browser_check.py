@@ -10,31 +10,19 @@ def check_inventory_table(browser, url):
     try:
         page = context.new_page()
         page.goto(url)
-        page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(
-            timeout=30000
-        )
+        page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(timeout=30000)
         sidebar = page.get_by_test_id("stSidebar")
         sidebar.get_by_role("combobox").first.click()
         page.get_by_role("option", name="Data Sources", exact=True).click()
-        page.get_by_role("heading", name="Data Sources", exact=True).wait_for(
-            timeout=30000
-        )
+        page.get_by_role("heading", name="Data Sources", exact=True).wait_for(timeout=30000)
         page.get_by_text("Table controls", exact=True).click()
-        search = (
-            page.get_by_test_id("stTextInput")
-            .filter(has_text="Search table")
-            .get_by_role("textbox")
-        )
+        search = page.get_by_test_id("stTextInput").filter(has_text="Search table").get_by_role("textbox")
         search.fill("Other/Converted/data.csv")
         search.press("Enter")
-        page.get_by_text(re.compile(r"^Table rows: 1 of \d.*\| Page 1 of 1")).wait_for(
-            timeout=30000
-        )
+        page.get_by_text(re.compile(r"^Table rows: 1 of \d.*\| Page 1 of 1")).wait_for(timeout=30000)
         page.get_by_test_id("stDataFrame").wait_for(timeout=30000)
         page.get_by_text("Prepare filtered table CSV", exact=True).click()
-        download_button = page.get_by_role(
-            "button", name="Download filtered visible columns (all matching rows)"
-        )
+        download_button = page.get_by_role("button", name="Download filtered visible columns (all matching rows)")
         download_button.wait_for(timeout=30000)
         with page.expect_download(timeout=30000) as downloaded:
             download_button.click()

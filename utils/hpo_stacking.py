@@ -1,4 +1,5 @@
 """Validated HPO-to-stacking selection and explicit parameter transfer."""
+
 import json
 import math
 from pathlib import Path
@@ -17,20 +18,45 @@ DEFAULT_POLICY = 'exact_or_single'
 SCOPED_POLICIES = {'exact', DEFAULT_POLICY}
 POLICIES = SCOPED_POLICIES | {'legacy_single'}
 TRANSFER_VERSION = 'hpo-parameter-transfer-v1'
-LEGACY_METHODS = {'all features': 'full', 'full features': 'full', 'full': 'full',
-                  'genetic algorithm': 'ga', 'ga features': 'ga', 'ga': 'ga',
-                  'pca components': 'pca', 'pca': 'pca', 'principal component analysis': 'pca',
-                  'rfe features': 'rfe', 'rfe': 'rfe', 'recursive feature elimination': 'rfe',
-                  'extra trees features': 'extra_trees', 'extra trees': 'extra_trees', 'extra_trees': 'extra_trees',
-                  'explicit features': 'explicit', 'explicit': 'explicit'}
-MODE = {'full': 'Full Features', 'ga': 'GA Features', 'rfe': 'RFE Features',
-        'pca': 'PCA Components', 'extra_trees': 'Extra Trees Features', 'explicit': 'Explicit Features'}
+LEGACY_METHODS = {
+    'all features': 'full',
+    'full features': 'full',
+    'full': 'full',
+    'genetic algorithm': 'ga',
+    'ga features': 'ga',
+    'ga': 'ga',
+    'pca components': 'pca',
+    'pca': 'pca',
+    'principal component analysis': 'pca',
+    'rfe features': 'rfe',
+    'rfe': 'rfe',
+    'recursive feature elimination': 'rfe',
+    'extra trees features': 'extra_trees',
+    'extra trees': 'extra_trees',
+    'extra_trees': 'extra_trees',
+    'explicit features': 'explicit',
+    'explicit': 'explicit',
+}
+MODE = {
+    'full': 'Full Features',
+    'ga': 'GA Features',
+    'rfe': 'RFE Features',
+    'pca': 'PCA Components',
+    'extra_trees': 'Extra Trees Features',
+    'explicit': 'Explicit Features',
+}
 
 
 def result_path(file, config):
     stack = config.get('stacking', {})
     export = config.get('hyperparameters_optimization', {}).get('export', {})
-    return Path(file).parent / (stack.get('hpo_results_path') or str(Path(export.get('results_dir', 'Hyperparameter_Optimization')) / export.get('results_filename', 'Hyperparameter_Optimization_Results.csv')))
+    return Path(file).parent / (
+        stack.get('hpo_results_path')
+        or str(
+            Path(export.get('results_dir', 'Hyperparameter_Optimization'))
+            / export.get('results_filename', 'Hyperparameter_Optimization_Results.csv')
+        )
+    )
 
 
 def read_rows(file, config):
@@ -40,7 +66,9 @@ def read_rows(file, config):
     frame = pd.read_csv(path, dtype=str, keep_default_na=False)
     if 'experiment_id' not in frame or 'experiment_identity' not in frame:
         return []  # Legacy has no exact identity; never treat it as v1.
-    return [row for row in frame.to_dict('records') if row.get('experiment_id') and row.get('base_csv') == Path(file).name]
+    return [
+        row for row in frame.to_dict('records') if row.get('experiment_id') and row.get('base_csv') == Path(file).name
+    ]
 
 
 def legacy_result_path(file, config):
@@ -48,8 +76,11 @@ def legacy_result_path(file, config):
     stack = config.get('stacking', {})
     if stack.get('hpo_results_path'):
         return result_path(file, config)
-    legacy = Path(file).parent / 'Classifiers_Hyperparameters' / stack.get(
-        'hyperparameters_filename', 'Hyperparameter_Optimization_Results.csv')
+    legacy = (
+        Path(file).parent
+        / 'Classifiers_Hyperparameters'
+        / stack.get('hyperparameters_filename', 'Hyperparameter_Optimization_Results.csv')
+    )
     return legacy if legacy.is_file() else result_path(file, config)
 
 
@@ -73,7 +104,9 @@ def read_legacy_rows(file, config, match_dataset):
         return path, [], None
     strategies = {LEGACY_METHODS.get(str(value).strip().lower()) for value in frame['feature_selection_method']}
     if len(strategies) != 1 or None in strategies:
-        raise ValueError('Legacy HPO requires one recognized source feature method per dataset; configure a verified source CSV')
+        raise ValueError(
+            'Legacy HPO requires one recognized source feature method per dataset; configure a verified source CSV'
+        )
     keys = frame['model'].map(lambda value: ''.join(c for c in value.lower() if c.isalnum()))
     if (keys == '').any() or keys.duplicated().any():
         raise ValueError('Ambiguous legacy HPO results; refusing model-only overwrite')
@@ -82,18 +115,35 @@ def read_legacy_rows(file, config, match_dataset):
 
 def legacy_context(file, config, sources):
     """Never reuse legacy optimized caches created before cross-feature transfer."""
-    return digest({'version': 'legacy-single-transfer-v1', 'source': file_digest(file),
-                   'sources': sources, 'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
-                   'models': config.get('models', {}), 'evaluation': config.get('evaluation', {}),
-                   'selectors': {strategy: file_digest(path) if path.is_file() else None
-                                 for strategy, path in selector_paths(file, config).items()}})
+    return digest(
+        {
+            'version': 'legacy-single-transfer-v1',
+            'source': file_digest(file),
+            'sources': sources,
+            'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
+            'models': config.get('models', {}),
+            'evaluation': config.get('evaluation', {}),
+            'selectors': {
+                strategy: file_digest(path) if path.is_file() else None
+                for strategy, path in selector_paths(file, config).items()
+            },
+        }
+    )
 
 
 def transferable_parameters(params, width):
     """Reject known feature-position-specific settings and invalid feature widths."""
-    constraints = ('monotonic_cst', 'monotone_constraints', 'interaction_cst', 'interaction_constraints', 'feature_weights')
+    constraints = (
+        'monotonic_cst',
+        'monotone_constraints',
+        'interaction_cst',
+        'interaction_constraints',
+        'feature_weights',
+    )
+
     def absent(value):
         return value is None or (isinstance(value, (str, tuple, list, dict)) and len(value) == 0)
+
     if any(not absent(params.get(key)) for key in constraints):
         return False
     max_features = params.get('max_features')
@@ -124,8 +174,10 @@ def scope_legacy_models(features_by_mode, models, params, sources):
 
 def selector_paths(file, config):
     paths = config.get('hyperparameters_optimization', {}).get('artifact_paths', {})
-    return {strategy: Path(paths.get(strategy, Path(file).parent / 'Feature_Analysis' / relative))
-            for strategy, relative in ARTIFACTS.items()}
+    return {
+        strategy: Path(paths.get(strategy, Path(file).parent / 'Feature_Analysis' / relative))
+        for strategy, relative in ARTIFACTS.items()
+    }
 
 
 def audited_pca_count(file, frame, feature_names, rows, config, models):
@@ -135,8 +187,9 @@ def audited_pca_count(file, frame, feature_names, rows, config, models):
         rep = identity.get('representation', {})
         if rep.get('strategy') != 'pca':
             continue
-        selected, _, _, _ = select_scoped_rows(file, frame, feature_names,
-            {'PCA Components': rep['outputs']}, [row], config, models, allow_transfer=False)
+        selected, _, _, _ = select_scoped_rows(
+            file, frame, feature_names, {'PCA Components': rep['outputs']}, [row], config, models, allow_transfer=False
+        )
         if selected:
             counts.add(rep['components'])
     if len(counts) > 1:
@@ -155,14 +208,25 @@ def active_context(file, config, rows):
     if not rows:
         return None
     # Include row contents, not just names: changing best params or timing cannot reuse an old cache.
-    return digest({'source': file_digest(file), 'rows': sorted(rows, key=lambda r: r['experiment_id']),
-                   'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
-                   'models': config.get('models', {}), 'protocol': PROTOCOL,
-                   'transfer_policy': TRANSFER_VERSION,
-                   'selection_policy': config.get('stacking', {}).get('hpo_artifact_policy', DEFAULT_POLICY),
-                   'feature_selection': config.get('stacking', {}).get('methods', {}).get('feature_selection', True),
-                   'selector_files': {strategy: [file_digest(p) if p.is_file() else None for p in (path, path.with_suffix(path.suffix + '.hpo-provenance.json'))]
-                       for strategy, path in selector_paths(file, config).items()}})
+    return digest(
+        {
+            'source': file_digest(file),
+            'rows': sorted(rows, key=lambda r: r['experiment_id']),
+            'feature_config': config.get('stacking', {}).get('feature_sets_config', {}),
+            'models': config.get('models', {}),
+            'protocol': PROTOCOL,
+            'transfer_policy': TRANSFER_VERSION,
+            'selection_policy': config.get('stacking', {}).get('hpo_artifact_policy', DEFAULT_POLICY),
+            'feature_selection': config.get('stacking', {}).get('methods', {}).get('feature_selection', True),
+            'selector_files': {
+                strategy: [
+                    file_digest(p) if p.is_file() else None
+                    for p in (path, path.with_suffix(path.suffix + '.hpo-provenance.json'))
+                ]
+                for strategy, path in selector_paths(file, config).items()
+            },
+        }
+    )
 
 
 def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, config, models, *, allow_transfer=None):
@@ -179,7 +243,7 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
     if not rows:
         return {}, {}, {}, {}
     seed = config.get('evaluation', {}).get('random_state', 42)
-    if seed != 42 or config.get('evaluation', {}).get('test_size', .2) != .2:
+    if seed != 42 or config.get('evaluation', {}).get('test_size', 0.2) != 0.2:
         print('HPO optimized branch skipped: stacking split differs from HPO outer split (seed 42, test size 0.2)')
         return {}, {}, {}, {}
     if config.get('stacking', {}).get('combined_files_evaluation', True):
@@ -187,23 +251,33 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
     source = file_digest(file)
     target = str(frame.columns[-1])
     labels = frame.iloc[:, -1].to_numpy()
-    train, test = train_test_split(np.arange(len(frame)), test_size=.2, random_state=42, stratify=labels)
+    train, test = train_test_split(np.arange(len(frame)), test_size=0.2, random_state=42, stratify=labels)
     le = LabelEncoder().fit(labels[train])
     row_ids = frame.index.to_numpy()
-    expected = {'scope': 'separate_files', 'source_sha256': source, 'target': target,
-                'classes': le.classes_.tolist(), 'clean_rows_sha256': indices_digest(row_ids),
-                'train_rows_sha256': indices_digest(row_ids[train]), 'test_rows_sha256': indices_digest(row_ids[test]),
-                'protocol': PROTOCOL, 'seed': 42, 'test_size': .2, 'fold_count': 10}
+    expected = {
+        'scope': 'separate_files',
+        'source_sha256': source,
+        'target': target,
+        'classes': le.classes_.tolist(),
+        'clean_rows_sha256': indices_digest(row_ids),
+        'train_rows_sha256': indices_digest(row_ids[train]),
+        'test_rows_sha256': indices_digest(row_ids[test]),
+        'protocol': PROTOCOL,
+        'seed': 42,
+        'test_size': 0.2,
+        'fold_count': 10,
+    }
     parts = Path(file).parts
-    expected['logical_source'] = '/'.join(parts[parts.index('Datasets')+1:]) if 'Datasets' in parts else '/'.join(parts[-2:])
+    expected['logical_source'] = (
+        '/'.join(parts[parts.index('Datasets') + 1 :]) if 'Datasets' in parts else '/'.join(parts[-2:])
+    )
     allowed = config.get('stacking', {}).get('hpo_experiment_ids', [])
     scoped_models, scoped_params, timing, ids = {}, {}, {}, {}
     candidates = {}
     # Stacking can retain metadata or columns constant on the outer train.
     # Derive the HPO predictor schema from the same cleaned population without
     # copying the entire training matrix; verify it once for every source row.
-    predictors = [c for c in feature_names if column_key(c) not in EXCLUDED
-                  and not column_key(c).startswith('unnamed')]
+    predictors = [c for c in feature_names if column_key(c) not in EXCLUDED and not column_key(c).startswith('unnamed')]
     # Most runs have no outer-train-only constant columns. Only compute the
     # per-column training variance when the claimed predictor schema differs.
     verified_predictors = None
@@ -215,7 +289,7 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
         if digest(identity) != exp or identity.get('version') != 1 or identity.get('protocol') != PROTOCOL:
             raise ValueError(f'Invalid HPO experiment identity: {exp}')
         data = identity['dataset']
-        if any(data.get(k) != v for k,v in expected.items()):
+        if any(data.get(k) != v for k, v in expected.items()):
             print(f'HPO row skipped: incompatible dataset/split {exp}')
             continue
         rep = identity['representation']
@@ -234,9 +308,12 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
             expected_protocol = expected_sequence['protocol']
         elif 'sequence' in identity:
             raise ValueError(f'Unexpected sequence identity for tabular HPO: {exp}')
-        if (row.get('source_sha256') != source or row.get('dataset_scope') != 'separate_files' or
-            row.get('feature_set_identity') != digest({'dataset': data, 'representation': rep}) or
-            row.get('cv_protocol') != expected_protocol):
+        if (
+            row.get('source_sha256') != source
+            or row.get('dataset_scope') != 'separate_files'
+            or row.get('feature_set_identity') != digest({'dataset': data, 'representation': rep})
+            or row.get('cv_protocol') != expected_protocol
+        ):
             raise ValueError(f'HPO row scope/representation metadata conflicts with identity: {exp}')
         if row.get('strategy') != strategy or row.get('model') != name or row.get('requested_strategy') != strategy:
             raise ValueError(f'HPO row metadata conflicts with identity: {exp}')
@@ -251,9 +328,15 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
                 print(f'HPO row skipped: source predictor schema mismatch {mode}/{name} {exp}')
                 continue
         inputs, outputs = rep['inputs'], rep['outputs']
-        if (not inputs or len(set(inputs)) != len(inputs) or not set(inputs).issubset(data['predictors'])
-                or not outputs or len(set(outputs)) != len(outputs)
-                or json.loads(row['ordered_features']) != outputs or json.loads(row['input_features']) != inputs):
+        if (
+            not inputs
+            or len(set(inputs)) != len(inputs)
+            or not set(inputs).issubset(data['predictors'])
+            or not outputs
+            or len(set(outputs)) != len(outputs)
+            or json.loads(row['ordered_features']) != outputs
+            or json.loads(row['input_features']) != inputs
+        ):
             raise ValueError(f'Invalid HPO ordered representation metadata: {exp}')
         if strategy != 'pca' and (inputs != outputs or rep.get('components') is not None):
             raise ValueError(f'Unexpected non-PCA projection: {exp}')
@@ -268,13 +351,26 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
             path = Path(paths.get(strategy, Path(file).parent / 'Feature_Analysis' / ARTIFACTS[strategy]))
             proof = rep.get('provenance') or {}
             sidecar = path.with_suffix(path.suffix + '.hpo-provenance.json')
-            if (not path.is_file() or not sidecar.is_file() or file_digest(path) != proof.get('artifact_sha256') or
-                json.loads(sidecar.read_text()) != proof or proof.get('held_out_test_used') is not False or
-                proof.get('dataset_sha256') != source or proof.get('train_rows_sha256') != expected['train_rows_sha256'] or
-                proof.get('strategy') != strategy or proof.get('scope') != expected['scope'] or
-                proof.get('logical_source') != expected['logical_source'] or proof.get('classes') != expected['classes'] or
-                proof.get('predictors') != data['predictors'] or proof.get('protocol') != PROTOCOL or
-                (proof.get('n_components') != rep['components'] if strategy == 'pca' else proof.get('selected_features') != inputs)):
+            if (
+                not path.is_file()
+                or not sidecar.is_file()
+                or file_digest(path) != proof.get('artifact_sha256')
+                or json.loads(sidecar.read_text()) != proof
+                or proof.get('held_out_test_used') is not False
+                or proof.get('dataset_sha256') != source
+                or proof.get('train_rows_sha256') != expected['train_rows_sha256']
+                or proof.get('strategy') != strategy
+                or proof.get('scope') != expected['scope']
+                or proof.get('logical_source') != expected['logical_source']
+                or proof.get('classes') != expected['classes']
+                or proof.get('predictors') != data['predictors']
+                or proof.get('protocol') != PROTOCOL
+                or (
+                    proof.get('n_components') != rep['components']
+                    if strategy == 'pca'
+                    else proof.get('selected_features') != inputs
+                )
+            ):
                 print(f'HPO row skipped: selector provenance changed or missing {mode}/{name} {exp}')
                 continue
         if identity['software'] != software_identity(models[name]):
@@ -303,10 +399,17 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
             continue
         for name in models:  # Preserve configured classifier ordering.
             available = candidates.get(name, [])
-            exact = [c for c in available if c[0] == target_mode and c[1] == list(target_features)
-                     and (target_mode != 'PCA Components' or c[2] == list(feature_names))]
+            exact = [
+                c
+                for c in available
+                if c[0] == target_mode
+                and c[1] == list(target_features)
+                and (target_mode != 'PCA Components' or c[2] == list(feature_names))
+            ]
             if len(exact) > 1:
-                raise ValueError(f'Ambiguous exact HPO experiments for {target_mode}/{name}; configure stacking.hpo_experiment_ids')
+                raise ValueError(
+                    f'Ambiguous exact HPO experiments for {target_mode}/{name}; configure stacking.hpo_experiment_ids'
+                )
             if exact:
                 chosen = exact[0]
             elif allow_transfer and len(available) == 1 and available[0][0] != target_mode:
@@ -314,10 +417,16 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
                 if not transferable_parameters(chosen[3], len(target_features)):
                     print(f'HPO transfer skipped: feature-specific parameters {target_mode}/{name}')
                     continue
-                print(f'HPO parameter fallback: {target_mode}/{name} <- {chosen[0]} ({chosen[5]}); not tuned on target features')
+                print(
+                    f'HPO parameter fallback: {target_mode}/{name} <- {chosen[0]} ({chosen[5]}); not tuned on target'
+                    ' features'
+                )
             else:
                 if available:
-                    print(f'HPO optimized combination skipped: no exact or unique transferable experiment for {target_mode}/{name}')
+                    print(
+                        'HPO optimized combination skipped: no exact or unique transferable experiment for'
+                        f' {target_mode}/{name}'
+                    )
                 continue
             _, _, _, effective, elapsed, exp = chosen
             scoped_models.setdefault(target_mode, {})[name] = clone(models[name]).set_params(**effective)
@@ -330,12 +439,23 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
 def parameter_sources(ids, rows):
     """Persist actual source provenance for each target/classifier, including transfers."""
     selected = {exp for per_model in ids.values() for exp in per_model.values()}
-    representations = {row['experiment_id']: json.loads(row['experiment_identity'])['representation']
-                       for row in rows if row['experiment_id'] in selected}
-    return {target: {name: {'experiment_id': exp, 'source_feature_set': MODE[representations[exp]['strategy']],
-                            'source_ordered_features': representations[exp]['outputs'],
-                            'selection': 'exact' if MODE[representations[exp]['strategy']] == target else 'fallback'}
-                     for name, exp in per_model.items()} for target, per_model in ids.items()}
+    representations = {
+        row['experiment_id']: json.loads(row['experiment_identity'])['representation']
+        for row in rows
+        if row['experiment_id'] in selected
+    }
+    return {
+        target: {
+            name: {
+                'experiment_id': exp,
+                'source_feature_set': MODE[representations[exp]['strategy']],
+                'source_ordered_features': representations[exp]['outputs'],
+                'selection': 'exact' if MODE[representations[exp]['strategy']] == target else 'fallback',
+            }
+            for name, exp in per_model.items()
+        }
+        for target, per_model in ids.items()
+    }
 
 
 def result_sources(config, feature, classifier, optimized):

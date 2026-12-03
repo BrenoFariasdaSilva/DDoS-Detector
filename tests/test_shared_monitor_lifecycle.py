@@ -1,4 +1,5 @@
 """Regression tests for logging paths and RAM monitor lifecycle."""
+
 import math
 from unittest.mock import Mock
 

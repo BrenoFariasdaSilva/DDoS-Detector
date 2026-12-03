@@ -8,7 +8,6 @@ import subprocess
 import time
 from datetime import datetime, timezone
 
-
 FIELDS = (
     "index",
     "uuid",
@@ -41,11 +40,7 @@ def parse_device_samples(text):
                 value = float(raw)
             except ValueError:
                 continue
-            if (
-                math.isfinite(value)
-                and value >= 0
-                and (key != "gpu_utilization_percent" or value <= 100)
-            ):
+            if math.isfinite(value) and value >= 0 and (key != "gpu_utilization_percent" or value <= 100):
                 record[key] = value
         if (
             "memory_used_mib" in record
@@ -60,9 +55,7 @@ def parse_device_samples(text):
 class GpuSampler:
     """No CUDA context creation, no shell, and no repeated failed rapid queries."""
 
-    def __init__(
-        self, enabled, interval=30, *, clock=time.monotonic, runner=subprocess.run
-    ):
+    def __init__(self, enabled, interval=30, *, clock=time.monotonic, runner=subprocess.run):
         self.path = shutil.which("nvidia-smi") if enabled else None
         self.interval = max(30, interval)
         self.clock = clock
@@ -91,9 +84,6 @@ class GpuSampler:
                 return []
             rows = parse_device_samples(result.stdout)
             stamp = datetime.now(timezone.utc).isoformat()
-            return [
-                {"schema_version": 1, "timestamp": stamp, "scope": "device_wide", **row}
-                for row in rows
-            ]
+            return [{"schema_version": 1, "timestamp": stamp, "scope": "device_wide", **row} for row in rows]
         except (OSError, ValueError, subprocess.SubprocessError):
             return []

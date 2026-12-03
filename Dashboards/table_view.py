@@ -43,22 +43,14 @@ def _column_filters(st, columns, prefix):
     rules = []
     for column in selected:
         token = str(columns.index(column))
-        operator = st.selectbox(
-            f"Filter {column} — operator", OPERATORS, key=prefix + "operator-" + token
-        )
+        operator = st.selectbox(f"Filter {column} — operator", OPERATORS, key=prefix + "operator-" + token)
         value = upper = ""
         if operator == "numeric range":
             left, right = st.columns(2)
-            value = left.text_input(
-                f"{column} minimum", key=prefix + "minimum-" + token
-            )
-            upper = right.text_input(
-                f"{column} maximum", key=prefix + "maximum-" + token
-            )
+            value = left.text_input(f"{column} minimum", key=prefix + "minimum-" + token)
+            upper = right.text_input(f"{column} maximum", key=prefix + "maximum-" + token)
         elif operator not in {"blank", "not blank"}:
-            value = st.text_input(
-                f"Filter {column} — value", key=prefix + "value-" + token
-            )
+            value = st.text_input(f"Filter {column} — value", key=prefix + "value-" + token)
         rules.append(ColumnFilter(column, operator, value, upper))
     return tuple(rules)
 
@@ -86,10 +78,7 @@ def interactive_table(
         st.info("No columns available in this table.")
         return
     prefix = table_prefix(key, columns)
-    st.caption(
-        scope
-        + ". Table controls affect presentation only, not charts or scientific analyses."
-    )
+    st.caption(scope + ". Table controls affect presentation only, not charts or scientific analyses.")
     with st.expander("Table controls"):
         st.button(
             "Reset table controls",
@@ -116,9 +105,7 @@ def interactive_table(
             format_func=lambda column: "Original order" if column is None else column,
             key=prefix + "sort",
         )
-        descending = st.checkbox(
-            "Descending order", key=prefix + "descending", disabled=sort_column is None
-        )
+        descending = st.checkbox("Descending order", key=prefix + "descending", disabled=sort_column is None)
         numeric_sort = st.checkbox(
             "Interpret sort values as numbers",
             key=prefix + "numeric",
@@ -156,9 +143,7 @@ def interactive_table(
     if st.session_state.get(page_key) != page:
         st.session_state[page_key] = page
     if pages > 1:
-        page = st.number_input(
-            "Table page", min_value=1, max_value=pages, step=1, key=page_key
-        )
+        page = st.number_input("Table page", min_value=1, max_value=pages, step=1, key=page_key)
     st.caption(
         f"Table rows: {len(matched):,} of {len(data):,} | "
         f"Page {page:,} of {pages:,} | {len(visible):,} of {len(columns):,} columns"

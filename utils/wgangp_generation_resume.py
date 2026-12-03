@@ -4,6 +4,7 @@ Only trusted local checkpoint/workspace files may be read. Each committed block
 contains its rows, canonical hashes, counters and post-block RNG state. Atomic
 rename makes a block either entirely committed or entirely absent.
 """
+
 import hashlib
 import json
 import math
@@ -49,7 +50,11 @@ def recovery_draw_budget(quota, settings):
     Preserve the existing per-class multiplier as the actual finite budget.
     """
     scaled = math.ceil(quota * settings["draw_multiplier"])
-    cap = max(settings["max_draw_rows"], scaled) if settings.get("dynamic_draw_budget", True) else settings["max_draw_rows"]
+    cap = (
+        max(settings["max_draw_rows"], scaled)
+        if settings.get("dynamic_draw_budget", True)
+        else settings["max_draw_rows"]
+    )
     return min(cap, scaled)
 
 
@@ -61,6 +66,7 @@ def output_lock(path):
     with open(path.parent / ('.' + path.name + '.generation.lock'), 'a+b') as stream:
         if os.name == 'nt':
             import msvcrt
+
             if stream.tell() == 0:
                 stream.write(b'\0')
                 stream.flush()
@@ -76,6 +82,7 @@ def output_lock(path):
                 msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
+
             try:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
@@ -95,6 +102,7 @@ def locked_generation(function):
                 print(f'[GENERATION] Existing output preserved: {args.out_file}')
                 return None
             return function(args, *rest, **kwargs)
+
     return wrapped
 
 
@@ -121,6 +129,7 @@ def atomic_pickle(path, *objects):
 
 class GenerationJournal:
     """Append-only blocks; rebuild only the compact uniqueness index on resume."""
+
     def __init__(self, output, identity, enabled=True):
         self.enabled = enabled
         self.identity = identity_sha256(identity)
@@ -155,10 +164,14 @@ class GenerationJournal:
     def select(self, frame, signatures):
         selected = []
         # Convert compact uint64 blocks at C speed, in bounded chunks; preserve exact Python int keys.
-        if (experiment_enabled("journal_selection") and isinstance(signatures, np.ndarray)
-                and signatures.ndim == 1 and signatures.dtype == np.uint64):
+        if (
+            experiment_enabled("journal_selection")
+            and isinstance(signatures, np.ndarray)
+            and signatures.ndim == 1
+            and signatures.dtype == np.uint64
+        ):
             for offset in range(0, len(signatures), 65536):
-                for position, token in enumerate(signatures[offset:offset+65536].tolist(), start=offset):
+                for position, token in enumerate(signatures[offset : offset + 65536].tolist(), start=offset):
                     if token not in self.seen:
                         self.seen.add(token)
                         selected.append(position)
@@ -175,8 +188,13 @@ class GenerationJournal:
             index = len(self.blocks)
             path = self.directory / f'block-{index:012d}.pkl'
             payload = pickle.dumps(frame, protocol=pickle.HIGHEST_PROTOCOL)
-            header = {'identity': self.identity, 'index': index, 'signatures': signatures, 'state': state,
-                      'payload_sha256': hashlib.sha256(payload).hexdigest()}
+            header = {
+                'identity': self.identity,
+                'index': index,
+                'signatures': signatures,
+                'state': state,
+                'payload_sha256': hashlib.sha256(payload).hexdigest(),
+            }
             atomic_pickle(path, header, payload)
             self.blocks.append(path)
         elif len(frame):

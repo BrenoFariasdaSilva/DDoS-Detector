@@ -1,4 +1,5 @@
 """Strict feature representation and split contracts for hyperparameter search."""
+
 import ast
 import csv
 import hashlib
@@ -18,15 +19,46 @@ from utils.feature_payloads import decode_feature_payload
 from utils.feature_names import sanitize_feature_names
 
 PROTOCOL = 'hpo-fold-train-v1'
-LABELS = {'full': 'Full Features', 'ga': 'Genetic Algorithm', 'rfe': 'RFE Features',
-          'pca': 'PCA Components', 'extra_trees': 'Extra Trees Features', 'explicit': 'Explicit Features'}
-ARTIFACTS = {'ga': 'Genetic_Algorithm/Genetic_Algorithm_Results.csv',
-             'rfe': 'RFE/RFE_Run_Results.csv', 'pca': 'PCA/PCA_Results.csv',
-             'extra_trees': 'Extra_Trees/Extra_Trees_Results.csv'}
-EXCLUDED = {'label', 'class', 'target', 'y', 'category', 'attacktype', 'attacklabel',
-            'attack', 'binarylabel', 'flowid', 'id', 'timestamp', 'sourceip', 'destinationip',
-            'srcip', 'dstip', 'simillarhttp', 'inbound', 'unnamed0', 'index', 'roworder',
-            'sourcefile', 'stackinglstmsourcefile', 'stackinglstmroworder'}
+LABELS = {
+    'full': 'Full Features',
+    'ga': 'Genetic Algorithm',
+    'rfe': 'RFE Features',
+    'pca': 'PCA Components',
+    'extra_trees': 'Extra Trees Features',
+    'explicit': 'Explicit Features',
+}
+ARTIFACTS = {
+    'ga': 'Genetic_Algorithm/Genetic_Algorithm_Results.csv',
+    'rfe': 'RFE/RFE_Run_Results.csv',
+    'pca': 'PCA/PCA_Results.csv',
+    'extra_trees': 'Extra_Trees/Extra_Trees_Results.csv',
+}
+EXCLUDED = {
+    'label',
+    'class',
+    'target',
+    'y',
+    'category',
+    'attacktype',
+    'attacklabel',
+    'attack',
+    'binarylabel',
+    'flowid',
+    'id',
+    'timestamp',
+    'sourceip',
+    'destinationip',
+    'srcip',
+    'dstip',
+    'simillarhttp',
+    'inbound',
+    'unnamed0',
+    'index',
+    'roworder',
+    'sourcefile',
+    'stackinglstmsourcefile',
+    'stackinglstmroworder',
+}
 
 
 def canonical(value):
@@ -84,6 +116,7 @@ def normalize_explicit(value):
 
 class FoldPlan:
     """Recreate deterministic folds without retaining ten copies of train indices."""
+
     def __init__(self, labels):
         self.labels = labels
 
@@ -121,7 +154,17 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
         raise ValueError(f'{path}: dataset changed while loading')
     df.columns = names
     target = names[-1]  # Established HPO input contract.
-    if column_key(target) not in {'label', 'class', 'target', 'y', 'category', 'attacktype', 'attacklabel', 'attack', 'binarylabel'}:
+    if column_key(target) not in {
+        'label',
+        'class',
+        'target',
+        'y',
+        'category',
+        'attacktype',
+        'attacklabel',
+        'attack',
+        'binarylabel',
+    }:
         raise ValueError(f'{path}: last column {target!r} is not a recognized target; verify CSV schema')
     sequence_metadata = sequence_mode = None
     if include_sequence_metadata:
@@ -137,7 +180,7 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
         raise ValueError(f'{path}: at least two classes are required')
     raw = df.iloc[:, :-1].select_dtypes(include=np.number)
     raw = raw.loc[:, [c for c in raw if column_key(c) not in EXCLUDED and not column_key(c).startswith('unnamed')]]
-    train, test = train_test_split(np.arange(len(labels)), test_size=.2, random_state=42, stratify=labels)
+    train, test = train_test_split(np.arange(len(labels)), test_size=0.2, random_state=42, stratify=labels)
     le = LabelEncoder().fit(labels[train])
     y = le.transform(labels)
     # Keep the predictor schema fixed across folds, determined from outer train only.
@@ -155,13 +198,27 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
     folds = FoldPlan(y[sample])
     row_ids = df.index.to_numpy()
     parts = path.parts
-    logical = '/'.join(parts[parts.index('Datasets') + 1:]) if 'Datasets' in parts else '/'.join(parts[-2:])
-    identity = {'scope': 'separate_files', 'logical_source': logical, 'source_sha256': content,
-                'target': target, 'classes': le.classes_.tolist(), 'predictors': list(X.columns),
-                'clean_rows_sha256': indices_digest(row_ids), 'train_rows_sha256': indices_digest(row_ids[train]),
-                'test_rows_sha256': indices_digest(row_ids[test]), 'sample_rows_sha256': indices_digest(row_ids[sample]),
-                'sample_fraction': fraction, 'folds_sha256': digest([[indices_digest(row_ids[sample[a]]), indices_digest(row_ids[sample[b]])] for a,b in folds]),
-                'protocol': PROTOCOL, 'seed': 42, 'test_size': .2, 'fold_count': 10}
+    logical = '/'.join(parts[parts.index('Datasets') + 1 :]) if 'Datasets' in parts else '/'.join(parts[-2:])
+    identity = {
+        'scope': 'separate_files',
+        'logical_source': logical,
+        'source_sha256': content,
+        'target': target,
+        'classes': le.classes_.tolist(),
+        'predictors': list(X.columns),
+        'clean_rows_sha256': indices_digest(row_ids),
+        'train_rows_sha256': indices_digest(row_ids[train]),
+        'test_rows_sha256': indices_digest(row_ids[test]),
+        'sample_rows_sha256': indices_digest(row_ids[sample]),
+        'sample_fraction': fraction,
+        'folds_sha256': digest(
+            [[indices_digest(row_ids[sample[a]]), indices_digest(row_ids[sample[b]])] for a, b in folds]
+        ),
+        'protocol': PROTOCOL,
+        'seed': 42,
+        'test_size': 0.2,
+        'fold_count': 10,
+    }
     return Dataset(path, X, y, train, test, sample, folds, identity, sequence_metadata, sequence_mode)
 
 
@@ -174,8 +231,13 @@ class Representation:
     provenance: dict | None = None
 
     def identity(self):
-        return {'strategy': self.strategy, 'inputs': list(self.inputs), 'outputs': list(self.outputs),
-                'components': self.components, 'provenance': self.provenance}
+        return {
+            'strategy': self.strategy,
+            'inputs': list(self.inputs),
+            'outputs': list(self.outputs),
+            'components': self.components,
+            'provenance': self.provenance,
+        }
 
 
 def checked_features(values, predictors):
@@ -215,7 +277,10 @@ def select_extra_trees(frame, proof):
     if not np.isfinite(importance).all() or (importance < 0).any():
         raise ValueError('Invalid Extra Trees importance')
     selected = ranked[flags.isin(['true', '1'])].sort_values('rank').feature_name.tolist()
-    if 'actual_selected_feature_count' in frame and not (pd.to_numeric(frame.actual_selected_feature_count, errors='raise') == len(selected)).all():
+    if (
+        'actual_selected_feature_count' in frame
+        and not (pd.to_numeric(frame.actual_selected_feature_count, errors='raise') == len(selected)).all()
+    ):
         raise ValueError('Extra Trees selected count mismatch')
     return selected
 
@@ -243,12 +308,20 @@ def resolve_representation(dataset, strategy, explicit=(), artifact_paths=None):
     try:
         content = file_digest(path)
         proof = json.loads(sidecar.read_text())
-        expected = {'version': 1, 'strategy': strategy, 'artifact_sha256': content,
-                    'dataset_sha256': dataset.identity['source_sha256'], 'scope': 'separate_files',
-                    'logical_source': dataset.identity['logical_source'], 'train_rows_sha256': dataset.identity['train_rows_sha256'],
-                    'predictors': list(predictors), 'classes': dataset.identity['classes'], 'protocol': PROTOCOL,
-                    'held_out_test_used': False}
-        if any(proof.get(k) != v for k,v in expected.items()):
+        expected = {
+            'version': 1,
+            'strategy': strategy,
+            'artifact_sha256': content,
+            'dataset_sha256': dataset.identity['source_sha256'],
+            'scope': 'separate_files',
+            'logical_source': dataset.identity['logical_source'],
+            'train_rows_sha256': dataset.identity['train_rows_sha256'],
+            'predictors': list(predictors),
+            'classes': dataset.identity['classes'],
+            'protocol': PROTOCOL,
+            'held_out_test_used': False,
+        }
+        if any(proof.get(k) != v for k, v in expected.items()):
             raise ValueError('Provenance does not match dataset, outer train, schema or artifact content')
         if not isinstance(proof.get('method_parameters'), dict) or not proof.get('selection_description'):
             raise ValueError('Missing audited method parameters/selection description')
@@ -257,7 +330,7 @@ def resolve_representation(dataset, strategy, explicit=(), artifact_paths=None):
             raise ValueError('Empty or changing artifact')
         values = READERS[strategy](frame, proof)
         if strategy == 'pca':
-            if values > min(len(predictors), min(len(a) for a,_ in dataset.folds)):
+            if values > min(len(predictors), min(len(a) for a, _ in dataset.folds)):
                 raise ValueError('PCA components exceed smallest CV training population or predictor count')
             return Representation(strategy, predictors, tuple(f'PC{i+1}' for i in range(values)), values, proof)
         names = checked_features(values, predictors)

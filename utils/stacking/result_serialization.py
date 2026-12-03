@@ -5,6 +5,7 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 
 from typing import Any, cast
 
+
 def resolve_boolean_value(value, default, *, pd):
     """
     Normalize scalar boolean-like values to a Python bool.
@@ -35,7 +36,19 @@ def resolve_boolean_value(value, default, *, pd):
         if normalized_value in ("true", "1", "yes", "y", "on", "optimized", "optimized hyperparameters"):
             return True  # Return True for recognized truthy strings.
         # Recognize falsy strings.
-        if normalized_value in ("false", "0", "no", "n", "off", "default", "default hyperparameters", "", "none", "nan", "null"):
+        if normalized_value in (
+            "false",
+            "0",
+            "no",
+            "n",
+            "off",
+            "default",
+            "default hyperparameters",
+            "",
+            "none",
+            "nan",
+            "null",
+        ):
             return False  # Return False for recognized falsy strings.
 
     return default  # Return the default for unrecognized values.
@@ -114,7 +127,10 @@ def normalize_metadata_for_json(value, depth, *, Path, datetime, json, math, nor
 
     if isinstance(value, dict):  # Normalize mappings with deterministic key order.
         # Return normalized mapping.
-        return {str(key): normalize_metadata_for_json(item_value, depth + 1) for key, item_value in sorted(value.items(), key=lambda item: str(item[0]))}
+        return {
+            str(key): normalize_metadata_for_json(item_value, depth + 1)
+            for key, item_value in sorted(value.items(), key=lambda item: str(item[0]))
+        }
 
     if isinstance(value, (list, tuple)):  # Normalize ordered collections.
         # Return normalized list preserving order.
@@ -133,19 +149,28 @@ def normalize_metadata_for_json(value, depth, *, Path, datetime, json, math, nor
 
     if callable(value):  # Normalize callable objects without memory addresses.
         # Return callable identity text.
-        return f"{getattr(value, '__module__', value.__class__.__module__)}.{getattr(value, '__qualname__', value.__class__.__name__)}"
+        return (
+            f"{getattr(value, '__module__', value.__class__.__module__)}.{getattr(value, '__qualname__', value.__class__.__name__)}"
+        )
 
     if hasattr(value, "get_params"):  # Normalize estimator-like objects through their exposed parameters.
         try:  # Read shallow parameters to avoid recursive estimator expansion loops.
             estimator_params = value.get_params(deep=False)  # Read top-level estimator parameters.
             # Return estimator class and normalized parameters.
-            return {"estimator_class": class_name, "parameters": normalize_metadata_for_json(estimator_params, depth + 1)}
+            return {
+                "estimator_class": class_name,
+                "parameters": normalize_metadata_for_json(estimator_params, depth + 1),
+            }
         except Exception:  # Fall back to class identity when estimator parameters are unavailable.
             return {"estimator_class": class_name}  # Return deterministic estimator class identity.
 
     try:  # Extract public object attributes when available.
         # Collect public non-callable attributes.
-        public_attrs = {key: attr_value for key, attr_value in vars(value).items() if not str(key).startswith("_") and not callable(attr_value)}
+        public_attrs = {
+            key: attr_value
+            for key, attr_value in vars(value).items()
+            if not str(key).startswith("_") and not callable(attr_value)
+        }
     except Exception:  # Use class identity for objects without inspectable attributes.
         public_attrs = {}  # Normalize unavailable attributes to an empty mapping.
 
@@ -259,6 +284,7 @@ def deserialize_cache_dataframe(
     cache_dict = {}  # Initialize the resume dictionary returned to production callers.
 
     for _, row in df_cache.iterrows():  # Deserialize every validated cache row.
+
         def cache_row_value(column_name: str, default: Any = None) -> Any:
             value = row.get(column_name, default)  # Retrieve one scalar value from the cache row.
             # Normalize missing pandas scalars to the provided default.
@@ -283,9 +309,20 @@ def deserialize_cache_dataframe(
         # Read explicit hyperparameter mode metadata.
         hyperparameter_mode_row = str(cache_row_value("hyperparameter_mode", "Default Hyperparameters"))
         # Normalize the hyperparameter identity dimension.
-        hyperparameters_enabled_row = resolve_boolean_value(cache_row_value("hyperparameters_enabled", False), hyperparameter_mode_row == "Optimized Hyperparameters")
+        hyperparameters_enabled_row = resolve_boolean_value(
+            cache_row_value("hyperparameters_enabled", False), hyperparameter_mode_row == "Optimized Hyperparameters"
+        )
         # Build the complete production resume identity.
-        cache_key = build_resume_cache_key(execution_mode_row, data_source_row, experiment_mode_row, aug_ratio_row, attack_types_list_row, feature_set, model_name, hyperparameters_enabled_row)
+        cache_key = build_resume_cache_key(
+            execution_mode_row,
+            data_source_row,
+            experiment_mode_row,
+            aug_ratio_row,
+            attack_types_list_row,
+            feature_set,
+            model_name,
+            hyperparameters_enabled_row,
+        )
 
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
@@ -302,30 +339,64 @@ def deserialize_cache_dataframe(
             "data_source": data_source_row,  # Restore data-source metadata.
             "experiment_id": cache_row_value("experiment_id", None),  # Restore experiment identity metadata.
             # Restore run metadata with legacy run 1 fallback.
-            "experiment_run": parse_persisted_experiment_run_value(cache_row_value("experiment_run", 1), "experiment_run"),
+            "experiment_run": parse_persisted_experiment_run_value(
+                cache_row_value("experiment_run", 1), "experiment_run"
+            ),
             "experiment_mode": experiment_mode_row,  # Restore experiment-mode metadata.
             "augmentation_ratio": aug_ratio_row,  # Restore normalized augmentation ratio metadata.
             # Restore normalized feature-selection metadata.
-            "feature_selection_enabled": resolve_persisted_feature_selection_enabled(feature_set, cache_row_value("feature_selection_enabled", False)),
+            "feature_selection_enabled": resolve_persisted_feature_selection_enabled(
+                feature_set, cache_row_value("feature_selection_enabled", False)
+            ),
             "hyperparameters_enabled": hyperparameters_enabled_row,  # Restore normalized hyperparameter metadata.
             # Restore normalized augmentation metadata.
-            "data_augmentation_enabled": resolve_persisted_data_augmentation_enabled(experiment_mode_row, aug_ratio_row, cache_row_value("data_augmentation_enabled", False)),
+            "data_augmentation_enabled": resolve_persisted_data_augmentation_enabled(
+                experiment_mode_row, aug_ratio_row, cache_row_value("data_augmentation_enabled", False)
+            ),
             # Restore feature-count metadata.
-            "n_features": int(n_features_value) if (n_features_value := cache_row_value("n_features", None)) is not None else None,
+            "n_features": (
+                int(n_features_value) if (n_features_value := cache_row_value("n_features", None)) is not None else None
+            ),
             # Restore training sample count.
-            "n_samples_train": int(n_samples_train_value) if (n_samples_train_value := cache_row_value("n_samples_train", None)) is not None else None,
+            "n_samples_train": (
+                int(n_samples_train_value)
+                if (n_samples_train_value := cache_row_value("n_samples_train", None)) is not None
+                else None
+            ),
             # Restore test sample count.
-            "n_samples_test": int(n_samples_test_value) if (n_samples_test_value := cache_row_value("n_samples_test", None)) is not None else None,
+            "n_samples_test": (
+                int(n_samples_test_value)
+                if (n_samples_test_value := cache_row_value("n_samples_test", None)) is not None
+                else None
+            ),
             # Restore accuracy.
-            "accuracy": float(accuracy_value) if (accuracy_value := cache_row_value("accuracy", None)) is not None else None,
+            "accuracy": (
+                float(accuracy_value) if (accuracy_value := cache_row_value("accuracy", None)) is not None else None
+            ),
             # Restore canonical weighted precision.
-            "weighted_precision": float(weighted_precision_value) if (weighted_precision_value := cache_row_value("weighted_precision", None)) is not None else None,
+            "weighted_precision": (
+                float(weighted_precision_value)
+                if (weighted_precision_value := cache_row_value("weighted_precision", None)) is not None
+                else None
+            ),
             # Restore canonical weighted recall.
-            "weighted_recall": float(weighted_recall_value) if (weighted_recall_value := cache_row_value("weighted_recall", None)) is not None else None,
+            "weighted_recall": (
+                float(weighted_recall_value)
+                if (weighted_recall_value := cache_row_value("weighted_recall", None)) is not None
+                else None
+            ),
             # Restore canonical weighted F1.
-            "weighted_f1_score": float(weighted_f1_value) if (weighted_f1_value := cache_row_value("weighted_f1_score", None)) is not None else None,
+            "weighted_f1_score": (
+                float(weighted_f1_value)
+                if (weighted_f1_value := cache_row_value("weighted_f1_score", None)) is not None
+                else None
+            ),
             # Restore macro F1 when present.
-            "macro_f1_score": float(macro_f1_value) if (macro_f1_value := cache_row_value("macro_f1_score", None)) is not None else None,
+            "macro_f1_score": (
+                float(macro_f1_value)
+                if (macro_f1_value := cache_row_value("macro_f1_score", None)) is not None
+                else None
+            ),
             # Restore deterministic per-class F1 JSON when present.
             "per_class_f1_scores": cache_row_value("per_class_f1_scores", None),
             # Restore false-positive rate.
@@ -333,7 +404,11 @@ def deserialize_cache_dataframe(
             # Restore false-negative rate.
             "fnr": float(fnr_value) if (fnr_value := cache_row_value("fnr", None)) is not None else None,
             # Restore elapsed-time metadata.
-            "elapsed_time_s": float(elapsed_time_value) if (elapsed_time_value := cache_row_value("elapsed_time_s", None)) is not None else None,
+            "elapsed_time_s": (
+                float(elapsed_time_value)
+                if (elapsed_time_value := cache_row_value("elapsed_time_s", None)) is not None
+                else None
+            ),
             "cv_method": cache_row_value("cv_method", None),  # Restore evaluation-method metadata.
             # Rebuild the duplicate final-export field from canonical feature metadata.
             "top_features": safe_load_json(cache_row_value("features_list", None)),
@@ -375,7 +450,9 @@ def build_cache_identity_from_row(
     attack_types_list = attack_types_raw if isinstance(attack_types_raw, list) else None
     augmentation_ratio_value = row.get("augmentation_ratio", None)  # Read augmentation ratio metadata.
     # Normalize augmentation ratio for the resume key.
-    augmentation_ratio = resolve_persisted_augmentation_ratio(row.get("experiment_mode", "original_only"), augmentation_ratio_value)
+    augmentation_ratio = resolve_persisted_augmentation_ratio(
+        row.get("experiment_mode", "original_only"), augmentation_ratio_value
+    )
     hyperparameter_mode = resolve_hyperparameter_mode_from_row(row)  # Resolve explicit HP mode.
     # Convert HP mode to the boolean identity dimension.
     hyperparameters_enabled = hyperparameter_mode == "Optimized Hyperparameters"
@@ -444,7 +521,9 @@ def normalize_cache_dataframe(
         # Locate rows with missing canonical feature metadata.
         missing_features_mask = normalized_df["features_list"].isna()
         # Fill canonical feature metadata from legacy duplicate data.
-        normalized_df.loc[missing_features_mask, "features_list"] = normalized_df.loc[missing_features_mask, "top_features"]
+        normalized_df.loc[missing_features_mask, "features_list"] = normalized_df.loc[
+            missing_features_mask, "top_features"
+        ]
 
     if "hyperparameter_mode" not in normalized_df.columns:  # Add explicit HP mode column for legacy cache files.
         normalized_df["hyperparameter_mode"] = None  # Initialize HP mode before row-wise resolution.
@@ -470,26 +549,56 @@ def normalize_cache_dataframe(
         normalized_df["Hardware"] = None
 
     # Resolve filename-aware run metadata.
-    run_index = get_current_experiment_run(config) if expected_experiment_run is None else validate_experiment_runs(expected_experiment_run, "filename experiment_run")
+    run_index = (
+        get_current_experiment_run(config)
+        if expected_experiment_run is None
+        else validate_experiment_runs(expected_experiment_run, "filename experiment_run")
+    )
     # Add or validate persisted run metadata without lossy conversion.
     normalized_df = normalize_experiment_run_column(normalized_df, run_index, source_path)
     # Resolve HP mode deterministically for every row.
     normalized_df["hyperparameter_mode"] = normalized_df.apply(resolve_hyperparameter_mode_from_row, axis=1)
     # Keep HP boolean synchronized with HP mode.
-    normalized_df["hyperparameters_enabled"] = normalized_df["hyperparameter_mode"].map(lambda value: value == "Optimized Hyperparameters")
+    normalized_df["hyperparameters_enabled"] = normalized_df["hyperparameter_mode"].map(
+        lambda value: value == "Optimized Hyperparameters"
+    )
     # Normalize baseline and augmented ratio metadata.
-    normalized_df["augmentation_ratio"] = normalized_df.apply(lambda row: resolve_persisted_augmentation_ratio(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None)), axis=1)
+    normalized_df["augmentation_ratio"] = normalized_df.apply(
+        lambda row: resolve_persisted_augmentation_ratio(
+            row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None)
+        ),
+        axis=1,
+    )
     # Normalize row-level FS metadata.
-    normalized_df["feature_selection_enabled"] = normalized_df.apply(lambda row: resolve_persisted_feature_selection_enabled(row.get("feature_set", ""), row.get("feature_selection_enabled", feature_selection_default)), axis=1)
+    normalized_df["feature_selection_enabled"] = normalized_df.apply(
+        lambda row: resolve_persisted_feature_selection_enabled(
+            row.get("feature_set", ""), row.get("feature_selection_enabled", feature_selection_default)
+        ),
+        axis=1,
+    )
     # Normalize row-level DA metadata.
-    normalized_df["data_augmentation_enabled"] = normalized_df.apply(lambda row: resolve_persisted_data_augmentation_enabled(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None), row.get("data_augmentation_enabled", False)), axis=1)
+    normalized_df["data_augmentation_enabled"] = normalized_df.apply(
+        lambda row: resolve_persisted_data_augmentation_enabled(
+            row.get("experiment_mode", "original_only"),
+            row.get("augmentation_ratio", None),
+            row.get("data_augmentation_enabled", False),
+        ),
+        axis=1,
+    )
 
     for column in cache_columns:  # Ensure every canonical cache column exists.
         if column not in normalized_df.columns:  # Add missing canonical cache columns.
             normalized_df[column] = None  # Initialize missing canonical values with None.
 
     # Normalize only provably matching historical feature lists before cache identity validation.
-    normalized_df = pd.DataFrame([normalize_result_feature_metadata(row) for row in normalized_df.to_dict("records")], columns=normalized_df.columns) if not normalized_df.empty else normalized_df
+    normalized_df = (
+        pd.DataFrame(
+            [normalize_result_feature_metadata(row) for row in normalized_df.to_dict("records")],
+            columns=normalized_df.columns,
+        )
+        if not normalized_df.empty
+        else normalized_df
+    )
     # Apply canonical cache column order and drop duplicate legacy-only fields.
     normalized_df = normalized_df[cache_columns]
 
@@ -544,14 +653,30 @@ def flatten_and_serialize_results(
         # Persist explicit run metadata with legacy run 1 fallback.
         row["experiment_run"] = parse_persisted_experiment_run_value(row.get("experiment_run", 1), "experiment_run")
         # Normalize baseline ratio metadata before DataFrame construction.
-        row["augmentation_ratio"] = resolve_persisted_augmentation_ratio(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None))
+        row["augmentation_ratio"] = resolve_persisted_augmentation_ratio(
+            row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None)
+        )
         # Normalize row-level feature-selection metadata.
-        row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(row.get("feature_set", ""), row.get("feature_selection_enabled", False))
+        row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(
+            row.get("feature_set", ""), row.get("feature_selection_enabled", False)
+        )
         # Normalize row-level data-augmentation metadata.
-        row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None), row.get("data_augmentation_enabled", False))
+        row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(
+            row.get("experiment_mode", "original_only"),
+            row.get("augmentation_ratio", None),
+            row.get("data_augmentation_enabled", False),
+        )
 
         # Iterate over canonical numeric metric field names.
-        for metric in ["accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "fpr", "fnr"]:
+        for metric in [
+            "accuracy",
+            "weighted_precision",
+            "weighted_recall",
+            "weighted_f1_score",
+            "macro_f1_score",
+            "fpr",
+            "fnr",
+        ]:
             if metric in row and row[metric] is not None:  # If metric field is present and has a value
                 row[metric] = row[metric]  # Preserve full float precision for classification metrics
 
@@ -568,20 +693,36 @@ def flatten_and_serialize_results(
         if "rfe_ranking" in row and row["rfe_ranking"] is not None and not isinstance(row["rfe_ranking"], str):
             row["rfe_ranking"] = json.dumps(row["rfe_ranking"])  # Serialize RFE ranking to JSON string
         # If hyperparameters is present and not yet serialized
-        if "hyperparameters" in row and row["hyperparameters"] is not None and not isinstance(row["hyperparameters"], str):
+        if (
+            "hyperparameters" in row
+            and row["hyperparameters"] is not None
+            and not isinstance(row["hyperparameters"], str)
+        ):
             # Serialize hyperparameters as deterministic valid JSON.
-            row["hyperparameters"] = json.dumps(normalize_metadata_for_json(row["hyperparameters"]), sort_keys=True, allow_nan=False)
+            row["hyperparameters"] = json.dumps(
+                normalize_metadata_for_json(row["hyperparameters"]), sort_keys=True, allow_nan=False
+            )
 
         # Populate explicit HP mode when the row does not carry one.
         if "hyperparameter_mode" not in row or not has_serialized_value(row["hyperparameter_mode"]):
             # Derive HP mode from the semantic HP flag only.
-            row["hyperparameter_mode"] = "Optimized Hyperparameters" if resolve_boolean_value(row.get("hyperparameters_enabled"), False) else "Default Hyperparameters"
+            row["hyperparameter_mode"] = (
+                "Optimized Hyperparameters"
+                if resolve_boolean_value(row.get("hyperparameters_enabled"), False)
+                else "Default Hyperparameters"
+            )
         # Reapply feature-selection semantics after legacy defaults.
-        row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(row.get("feature_set", ""), row.get("feature_selection_enabled", False))
+        row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(
+            row.get("feature_set", ""), row.get("feature_selection_enabled", False)
+        )
         # Keep HP boolean aligned with explicit HP mode
         row["hyperparameters_enabled"] = row["hyperparameter_mode"] == "Optimized Hyperparameters"
         # Reapply data-augmentation semantics after legacy defaults.
-        row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None), row.get("data_augmentation_enabled", False))
+        row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(
+            row.get("experiment_mode", "original_only"),
+            row.get("augmentation_ratio", None),
+            row.get("data_augmentation_enabled", False),
+        )
 
         flat_rows.append(row)  # Append the processed row to the flat list
     return flat_rows  # Return the list of flattened and serialized rows
@@ -621,7 +762,9 @@ def validate_cache_result_payload(
             raise ValueError("New cache result has invalid serialized predictive feature list") from exc
     if not isinstance(raw_feature_names, (list, tuple)):
         raise ValueError("New cache result requires an ordered predictive feature list")
-    assert_predictive_feature_schema(raw_feature_names, "new cache result", expected_width=int(result_entry["n_features"]))
+    assert_predictive_feature_schema(
+        raw_feature_names, "new cache result", expected_width=int(result_entry["n_features"])
+    )
     # Serialize the atomic result through the production result flattener.
     flat_rows = flatten_and_serialize_results([result_entry])
     if not flat_rows:  # Reject empty serialization before touching the cache file.
@@ -629,9 +772,13 @@ def validate_cache_result_payload(
         raise ValueError("Cache result serialization produced no rows")
 
     # Resolve row run without lossy conversion.
-    row_run = parse_persisted_experiment_run_value(flat_rows[0].get("experiment_run", get_current_experiment_run(config)), "experiment_run")
+    row_run = parse_persisted_experiment_run_value(
+        flat_rows[0].get("experiment_run", get_current_experiment_run(config)), "experiment_run"
+    )
     # Normalize the row through the production cache schema.
-    row_df = prepare_cache_dataframe(pd.DataFrame([flat_rows[0]]), config=config, expected_experiment_run=row_run, source_path="cache result row")
+    row_df = prepare_cache_dataframe(
+        pd.DataFrame([flat_rows[0]]), config=config, expected_experiment_run=row_run, source_path="cache result row"
+    )
     cache_columns = get_cache_results_csv_columns(config)  # Resolve the canonical temporary cache column order.
     # Locate missing canonical cache columns.
     missing_columns = [column for column in cache_columns if column not in row_df.columns]
@@ -670,17 +817,24 @@ def validate_cache_result_payload(
         "features_list",  # Require complete feature payload for resume and exports.
     ]  # Complete required payload list.
     # Locate required fields without meaningful values.
-    missing_values = [column for column in required_payload_columns if not has_serialized_value(row_values.get(column, None))]
+    missing_values = [
+        column for column in required_payload_columns if not has_serialized_value(row_values.get(column, None))
+    ]
     if missing_values:  # Reject incomplete result rows before disk persistence.
         # Raise with precise missing value names.
         raise ValueError(f"Cache result row missing required values: {missing_values}")
 
     # Require combined attack scope when combined-files mode is active.
-    if str(row_values.get("execution_mode", "")) == "combined_files" and not has_serialized_value(row_values.get("attack_types_combined", None)):
+    if str(row_values.get("execution_mode", "")) == "combined_files" and not has_serialized_value(
+        row_values.get("attack_types_combined", None)
+    ):
         # Raise before writing an ambiguous combined-files row.
         raise ValueError("Cache result row missing combined attack scope")
     # Require the exact ratio for augmented rows.
-    if str(row_values.get("experiment_mode", "")) in ("original_plus_augmented", "original_training_augmented_testing") and not has_serialized_value(row_values.get("augmentation_ratio", None)):
+    if str(row_values.get("experiment_mode", "")) in (
+        "original_plus_augmented",
+        "original_training_augmented_testing",
+    ) and not has_serialized_value(row_values.get("augmentation_ratio", None)):
         # Raise before writing an ambiguous augmented row.
         raise ValueError("Cache result row missing augmentation ratio")
 
@@ -748,13 +902,21 @@ def build_classifier_result_entry(
     macro_f1, per_class_f1 = metrics_tuple[8:10]  # Read metrics appended after the unchanged prediction position.
     run_index = validate_experiment_runs(experiment_run, "experiment_run")  # Validate row-level run metadata.
     # Resolve result-row dataset identity by execution mode.
-    dataset_identity = resolve_canonical_dataset_identity(file, True) if execution_mode_str == "combined_files" else os.path.relpath(file)
+    dataset_identity = (
+        resolve_canonical_dataset_identity(file, True)
+        if execution_mode_str == "combined_files"
+        else os.path.relpath(file)
+    )
     # Resolve explicit baseline or augmented ratio metadata.
     persisted_augmentation_ratio = resolve_persisted_augmentation_ratio(experiment_mode, augmentation_ratio)
     # Never persist sequence-only columns in newly computed classifier results.
-    subset_feature_names = assert_predictive_feature_schema(subset_feature_names, "new classifier result", expected_width=int(n_features))
+    subset_feature_names = assert_predictive_feature_schema(
+        subset_feature_names, "new classifier result", expected_width=int(n_features)
+    )
     # Resolve effective estimator parameters for CSV persistence.
-    serialized_hyperparameters = serialize_result_hyperparameters(model_name, hyperparams_map=hyperparams_map, effective_hyperparameters=effective_hyperparameters)
+    serialized_hyperparameters = serialize_result_hyperparameters(
+        model_name, hyperparams_map=hyperparams_map, effective_hyperparameters=effective_hyperparameters
+    )
     # Initialize all phase runtime fields for legacy-safe row creation.
     runtime_fields = {column: None for column in PHASE_RUNTIME_COLUMNS}
     runtime_fields.update(phase_runtime_fields or {})  # Overlay measured and artifact-backed runtimes when supplied.
@@ -793,7 +955,11 @@ def build_classifier_result_entry(
         "feature_selection_time_s": runtime_fields.get("feature_selection_time_s"),
         # Hyperparameter optimization runtime in seconds.
         "hyperparameter_optimization_time_s": runtime_fields.get("hyperparameter_optimization_time_s"),
-        **({"hpo_parameter_sources": runtime_fields["hpo_parameter_sources"]} if runtime_fields.get("hpo_parameter_sources") else {}),
+        **(
+            {"hpo_parameter_sources": runtime_fields["hpo_parameter_sources"]}
+            if runtime_fields.get("hpo_parameter_sources")
+            else {}
+        ),
         "training_time_s": runtime_fields.get("training_time_s"),  # Model fit runtime in seconds.
         "inference_time_s": runtime_fields.get("inference_time_s"),  # Model prediction runtime in seconds.
         "cv_method": "StratifiedKFold(n_splits=10)",  # Cross-validation method description

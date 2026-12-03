@@ -34,10 +34,7 @@ def friedman_analyses(frame, raw=None):
                 cells[label][run] = stats.metric_value(row, metric)
             if ambiguous or not 3 <= len(cells) <= 30:
                 continue
-            run_sets = [
-                {run for run, value in values.items() if value is not None}
-                for values in cells.values()
-            ]
+            run_sets = [{run for run, value in values.items() if value is not None} for values in cells.values()]
             if len(run_sets[0]) < 3 or any(runs != run_sets[0] for runs in run_sets):
                 continue
             runs = sorted(run_sets[0])
@@ -49,11 +46,7 @@ def friedman_analyses(frame, raw=None):
                 continue
             omnibus = scipy_stats.friedmanchisquare(*(matrix[name] for name in matrix))
             ranked = (
-                matrix.rank(axis=1, ascending=False)
-                .mean()
-                .rename("mean_rank")
-                .rename_axis("classifier")
-                .reset_index()
+                matrix.rank(axis=1, ascending=False).mean().rename("mean_rank").rename_axis("classifier").reset_index()
             )
             ranked["matched_runs"] = len(runs)
             ranked["friedman_p"] = float(omnibus.pvalue)
@@ -63,7 +56,10 @@ def friedman_analyses(frame, raw=None):
                     ranked,
                     "classifier",
                     "mean_rank",
-                    note="Exploratory complete-block ranks. Independent blocks and adequate sample size are required; asymptotic p-values may be unreliable with few runs.",
+                    note=(
+                        "Exploratory complete-block ranks. Independent blocks and adequate sample size are required;"
+                        " asymptotic p-values may be unreliable with few runs."
+                    ),
                 )
             )
             output.append(
@@ -73,7 +69,11 @@ def friedman_analyses(frame, raw=None):
                     "mean_rank",
                     "mean_rank",
                     "critical_difference",
-                    note="Asymptotic Nemenyi comparison at alpha=0.05 across complete run blocks; small samples and dependent runs can invalidate inference. Bars indicate ranks not separated by CD, not equivalence. Distinct from Holm-Wilcoxon.",
+                    note=(
+                        "Asymptotic Nemenyi comparison at alpha=0.05 across complete run blocks; small samples and"
+                        " dependent runs can invalidate inference. Bars indicate ranks not separated by CD, not"
+                        " equivalence. Distinct from Holm-Wilcoxon."
+                    ),
                 )
             )
             pairs = []
@@ -85,9 +85,7 @@ def friedman_analyses(frame, raw=None):
                         "candidate": right,
                         "matched_runs": len(runs),
                         "mean_delta": delta.mean(),
-                        "p": float(scipy_stats.wilcoxon(delta).pvalue)
-                        if (delta != 0).any()
-                        else None,
+                        "p": float(scipy_stats.wilcoxon(delta).pvalue) if (delta != 0).any() else None,
                     }
                 )
             for pair, adjusted in zip(pairs, holm([pair["p"] for pair in pairs])):
@@ -96,7 +94,10 @@ def friedman_analyses(frame, raw=None):
                 Analysis(
                     f"Friedman post-hoc — {metric}, cohort {index}",
                     pd.DataFrame(pairs),
-                    note="Pairwise Wilcoxon; Holm adjustment within this cohort and metric, not across all explored hypotheses.",
+                    note=(
+                        "Pairwise Wilcoxon; Holm adjustment within this cohort and metric, not across all explored"
+                        " hypotheses."
+                    ),
                 )
             )
     return output

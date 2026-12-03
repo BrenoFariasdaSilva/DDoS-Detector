@@ -45,13 +45,14 @@ TODOs (short):
     - Add optional parallel conversion mode for large workloads
     - Provide more granular CLI control for cleaning rules
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
-
 
 
 from utils import notification_context
@@ -80,7 +81,12 @@ from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
 from scipy.io import arff as scipy_arff  # Used to read ARFF files
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For Telegram utilities and global exception hook
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For Telegram utilities and global exception hook
 from utils.runtime_progress import DurableTqdm as tqdm  # For showing a progress bar
 from typing import Any, Optional, cast  # For optional typing hints
 from utils import runtime_timing
@@ -106,7 +112,9 @@ DEFAULTS = None  # Will hold the default configuration loaded from YAML or hardc
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 runtime_logging.redirect_streams(logger, sys)
 
 # Sound Constants:
@@ -136,7 +144,14 @@ def get_default_config() -> dict:  # Return default configuration for dataset_co
         "dataset_converter": {
             "verbose": False,  # Whether to enable verbose messages
             "low_memory": True,  # Whether to enable low memory mode for large datasets
-            "input_file_formats": ["arff", "csv", "parquet", "pcap", "stats", "txt"],  # Input formats to discover during dataset scanning
+            "input_file_formats": [
+                "arff",
+                "csv",
+                "parquet",
+                "pcap",
+                "stats",
+                "txt",
+            ],  # Input formats to discover during dataset scanning
             "output_file_formats": ["arff", "csv", "parquet", "txt"],  # Output formats to generate during conversion
             "input_directory": "./Datasets/",  # Default input directory
             "output_directory": "./Converted",  # Default output directory
@@ -183,10 +198,10 @@ def initialize_defaults() -> None:
 
     try:  # Wrap initialization logic to ensure production-safe monitoring
         global DEFAULTS  # Declare that we will assign to the module-global DEFAULTS
-        
+
         defaults = get_default_config()  # Load hard-coded default configuration
         cfg = load_config_file()  # Load configuration from disk (config.yaml)
-        
+
         if cfg and isinstance(cfg, dict) and "dataset_converter" in cfg:  # Verify presence of dataset_converter section
             try:  # Attempt to merge nested dataset_converter values
                 defaults_dataset = defaults.get("dataset_converter", {})  # Extract defaults subsection
@@ -198,7 +213,9 @@ def initialize_defaults() -> None:
         DEFAULTS = defaults  # Set the module-global DEFAULTS to the merged configuration
         try:
             global VERBOSE  # Declare that we will assign to the module-global VERBOSE
-            VERBOSE = bool(DEFAULTS.get("dataset_converter", {}).get("verbose", False))  # Set VERBOSE based on DEFAULTS, defaulting to False if not specified
+            VERBOSE = bool(
+                DEFAULTS.get("dataset_converter", {}).get("verbose", False)
+            )  # Set VERBOSE based on DEFAULTS, defaulting to False if not specified
         except Exception:  # Catch any issues with accessing DEFAULTS and ensure VERBOSE is set to a boolean
             VERBOSE = False  # Default to False if there was an issue accessing the verbose setting in DEFAULTS
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -245,7 +262,7 @@ def setup_telegram_bot():
 
     :return: None
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
@@ -257,9 +274,13 @@ def setup_telegram_bot():
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -281,7 +302,9 @@ def parse_cli_arguments():
         parser = argparse.ArgumentParser(
             description="Multi-Format Dataset Converter: convert ARFF/CSV/Parquet/TXT datasets"
         )  # Create the argument parser
-        parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
+        parser.add_argument(
+            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+        )  # Allow concurrent runs to have distinct operating-system identities.
 
         parser.add_argument(
             "-i", "--input", type=str, help="Input path (file or directory). If not provided, uses ./Input"
@@ -293,7 +316,10 @@ def parse_cli_arguments():
             "-f",
             "--formats",
             type=str,
-            help="Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, all formats are produced",
+            help=(
+                "Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, all formats are"
+                " produced"
+            ),
         )  # Output formats argument
         parser.add_argument(
             "--input-file-formats",
@@ -306,11 +332,17 @@ def parse_cli_arguments():
             help="Comma-separated output formats to produce (arff,csv,parquet,txt). If not provided, uses config",
         )  # Output file formats argument
         parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose output")  # Verbose mode flag
-        parser.add_argument("--low-memory", dest="low_memory", action="store_true", help="Enable low memory mode")  # Low memory mode flag
-        parser.add_argument("--no-low-memory", dest="no_low_memory", action="store_true", help="Disable low memory mode")  # No low memory mode flag
+        parser.add_argument(
+            "--low-memory", dest="low_memory", action="store_true", help="Enable low memory mode"
+        )  # Low memory mode flag
+        parser.add_argument(
+            "--no-low-memory", dest="no_low_memory", action="store_true", help="Disable low memory mode"
+        )  # No low memory mode flag
 
         cli_args = parser.parse_args()  # Parse the dataset-converter arguments.
-        set_runtime_process_name(cli_args.process_name, script_path=__file__)  # Apply the generated htop identity before conversion initialization.
+        set_runtime_process_name(
+            cli_args.process_name, script_path=__file__
+        )  # Apply the generated htop identity before conversion initialization.
         return cli_args  # Return parsed CLI arguments.
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -328,11 +360,17 @@ def resolve_low_memory(cli_args: "argparse.Namespace", config: Optional[dict]) -
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        cli_low = bool(getattr(cli_args, "low_memory", False))  # Verify if --low-memory flag was provided in CLI arguments
-        cli_no_low = bool(getattr(cli_args, "no_low_memory", False))  # Verify if --no-low-memory flag was provided in CLI arguments
+        cli_low = bool(
+            getattr(cli_args, "low_memory", False)
+        )  # Verify if --low-memory flag was provided in CLI arguments
+        cli_no_low = bool(
+            getattr(cli_args, "no_low_memory", False)
+        )  # Verify if --no-low-memory flag was provided in CLI arguments
 
         if cli_low and cli_no_low:  # If both flags are provided, this is a conflict
-            raise ValueError("Conflicting CLI options: --low-memory and --no-low-memory were both provided")  # Report the conflict as an error
+            raise ValueError(
+                "Conflicting CLI options: --low-memory and --no-low-memory were both provided"
+            )  # Report the conflict as an error
 
         if cli_low:  # --low-memory takes precedence
             return True  # Enable low memory mode
@@ -340,7 +378,9 @@ def resolve_low_memory(cli_args: "argparse.Namespace", config: Optional[dict]) -
             return False  # Disable low memory mode
 
         try:  # Attempt to access low_memory setting from configuration if CLI flags were not provided
-            cfg_section = config.get("dataset_converter", {}) if isinstance(config, dict) else {}  # Safely access config section
+            cfg_section = (
+                config.get("dataset_converter", {}) if isinstance(config, dict) else {}
+            )  # Safely access config section
             cfg_value = cfg_section.get("low_memory")  # Retrieve low_memory from config
             if isinstance(cfg_value, bool):  # Only accept boolean
                 return cfg_value  # Use config value if valid
@@ -364,8 +404,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -378,8 +422,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -394,8 +440,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -416,7 +465,7 @@ def extract_input_paths_from_datasets(dmap: dict) -> list:  # Define a nested fu
         if not dmap or not isinstance(dmap, dict):  # Verify mapping is a dict
             return []  # Return empty list when mapping is missing or invalid
         candidates = []  # Initialize list of candidate paths
-        
+
         for key in sorted(dmap.keys()):  # Iterate deterministically over mapping keys
             val = dmap.get(key)  # Retrieve the mapping value for the current key
             if isinstance(val, str):  # If the mapping value is a string path
@@ -438,10 +487,12 @@ def extract_input_paths_from_datasets(dmap: dict) -> list:  # Define a nested fu
 
                 if isinstance(multi, (list, tuple)):  # If multi-paths is a sequence
                     for candidate in multi:  # Iterate provided multi-path entries
-                        cleaned = candidate.strip() if isinstance(candidate, str) else candidate  # Strip whitespace from each multi candidate
+                        cleaned = (
+                            candidate.strip() if isinstance(candidate, str) else candidate
+                        )  # Strip whitespace from each multi candidate
                         if cleaned:  # Only add non-empty cleaned entries
                             candidates.append(cleaned)  # Append each cleaned candidate to the list
-        
+
         return candidates  # Return collected candidate paths
     except Exception as e:  # Catch exceptions inside function
         print(str(e))  # Print function exception to terminal for logs
@@ -466,9 +517,12 @@ def validate_and_prepare_input_paths(paths: list) -> list:  # Define a nested fu
             if verify_filepath_exists(p_str):  # Verify candidate exists on filesystem
                 valid.append(p_str)  # Add existing cleaned path to validated list
             else:  # If candidate does not exist, do NOT create input directories automatically
-                verbose_output(f"{BackgroundColors.YELLOW}Configured input path does not exist, skipping: {BackgroundColors.CYAN}{p_str}{Style.RESET_ALL}")  # Informative verbose message when configured input is missing
+                verbose_output(
+                    f"{BackgroundColors.YELLOW}Configured input path does not exist, skipping:"
+                    f" {BackgroundColors.CYAN}{p_str}{Style.RESET_ALL}"
+                )  # Informative verbose message when configured input is missing
                 continue  # Skip non-existing configured input paths without creating them
-        
+
         return valid  # Return the list of validated paths
     except Exception as e:  # Catch exceptions inside function
         print(str(e))  # Print function exception to terminal for logs
@@ -487,7 +541,9 @@ def resolve_output_path(arg_output: Optional[str], cfg_section: dict) -> str:
 
     try:  # Wrap function logic to ensure production-safe monitoring
         output_default = cfg_section.get("output_directory", "./Output") or "./Output"  # Determine configured default
-        out = arg_output if arg_output else output_default  # Choose CLI-provided output or fallback default; do not create directories here to keep creation lazy
+        out = (
+            arg_output if arg_output else output_default
+        )  # Choose CLI-provided output or fallback default; do not create directories here to keep creation lazy
         return out  # Return the resolved output path without creating it (creation is performed lazily per-dataset)
     except Exception as e:  # Catch exceptions inside function
         print(str(e))  # Print function exception to terminal for logs
@@ -511,12 +567,20 @@ def resolve_io_paths(args):
         cfg = DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}  # Get dataset_converter config safely
         datasets_cfg = cfg.get("datasets", {})  # Resolve datasets mapping from config
 
-        input_candidates = [args.input] if args.input else extract_input_paths_from_datasets(datasets_cfg)  # Build initial candidate list from CLI or config
-        resolved_inputs = validate_and_prepare_input_paths(input_candidates)  # Validate and prepare candidate input paths
-        out_path = resolve_output_path(args.output if hasattr(args, "output") else None, cfg)  # Resolve output path using function
+        input_candidates = (
+            [args.input] if args.input else extract_input_paths_from_datasets(datasets_cfg)
+        )  # Build initial candidate list from CLI or config
+        resolved_inputs = validate_and_prepare_input_paths(
+            input_candidates
+        )  # Validate and prepare candidate input paths
+        out_path = resolve_output_path(
+            args.output if hasattr(args, "output") else None, cfg
+        )  # Resolve output path using function
 
         if not resolved_inputs:  # If no validated input paths were found
-            print(f"{BackgroundColors.RED}No input path available from CLI or configuration datasets{Style.RESET_ALL}")  # Report missing input paths
+            print(
+                f"{BackgroundColors.RED}No input path available from CLI or configuration datasets{Style.RESET_ALL}"
+            )  # Report missing input paths
             return None, None  # Return failure when no inputs are available
 
         return resolved_inputs, out_path  # Return validated input list and resolved output path
@@ -558,17 +622,31 @@ def configure_input_output_formats(args):
         if DEFAULTS is None:  # Verify DEFAULTS is initialized before mutation
             DEFAULTS = get_default_config()  # Initialize DEFAULTS if not yet initialized
 
-        cfg_section = DEFAULTS.setdefault("dataset_converter", {})  # Retrieve or create the dataset_converter section in DEFAULTS
+        cfg_section = DEFAULTS.setdefault(
+            "dataset_converter", {}
+        )  # Retrieve or create the dataset_converter section in DEFAULTS
 
-        if hasattr(args, "input_file_formats") and args.input_file_formats:  # Verify if input formats were provided via CLI
-            parsed = [file.strip().lower().lstrip(".") for file in args.input_file_formats.split(",") if file.strip()]  # Parse and normalize comma-separated input formats from CLI
+        if (
+            hasattr(args, "input_file_formats") and args.input_file_formats
+        ):  # Verify if input formats were provided via CLI
+            parsed = [
+                file.strip().lower().lstrip(".") for file in args.input_file_formats.split(",") if file.strip()
+            ]  # Parse and normalize comma-separated input formats from CLI
             if parsed:  # Only update when parsed list is non-empty
-                cfg_section["input_file_formats"] = parsed  # Override input_file_formats in DEFAULTS with CLI-provided value
+                cfg_section["input_file_formats"] = (
+                    parsed  # Override input_file_formats in DEFAULTS with CLI-provided value
+                )
 
-        if hasattr(args, "output_file_formats") and args.output_file_formats:  # Verify if output formats were provided via CLI
-            parsed = [file.strip().lower().lstrip(".") for file in args.output_file_formats.split(",") if file.strip()]  # Parse and normalize comma-separated output formats from CLI
+        if (
+            hasattr(args, "output_file_formats") and args.output_file_formats
+        ):  # Verify if output formats were provided via CLI
+            parsed = [
+                file.strip().lower().lstrip(".") for file in args.output_file_formats.split(",") if file.strip()
+            ]  # Parse and normalize comma-separated output formats from CLI
             if parsed:  # Only update when parsed list is non-empty
-                cfg_section["output_file_formats"] = parsed  # Override output_file_formats in DEFAULTS with CLI-provided value
+                cfg_section["output_file_formats"] = (
+                    parsed  # Override output_file_formats in DEFAULTS with CLI-provided value
+                )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -585,7 +663,10 @@ def create_directories(directory_name):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         if not directory_name:  # Empty string or None
-            print(f"{BackgroundColors.YELLOW}Warning: create_directories called with empty path; skipping{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}Warning: create_directories called with empty path;"
+                f" skipping{Style.RESET_ALL}"
+            )
             return  # Skip when no valid directory name provided
 
         verbose_output(
@@ -610,7 +691,8 @@ def get_dataset_files(directory=None):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Searching for dataset files in: {BackgroundColors.CYAN}{directory}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Searching for dataset files in:"
+            f" {BackgroundColors.CYAN}{directory}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         dataset_files = []  # List to store discovered dataset file paths
@@ -628,37 +710,48 @@ def get_dataset_files(directory=None):
             ],
         )  # Get ignore directories list from configuration (default expanded)
 
-        ignore_files = cfg.get("ignore_files", ["results", "summary"]) or ["results", "summary"]  # Get ignore filename substrings from configuration (default to ["results", "summary"])
+        ignore_files = cfg.get("ignore_files", ["results", "summary"]) or [
+            "results",
+            "summary",
+        ]  # Get ignore filename substrings from configuration (default to ["results", "summary"])
         input_fmts = resolve_input_file_formats(None)  # Resolve allowed input formats from configuration for discovery
-        allowed_exts = {"." + str(f).lower().lstrip(".") for f in input_fmts}  # Build allowed extensions set from input formats
-        
+        allowed_exts = {
+            "." + str(f).lower().lstrip(".") for f in input_fmts
+        }  # Build allowed extensions set from input formats
+
         if directory:  # If a specific directory argument provided
             roots = [directory]  # Use the provided directory as single root to scan
         else:  # If no directory argument provided
             datasets_map = cfg.get("datasets", {})  # Retrieve datasets mapping from configuration
             roots = []  # Initialize roots list for scanning
-            
+
             for v in datasets_map.values():  # Iterate over dataset groups in mapping
                 if isinstance(v, (list, tuple)):  # If mapping value is a list of paths
                     for candidate in v:  # Iterate candidate paths inside list
                         roots.append(candidate)  # Add candidate path to roots list
                 elif isinstance(v, str):  # If mapping value is a single path string
                     roots.append(v)  # Add single path to roots list
-        
+
         for root in roots:  # Iterate roots to walk through filesystem
             if not root:  # If root is empty string or None
                 continue  # Skip empty root entries safely
-            
+
             for dirpath, dirs, files in os.walk(root):  # Walk the directory tree starting at root
-                if any(ignore_word.lower() in dirpath.lower() for ignore_word in ignore_list):  # If the current path contains ignored directory names
+                if any(
+                    ignore_word.lower() in dirpath.lower() for ignore_word in ignore_list
+                ):  # If the current path contains ignored directory names
                     continue  # Skip ignored directories
                 for file in files:  # Iterate files in the current directory
                     lower_filename = file.lower()  # Lowercase filename for case-insensitive comparison
-                    if any(ignore_sub.lower() in lower_filename for ignore_sub in ignore_files):  # If the filename contains any of the ignored substrings
+                    if any(
+                        ignore_sub.lower() in lower_filename for ignore_sub in ignore_files
+                    ):  # If the filename contains any of the ignored substrings
                         continue  # Skip files that match ignore patterns
-                    if os.path.splitext(file)[1].lower() in allowed_exts:  # Verify if the file has an allowed input format extension
+                    if (
+                        os.path.splitext(file)[1].lower() in allowed_exts
+                    ):  # Verify if the file has an allowed input format extension
                         dataset_files.append(os.path.join(dirpath, file))  # Append full file path to results list
-        
+
         try:  # Sort the discovered dataset files alphabetically in a case-insensitive manner for deterministic order
             dataset_files = sorted(dataset_files, key=lambda p: str(p).lower())  # Sort paths case-insensitively
         except Exception:  # If case-insensitive sorting fails for any reason, fall back to regular sorting
@@ -681,12 +774,16 @@ def scan_top_level_for_supported_files(input_directory: str) -> list:
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         input_fmts = resolve_input_file_formats(None)  # Resolve allowed input formats from configuration for discovery
-        supported_exts = {"." + str(file).lower().lstrip(".") for file in input_fmts}  # Build supported extensions set from input formats
+        supported_exts = {
+            "." + str(file).lower().lstrip(".") for file in input_fmts
+        }  # Build supported extensions set from input formats
         direct_files = []  # Container for files found directly under the directory
         if os.path.isdir(input_directory):  # Verify the path is a directory before listing
             for entry in os.listdir(input_directory):  # Iterate entries directly under the directory
                 candidate = os.path.join(input_directory, entry)  # Build candidate full path
-                if os.path.isfile(candidate) and os.path.splitext(entry)[1].lower() in supported_exts:  # Verify file and extension
+                if (
+                    os.path.isfile(candidate) and os.path.splitext(entry)[1].lower() in supported_exts
+                ):  # Verify file and extension
                     direct_files.append(candidate)  # Add matching file to direct_files
 
         try:  # Sort the directly found files alphabetically in a case-insensitive manner for deterministic order
@@ -744,7 +841,9 @@ def resolve_dataset_files(input_directory):
                 files = sorted(files, key=lambda p: str(p))  # Sort paths with default string comparison
             return files  # Return discovered files immediately
 
-        direct_files = scan_top_level_for_supported_files(input_directory)  # Scan the directory itself for supported extensions
+        direct_files = scan_top_level_for_supported_files(
+            input_directory
+        )  # Scan the directory itself for supported extensions
         if direct_files:  # If direct files were found in the top-level directory
             try:  # Sort the directly found files alphabetically in a case-insensitive manner for deterministic order
                 direct_files = sorted(direct_files, key=lambda p: str(p).lower())  # Sort paths case-insensitively
@@ -752,7 +851,9 @@ def resolve_dataset_files(input_directory):
                 direct_files = sorted(direct_files, key=lambda p: str(p))  # Sort paths with default string comparison
             return direct_files  # Return the directly found files
 
-        child_files = scan_immediate_subdirs_for_files(input_directory)  # Scan each immediate subdirectory separately to handle unusual mounts
+        child_files = scan_immediate_subdirs_for_files(
+            input_directory
+        )  # Scan each immediate subdirectory separately to handle unusual mounts
         if child_files:  # If any files were discovered in an immediate child directory
             try:  # Sort the child-discovered files alphabetically in a case-insensitive manner for deterministic order
                 child_files = sorted(child_files, key=lambda p: str(p).lower())  # Sort paths case-insensitively
@@ -798,18 +899,30 @@ def resolve_input_file_formats(formats_list: Optional[list]) -> list:
     """
 
     try:  # Wrap resolution to avoid raising from malformed DEFAULTS
-        cfg_section = DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}  # Retrieve dataset_converter section from DEFAULTS
+        cfg_section = (
+            DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}
+        )  # Retrieve dataset_converter section from DEFAULTS
         in_formats = cfg_section.get("input_file_formats", None)  # Retrieve configured input_file_formats from config
 
         if in_formats is None:  # If configuration does not provide input_file_formats
-            return formats_list or ["arff", "csv", "parquet", "txt"]  # Return provided formats_list or all formats as default
+            return formats_list or [
+                "arff",
+                "csv",
+                "parquet",
+                "txt",
+            ]  # Return provided formats_list or all formats as default
 
-        norm = [str(file).lower() for file in (in_formats or [])]  # Normalize configured entries to lowercase strings
+        norm = [str(file).lower() for file in in_formats or []]  # Normalize configured entries to lowercase strings
         allowed = ["arff", "csv", "parquet", "pcap", "stats", "txt"]  # Allowed input formats list
         final = [file for file in norm if file in allowed]  # Filter configured formats to allowed set
 
         if not final:  # If no valid configured formats remain after filtering
-            return formats_list or ["arff", "csv", "parquet", "txt"]  # Fallback to all formats when config invalid or empty
+            return formats_list or [
+                "arff",
+                "csv",
+                "parquet",
+                "txt",
+            ]  # Fallback to all formats when config invalid or empty
 
         return final  # Return the configured list of input formats
     except Exception:  # Fallback on any unexpected error during resolution
@@ -825,13 +938,17 @@ def resolve_output_file_formats(formats_list: Optional[list]) -> list:
     """
 
     try:  # Wrap resolution to avoid raising from malformed DEFAULTS
-        cfg_section = DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}  # Retrieve dataset_converter section from DEFAULTS
-        out_formats = cfg_section.get("output_file_formats", None)  # Retrieve configured output_file_formats from config
+        cfg_section = (
+            DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}
+        )  # Retrieve dataset_converter section from DEFAULTS
+        out_formats = cfg_section.get(
+            "output_file_formats", None
+        )  # Retrieve configured output_file_formats from config
 
         if out_formats is None:  # If configuration does not provide output_file_formats
             return formats_list or []  # Return provided formats_list or empty list when not configured
 
-        norm = [str(file).lower() for file in (out_formats or [])]  # Normalize configured entries to lowercase strings
+        norm = [str(file).lower() for file in out_formats or []]  # Normalize configured entries to lowercase strings
         allowed = ["arff", "csv", "parquet", "txt"]  # Allowed target formats list
         final = [file for file in norm if file in allowed]  # Filter configured formats to allowed set
 
@@ -854,24 +971,44 @@ def resolve_destination_directory(input_directory, input_path, output_directory)
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        if str(output_directory).strip().lower() == "in-place":  # Verify if in-place output mode is requested via CLI (--output in-place) or config (output_directory: "in-place") to save converted files alongside input files
-            in_place_dir = os.path.dirname(os.path.abspath(str(input_path)))  # Resolve absolute parent directory of input file for in-place output
-            return in_place_dir if in_place_dir else "."  # Return parent directory of input file or fallback to current directory when parent is empty
-        input_dir_str = str(input_directory) if input_directory is not None else ""  # Normalize input_directory to string
-        out_dir_str = str(output_directory) if output_directory is not None else ""  # Normalize output_directory to string
+        if (
+            str(output_directory).strip().lower() == "in-place"
+        ):  # Verify if in-place output mode is requested via CLI (--output in-place) or config (output_directory: "in-place") to save converted files alongside input files
+            in_place_dir = os.path.dirname(
+                os.path.abspath(str(input_path))
+            )  # Resolve absolute parent directory of input file for in-place output
+            return (
+                in_place_dir if in_place_dir else "."
+            )  # Return parent directory of input file or fallback to current directory when parent is empty
+        input_dir_str = (
+            str(input_directory) if input_directory is not None else ""
+        )  # Normalize input_directory to string
+        out_dir_str = (
+            str(output_directory) if output_directory is not None else ""
+        )  # Normalize output_directory to string
         if not out_dir_str:  # Verify whether an output_directory was provided
             out_dir_str = "Converted"  # Use 'Converted' as default when not provided
         if os.path.isfile(input_dir_str):  # Verify when input_directory is actually a file path
-            input_dir_str = os.path.dirname(input_dir_str) or "."  # Normalize to parent directory when a file was passed
+            input_dir_str = (
+                os.path.dirname(input_dir_str) or "."
+            )  # Normalize to parent directory when a file was passed
         if os.path.isabs(out_dir_str):  # Verify if provided output_directory is absolute
             base_output = out_dir_str  # Use absolute output_directory directly as base
         else:  # When output_directory is relative, resolve it under the dataset input directory
             if input_dir_str and os.path.isdir(input_dir_str):  # Verify the input directory exists before joining
-                base_output = os.path.join(input_dir_str, out_dir_str)  # Place relative output_directory inside the input dataset directory
+                base_output = os.path.join(
+                    input_dir_str, out_dir_str
+                )  # Place relative output_directory inside the input dataset directory
             else:  # Fallback when input directory is not available or does not exist
-                base_output = os.path.join(os.getcwd(), out_dir_str)  # Resolve relative output_directory under current working directory as last resort
-        rel_dir = os.path.relpath(os.path.dirname(input_path), input_dir_str)  # Compute subdirectory path relative to input directory
-        return os.path.join(base_output, rel_dir) if rel_dir != "." else base_output  # Preserve directory structure under resolved base
+                base_output = os.path.join(
+                    os.getcwd(), out_dir_str
+                )  # Resolve relative output_directory under current working directory as last resort
+        rel_dir = os.path.relpath(
+            os.path.dirname(input_path), input_dir_str
+        )  # Compute subdirectory path relative to input directory
+        return (
+            os.path.join(base_output, rel_dir) if rel_dir != "." else base_output
+        )  # Preserve directory structure under resolved base
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -963,7 +1100,8 @@ def has_enough_space_for_path(path, required_bytes):
         free_str = format_size_units(free)  # Format free space
         req_str = format_size_units(required_bytes)  # Format required space
         verbose_output(
-            f"{BackgroundColors.GREEN}Free space: {BackgroundColors.CYAN}{free_str}{BackgroundColors.GREEN}; required: {BackgroundColors.CYAN}{req_str}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Free space: {BackgroundColors.CYAN}{free_str}{BackgroundColors.GREEN}; required:"
+            f" {BackgroundColors.CYAN}{req_str}{Style.RESET_ALL}"
         )  # Log details
 
         return free >= required_bytes  # Return comparison result
@@ -986,7 +1124,8 @@ def ensure_enough_space(path, required_bytes):
         if not has_enough_space_for_path(path, required_bytes):  # Verify free space for the write operation
             free = get_free_space_bytes(os.path.dirname(path) or ".")
             raise OSError(
-                f"Not enough disk space to write {path}. Free: {format_size_units(free)}; required: {format_size_units(required_bytes)}"
+                f"Not enough disk space to write {path}. Free: {format_size_units(free)}; required:"
+                f" {format_size_units(required_bytes)}"
             )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1195,11 +1334,17 @@ def write_cleaned_lines_to_file(cleaned_path, cleaned_lines):
         cleaned_path = os.path.abspath(os.path.normpath(cleaned_path))  # Normalize and absolutize the cleaned file path
         parent_dir = os.path.dirname(cleaned_path)  # Compute parent directory for the cleaned file path
         if parent_dir and not verify_filepath_exists(parent_dir):  # Verify parent directory existence before any write
-            os.makedirs(parent_dir, exist_ok=True)  # Create parent directory immediately before first write using exist_ok
+            os.makedirs(
+                parent_dir, exist_ok=True
+            )  # Create parent directory immediately before first write using exist_ok
         required_bytes = estimate_bytes_for_lines(cleaned_lines)  # Estimate bytes needed for cleaned lines
-        ensure_enough_space(cleaned_path, required_bytes)  # Ensure enough space to write the cleaned file using same path
+        ensure_enough_space(
+            cleaned_path, required_bytes
+        )  # Ensure enough space to write the cleaned file using same path
 
-        with open(cleaned_path, "w", encoding="utf-8") as f:  # Open the cleaned file path for writing using normalized path
+        with open(
+            cleaned_path, "w", encoding="utf-8"
+        ) as f:  # Open the cleaned file path for writing using normalized path
             f.writelines(cleaned_lines)  # Write all cleaned lines to the output file
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1217,7 +1362,9 @@ def clean_pcap_file(input_path: str, cleaned_path: str) -> None:
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        required_bytes = os.path.getsize(input_path) if os.path.isfile(input_path) else 0  # Estimate required bytes from the source file size on disk
+        required_bytes = (
+            os.path.getsize(input_path) if os.path.isfile(input_path) else 0
+        )  # Estimate required bytes from the source file size on disk
         ensure_enough_space(cleaned_path, required_bytes)  # Ensure enough space to write the copied PCAP file
         shutil.copy2(input_path, cleaned_path)  # Copy the PCAP binary file to the cleaned path preserving all metadata
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1241,7 +1388,8 @@ def clean_file(input_path, cleaned_path):
         file_extension = os.path.splitext(input_path)[1].lower()  # Get the file extension of the input file
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Cleaning file: {BackgroundColors.CYAN}{input_path}{BackgroundColors.GREEN} and saving to {BackgroundColors.CYAN}{cleaned_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Cleaning file: {BackgroundColors.CYAN}{input_path}{BackgroundColors.GREEN} and"
+            f" saving to {BackgroundColors.CYAN}{cleaned_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         if file_extension == ".parquet":  # Handle parquet files separately (binary format)
@@ -1261,7 +1409,8 @@ def clean_file(input_path, cleaned_path):
             cleaned_lines = clean_csv_or_txt_lines(lines)  # Clean TXT, CSV, and stats lines
         else:  # If the file extension is not supported
             raise ValueError(
-                f"{BackgroundColors.RED}Unsupported file extension: {BackgroundColors.CYAN}{file_extension}{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Unsupported file extension:"
+                f" {BackgroundColors.CYAN}{file_extension}{Style.RESET_ALL}"
             )  # Raise error for unsupported formats
 
         write_cleaned_lines_to_file(cleaned_path, cleaned_lines)  # Write cleaned lines to the cleaned file path
@@ -1316,7 +1465,8 @@ def load_arff_file(input_path):
             return load_arff_with_scipy(input_path)
         except Exception as e:  # If scipy fails, warn and try liac-arff
             verbose_output(
-                f"{BackgroundColors.YELLOW}Warning: Failed to load ARFF with scipy ({e}). Trying with liac-arff...{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Failed to load ARFF with scipy ({e}). Trying with"
+                f" liac-arff...{Style.RESET_ALL}"
             )
 
             try:  # Try loading using liac-arff
@@ -1338,7 +1488,9 @@ def load_csv_file(input_path):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        df = pd.read_csv(input_path, low_memory=(DEFAULTS or {}).get("dataset_converter", {}).get("low_memory", False))  # Load the CSV file using safe DEFAULTS access
+        df = pd.read_csv(
+            input_path, low_memory=(DEFAULTS or {}).get("dataset_converter", {}).get("low_memory", False)
+        )  # Load the CSV file using safe DEFAULTS access
         df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
         return df  # Return the DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1373,7 +1525,9 @@ def load_txt_file(input_path):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        df = pd.read_csv(input_path, sep="\t", low_memory=(DEFAULTS or {}).get("dataset_converter", {}).get("low_memory", False))  # Load TXT file using safe DEFAULTS access
+        df = pd.read_csv(
+            input_path, sep="\t", low_memory=(DEFAULTS or {}).get("dataset_converter", {}).get("low_memory", False)
+        )  # Load TXT file using safe DEFAULTS access
         df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
         return df  # Return the DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1405,11 +1559,17 @@ def extract_packet_fields(pkt) -> dict:
 
                 try:  # Attempt to normalize field value to a safe serializable type
                     if isinstance(field_value, (bytes, bytearray)):  # If the value is raw bytes or bytearray
-                        row[column_key] = field_value.decode("utf-8", errors="replace")  # Decode bytes to string using utf-8 with replacement on errors
-                    elif isinstance(field_value, (int, float, bool, type(None))):  # If value is a numeric, boolean, or None
+                        row[column_key] = field_value.decode(
+                            "utf-8", errors="replace"
+                        )  # Decode bytes to string using utf-8 with replacement on errors
+                    elif isinstance(
+                        field_value, (int, float, bool, type(None))
+                    ):  # If value is a numeric, boolean, or None
                         row[column_key] = field_value  # Preserve numeric, boolean, and None values as-is
                     else:  # For any other object types not directly serializable
-                        row[column_key] = str(field_value)  # Convert object to its string representation to preserve semantics
+                        row[column_key] = str(
+                            field_value
+                        )  # Convert object to its string representation to preserve semantics
                 except Exception:  # Fallback when value conversion fails for any reason
                     row[column_key] = None  # Assign None as safe fallback for unconvertible field values
 
@@ -1435,7 +1595,9 @@ def convert_pcap_to_dataframe(input_path: str) -> pd.DataFrame:
 
         rows = []  # Initialize list to accumulate per-packet row dictionaries
 
-        with PcapReader(input_path) as reader:  # Open PcapReader in context manager for memory-efficient sequential iteration
+        with PcapReader(
+            input_path
+        ) as reader:  # Open PcapReader in context manager for memory-efficient sequential iteration
             for pkt in reader:  # Iterate each packet from the PCAP file one at a time
                 row = extract_packet_fields(pkt)  # Extract all layer fields from the current packet dynamically
                 rows.append(row)  # Append the extracted row dict to the accumulator list
@@ -1464,10 +1626,16 @@ def normalize_dataframe_types(df: pd.DataFrame) -> pd.DataFrame:
             series = cast(pd.Series, df[col])  # Extract the column series for inspection and transformation
 
             try:  # Attempt to decode any bytes-like entries in this column
-                if bool(cast(Any, series.map(lambda x: isinstance(x, (bytes, bytearray))).any())):  # If any bytes-like objects present
-                    series = series.map(lambda x: x.decode("utf-8", errors="replace") if isinstance(x, (bytes, bytearray)) else x)  # Decode bytes while preserving non-bytes
+                if bool(
+                    cast(Any, series.map(lambda x: isinstance(x, (bytes, bytearray))).any())
+                ):  # If any bytes-like objects present
+                    series = series.map(
+                        lambda x: x.decode("utf-8", errors="replace") if isinstance(x, (bytes, bytearray)) else x
+                    )  # Decode bytes while preserving non-bytes
             except Exception:  # If decoding attempt fails for unexpected reasons
-                series = series.map(lambda x: x.decode("utf-8", errors="replace") if isinstance(x, (bytes, bytearray)) else x)  # Best-effort decode fallback
+                series = series.map(
+                    lambda x: x.decode("utf-8", errors="replace") if isinstance(x, (bytes, bytearray)) else x
+                )  # Best-effort decode fallback
 
             non_null = cast(pd.Series, series[~series.isna()])  # Slice non-null values for type inspection
 
@@ -1478,7 +1646,9 @@ def normalize_dataframe_types(df: pd.DataFrame) -> pd.DataFrame:
             types = set(type(v) for v in non_null.tolist())  # Collect concrete Python types present in the column
 
             if all(t in (int, float, np.integer, np.floating) for t in types):  # Numeric-only column detected
-                df[col] = pd.to_numeric(series, errors="coerce")  # Coerce entire column to numeric, preserving NaN for invalid entries
+                df[col] = pd.to_numeric(
+                    series, errors="coerce"
+                )  # Coerce entire column to numeric, preserving NaN for invalid entries
                 continue  # Column normalized to numeric, continue to next
 
             if all(t is bool for t in types):  # Boolean-only column detected
@@ -1489,10 +1659,14 @@ def normalize_dataframe_types(df: pd.DataFrame) -> pd.DataFrame:
                 continue  # Move to next column after boolean handling
 
             if all(t is str for t in types):  # String-only column detected
-                df[col] = series.map(lambda x: np.nan if pd.isna(x) else str(x))  # Convert non-null entries to string while preserving NaN
+                df[col] = series.map(
+                    lambda x: np.nan if pd.isna(x) else str(x)
+                )  # Convert non-null entries to string while preserving NaN
                 continue  # Move to next column after string normalization
 
-            df[col] = series.map(lambda x: np.nan if pd.isna(x) else str(x))  # Convert all non-null values to string while preserving NaN for mixed-type columns
+            df[col] = series.map(
+                lambda x: np.nan if pd.isna(x) else str(x)
+            )  # Convert all non-null values to string while preserving NaN for mixed-type columns
 
         return df  # Return the normalized DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1515,7 +1689,12 @@ def load_pcap_stats_file(input_path: str) -> pd.DataFrame:
         )  # Output the verbose message
 
         try:  # Attempt CSV-style parsing as the first strategy using auto-detected delimiter
-            df = pd.read_csv(input_path, sep=None, engine="python", low_memory=(DEFAULTS or {}).get("dataset_converter", {}).get("low_memory", False))  # Parse using Python's auto-delimiter detection with safe DEFAULTS access
+            df = pd.read_csv(
+                input_path,
+                sep=None,
+                engine="python",
+                low_memory=(DEFAULTS or {}).get("dataset_converter", {}).get("low_memory", False),
+            )  # Parse using Python's auto-delimiter detection with safe DEFAULTS access
             if not df.empty and len(df.columns) > 1:  # Verify successful multi-column parse before accepting result
                 df.columns = df.columns.str.strip()  # Strip whitespace from all column names
                 return df  # Return the DataFrame when CSV-style parse succeeds with multiple columns
@@ -1524,7 +1703,9 @@ def load_pcap_stats_file(input_path: str) -> pd.DataFrame:
 
         rows = []  # Initialize list to accumulate parsed key-value row dicts
 
-        with open(input_path, "r", encoding="utf-8", errors="replace") as fh:  # Open file with error replacement to handle non-UTF-8 bytes robustly
+        with open(
+            input_path, "r", encoding="utf-8", errors="replace"
+        ) as fh:  # Open file with error replacement to handle non-UTF-8 bytes robustly
             for line in fh:  # Iterate each line in the stats file sequentially
                 stripped = line.strip()  # Strip surrounding whitespace from each line
 
@@ -1534,17 +1715,25 @@ def load_pcap_stats_file(input_path: str) -> pd.DataFrame:
                 if ":" in stripped:  # Verify line contains a colon delimiter indicating a key-value pair
                     parts = stripped.split(":", 1)  # Split on the first colon only to preserve value content intact
                     key = parts[0].strip()  # Strip whitespace from the extracted key portion
-                    value = parts[1].strip() if len(parts) > 1 else ""  # Strip whitespace from the extracted value portion
+                    value = (
+                        parts[1].strip() if len(parts) > 1 else ""
+                    )  # Strip whitespace from the extracted value portion
                     rows.append({"key": key, "value": value})  # Append structured key-value dict to the rows list
                 else:  # Handle lines that contain no colon delimiter as raw content entries
-                    rows.append({"key": stripped, "value": None})  # Append line as key with None value for unstructured lines
+                    rows.append(
+                        {"key": stripped, "value": None}
+                    )  # Append line as key with None value for unstructured lines
 
         if rows:  # Verify rows were successfully parsed before constructing the DataFrame
             df = pd.DataFrame(rows)  # Construct DataFrame from the list of parsed key-value dicts
             return df  # Return the constructed key-value DataFrame
 
-        with open(input_path, "r", encoding="utf-8", errors="replace") as fh:  # Re-open file for fallback line-by-line parsing as last resort
-            all_lines = [line.rstrip("\n") for line in fh if line.strip()]  # Read all non-empty lines stripped of trailing newlines
+        with open(
+            input_path, "r", encoding="utf-8", errors="replace"
+        ) as fh:  # Re-open file for fallback line-by-line parsing as last resort
+            all_lines = [
+                line.rstrip("\n") for line in fh if line.strip()
+            ]  # Read all non-empty lines stripped of trailing newlines
 
         df = pd.DataFrame({"line": all_lines})  # Construct single-column fallback DataFrame from raw line content
         return df  # Return the fallback single-column DataFrame
@@ -1568,7 +1757,9 @@ def load_pcap_dataset(input_path: str) -> pd.DataFrame:
         )  # Output the verbose message
 
         df = convert_pcap_to_dataframe(input_path)  # Convert the PCAP binary file to a DataFrame using Scapy
-        df = normalize_dataframe_types(df)  # Normalize DataFrame column types to ensure homogeneous types for downstream writers
+        df = normalize_dataframe_types(
+            df
+        )  # Normalize DataFrame column types to ensure homogeneous types for downstream writers
         return df  # Return the loaded and normalized packet DataFrame
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1625,7 +1816,8 @@ def convert_to_arff(df, output_path):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Converting DataFrame to ARFF format and saving to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Converting DataFrame to ARFF format and saving to:"
+            f" {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         attributes = [(col, "STRING") for col in df.columns]  # Define all attributes as strings
@@ -1661,7 +1853,8 @@ def convert_to_csv(df, output_path):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Converting DataFrame to CSV format and saving to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Converting DataFrame to CSV format and saving to:"
+            f" {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         bytes_needed = estimate_bytes_csv(df, overhead=512)  # Estimate size needed for CSV output
@@ -1687,7 +1880,8 @@ def convert_to_parquet(df, output_path):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Converting DataFrame to PARQUET format and saving to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Converting DataFrame to PARQUET format and saving to:"
+            f" {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
         )
 
         bytes_needed = estimate_bytes_parquet(df)  # Estimate size needed for PARQUET output
@@ -1713,7 +1907,8 @@ def convert_to_txt(df, output_path):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Converting DataFrame to TXT format and saving to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Converting DataFrame to TXT format and saving to:"
+            f" {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         try:  # Try to estimate size by dumping to a string buffer
@@ -1777,26 +1972,55 @@ def process_dataset_paths(ds_paths: list, context: dict, cfg: dict) -> None:
         for ds_path in ds_paths:  # Iterate configured paths for this dataset entry
             effective_input = ds_path  # Set effective input directory for this configured path
             out_dir = context.get("output_directory")  # Retrieve output_directory from context which may be None
-            effective_output_base = str(out_dir) if out_dir else os.path.join(str(ds_path), cfg.get("output_directory", "Converted"))  # Determine per-dataset base output directory as a string
+            effective_output_base = (
+                str(out_dir) if out_dir else os.path.join(str(ds_path), cfg.get("output_directory", "Converted"))
+            )  # Determine per-dataset base output directory as a string
             dataset_files = resolve_dataset_files(effective_input)  # Resolve dataset files for this configured path
             if not dataset_files:  # If no files found for this configured path
-                print(f"{BackgroundColors.RED}No dataset files found in {BackgroundColors.CYAN}{effective_input}{Style.RESET_ALL}")  # Print error message when no files found
+                print(
+                    f"{BackgroundColors.RED}No dataset files found in"
+                    f" {BackgroundColors.CYAN}{effective_input}{Style.RESET_ALL}"
+                )  # Print error message when no files found
                 continue  # Continue to next configured path when empty
 
-            formats_list = resolve_formats(context.get("formats"))  # Normalize and validate output formats for this path
+            formats_list = resolve_formats(
+                context.get("formats")
+            )  # Normalize and validate output formats for this path
             len_dataset_files = len(dataset_files)  # Count files to process for progress reporting
 
-            pbar = tqdm(dataset_files, desc=f"{BackgroundColors.CYAN}Converting {BackgroundColors.CYAN}{len_dataset_files}{BackgroundColors.GREEN} {'file' if len_dataset_files == 1 else 'files'}{Style.RESET_ALL}", unit="file", colour="green", total=len_dataset_files, leave=False, dynamic_ncols=True)  # Create a single-line progress bar for the conversion process
+            pbar = tqdm(
+                dataset_files,
+                desc=(
+                    f"{BackgroundColors.CYAN}Converting"
+                    f" {BackgroundColors.CYAN}{len_dataset_files}{BackgroundColors.GREEN}"
+                    f" {'file' if len_dataset_files == 1 else 'files'}{Style.RESET_ALL}"
+                ),
+                unit="file",
+                colour="green",
+                total=len_dataset_files,
+                leave=False,
+                dynamic_ncols=True,
+            )  # Create a single-line progress bar for the conversion process
 
             for idx, input_path in enumerate(pbar, start=1):  # Iterate files for this configured path with index
-                process_dataset_file(idx, len_dataset_files, input_path, effective_input, effective_output_base, formats_list, pbar)  # Delegate per-file processing to function
+                process_dataset_file(
+                    idx, len_dataset_files, input_path, effective_input, effective_output_base, formats_list, pbar
+                )  # Delegate per-file processing to function
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
 
 
-def process_dataset_file(idx: int, len_dataset_files: int, input_path: str, effective_input: str, effective_output_base: str, formats_list: list, pbar) -> None:
+def process_dataset_file(
+    idx: int,
+    len_dataset_files: int,
+    input_path: str,
+    effective_input: str,
+    effective_output_base: str,
+    formats_list: list,
+    pbar,
+) -> None:
     """
     Process a single dataset file: clean, load and convert to requested formats.
 
@@ -1815,60 +2039,109 @@ def process_dataset_file(idx: int, len_dataset_files: int, input_path: str, effe
         name, ext = os.path.splitext(file)  # Split file name into base name and extension
         ext = ext.lower()  # Normalize extension to lowercase for matching
 
-        formats_list = resolve_formats(formats_list) if formats_list is not None else []  # Normalize formats_list to a list when possible
-        formats_list = resolve_output_file_formats(formats_list)  # Apply configured output_file_formats override when present
+        formats_list = (
+            resolve_formats(formats_list) if formats_list is not None else []
+        )  # Normalize formats_list to a list when possible
+        formats_list = resolve_output_file_formats(
+            formats_list
+        )  # Apply configured output_file_formats override when present
         orig_format = ext.lstrip('.')  # Compute original extension without leading dot for native-skip logic
 
         if orig_format in formats_list:  # Verify whether native format is included in requested targets
-            formats_list = [f for f in formats_list if f != orig_format]  # Remove native format to avoid rewriting original file
+            formats_list = [
+                f for f in formats_list if f != orig_format
+            ]  # Remove native format to avoid rewriting original file
 
-        if not is_supported_extension(ext):  # Verify the file has an allowed input format extension before any further work
+        if not is_supported_extension(
+            ext
+        ):  # Verify the file has an allowed input format extension before any further work
             return  # Return early to the caller when unsupported extension
 
-        dest_dir = resolve_destination_directory(effective_input, input_path, effective_output_base)  # Determine destination directory preserving relative structure
-        dest_dir = os.path.abspath(os.path.normpath(str(dest_dir)))  # Normalize and convert destination directory to absolute path to avoid inconsistencies
+        dest_dir = resolve_destination_directory(
+            effective_input, input_path, effective_output_base
+        )  # Determine destination directory preserving relative structure
+        dest_dir = os.path.abspath(
+            os.path.normpath(str(dest_dir))
+        )  # Normalize and convert destination directory to absolute path to avoid inconsistencies
 
         needed_targets = []  # Initialize list of formats that actually require conversion for this file
         for fmt in formats_list:  # Iterate requested formats to detect missing outputs
-            target_path = os.path.join(dest_dir, f"{name}.{fmt}")  # Compute full target path for candidate output format using normalized dest_dir
-            if not verify_filepath_exists(target_path):  # Verify if the target output file is missing on disk using normalized path
+            target_path = os.path.join(
+                dest_dir, f"{name}.{fmt}"
+            )  # Compute full target path for candidate output format using normalized dest_dir
+            if not verify_filepath_exists(
+                target_path
+            ):  # Verify if the target output file is missing on disk using normalized path
                 needed_targets.append(fmt)  # Append format when output file does not exist and conversion is required
 
         if not needed_targets:  # Verify whether any conversion is required after existence verifies
             return  # Return early when the file is already standardized and no conversions are necessary
 
-        size_str = compute_file_size_str(str(input_path))  # Retrieve formatted file size string for current input_path now that conversion is required
-        send_telegram_message(TELEGRAM_BOT, f"Converting file [{idx}/{len_dataset_files}]: {input_path} ({size_str}) | Input format: {orig_format} | Output formats: {', '.join(needed_targets)}")  # Notify conversion start via Telegram with file index, name, size, input format, and output formats
+        size_str = compute_file_size_str(
+            str(input_path)
+        )  # Retrieve formatted file size string for current input_path now that conversion is required
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Converting file [{idx}/{len_dataset_files}]: {input_path} ({size_str}) | Input format: {orig_format} |"
+            f" Output formats: {', '.join(needed_targets)}",
+        )  # Notify conversion start via Telegram with file index, name, size, input format, and output formats
 
         if pbar is not None:  # Verify progress bar instance exists before calling set_description
             try:  # Attempt to compute a relative path for the description to show in pbar
-                rel = os.path.relpath(input_path, effective_input) if effective_input and os.path.isdir(effective_input) else os.path.basename(input_path)  # Compute relative path when possible
+                rel = (
+                    os.path.relpath(input_path, effective_input)
+                    if effective_input and os.path.isdir(effective_input)
+                    else os.path.basename(input_path)
+                )  # Compute relative path when possible
             except Exception:  # Fallback to basename on error during relpath computation
                 rel = os.path.basename(input_path)  # Use basename when relpath fails for pbar description
-            pbar.set_description(f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{rel}{Style.RESET_ALL}")  # Update the progress bar description with the relative path
+            pbar.set_description(
+                f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{rel}{Style.RESET_ALL}"
+            )  # Update the progress bar description with the relative path
 
-        dir_created = create_destination_if_missing(dest_dir, verify_filepath_exists(dest_dir))  # Verify and create destination directory lazily then update flag using normalized path
-        cleaned_path = os.path.join(dest_dir, f"{name}{ext}")  # Path for saving the cleaned file prior to conversion using normalized dest_dir
+        dir_created = create_destination_if_missing(
+            dest_dir, verify_filepath_exists(dest_dir)
+        )  # Verify and create destination directory lazily then update flag using normalized path
+        cleaned_path = os.path.join(
+            dest_dir, f"{name}{ext}"
+        )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
         clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
 
-        df = load_dataset(cleaned_path)  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
+        df = load_dataset(
+            cleaned_path
+        )  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
         if "arff" in needed_targets:  # If ARFF format is required for output after verifies
-            observed_conversion(convert_to_arff, df, os.path.join(str(dest_dir), f"{name}.arff"), source_metadata=source_metadata)  # Convert and save as ARFF format
+            observed_conversion(
+                convert_to_arff, df, os.path.join(str(dest_dir), f"{name}.arff"), source_metadata=source_metadata
+            )  # Convert and save as ARFF format
         if "csv" in needed_targets:  # If CSV format is required for output after verifies
-            observed_conversion(convert_to_csv, df, os.path.join(str(dest_dir), f"{name}.csv"), source_metadata=source_metadata)  # Convert and save as CSV format
+            observed_conversion(
+                convert_to_csv, df, os.path.join(str(dest_dir), f"{name}.csv"), source_metadata=source_metadata
+            )  # Convert and save as CSV format
         if "parquet" in needed_targets:  # If Parquet format is required for output after verifies
-            observed_conversion(convert_to_parquet, df, os.path.join(str(dest_dir), f"{name}.parquet"), source_metadata=source_metadata)  # Convert and save as Parquet format
+            observed_conversion(
+                convert_to_parquet, df, os.path.join(str(dest_dir), f"{name}.parquet"), source_metadata=source_metadata
+            )  # Convert and save as Parquet format
         if "txt" in needed_targets:  # If TXT format is required for output after verifies
-            observed_conversion(convert_to_txt, df, os.path.join(str(dest_dir), f"{name}.txt"), source_metadata=source_metadata)  # Convert and save as TXT format
+            observed_conversion(
+                convert_to_txt, df, os.path.join(str(dest_dir), f"{name}.txt"), source_metadata=source_metadata
+            )  # Convert and save as TXT format
 
-        output_paths_str = ", ".join(os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets)  # Build comma-separated relative output paths string for Telegram success notification
-        send_telegram_message(TELEGRAM_BOT, f"Converted: {file} | Output formats: {', '.join(needed_targets)} | Output paths: {output_paths_str}")  # Notify successful conversion via Telegram with original filename, output formats, and output paths
+        output_paths_str = ", ".join(
+            os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets
+        )  # Build comma-separated relative output paths string for Telegram success notification
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Converted: {file} | Output formats: {', '.join(needed_targets)} | Output paths: {output_paths_str}",
+        )  # Notify successful conversion via Telegram with original filename, output formats, and output paths
 
         print()  # Print a newline for better readability between files in terminal output
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs in case of per-file failure
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram when per-file failure occurs
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send full traceback via Telegram when per-file failure occurs
         raise  # Re-raise to preserve original failure semantics for upstream handling
 
 
@@ -1890,7 +2163,9 @@ def process_configured_datasets(context: dict) -> None:
             process_dataset_paths(ds_paths, context, cfg)  # Delegate per-dataset processing to function
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs in case of top-level failure
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram for top-level failures
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send full traceback via Telegram for top-level failures
         raise  # Re-raise to preserve original failure semantics for callers
 
 
@@ -1904,7 +2179,9 @@ def prepare_processing_context(context: dict) -> tuple:
 
     try:  # Wrap function logic to ensure production-safe monitoring
         cfg = context.get("cfg", {})  # Retrieve configuration section from context for processing
-        input_directory, output_directory = prepare_input_context(context, cfg)  # Prepare input and output directories for processing
+        input_directory, output_directory = prepare_input_context(
+            context, cfg
+        )  # Prepare input and output directories for processing
         return cfg, input_directory, output_directory  # Return prepared context values
     except Exception as e:  # Catch exceptions inside function
         print(str(e))  # Print function exception to terminal for logs
@@ -1922,9 +2199,14 @@ def get_and_verify_dataset_files(input_directory: str, cfg: dict) -> tuple:
     """
 
     try:  # Wrap function logic to ensure production-safe monitoring
-        dataset_files, len_dataset_files = gather_dataset_files(input_directory)  # Gather dataset files and their count for processing
+        dataset_files, len_dataset_files = gather_dataset_files(
+            input_directory
+        )  # Gather dataset files and their count for processing
         if not dataset_files:  # If no dataset files were found
-            print(f"{BackgroundColors.RED}No dataset files found in {BackgroundColors.CYAN}{input_directory}{Style.RESET_ALL}")  # Print error message when directory is empty
+            print(
+                f"{BackgroundColors.RED}No dataset files found in"
+                f" {BackgroundColors.CYAN}{input_directory}{Style.RESET_ALL}"
+            )  # Print error message when directory is empty
             return [], 0  # Return empty results to signal caller to exit early
         return dataset_files, len_dataset_files  # Return discovered dataset files and their count
     except Exception as e:  # Catch exceptions inside function
@@ -1943,8 +2225,27 @@ def create_progress_bar(dataset_files: list, len_dataset_files: int):
     """
 
     try:  # Wrap function logic to ensure production-safe monitoring
-        bar_format_str = BackgroundColors.CYAN + "{l_bar}{bar} " + BackgroundColors.CYAN + "{percentage:3.0f}%" + Style.RESET_ALL + "{r_bar}"  # Compose bar_format with cyan percentage field
-        pbar = tqdm(dataset_files, desc=f"{BackgroundColors.CYAN}Converting {BackgroundColors.CYAN}{len_dataset_files}{BackgroundColors.GREEN} {'file' if len_dataset_files == 1 else 'files'}{Style.RESET_ALL}", unit="file", colour="green", total=len_dataset_files, leave=False, dynamic_ncols=True, bar_format=bar_format_str)  # Create a single-line progress bar for the conversion process with colored percentage
+        bar_format_str = (
+            BackgroundColors.CYAN
+            + "{l_bar}{bar} "
+            + BackgroundColors.CYAN
+            + "{percentage:3.0f}%"
+            + Style.RESET_ALL
+            + "{r_bar}"
+        )  # Compose bar_format with cyan percentage field
+        pbar = tqdm(
+            dataset_files,
+            desc=(
+                f"{BackgroundColors.CYAN}Converting {BackgroundColors.CYAN}{len_dataset_files}{BackgroundColors.GREEN}"
+                f" {'file' if len_dataset_files == 1 else 'files'}{Style.RESET_ALL}"
+            ),
+            unit="file",
+            colour="green",
+            total=len_dataset_files,
+            leave=False,
+            dynamic_ncols=True,
+            bar_format=bar_format_str,
+        )  # Create a single-line progress bar for the conversion process with colored percentage
         return pbar  # Return the created progress bar instance
     except Exception as e:  # Catch exceptions inside function
         print(str(e))  # Print function exception to terminal for logs
@@ -1952,7 +2253,9 @@ def create_progress_bar(dataset_files: list, len_dataset_files: int):
         raise  # Re-raise to preserve failure semantics
 
 
-def iterate_and_process_with_pbar(pbar, input_directory: str, output_directory: str, formats_list: list, len_dataset_files: int) -> None:
+def iterate_and_process_with_pbar(
+    pbar, input_directory: str, output_directory: str, formats_list: list, len_dataset_files: int
+) -> None:
     """
     Iterate progress bar and delegate per-file processing to the per-file function.
 
@@ -1966,7 +2269,17 @@ def iterate_and_process_with_pbar(pbar, input_directory: str, output_directory: 
 
     try:  # Wrap function logic to ensure production-safe monitoring
         for idx, input_path in enumerate(pbar, start=1):  # Iterate through each dataset file with index
-            process_single_input_file(idx, {"input_path": input_path, "input_directory": input_directory, "output_directory": output_directory, "formats_list": formats_list, "len_dataset_files": len_dataset_files, "pbar": pbar})  # Delegate per-file work to function
+            process_single_input_file(
+                idx,
+                {
+                    "input_path": input_path,
+                    "input_directory": input_directory,
+                    "output_directory": output_directory,
+                    "formats_list": formats_list,
+                    "len_dataset_files": len_dataset_files,
+                    "pbar": pbar,
+                },
+            )  # Delegate per-file work to function
     except Exception as e:  # Catch exceptions inside function
         print(str(e))  # Print function exception to terminal for logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send function exception via Telegram
@@ -1982,21 +2295,31 @@ def process_input_directory(context: dict) -> None:
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        cfg, input_directory, output_directory = prepare_processing_context(context)  # Prepare context and directories for processing
+        cfg, input_directory, output_directory = prepare_processing_context(
+            context
+        )  # Prepare context and directories for processing
 
-        dataset_files, len_dataset_files = get_and_verify_dataset_files(input_directory, cfg)  # Gather dataset files and verify non-empty
+        dataset_files, len_dataset_files = get_and_verify_dataset_files(
+            input_directory, cfg
+        )  # Gather dataset files and verify non-empty
         if not dataset_files:  # If no dataset files were found after verification
             return  # Exit early when function signaled empty discovery
 
         formats_list = resolve_formats(context.get("formats"))  # Normalize and validate output formats for the run
-        formats_list = resolve_output_file_formats(formats_list)  # Apply configured output_file_formats override when present
+        formats_list = resolve_output_file_formats(
+            formats_list
+        )  # Apply configured output_file_formats override when present
 
         pbar = create_progress_bar(dataset_files, len_dataset_files)  # Create a progress bar for the conversion process
 
-        iterate_and_process_with_pbar(pbar, input_directory, output_directory, formats_list, len_dataset_files)  # Iterate and process all files using function
+        iterate_and_process_with_pbar(
+            pbar, input_directory, output_directory, formats_list, len_dataset_files
+        )  # Iterate and process all files using function
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs when top-level failure occurs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram for top-level failures
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send full traceback via Telegram for top-level failures
         raise  # Re-raise to preserve original failure semantics
 
 
@@ -2011,10 +2334,10 @@ def prepare_input_context(context: dict, cfg: dict) -> tuple:
 
     input_directory = context.get("input_directory")  # Retrieve provided input_directory from context
     output_directory = context.get("output_directory")  # Retrieve provided output_directory from context
-    
+
     if not output_directory:  # If output directory is not provided, get it from defaults
         output_directory = cfg.get("output_directory", "Converted")  # Default to 'Converted' when not specified
-    
+
     return input_directory, output_directory  # Return prepared input and output directories
 
 
@@ -2029,12 +2352,16 @@ def gather_dataset_files(input_directory: str) -> tuple:
     dataset_files = resolve_dataset_files(input_directory)  # Get all dataset files from the input directory
 
     try:  # Attempt to sort files case-insensitively for better user experience on case-insensitive file systems
-        dataset_files = sorted(dataset_files, key=lambda p: str(p).lower())  # Sort files case-insensitively by their string representation for consistent ordering across platforms
+        dataset_files = sorted(
+            dataset_files, key=lambda p: str(p).lower()
+        )  # Sort files case-insensitively by their string representation for consistent ordering across platforms
     except Exception:  # Fallback to regular sorting if case-insensitive sorting fails for any reason
-        dataset_files = sorted(dataset_files, key=lambda p: str(p))  # Sort files using regular string representation as a fallback
+        dataset_files = sorted(
+            dataset_files, key=lambda p: str(p)
+        )  # Sort files using regular string representation as a fallback
 
     len_dataset_files = len(dataset_files)  # Get the number of dataset files found
-    
+
     return dataset_files, len_dataset_files  # Return both the list and its length
 
 
@@ -2059,46 +2386,80 @@ def process_single_input_file(idx: int, params: dict) -> None:
         name, ext = os.path.splitext(file)  # Split file name into base name and extension
         ext = ext.lower()  # Normalize extension to lowercase for matching
 
-        formats_list = resolve_formats(formats_list) if formats_list is not None else []  # Normalize formats_list to a list when possible
-        formats_list = resolve_output_file_formats(formats_list)  # Apply configured output_file_formats override when present
+        formats_list = (
+            resolve_formats(formats_list) if formats_list is not None else []
+        )  # Normalize formats_list to a list when possible
+        formats_list = resolve_output_file_formats(
+            formats_list
+        )  # Apply configured output_file_formats override when present
         orig_format = ext.lstrip('.')  # Compute original extension without leading dot for native-skip logic
 
         if orig_format in formats_list:  # Verify whether native format is included in requested targets
-            formats_list = [f for f in formats_list if f != orig_format]  # Remove native format to avoid rewriting original file
+            formats_list = [
+                f for f in formats_list if f != orig_format
+            ]  # Remove native format to avoid rewriting original file
 
         update_progress_description(pbar, input_path)  # Update progress bar description using function
 
         if not is_supported_extension(ext):  # Verify the file has an allowed input format extension before further work
             return  # Return early to the caller when unsupported extension
 
-        dest_dir = resolve_destination_directory(input_directory, input_path, output_directory)  # Determine destination directory for converted files
-        dest_dir = os.path.abspath(os.path.normpath(str(dest_dir)))  # Normalize and convert destination directory to absolute path to avoid inconsistencies
+        dest_dir = resolve_destination_directory(
+            input_directory, input_path, output_directory
+        )  # Determine destination directory for converted files
+        dest_dir = os.path.abspath(
+            os.path.normpath(str(dest_dir))
+        )  # Normalize and convert destination directory to absolute path to avoid inconsistencies
 
         needed_targets = []  # Initialize list for target formats that must be created for this file
         for fmt in formats_list:  # Iterate requested formats to verify if outputs already exist
-            target_path = os.path.join(dest_dir, f"{name}.{fmt}")  # Build expected target path for each candidate format using normalized dest_dir
-            if not verify_filepath_exists(target_path):  # Verify if the specific target file is missing on disk using normalized path
+            target_path = os.path.join(
+                dest_dir, f"{name}.{fmt}"
+            )  # Build expected target path for each candidate format using normalized dest_dir
+            if not verify_filepath_exists(
+                target_path
+            ):  # Verify if the specific target file is missing on disk using normalized path
                 needed_targets.append(fmt)  # Add format to needed_targets when output file does not exist
 
         if not needed_targets:  # Verify whether any output formats actually need to be generated
             return  # Return early when file is already standardized and no conversion is required
 
-        size_str = compute_file_size_str(str(input_path))  # Retrieve formatted file size string for current input_path now that conversion is required
-        send_telegram_message(TELEGRAM_BOT, f"Converting file [{idx}/{len_dataset_files}]: {input_path} ({size_str}) | Input format: {orig_format}")  # Notify progress via Telegram for current file with file size and detected input format
+        size_str = compute_file_size_str(
+            str(input_path)
+        )  # Retrieve formatted file size string for current input_path now that conversion is required
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Converting file [{idx}/{len_dataset_files}]: {input_path} ({size_str}) | Input format: {orig_format}",
+        )  # Notify progress via Telegram for current file with file size and detected input format
 
-        dir_created = create_destination_if_missing(dest_dir, verify_filepath_exists(dest_dir))  # Verify and create destination directory lazily then update flag using normalized path
-        cleaned_path = os.path.join(dest_dir, f"{name}{ext}")  # Path for saving the cleaned file prior to conversion using normalized dest_dir
+        dir_created = create_destination_if_missing(
+            dest_dir, verify_filepath_exists(dest_dir)
+        )  # Verify and create destination directory lazily then update flag using normalized path
+        cleaned_path = os.path.join(
+            dest_dir, f"{name}{ext}"
+        )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
         clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
 
-        df = load_dataset(cleaned_path)  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
+        df = load_dataset(
+            cleaned_path
+        )  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
 
-        perform_conversions(df, needed_targets, dest_dir, name, source_metadata=source_metadata)  # Perform only the conversions that were detected as necessary
-        output_paths_str = ", ".join(os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets)  # Build comma-separated relative output paths string for Telegram success notification
-        send_telegram_message(TELEGRAM_BOT, f"Converted: {file} | Output formats: {', '.join(needed_targets)} | Output paths: {output_paths_str}")  # Notify successful conversion via Telegram with original filename, output formats, and output paths
+        perform_conversions(
+            df, needed_targets, dest_dir, name, source_metadata=source_metadata
+        )  # Perform only the conversions that were detected as necessary
+        output_paths_str = ", ".join(
+            os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets
+        )  # Build comma-separated relative output paths string for Telegram success notification
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Converted: {file} | Output formats: {', '.join(needed_targets)} | Output paths: {output_paths_str}",
+        )  # Notify successful conversion via Telegram with original filename, output formats, and output paths
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert for per-file failures
         print(str(e))  # Print error to terminal for server logs in case of per-file failure
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram when per-file failure occurs
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send full traceback via Telegram when per-file failure occurs
         raise  # Re-raise to preserve original failure semantics for upstream handling
 
 
@@ -2113,7 +2474,7 @@ def compute_file_size_str(path: str) -> str:
     try:  # Wrap size retrieval to avoid raising and ensure safe fallback
         if path and verify_filepath_exists(path):  # Verify the file exists before getting size
             size_bytes = os.path.getsize(path)  # Get file size in bytes from filesystem
-            size_gb = size_bytes / (1024 ** 3)  # Convert bytes to gigabytes
+            size_gb = size_bytes / (1024**3)  # Convert bytes to gigabytes
             return f"{size_gb:.2f} GB"  # Return formatted size string with two decimal places
         else:  # When file path is empty or does not exist
             return "0.00 GB"  # Default size string for missing file
@@ -2133,20 +2494,29 @@ def update_progress_description(pbar, input_path: Optional[str]) -> None:
     if pbar is None:  # Verify that a progress bar instance was provided
         return  # Return immediately when no progress bar is available
     try:  # Wrap path and size retrieval to avoid raising inside progress update
-        input_path_str = str(input_path) if input_path is not None else ""  # Normalize input_path to string to satisfy os.path expectations
+        input_path_str = (
+            str(input_path) if input_path is not None else ""
+        )  # Normalize input_path to string to satisfy os.path expectations
         rel = input_path_str  # Use the full input path string instead of computing a relative path
         try:  # Attempt to retrieve file size in bytes safely
             size_str = compute_file_size_str(input_path_str)  # Retrieve formatted file size string using function
         except Exception:  # Fallback when size retrieval fails for any reason
             size_str = "0.00 GB"  # Use default size string on error
     except Exception:  # Fallback when unexpected errors occur during path normalization
-        input_path_str = str(input_path) if input_path is not None else ""  # Normalize input_path again in exception path
+        input_path_str = (
+            str(input_path) if input_path is not None else ""
+        )  # Normalize input_path again in exception path
         rel = input_path_str  # Use the full input path string in exception path as well
         try:  # Attempt to retrieve file size in exception path
-            size_str = compute_file_size_str(input_path_str)  # Retrieve formatted file size string using function in exception path
+            size_str = compute_file_size_str(
+                input_path_str
+            )  # Retrieve formatted file size string using function in exception path
         except Exception:  # Fallback when size retrieval fails in exception path
             size_str = "0.00 GB"  # Use default size string on error
-    pbar.set_description(f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{rel}{BackgroundColors.GREEN} ({BackgroundColors.CYAN}{size_str}{BackgroundColors.GREEN}){Style.RESET_ALL}")  # Update the progress bar description with the input path and file size
+    pbar.set_description(
+        f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{rel}{BackgroundColors.GREEN}"
+        f" ({BackgroundColors.CYAN}{size_str}{BackgroundColors.GREEN}){Style.RESET_ALL}"
+    )  # Update the progress bar description with the input path and file size
 
 
 def is_supported_extension(ext: str) -> bool:
@@ -2158,7 +2528,9 @@ def is_supported_extension(ext: str) -> bool:
     """
 
     input_fmts = resolve_input_file_formats(None)  # Resolve allowed input formats from configuration for discovery
-    allowed_exts = {"." + str(f).lower().lstrip(".") for f in input_fmts}  # Build allowed extensions set from input formats
+    allowed_exts = {
+        "." + str(f).lower().lstrip(".") for f in input_fmts
+    }  # Build allowed extensions set from input formats
     return ext in allowed_exts  # Return True for allowed input format extensions and False otherwise
 
 
@@ -2182,7 +2554,9 @@ def create_destination_if_missing(dest_dir: str, dir_created: bool) -> bool:
         raise  # Re-raise to preserve original failure semantics
 
 
-def perform_conversions(df, formats_list: Optional[list], dest_dir: Optional[str], name: Optional[str], *, source_metadata=None) -> None:
+def perform_conversions(
+    df, formats_list: Optional[list], dest_dir: Optional[str], name: Optional[str], *, source_metadata=None
+) -> None:
     """
     Convert a DataFrame into the requested output formats and save to destination directory.
 
@@ -2194,25 +2568,45 @@ def perform_conversions(df, formats_list: Optional[list], dest_dir: Optional[str
     """
 
     formats = formats_list or []  # Ensure formats is a list to avoid issues with None
-    df = normalize_dataframe_types(df)  # Normalize DataFrame types before any conversion to ensure homogeneous column types
+    df = normalize_dataframe_types(
+        df
+    )  # Normalize DataFrame types before any conversion to ensure homogeneous column types
     dest_dir_str = str(dest_dir) if dest_dir is not None else ""  # Ensure os.path.join receives a string
-    dest_dir_str = os.path.abspath(os.path.normpath(dest_dir_str))  # Normalize and absolutize dest_dir to ensure consistent writes and space verifies
+    dest_dir_str = os.path.abspath(
+        os.path.normpath(dest_dir_str)
+    )  # Normalize and absolutize dest_dir to ensure consistent writes and space verifies
     name_str = str(name) if name is not None else ""  # Ensure filename component is a string
 
     dir_created = verify_filepath_exists(dest_dir_str)  # Determine whether destination directory already exists
 
     if "arff" in formats:  # If ARFF format is requested for output
-        dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_arff, df, os.path.join(dest_dir_str, f"{name_str}.arff"), source_metadata=source_metadata)  # Convert and save as ARFF format
+        dir_created = create_destination_if_missing(
+            dest_dir_str, dir_created
+        )  # Verify and create destination directory lazily then update flag
+        observed_conversion(
+            convert_to_arff, df, os.path.join(dest_dir_str, f"{name_str}.arff"), source_metadata=source_metadata
+        )  # Convert and save as ARFF format
     if "csv" in formats:  # If CSV format is requested for output
-        dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_csv, df, os.path.join(dest_dir_str, f"{name_str}.csv"), source_metadata=source_metadata)  # Convert and save as CSV format
+        dir_created = create_destination_if_missing(
+            dest_dir_str, dir_created
+        )  # Verify and create destination directory lazily then update flag
+        observed_conversion(
+            convert_to_csv, df, os.path.join(dest_dir_str, f"{name_str}.csv"), source_metadata=source_metadata
+        )  # Convert and save as CSV format
     if "parquet" in formats:  # If Parquet format is requested for output
-        dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_parquet, df, os.path.join(dest_dir_str, f"{name_str}.parquet"), source_metadata=source_metadata)  # Convert and save as Parquet format
+        dir_created = create_destination_if_missing(
+            dest_dir_str, dir_created
+        )  # Verify and create destination directory lazily then update flag
+        observed_conversion(
+            convert_to_parquet, df, os.path.join(dest_dir_str, f"{name_str}.parquet"), source_metadata=source_metadata
+        )  # Convert and save as Parquet format
     if "txt" in formats:  # If TXT format is requested for output
-        dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_txt, df, os.path.join(dest_dir_str, f"{name_str}.txt"), source_metadata=source_metadata)  # Convert and save as TXT format
+        dir_created = create_destination_if_missing(
+            dest_dir_str, dir_created
+        )  # Verify and create destination directory lazily then update flag
+        observed_conversion(
+            convert_to_txt, df, os.path.join(dest_dir_str, f"{name_str}.txt"), source_metadata=source_metadata
+        )  # Convert and save as TXT format
 
 
 def batch_convert(input_directory=None, output_directory=None, formats=None):
@@ -2226,16 +2620,31 @@ def batch_convert(input_directory=None, output_directory=None, formats=None):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        verbose_output(f"{BackgroundColors.GREEN}Batch converting dataset files from {BackgroundColors.CYAN}{input_directory}{BackgroundColors.GREEN} to {BackgroundColors.CYAN}{output_directory}{Style.RESET_ALL}")  # Output the verbose message
+        verbose_output(
+            f"{BackgroundColors.GREEN}Batch converting dataset files from"
+            f" {BackgroundColors.CYAN}{input_directory}{BackgroundColors.GREEN} to"
+            f" {BackgroundColors.CYAN}{output_directory}{Style.RESET_ALL}"
+        )  # Output the verbose message
 
-        cfg = DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}  # Get default configuration for dataset converter if available
+        cfg = (
+            DEFAULTS.get("dataset_converter", {}) if DEFAULTS else {}
+        )  # Get default configuration for dataset converter if available
 
         if not input_directory:  # Verify if no input_directory argument was given
-            context = {"cfg": cfg, "output_directory": output_directory, "formats": formats}  # Build context dictionary for configured datasets processing
+            context = {
+                "cfg": cfg,
+                "output_directory": output_directory,
+                "formats": formats,
+            }  # Build context dictionary for configured datasets processing
             process_configured_datasets(context)  # Process datasets defined in configuration
             return  # Completed processing configured datasets, exit early
 
-        context = {"cfg": cfg, "input_directory": input_directory, "output_directory": output_directory, "formats": formats}  # Build context dictionary for input-directory processing
+        context = {
+            "cfg": cfg,
+            "input_directory": input_directory,
+            "output_directory": output_directory,
+            "formats": formats,
+        }  # Build context dictionary for input-directory processing
         process_input_directory(context)  # Process the explicit input directory
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2246,11 +2655,11 @@ def batch_convert(input_directory=None, output_directory=None, formats=None):
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         return runtime_timing.to_seconds(obj)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2269,9 +2678,7 @@ def calculate_execution_time(start_time, finish_time=None):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2295,11 +2702,14 @@ def play_sound():
                 os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
             else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                    f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                    f" it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+                f" Make sure the file exists.{Style.RESET_ALL}"
             )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2316,24 +2726,35 @@ def main():
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         print(
-            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Multi-Format Dataset Converter{BackgroundColors.GREEN}!{Style.RESET_ALL}\n"
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}Multi-Format Dataset Converter{BackgroundColors.GREEN}!{Style.RESET_ALL}\n"
         )  # Output the Welcome message
         start_time = datetime.datetime.now()  # Get the start time of the program
-        
+
         initialize_defaults()  # Initialize DEFAULTS from get_default_config() and config.yaml
-        set_runtime_process_name(None, script_path=__file__, config=DEFAULTS)  # Apply config.yaml process name when present before CLI parsing can optionally override it.
-        
+        set_runtime_process_name(
+            None, script_path=__file__, config=DEFAULTS
+        )  # Apply config.yaml process name when present before CLI parsing can optionally override it.
+
         setup_telegram_bot()  # Setup Telegram bot if configured
-        
+
         args = parse_cli_arguments()  # Parse CLI arguments
 
-        resolved_low_memory = resolve_low_memory(args, DEFAULTS)  # Resolve low_memory setting from CLI arguments and configuration
-        
+        resolved_low_memory = resolve_low_memory(
+            args, DEFAULTS
+        )  # Resolve low_memory setting from CLI arguments and configuration
+
         try:  # Attempt to store resolved low_memory back into DEFAULTS for use in other functions that read from it, but don't fail if this doesn't work (e.g., if DEFAULTS is not a dict or is immutable)
             if isinstance(DEFAULTS, dict):  # Only attempt to set if DEFAULTS is a dict to avoid errors
-                DEFAULTS.setdefault("dataset_converter", {})  # Ensure the 'dataset_converter' section exists in DEFAULTS
-                DEFAULTS["dataset_converter"]["low_memory"] = resolved_low_memory  # Store the resolved low_memory value in DEFAULTS for use in other functions that read from it
-        except Exception:  # Catch any exception that occurs during this storage attempt to avoid crashing the program, since the resolved value is already stored in the local variable and can be used directly by functions that need it without relying on DEFAULTS
+                DEFAULTS.setdefault(
+                    "dataset_converter", {}
+                )  # Ensure the 'dataset_converter' section exists in DEFAULTS
+                DEFAULTS["dataset_converter"][
+                    "low_memory"
+                ] = resolved_low_memory  # Store the resolved low_memory value in DEFAULTS for use in other functions that read from it
+        except (
+            Exception
+        ):  # Catch any exception that occurs during this storage attempt to avoid crashing the program, since the resolved value is already stored in the local variable and can be used directly by functions that need it without relying on DEFAULTS
             pass  # Silently ignore any errors that occur while trying to store the resolved low_memory value back into DEFAULTS, since this is a best-effort attempt to make it available for functions that read from DEFAULTS, but the program can still function correctly using the local variable without this storage if necessary
 
         input_paths, output_path = resolve_io_paths(args)  # Resolve and validate paths, returning list of inputs
@@ -2344,22 +2765,37 @@ def main():
 
         configure_input_output_formats(args)  # Update DEFAULTS with input and output file formats from CLI
 
-        send_telegram_message(TELEGRAM_BOT, f"Multi-Format Dataset Converter started for input: {', '.join(input_paths)} and output: {output_path} | Input formats: {', '.join(resolve_input_file_formats(None))} | Output formats: {', '.join(resolve_output_file_formats(None))} at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")  # Notify start via Telegram with input paths, output directory, start time, input formats, and output formats
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Multi-Format Dataset Converter started for input: {', '.join(input_paths)} and output: {output_path} |"
+            f" Input formats: {', '.join(resolve_input_file_formats(None))} | Output formats:"
+            f" {', '.join(resolve_output_file_formats(None))} at {start_time.strftime('%Y-%m-%d %H:%M:%S')}",
+        )  # Notify start via Telegram with input paths, output directory, start time, input formats, and output formats
 
-        output_formats = args.output_file_formats if args.output_file_formats else (args.formats if args.formats else None)  # Preference: --output-file-formats > --formats > config fallback
+        output_formats = (
+            args.output_file_formats if args.output_file_formats else (args.formats if args.formats else None)
+        )  # Preference: --output-file-formats > --formats > config fallback
 
         for input_path in input_paths:  # Iterate through each resolved input path
             batch_convert(input_path, output_path, formats=output_formats)  # Perform batch conversion per input path
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output the start and finish times
         print(
             f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
         )  # Output the end of the program message
-        
-        send_telegram_message(TELEGRAM_BOT, f"Multi-Format Dataset Converter finished for input: {', '.join(input_paths)} and output: {output_path}. Execution time: {calculate_execution_time(start_time, finish_time)}.")  # Notify finish via Telegram
+
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Multi-Format Dataset Converter finished for input: {', '.join(input_paths)} and output: {output_path}."
+            f" Execution time: {calculate_execution_time(start_time, finish_time)}.",
+        )  # Notify finish via Telegram
 
         (
             atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None

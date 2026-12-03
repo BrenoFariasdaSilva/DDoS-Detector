@@ -26,8 +26,7 @@ def stacking_analyses(frame, raw=None):
         for group in stats.repeated_groups(rows).values():
             row = group["representative"]
             observations = [
-                (run, stats.metric_value(value, "weighted_f1_score"))
-                for run, value in group["run_rows"].items()
+                (run, stats.metric_value(value, "weighted_f1_score")) for run, value in group["run_rows"].items()
             ]
             values = [(run, score) for run, score in observations if score is not None]
             summary = calculate_metric_statistics(values, "higher")
@@ -46,9 +45,7 @@ def stacking_analyses(frame, raw=None):
                         )
                     },
                     **summary,
-                    "median": pd.Series(
-                        [score for _, score in values], dtype=float
-                    ).median(),
+                    "median": pd.Series([score for _, score in values], dtype=float).median(),
                 }
             )
         result.append(
@@ -63,13 +60,7 @@ def stacking_analyses(frame, raw=None):
                 result.append(
                     Analysis(
                         f"Comparison budget — {dimension}",
-                        pd.DataFrame(
-                            {
-                                "status": [
-                                    "Narrow cohort filters; exact candidate-pair budget exceeded"
-                                ]
-                            }
-                        ),
+                        pd.DataFrame({"status": ["Narrow cohort filters; exact candidate-pair budget exceeded"]}),
                     )
                 )
             if pairs:
@@ -90,9 +81,7 @@ def stacking_analyses(frame, raw=None):
                         pd.DataFrame(stats.paired_summary(pairs)),
                     )
                 )
-        timing = [
-            name for name in stats.METRICS if name.endswith("_s") and name in frame
-        ]
+        timing = [name for name in stats.METRICS if name.endswith("_s") and name in frame]
         if timing:
             result.append(
                 Analysis(

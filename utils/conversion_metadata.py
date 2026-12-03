@@ -30,9 +30,7 @@ def observed_conversion(converter, frame, destination, *, source_metadata=None):
                 "elapsed_time_s": time.perf_counter() - start,
                 "input_rows_after_cleaning": int(frame.shape[0]),
                 "input_columns_after_cleaning": int(frame.shape[1]),
-                "output_size_bytes": path.stat().st_size
-                if status == "success"
-                else None,
+                "output_size_bytes": path.stat().st_size if status == "success" else None,
             }
             if source_metadata is not None:
                 event.update(source_metadata)
@@ -44,16 +42,12 @@ def observed_conversion(converter, frame, destination, *, source_metadata=None):
                         event["rows_preserved_after_cleaning"] = (
                             event["output_rows"] == event["input_rows_after_cleaning"]
                         )
-                        event["column_names_preserved"] = (
-                            event["output_columns"] == event["input_columns"]
-                        )
+                        event["column_names_preserved"] = event["output_columns"] == event["input_columns"]
                 except Exception:
                     event["output_verification"] = "unavailable_or_invalid"
             # Unique event files avoid read-modify-write races between converters.
             if not publish_metadata(
-                path.with_name(
-                    path.name + "." + event["event_id"] + ".conversion_meta.json"
-                ),
+                path.with_name(path.name + "." + event["event_id"] + ".conversion_meta.json"),
                 {"schema_version": 1, "conversion_events": [event]},
             ):
                 print("[DASHBOARD] Conversion history event unavailable.")

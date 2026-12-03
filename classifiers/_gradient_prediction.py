@@ -4,6 +4,7 @@ No change to the fitted model, tree accumulation order or input precision.
 Only row-independent sklearn default/zero initializers are supported. The
 production candidate is serial; no additional worker or native thread pools.
 """
+
 import os
 
 import numpy as np
@@ -11,8 +12,7 @@ import sklearn
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import GradientBoostingClassifier
 
-
-_AUTO_WORKING_BYTES = 16 * 1024 ** 2
+_AUTO_WORKING_BYTES = 16 * 1024**2
 _AUTO_MAX_ROWS = 32768
 _AUTO_MIN_ROWS = 1024
 _AUTO_SUPPORTED_VERSIONS = {"1.7.0", "1.8.0"}
@@ -43,17 +43,23 @@ def automatic_gradient_prediction_rows(model, X):
     Account for source rows, float32 conversion and temporary float64 class
     scores/probabilities. Small queries keep the native whole-array call.
     """
-    if (sklearn.__version__ not in _AUTO_SUPPORTED_VERSIONS or
-            type(model) is not GradientBoostingClassifier or
-            type(X) not in (np.ndarray, np.memmap) or X.ndim != 2 or
-            X.dtype not in (np.dtype('float32'), np.dtype('float64')) or
-            X.shape[1] != _AUTO_VALIDATED_WIDTH or
-            len(X) < _AUTO_MIN_QUERY_ROWS or
-            getattr(model, 'n_classes_', 0) < _AUTO_MIN_CLASSES or
-            getattr(model, 'n_estimators_', 0) < _AUTO_MIN_STAGES or
-            not hasattr(model, 'estimators_') or
-            not (type(getattr(model, 'init_', None)) is DummyClassifier or
-                 isinstance(getattr(model, 'init_', None), str) and model.init_ == 'zero')):
+    if (
+        sklearn.__version__ not in _AUTO_SUPPORTED_VERSIONS
+        or type(model) is not GradientBoostingClassifier
+        or type(X) not in (np.ndarray, np.memmap)
+        or X.ndim != 2
+        or X.dtype not in (np.dtype('float32'), np.dtype('float64'))
+        or X.shape[1] != _AUTO_VALIDATED_WIDTH
+        or len(X) < _AUTO_MIN_QUERY_ROWS
+        or getattr(model, 'n_classes_', 0) < _AUTO_MIN_CLASSES
+        or getattr(model, 'n_estimators_', 0) < _AUTO_MIN_STAGES
+        or not hasattr(model, 'estimators_')
+        or not (
+            type(getattr(model, 'init_', None)) is DummyClassifier
+            or isinstance(getattr(model, 'init_', None), str)
+            and model.init_ == 'zero'
+        )
+    ):
         return 0
     if type(model.init_) is DummyClassifier and model.init_.strategy != 'prior':
         return 0
@@ -75,15 +81,20 @@ def predict_gradient_bounded(model, X, block_rows='auto', method='predict', *, c
     original = getattr(model, method)
     if block_rows == 'auto':
         block_rows = automatic_gradient_prediction_rows(model, X)
-    if (type(model) is not GradientBoostingClassifier or method not in
-            ('predict', 'predict_proba', 'decision_function') or
-            type(block_rows) is not int or block_rows <= 0 or
-            type(X) not in (np.ndarray, np.memmap) or X.ndim != 2 or
-            X.dtype not in (np.dtype('float32'), np.dtype('float64')) or
-            len(X) <= block_rows or hasattr(model, 'feature_names_in_') or
-            not hasattr(model, 'estimators_') or
-            X.shape[1] != getattr(model, 'n_features_in_', None) or
-            not (model.init is None or (isinstance(model.init, str) and model.init == 'zero'))):
+    if (
+        type(model) is not GradientBoostingClassifier
+        or method not in ('predict', 'predict_proba', 'decision_function')
+        or type(block_rows) is not int
+        or block_rows <= 0
+        or type(X) not in (np.ndarray, np.memmap)
+        or X.ndim != 2
+        or X.dtype not in (np.dtype('float32'), np.dtype('float64'))
+        or len(X) <= block_rows
+        or hasattr(model, 'feature_names_in_')
+        or not hasattr(model, 'estimators_')
+        or X.shape[1] != getattr(model, 'n_features_in_', None)
+        or not (model.init is None or (isinstance(model.init, str) and model.init == 'zero'))
+    ):
         return original(X)
     # Each public call validates its own input and preserves the exact tree order.
     # If validation fails, call the original whole-input API to preserve its error.
@@ -106,7 +117,9 @@ def predict_gradient_bounded(model, X, block_rows='auto', method='predict', *, c
 def gradient_prediction_rows(config):
     """Resolve the legacy environment override and explicit operational setting."""
     env = os.environ.get('DDOS_GB_PREDICTION_BLOCK_ROWS')
-    value = (config or {}).get('stacking', {}).get('gradient_boosting_performance', {}).get('prediction_block_rows', 'auto')
+    value = (
+        (config or {}).get('stacking', {}).get('gradient_boosting_performance', {}).get('prediction_block_rows', 'auto')
+    )
     try:
         if env is not None and env != 'auto':
             return max(0, int(env))  # Preserve legacy integer environment parsing.

@@ -81,9 +81,7 @@ def main():
                     check_inventory_table(browser, url)
                     page = browser.new_page(viewport={"width": 1500, "height": 1000})
                     page.goto(url)
-                    page.get_by_text(
-                        "DDoS-Detector — Experiment Analytics", exact=True
-                    ).wait_for(timeout=30000)
+                    page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(timeout=30000)
                     pages = [
                         "Overview",
                         *[profile.title for profile in PROFILES.values()],
@@ -94,25 +92,18 @@ def main():
                     ]
                     for index, name in enumerate(pages):
                         if index:
-                            control = (
-                                page.get_by_test_id("stSidebar")
-                                .get_by_role("combobox")
-                                .first
-                            )
+                            control = page.get_by_test_id("stSidebar").get_by_role("combobox").first
                             control.click()
                             page.get_by_role("option", name=name, exact=True).click()
                             page.get_by_role(
                                 "heading",
-                                name=name
-                                if name != "Research Workspace"
-                                else "Research workspace",
+                                name=name if name != "Research Workspace" else "Research workspace",
                                 exact=True,
                             ).first.wait_for(timeout=30000)
                         if page.get_by_test_id("stException").count():
                             raise AssertionError(f"Application error on {name}")
                         page.screenshot(
-                            path=args.output
-                            / f"{index:02d}-{name.lower().replace(' ', '-')}.png",
+                            path=args.output / f"{index:02d}-{name.lower().replace(' ', '-')}.png",
                             full_page=True,
                         )
                     browser.close()

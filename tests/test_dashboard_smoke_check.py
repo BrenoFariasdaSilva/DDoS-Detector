@@ -14,11 +14,7 @@ def test_smoke_checker_import_without_site_packages():
             sys.executable,
             "-S",
             "-c",
-            (
-                "import sys; "
-                "import Dashboards.smoke_check; "
-                "assert 'streamlit' not in sys.modules"
-            ),
+            "import sys; import Dashboards.smoke_check; assert 'streamlit' not in sys.modules",
         ],
         cwd=root,
         check=True,

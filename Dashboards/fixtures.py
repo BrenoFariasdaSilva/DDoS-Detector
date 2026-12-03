@@ -101,9 +101,7 @@ def create_fixtures(root: Path) -> None:
         },
         "Example/Converted/data.csv.conversion_meta.json": {
             "schema_version": 1,
-            "conversion_events": [
-                {"format": "csv", "status": "success", "elapsed_time_s": 1}
-            ],
+            "conversion_events": [{"format": "csv", "status": "success", "elapsed_time_s": 1}],
         },
     }
     for name, data in json_files.items():

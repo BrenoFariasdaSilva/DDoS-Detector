@@ -4,7 +4,10 @@ import wgangp as wg
 from utils.wgangp_experimental import experiments
 
 
-@pytest.mark.parametrize('device', ['cpu', pytest.param('cuda', marks=pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required'))])
+@pytest.mark.parametrize(
+    'device',
+    ['cpu', pytest.param('cuda', marks=pytest.mark.skipif(not torch.cuda.is_available(), reason='CUDA required'))],
+)
 @pytest.mark.parametrize('indices', [[2, 0, 2, 1, 3], [1, 1], []])
 def test_exact_host_class_rows(device, indices):
     ds = wg.CSVFlowDataset.__new__(wg.CSVFlowDataset)

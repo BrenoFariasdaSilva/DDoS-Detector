@@ -30,13 +30,8 @@ def emit_progress_record(message: str, stream: Any = None) -> None:
     message = " ".join(ANSI_ESCAPE_REGEX.sub("", message).splitlines()).strip()
     if not message:
         return
-    if (
-        not getattr(stream, "timestamp_zone", None)
-        and not LOG_TIMESTAMP_PREFIX_REGEX.match(message)
-    ):
-        prefix = datetime.now(ZoneInfo(SAO_PAULO_TIMEZONE_NAME)).strftime(
-            LOG_TIMESTAMP_FORMAT
-        )
+    if not getattr(stream, "timestamp_zone", None) and not LOG_TIMESTAMP_PREFIX_REGEX.match(message):
+        prefix = datetime.now(ZoneInfo(SAO_PAULO_TIMEZONE_NAME)).strftime(LOG_TIMESTAMP_FORMAT)
         message = prefix + message
     try:
         stream.write(message + "\n")
@@ -93,9 +88,7 @@ class DurableTqdm(NativeTqdm):
         self._last_snapshot_time = float("-inf")
         self._force_snapshot = False
         if self._durable:
-            kwargs["mininterval"] = max(
-                DETACHED_INTERVAL_SECONDS, kwargs.get("mininterval", 0.1)
-            )
+            kwargs["mininterval"] = max(DETACHED_INTERVAL_SECONDS, kwargs.get("mininterval", 0.1))
         super().__init__(*args, **kwargs)
 
     def display(self, msg: str | None = None, pos: int | None = None) -> bool:
@@ -105,10 +98,7 @@ class DurableTqdm(NativeTqdm):
         if msg == "":
             return False
         now = time.monotonic()
-        if (
-            not self._force_snapshot
-            and now - self._last_snapshot_time < DETACHED_INTERVAL_SECONDS
-        ):
+        if not self._force_snapshot and now - self._last_snapshot_time < DETACHED_INTERVAL_SECONDS:
             return False
         snapshot = ANSI_ESCAPE_REGEX.sub("", str(self) if msg is None else msg)
         snapshot = " ".join(snapshot.splitlines()).strip()

@@ -20,11 +20,7 @@ def quality_analyses(frame, raw=None):
             label = row["class"]
             values = row.get("quality_flags", [])
             if isinstance(values, list):
-                flags.extend(
-                    {"class": label, "flag": value}
-                    for value in values
-                    if isinstance(value, str)
-                )
+                flags.extend({"class": label, "flag": value} for value in values if isinstance(value, str))
             for feature in row.get("largest_standardized_mean_shifts", []):
                 if isinstance(feature, dict):
                     shifts.append({"class": label, **feature})
@@ -40,9 +36,7 @@ def quality_analyses(frame, raw=None):
                     }
                 )
         if flags:
-            output.append(
-                Analysis("Synthetic quality rejection flags", pd.DataFrame(flags))
-            )
+            output.append(Analysis("Synthetic quality rejection flags", pd.DataFrame(flags)))
         if shifts:
             data = pd.DataFrame(shifts)
             output.append(
@@ -56,9 +50,7 @@ def quality_analyses(frame, raw=None):
                 )
             )
         if gates:
-            data = pd.DataFrame(gates).melt(
-                id_vars="class", var_name="measurement", value_name="value"
-            )
+            data = pd.DataFrame(gates).melt(id_vars="class", var_name="measurement", value_name="value")
             output.append(
                 Analysis(
                     "Correlation difference versus acceptance limit",
@@ -74,13 +66,7 @@ def quality_analyses(frame, raw=None):
         for family in ("attempts", "repairs"):
             records = recovery.get(family)
             if isinstance(records, list):
-                data = pd.DataFrame(
-                    [scalar_fields(row) for row in records if isinstance(row, dict)]
-                )
+                data = pd.DataFrame([scalar_fields(row) for row in records if isinstance(row, dict)])
                 output.append(Analysis(f"Generation recovery — {family}", data))
-        output.append(
-            Analysis(
-                "Generation recovery summary", pd.DataFrame([scalar_fields(recovery)])
-            )
-        )
+        output.append(Analysis("Generation recovery summary", pd.DataFrame([scalar_fields(recovery)])))
     return output

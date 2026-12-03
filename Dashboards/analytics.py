@@ -24,9 +24,7 @@ def summarize(values: Iterable[object]) -> dict:
     """Summarize valid observations without imputing missing values."""
     observed = list(values)
 
-    valid = [
-        number for value in observed if (number := finite_number(value)) is not None
-    ]
+    valid = [number for value in observed if (number := finite_number(value)) is not None]
 
     return {
         "observations": len(observed),

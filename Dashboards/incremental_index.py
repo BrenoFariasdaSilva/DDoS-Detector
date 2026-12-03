@@ -21,9 +21,7 @@ def _load(path):
         if len(data) > MAX_INDEX_BYTES:
             return {}
         value = json.loads(data)
-        if value.get("version") == VERSION and isinstance(
-            value.get("directories"), dict
-        ):
+        if value.get("version") == VERSION and isinstance(value.get("directories"), dict):
             return value["directories"]
     except (OSError, ValueError, AttributeError):
         pass
@@ -32,11 +30,7 @@ def _load(path):
 
 def _valid_names(names):
     return isinstance(names, list) and all(
-        isinstance(name, str)
-        and name not in {"", ".", ".."}
-        and "/" not in name
-        and "\\" not in name
-        for name in names
+        isinstance(name, str) and name not in {"", ".", ".."} and "/" not in name and "\\" not in name for name in names
     )
 
 
@@ -45,9 +39,7 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
     root = Path(root).resolve(strict=True)
     if not root.is_dir() or max_files < 1:
         raise ValueError("Invalid results root or scan limit")
-    cache_dir = Path(
-        cache_dir or Path.home() / ".cache" / "ddos-detector" / "dashboard-index"
-    ).resolve()
+    cache_dir = Path(cache_dir or Path.home() / ".cache" / "ddos-detector" / "dashboard-index").resolve()
     if cache_dir.is_relative_to(root):
         raise ValueError("Dashboard index must be outside the results tree")
     index_file = cache_dir / (hashlib.sha256(str(root).encode()).hexdigest() + ".json")

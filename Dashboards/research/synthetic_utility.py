@@ -41,10 +41,7 @@ def utility_analyses(quality_documents, evaluation_documents):
         if (
             not isinstance(classes, list)
             or not classes
-            or not all(
-                isinstance(row, dict) and isinstance(row.get("class"), str)
-                for row in classes
-            )
+            or not all(isinstance(row, dict) and isinstance(row.get("class"), str) for row in classes)
             or len({row["class"] for row in classes}) != len(classes)
         ):
             raise ValueError("Invalid quality class evidence")
@@ -67,12 +64,7 @@ def utility_analyses(quality_documents, evaluation_documents):
         score = metric_number("weighted_f1_score", raw.get("weighted_f1_score"))
         synthetic = metric_number("output_rows", raw.get("synthetic_rows"))
         total = metric_number("n_samples_train", raw.get("n_samples_train"))
-        if (
-            score is None
-            or synthetic is None
-            or total is None
-            or not 0 < synthetic < total
-        ):
+        if score is None or synthetic is None or total is None or not 0 < synthetic < total:
             continue
         quality_path, classes = quality[key]
         record = {
@@ -105,17 +97,18 @@ def utility_analyses(quality_documents, evaluation_documents):
         ):
             values = [metric_number(metric, row.get(metric)) for row in classes]
             if all(
-                value is not None
-                and value >= 0
-                and (not metric.endswith("fraction") or value <= 1)
-                for value in values
+                value is not None and value >= 0 and (not metric.endswith("fraction") or value <= 1) for value in values
             ):
                 record[f"class_mean_{metric}"] = sum(values) / len(values)
         records.append(record)
     if not records:
         return []
     data = pd.DataFrame(records)
-    note = "Same observed source SHA-256 and byte size; producer snapshots bracket loading but do not prove the exact consumed bytes. Single source only; fresh evaluations, not cache replays. Quality is an unweighted class mean where complete. No causal or cross-cohort inference."
+    note = (
+        "Same observed source SHA-256 and byte size; producer snapshots bracket loading but do not prove the exact"
+        " consumed bytes. Single source only; fresh evaluations, not cache replays. Quality is an unweighted class mean"
+        " where complete. No causal or cross-cohort inference."
+    )
     output = [
         Analysis(
             "Matched synthetic quality and evaluation source observations",

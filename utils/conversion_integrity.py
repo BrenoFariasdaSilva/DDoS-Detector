@@ -23,14 +23,10 @@ def bounded_snapshot(path):
             return "not_regular", None, None
         if original.st_size > MAX_VERIFY_BYTES:
             return "oversized", original.st_size, None
-        flags = (
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        )
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         with os.fdopen(os.open(path, flags), "rb") as stream:
             before = os.fstat(stream.fileno())
-            if not stat.S_ISREG(before.st_mode) or _identity(before) != _identity(
-                original
-            ):
+            if not stat.S_ISREG(before.st_mode) or _identity(before) != _identity(original):
                 return "changed", None, None
             data = stream.read(MAX_VERIFY_BYTES + 1)
             after = os.fstat(stream.fileno())

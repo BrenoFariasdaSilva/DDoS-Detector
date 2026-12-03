@@ -48,11 +48,9 @@ def metadata_from_frame(frame, source_file):
     if source.isna().any() or source.astype(str).str.strip().eq('').any():
         raise ValueError('LSTM source identifiers must be present')
     order = pd.to_numeric(order, errors='raise')
-    if (order.isna().any() or not np.isfinite(order).all()
-            or not (order % 1 == 0).all() or (order < 0).any()):
+    if order.isna().any() or not np.isfinite(order).all() or not (order % 1 == 0).all() or (order < 0).any():
         raise ValueError('LSTM row order must contain finite nonnegative integers')
-    metadata = pd.DataFrame({'source_file': source.astype(str).to_numpy(),
-                             'row_order': order.to_numpy()})
+    metadata = pd.DataFrame({'source_file': source.astype(str).to_numpy(), 'row_order': order.to_numpy()})
     if metadata.duplicated().any():
         raise ValueError('LSTM source/row-order pairs must be unique')
     return metadata, mode
@@ -61,8 +59,10 @@ def metadata_from_frame(frame, source_file):
 def split_training_rows(y, estimator):
     """Isolate early-stopping rows before any sequence windows are constructed."""
     return train_test_split(
-        np.arange(len(y)), test_size=float(estimator.validation_fraction),
-        random_state=int(estimator.random_state), stratify=y,
+        np.arange(len(y)),
+        test_size=float(estimator.validation_fraction),
+        random_state=int(estimator.random_state),
+        stratify=y,
     )
 
 
@@ -99,8 +99,13 @@ def fit_sequence_pipeline(pipeline, X, y, metadata, classes):
     X_train = preprocessing.fit_transform(X.iloc[train] if hasattr(X, 'iloc') else X[train])
     X_early = preprocessing.transform(X.iloc[early] if hasattr(X, 'iloc') else X[early])
     train_X, train_y, early_X, early_y, evidence = prepare_lstm_sequence_evaluation_inputs(
-        estimator, X_train, y[train], X_early, y[early],
-        metadata.iloc[train], metadata.iloc[early],
+        estimator,
+        X_train,
+        y[train],
+        X_early,
+        y[early],
+        metadata.iloc[train],
+        metadata.iloc[early],
     )
     if not np.array_equal(np.unique(train_y), np.asarray(classes)):
         raise ValueError('LSTM optimizer windows do not cover all dataset classes')
@@ -142,7 +147,10 @@ def predict_sequence_raw(bundle, frame, *, labels=None):
     raw = frame.loc[:, bundle['input_features']]
     check_window_memory(len(raw), raw.shape[1], estimator)
     features, _, _ = window_partition(
-        estimator, pipeline[:-1].transform(raw), labels, metadata,
+        estimator,
+        pipeline[:-1].transform(raw),
+        labels,
+        metadata,
     )
     encoded = estimator.predict(features)
     return np.asarray(bundle['classes'])[np.asarray(encoded, dtype=int)]

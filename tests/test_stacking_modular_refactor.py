@@ -22,14 +22,17 @@ from utils.stacking import augmentation_selection, cli_config, defaults, evaluat
 from utils.stacking import feature_sets, notifications, result_serialization, runtime_planning, worker_status
 
 
-@pytest.mark.parametrize('columns,missing,expected', [
-    (['a', 'Category', 'Label'], None, 'Category'),
-    (['some_label', 'TARGET'], None, 'TARGET'),
-    (['some_label', 'a'], None, 'some_label'),
-    ([' label ', 'a'], None, ' label '),
-    (['nothing'], '', ''),
-    (['nothing'], None, None),
-])
+@pytest.mark.parametrize(
+    'columns,missing,expected',
+    [
+        (['a', 'Category', 'Label'], None, 'Category'),
+        (['some_label', 'TARGET'], None, 'TARGET'),
+        (['some_label', 'a'], None, 'some_label'),
+        ([' label ', 'a'], None, ' label '),
+        (['nothing'], '', ''),
+        (['nothing'], None, None),
+    ],
+)
 def test_label_matching(columns, missing, expected):
     assert label_detection.detect_label(columns, missing=missing) == expected
 
@@ -44,12 +47,12 @@ def test_label_matching_keeps_configured_candidates_and_iterator_semantics():
 def test_arff_decoder_real_file_and_liac_policy(tmp_path):
     file = tmp_path / 'data.arff'
     file.write_text('@RELATION x\n@ATTRIBUTE value NUMERIC\n@ATTRIBUTE label {a,b}\n@DATA\n1,a\n2,b\n')
-    expected = pd.DataFrame({'value': [1., 2.], 'label': ['a', 'b']})
+    expected = pd.DataFrame({'value': [1.0, 2.0], 'label': ['a', 'b']})
     pd.testing.assert_frame_equal(dataset_readers.read_scipy_arff(file, scipy_arff.loadarff, pd.DataFrame), expected)
 
     def loader(stream):
         assert stream.encoding == 'utf-8'
-        return {'data': [[1., 'a'], [2., 'b']], 'attributes': [('value', 'NUMERIC'), ('label', ['a', 'b'])]}
+        return {'data': [[1.0, 'a'], [2.0, 'b']], 'attributes': [('value', 'NUMERIC'), ('label', ['a', 'b'])]}
 
     pd.testing.assert_frame_equal(dataset_readers.read_liac_arff(file, loader, pd.DataFrame, pd.Index), expected)
 
@@ -79,7 +82,10 @@ def test_telegram_metadata_and_exception_reporting(capsys):
     events = []
     module = SimpleNamespace(get_local_ip=lambda: events.append('ip') or '127.0.0.1')
     notification_context.publish_device_context(
-        module, '/path/run.py', system_name=lambda: events.append('os') or 'TestOS', basename=os.path.basename,
+        module,
+        '/path/run.py',
+        system_name=lambda: events.append('os') or 'TestOS',
+        basename=os.path.basename,
     )
     assert events == ['ip', 'os']
     assert module.TELEGRAM_DEVICE_INFO == '127.0.0.1 - TestOS'
@@ -108,8 +114,17 @@ def test_defaults_are_independent_and_performance_defaults_preserved():
 def test_cli_defaults_and_override_order():
     parser = argparse.ArgumentParser()
     cli_config.register_pipeline_options(parser, int, int)
-    args = parser.parse_args(['--combined-files', '--disable-augmentation', '--features', 'A, B',
-                              '--experiment-runs', '3', '--enable-memory-watcher'])
+    args = parser.parse_args(
+        [
+            '--combined-files',
+            '--disable-augmentation',
+            '--features',
+            'A, B',
+            '--experiment-runs',
+            '3',
+            '--enable-memory-watcher',
+        ]
+    )
     config = {'execution': {}, 'stacking': {}, 'evaluation': {}, 'automl': {}, 'explainability': {}}
     cli_config.apply_execution_overrides(config, args)
     cli_config.apply_resource_and_cache_overrides(config, args, int, int, int, lambda v, _: v, lambda v, _: v)
@@ -130,7 +145,7 @@ def test_progress_interval_validation(value):
         cli_config.validate_training_progress_interval_minutes(value, 'interval', math=math)
 
 
-@pytest.mark.parametrize('value', [1, 2.5, .1])
+@pytest.mark.parametrize('value', [1, 2.5, 0.1])
 def test_valid_progress_interval(value):
     assert cli_config.validate_training_progress_interval_minutes(value, 'interval', math=math) == float(value)
 
@@ -148,19 +163,20 @@ def test_feature_subset_order_and_layout():
 def test_synthetic_unknown_classes_and_proportional_quotas():
     labels = augmentation_selection.encode_known_synthetic_labels(['b', 'unknown', 'a'], ['a', 'b'], np=np, pd=pd)
     np.testing.assert_array_equal(labels, [1, -1, 0])
-    quotas, ratio = augmentation_selection.allocate_synthetic_class_quotas({0: 10, 1: 20}, {0: 10, 1: 5}, .5,
-                                                                            Fraction=Fraction, math=math)
+    quotas, ratio = augmentation_selection.allocate_synthetic_class_quotas(
+        {0: 10, 1: 20}, {0: 10, 1: 5}, 0.5, Fraction=Fraction, math=math
+    )
     assert quotas == {0: 3, 1: 5}
     assert ratio == Fraction(1, 4)
 
 
 def test_binary_fpr_fnr_and_metric_migration():
     fpr, fnr = evaluation_metrics.compute_fpr_fnr([0, 0, 1, 1], [0, 1, 0, 1], confusion_matrix=confusion_matrix, np=np)
-    assert (fpr, fnr) == (.5, .5)
-    frame = pd.DataFrame({'precision': [.3, .4], 'weighted_precision': [np.nan, .9], 'f1_score': [.2, .8]})
+    assert (fpr, fnr) == (0.5, 0.5)
+    frame = pd.DataFrame({'precision': [0.3, 0.4], 'weighted_precision': [np.nan, 0.9], 'f1_score': [0.2, 0.8]})
     migrated = evaluation_metrics.normalize_stacking_metric_columns(frame)
-    assert migrated['weighted_precision'].tolist() == [.3, .9]
-    assert migrated['weighted_f1_score'].tolist() == [.2, .8]
+    assert migrated['weighted_precision'].tolist() == [0.3, 0.9]
+    assert migrated['weighted_f1_score'].tolist() == [0.2, 0.8]
     assert 'precision' in frame and 'precision' not in migrated
     pd.testing.assert_frame_equal(migrated, evaluation_metrics.normalize_stacking_metric_columns(migrated))
 
@@ -168,18 +184,26 @@ def test_binary_fpr_fnr_and_metric_migration():
 def test_metadata_normalization_is_deterministic():
     def normalize(value, depth=0):
         return result_serialization.normalize_metadata_for_json(
-            value, depth, Path=Path, datetime=datetime, json=json, math=math,
-            normalize_metadata_for_json=normalize, np=np, pd=pd,
+            value,
+            depth,
+            Path=Path,
+            datetime=datetime,
+            json=json,
+            math=math,
+            normalize_metadata_for_json=normalize,
+            np=np,
+            pd=pd,
         )
+
     value = {'z': np.float64(np.inf), 'b': np.array([1, 2]), 'a': Path('/tmp/file')}
     assert normalize(value) == {'a': '/tmp/file', 'b': [1, 2], 'z': None}
     assert list(normalize(value)) == ['a', 'b', 'z']
 
 
-@pytest.mark.parametrize('raw,expected', [('0', None), ('5', 5.), ('nan', None), (None, None), (-2, None)])
+@pytest.mark.parametrize('raw,expected', [('0', None), ('5', 5.0), ('nan', None), (None, None), (-2, None)])
 def test_runtime_estimates(raw, expected):
     assert runtime_planning.resolve_runtime_elapsed_seconds(raw, math=math) == expected
-    assert runtime_planning.summarize_runtime_elapsed_seconds([3, 1, 7, 5]) == 4.
+    assert runtime_planning.summarize_runtime_elapsed_seconds([3, 1, 7, 5]) == 4.0
 
 
 def test_worker_status_lock_and_accounting():
@@ -188,8 +212,11 @@ def test_worker_status_lock_and_accounting():
     read = partial(worker_status.read_feature_process_status, FEATURE_PROCESS_STATUS_INDEX=index)
     task = {'feature_set': 'Full Features', 'global_id': 1}
     state = worker_status.create_feature_process_status(mp.get_context('spawn'), [task], {'Full Features': [task]})
-    transition = partial(worker_status.transition_feature_process_status, FEATURE_PROCESS_STATUS_INDEX=index,
-                         read_feature_process_status=read)
+    transition = partial(
+        worker_status.transition_feature_process_status,
+        FEATURE_PROCESS_STATUS_INDEX=index,
+        read_feature_process_status=read,
+    )
     assert read(state)['global']['pending'] == 1
     assert transition(state, task, 'started')['global']['running'] == 1
     assert transition(state, task, 'computed')['global']['completed'] == 1
@@ -200,6 +227,12 @@ def test_worker_status_lock_and_accounting():
 
 def test_notification_header_includes_exact_run_and_mode():
     message = notifications.build_telegram_combination_header(
-        'PCA Components', 'RF', .25, True, True, 2, parse_persisted_experiment_run_value=lambda v, _: int(v),
+        'PCA Components',
+        'RF',
+        0.25,
+        True,
+        True,
+        2,
+        parse_persisted_experiment_run_value=lambda v, _: int(v),
     )
     assert message == 'Run 2 - PCA - Optimized Hyperparameters - Training Augmentation Ratio = 0.25 - RF'

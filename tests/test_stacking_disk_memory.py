@@ -1,4 +1,5 @@
 """Regression checks for lossless disk-backed training storage (no large dataset)."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,14 +10,22 @@ import pandas as pd
 from joblib import dump, load
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler
-from utils.stacking.disk_arrays import DiskSyntheticSource, allocate_matrix, copy_matrix, close_matrix, merge_scaled_training
+from utils.stacking.disk_arrays import (
+    DiskSyntheticSource,
+    allocate_matrix,
+    copy_matrix,
+    close_matrix,
+    merge_scaled_training,
+)
 from utils.stacking.disk_forest import DiskForestTrees, append_tree, load_classifier_bundle, write_disk_forest_bundle
 
 
 class DiskMemoryTests(unittest.TestCase):
     def test_candidate_pool_and_chunked_scaling_match_eager(self):
         rng = np.random.RandomState(42)
-        frame = pd.DataFrame({'b': rng.normal(size=203), 'a': rng.randint(0, 100, 203), 'label': ['a', 'b', 'c'] * 67 + ['a', 'b']})
+        frame = pd.DataFrame(
+            {'b': rng.normal(size=203), 'a': rng.randint(0, 100, 203), 'label': ['a', 'b', 'c'] * 67 + ['a', 'b']}
+        )
         columns = ['a', 'b']
         original = rng.normal(size=(151, 2))
         scaler = StandardScaler().fit(original)
@@ -24,12 +33,15 @@ class DiskMemoryTests(unittest.TestCase):
         positions = rng.choice(len(frame), 77, replace=False)
         expected = np.concatenate((scaled, scaler.transform(frame.iloc[positions][columns].to_numpy(copy=False))))
         with tempfile.TemporaryDirectory() as tmp:
-            directory = Path(tmp) / 'pool'; directory.mkdir()
+            directory = Path(tmp) / 'pool'
+            directory.mkdir()
             source = DiskSyntheticSource(frame, columns, directory, chunk_rows=13)
             try:
                 np.testing.assert_array_equal(source.labels, frame.label.to_numpy())
                 np.testing.assert_array_equal(source.matrix, frame[columns].to_numpy())
-                merged = merge_scaled_training(scaled, source.matrix, positions, scaler, Path(tmp) / 'merged.dat', chunk_rows=17)
+                merged = merge_scaled_training(
+                    scaled, source.matrix, positions, scaler, Path(tmp) / 'merged.dat', chunk_rows=17
+                )
                 try:
                     np.testing.assert_array_equal(merged, expected)
                     self.assertEqual(merged.dtype, expected.dtype)
@@ -47,7 +59,8 @@ class DiskMemoryTests(unittest.TestCase):
 
     def test_existing_file_is_not_removed_on_allocation_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'existing.dat'; path.write_bytes(b'preserve')
+            path = Path(tmp) / 'existing.dat'
+            path.write_bytes(b'preserve')
             with self.assertRaises(FileExistsError):
                 allocate_matrix(path, (2, 3), np.float64)
             self.assertEqual(path.read_bytes(), b'preserve')
@@ -55,28 +68,36 @@ class DiskMemoryTests(unittest.TestCase):
     def test_forest_seeds_predictions_and_artifact_roundtrip(self):
         rng = np.random.RandomState(8)
         X = rng.normal(size=(600, 7)).astype(np.float32)
-        y = rng.randint(0, 3, size=len(X)); weights = rng.uniform(.2, 2, len(X))
+        y = rng.randint(0, 3, size=len(X))
+        weights = rng.uniform(0.2, 2, len(X))
         for seed, weight_mode in [(42, None), (43, 'balanced_subsample')]:
             with self.subTest(seed=seed, weight_mode=weight_mode), tempfile.TemporaryDirectory() as tmp:
                 params = dict(n_estimators=9, n_jobs=1, random_state=seed, class_weight=weight_mode)
                 reference = RandomForestClassifier(**params).fit(X, y, sample_weight=weights)
                 actual = RandomForestClassifier(**params)
-                owner = Path(tmp) / 'training'; owner.mkdir(); path = owner / 'trees.zip'
+                owner = Path(tmp) / 'training'
+                owner.mkdir()
+                path = owner / 'trees.zip'
                 tree_rng = np.random.RandomState(seed)
-                with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as archive:
+                with zipfile.ZipFile(
+                    path, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True
+                ) as archive:
                     for i in range(params['n_estimators']):
                         actual.set_params(n_estimators=1, warm_start=False, random_state=tree_rng)
                         actual.fit(X, y, sample_weight=weights)
                         self.assertEqual(actual.estimators_[0].random_state, reference.estimators_[i].random_state)
-                        append_tree(archive, i, actual.estimators_[0]); actual.estimators_.clear()
+                        append_tree(archive, i, actual.estimators_[0])
+                        actual.estimators_.clear()
                 actual.set_params(**params)
                 actual.estimators_ = DiskForestTrees(path, params['n_estimators'], owner)
                 try:
                     self.assertEqual(actual.get_params(), reference.get_params())
-                    for a,b in zip(actual.estimators_, reference.estimators_):
+                    for a, b in zip(actual.estimators_, reference.estimators_):
                         np.testing.assert_array_equal(a.tree_.value, b.tree_.value)
                         for field in a.tree_.__getstate__()['nodes'].dtype.names:
-                            np.testing.assert_array_equal(a.tree_.__getstate__()['nodes'][field], b.tree_.__getstate__()['nodes'][field])
+                            np.testing.assert_array_equal(
+                                a.tree_.__getstate__()['nodes'][field], b.tree_.__getstate__()['nodes'][field]
+                            )
                     np.testing.assert_array_equal(actual.predict_proba(X), reference.predict_proba(X))
                     np.testing.assert_array_equal(actual.predict(X), reference.predict(X))
                     artifact = Path(tmp) / 'new.joblib'
@@ -93,14 +114,17 @@ class DiskMemoryTests(unittest.TestCase):
                 finally:
                     restored['model'].estimators_.close()
                 self.assertTrue(artifact.is_file())
-                legacy = Path(tmp) / 'legacy.joblib'; dump({'model': reference}, legacy, compress=3)
+                legacy = Path(tmp) / 'legacy.joblib'
+                dump({'model': reference}, legacy, compress=3)
                 np.testing.assert_array_equal(load_classifier_bundle(legacy)['model'].predict(X), reference.predict(X))
 
     def test_missing_tree_archive_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'empty.zip'
-            with zipfile.ZipFile(path, 'w'): pass
-            with self.assertRaises(ValueError): DiskForestTrees(path, 1)
+            with zipfile.ZipFile(path, 'w'):
+                pass
+            with self.assertRaises(ValueError):
+                DiskForestTrees(path, 1)
 
 
 class ProductionIntegrationTests(unittest.TestCase):
@@ -110,7 +134,24 @@ class ProductionIntegrationTests(unittest.TestCase):
         except ModuleNotFoundError as exc:
             # Run the independent helper tests in lightweight environments; the
             # full dependency environment must execute these integration tests.
-            if exc.name in {'arff', 'dataframe_image', 'lime', 'colorama', 'tensorflow', 'shap', 'pytorch_tabnet', 'optuna', 'lightgbm', 'xgboost', 'torch', 'torchvision', 'imblearn', 'telegram', 'flaml', 'pyarrow'}:
+            if exc.name in {
+                'arff',
+                'dataframe_image',
+                'lime',
+                'colorama',
+                'tensorflow',
+                'shap',
+                'pytorch_tabnet',
+                'optuna',
+                'lightgbm',
+                'xgboost',
+                'torch',
+                'torchvision',
+                'imblearn',
+                'telegram',
+                'flaml',
+                'pyarrow',
+            }:
                 self.skipTest(f'Optional project dependency unavailable: {exc.name}')
             raise
         self.stacking = stacking
@@ -123,9 +164,20 @@ class ProductionIntegrationTests(unittest.TestCase):
         params = dict(n_estimators=7, n_jobs=1, random_state=42)
         config = {'stacking': {'memory_management': {'disk_forest_min_train_nbytes': 0}}}
         reference = RandomForestClassifier(**params).fit(X, y)
-        with tempfile.TemporaryDirectory() as root, mock.patch.object(s, 'create_feature_process_temp_directory', side_effect=lambda *a, **k: tempfile.mkdtemp(dir=root)), mock.patch.object(s, 'write_memory_phase_event'), mock.patch.object(s, 'build_training_progress'):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(
+            s, 'create_feature_process_temp_directory', side_effect=lambda *a, **k: tempfile.mkdtemp(dir=root)
+        ), mock.patch.object(s, 'write_memory_phase_event'), mock.patch.object(s, 'build_training_progress'):
             actual = RandomForestClassifier(**params)
-            s.fit_classifier_with_progress(actual, X, y, 'Full Features', 'Random Forest', config=config, augmentation_ratio=.25, forest_dataset_file='fixture')
+            s.fit_classifier_with_progress(
+                actual,
+                X,
+                y,
+                'Full Features',
+                'Random Forest',
+                config=config,
+                augmentation_ratio=0.25,
+                forest_dataset_file='fixture',
+            )
             try:
                 np.testing.assert_array_equal(actual.predict_proba(X), reference.predict_proba(X))
                 np.testing.assert_array_equal(actual.predict(X), reference.predict(X))
@@ -136,7 +188,17 @@ class ProductionIntegrationTests(unittest.TestCase):
             failed = RandomForestClassifier(**params)
             calls = iter([False, True])
             with self.assertRaises(s.RuntimeSkipRequested):
-                s.fit_classifier_with_progress(failed, X, y, 'Full Features', 'Random Forest', config=config, augmentation_ratio=.25, forest_dataset_file='fixture', cancellation_checker=lambda: next(calls))
+                s.fit_classifier_with_progress(
+                    failed,
+                    X,
+                    y,
+                    'Full Features',
+                    'Random Forest',
+                    config=config,
+                    augmentation_ratio=0.25,
+                    forest_dataset_file='fixture',
+                    cancellation_checker=lambda: next(calls),
+                )
             self.assertEqual(list(Path(root).iterdir()), [])
             self.assertEqual(failed.get_params(), reference.get_params())
 
@@ -165,7 +227,7 @@ class ProductionIntegrationTests(unittest.TestCase):
                     'Full Features',
                     'Random Forest',
                     config=config,
-                    augmentation_ratio=.25,
+                    augmentation_ratio=0.25,
                     forest_dataset_file='fixture',
                 )
                 create_directory.assert_not_called()
@@ -174,10 +236,13 @@ class ProductionIntegrationTests(unittest.TestCase):
     def test_real_split_scaler_matches_original_eager_operations(self):
         from sklearn.model_selection import train_test_split
         from sklearn.preprocessing import LabelEncoder
+
         s = self.stacking
         rng = np.random.RandomState(21)
         labels = pd.Series(['a', 'b', 'c'] * 100)
-        train, test = train_test_split(np.arange(len(labels)), test_size=.2, random_state=42, stratify=labels.to_numpy())
+        train, test = train_test_split(
+            np.arange(len(labels)), test_size=0.2, random_state=42, stratify=labels.to_numpy()
+        )
         metadata = pd.DataFrame({'source_file': ['fixture'] * len(labels), 'row_order': np.arange(len(labels))})
         for dtype in (np.float32, np.float64, np.int64):
             values = (rng.normal(size=(len(labels), 5)) * 100).astype(dtype)
@@ -187,7 +252,9 @@ class ProductionIntegrationTests(unittest.TestCase):
             encoder = LabelEncoder().fit(labels.to_numpy()[train])
             for meta in (None, metadata):
                 with mock.patch.object(s, 'write_memory_phase_event'), mock.patch.object(s, 'verbose_output'):
-                    result = s.scale_and_split(pd.DataFrame(values), labels, config={'evaluation': {'random_state': 42}}, row_metadata=meta)
+                    result = s.scale_and_split(
+                        pd.DataFrame(values), labels, config={'evaluation': {'random_state': 42}}, row_metadata=meta
+                    )
                 np.testing.assert_array_equal(result[0], expected_train)
                 np.testing.assert_array_equal(result[1], expected_test)
                 np.testing.assert_array_equal(result[2], encoder.transform(labels.to_numpy()[train]))

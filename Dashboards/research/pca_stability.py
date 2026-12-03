@@ -61,6 +61,7 @@ def stability_analyses(documents):
             "principal_angle_degrees",
             "scatter",
             "comparison",
-            "Compare identical preprocessing and feature scaling; zero angle means shared direction. Different files alone do not prove independent fits.",
+            "Compare identical preprocessing and feature scaling; zero angle means shared direction. Different files"
+            " alone do not prove independent fits.",
         )
     ]

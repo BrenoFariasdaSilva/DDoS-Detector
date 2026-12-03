@@ -12,9 +12,7 @@ def correlation_analyses(frame, raw=None):
     if not isinstance(raw, dict) or not isinstance(raw.get("classes"), list):
         return output
     for index, record in enumerate(raw["classes"]):
-        if not isinstance(record, dict) or not isinstance(
-            record.get("correlation_matrices"), dict
-        ):
+        if not isinstance(record, dict) or not isinstance(record.get("correlation_matrices"), dict):
             continue
         value = record["correlation_matrices"]
         names = value.get("features")
@@ -56,7 +54,10 @@ def correlation_analyses(frame, raw=None):
                     index_name,
                     index_name,
                     "matrix",
-                    note="Generated collapsed dimensions use the producer's zero-association diagnostic convention, not defined Pearson correlations.",
+                    note=(
+                        "Generated collapsed dimensions use the producer's zero-association diagnostic convention, not"
+                        " defined Pearson correlations."
+                    ),
                 )
             )
     return output

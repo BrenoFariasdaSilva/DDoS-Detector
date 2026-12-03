@@ -66,9 +66,7 @@ class StackingMemoryIntegrationTests(unittest.TestCase):
     def test_identity_only_augmented_cache_cannot_skip_source_provenance(self):
         metadata = {"Full Features": {"feature_count": 2, "feature_names": ["a", "b"]}}
         plan = [("Full Features", False, 0.25, "Random Forest")]
-        task = stacking.build_feature_process_plan(
-            plan, metadata, 100, "/tmp/fixture", "combined_files", 1
-        )[0]
+        task = stacking.build_feature_process_plan(plan, metadata, 100, "/tmp/fixture", "combined_files", 1)[0]
         key = stacking.build_resume_cache_key(
             task["execution_mode"],
             task["data_source_label"],

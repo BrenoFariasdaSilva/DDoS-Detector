@@ -158,11 +158,15 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
     parser.set_defaults(enable_explainability=None)
     model_recovery_group = parser.add_mutually_exclusive_group()  # Prevent contradictory recovery overrides.
     model_recovery_group.add_argument(  # Add the explicit historical recovery enable flag.
-        "--enable-model-recovery", dest="enable_model_recovery", action="store_true",
+        "--enable-model-recovery",
+        dest="enable_model_recovery",
+        action="store_true",
         help="Enable historical persisted-model recovery for missing recoverable metrics and artifacts",
     )
     model_recovery_group.add_argument(  # Add the explicit default recovery disable flag.
-        "--disable-model-recovery", dest="enable_model_recovery", action="store_false",
+        "--disable-model-recovery",
+        dest="enable_model_recovery",
+        action="store_false",
         help="Disable historical persisted-model recovery (default)",
     )
     parser.set_defaults(enable_model_recovery=False)  # Disable historical model recovery unless explicitly enabled.
@@ -182,7 +186,8 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
     parser.set_defaults(keep_trained_models=None)
     maintenance_group = parser.add_mutually_exclusive_group()
     maintenance_group.add_argument(
-        '--cache-statistics-only', action='store_true',
+        '--cache-statistics-only',
+        action='store_true',
         help='Refresh reports for all cached runs in the explicit dataset output directory; do not train',
     )
     maintenance_group.add_argument(
@@ -232,7 +237,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         help=(
             "Skip combinations by shell-quoted rule because '&' and '||' are shell operators; '&' means "
             "all terms match, '||' means either clause matches, missing dimensions are wildcards, "
-            'augmentation uses 0-100 with 0 off, repeat option for multiple rules'
+            "augmentation uses 0-100 with 0 off, repeat option for multiple rules"
         ),
     )  # Add repeatable skip-rule CLI override.
     parser.add_argument(
@@ -279,12 +284,18 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         ("--sort-pending-by-metrics", "metrics", "weighted F1, then accuracy"),
     ):
         pending_sort_group.add_argument(
-            flag, dest="pending_metric_sort", action="store_const", const=choice,
+            flag,
+            dest="pending_metric_sort",
+            action="store_const",
+            const=choice,
             help=f"Sort pending classifiers by current-run cached {description}",
         )
     pending_sort_group.add_argument(
-        "--no-sort-pending-by-metrics", dest="pending_metric_sort",
-        action="store_const", const="disabled", help="Disable pending metric ordering",
+        "--no-sort-pending-by-metrics",
+        dest="pending_metric_sort",
+        action="store_const",
+        const="disabled",
+        help="Disable pending metric ordering",
     )
     # Leave config.yaml in control when neither pending-sort flag is supplied
     parser.set_defaults(sort_pending_by_elapsed_time=None)
@@ -347,10 +358,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         type=str,
         default=None,
         dest='feature_sets',
-        help=(
-            'Comma-separated feature set strategies to enable: full,pca,rfe,ga,extra_trees (overrides '
-            'config toggles)'
-        ),
+        help='Comma-separated feature set strategies to enable: full,pca,rfe,ga,extra_trees (overrides config toggles)',
     )  # Feature set strategies CLI override
     parser.add_argument(
         '--features',
@@ -447,12 +455,16 @@ def apply_execution_overrides(config, cli_args):
     # Feature selection method toggle CLI override
     if hasattr(cli_args, "enable_feature_selection") and cli_args.enable_feature_selection is not None:
         # Apply feature selection toggle override
-        config.setdefault("stacking", {}).setdefault("methods", {})["feature_selection"] = cli_args.enable_feature_selection
+        config.setdefault("stacking", {}).setdefault("methods", {})[
+            "feature_selection"
+        ] = cli_args.enable_feature_selection
 
     # Hyperparameter optimization method toggle CLI override
     if hasattr(cli_args, "enable_hyperparameters") and cli_args.enable_hyperparameters is not None:
         # Apply hyperparameter optimization toggle override
-        config.setdefault("stacking", {}).setdefault("methods", {})["hyperparameter_optimization"] = cli_args.enable_hyperparameters
+        config.setdefault("stacking", {}).setdefault("methods", {})[
+            "hyperparameter_optimization"
+        ] = cli_args.enable_hyperparameters
 
     # Stacking classifier evaluation toggle CLI override
     if hasattr(cli_args, "enable_stacking") and cli_args.enable_stacking is not None:
@@ -482,7 +494,15 @@ def apply_execution_overrides(config, cli_args):
         )
 
 
-def apply_resource_and_cache_overrides(config, cli_args, validate_feature_extraction_n_jobs, validate_feature_set_workers, validate_cached_rerun_count, validate_experiment_runs, validate_training_progress_interval_minutes):
+def apply_resource_and_cache_overrides(
+    config,
+    cli_args,
+    validate_feature_extraction_n_jobs,
+    validate_feature_set_workers,
+    validate_cached_rerun_count,
+    validate_experiment_runs,
+    validate_training_progress_interval_minutes,
+):
     """Apply profiling, resource and cache controls in legacy order."""
     gb_performance = config.setdefault("stacking", {}).setdefault("gradient_boosting_performance", {})
     if getattr(cli_args, "gb_profile_dir", None) is not None:
@@ -501,14 +521,18 @@ def apply_resource_and_cache_overrides(config, cli_args, validate_feature_extrac
     # Feature extraction n_jobs CLI override.
     if hasattr(cli_args, "feature_extraction_n_jobs") and cli_args.feature_extraction_n_jobs is not None:
         # Validate the independent CLI value.
-        validated_feature_extraction_n_jobs = validate_feature_extraction_n_jobs(cli_args.feature_extraction_n_jobs, "--feature-extraction-n-jobs")
+        validated_feature_extraction_n_jobs = validate_feature_extraction_n_jobs(
+            cli_args.feature_extraction_n_jobs, "--feature-extraction-n-jobs"
+        )
         # Apply the feature extraction override without changing classifier n_jobs.
         config.setdefault("evaluation", {})["feature_extraction_n_jobs"] = validated_feature_extraction_n_jobs
 
     # Persistent feature-set process CLI override
     if hasattr(cli_args, "feature_set_workers") and cli_args.feature_set_workers is not None:
         # Apply the validated CLI process mapping
-        config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(cli_args.feature_set_workers, "--feature-set-workers")
+        config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(
+            cli_args.feature_set_workers, "--feature-set-workers"
+        )
 
     # Skip-combination CLI replacement override.
     if hasattr(cli_args, "skip_combination") and cli_args.skip_combination is not None:
@@ -533,7 +557,9 @@ def apply_resource_and_cache_overrides(config, cli_args, validate_feature_extrac
     # Cached rerun CLI override
     if hasattr(cli_args, "rerun_cached_experiments") and cli_args.rerun_cached_experiments is not None:
         # Apply explicit cache-driven rerun count
-        config.setdefault("stacking", {})["rerun_cached_experiments"] = validate_cached_rerun_count(cli_args.rerun_cached_experiments)
+        config.setdefault("stacking", {})["rerun_cached_experiments"] = validate_cached_rerun_count(
+            cli_args.rerun_cached_experiments
+        )
 
     has_max_cli = hasattr(cli_args, "max_cached_experiments")  # Detect cached-run cap CLI attribute.
     has_max_cli = has_max_cli and cli_args.max_cached_experiments is not None  # Detect explicit cap value.
@@ -544,12 +570,21 @@ def apply_resource_and_cache_overrides(config, cli_args, validate_feature_extrac
 
     if hasattr(cli_args, "experiment_runs") and cli_args.experiment_runs is not None:  # Repeated-run CLI override
         # Apply the validated CLI-over-YAML run count.
-        config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(cli_args.experiment_runs, "--experiment-runs")
+        config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(
+            cli_args.experiment_runs, "--experiment-runs"
+        )
 
     # Training progress interval CLI override
-    if hasattr(cli_args, "training_progress_interval_minutes") and cli_args.training_progress_interval_minutes is not None:
+    if (
+        hasattr(cli_args, "training_progress_interval_minutes")
+        and cli_args.training_progress_interval_minutes is not None
+    ):
         # Apply the validated CLI-over-YAML interval.
-        config.setdefault("evaluation", {})["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(cli_args.training_progress_interval_minutes, "--training-progress-interval-minutes")
+        config.setdefault("evaluation", {})["training_progress_interval_minutes"] = (
+            validate_training_progress_interval_minutes(
+                cli_args.training_progress_interval_minutes, "--training-progress-interval-minutes"
+            )
+        )
 
 
 def apply_feature_and_memory_overrides(config, cli_args):
@@ -606,7 +641,9 @@ def apply_feature_and_memory_overrides(config, cli_args):
     # Memory watcher threshold CLI override
     if hasattr(cli_args, "memory_watch_threshold_percent") and cli_args.memory_watch_threshold_percent is not None:
         # Apply watcher system threshold override
-        config.setdefault("memory_watcher", {})["system_memory_threshold_percent"] = cli_args.memory_watch_threshold_percent
+        config.setdefault("memory_watcher", {})[
+            "system_memory_threshold_percent"
+        ] = cli_args.memory_watch_threshold_percent
 
     # Optional tracemalloc CLI toggle
     if hasattr(cli_args, "enable_memory_tracemalloc") and cli_args.enable_memory_tracemalloc:
@@ -716,9 +753,26 @@ def apply_stacking_only_mode(config):
     if not stacking_config.get("stacking_only", False):  # Preserve normal pipeline behavior when the mode is inactive.
         return config  # Return the unchanged merged configuration.
     # Disable every optional pipeline stage and force stacking evaluation.
-    stacking_config.setdefault("methods", {}).update({"augmentation": False, "automl": False, "feature_selection": False, "hyperparameter_optimization": False, "stacking": True})
+    stacking_config.setdefault("methods", {}).update(
+        {
+            "augmentation": False,
+            "automl": False,
+            "feature_selection": False,
+            "hyperparameter_optimization": False,
+            "stacking": True,
+        }
+    )
     # Restrict evaluation to the unmodified full feature set.
-    stacking_config.setdefault("feature_sets_config", {}).update({"use_full": True, "use_pca": False, "use_rfe": False, "use_ga": False, "use_extra_trees": False, "explicit_features": []})
+    stacking_config.setdefault("feature_sets_config", {}).update(
+        {
+            "use_full": True,
+            "use_pca": False,
+            "use_rfe": False,
+            "use_ga": False,
+            "use_extra_trees": False,
+            "explicit_features": [],
+        }
+    )
     # Prevent augmented test evaluation in isolated stacking mode.
     config.setdefault("execution", {})["test_data_augmentation"] = False
     # Prevent explainability work after the requested classifier evaluation.
@@ -743,7 +797,15 @@ def apply_automl_only_mode(config):
         # Require one isolated execution path.
         raise ValueError("stacking.stacking_only and stacking.automl_only cannot both be true")
     # Disable the regular grid and retain only AutoML.
-    stacking_config.setdefault("methods", {}).update({"augmentation": False, "automl": True, "feature_selection": False, "hyperparameter_optimization": False, "stacking": False})
+    stacking_config.setdefault("methods", {}).update(
+        {
+            "augmentation": False,
+            "automl": True,
+            "feature_selection": False,
+            "hyperparameter_optimization": False,
+            "stacking": False,
+        }
+    )
     # Prevent augmented test evaluation in isolated AutoML mode.
     config.setdefault("execution", {})["test_data_augmentation"] = False
     config.setdefault("explainability", {})["enabled"] = False  # Prevent regular classifier explainability work.

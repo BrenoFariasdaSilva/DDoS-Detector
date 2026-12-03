@@ -12,9 +12,14 @@ from utils import runtime_timing
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, None), (True, 1.0), (12.5, 12.5), ("12", None),
-     (datetime.timedelta(seconds=-2), -2.0),
-     (datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc), 0.0)],
+    [
+        (None, None),
+        (True, 1.0),
+        (12.5, 12.5),
+        ("12", None),
+        (datetime.timedelta(seconds=-2), -2.0),
+        (datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc), 0.0),
+    ],
 )
 def test_seconds(value, expected):
     assert runtime_timing.to_seconds(value) == expected
@@ -22,9 +27,16 @@ def test_seconds(value, expected):
 
 @pytest.mark.parametrize(
     ("start", "end", "expected"),
-    [(0, None, "0s"), (59.9, None, "59s"), (60, None, "1m 0s"),
-     (3601, None, "1h 0m 1s"), (-90061.9, None, "1d 1h 1m 1s"),
-     ("10", "71", "1m 1s"), (20, 5, "15s"), ("bad", None, "0s")],
+    [
+        (0, None, "0s"),
+        (59.9, None, "59s"),
+        (60, None, "1m 0s"),
+        (3601, None, "1h 0m 1s"),
+        (-90061.9, None, "1d 1h 1m 1s"),
+        ("10", "71", "1m 1s"),
+        (20, 5, "15s"),
+        ("bad", None, "0s"),
+    ],
 )
 def test_execution_time(start, end, expected):
     assert runtime_timing.calculate_execution_time(start, end) == expected
@@ -46,17 +58,17 @@ def test_duration_fallback_and_exception_contract():
 
 def test_eta_uses_explicit_timezone_and_rolls_over_midnight():
     clock = Mock(wraps=datetime)
-    clock.datetime.now.return_value = datetime.datetime(
-        2026, 12, 2, 23, 59, tzinfo=ZoneInfo("America/Sao_Paulo")
+    clock.datetime.now.return_value = datetime.datetime(2026, 12, 2, 23, 59, tzinfo=ZoneInfo("America/Sao_Paulo"))
+    options = {"datetime_module": clock, "zone_info": ZoneInfo, "timezone_name": "America/Sao_Paulo"}
+    assert (
+        runtime_timing.format_estimated_finish_time_suffix(120, **options)
+        == " | Estimated Finish Time: 00h:01m-03/12/2026"
     )
-    options = {"datetime_module": clock, "zone_info": ZoneInfo,
-               "timezone_name": "America/Sao_Paulo"}
-    assert runtime_timing.format_estimated_finish_time_suffix(
-        120, **options
-    ) == " | Estimated Finish Time: 00h:01m-03/12/2026"
     clock.datetime.now.assert_called_once_with(ZoneInfo("America/Sao_Paulo"))
     for value in (None, -1, math.nan, math.inf, "invalid"):
         assert runtime_timing.format_estimated_finish_time_suffix(value, **options) == ""
+
+
 def path_callbacks():
     """Build caller-like dependencies without importing ML entry points."""
     from functools import partial
@@ -69,10 +81,8 @@ def path_callbacks():
     colors = SimpleNamespace(GREEN="", CYAN="", RED="", YELLOW="")
     options = {"verbose_output": output, "colors": colors, "style": style}
     entry = partial(dataset_paths.resolve_entry_with_trailing_space, **options)
-    full = partial(dataset_paths.resolve_full_trailing_space_path,
-                   resolve_entry_with_trailing_space=entry, **options)
-    verify = partial(dataset_paths.verify_filepath_exists,
-                     resolve_full_trailing_space_path=full, **options)
+    full = partial(dataset_paths.resolve_full_trailing_space_path, resolve_entry_with_trailing_space=entry, **options)
+    verify = partial(dataset_paths.verify_filepath_exists, resolve_full_trailing_space_path=full, **options)
     return entry, full, verify, output
 
 
@@ -117,22 +127,37 @@ def test_path_rename_failure_keeps_original(tmp_path, monkeypatch):
     assert entry(str(tmp_path), path.name, "file") == str(path)
     assert path.exists()
     assert "Failed to rename" in output.call_args.kwargs["true_string"]
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(1.23459, "1.2345"), (-1.23459, "-1.2345"), ("2.5", "2.5000"),
-     (-0.00001, "0.0000"), (None, None), (math.nan, None), (math.inf, None),
-     ("bad", None), (True, "1.0000")],
+    [
+        (1.23459, "1.2345"),
+        (-1.23459, "-1.2345"),
+        ("2.5", "2.5000"),
+        (-0.00001, "0.0000"),
+        (None, None),
+        (math.nan, None),
+        (math.inf, None),
+        ("bad", None),
+        (True, "1.0000"),
+    ],
 )
 def test_truncate_value(value, expected):
     from utils.numeric_formatting import truncate_value
 
     assert truncate_value(value) == expected
+
+
 @pytest.mark.parametrize(
     ("path", "expected"),
-    [("/repo/Datasets/CICDDoS2019/01-12/file.csv", "CICDDoS2019"),
-     ("/Datasets/LATAM DDoS IoT", "LATAM DDoS IoT"),
-     ("/Datasets/", ""), ("Datasets/test.csv", "test.csv"),
-     ("/tmp/folder/", "")],
+    [
+        ("/repo/Datasets/CICDDoS2019/01-12/file.csv", "CICDDoS2019"),
+        ("/Datasets/LATAM DDoS IoT", "LATAM DDoS IoT"),
+        ("/Datasets/", ""),
+        ("Datasets/test.csv", "test.csv"),
+        ("/tmp/folder/", ""),
+    ],
 )
 def test_dataset_name(path, expected):
     from utils.run_metadata import get_dataset_name
@@ -142,9 +167,12 @@ def test_dataset_name(path, expected):
 
 @pytest.mark.parametrize(
     ("system", "output", "expected"),
-    [("Windows", b"Name\nTest CPU\n", "Test CPU"),
-     ("Darwin", b"Apple M1\n", "Apple M1"), ("Other", b"", "Unknown"),
-     ("Windows", b"malformed", "Unknown")],
+    [
+        ("Windows", b"Name\nTest CPU\n", "Test CPU"),
+        ("Darwin", b"Apple M1\n", "Apple M1"),
+        ("Other", b"", "Unknown"),
+        ("Windows", b"malformed", "Unknown"),
+    ],
 )
 def test_hardware_metadata(monkeypatch, system, output, expected):
     import psutil
@@ -156,11 +184,12 @@ def test_hardware_metadata(monkeypatch, system, output, expected):
     command = Mock(return_value=output)
     monkeypatch.setattr(run_metadata.subprocess, "check_output", command)
     monkeypatch.setattr(psutil, "cpu_count", Mock(return_value=4))
-    monkeypatch.setattr(psutil, "virtual_memory", Mock(
-        return_value=Mock(total=8 * 1024**3)
-    ))
+    monkeypatch.setattr(psutil, "virtual_memory", Mock(return_value=Mock(total=8 * 1024**3)))
     assert run_metadata.get_hardware_specifications(psutil) == {
-        "cpu_model": expected, "cores": 4, "ram_gb": 8.0, "os": f"{system} test"
+        "cpu_model": expected,
+        "cores": 4,
+        "ram_gb": 8.0,
+        "os": f"{system} test",
     }
     if system == "Darwin":
         command.assert_called_once_with(["sysctl", "-n", "machdep.cpu.brand_string"])
@@ -177,12 +206,12 @@ def test_linux_hardware_metadata(monkeypatch):
     from utils import run_metadata
 
     monkeypatch.setattr(run_metadata.platform, "system", lambda: "Linux")
-    monkeypatch.setattr(
-        run_metadata, "open", mock_open(read_data="model name : Test CPU\n"), raising=False
-    )
+    monkeypatch.setattr(run_metadata, "open", mock_open(read_data="model name : Test CPU\n"), raising=False)
     assert run_metadata.get_hardware_specifications(psutil)["cpu_model"] == "Test CPU"
     monkeypatch.setattr(run_metadata, "open", Mock(side_effect=OSError))
     assert run_metadata.get_hardware_specifications(psutil)["cpu_model"] == "Unknown"
+
+
 def test_figure_export_resizes_and_closes():
     from utils.figure_export import ensure_figure_min_4k_and_save
 

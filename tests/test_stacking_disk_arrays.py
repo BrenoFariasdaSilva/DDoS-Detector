@@ -33,9 +33,7 @@ class DiskArrayTests(unittest.TestCase):
         scaler = StandardScaler().fit(original)
         scaled = scaler.transform(original)
         positions = rng.choice(len(frame), 77, replace=False)
-        expected = np.concatenate(
-            (scaled, scaler.transform(frame.iloc[positions][columns].to_numpy(copy=False)))
-        )
+        expected = np.concatenate((scaled, scaler.transform(frame.iloc[positions][columns].to_numpy(copy=False))))
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "pool"
@@ -55,9 +53,7 @@ class DiskArrayTests(unittest.TestCase):
                 try:
                     np.testing.assert_array_equal(merged, expected)
                     self.assertEqual(merged.dtype, expected.dtype)
-                    cast = copy_matrix(
-                        merged, Path(tmp) / "cast.dat", dtype=np.float32, chunk_rows=11
-                    )
+                    cast = copy_matrix(merged, Path(tmp) / "cast.dat", dtype=np.float32, chunk_rows=11)
                     try:
                         np.testing.assert_array_equal(cast, expected.astype(np.float32))
                         self.assertTrue(cast.flags.c_contiguous)
@@ -80,9 +76,7 @@ class DiskArrayTests(unittest.TestCase):
     def test_partial_owned_file_is_removed_when_preallocation_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "owned.dat"
-            with mock.patch(
-                "utils.stacking.disk_arrays.os.posix_fallocate", side_effect=OSError("full"), create=True
-            ):
+            with mock.patch("utils.stacking.disk_arrays.os.posix_fallocate", side_effect=OSError("full"), create=True):
                 with self.assertRaises(OSError):
                     allocate_matrix(path, (2, 3), np.float64)
             self.assertFalse(path.exists())

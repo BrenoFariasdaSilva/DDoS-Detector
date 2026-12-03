@@ -80,20 +80,22 @@ CHARTS = {
             "removed_zero_variance_features",
         ),
     ),
-    "ga": SELECTION_CHARTS
-    + (
-        ChartSpec(
-            "Test F1 across GA runs",
-            "run_index",
-            "test_f1_score",
-            "model",
-        ),
-        ChartSpec(
-            "GA elapsed time across runs",
-            "run_index",
-            "elapsed_run_time",
-            "model",
-        ),
+    "ga": (
+        SELECTION_CHARTS
+        + (
+            ChartSpec(
+                "Test F1 across GA runs",
+                "run_index",
+                "test_f1_score",
+                "model",
+            ),
+            ChartSpec(
+                "GA elapsed time across runs",
+                "run_index",
+                "elapsed_run_time",
+                "model",
+            ),
+        )
     ),
     "hpo": (
         ChartSpec("Best CV F1", "model", "best_cv_f1_score"),
@@ -124,46 +126,50 @@ CHARTS = {
             "model",
         ),
     ),
-    "pca": SELECTION_CHARTS
-    + (
-        ChartSpec(
-            "Components versus explained variance",
-            "n_components",
-            "explained_variance",
-            "model",
-        ),
-        ChartSpec(
-            "Components versus test F1",
-            "n_components",
-            "test_f1_score",
-            "model",
-        ),
-        ChartSpec(
-            "Components versus extraction time",
-            "n_components",
-            "feature_extraction_time_s",
-            "model",
-        ),
+    "pca": (
+        SELECTION_CHARTS
+        + (
+            ChartSpec(
+                "Components versus explained variance",
+                "n_components",
+                "explained_variance",
+                "model",
+            ),
+            ChartSpec(
+                "Components versus test F1",
+                "n_components",
+                "test_f1_score",
+                "model",
+            ),
+            ChartSpec(
+                "Components versus extraction time",
+                "n_components",
+                "feature_extraction_time_s",
+                "model",
+            ),
+        )
     ),
     "rfe": SELECTION_CHARTS,
-    "extra_trees": SELECTION_CHARTS
-    + (
-        ChartSpec(
-            "Feature importance",
-            "feature_name",
-            "extra_trees_importance",
-            "selected",
-        ),
-        ChartSpec(
-            "Importance ranking",
-            "importance_rank",
-            "extra_trees_importance",
-        ),
-        ChartSpec(
-            "Selected feature count",
-            "model",
-            "actual_selected_feature_count",
-        ),
+    "extra_trees": (
+        SELECTION_CHARTS
+        + (
+            ChartSpec(
+                "Feature importance",
+                "feature_name",
+                "extra_trees_importance",
+                "selected",
+            ),
+            ChartSpec(
+                "Importance ranking",
+                "importance_rank",
+                "extra_trees_importance",
+            ),
+            ChartSpec(
+                "Selected feature count",
+                "model",
+                "actual_selected_feature_count",
+            ),
+        )
     ),
     "stacking": (
         ChartSpec(
@@ -341,11 +347,7 @@ def available_charts(
     numeric_columns: set[str],
 ) -> tuple[ChartSpec, ...]:
     """Return only charts supported by the selected artifact."""
-    return tuple(
-        spec
-        for spec in CHARTS.get(producer, ())
-        if spec.x in columns and spec.y in numeric_columns
-    )
+    return tuple(spec for spec in CHARTS.get(producer, ()) if spec.x in columns and spec.y in numeric_columns)
 
 
 def render_producer_charts(
@@ -380,11 +382,7 @@ def render_producer_charts(
 
     color = spec.color
 
-    if (
-        color is None
-        or color not in data.columns
-        or data[color].nunique(dropna=True) > 30
-    ):
+    if color is None or color not in data.columns or data[color].nunique(dropna=True) > 30:
         color = None
 
     data = data.dropna(subset=[spec.x, spec.y])
@@ -408,8 +406,7 @@ def render_producer_charts(
     )
 
     st.caption(
-        "Each point is one persisted observation. "
-        "Distinct experiment configurations are not assumed equivalent."
+        "Each point is one persisted observation. Distinct experiment configurations are not assumed equivalent."
     )
 
     if len(frame) > 5000:

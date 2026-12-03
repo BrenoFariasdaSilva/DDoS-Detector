@@ -5,14 +5,12 @@ import pytest
 
 from utils import run_metadata
 
-
 SPECS = {"cpu_model": "Test CPU", "cores": 6, "ram_gb": 16.0, "os": "Test OS"}
 LABEL = "Test CPU | Cores: 6 | RAM: 16.0 GB | OS: Test OS"
 
 
 def test_canonical_format_and_position():
-    frame = pd.DataFrame({"metric": [0.123456789], "elapsed_time_s": [7],
-                          "label": ["attack"]}, index=[12])
+    frame = pd.DataFrame({"metric": [0.123456789], "elapsed_time_s": [7], "label": ["attack"]}, index=[12])
     result = run_metadata.annotate_hardware(frame, specifications_provider=lambda: SPECS)
     assert list(result) == ["metric", "elapsed_time_s", "Hardware", "label"]
     assert result.loc[12, "Hardware"] == LABEL
@@ -27,7 +25,9 @@ def test_existing_values_are_authoritative(column):
         pytest.fail("Historical metadata must not be probed or overwritten")
 
     result = run_metadata.annotate_hardware(
-        frame, column=column, specifications_provider=forbidden_probe,
+        frame,
+        column=column,
+        specifications_provider=forbidden_probe,
     )
     pd.testing.assert_frame_equal(result, frame)
 
@@ -51,7 +51,8 @@ def test_configured_hardware_aliases_and_order():
     assert field == "hardware"
     assert original == ["dataset", "elapsed_time_s", "score"]
     assert run_metadata.result_hardware_header(["Hardware", "score"], "hardware") == (
-        ["Hardware", "score"], "Hardware",
+        ["Hardware", "score"],
+        "Hardware",
     )
     old = pd.DataFrame({"Hardware": ["host A", None], "metric": [1, 2]})
     aligned = run_metadata.align_hardware_column(old, "hardware")
@@ -71,7 +72,9 @@ def test_conversion_records_host_without_changing_data(tmp_path, monkeypatch):
     frame = pd.DataFrame({"predictor": [1, 2], "label": ["a", "b"]})
     path = tmp_path / "converted.csv"
     conversion_metadata.observed_conversion(
-        lambda data, target: data.to_csv(target, index=False), frame, path,
+        lambda data, target: data.to_csv(target, index=False),
+        frame,
+        path,
     )
     pd.testing.assert_frame_equal(pd.read_csv(path), frame)
     metadata = json.loads(path.with_name("converted.csv.conversion_meta.json").read_text())

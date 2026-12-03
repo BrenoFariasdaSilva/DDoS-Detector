@@ -55,9 +55,7 @@ class GradientWorkerResourceTests(unittest.TestCase):
             self.assertEqual(sampler.sample()["system_cpu_percent"], 50.0)
 
     def test_unavailable_not_zero(self):
-        with patch(
-            "utils.stacking.worker_resources.psutil.Process", side_effect=OSError
-        ):
+        with patch("utils.stacking.worker_resources.psutil.Process", side_effect=OSError):
             sample = WorkerResourceSampler().sample()
         self.assertIsNone(sample["worker_rss_bytes"])
         self.assertIsNone(sample["worker_cpu_percent"])
@@ -116,6 +114,4 @@ class GradientWorkerResourceTests(unittest.TestCase):
                 progress.report_heartbeat()
         self.assertIn("Completed Stages: 0/3", out.getvalue())
         self.assertIn("ETA: 98.0", out.getvalue())
-        self.assertIn(
-            "ETA Source: historical combination runtime estimate", out.getvalue()
-        )
+        self.assertIn("ETA Source: historical combination runtime estimate", out.getvalue())

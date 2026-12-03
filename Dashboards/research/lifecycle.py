@@ -24,9 +24,7 @@ def lifecycle_analyses(frame, raw=None):
         "recorded_utc",
     }.issubset(frame.columns):
         return coordinator
-    data = frame[
-        frame.state.isin(["persistence_verified", "persistence_failed"])
-    ].copy()
+    data = frame[frame.state.isin(["persistence_verified", "persistence_failed"])].copy()
     if data.empty:
         return coordinator
     if data.event_id.duplicated().any():
@@ -40,7 +38,10 @@ def lifecycle_analyses(frame, raw=None):
             "recorded_utc",
             "state",
             "scatter",
-            note="Verified means the producer recovered the row from synchronized caches at event time, not that the row remains valid today. Failure concerns cache persistence only.",
+            note=(
+                "Verified means the producer recovered the row from synchronized caches at event time, not that the row"
+                " remains valid today. Failure concerns cache persistence only."
+            ),
         ),
         Analysis(
             "Cache persistence event counts",

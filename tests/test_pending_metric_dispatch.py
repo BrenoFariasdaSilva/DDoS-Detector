@@ -29,15 +29,32 @@ FEATURE = "Full Features"
 RUN = 3
 ATTACKS = ["BENIGN", "Attack"]
 SOURCE_FUNCTIONS = {
-    "validate_experiment_runs", "validate_cached_rerun_count", "resolve_cached_rerun_count",
-    "parse_persisted_experiment_run_value", "get_current_experiment_run", "derive_experiment_run_seed",
-    "build_experiment_run_config", "resolve_canonical_dataset_identity", "resolve_boolean_value",
-    "has_serialized_value", "safe_load_json", "resolve_persisted_augmentation_ratio", "build_resume_cache_key",
-    "is_lstm_classifier_name", "build_feature_process_plan", "feature_process_cache_result",
-    "build_feature_process_task_runtime_identity", "build_feature_process_result_runtime_identity",
-    "sort_pending_feature_process_tasks_by_elapsed_time", "sort_pending_feature_process_tasks",
-    "partition_feature_process_tasks", "order_sequential_tasks_by_metrics", "build_pending_runtime_estimate_index",
-    "resolve_pending_runtime_estimate", "resolve_runtime_elapsed_seconds", "summarize_runtime_elapsed_seconds",
+    "validate_experiment_runs",
+    "validate_cached_rerun_count",
+    "resolve_cached_rerun_count",
+    "parse_persisted_experiment_run_value",
+    "get_current_experiment_run",
+    "derive_experiment_run_seed",
+    "build_experiment_run_config",
+    "resolve_canonical_dataset_identity",
+    "resolve_boolean_value",
+    "has_serialized_value",
+    "safe_load_json",
+    "resolve_persisted_augmentation_ratio",
+    "build_resume_cache_key",
+    "is_lstm_classifier_name",
+    "build_feature_process_plan",
+    "feature_process_cache_result",
+    "build_feature_process_task_runtime_identity",
+    "build_feature_process_result_runtime_identity",
+    "sort_pending_feature_process_tasks_by_elapsed_time",
+    "sort_pending_feature_process_tasks",
+    "partition_feature_process_tasks",
+    "order_sequential_tasks_by_metrics",
+    "build_pending_runtime_estimate_index",
+    "resolve_pending_runtime_estimate",
+    "resolve_runtime_elapsed_seconds",
+    "summarize_runtime_elapsed_seconds",
 }
 
 
@@ -48,12 +65,24 @@ def source_runtime():
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in SOURCE_FUNCTIONS]
     assert {node.name for node in nodes} == SOURCE_FUNCTIONS
     env = dict(
-        argparse=argparse, copy=copy, json=json, math=math, os=os, re=re, np=np, pd=pd,
-        cli_config=cli_config, runtime_planning=runtime_planning, result_serialization=result_serialization,
-        pending_sort=pending_sort, pending_metric_order=pending_metric_order,
+        argparse=argparse,
+        copy=copy,
+        json=json,
+        math=math,
+        os=os,
+        re=re,
+        np=np,
+        pd=pd,
+        cli_config=cli_config,
+        runtime_planning=runtime_planning,
+        result_serialization=result_serialization,
+        pending_sort=pending_sort,
+        pending_metric_order=pending_metric_order,
         resolve_feature_set_worker_key=planning.resolve_feature_set_worker_key,
-        generate_experiment_id=lambda *_: "test-experiment", send_exception_via_telegram=Mock(),
-        calculate_execution_time=lambda _, seconds: str(seconds), CONFIG={},
+        generate_experiment_id=lambda *_: "test-experiment",
+        send_exception_via_telegram=Mock(),
+        calculate_execution_time=lambda _, seconds: str(seconds),
+        CONFIG={},
     )
     future = ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0)
     code = ast.Module(body=[future, *nodes], type_ignores=[])
@@ -72,7 +101,7 @@ def make_config(enabled=True, run=RUN):
     return {"stacking": {"pending_sort": {"enabled": enabled}, "experiment_run": run}}
 
 
-def make_plan(runtime, file, mode="combined_files", ratio=.25):
+def make_plan(runtime, file, mode="combined_files", ratio=0.25):
     plan = [(FEATURE, False, ratio, name) for name in ("A", "Recovered", "B")]
     if ratio is not None:
         plan[1] = (FEATURE, False, ratio, "C")
@@ -83,22 +112,39 @@ def make_plan(runtime, file, mode="combined_files", ratio=.25):
 
 
 def make_payload(file, mode="combined_files", config=None):
-    return {"file": file, "execution_mode": mode,
-            "attack_types_combined": ATTACKS if mode == "combined_files" else None,
-            "feature_mode_names": [FEATURE], "config": make_config() if config is None else config}
+    return {
+        "file": file,
+        "execution_mode": mode,
+        "attack_types_combined": ATTACKS if mode == "combined_files" else None,
+        "feature_mode_names": [FEATURE],
+        "config": make_config() if config is None else config,
+    }
 
 
 def result_row(runtime, item, payload, f1, accuracy, **overrides):
-    dataset = (runtime.resolve_canonical_dataset_identity(payload["file"], True)
-               if item["execution_mode"] == "combined_files" else os.path.relpath(payload["file"]))
+    dataset = (
+        runtime.resolve_canonical_dataset_identity(payload["file"], True)
+        if item["execution_mode"] == "combined_files"
+        else os.path.relpath(payload["file"])
+    )
     row = {
-        "dataset": dataset, "execution_mode": item["execution_mode"], "data_source": item["data_source_label"],
-        "experiment_mode": item["experiment_mode"], "augmentation_ratio": item["augmentation_ratio"],
-        "attack_types_combined": json.dumps(payload["attack_types_combined"]), "feature_set": item["feature_set"],
-        "model_name": item["classifier_name"], "hyperparameters_enabled": item["hyperparameters_enabled"],
-        "experiment_run": item["experiment_run"], "features_list": item["expected_feature_names"],
-        "n_features": item["expected_n_features"], "n_samples_train": 80, "n_samples_test": 20,
-        "weighted_f1_score": f1, "accuracy": accuracy, "elapsed_time_s": 100,
+        "dataset": dataset,
+        "execution_mode": item["execution_mode"],
+        "data_source": item["data_source_label"],
+        "experiment_mode": item["experiment_mode"],
+        "augmentation_ratio": item["augmentation_ratio"],
+        "attack_types_combined": json.dumps(payload["attack_types_combined"]),
+        "feature_set": item["feature_set"],
+        "model_name": item["classifier_name"],
+        "hyperparameters_enabled": item["hyperparameters_enabled"],
+        "experiment_run": item["experiment_run"],
+        "features_list": item["expected_feature_names"],
+        "n_features": item["expected_n_features"],
+        "n_samples_train": 80,
+        "n_samples_test": 20,
+        "weighted_f1_score": f1,
+        "accuracy": accuracy,
+        "elapsed_time_s": 100,
     }
     row.update(overrides)
     return row
@@ -106,8 +152,14 @@ def result_row(runtime, item, payload, f1, accuracy, **overrides):
 
 def cache_key(runtime, task, payload):
     return runtime.build_resume_cache_key(
-        task["execution_mode"], task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"],
-        payload["attack_types_combined"], task["feature_set"], task["classifier_name"], task["hyperparameters_enabled"],
+        task["execution_mode"],
+        task["data_source_label"],
+        task["experiment_mode"],
+        task["augmentation_ratio"],
+        payload["attack_types_combined"],
+        task["feature_set"],
+        task["classifier_name"],
+        task["hyperparameters_enabled"],
     )
 
 
@@ -117,13 +169,18 @@ def test_actual_sequential_plan_dispatch_and_canonical_ids(runtime, mode, tmp_pa
     plan, metadata, ids, tasks = make_plan(runtime, file, mode)
     payload = make_payload(file, mode)
     cache = {
-        cache_key(runtime, tasks[0], payload): result_row(runtime, tasks[0], payload, .5, .99),
-        cache_key(runtime, tasks[2], payload): result_row(runtime, tasks[2], payload, .9, .9),
+        cache_key(runtime, tasks[0], payload): result_row(runtime, tasks[0], payload, 0.5, 0.99),
+        cache_key(runtime, tasks[2], payload): result_row(runtime, tasks[2], payload, 0.9, 0.9),
         "foreign-run": result_row(runtime, tasks[1], payload, 1, 1, experiment_run=RUN - 1),
     }
     original_cache = copy.deepcopy(cache)
     result = runtime.order_sequential_tasks_by_metrics(
-        plan, metadata, 100, cache, payload, {"global_ids": ids, "canonical_total": 30},
+        plan,
+        metadata,
+        100,
+        cache,
+        payload,
+        {"global_ids": ids, "canonical_total": 30},
     )
     assert [item[3] for item in result] == ["B", "A", "C"]
     assert set(result) == set(plan)
@@ -131,7 +188,7 @@ def test_actual_sequential_plan_dispatch_and_canonical_ids(runtime, mode, tmp_pa
     assert cache == original_cache
     # Verify the exact downstream model filter uses the scheduled order.
     base_models = {name: object() for name in ("A", "C", "B")}
-    group, _, names = filter_models_for_plan_group(base_models, result, FEATURE, False, .25)
+    group, _, names = filter_models_for_plan_group(base_models, result, FEATURE, False, 0.25)
     assert list(group) == names == ["B", "A", "C"]
     assert list(pending_metric_order.preserve_model_order(base_models, group)) == list(base_models)
 
@@ -142,12 +199,17 @@ def test_actual_partition_keeps_cached_slots_and_worker_positions(runtime, tmp_p
     payload = make_payload(file)
     # Original rows can be reused; other-ratio rows are only ranking evidence.
     other_tasks = runtime.build_feature_process_plan(
-        [(FEATURE, False, .5, "A"), (FEATURE, False, .5, "B")], metadata, 100, file, "combined_files", RUN,
+        [(FEATURE, False, 0.5, "A"), (FEATURE, False, 0.5, "B")],
+        metadata,
+        100,
+        file,
+        "combined_files",
+        RUN,
     )
     cache = {
         cache_key(runtime, tasks[1], payload): result_row(runtime, tasks[1], payload, 1, 1),
-        cache_key(runtime, other_tasks[0], payload): result_row(runtime, other_tasks[0], payload, .6, .9),
-        cache_key(runtime, other_tasks[1], payload): result_row(runtime, other_tasks[1], payload, .9, .9),
+        cache_key(runtime, other_tasks[0], payload): result_row(runtime, other_tasks[0], payload, 0.6, 0.9),
+        cache_key(runtime, other_tasks[1], payload): result_row(runtime, other_tasks[1], payload, 0.9, 0.9),
     }
     cached, pending = runtime.partition_feature_process_tasks(tasks, cache, payload, {})
     assert list(cached) == [ids[plan[1]]]
@@ -156,7 +218,12 @@ def test_actual_partition_keeps_cached_slots_and_worker_positions(runtime, tmp_p
     assert {item["global_id"] for item in pending[FEATURE]} == {ids[plan[0]], ids[plan[2]]}
     assert all(item["pending_queue_total"] == 2 for item in pending[FEATURE])
     ordered = runtime.order_sequential_tasks_by_metrics(
-        plan, metadata, 100, cache, payload, {"global_ids": ids, "canonical_total": 30},
+        plan,
+        metadata,
+        100,
+        cache,
+        payload,
+        {"global_ids": ids, "canonical_total": 30},
     )
     assert [item[3] for item in ordered] == ["B", "Recovered", "A"]
 
@@ -166,8 +233,8 @@ def test_actual_disabled_and_legacy_elapsed_policy(runtime, tmp_path):
     _, _, _, tasks = make_plan(runtime, file)
     payload = make_payload(file, config=make_config(False))
     cache = {
-        cache_key(runtime, tasks[0], payload): result_row(runtime, tasks[0], payload, .1, .1, elapsed_time_s=50),
-        cache_key(runtime, tasks[2], payload): result_row(runtime, tasks[2], payload, .9, .9, elapsed_time_s=10),
+        cache_key(runtime, tasks[0], payload): result_row(runtime, tasks[0], payload, 0.1, 0.1, elapsed_time_s=50),
+        cache_key(runtime, tasks[2], payload): result_row(runtime, tasks[2], payload, 0.9, 0.9, elapsed_time_s=10),
     }
     queues = {FEATURE: tasks.copy()}
     runtime.sort_pending_feature_process_tasks(queues, cache, payload)
@@ -194,8 +261,9 @@ def test_outer_orchestrators_finish_each_run_before_next(combined):
     runtime.orchestrate_all_combinations = complete_run
     config = {"stacking": {"pending_sort": {"enabled": True}, "experiment_runs": 5}}
     if combined:
-        combined_orchestration.process_combined_files_evaluation([], [None], ATTACKS, "data",
-                                                                 config=config, _runtime=runtime)
+        combined_orchestration.process_combined_files_evaluation(
+            [], [None], ATTACKS, "data", config=config, _runtime=runtime
+        )
     else:
         combined_orchestration.orchestrate_all_combinations("data", config=config, _runtime=runtime)
     assert events == [(run, event) for run in range(1, 6) for event in ("start", "complete")]
@@ -234,8 +302,11 @@ def test_independent_seeded_estimators_keep_predictions_when_reordered():
         output = {}
         for name in order:
             predicted = clone(models[name]).fit(x_train, y_train).predict(x_test)
-            output[name] = (predicted.tolist(), f1_score(y_test, predicted, average="weighted"),
-                            accuracy_score(y_test, predicted))
+            output[name] = (
+                predicted.tolist(),
+                f1_score(y_test, predicted, average="weighted"),
+                accuracy_score(y_test, predicted),
+            )
         return output
 
     assert evaluate(["RF", "LR"]) == evaluate(["LR", "RF"])

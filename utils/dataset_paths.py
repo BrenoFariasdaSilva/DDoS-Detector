@@ -11,8 +11,13 @@ from typing import Any
 
 
 def resolve_entry_with_trailing_space(
-    current_path: str, entry: str, stripped_part: str, *,
-    verbose_output: Callable[..., Any], colors: Any, style: Any,
+    current_path: str,
+    entry: str,
+    stripped_part: str,
+    *,
+    verbose_output: Callable[..., Any],
+    colors: Any,
+    style: Any,
 ) -> str:
     """Resolve a matched entry and retain historical rename semantics."""
     try:
@@ -22,36 +27,38 @@ def resolve_entry_with_trailing_space(
             try:
                 os.rename(resolved, corrected)
                 verbose_output(
-                    true_string=f'{colors.GREEN}Renamed: {colors.CYAN}{resolved}'
-                    f'{colors.GREEN} -> {colors.CYAN}{corrected}'
-                    f'{style.RESET_ALL}'
+                    true_string=(
+                        f'{colors.GREEN}Renamed: {colors.CYAN}{resolved}'
+                        f'{colors.GREEN} -> {colors.CYAN}{corrected}'
+                        f'{style.RESET_ALL}'
+                    )
                 )
                 resolved = corrected
             except Exception:
-                verbose_output(
-                    true_string=f'{colors.RED}Failed to rename: {colors.CYAN}'
-                    f'{resolved}{style.RESET_ALL}'
-                )
+                verbose_output(true_string=f'{colors.RED}Failed to rename: {colors.CYAN}{resolved}{style.RESET_ALL}')
         return resolved
     except Exception:
         return os.path.join(current_path, entry)
 
 
 def resolve_full_trailing_space_path(
-    filepath: str, *, verbose_output: Callable[..., Any],
-    colors: Any, style: Any,
+    filepath: str,
+    *,
+    verbose_output: Callable[..., Any],
+    colors: Any,
+    style: Any,
     resolve_entry_with_trailing_space: Callable[[str, str, str], str],
 ) -> str:
     """Walk path components, resolving names that differ in whitespace."""
     try:
         verbose_output(
-            true_string=f'{colors.GREEN}Resolving full trailing space path for: '
-            f'{colors.CYAN}{filepath}{style.RESET_ALL}'
+            true_string=(
+                f'{colors.GREEN}Resolving full trailing space path for: {colors.CYAN}{filepath}{style.RESET_ALL}'
+            )
         )
         if not isinstance(filepath, str) or not filepath:
             verbose_output(
-                true_string=f'{colors.YELLOW}Invalid filepath provided, skipping resolution.'
-                f'{style.RESET_ALL}'
+                true_string=f'{colors.YELLOW}Invalid filepath provided, skipping resolution.{style.RESET_ALL}'
             )
             return filepath
         filepath = os.path.expanduser(filepath)
@@ -71,8 +78,7 @@ def resolve_full_trailing_space_path(
                 entries = os.listdir(current_path) if os.path.isdir(current_path) else []
             except Exception:
                 verbose_output(
-                    true_string=f'{colors.RED}Failed to list directory: {colors.CYAN}'
-                    f'{current_path}{style.RESET_ALL}'
+                    true_string=f'{colors.RED}Failed to list directory: {colors.CYAN}{current_path}{style.RESET_ALL}'
                 )
                 return filepath
             stripped_part = part.strip()
@@ -80,50 +86,44 @@ def resolve_full_trailing_space_path(
             for entry in entries:
                 try:
                     if entry.strip() == stripped_part:
-                        current_path = resolve_entry_with_trailing_space(
-                            current_path, entry, stripped_part
-                        )
+                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)
                         match_found = True
                         break
                 except Exception:
                     continue
             if not match_found:
-                verbose_output(
-                    true_string=f'{colors.YELLOW}No match for segment: {colors.CYAN}'
-                    f'{part}{style.RESET_ALL}'
-                )
+                verbose_output(true_string=f'{colors.YELLOW}No match for segment: {colors.CYAN}{part}{style.RESET_ALL}')
                 return filepath
         return current_path
     except Exception:
-        verbose_output(
-            true_string=f'{colors.RED}Error resolving full path: {colors.CYAN}'
-            f'{filepath}{style.RESET_ALL}'
-        )
+        verbose_output(true_string=f'{colors.RED}Error resolving full path: {colors.CYAN}{filepath}{style.RESET_ALL}')
         return filepath
 
 
 def verify_filepath_exists(
-    filepath: Any, *, source_file: str, verbose_output: Callable[..., Any],
-    colors: Any, style: Any,
+    filepath: Any,
+    *,
+    source_file: str,
+    verbose_output: Callable[..., Any],
+    colors: Any,
+    style: Any,
     resolve_full_trailing_space_path: Callable[[str], str],
 ) -> bool:
     """Check direct, normalized, repository-relative and repaired paths."""
     verbose_output(
-        f'{colors.GREEN}Verifying if the file or folder exists at the '
-        f'path: {colors.CYAN}{filepath}{style.RESET_ALL}'
+        f'{colors.GREEN}Verifying if the file or folder exists at the path: {colors.CYAN}{filepath}{style.RESET_ALL}'
     )
     if not isinstance(filepath, str) or not filepath.strip():
         verbose_output(
-            true_string=f'{colors.YELLOW}Invalid filepath provided, skipping existence '
-            f'verification.{style.RESET_ALL}'
+            true_string=f'{colors.YELLOW}Invalid filepath provided, skipping existence verification.{style.RESET_ALL}'
         )
         return False
     if os.path.exists(filepath):
         return True
     candidate = str(filepath).strip()
-    if (
-        candidate.startswith("'") and candidate.endswith("'")
-    ) or (candidate.startswith('"') and candidate.endswith('"')):
+    if (candidate.startswith("'") and candidate.endswith("'")) or (
+        candidate.startswith('"') and candidate.endswith('"')
+    ):
         candidate = candidate[1:-1].strip()
     candidate = os.path.expanduser(candidate)
     candidate = os.path.normpath(candidate)
@@ -166,7 +166,9 @@ def verify_env_file(script_file: str, path_type, output, colors, style) -> bool:
     """Verify only existence of the caller-adjacent .env; never read credentials."""
     env_path = path_type(script_file).parent / ".env"
     if not env_path.exists():
-        output(f"{colors.CYAN}.env{colors.YELLOW} file not found at "
-               f"{colors.CYAN}{env_path}{colors.YELLOW}. Telegram messages may not be sent.{style.RESET_ALL}")
+        output(
+            f"{colors.CYAN}.env{colors.YELLOW} file not found at "
+            f"{colors.CYAN}{env_path}{colors.YELLOW}. Telegram messages may not be sent.{style.RESET_ALL}"
+        )
         return False
     return True

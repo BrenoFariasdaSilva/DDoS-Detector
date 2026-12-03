@@ -19,9 +19,7 @@ def classification_analyses(frame, raw=None):
             values = payload(row.get("per_class_f1_scores"))
             if isinstance(values, list):
                 for item in values:
-                    if isinstance(item, dict) and {"class_label", "f1_score"}.issubset(
-                        item
-                    ):
+                    if isinstance(item, dict) and {"class_label", "f1_score"}.issubset(item):
                         cached.append(
                             {
                                 **{
@@ -48,9 +46,7 @@ def classification_analyses(frame, raw=None):
     if cached:
         data = pd.DataFrame(cached)
         data["f1-score"], valid = valid_metric(data["f1-score"])
-        valid &= data.label.map(
-            lambda value: isinstance(value, str) and bool(value.strip())
-        )
+        valid &= data.label.map(lambda value: isinstance(value, str) and bool(value.strip()))
         identity = ["observation", "label"] if "observation" in data else ["label"]
         valid &= ~data.duplicated(identity, keep=False)
         clean = data[valid].copy()
@@ -120,25 +116,17 @@ def classification_analyses(frame, raw=None):
         columns = [column for column in frame if column != "true_label"]
         if len(set(labels)) == len(labels) and set(labels) == set(columns):
             typed = frame[labels]
-            if any(
-                isinstance(value, (bool, np.bool_)) for value in typed.to_numpy().flat
-            ):
+            if any(isinstance(value, (bool, np.bool_)) for value in typed.to_numpy().flat):
                 return result
             values = typed.apply(pd.to_numeric, errors="coerce")
             # Raw matrices have integral counts. Normalized matrices require an
             # explicit artifact kind supplied by the caller; unknown fractional
             # units are not assumed to be counts.
-            normalized = (
-                isinstance(raw, dict) and raw.get("matrix_kind") == "normalized_true"
-            )
+            normalized = isinstance(raw, dict) and raw.get("matrix_kind") == "normalized_true"
             valid = np.isfinite(values.to_numpy()).all() and (values >= 0).all().all()
             if normalized:
                 totals = values.sum(axis=1).to_numpy()
-                valid = (
-                    valid
-                    and (values <= 1).all().all()
-                    and np.all(np.isclose(totals, 1) | np.isclose(totals, 0))
-                )
+                valid = valid and (values <= 1).all().all() and np.all(np.isclose(totals, 1) | np.isclose(totals, 0))
             else:
                 valid = valid and (values % 1 == 0).all().all()
             if valid:
@@ -164,14 +152,15 @@ def classification_analyses(frame, raw=None):
                 result.insert(
                     0,
                     Analysis(
-                        "Confusion matrix (row-normalized)"
-                        if normalized
-                        else "Confusion matrix (raw counts)",
+                        "Confusion matrix (row-normalized)" if normalized else "Confusion matrix (raw counts)",
                         values,
                         "true_label",
                         "true_label",
                         "heatmap",
-                        note="Rows are true classes; columns are predicted classes. Values retain the producer's original units.",
+                        note=(
+                            "Rows are true classes; columns are predicted classes. Values retain the producer's"
+                            " original units."
+                        ),
                     ),
                 )
     return result

@@ -58,9 +58,11 @@ Dependencies:
     - pandas, numpy, scikit-learn, colorama, lightgbm, xgboost
     - Optional: telegram_bot for notifications
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -89,7 +91,10 @@ from utils import dataset_paths
 from utils import numeric_formatting
 from utils import run_metadata
 from utils import figure_export
-from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
+from utils.table_images import (
+    preflight_table_images,
+    render_table_image,
+)  # Shared venv-local browser setup and PNG export
 import datetime  # For getting the current date and time
 import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
 import gc  # For explicit garbage collection to reclaim memory from deleted objects
@@ -100,6 +105,7 @@ import json  # Import json for handling JSON strings within the CSV
 import lightgbm as lgb  # For LightGBM model  # noqa: F401 (runtime dependency)
 import math  # For mathematical operations
 import matplotlib  # For plotting configuration
+
 matplotlib.use('Agg')  # Use non-interactive backend for server environments
 import matplotlib.pyplot as plt  # For creating t-SNE visualization plots
 import multiprocessing as mp  # For process-isolated explainability execution  # noqa: F401 (runtime dependency)
@@ -134,16 +140,34 @@ from classifiers import random_forest as random_forest_classifier
 from utils.stacking.gradient_profile import fit_gradient_profiled as fit_gradient_profiled
 from classifiers.gradient_boosting import fit_exact as fit_gradient_training  # noqa: F401 (runtime dependency)
 from utils.stacking.gradient_training import validate_gradient_training_workers
-from classifiers.gradient_boosting import gradient_prediction_rows as gradient_prediction_rows, predict_gradient_bounded as predict_gradient_bounded
+from classifiers.gradient_boosting import (
+    gradient_prediction_rows as gradient_prediction_rows,
+    predict_gradient_bounded as predict_gradient_bounded,
+)
 from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
 from classifiers.knn import predict_exact as predict_knn  # noqa: F401 (live domain collaborators)
 from classifiers.random_forest import predict_exact as predict_random_forest  # noqa: F401 (live domain collaborators)
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings, validate_rf_prediction_workers
 from utils.stacking.gradient_capacity import gradient_feature_fit_cap as gradient_feature_fit_cap
 from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
-from utils.stacking.disk_arrays import DiskSyntheticSource as DiskSyntheticSource, allocate_matrix as allocate_matrix, copy_matrix as copy_matrix, merge_scaled_training as merge_scaled_training
-from utils.stacking.combined_data import CombinedDatasetSession as CombinedDatasetSession, CombinedRunSplits as CombinedRunSplits, source_signatures as source_signatures
-from utils.stacking.disk_forest import DiskForestTrees as DiskForestTrees, append_tree as append_tree, is_disk_forest, load_classifier_bundle as load_classifier_bundle, write_disk_forest_bundle
+from utils.stacking.disk_arrays import (
+    DiskSyntheticSource as DiskSyntheticSource,
+    allocate_matrix as allocate_matrix,
+    copy_matrix as copy_matrix,
+    merge_scaled_training as merge_scaled_training,
+)
+from utils.stacking.combined_data import (
+    CombinedDatasetSession as CombinedDatasetSession,
+    CombinedRunSplits as CombinedRunSplits,
+    source_signatures as source_signatures,
+)
+from utils.stacking.disk_forest import (
+    DiskForestTrees as DiskForestTrees,
+    append_tree as append_tree,
+    is_disk_forest,
+    load_classifier_bundle as load_classifier_bundle,
+    write_disk_forest_bundle,
+)
 from lime.lime_tabular import LimeTabularExplainer as LimeTabularExplainer  # Import LIME library
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For process-safe São Paulo timestamped runtime logging
 from pathlib import Path  # For handling file paths
@@ -170,41 +194,107 @@ from sklearn.metrics import (  # For performance metrics
     roc_auc_score as roc_auc_score,
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For splitting the dataset and CV
-from sklearn.neighbors import KNeighborsClassifier as KNeighborsClassifier, NearestCentroid as NearestCentroid  # For k-nearest neighbors model
+from sklearn.neighbors import (
+    KNeighborsClassifier as KNeighborsClassifier,
+    NearestCentroid as NearestCentroid,
+)  # For k-nearest neighbors model
 from sklearn.neural_network import MLPClassifier as MLPClassifier  # For neural network model
 from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label encoding and feature scaling
 from sklearn.svm import SVC as SVC  # For Support Vector Machine model
 from sklearn.tree import DecisionTreeClassifier as DecisionTreeClassifier  # For Decision Tree classifier model
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
-from threadpoolctl import threadpool_limits as threadpool_limits  # For narrowly limiting BLAS and OpenMP threads during feature extraction
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For sending progress messages to Telegram
+from threadpoolctl import (
+    threadpool_limits as threadpool_limits,
+)  # For narrowly limiting BLAS and OpenMP threads during feature extraction
 from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import (  # For optional and collection typing hints.
-    Any, Callable, Dict, Iterator, Optional, List, Set as Set, Tuple, cast,  # Preserve existing annotations.
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    Optional,
+    List,
+    Set as Set,
+    Tuple,
+    cast,  # Preserve existing annotations.
 )
 from xgboost import XGBClassifier as XGBClassifier  # For XGBoost classifier
-from ft_transformer import FTTransformerClassifier as FTTransformerClassifier  # Import the standalone sklearn-compatible FT-Transformer classifier
-from tabular_resnet import TabularResNetClassifier as TabularResNetClassifier  # Import the standalone sklearn-compatible Tabular ResNet classifier
-from resnet18 import ResNet18Classifier as ResNet18Classifier  # Import the standalone sklearn-compatible one-dimensional ResNet18 classifier
-from autoencoder import AutoencoderClassifier as AutoencoderClassifier  # Import the standalone sklearn-compatible supervised Autoencoder classifier
-from lstm import LSTMClassifier as LSTMClassifier  # Import the standalone sklearn-compatible supervised LSTM sequence classifier
-from training_progress import DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES, TrainingProgress, XGBoostProgressCallback as XGBoostProgressCallback, format_training_combination_fields, format_training_combination_prefix as format_training_combination_prefix, format_training_feature_set, interactive_terminal_attached  # Import reusable training progress infrastructure.
-from utils.stacking.shap import aggregate_mean_shap_importance as aggregate_mean_shap_importance, build_kernel_explainer, build_shap_progress_description as build_shap_progress_description, compute_shap_values_with_context as compute_shap_values_with_context, create_shap_progress_wrapper, describe_raw_shap_result, get_shap_prediction_function as get_shap_prediction_function, normalize_shap_output as normalize_shap_output, resolve_model_class_count as resolve_model_class_count, resolve_shap_progress_target, sample_shap_test_data as sample_shap_test_data, select_shap_explainer as select_shap_explainer, supports_predict_proba  # Re-export stateless SHAP utilities.
-from utils.hpo_stacking import (SCOPED as HPO_SCOPED, DEFAULT_POLICY as HPO_DEFAULT_POLICY,  # noqa: F401 (runtime dependency)
-                                SCOPED_POLICIES as HPO_SCOPED_POLICIES, POLICIES as HPO_POLICIES,
-                                active_context as hpo_active_context, read_rows as read_hpo_rows,  # noqa: F401 (runtime dependency)
-                                select_scoped_rows as select_scoped_rows, audited_pca_count as audited_pca_count, parameter_sources as parameter_sources, result_sources,
-                                read_legacy_rows, legacy_context as legacy_context, scope_legacy_models as scope_legacy_models)
+from ft_transformer import (
+    FTTransformerClassifier as FTTransformerClassifier,
+)  # Import the standalone sklearn-compatible FT-Transformer classifier
+from tabular_resnet import (
+    TabularResNetClassifier as TabularResNetClassifier,
+)  # Import the standalone sklearn-compatible Tabular ResNet classifier
+from resnet18 import (
+    ResNet18Classifier as ResNet18Classifier,
+)  # Import the standalone sklearn-compatible one-dimensional ResNet18 classifier
+from autoencoder import (
+    AutoencoderClassifier as AutoencoderClassifier,
+)  # Import the standalone sklearn-compatible supervised Autoencoder classifier
+from lstm import (
+    LSTMClassifier as LSTMClassifier,
+)  # Import the standalone sklearn-compatible supervised LSTM sequence classifier
+from training_progress import (
+    DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES,
+    TrainingProgress,
+    XGBoostProgressCallback as XGBoostProgressCallback,
+    format_training_combination_fields,
+    format_training_combination_prefix as format_training_combination_prefix,
+    format_training_feature_set,
+    interactive_terminal_attached,
+)  # Import reusable training progress infrastructure.
+from utils.stacking.shap import (
+    aggregate_mean_shap_importance as aggregate_mean_shap_importance,
+    build_kernel_explainer,
+    build_shap_progress_description as build_shap_progress_description,
+    compute_shap_values_with_context as compute_shap_values_with_context,
+    create_shap_progress_wrapper,
+    describe_raw_shap_result,
+    get_shap_prediction_function as get_shap_prediction_function,
+    normalize_shap_output as normalize_shap_output,
+    resolve_model_class_count as resolve_model_class_count,
+    resolve_shap_progress_target,
+    sample_shap_test_data as sample_shap_test_data,
+    select_shap_explainer as select_shap_explainer,
+    supports_predict_proba,
+)  # Re-export stateless SHAP utilities.
+from utils.hpo_stacking import (
+    SCOPED as HPO_SCOPED,
+    DEFAULT_POLICY as HPO_DEFAULT_POLICY,  # noqa: F401 (runtime dependency)
+    SCOPED_POLICIES as HPO_SCOPED_POLICIES,
+    POLICIES as HPO_POLICIES,
+    active_context as hpo_active_context,
+    read_rows as read_hpo_rows,  # noqa: F401 (runtime dependency)
+    select_scoped_rows as select_scoped_rows,
+    audited_pca_count as audited_pca_count,
+    parameter_sources as parameter_sources,
+    result_sources,
+    read_legacy_rows,
+    legacy_context as legacy_context,
+    scope_legacy_models as scope_legacy_models,
+)
 from utils.stacking import individual_evaluation
 from utils.stacking import feature_artifact_loading
 from utils.stacking import automl_pipeline
 from utils.stacking import memory_lifecycle
 from utils.stacking import model_retention
-from utils.stacking.model_retention import completed_classifier_requires_retention as completed_classifier_requires_retention
+from utils.stacking.model_retention import (
+    completed_classifier_requires_retention as completed_classifier_requires_retention,
+)
 from utils.stacking import notification_coordinator
 from utils.stacking import runtime_recovery
-from utils.stacking.runtime_recovery import create_feature_process_runtime_skip_state as create_feature_process_runtime_skip_state
+from utils.stacking.runtime_recovery import (
+    create_feature_process_runtime_skip_state as create_feature_process_runtime_skip_state,
+)
 from utils.stacking.runtime_recovery import mark_feature_process_runtime_skip as mark_feature_process_runtime_skip
-from utils.stacking.runtime_recovery import feature_process_runtime_skip_requested as feature_process_runtime_skip_requested
+from utils.stacking.runtime_recovery import (
+    feature_process_runtime_skip_requested as feature_process_runtime_skip_requested,
+)
 from utils.stacking import experiment_transaction
 from utils.stacking import combined_orchestration
 from utils.stacking import dataset_evaluation
@@ -230,18 +320,69 @@ from utils.stacking import result_serialization
 from utils.stacking import worker_status
 from utils.stacking import runtime_planning
 from utils.stacking import artifact_context
-from utils.stacking.planning import models_for_feature as models_for_feature, FEATURE_SET_WORKER_KEYS, build_evaluation_plan as build_evaluation_plan, build_feature_process_metadata as build_feature_process_metadata, resolve_feature_set_worker_key, retain_stacking_classifier_plan as retain_stacking_classifier_plan  # Re-export pure evaluation planning utilities.
+from utils.stacking.planning import (
+    models_for_feature as models_for_feature,
+    FEATURE_SET_WORKER_KEYS,
+    build_evaluation_plan as build_evaluation_plan,
+    build_feature_process_metadata as build_feature_process_metadata,
+    resolve_feature_set_worker_key,
+    retain_stacking_classifier_plan as retain_stacking_classifier_plan,
+)  # Re-export pure evaluation planning utilities.
 from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
     write_run_metrics_summary as write_run_metrics_summary,  # Import the utility-owned summary writer.
 )
-from utils.execution_identity import assign_execution_id, ensure_execution_id  # For one top-level execution identity shared with workers
-from classifiers.lstm import extract_lstm_row_metadata as extract_lstm_row_metadata, prepare_lstm_sequence_evaluation_inputs as prepare_lstm_sequence_evaluation_inputs  # noqa: E402
-from utils.lstm_sequences import LSTMSequenceMetadataError as LSTMSequenceMetadataError, build_lstm_sequence_windows as build_lstm_sequence_windows  # Build verified partition-local LSTM windows.
-from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV, build_exact_oom_skip_rule as build_exact_oom_skip_rule, capture_oom_baseline as capture_oom_baseline, oom_kill_delta as oom_kill_delta, recover_launch_command as recover_launch_command, schedule_detached_restart as schedule_detached_restart, transform_command_with_skip_rule as transform_command_with_skip_rule  # Import focused OOM restart planning utilities.
-from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
-from utils.runtime_registry import ACTIVE as REGISTRY_ACTIVE, COMPLETED as REGISTRY_COMPLETED, FAILED as REGISTRY_FAILED, RUNTIME_COMBINATION_REGISTRY, SKIPPED as REGISTRY_SKIPPED, STARTING as REGISTRY_STARTING  # Track runtime combination lifecycle in the coordinator.  # noqa: F401 (live domain collaborators)
-from utils.skip_combinations import apply_only_combination_rules as apply_only_combination_rules, apply_skip_combination_rules as apply_skip_combination_rules, build_alias_lookup, compile_only_combination_rules, compile_skip_combination_rules, filter_models_for_plan_group as filter_models_for_plan_group, format_only_rules_for_info as format_only_rules_for_info, format_only_summary_line as format_only_summary_line, format_skip_rule_match_lines as format_skip_rule_match_lines, format_skip_rules_for_info as format_skip_rules_for_info, format_skip_rules_for_telegram as format_skip_rules_for_telegram, format_skip_summary_line as format_skip_summary_line, normalize_plan_augmentation_ratio as normalize_plan_augmentation_ratio  # Import reusable combination-rule parsing and plan filtering.
-from utils.telegram_control import format_skip_ack as format_skip_ack, parse_skip_command as parse_skip_command  # Parse strict Telegram runtime control commands.
+from utils.execution_identity import (
+    assign_execution_id,
+    ensure_execution_id,
+)  # For one top-level execution identity shared with workers
+from classifiers.lstm import (
+    extract_lstm_row_metadata as extract_lstm_row_metadata,
+    prepare_lstm_sequence_evaluation_inputs as prepare_lstm_sequence_evaluation_inputs,
+)  # noqa: E402
+from utils.lstm_sequences import (
+    LSTMSequenceMetadataError as LSTMSequenceMetadataError,
+    build_lstm_sequence_windows as build_lstm_sequence_windows,
+)  # Build verified partition-local LSTM windows.
+from utils.oom_restart import (
+    AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV,
+    build_exact_oom_skip_rule as build_exact_oom_skip_rule,
+    capture_oom_baseline as capture_oom_baseline,
+    oom_kill_delta as oom_kill_delta,
+    recover_launch_command as recover_launch_command,
+    schedule_detached_restart as schedule_detached_restart,
+    transform_command_with_skip_rule as transform_command_with_skip_rule,
+)  # Import focused OOM restart planning utilities.
+from utils.process_name import (
+    resolve_runtime_process_name,
+    set_runtime_process_name,
+)  # Apply optional htop-visible process identities.
+from utils.runtime_registry import (
+    ACTIVE as REGISTRY_ACTIVE,
+    COMPLETED as REGISTRY_COMPLETED,
+    FAILED as REGISTRY_FAILED,
+    RUNTIME_COMBINATION_REGISTRY,
+    SKIPPED as REGISTRY_SKIPPED,
+    STARTING as REGISTRY_STARTING,
+)  # Track runtime combination lifecycle in the coordinator.  # noqa: F401 (live domain collaborators)
+from utils.skip_combinations import (
+    apply_only_combination_rules as apply_only_combination_rules,
+    apply_skip_combination_rules as apply_skip_combination_rules,
+    build_alias_lookup,
+    compile_only_combination_rules,
+    compile_skip_combination_rules,
+    filter_models_for_plan_group as filter_models_for_plan_group,
+    format_only_rules_for_info as format_only_rules_for_info,
+    format_only_summary_line as format_only_summary_line,
+    format_skip_rule_match_lines as format_skip_rule_match_lines,
+    format_skip_rules_for_info as format_skip_rules_for_info,
+    format_skip_rules_for_telegram as format_skip_rules_for_telegram,
+    format_skip_summary_line as format_skip_summary_line,
+    normalize_plan_augmentation_ratio as normalize_plan_augmentation_ratio,
+)  # Import reusable combination-rule parsing and plan filtering.
+from utils.telegram_control import (
+    format_skip_ack as format_skip_ack,
+    parse_skip_command as parse_skip_command,
+)  # Parse strict Telegram runtime control commands.
 
 
 # Macros:
@@ -260,7 +401,9 @@ CONFIG = {}  # Will be initialized by initialize_config() - holds all runtime se
 
 # Telegram Bot Setup:
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
-STACKING_FAILURE_TELEGRAM_IDENTITIES: set[str] = set()  # Track failure Telegram identities already emitted in this process
+STACKING_FAILURE_TELEGRAM_IDENTITIES: set[str] = (
+    set()
+)  # Track failure Telegram identities already emitted in this process
 NEW_BEST_RESULTS_BY_DATASET: dict = {}  # Track best known F1 row per result dataset identity during this process
 NEW_BEST_RESULTS_LOCK = threading.RLock()  # Serialize best-result updates across local notification paths
 OOM_RESTART_SCHEDULED = False  # Track whether this coordinator has already scheduled an OOM restart.
@@ -273,26 +416,56 @@ EXPLAINABILITY_RAM_THRESHOLD_PERCENT = 50.0  # Defines the strict RAM ceiling fo
 TRAINING_RAM_SAMPLE_INTERVAL_SECONDS = 1.0  # Defines the classifier training RAM polling interval.
 EXPLAINABILITY_PROCESS_START_TIMEOUT_SECONDS = 10.0  # Defines the maximum wait for child initialization status.
 EXPLAINABILITY_PROCESS_JOIN_TIMEOUT_SECONDS = 5.0  # Defines bounded join polling for live explainability children.
-MEMORY_WATCHER_PROCESS: Optional[subprocess.Popen] = None  # Holds the single watcher sidecar process for this stacking run
+MEMORY_WATCHER_PROCESS: Optional[subprocess.Popen] = (
+    None  # Holds the single watcher sidecar process for this stacking run
+)
 MEMORY_WATCHER_RUN_DIR: Optional[str] = None  # Holds the unique watcher output directory for this stacking run
 MEMORY_WATCHER_PHASE_STATE_PATH: Optional[str] = None  # Holds the atomic phase-state path shared with the watcher
 MEMORY_WATCHER_EVENT_COUNTER = 0  # Counts emitted phase-state events for watcher ordering
-MEMORY_WATCHER_TRACEMALLOC_PREVIOUS: Optional[tracemalloc.Snapshot] = None  # Holds previous tracemalloc snapshot for concise diffs
+MEMORY_WATCHER_TRACEMALLOC_PREVIOUS: Optional[tracemalloc.Snapshot] = (
+    None  # Holds previous tracemalloc snapshot for concise diffs
+)
 MEMORY_WATCHER_FINALIZED = False  # Prevents duplicate terminal watcher events
 FEATURE_SOURCE_TEMP_DIRS: set = set()  # Tracks temporary feature-source directories created by this process
 CACHE_THREAD_LOCKS: dict = {}  # Stores process-local cache locks by normalized destination path
 CACHE_THREAD_LOCKS_GUARD = threading.Lock()  # Serializes process-local cache lock creation
-LSTM_SOURCE_FILE_COLUMN = "__stacking_lstm_source_file"  # Reserved nonnumeric source identity for verified LSTM windows.
+LSTM_SOURCE_FILE_COLUMN = (  # Reserved nonnumeric source identity for verified LSTM windows.
+    "__stacking_lstm_source_file"
+)
 LSTM_ROW_ORDER_COLUMN = "__stacking_lstm_row_order"  # Reserved nonnumeric row chronology for verified LSTM windows.
-COOPERATIVE_CANCEL_CLASSIFIERS = {"XGBoost", "LightGBM", "Gradient Boosting", "FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM"}  # Classifiers with public training boundaries used for active Telegram skip.
-PHASE_RUNTIME_COLUMNS = ["preprocessing_time_s", "feature_selection_time_s", "hyperparameter_optimization_time_s", "training_time_s", "inference_time_s"]  # Define phase runtime result columns in seconds.
-HISTORICAL_MODEL_RECOVERY_OUTCOMES: dict = {}  # Memoize successful and rejected historical model recovery outcomes for this process.
-HISTORICAL_EVALUATION_SPLITS: dict = {}  # Reuse lightweight historical test indices and encoded labels for this process.
-HISTORICAL_MODEL_ARTIFACT_METADATA: dict = {}  # Reuse dataset-local model metadata discovered after relevant cache rows are loaded.
-HISTORICAL_MODEL_PROVENANCE_ATTEMPTS: set = set()  # Prevent repeated metadata-only recovery attempts for the same loaded historical result.
+COOPERATIVE_CANCEL_CLASSIFIERS = {
+    "XGBoost",
+    "LightGBM",
+    "Gradient Boosting",
+    "FT-Transformer",
+    "Tabular ResNet",
+    "ResNet18",
+    "AutoEncoder",
+    "LSTM",
+}  # Classifiers with public training boundaries used for active Telegram skip.
+PHASE_RUNTIME_COLUMNS = [
+    "preprocessing_time_s",
+    "feature_selection_time_s",
+    "hyperparameter_optimization_time_s",
+    "training_time_s",
+    "inference_time_s",
+]  # Define phase runtime result columns in seconds.
+HISTORICAL_MODEL_RECOVERY_OUTCOMES: dict = (
+    {}
+)  # Memoize successful and rejected historical model recovery outcomes for this process.
+HISTORICAL_EVALUATION_SPLITS: dict = (
+    {}
+)  # Reuse lightweight historical test indices and encoded labels for this process.
+HISTORICAL_MODEL_ARTIFACT_METADATA: dict = (
+    {}
+)  # Reuse dataset-local model metadata discovered after relevant cache rows are loaded.
+HISTORICAL_MODEL_PROVENANCE_ATTEMPTS: set = (
+    set()
+)  # Prevent repeated metadata-only recovery attempts for the same loaded historical result.
 
 # Scoped to one persistent feature-worker process: cache rows are read only, never rewritten for reporting.
 ACTIVE_METRIC_COMPARISON_BASELINES = None
+
 
 class RuntimeSkipRequested(Exception):
     """Raised inside a worker when a Telegram skip wins before persistence."""
@@ -313,7 +486,9 @@ def feature_columns_without_lstm_metadata(columns: Any) -> List[Any]:
     return [column for column in list(columns) if not is_lstm_metadata_column(column)]
 
 
-def assert_predictive_feature_schema(feature_names: Any, context: str, expected_width: Optional[int] = None) -> List[Any]:
+def assert_predictive_feature_schema(
+    feature_names: Any, context: str, expected_width: Optional[int] = None
+) -> List[Any]:
     """Reject sequence-only metadata in predictive schemas instead of silently changing trained-model identity."""
 
     names = list(feature_names)
@@ -341,7 +516,9 @@ def normalize_result_feature_metadata(row: dict) -> dict:
             parsed = json.loads(raw) if isinstance(raw, str) else list(raw)  # Preserve feature order.
         except (TypeError, ValueError):  # Preserve unrecognized legacy serialization.
             continue  # Avoid destructive reconstruction of unfamiliar feature data.
-        if not isinstance(parsed, list) or not all(isinstance(name, str) for name in parsed):  # Require a genuine ordered name list.
+        if not isinstance(parsed, list) or not all(
+            isinstance(name, str) for name in parsed
+        ):  # Require a genuine ordered name list.
             continue  # Retain unrelated serialized values unchanged.
         features = feature_columns_without_lstm_metadata(parsed)  # Exclude only the two reserved LSTM metadata names.
         if len(features) == len(parsed):  # Avoid rewriting unaffected historical feature fields.
@@ -353,7 +530,9 @@ def normalize_result_feature_metadata(row: dict) -> dict:
             continue  # Do not fabricate a feature count.
         if numeric_count != len(features):  # A model may actually have consumed the metadata columns.
             continue  # Preserve incompatible historical results for explicit investigation.
-        normalized[column] = json.dumps(features) if isinstance(raw, str) else features  # Preserve the serialized field type.
+        normalized[column] = (
+            json.dumps(features) if isinstance(raw, str) else features
+        )  # Preserve the serialized field type.
     return normalized  # Return safely corrected metadata with metrics and counts unchanged.
 
 
@@ -374,21 +553,25 @@ def classifier_feature_count(features: Any, fallback: Optional[Any] = None) -> O
 def get_memory_watcher_config(config: Optional[dict] = None) -> dict:  # Resolve memory watcher configuration
     """Delegate to :func:`memory_lifecycle.get_memory_watcher_config` using the active domain dependencies."""
     return memory_lifecycle.get_memory_watcher_config(
-        config, _runtime=sys.modules[__name__],
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def memory_watcher_enabled(config: Optional[dict] = None) -> bool:  # Resolve watcher enabled flag
     """Delegate to :func:`memory_lifecycle.memory_watcher_enabled` using the active domain dependencies."""
     return memory_lifecycle.memory_watcher_enabled(
-        config, _runtime=sys.modules[__name__],
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def sanitize_memory_watcher_value(value: Any, depth: int = 0) -> Any:  # Normalize compact watcher metadata
     """Delegate to :func:`memory_lifecycle.sanitize_memory_watcher_value` using the active domain dependencies."""
     return memory_lifecycle.sanitize_memory_watcher_value(
-        value, depth, _runtime=sys.modules[__name__],
+        value,
+        depth,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -419,13 +602,20 @@ def get_classifier_params_digest(model: Any) -> dict:  # Build stable classifier
     """
 
     try:  # Read and normalize estimator parameters
-        params = model.get_params(deep=False) if hasattr(model, "get_params") else {}  # Read shallow parameters when available
+        params = (
+            model.get_params(deep=False) if hasattr(model, "get_params") else {}
+        )  # Read shallow parameters when available
         normalized = sanitize_memory_watcher_value(params)  # Normalize parameter values for JSON
         encoded = json.dumps(normalized, sort_keys=True, default=str)  # Serialize normalized parameters
         digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()  # Compute stable parameter digest
-        return {"digest": digest, "parameter_count": len(params) if isinstance(params, dict) else None}  # Return compact digest metadata
+        return {
+            "digest": digest,
+            "parameter_count": len(params) if isinstance(params, dict) else None,
+        }  # Return compact digest metadata
     except Exception as exc:  # Keep diagnostics from interrupting training
-        digest = hashlib.sha256(str(model).encode("utf-8", errors="replace")).hexdigest()  # Compute fallback digest from model string
+        digest = hashlib.sha256(
+            str(model).encode("utf-8", errors="replace")
+        ).hexdigest()  # Compute fallback digest from model string
         return {"digest": digest, "parameter_count": None, "error": str(exc)}  # Return fallback digest metadata
 
 
@@ -461,7 +651,10 @@ def start_training_ram_monitor(interval_seconds: float) -> dict:
     """
 
     return resource_reporting.start_ram_monitor(
-        interval_seconds, read_system_ram_percent, sample_training_ram_usage, threading,
+        interval_seconds,
+        read_system_ram_percent,
+        sample_training_ram_usage,
+        threading,
     )
 
 
@@ -474,11 +667,21 @@ def stop_training_ram_monitor(monitor: Optional[dict]) -> dict:
     """
 
     return resource_reporting.stop_ram_monitor(
-        monitor, read_system_ram_percent, TRAINING_RAM_SAMPLE_INTERVAL_SECONDS, threading,
+        monitor,
+        read_system_ram_percent,
+        TRAINING_RAM_SAMPLE_INTERVAL_SECONDS,
+        threading,
     )
 
 
-def log_training_phase(feature_set: Optional[str], classifier_name: str, phase: str, status: str, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None) -> None:  # Emit one durable classifier phase record
+def log_training_phase(
+    feature_set: Optional[str],
+    classifier_name: str,
+    phase: str,
+    status: str,
+    hyperparameters_enabled: Optional[bool] = None,
+    augmentation_ratio: Optional[float] = None,
+) -> None:  # Emit one durable classifier phase record
     """
     Emit one classifier lifecycle phase record to the active logger.
 
@@ -492,18 +695,43 @@ def log_training_phase(feature_set: Optional[str], classifier_name: str, phase: 
     """
 
     try:  # Keep lifecycle reporting failures from affecting classifier execution.
-        if hyperparameters_enabled is not None and str(status) == "Started":  # Suppress normal combination-start phase rows in favor of recurring active ETA rows.
+        if (
+            hyperparameters_enabled is not None and str(status) == "Started"
+        ):  # Suppress normal combination-start phase rows in favor of recurring active ETA rows.
             return  # Preserve standalone AutoML phase starts while hiding classifier-combination start chatter.
         feature_label = format_training_feature_set(feature_set)  # Normalize the feature-set label for detached logs.
-        combination_fields = format_training_combination_fields(hyperparameters_enabled, augmentation_ratio)  # Format explicit evaluation metadata when supplied.
-        resource_suffix = format_training_resource_suffix(worker_instant_snapshot(), allow_worker_cpu=False)  # Resolve already-collected resource suffix.
-        print(f"[TRAINING] Feature Set: {feature_label} | Classifier: {classifier_name}{combination_fields} | Phase: {phase} | Status: {status} | PID: {os.getpid()}{resource_suffix}")  # Write one contextual newline-delimited phase record.
+        combination_fields = format_training_combination_fields(
+            hyperparameters_enabled, augmentation_ratio
+        )  # Format explicit evaluation metadata when supplied.
+        resource_suffix = format_training_resource_suffix(
+            worker_instant_snapshot(), allow_worker_cpu=False
+        )  # Resolve already-collected resource suffix.
+        print(
+            f"[TRAINING] Feature Set: {feature_label} | Classifier: {classifier_name}{combination_fields} | Phase:"
+            f" {phase} | Status: {status} | PID: {os.getpid()}{resource_suffix}"
+        )  # Write one contextual newline-delimited phase record.
         sys.stdout.flush()  # Flush the phase record immediately for detached SSH runs.
     except Exception:  # Ignore an unavailable output stream during lifecycle reporting.
         return  # Preserve the caller's training, prediction, metric, or persistence semantics.
 
 
-def build_training_progress(feature_set: Optional[str], classifier_name: str, total_units: Optional[int] = None, unit_label: Optional[str] = None, heartbeat: bool = False, config: Optional[dict] = None, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None, eta_callback: Optional[Callable[[str, Optional[float]], None]] = None, estimated_total_seconds: Optional[float] = None, local_combination_index: Optional[int] = None, local_combination_total: Optional[int] = None, active_workers_callback: Optional[Callable[[], str]] = None, previous_run_duration_label: str = "unavailable", eta_pending_run_experiments_label: str = "unavailable") -> TrainingProgress:  # Build one progress scope from experiment context
+def build_training_progress(
+    feature_set: Optional[str],
+    classifier_name: str,
+    total_units: Optional[int] = None,
+    unit_label: Optional[str] = None,
+    heartbeat: bool = False,
+    config: Optional[dict] = None,
+    hyperparameters_enabled: Optional[bool] = None,
+    augmentation_ratio: Optional[float] = None,
+    eta_callback: Optional[Callable[[str, Optional[float]], None]] = None,
+    estimated_total_seconds: Optional[float] = None,
+    local_combination_index: Optional[int] = None,
+    local_combination_total: Optional[int] = None,
+    active_workers_callback: Optional[Callable[[], str]] = None,
+    previous_run_duration_label: str = "unavailable",
+    eta_pending_run_experiments_label: str = "unavailable",
+) -> TrainingProgress:  # Build one progress scope from experiment context
     """
     Build one reusable training progress scope from experiment configuration.
 
@@ -522,25 +750,91 @@ def build_training_progress(feature_set: Optional[str], classifier_name: str, to
     :return: Configured TrainingProgress instance.
     """
 
-    active_config = config if config is not None else CONFIG  # Resolve experiment configuration without exposing it to the reusable module.
-    configured_minutes = active_config.get("evaluation", {}).get("training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES) if isinstance(active_config, dict) else DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES  # Read the single minutes-based progress interval with the built-in fallback.
-    interval_minutes = validate_training_progress_interval_minutes(configured_minutes)  # Validate direct and merged runtime configurations at the reporter boundary.
-    interval_seconds = interval_minutes * 60.0  # Convert minutes to seconds once before entering the seconds-based timing implementation.
+    active_config = (
+        config if config is not None else CONFIG
+    )  # Resolve experiment configuration without exposing it to the reusable module.
+    configured_minutes = (
+        active_config.get("evaluation", {}).get(
+            "training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES
+        )
+        if isinstance(active_config, dict)
+        else DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES
+    )  # Read the single minutes-based progress interval with the built-in fallback.
+    interval_minutes = validate_training_progress_interval_minutes(
+        configured_minutes
+    )  # Validate direct and merged runtime configurations at the reporter boundary.
+    interval_seconds = (
+        interval_minutes * 60.0
+    )  # Convert minutes to seconds once before entering the seconds-based timing implementation.
     resource_sampler = WorkerResourceSampler()
-    resource_suffix_callback = lambda: f"{active_workers_callback() if active_workers_callback is not None else ''}{format_training_resource_suffix(resource_sampler.sample(), allow_worker_cpu=True)}"  # Read active worker count and already-collected resource data for progress rows.
-    return TrainingProgress(feature_set, classifier_name, calculate_execution_time, output_stream=sys.stdout, total_units=total_units, unit_label=unit_label, heartbeat=heartbeat, report_interval_seconds=interval_seconds, hyperparameters_enabled=hyperparameters_enabled, augmentation_ratio=augmentation_ratio, eta_callback=eta_callback, resource_suffix_callback=resource_suffix_callback, estimated_finish_suffix_callback=format_estimated_finish_time_suffix, estimated_total_seconds=estimated_total_seconds, local_combination_index=local_combination_index, local_combination_total=local_combination_total, previous_run_duration_label=previous_run_duration_label, eta_pending_run_experiments_label=eta_pending_run_experiments_label)  # Pass required progress and combination context explicitly.
+    resource_suffix_callback = lambda: (
+        f"{active_workers_callback() if active_workers_callback is not None else ''}{format_training_resource_suffix(resource_sampler.sample(), allow_worker_cpu=True)}"
+    )  # Read active worker count and already-collected resource data for progress rows.
+    return TrainingProgress(
+        feature_set,
+        classifier_name,
+        calculate_execution_time,
+        output_stream=sys.stdout,
+        total_units=total_units,
+        unit_label=unit_label,
+        heartbeat=heartbeat,
+        report_interval_seconds=interval_seconds,
+        hyperparameters_enabled=hyperparameters_enabled,
+        augmentation_ratio=augmentation_ratio,
+        eta_callback=eta_callback,
+        resource_suffix_callback=resource_suffix_callback,
+        estimated_finish_suffix_callback=format_estimated_finish_time_suffix,
+        estimated_total_seconds=estimated_total_seconds,
+        local_combination_index=local_combination_index,
+        local_combination_total=local_combination_total,
+        previous_run_duration_label=previous_run_duration_label,
+        eta_pending_run_experiments_label=eta_pending_run_experiments_label,
+    )  # Pass required progress and combination context explicitly.
 
 
 get_random_forest_tree_memory = random_forest_classifier.get_random_forest_tree_memory
 
 
-def fit_classifier_with_progress(model: Any, X_train: Any, y_train: Any, feature_set: Optional[str], classifier_name: str, config: Optional[dict] = None, fit_kwargs: Optional[dict] = None, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None, eta_callback: Optional[Callable[[str, Optional[float]], None]] = None, estimated_total_seconds: Optional[float] = None, cancellation_checker: Optional[Callable[[], bool]] = None, local_combination_index: Optional[int] = None, local_combination_total: Optional[int] = None, active_workers_callback: Optional[Callable[[], str]] = None, previous_run_duration_label: str = "unavailable", eta_pending_run_experiments_label: str = "unavailable", forest_dataset_file: Optional[str] = None) -> Any:  # Fit one estimator with safe progress reporting
+def fit_classifier_with_progress(
+    model: Any,
+    X_train: Any,
+    y_train: Any,
+    feature_set: Optional[str],
+    classifier_name: str,
+    config: Optional[dict] = None,
+    fit_kwargs: Optional[dict] = None,
+    hyperparameters_enabled: Optional[bool] = None,
+    augmentation_ratio: Optional[float] = None,
+    eta_callback: Optional[Callable[[str, Optional[float]], None]] = None,
+    estimated_total_seconds: Optional[float] = None,
+    cancellation_checker: Optional[Callable[[], bool]] = None,
+    local_combination_index: Optional[int] = None,
+    local_combination_total: Optional[int] = None,
+    active_workers_callback: Optional[Callable[[], str]] = None,
+    previous_run_duration_label: str = "unavailable",
+    eta_pending_run_experiments_label: str = "unavailable",
+    forest_dataset_file: Optional[str] = None,
+) -> Any:  # Fit one estimator with safe progress reporting
     """Delegate to :func:`classifier_execution.fit_classifier_with_progress` with the active runtime."""
     return classifier_execution.fit_classifier_with_progress(
-        model, X_train, y_train, feature_set, classifier_name, config, fit_kwargs, hyperparameters_enabled,
-        augmentation_ratio, eta_callback, estimated_total_seconds, cancellation_checker,
-        local_combination_index, local_combination_total, active_workers_callback,
-        previous_run_duration_label, eta_pending_run_experiments_label, forest_dataset_file,
+        model,
+        X_train,
+        y_train,
+        feature_set,
+        classifier_name,
+        config,
+        fit_kwargs,
+        hyperparameters_enabled,
+        augmentation_ratio,
+        eta_callback,
+        estimated_total_seconds,
+        cancellation_checker,
+        local_combination_index,
+        local_combination_total,
+        active_workers_callback,
+        previous_run_duration_label,
+        eta_pending_run_experiments_label,
+        forest_dataset_file,
         _runtime=sys.modules[__name__],
     )
 
@@ -589,7 +883,9 @@ def format_ram_percent(value: Optional[float]) -> str:
     return f"{float(value):.2f}%"  # Return RAM usage formatted with two decimal places.
 
 
-def read_latest_training_resource_snapshot(config: Optional[dict] = None) -> dict:  # Read the newest watcher resource row without sampling.
+def read_latest_training_resource_snapshot(
+    config: Optional[dict] = None,
+) -> dict:  # Read the newest watcher resource row without sampling.
     """
     Read the newest already-collected watcher resource row.
 
@@ -598,9 +894,13 @@ def read_latest_training_resource_snapshot(config: Optional[dict] = None) -> dic
     """
 
     try:  # Keep resource suffix retrieval best-effort.
-        cfg = config if isinstance(config, dict) else CONFIG  # Resolve active configuration without requiring callers to pass it.
+        cfg = (
+            config if isinstance(config, dict) else CONFIG
+        )  # Resolve active configuration without requiring callers to pass it.
         watcher_cfg = cfg.get("memory_watcher", {}) if isinstance(cfg, dict) else {}  # Read watcher configuration.
-        run_dir = watcher_cfg.get("run_directory") or MEMORY_WATCHER_RUN_DIR  # Resolve existing watcher output directory.
+        run_dir = (
+            watcher_cfg.get("run_directory") or MEMORY_WATCHER_RUN_DIR
+        )  # Resolve existing watcher output directory.
         return resource_reporting.read_latest_snapshot(run_dir)
     except Exception:  # Preserve original messages when resource data is unavailable.
         return {}  # Return empty snapshot.
@@ -651,7 +951,9 @@ def resolve_training_resource_value(snapshot: dict, *keys: str) -> Any:  # Resol
     return resource_reporting.first_resource_value(snapshot, *keys)
 
 
-def format_training_resource_suffix(snapshot: Optional[dict] = None, allow_worker_cpu: bool = True) -> str:  # Format compact training resource suffix.
+def format_training_resource_suffix(
+    snapshot: Optional[dict] = None, allow_worker_cpu: bool = True
+) -> str:  # Format compact training resource suffix.
     """
     Format the compact training resource suffix from an existing snapshot.
 
@@ -661,8 +963,11 @@ def format_training_resource_suffix(snapshot: Optional[dict] = None, allow_worke
     """
 
     return resource_reporting.stacking_suffix(
-        snapshot, allow_worker_cpu, resolve=resolve_training_resource_value,
-        percent=format_training_resource_percent, gib=format_training_resource_gib,
+        snapshot,
+        allow_worker_cpu,
+        resolve=resolve_training_resource_value,
+        percent=format_training_resource_percent,
+        gib=format_training_resource_gib,
         gib_number=format_training_resource_gib_number,
     )
 
@@ -679,50 +984,77 @@ def format_estimated_finish_time_suffix(eta_seconds: Optional[float]) -> str:
     """Format ETA-derived finish timestamp in Sao Paulo time."""
 
     return runtime_timing.format_estimated_finish_time_suffix(
-        eta_seconds, datetime_module=datetime, zone_info=ZoneInfo,
+        eta_seconds,
+        datetime_module=datetime,
+        zone_info=ZoneInfo,
         timezone_name=SAO_PAULO_TIMEZONE_NAME,
     )
 
 
-def build_memory_phase_metadata(config: Optional[dict] = None, **metadata: Any) -> dict:  # Build compact phase-state metadata
+def build_memory_phase_metadata(
+    config: Optional[dict] = None, **metadata: Any
+) -> dict:  # Build compact phase-state metadata
     """Delegate to :func:`memory_lifecycle.build_memory_phase_metadata` using the active domain dependencies."""
     return memory_lifecycle.build_memory_phase_metadata(
-        config, metadata, _runtime=sys.modules[__name__],
+        config,
+        metadata,
+        _runtime=sys.modules[__name__],
     )
 
 
-def write_memory_tracemalloc_report(phase: str, event_id: int, config: Optional[dict] = None) -> None:  # Write optional tracemalloc report
+def write_memory_tracemalloc_report(
+    phase: str, event_id: int, config: Optional[dict] = None
+) -> None:  # Write optional tracemalloc report
     """Delegate to :func:`memory_lifecycle.write_memory_tracemalloc_report` using the active domain dependencies."""
     return memory_lifecycle.write_memory_tracemalloc_report(
-        phase, event_id, config, _runtime=sys.modules[__name__],
+        phase,
+        event_id,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def write_memory_phase_event(phase: str, config: Optional[dict] = None, **metadata: Any) -> None:  # Write atomic phase-state event
+def write_memory_phase_event(
+    phase: str, config: Optional[dict] = None, **metadata: Any
+) -> None:  # Write atomic phase-state event
     """Delegate to :func:`memory_lifecycle.write_memory_phase_event` using the active domain dependencies."""
     return memory_lifecycle.write_memory_phase_event(
-        phase, config, metadata, _runtime=sys.modules[__name__],
+        phase,
+        config,
+        metadata,
+        _runtime=sys.modules[__name__],
     )
 
 
-def create_memory_watcher_run_directory(config: Optional[dict] = None) -> Optional[str]:  # Create unique watcher run directory
+def create_memory_watcher_run_directory(
+    config: Optional[dict] = None,
+) -> Optional[str]:  # Create unique watcher run directory
     """Delegate to :func:`memory_lifecycle.create_memory_watcher_run_directory` using the active domain dependencies."""
     return memory_lifecycle.create_memory_watcher_run_directory(
-        config, _runtime=sys.modules[__name__],
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def start_memory_watcher(config: Optional[dict] = None) -> Optional[subprocess.Popen]:  # Start one watcher sidecar for this run
+def start_memory_watcher(
+    config: Optional[dict] = None,
+) -> Optional[subprocess.Popen]:  # Start one watcher sidecar for this run
     """Delegate to :func:`memory_lifecycle.start_memory_watcher` using the active domain dependencies."""
     return memory_lifecycle.start_memory_watcher(
-        config, _runtime=sys.modules[__name__],
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def finalize_memory_watcher(config: Optional[dict] = None, phase: str = "normal_completion", **metadata: Any) -> None:  # Publish terminal watcher phase
+def finalize_memory_watcher(
+    config: Optional[dict] = None, phase: str = "normal_completion", **metadata: Any
+) -> None:  # Publish terminal watcher phase
     """Delegate to :func:`memory_lifecycle.finalize_memory_watcher` using the active domain dependencies."""
     return memory_lifecycle.finalize_memory_watcher(
-        config, phase, metadata, _runtime=sys.modules[__name__],
+        config,
+        phase,
+        metadata,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -779,7 +1111,9 @@ def resolve_canonical_dataset_identity(dataset_path: str, is_directory: bool) ->
     identity_path = identity_path.replace("\\", "/")  # Normalize separators to project CSV convention.
     while identity_path.startswith("./"):  # Remove duplicate leading current-directory markers.
         identity_path = identity_path[2:]  # Trim one leading current-directory marker.
-    identity_path = re.sub(r"/+", "/", identity_path).rstrip("/")  # Collapse duplicate separators and trim trailing separators.
+    identity_path = re.sub(r"/+", "/", identity_path).rstrip(
+        "/"
+    )  # Collapse duplicate separators and trim trailing separators.
     if is_directory:  # Preserve directory identity with one trailing separator.
         identity_path = f"{identity_path}/"  # Append canonical directory separator.
     return identity_path  # Return canonical dataset identity.
@@ -797,8 +1131,12 @@ def build_filename_safe_dataset_identity(dataset_identity: str) -> str:
     while identity_text.startswith("./"):  # Remove duplicate leading current-directory markers.
         identity_text = identity_text[2:]  # Trim one leading current-directory marker.
     identity_text = re.sub(r"/+", "/", identity_text).strip("/")  # Collapse duplicate separators and trim edges.
-    filename_identity = re.sub(r"[^A-Za-z0-9_]+", "_", identity_text)  # Convert path and delimiter characters to underscores.
-    filename_identity = re.sub(r"_+", "_", filename_identity).strip("_")  # Collapse duplicate underscores after sanitization.
+    filename_identity = re.sub(
+        r"[^A-Za-z0-9_]+", "_", identity_text
+    )  # Convert path and delimiter characters to underscores.
+    filename_identity = re.sub(r"_+", "_", filename_identity).strip(
+        "_"
+    )  # Collapse duplicate underscores after sanitization.
     if not filename_identity:  # Reject empty filename identity outputs.
         raise ValueError("Dataset filename identity cannot be empty")  # Raise explicit filename identity failure.
     return filename_identity  # Return filename-safe identity.
@@ -813,16 +1151,22 @@ def resolve_combined_files_dataset_identity(original_files_list: List[str]) -> s
     """
 
     if not original_files_list:  # Require source files to derive a combined directory identity.
-        raise ValueError("Combined files dataset identity requires at least one source file")  # Raise explicit combined identity failure.
-    source_directories = [os.path.dirname(os.path.abspath(str(file_path))) for file_path in original_files_list]  # Resolve source directories without changing file order.
-    combined_directory = os.path.commonpath(source_directories)  # Resolve the shared dataset directory from active source files.
+        raise ValueError(
+            "Combined files dataset identity requires at least one source file"
+        )  # Raise explicit combined identity failure.
+    source_directories = [
+        os.path.dirname(os.path.abspath(str(file_path))) for file_path in original_files_list
+    ]  # Resolve source directories without changing file order.
+    combined_directory = os.path.commonpath(
+        source_directories
+    )  # Resolve the shared dataset directory from active source files.
     return resolve_canonical_dataset_identity(combined_directory, True)  # Return canonical directory identity.
 
 
 def get_stacking_output_dir(dataset_file_path: str, config: dict) -> str:
     """
     Get the output directory for stacking results based on the dataset file or directory path and configuration.
-    
+
     :param dataset_file_path: The path to the dataset file or directory being processed
     :param config: The configuration dictionary containing the stacking results directory setting
     :return: The resolved path to the stacking results directory for the given dataset
@@ -833,7 +1177,9 @@ def get_stacking_output_dir(dataset_file_path: str, config: dict) -> str:
     if not isinstance(config, dict):
         raise ValueError("config must be a dict")
 
-    dataset_root = resolve_dataset_root_path(str(dataset_file_path))  # Resolve dataset root from file or directory input.
+    dataset_root = resolve_dataset_root_path(
+        str(dataset_file_path)
+    )  # Resolve dataset root from file or directory input.
 
     stacking_cfg = config.get("stacking", {})
     results_dir = stacking_cfg.get("results_dir")
@@ -863,18 +1209,18 @@ def validate_output_path(base_dir: str, target_path: str) -> None:
     :param target_path: The target path to validate
     :return: None
     """
-    
+
     if base_dir is None:
         raise RuntimeError("base_dir is None")
-    
+
     base_dir = os.path.abspath(base_dir)
     target_path = os.path.abspath(target_path)
-    
+
     try:
         common = os.path.commonpath([base_dir, target_path])
     except Exception:
         raise RuntimeError("Invalid paths provided for validation")
-    
+
     if common != base_dir:
         raise RuntimeError("Unsafe path detected outside stacking output directory")
 
@@ -882,32 +1228,73 @@ def validate_output_path(base_dir: str, target_path: str) -> None:
 def parse_cli_args():
     """
     Parse command-line arguments for stacking pipeline.
-    
+
     :return: Namespace object containing parsed arguments
     """
 
     try:
         parser = argparse.ArgumentParser(
-            description="Run stacking classifier evaluation pipeline with optional AutoML and data augmentation testing."
+            description=(
+                "Run stacking classifier evaluation pipeline with optional AutoML and data augmentation testing."
+            )
         )  # Create argument parser
         parser.add_argument("--config", type=str, default=None, help="Path to config.yaml file")
-        parser.add_argument("--gb-profile-dir", default=None, help="Opt-in Gradient Boosting profile directory outside experiment caches")
-        parser.add_argument("--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits")
-        parser.add_argument("--gb-training-workers", type=validate_gradient_training_workers, default=None, help="Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap")
-        parser.add_argument("--gb-prediction-block-rows", type=validate_gradient_prediction_rows, default=None, help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)")
-        parser.add_argument("--rf-prediction-workers", type=validate_rf_prediction_workers, default=None, help="Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap; does not change fitting")
+        parser.add_argument(
+            "--gb-profile-dir",
+            default=None,
+            help="Opt-in Gradient Boosting profile directory outside experiment caches",
+        )
+        parser.add_argument(
+            "--gb-detailed-profile", action="store_true", default=None, help="Enable diagnostic cProfile for GB fits"
+        )
+        parser.add_argument(
+            "--gb-training-workers",
+            type=validate_gradient_training_workers,
+            default=None,
+            help="Exact multiclass GB tree worker cap: auto (default), 0/1 native, 2-4 explicit cap",
+        )
+        parser.add_argument(
+            "--gb-prediction-block-rows",
+            type=validate_gradient_prediction_rows,
+            default=None,
+            help="Serial GB inference: auto (default, eligible cache-sized blocks), positive row count, or 0 (native)",
+        )
+        parser.add_argument(
+            "--rf-prediction-workers",
+            type=validate_rf_prediction_workers,
+            default=None,
+            help=(
+                "Random Forest inference worker cap: auto (default, up to 4), 0/1 native, 2-8 resource-admitted cap;"
+                " does not change fitting"
+            ),
+        )
         rf_profile_group = parser.add_mutually_exclusive_group()
-        rf_profile_group.add_argument("--rf-profile", dest="rf_profile", action="store_true", help="Log Random Forest inference admission and timing")
-        rf_profile_group.add_argument("--no-rf-profile", dest="rf_profile", action="store_false", help="Disable Random Forest inference diagnostics")
+        rf_profile_group.add_argument(
+            "--rf-profile",
+            dest="rf_profile",
+            action="store_true",
+            help="Log Random Forest inference admission and timing",
+        )
+        rf_profile_group.add_argument(
+            "--no-rf-profile",
+            dest="rf_profile",
+            action="store_false",
+            help="Disable Random Forest inference diagnostics",
+        )
         parser.set_defaults(rf_profile=None)
-        parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
+        parser.add_argument(
+            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+        )  # Allow concurrent runs to have distinct operating-system identities.
         cli_config.register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments)
-        
+
         parsed_args = parser.parse_args()  # Parse CLI arguments before cross-option validation.
         if parsed_args.cache_statistics_only and not parsed_args.dataset_path:
             parser.error("--cache-statistics-only requires an explicit --dataset-path")
         if parsed_args.prune_completed_models and not parsed_args.dataset_path:
-            parser.error("--prune-completed-models requires an explicit --dataset-path (one CSV or one combined dataset directory)")
+            parser.error(
+                "--prune-completed-models requires an explicit --dataset-path (one CSV or one combined dataset"
+                " directory)"
+            )
         max_without_rerun = parsed_args.max_cached_experiments is not None  # Track cached-run maximum usage.
         max_without_rerun = max_without_rerun and parsed_args.rerun_cached_experiments is None  # Require rerun mode.
         if max_without_rerun:  # Reject cached-run maximum without rerun mode.
@@ -967,10 +1354,10 @@ def get_default_explainability_config():
 def get_default_config():
     """
     Return default configuration dictionary for stacking pipeline.
-    
+
     All configurable parameters with their default values matching
     genetic_algorithm.py and wgangp.py configuration architecture.
-    
+
     :return: Dictionary containing default configuration values
     """
 
@@ -990,7 +1377,7 @@ def get_default_config():
 def load_config_file(config_path=None):
     """
     Load configuration from YAML file.
-    
+
     :param config_path: Path to config.yaml file (None for default config.yaml)
     :return: Dictionary with loaded configuration or empty dict if not found
     """
@@ -1000,10 +1387,10 @@ def load_config_file(config_path=None):
             config_path = Path(__file__).parent / "config.yaml"  # Use default config.yaml
         else:  # Path was specified
             config_path = Path(config_path)  # Convert to Path object
-        
+
         if not config_path.exists():  # If config file doesn't exist
             return {}  # Return empty dict
-        
+
         try:  # Try to load YAML file
             config = configuration.read_yaml(config_path, yaml.safe_load, empty_mapping=False)
             return config or {}  # Return loaded config or empty dict
@@ -1018,7 +1405,7 @@ def load_config_file(config_path=None):
 
 def deep_merge_dicts(base, override):
     """Recursively merge override dict into base dict.
-    
+
     :param base: Base dictionary
     :param override: Override dictionary
     :return: Merged dictionary
@@ -1032,7 +1419,9 @@ def deep_merge_dicts(base, override):
         raise  # Re-raise to preserve original failure semantics
 
 
-def validate_feature_extraction_n_jobs(value: Any, source: str = "evaluation.feature_extraction_n_jobs") -> int:  # Validate the independent feature extraction thread setting.
+def validate_feature_extraction_n_jobs(
+    value: Any, source: str = "evaluation.feature_extraction_n_jobs"
+) -> int:  # Validate the independent feature extraction thread setting.
     """
     Validate a feature extraction thread setting.
 
@@ -1044,7 +1433,9 @@ def validate_feature_extraction_n_jobs(value: Any, source: str = "evaluation.fea
     return configuration.validate_worker_count(value, f"{source} must be -1 or an integer greater than 0")
 
 
-def validate_training_progress_interval_minutes(value: Any, source: str = "evaluation.training_progress_interval_minutes") -> float:  # Validate the recurring classifier progress interval.
+def validate_training_progress_interval_minutes(
+    value: Any, source: str = "evaluation.training_progress_interval_minutes"
+) -> float:  # Validate the recurring classifier progress interval.
     """
     Validate a minutes-based training-progress interval.
 
@@ -1078,11 +1469,17 @@ def validate_cached_rerun_count(value: Any, source: str = "--rerun-cached-experi
     """
 
     try:  # Parse exact integer text supplied by argparse or configuration.
-        count_value = parse_persisted_experiment_run_value(value, source)  # Reuse strict integer parsing without silent coercion.
+        count_value = parse_persisted_experiment_run_value(
+            value, source
+        )  # Reuse strict integer parsing without silent coercion.
     except ValueError as exc:  # Convert validation failures to argparse-compatible errors.
-        raise argparse.ArgumentTypeError(f"{source} must be a positive integer") from exc  # Surface clear CLI validation failure.
+        raise argparse.ArgumentTypeError(
+            f"{source} must be a positive integer"
+        ) from exc  # Surface clear CLI validation failure.
     if count_value < 1:  # Reject zero and negative rerun counts.
-        raise argparse.ArgumentTypeError(f"{source} must be a positive integer")  # Surface clear CLI validation failure.
+        raise argparse.ArgumentTypeError(
+            f"{source} must be a positive integer"
+        )  # Surface clear CLI validation failure.
     return count_value  # Return validated complete-rerun count.
 
 
@@ -1107,12 +1504,18 @@ def resolve_cached_rerun_count(config: Optional[dict] = None) -> int:
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established global fallback.
-    raw_count = config.get("stacking", {}).get("rerun_cached_experiments", 0)  # Read cached rerun setting from stacking config.
-    if raw_count is None or raw_count is False or raw_count == 0:  # Treat absent and disabled values as normal execution.
+    raw_count = config.get("stacking", {}).get(
+        "rerun_cached_experiments", 0
+    )  # Read cached rerun setting from stacking config.
+    if (
+        raw_count is None or raw_count is False or raw_count == 0
+    ):  # Treat absent and disabled values as normal execution.
         return 0  # Return disabled rerun count.
     if raw_count is True:  # Preserve current flag-only semantics from the first implementation.
         return 1  # Return one complete rerun.
-    return validate_cached_rerun_count(raw_count, "stacking.rerun_cached_experiments")  # Return validated configured count.
+    return validate_cached_rerun_count(
+        raw_count, "stacking.rerun_cached_experiments"
+    )  # Return validated configured count.
 
 
 def resolve_max_cached_experiments(config: Optional[dict] = None) -> Optional[int]:
@@ -1141,26 +1544,40 @@ def parse_persisted_experiment_run_value(value: Any, source: str = "experiment_r
     """
 
     if value is None:  # Reject missing persisted run values.
-        raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Raise the same run validation contract.
+        raise ValueError(
+            f"{source} must be an integer greater than or equal to 1"
+        )  # Raise the same run validation contract.
     if isinstance(value, bool) or isinstance(value, np.bool_):  # Reject boolean CSV values explicitly.
-        raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Prevent bool from passing as an integer.
+        raise ValueError(
+            f"{source} must be an integer greater than or equal to 1"
+        )  # Prevent bool from passing as an integer.
     if isinstance(value, (int, np.integer)):  # Accept native and NumPy integer scalars.
         return validate_experiment_runs(int(value), source)  # Validate the parsed integer.
     if isinstance(value, (float, np.floating)):  # Inspect float scalars read by pandas from CSV files.
-        if not math.isfinite(float(value)) or not float(value).is_integer():  # Reject NaN, infinity, and fractional values.
-            raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Avoid truncating invalid numeric values.
+        if (
+            not math.isfinite(float(value)) or not float(value).is_integer()
+        ):  # Reject NaN, infinity, and fractional values.
+            raise ValueError(
+                f"{source} must be an integer greater than or equal to 1"
+            )  # Avoid truncating invalid numeric values.
         return validate_experiment_runs(int(value), source)  # Accept only integer-valued floats produced by CSV typing.
     if isinstance(value, str):  # Parse text values that originate from CSV cells.
         text_value = value.strip()  # Normalize surrounding whitespace without altering content.
         if not re.fullmatch(r"[+-]?\d+", text_value):  # Accept only exact integer text.
-            raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Reject fractional, boolean, empty, and malformed text.
+            raise ValueError(
+                f"{source} must be an integer greater than or equal to 1"
+            )  # Reject fractional, boolean, empty, and malformed text.
         return validate_experiment_runs(int(text_value), source)  # Validate the exact integer text.
     try:  # Detect pandas missing scalar sentinels for less common dtypes.
         if pd.isna(value):  # Treat pandas NA and NaT as invalid persisted run metadata.
-            raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Reject missing persisted values.
+            raise ValueError(
+                f"{source} must be an integer greater than or equal to 1"
+            )  # Reject missing persisted values.
     except TypeError:  # Preserve the generic invalid-type failure for container-like values.
         pass  # Continue to the final validation failure.
-    raise ValueError(f"{source} must be an integer greater than or equal to 1")  # Reject unsupported persisted value types.
+    raise ValueError(
+        f"{source} must be an integer greater than or equal to 1"
+    )  # Reject unsupported persisted value types.
 
 
 def get_current_experiment_run(config: Optional[dict] = None) -> int:
@@ -1173,7 +1590,9 @@ def get_current_experiment_run(config: Optional[dict] = None) -> int:
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established global fallback.
-    return validate_experiment_runs(config.get("stacking", {}).get("experiment_run", 1), "stacking.experiment_run")  # Return validated current run.
+    return validate_experiment_runs(
+        config.get("stacking", {}).get("experiment_run", 1), "stacking.experiment_run"
+    )  # Return validated current run.
 
 
 def derive_experiment_run_seed(base_seed: Any, experiment_run: int) -> int:
@@ -1185,12 +1604,14 @@ def derive_experiment_run_seed(base_seed: Any, experiment_run: int) -> int:
     :return: Run-specific random seed.
     """
 
-    if isinstance(base_seed, bool) or not isinstance(base_seed, int):  # Require the same integer seed shape used by existing configs.
+    if isinstance(base_seed, bool) or not isinstance(
+        base_seed, int
+    ):  # Require the same integer seed shape used by existing configs.
         raise ValueError("random_state must be an integer")  # Reject unsupported seed payloads.
     run_index = validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Validate the one-based run index.
     if run_index == 1:  # Preserve existing run 1 seed behavior exactly.
         return int(base_seed)  # Return the configured base seed unchanged.
-    return int((int(base_seed) + run_index - 1) % (2 ** 32 - 1))  # Vary later runs reproducibly.
+    return int((int(base_seed) + run_index - 1) % (2**32 - 1))  # Vary later runs reproducibly.
 
 
 def build_experiment_run_config(config: dict, experiment_run: int) -> dict:
@@ -1205,21 +1626,49 @@ def build_experiment_run_config(config: dict, experiment_run: int) -> dict:
     run_index = validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Validate the requested run index.
     run_config = copy.deepcopy(config)  # Isolate nested seed and run metadata mutations.
     stacking_cfg = run_config.setdefault("stacking", {})  # Resolve stacking configuration section.
-    stacking_cfg["experiment_run"] = run_index  # Store current run counter without changing logical experiment identity.
-    base_evaluation_seed = int(config.get("evaluation", {}).get("random_state", 42))  # Read configured evaluation seed before per-run derivation.
-    run_seed = derive_experiment_run_seed(base_evaluation_seed, run_index)  # Derive deterministic run-specific evaluation seed.
-    run_config.setdefault("evaluation", {})["random_state"] = run_seed  # Apply run-specific split and estimator fallback seed.
-    dataset_seed = config.get("dataset", {}).get("random_state", base_evaluation_seed)  # Read dataset seed with evaluation fallback.
-    automl_seed = config.get("automl", {}).get("random_state", base_evaluation_seed)  # Read AutoML seed with evaluation fallback.
-    tsne_seed = config.get("tsne", {}).get("random_state", base_evaluation_seed)  # Read t-SNE seed with evaluation fallback.
-    explainability_seed = config.get("explainability", {}).get("random_state", base_evaluation_seed)  # Read explainability seed with evaluation fallback.
-    run_config.setdefault("dataset", {})["random_state"] = derive_experiment_run_seed(int(base_evaluation_seed if dataset_seed is None else dataset_seed), run_index)  # Apply run-specific dataset seed.
-    run_config.setdefault("automl", {})["random_state"] = derive_experiment_run_seed(int(base_evaluation_seed if automl_seed is None else automl_seed), run_index)  # Apply run-specific AutoML seed.
-    run_config.setdefault("tsne", {})["random_state"] = derive_experiment_run_seed(int(base_evaluation_seed if tsne_seed is None else tsne_seed), run_index)  # Apply run-specific t-SNE seed.
-    run_config.setdefault("explainability", {})["random_state"] = derive_experiment_run_seed(int(base_evaluation_seed if explainability_seed is None else explainability_seed), run_index)  # Apply run-specific explainability sampling seed.
-    for model_config in run_config.get("models", {}).values():  # Update configured estimator seeds that actually expose random_state.
+    stacking_cfg["experiment_run"] = (
+        run_index  # Store current run counter without changing logical experiment identity.
+    )
+    base_evaluation_seed = int(
+        config.get("evaluation", {}).get("random_state", 42)
+    )  # Read configured evaluation seed before per-run derivation.
+    run_seed = derive_experiment_run_seed(
+        base_evaluation_seed, run_index
+    )  # Derive deterministic run-specific evaluation seed.
+    run_config.setdefault("evaluation", {})[
+        "random_state"
+    ] = run_seed  # Apply run-specific split and estimator fallback seed.
+    dataset_seed = config.get("dataset", {}).get(
+        "random_state", base_evaluation_seed
+    )  # Read dataset seed with evaluation fallback.
+    automl_seed = config.get("automl", {}).get(
+        "random_state", base_evaluation_seed
+    )  # Read AutoML seed with evaluation fallback.
+    tsne_seed = config.get("tsne", {}).get(
+        "random_state", base_evaluation_seed
+    )  # Read t-SNE seed with evaluation fallback.
+    explainability_seed = config.get("explainability", {}).get(
+        "random_state", base_evaluation_seed
+    )  # Read explainability seed with evaluation fallback.
+    run_config.setdefault("dataset", {})["random_state"] = derive_experiment_run_seed(
+        int(base_evaluation_seed if dataset_seed is None else dataset_seed), run_index
+    )  # Apply run-specific dataset seed.
+    run_config.setdefault("automl", {})["random_state"] = derive_experiment_run_seed(
+        int(base_evaluation_seed if automl_seed is None else automl_seed), run_index
+    )  # Apply run-specific AutoML seed.
+    run_config.setdefault("tsne", {})["random_state"] = derive_experiment_run_seed(
+        int(base_evaluation_seed if tsne_seed is None else tsne_seed), run_index
+    )  # Apply run-specific t-SNE seed.
+    run_config.setdefault("explainability", {})["random_state"] = derive_experiment_run_seed(
+        int(base_evaluation_seed if explainability_seed is None else explainability_seed), run_index
+    )  # Apply run-specific explainability sampling seed.
+    for model_config in run_config.get(
+        "models", {}
+    ).values():  # Update configured estimator seeds that actually expose random_state.
         if isinstance(model_config, dict) and "random_state" in model_config:  # Preserve models without seed support.
-            model_config["random_state"] = derive_experiment_run_seed(int(model_config["random_state"]), run_index)  # Apply deterministic per-run estimator seed.
+            model_config["random_state"] = derive_experiment_run_seed(
+                int(model_config["random_state"]), run_index
+            )  # Apply deterministic per-run estimator seed.
     return run_config  # Return isolated run-specific configuration.
 
 
@@ -1241,7 +1690,9 @@ def build_experiment_run_filename(filename: str, experiment_run: int, legacy: bo
     return f"{base_name}_Run_{run_index}{path.suffix}"  # Append the visible run marker before the CSV suffix.
 
 
-def get_stacking_results_file_path(csv_path: str, config: Optional[dict] = None, experiment_run: Optional[int] = None, legacy: bool = False) -> Path:
+def get_stacking_results_file_path(
+    csv_path: str, config: Optional[dict] = None, experiment_run: Optional[int] = None, legacy: bool = False
+) -> Path:
     """
     Resolve the final stacking result CSV path for one experiment run.
 
@@ -1254,65 +1705,88 @@ def get_stacking_results_file_path(csv_path: str, config: Optional[dict] = None,
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
-    run_index = get_current_experiment_run(config) if experiment_run is None else validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Resolve the active run index.
-    results_filename = config.get("stacking", {}).get("results_filename", "Stacking_Classifiers_Results.csv")  # Read the configured final result filename.
+    run_index = (
+        get_current_experiment_run(config)
+        if experiment_run is None
+        else validate_experiment_runs(experiment_run, "stacking.experiment_run")
+    )  # Resolve the active run index.
+    results_filename = config.get("stacking", {}).get(
+        "results_filename", "Stacking_Classifiers_Results.csv"
+    )  # Read the configured final result filename.
     dataset_root = resolve_dataset_root_path(str(csv_path))  # Resolve output root from file or directory input.
-    stacking_results_dir = config.get("stacking", {}).get("results_dir", "Stacking")  # Read the configured stacking result directory.
-    output_filename = build_experiment_run_filename(results_filename, run_index, legacy=legacy)  # Build the final result filename for this run.
+    stacking_results_dir = config.get("stacking", {}).get(
+        "results_dir", "Stacking"
+    )  # Read the configured stacking result directory.
+    output_filename = build_experiment_run_filename(
+        results_filename, run_index, legacy=legacy
+    )  # Build the final result filename for this run.
     return dataset_root / stacking_results_dir / output_filename  # Return the complete final result path.
 
 
-def migrate_legacy_final_results_file_for_run(csv_path: str, config: Optional[dict]=None) -> None:
+def migrate_legacy_final_results_file_for_run(csv_path: str, config: Optional[dict] = None) -> None:
     """Copy an unsuffixed final-result CSV into the run 1 filename when needed."""
     return run_storage.migrate_legacy_final_results_file_for_run(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def parse_result_storage_run_index(file_path: str, legacy_path: str) -> int:
     """Parse the run index encoded by one result-storage filename."""
     return run_storage.parse_result_storage_run_index(
-        file_path, legacy_path, _runtime=sys.modules[__name__],
+        file_path,
+        legacy_path,
+        _runtime=sys.modules[__name__],
     )
 
 
 def discover_result_storage_files(legacy_path: str) -> List[Tuple[Path, int, bool]]:
     """Discover legacy and run-specific result-storage CSV files."""
     return run_storage.discover_result_storage_files(
-        legacy_path, _runtime=sys.modules[__name__],
+        legacy_path,
+        _runtime=sys.modules[__name__],
     )
 
 
 def strip_cache_artifact_suffix(filename: str) -> str:
     """Strip cache artifact suffixes used by primary, backup, and lock files."""
     return run_storage.strip_cache_artifact_suffix(
-        filename, _runtime=sys.modules[__name__],
+        filename,
+        _runtime=sys.modules[__name__],
     )
 
 
 def parse_cache_artifact_run_index(file_path: str, legacy_path: str) -> Optional[int]:
     """Parse the run index encoded by one cache artifact filename."""
     return run_storage.parse_cache_artifact_run_index(
-        file_path, legacy_path, _runtime=sys.modules[__name__],
+        file_path,
+        legacy_path,
+        _runtime=sys.modules[__name__],
     )
 
 
-def discover_cache_artifact_run_numbers(csv_path: str, config: Optional[dict]=None) -> List[int]:
+def discover_cache_artifact_run_numbers(csv_path: str, config: Optional[dict] = None) -> List[int]:
     """Discover cache run numbers from primary, backup, and lock artifacts."""
     return run_storage.discover_cache_artifact_run_numbers(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def resolve_cached_rerun_target_runs(
     csv_paths: List[str],
     requested_count: int,
-    config: Optional[dict]=None,
-    max_cached_experiments: Optional[int]=None,
+    config: Optional[dict] = None,
+    max_cached_experiments: Optional[int] = None,
 ) -> List[int]:
     """Resolve target cache run indices for canonical cached experiment coverage."""
     return run_storage.resolve_cached_rerun_target_runs(
-        csv_paths, requested_count, config, max_cached_experiments,
+        csv_paths,
+        requested_count,
+        config,
+        max_cached_experiments,
         _runtime=sys.modules[__name__],
     )
 
@@ -1320,38 +1794,47 @@ def resolve_cached_rerun_target_runs(
 def emit_cached_rerun_limit_message(current_count: int, max_count: int) -> None:
     """Emit the cached-rerun maximum completion message."""
     return run_storage.emit_cached_rerun_limit_message(
-        current_count, max_count, _runtime=sys.modules[__name__],
+        current_count,
+        max_count,
+        _runtime=sys.modules[__name__],
     )
 
 
-def resolve_cached_rerun_runs(csv_path: str, config: Optional[dict]=None) -> Tuple[int, int]:
+def resolve_cached_rerun_runs(csv_path: str, config: Optional[dict] = None) -> Tuple[int, int]:
     """Resolve source and destination run numbers for cache-driven rerun mode."""
     return run_storage.resolve_cached_rerun_runs(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def load_cached_rerun_source_cache(
     csv_path: str,
-    config: Optional[dict]=None,
+    config: Optional[dict] = None,
 ) -> Tuple[dict, List[int]]:
     """Load latest valid cached rows across all discovered source runs."""
     return run_storage.load_cached_rerun_source_cache(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def resolve_cached_rerun_destination_run(csv_path: str, config: Optional[dict]=None) -> int:
+def resolve_cached_rerun_destination_run(csv_path: str, config: Optional[dict] = None) -> int:
     """Resolve the next destination run number for cache-driven rerun mode."""
     return run_storage.resolve_cached_rerun_destination_run(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def resolve_cached_rerun_f1_score(result_entry: dict) -> float:
     """Resolve cached F1 score used for cache-driven rerun ordering."""
     return run_storage.resolve_cached_rerun_f1_score(
-        result_entry, _runtime=sys.modules[__name__],
+        result_entry,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -1360,14 +1843,20 @@ def build_cached_rerun_evaluation_plan(
     source_cache: dict,
     tasks: List[dict],
     attack_types_combined: Any,
-    require_all: bool=False,
-    ordering_cache: Optional[dict]=None,
-    destination_cache: Optional[dict]=None,
+    require_all: bool = False,
+    ordering_cache: Optional[dict] = None,
+    destination_cache: Optional[dict] = None,
 ) -> Tuple[List[Tuple[str, bool, Optional[float], str]], dict]:
     """Build a rerun plan from cached entries ordered by descending cached F1."""
     return run_storage.build_cached_rerun_evaluation_plan(
-        evaluation_plan, source_cache, tasks, attack_types_combined, require_all, ordering_cache,
-        destination_cache, _runtime=sys.modules[__name__],
+        evaluation_plan,
+        source_cache,
+        tasks,
+        attack_types_combined,
+        require_all,
+        ordering_cache,
+        destination_cache,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -1381,16 +1870,24 @@ def normalize_experiment_run_column(df: pd.DataFrame, expected_experiment_run: i
     :return: DataFrame with a validated experiment_run column.
     """
 
-    run_index = validate_experiment_runs(expected_experiment_run, "filename experiment_run")  # Validate the filename-derived run.
+    run_index = validate_experiment_runs(
+        expected_experiment_run, "filename experiment_run"
+    )  # Validate the filename-derived run.
     normalized_df = df.copy()  # Preserve caller-owned DataFrames.
     normalized_df.columns = normalized_df.columns.str.strip()  # Normalize header whitespace before column lookup.
     if "experiment_run" not in normalized_df.columns:  # Add the missing run column from the filename.
         normalized_df["experiment_run"] = run_index  # Assign every row to the file's run.
     else:  # Validate every persisted run value when the column exists.
-        normalized_df["experiment_run"] = normalized_df["experiment_run"].map(lambda value: parse_persisted_experiment_run_value(value, f"{source_path} experiment_run"))  # Parse each scalar without truncation.
-        conflicts = sorted({int(value) for value in normalized_df["experiment_run"].tolist() if int(value) != run_index})  # Collect filename conflicts.
+        normalized_df["experiment_run"] = normalized_df["experiment_run"].map(
+            lambda value: parse_persisted_experiment_run_value(value, f"{source_path} experiment_run")
+        )  # Parse each scalar without truncation.
+        conflicts = sorted(
+            {int(value) for value in normalized_df["experiment_run"].tolist() if int(value) != run_index}
+        )  # Collect filename conflicts.
         if conflicts:  # Reject files containing rows from another run.
-            raise ValueError(f"{source_path} contains experiment_run values {conflicts} but filename requires {run_index}")  # Surface the inconsistent persisted data.
+            raise ValueError(
+                f"{source_path} contains experiment_run values {conflicts} but filename requires {run_index}"
+            )  # Surface the inconsistent persisted data.
     return normalized_df  # Return rows with a validated run column.
 
 
@@ -1405,7 +1902,9 @@ def normalize_stacking_metric_columns(df: pd.DataFrame) -> pd.DataFrame:
     return evaluation_metrics.normalize_stacking_metric_columns(df)
 
 
-def normalize_final_results_dataframe(df: pd.DataFrame, config: Optional[dict], expected_experiment_run: int, source_path: str) -> pd.DataFrame:
+def normalize_final_results_dataframe(
+    df: pd.DataFrame, config: Optional[dict], expected_experiment_run: int, source_path: str
+) -> pd.DataFrame:
     """
     Normalize one final-result CSV to the current run-aware schema.
 
@@ -1418,20 +1917,34 @@ def normalize_final_results_dataframe(df: pd.DataFrame, config: Optional[dict], 
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
-    normalized_df = normalize_stacking_metric_columns(normalize_experiment_run_column(df, expected_experiment_run, source_path))  # Apply run metadata and legacy weighted-metric aliases in memory.
-    cache_like_df = normalize_cache_dataframe(normalized_df, config=config, expected_experiment_run=expected_experiment_run)  # Reuse cache schema migration for identity validation.
-    deserialize_cache_dataframe(deduplicate_cache_dataframe(cache_like_df))  # Prove canonical identities are recoverable.
-    normalized_df["_cache_identity"] = [build_cache_identity_from_row(row) for _, row in cache_like_df.iterrows()]  # Attach canonical identities for final-file dedupe.
-    normalized_df = normalized_df.drop_duplicates(subset=["_cache_identity"], keep="last").drop(columns=["_cache_identity"])  # Keep the newest row per logical experiment.
+    normalized_df = normalize_stacking_metric_columns(
+        normalize_experiment_run_column(df, expected_experiment_run, source_path)
+    )  # Apply run metadata and legacy weighted-metric aliases in memory.
+    cache_like_df = normalize_cache_dataframe(
+        normalized_df, config=config, expected_experiment_run=expected_experiment_run
+    )  # Reuse cache schema migration for identity validation.
+    deserialize_cache_dataframe(
+        deduplicate_cache_dataframe(cache_like_df)
+    )  # Prove canonical identities are recoverable.
+    normalized_df["_cache_identity"] = [
+        build_cache_identity_from_row(row) for _, row in cache_like_df.iterrows()
+    ]  # Attach canonical identities for final-file dedupe.
+    normalized_df = normalized_df.drop_duplicates(subset=["_cache_identity"], keep="last").drop(
+        columns=["_cache_identity"]
+    )  # Keep the newest row per logical experiment.
     final_columns = get_stacking_results_csv_columns(config)  # Resolve configured final column order.
     for column in final_columns:  # Preserve configured schema columns after migration.
         if column not in normalized_df.columns:  # Add absent final columns without deleting historical extras.
             normalized_df[column] = None  # Initialize missing final values.
-    normalized_df = reorder_and_annotate_dataframe(normalized_df, config=config)  # Apply final CSV ordering and hardware metadata.
+    normalized_df = reorder_and_annotate_dataframe(
+        normalized_df, config=config
+    )  # Apply final CSV ordering and hardware metadata.
     return normalized_df  # Return normalized final-result rows.
 
 
-def read_validated_final_results_file(final_path: str, config: Optional[dict] = None, expected_experiment_run: Optional[int] = None) -> pd.DataFrame:
+def read_validated_final_results_file(
+    final_path: str, config: Optional[dict] = None, expected_experiment_run: Optional[int] = None
+) -> pd.DataFrame:
     """
     Read and validate one final-result CSV file.
 
@@ -1443,15 +1956,25 @@ def read_validated_final_results_file(final_path: str, config: Optional[dict] = 
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
-    run_index = get_current_experiment_run(config) if expected_experiment_run is None else validate_experiment_runs(expected_experiment_run, "filename experiment_run")  # Resolve expected row run.
+    run_index = (
+        get_current_experiment_run(config)
+        if expected_experiment_run is None
+        else validate_experiment_runs(expected_experiment_run, "filename experiment_run")
+    )  # Resolve expected row run.
     raw_df = pd.read_csv(final_path)  # Load the CSV source with pandas.
-    normalized_df = normalize_final_results_dataframe(raw_df, config, run_index, final_path)  # Normalize and validate final rows.
+    normalized_df = normalize_final_results_dataframe(
+        raw_df, config, run_index, final_path
+    )  # Normalize and validate final rows.
     if normalized_df.empty:  # Reject empty final result files as unusable migration sources.
-        raise ValueError("Final-result file produced no recoverable result entries")  # Surface invalid final-result content.
+        raise ValueError(
+            "Final-result file produced no recoverable result entries"
+        )  # Surface invalid final-result content.
     return normalized_df  # Return normalized final rows.
 
 
-def write_final_results_dataframe_temporary(final_path: str, result_df: pd.DataFrame, config: Optional[dict], expected_experiment_run: int, purpose: str) -> str:
+def write_final_results_dataframe_temporary(
+    final_path: str, result_df: pd.DataFrame, config: Optional[dict], expected_experiment_run: int, purpose: str
+) -> str:
     """
     Stage one normalized final-result CSV transaction.
 
@@ -1467,20 +1990,40 @@ def write_final_results_dataframe_temporary(final_path: str, result_df: pd.DataF
         config = CONFIG  # Preserve established configuration fallback.
     final_dir = os.path.dirname(os.path.abspath(final_path))  # Resolve the destination directory.
     os.makedirs(final_dir, exist_ok=True)  # Ensure the directory exists before staging.
-    prepared_df = normalize_final_results_dataframe(result_df, config, expected_experiment_run, final_path)  # Canonicalize the final snapshot before serialization.
-    temporary_fd, temporary_path = tempfile.mkstemp(dir=final_dir, prefix=f".{os.path.basename(final_path)}.{purpose}.", suffix=".tmp")  # Allocate a same-directory transaction file.
+    prepared_df = normalize_final_results_dataframe(
+        result_df, config, expected_experiment_run, final_path
+    )  # Canonicalize the final snapshot before serialization.
+    temporary_fd, temporary_path = tempfile.mkstemp(
+        dir=final_dir, prefix=f".{os.path.basename(final_path)}.{purpose}.", suffix=".tmp"
+    )  # Allocate a same-directory transaction file.
     temporary_file = None  # Track descriptor ownership during serialization.
     try:  # Serialize, synchronize, and re-read the staged final CSV.
-        temporary_file = os.fdopen(temporary_fd, "w", encoding="utf-8", newline="")  # Transfer the descriptor to a text stream.
+        temporary_file = os.fdopen(
+            temporary_fd, "w", encoding="utf-8", newline=""
+        )  # Transfer the descriptor to a text stream.
         temporary_fd = -1  # Mark the descriptor as owned by the stream.
         with temporary_file:  # Close the temporary stream deterministically.
             temporary_file.write(prepared_df.to_csv(index=False, header=True))  # Serialize the final-result snapshot.
             sync_cache_file_data(temporary_file)  # Synchronize staged bytes before validation.
-        validated_df = read_validated_final_results_file(temporary_path, config=config, expected_experiment_run=expected_experiment_run)  # Prove the staged file is readable.
-        expected_identities = [build_cache_identity_from_row(row) for _, row in normalize_cache_dataframe(prepared_df, config=config, expected_experiment_run=expected_experiment_run).iterrows()]  # Build identities from the authoritative snapshot.
-        validated_identities = [build_cache_identity_from_row(row) for _, row in normalize_cache_dataframe(validated_df, config=config, expected_experiment_run=expected_experiment_run).iterrows()]  # Build identities from the staged file.
+        validated_df = read_validated_final_results_file(
+            temporary_path, config=config, expected_experiment_run=expected_experiment_run
+        )  # Prove the staged file is readable.
+        expected_identities = [
+            build_cache_identity_from_row(row)
+            for _, row in normalize_cache_dataframe(
+                prepared_df, config=config, expected_experiment_run=expected_experiment_run
+            ).iterrows()
+        ]  # Build identities from the authoritative snapshot.
+        validated_identities = [
+            build_cache_identity_from_row(row)
+            for _, row in normalize_cache_dataframe(
+                validated_df, config=config, expected_experiment_run=expected_experiment_run
+            ).iterrows()
+        ]  # Build identities from the staged file.
         if expected_identities != validated_identities:  # Reject identity loss or reordering across serialization.
-            raise ValueError("Temporary final-result validation did not preserve every resume identity")  # Prevent publication of inconsistent final results.
+            raise ValueError(
+                "Temporary final-result validation did not preserve every resume identity"
+            )  # Prevent publication of inconsistent final results.
         return temporary_path  # Return the staged file ready for replacement.
     except Exception:  # Preserve the original staging failure.
         if temporary_fd >= 0:  # Close the raw descriptor when the stream did not take ownership.
@@ -1492,32 +2035,50 @@ def write_final_results_dataframe_temporary(final_path: str, result_df: pd.DataF
         raise  # Surface the staging or validation error.
 
 
-def persist_final_results_dataframe_atomically(final_path: str, result_df: pd.DataFrame, primary_df: Optional[pd.DataFrame], backup_df: Optional[pd.DataFrame], config: Optional[dict] = None, expected_experiment_run: Optional[int] = None) -> None:
+def persist_final_results_dataframe_atomically(
+    final_path: str,
+    result_df: pd.DataFrame,
+    primary_df: Optional[pd.DataFrame],
+    backup_df: Optional[pd.DataFrame],
+    config: Optional[dict] = None,
+    expected_experiment_run: Optional[int] = None,
+) -> None:
     """Delegate to :func:`cache_storage.persist_final_results_dataframe_atomically` with the active runtime."""
     return cache_storage.persist_final_results_dataframe_atomically(
-        final_path, result_df, primary_df, backup_df, config, expected_experiment_run,
+        final_path,
+        result_df,
+        primary_df,
+        backup_df,
+        config,
+        expected_experiment_run,
         _runtime=sys.modules[__name__],
     )
 
 
-def migrate_cache_storage_for_reference(csv_path: str, config: Optional[dict]=None) -> None:
+def migrate_cache_storage_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
     """Normalize cache CSV files for one dataset reference before planning."""
     return run_storage.migrate_cache_storage_for_reference(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def migrate_final_storage_for_reference(csv_path: str, config: Optional[dict]=None) -> None:
+def migrate_final_storage_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
     """Normalize final-result CSV files for one dataset reference before planning."""
     return run_storage.migrate_final_storage_for_reference(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def migrate_result_storage_files_for_reference(csv_path: str, config: Optional[dict]=None) -> None:
+def migrate_result_storage_files_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
     """Normalize cache and final-result CSV files for one dataset reference."""
     return run_storage.migrate_result_storage_files_for_reference(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -1525,23 +2086,80 @@ def migrate_experiment_result_files_for_startup(
     input_path: str,
     files_to_process: List[str],
     execution_mode: str,
-    config: Optional[dict]=None,
+    config: Optional[dict] = None,
 ) -> None:
     """Normalize active experiment result files before scheduling begins."""
     return run_storage.migrate_experiment_result_files_for_startup(
-        input_path, files_to_process, execution_mode, config, _runtime=sys.modules[__name__],
+        input_path,
+        files_to_process,
+        execution_mode,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-FEATURE_PROCESS_START_METHOD = "spawn"  # Select clean-interpreter feature workers without inheriting initialized native thread pools
-FEATURE_PROCESS_STATUS_FIELDS = ("total", "cached", "pending", "running", "computed", "failed", "skipped", "completed")  # Define synchronized global and feature-local status fields
-FEATURE_PROCESS_STATUS_INDEX = {name: index for index, name in enumerate(FEATURE_PROCESS_STATUS_FIELDS)}  # Resolve compact shared-array positions by status name
-SKIP_RULE_FEATURE_ALIASES = {"Full Features": ("full", "full_features", "full-features", "Full Features"), "Explicit Features": ("explicit", "explicit_features", "explicit-features", "Explicit Features"), "Extra Trees Features": ("extra_trees", "extratrees", "extra-trees", "Extra Trees", "Extra Trees Features"), "GA Features": ("ga", "genetic_algorithm", "genetic-algorithm", "Genetic Algorithm", "GA Features"), "PCA Components": ("pca", "pca_components", "pca-components", "PCA Components"), "RFE Features": ("rfe", "rfe_features", "rfe-features", "RFE Features")}  # Map feature-set aliases to runtime names.
-SKIP_RULE_CLASSIFIER_ALIASES = {"Random Forest": ("random_forest", "randomforest", "random-forest", "Random Forest"), "SVM": ("svm", "support_vector_machine", "support-vector-machine", "Support Vector Machine"), "XGBoost": ("xgboost", "xgb", "XGBoost"), "Logistic Regression": ("logistic_regression", "logistic-regression", "Logistic Regression"), "KNN": ("knn", "k_nearest_neighbors", "k-nearest-neighbors", "K Nearest Neighbors"), "Nearest Centroid": ("nearest_centroid", "nearest-centroid", "Nearest Centroid"), "Gradient Boosting": ("gradient_boosting", "gradient-boosting", "Gradient Boosting"), "LightGBM": ("lightgbm", "lgbm", "LightGBM"), "MLP (Neural Net)": ("mlp", "mlp_neural_net", "mlp-neural-net", "neural_net", "Neural Net", "MLP Neural Net"), "FT-Transformer": ("ft_transformer", "ft-transformer", "FT Transformer"), "Tabular ResNet": ("tabular_resnet", "tabular-resnet", "Tabular ResNet"), "ResNet18": ("resnet18", "resnet_18", "resnet-18", "ResNet18"), "AutoEncoder": ("autoencoder", "auto_encoder", "auto-encoder", "AutoEncoder"), "LSTM": ("lstm", "LSTM"), "Extra Trees": ("extra_trees_classifier", "extra_trees", "extra-trees", "Extra Trees"), "Decision Tree": ("decision_tree", "decision-tree", "Decision Tree"), "StackingClassifier": ("stacking", "stacking_classifier", "stacking-classifier", "StackingClassifier")}  # Map classifier aliases to runtime names.
-SKIP_RULE_HYPERPARAMETER_ALIASES = {"Default Hyperparameters": ("default", "default_hyperparameters", "default-hyperparameters", "Default Hyperparameters"), "Optimized Hyperparameters": ("optimized", "optimized_hyperparameters", "optimized-hyperparameters", "Optimized Hyperparameters")}  # Map hyperparameter aliases to runtime labels.
+FEATURE_PROCESS_START_METHOD = (  # Select clean-interpreter feature workers without inheriting initialized native thread pools
+    "spawn"
+)
+FEATURE_PROCESS_STATUS_FIELDS = (
+    "total",
+    "cached",
+    "pending",
+    "running",
+    "computed",
+    "failed",
+    "skipped",
+    "completed",
+)  # Define synchronized global and feature-local status fields
+FEATURE_PROCESS_STATUS_INDEX = {
+    name: index for index, name in enumerate(FEATURE_PROCESS_STATUS_FIELDS)
+}  # Resolve compact shared-array positions by status name
+SKIP_RULE_FEATURE_ALIASES = {
+    "Full Features": ("full", "full_features", "full-features", "Full Features"),
+    "Explicit Features": ("explicit", "explicit_features", "explicit-features", "Explicit Features"),
+    "Extra Trees Features": ("extra_trees", "extratrees", "extra-trees", "Extra Trees", "Extra Trees Features"),
+    "GA Features": ("ga", "genetic_algorithm", "genetic-algorithm", "Genetic Algorithm", "GA Features"),
+    "PCA Components": ("pca", "pca_components", "pca-components", "PCA Components"),
+    "RFE Features": ("rfe", "rfe_features", "rfe-features", "RFE Features"),
+}  # Map feature-set aliases to runtime names.
+SKIP_RULE_CLASSIFIER_ALIASES = {
+    "Random Forest": ("random_forest", "randomforest", "random-forest", "Random Forest"),
+    "SVM": ("svm", "support_vector_machine", "support-vector-machine", "Support Vector Machine"),
+    "XGBoost": ("xgboost", "xgb", "XGBoost"),
+    "Logistic Regression": ("logistic_regression", "logistic-regression", "Logistic Regression"),
+    "KNN": ("knn", "k_nearest_neighbors", "k-nearest-neighbors", "K Nearest Neighbors"),
+    "Nearest Centroid": ("nearest_centroid", "nearest-centroid", "Nearest Centroid"),
+    "Gradient Boosting": ("gradient_boosting", "gradient-boosting", "Gradient Boosting"),
+    "LightGBM": ("lightgbm", "lgbm", "LightGBM"),
+    "MLP (Neural Net)": ("mlp", "mlp_neural_net", "mlp-neural-net", "neural_net", "Neural Net", "MLP Neural Net"),
+    "FT-Transformer": ("ft_transformer", "ft-transformer", "FT Transformer"),
+    "Tabular ResNet": ("tabular_resnet", "tabular-resnet", "Tabular ResNet"),
+    "ResNet18": ("resnet18", "resnet_18", "resnet-18", "ResNet18"),
+    "AutoEncoder": ("autoencoder", "auto_encoder", "auto-encoder", "AutoEncoder"),
+    "LSTM": ("lstm", "LSTM"),
+    "Extra Trees": ("extra_trees_classifier", "extra_trees", "extra-trees", "Extra Trees"),
+    "Decision Tree": ("decision_tree", "decision-tree", "Decision Tree"),
+    "StackingClassifier": ("stacking", "stacking_classifier", "stacking-classifier", "StackingClassifier"),
+}  # Map classifier aliases to runtime names.
+SKIP_RULE_HYPERPARAMETER_ALIASES = {
+    "Default Hyperparameters": (
+        "default",
+        "default_hyperparameters",
+        "default-hyperparameters",
+        "Default Hyperparameters",
+    ),
+    "Optimized Hyperparameters": (
+        "optimized",
+        "optimized_hyperparameters",
+        "optimized-hyperparameters",
+        "Optimized Hyperparameters",
+    ),
+}  # Map hyperparameter aliases to runtime labels.
 
 
-def resolve_skip_combination_rules_source(file_config: dict, cli_args: Any) -> str:  # Resolve skip-rule configuration source.
+def resolve_skip_combination_rules_source(
+    file_config: dict, cli_args: Any
+) -> str:  # Resolve skip-rule configuration source.
     """
     Resolve skip-combination precedence source.
 
@@ -1550,9 +2168,13 @@ def resolve_skip_combination_rules_source(file_config: dict, cli_args: Any) -> s
     :return: Source label for logging.
     """
 
-    if cli_args is not None and getattr(cli_args, "skip_combination", None) is not None:  # Detect explicit repeatable CLI rules.
+    if (
+        cli_args is not None and getattr(cli_args, "skip_combination", None) is not None
+    ):  # Detect explicit repeatable CLI rules.
         return "CLI"  # Report CLI replacement source.
-    if isinstance(file_config, dict) and "skip_combinations" in file_config.get("stacking", {}):  # Detect YAML-provided rule list.
+    if isinstance(file_config, dict) and "skip_combinations" in file_config.get(
+        "stacking", {}
+    ):  # Detect YAML-provided rule list.
         return "YAML"  # Report YAML source.
     return "Default"  # Report internal default source.
 
@@ -1566,14 +2188,20 @@ def resolve_only_combination_rules_source(file_config: dict, cli_args: Any) -> s
     :return: Source label for logging.
     """
 
-    if cli_args is not None and getattr(cli_args, "only_combination", None) is not None:  # Detect explicit repeatable CLI rules.
+    if (
+        cli_args is not None and getattr(cli_args, "only_combination", None) is not None
+    ):  # Detect explicit repeatable CLI rules.
         return "CLI"  # Report CLI replacement source.
-    if isinstance(file_config, dict) and "only_combinations" in file_config.get("stacking", {}):  # Detect YAML-provided allowlist.
+    if isinstance(file_config, dict) and "only_combinations" in file_config.get(
+        "stacking", {}
+    ):  # Detect YAML-provided allowlist.
         return "YAML"  # Report YAML source.
     return "Default"  # Report internal default source.
 
 
-def validate_feature_set_workers(value: Any, source: str = "evaluation.feature_set_workers") -> dict:  # Normalize and validate persistent feature-set process counts
+def validate_feature_set_workers(
+    value: Any, source: str = "evaluation.feature_set_workers"
+) -> dict:  # Normalize and validate persistent feature-set process counts
     """
     Normalize persistent feature-set process counts.
 
@@ -1610,7 +2238,7 @@ def apply_automl_only_mode(config):
 def merge_configs(defaults, file_config, cli_args):
     """
     Merge configurations with priority: CLI > file > defaults.
-    
+
     :param defaults: Default configuration dictionary
     :param file_config: Configuration from file
     :param cli_args: Parsed CLI arguments
@@ -1619,20 +2247,32 @@ def merge_configs(defaults, file_config, cli_args):
 
     try:
         config = deep_merge_dicts(defaults, file_config)  # Merge file config into defaults
-        config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(config, cli_args)
+        config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(
+            config, cli_args
+        )
         gb_settings = config["stacking"].setdefault("gradient_boosting_performance", {})
         gb_rows = getattr(cli_args, "gb_prediction_block_rows", None)
         gb_settings["prediction_block_rows"] = validate_gradient_prediction_rows(
-            gb_settings.get("prediction_block_rows", "auto") if gb_rows is None else gb_rows)
+            gb_settings.get("prediction_block_rows", "auto") if gb_rows is None else gb_rows
+        )
         gb_train_workers = getattr(cli_args, "gb_training_workers", None)
         gb_settings["training_workers"] = validate_gradient_training_workers(
-            gb_settings.get("training_workers", "auto") if gb_train_workers is None else gb_train_workers)
-        
-        classification_mode = config.get("execution", {}).get("classification_mode", None)  # Read classification_mode from config if present
+            gb_settings.get("training_workers", "auto") if gb_train_workers is None else gb_train_workers
+        )
+
+        classification_mode = config.get("execution", {}).get(
+            "classification_mode", None
+        )  # Read classification_mode from config if present
         if classification_mode is not None:  # If classification_mode was explicitly set in config
-            _LEGACY_MODES = {"binary": "separate_files", "multiclass": "combined_files", "multi-class": "combined_files"}  # Backward compatibility map for legacy execution mode names
-            config["execution"]["execution_mode"] = _LEGACY_MODES.get(classification_mode, classification_mode)  # Normalize legacy mode name to canonical value before assigning
-        
+            _LEGACY_MODES = {
+                "binary": "separate_files",
+                "multiclass": "combined_files",
+                "multi-class": "combined_files",
+            }  # Backward compatibility map for legacy execution mode names
+            config["execution"]["execution_mode"] = _LEGACY_MODES.get(
+                classification_mode, classification_mode
+            )  # Normalize legacy mode name to canonical value before assigning
+
         cache_storage.statistics_enabled(config)  # Reject invalid report configuration before training.
         if not isinstance(config.get("stacking", {}).get("keep_trained_models", False), bool):
             raise ValueError("stacking.keep_trained_models must be a boolean")
@@ -1640,39 +2280,91 @@ def merge_configs(defaults, file_config, cli_args):
             pending_sort.apply_cli_policy(config, None)
             config = apply_stacking_only_mode(config)  # Apply a stacking-only setting supplied by config.yaml.
             config = apply_automl_only_mode(config)  # Apply an AutoML-only setting supplied by config.yaml.
-            config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1))  # Normalize the YAML-over-default run count.
-            validate_feature_extraction_n_jobs(config.get("evaluation", {}).get("feature_extraction_n_jobs", 1))  # Validate the effective file or default feature extraction setting.
-            config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers", None))  # Normalize the effective persistent process mapping
-            config["evaluation"]["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(config["evaluation"].get("training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES))  # Validate the YAML-over-default progress interval.
-            skip_source = resolve_skip_combination_rules_source(file_config, cli_args)  # Resolve skip-rule source without CLI overrides.
-            only_source = resolve_only_combination_rules_source(file_config, cli_args)  # Resolve only-rule source without CLI overrides.
-            skip_alias_lookup = build_alias_lookup(SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES)  # Build skip-rule aliases from runtime names.
-            config.setdefault("stacking", {})["skip_combinations_source"] = skip_source  # Store user-readable skip-rule source.
-            config["stacking"]["compiled_skip_combinations"] = compile_skip_combination_rules(config.get("stacking", {}).get("skip_combinations", []), skip_source, skip_alias_lookup)  # Parse skip rules once before datasets load.
+            config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(
+                config.get("stacking", {}).get("experiment_runs", 1)
+            )  # Normalize the YAML-over-default run count.
+            validate_feature_extraction_n_jobs(
+                config.get("evaluation", {}).get("feature_extraction_n_jobs", 1)
+            )  # Validate the effective file or default feature extraction setting.
+            config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(
+                config.get("evaluation", {}).get("feature_set_workers", None)
+            )  # Normalize the effective persistent process mapping
+            config["evaluation"]["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(
+                config["evaluation"].get(
+                    "training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES
+                )
+            )  # Validate the YAML-over-default progress interval.
+            skip_source = resolve_skip_combination_rules_source(
+                file_config, cli_args
+            )  # Resolve skip-rule source without CLI overrides.
+            only_source = resolve_only_combination_rules_source(
+                file_config, cli_args
+            )  # Resolve only-rule source without CLI overrides.
+            skip_alias_lookup = build_alias_lookup(
+                SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES
+            )  # Build skip-rule aliases from runtime names.
+            config.setdefault("stacking", {})[
+                "skip_combinations_source"
+            ] = skip_source  # Store user-readable skip-rule source.
+            config["stacking"]["compiled_skip_combinations"] = compile_skip_combination_rules(
+                config.get("stacking", {}).get("skip_combinations", []), skip_source, skip_alias_lookup
+            )  # Parse skip rules once before datasets load.
             config["stacking"]["only_combinations_source"] = only_source  # Store user-readable only-rule source.
-            config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup)  # Parse allowlist rules once before datasets load.
+            config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
+                config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
+            )  # Parse allowlist rules once before datasets load.
             return config  # Return merged config
-        
+
         cli_config.apply_execution_overrides(config, cli_args)
 
-        cli_config.apply_resource_and_cache_overrides(config, cli_args, validate_feature_extraction_n_jobs, validate_feature_set_workers, validate_cached_rerun_count, validate_experiment_runs, validate_training_progress_interval_minutes)
+        cli_config.apply_resource_and_cache_overrides(
+            config,
+            cli_args,
+            validate_feature_extraction_n_jobs,
+            validate_feature_set_workers,
+            validate_cached_rerun_count,
+            validate_experiment_runs,
+            validate_training_progress_interval_minutes,
+        )
         pending_sort.apply_cli_policy(config, cli_args)
 
         cli_config.apply_feature_and_memory_overrides(config, cli_args)
 
         config = apply_stacking_only_mode(config)  # Enforce the isolated pipeline after every CLI override is resolved.
-        config = apply_automl_only_mode(config)  # Enforce the isolated AutoML pipeline after every CLI override is resolved.
-        validate_feature_extraction_n_jobs(config.get("evaluation", {}).get("feature_extraction_n_jobs", 1))  # Validate the effective feature extraction setting after CLI precedence is applied.
-        config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1))  # Normalize the final repeated-run count after CLI precedence.
-        config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers", None))  # Normalize the final persistent process mapping after CLI precedence
-        config["evaluation"]["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(config["evaluation"].get("training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES))  # Normalize the final validated progress interval after CLI precedence.
-        skip_source = resolve_skip_combination_rules_source(file_config, cli_args)  # Resolve final skip-rule source after CLI precedence.
-        only_source = resolve_only_combination_rules_source(file_config, cli_args)  # Resolve final only-rule source after CLI precedence.
-        skip_alias_lookup = build_alias_lookup(SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES)  # Build skip-rule aliases from runtime names.
-        config.setdefault("stacking", {})["skip_combinations_source"] = skip_source  # Store final user-readable skip-rule source.
-        config["stacking"]["compiled_skip_combinations"] = compile_skip_combination_rules(config.get("stacking", {}).get("skip_combinations", []), skip_source, skip_alias_lookup)  # Parse skip rules once before datasets load.
+        config = apply_automl_only_mode(
+            config
+        )  # Enforce the isolated AutoML pipeline after every CLI override is resolved.
+        validate_feature_extraction_n_jobs(
+            config.get("evaluation", {}).get("feature_extraction_n_jobs", 1)
+        )  # Validate the effective feature extraction setting after CLI precedence is applied.
+        config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(
+            config.get("stacking", {}).get("experiment_runs", 1)
+        )  # Normalize the final repeated-run count after CLI precedence.
+        config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(
+            config.get("evaluation", {}).get("feature_set_workers", None)
+        )  # Normalize the final persistent process mapping after CLI precedence
+        config["evaluation"]["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(
+            config["evaluation"].get("training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES)
+        )  # Normalize the final validated progress interval after CLI precedence.
+        skip_source = resolve_skip_combination_rules_source(
+            file_config, cli_args
+        )  # Resolve final skip-rule source after CLI precedence.
+        only_source = resolve_only_combination_rules_source(
+            file_config, cli_args
+        )  # Resolve final only-rule source after CLI precedence.
+        skip_alias_lookup = build_alias_lookup(
+            SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES
+        )  # Build skip-rule aliases from runtime names.
+        config.setdefault("stacking", {})[
+            "skip_combinations_source"
+        ] = skip_source  # Store final user-readable skip-rule source.
+        config["stacking"]["compiled_skip_combinations"] = compile_skip_combination_rules(
+            config.get("stacking", {}).get("skip_combinations", []), skip_source, skip_alias_lookup
+        )  # Parse skip rules once before datasets load.
         config["stacking"]["only_combinations_source"] = only_source  # Store final user-readable only-rule source.
-        config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup)  # Parse allowlist rules once before datasets load.
+        config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
+            config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
+        )  # Parse allowlist rules once before datasets load.
         return config  # Return final merged configuration
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1683,7 +2375,7 @@ def merge_configs(defaults, file_config, cli_args):
 def initialize_config(config_path=None, cli_args=None):
     """
     Initialize global CONFIG with merged configuration.
-    
+
     :param config_path: Path to config file (None for default)
     :param cli_args: Parsed CLI arguments (None for no CLI overrides)
     :return: Merged configuration dictionary
@@ -1694,10 +2386,10 @@ def initialize_config(config_path=None, cli_args=None):
         file_config = load_config_file(config_path)  # Load file configuration
         config = merge_configs(defaults, file_config, cli_args)  # Merge all configurations
         assign_execution_id(config)  # Create one unique top-level execution ID before workers receive config copies.
-        
+
         global CONFIG  # Access global CONFIG
         CONFIG = config  # Set global CONFIG
-        
+
         return config  # Return merged configuration
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1708,7 +2400,7 @@ def initialize_config(config_path=None, cli_args=None):
 def initialize_logger(config=None):
     """
     Initialize logger using configuration.
-    
+
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None
     """
@@ -1716,17 +2408,23 @@ def initialize_logger(config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         global logger  # Access global logger
-        
+
         logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Get logs directory
         clean = config.get("logging", {}).get("clean", True)  # Get clean flag
-        
+
         os.makedirs(logs_dir, exist_ok=True)  # Ensure logs directory exists
-        log_stem = "automl_only" if config.get("stacking", {}).get("automl_only", False) else ("stacking_only" if config.get("stacking", {}).get("stacking_only", False) else Path(__file__).stem)  # Isolate each requested mode from concurrent full-pipeline output.
+        log_stem = (
+            "automl_only"
+            if config.get("stacking", {}).get("automl_only", False)
+            else ("stacking_only" if config.get("stacking", {}).get("stacking_only", False) else Path(__file__).stem)
+        )  # Isolate each requested mode from concurrent full-pipeline output.
         log_path = Path(logs_dir) / f"{log_stem}.log"  # Build log file path
-        
-        logger = Logger(str(log_path), clean=clean, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create one São Paulo timestamped Logger instance
+
+        logger = Logger(
+            str(log_path), clean=clean, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+        )  # Create one São Paulo timestamped Logger instance
         runtime_logging.redirect_streams(logger, sys)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1747,9 +2445,9 @@ def verbose_output(true_string="", false_string="", config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         verbose = config.get("execution", {}).get("verbose", False)  # Get verbose flag
-        
+
         runtime_logging.emit_verbose(verbose, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1768,12 +2466,12 @@ def verify_dot_env_file(config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         verify_env = config.get("telegram", {}).get("verify_env", True)  # Get verify_env flag
-        
+
         if not verify_env:  # If verification is disabled
             return True  # Skip verification
-        
+
         return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1793,12 +2491,12 @@ def setup_telegram_bot(config=None, start_inbound_listener=False):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         telegram_enabled = config.get("telegram", {}).get("enabled", True)  # Get telegram enabled flag
-        
+
         if not telegram_enabled:  # If Telegram is disabled
             return  # Skip setup
-        
+
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
@@ -1810,12 +2508,18 @@ def setup_telegram_bot(config=None, start_inbound_listener=False):
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
             telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Share the initialized bot with the imported exception sender
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
-            telegram_module.EXECUTION_ID = ensure_execution_id(config)  # Share the stable execution identity with outbound Telegram formatting
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
+            telegram_module.EXECUTION_ID = ensure_execution_id(
+                config
+            )  # Share the stable execution identity with outbound Telegram formatting
             if start_inbound_listener:  # Only the top-level controller should consume Telegram updates
                 TELEGRAM_BOT.start_inbound_listener()  # Start non-blocking configured-chat inbound delivery
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -1839,8 +2543,7 @@ def set_threads_limit_based_on_ram(config=None):
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying system RAM to set threads_limit...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Verifying system RAM to set threads_limit...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
 
         threads_limit = config.get("evaluation", {}).get("threads_limit", 2)  # Get threads limit from config
@@ -1850,19 +2553,39 @@ def set_threads_limit_based_on_ram(config=None):
         if ram_gb <= ram_threshold:  # If RAM is less than or equal to threshold
             threads_limit = 1  # Set threads_limit to 1
             verbose_output(
-                f"{BackgroundColors.YELLOW}System RAM is {ram_gb:.1f}GB (<={ram_threshold}GB). Setting threads_limit to 1.{Style.RESET_ALL}",
-                config=config
+                f"{BackgroundColors.YELLOW}System RAM is {ram_gb:.1f}GB (<={ram_threshold}GB). Setting threads_limit to"
+                f" 1.{Style.RESET_ALL}",
+                config=config,
             )
 
-        low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag to determine if model-level parallelism must also be restricted
-        current_n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Read the currently configured n_jobs value before any override
-        effective_n_jobs = 1 if (threads_limit == 1 or low_memory) else current_n_jobs  # Force n_jobs to 1 when RAM-constrained or low_memory is active to prevent OOM during parallel model fitting
-        config.setdefault("evaluation", {})["n_jobs"] = effective_n_jobs  # Write effective n_jobs back into config so all downstream model instantiation respects the safe value
+        low_memory = config.get("execution", {}).get(
+            "low_memory", False
+        )  # Read low memory flag to determine if model-level parallelism must also be restricted
+        current_n_jobs = config.get("evaluation", {}).get(
+            "n_jobs", 1
+        )  # Read the currently configured n_jobs value before any override
+        effective_n_jobs = (
+            1 if (threads_limit == 1 or low_memory) else current_n_jobs
+        )  # Force n_jobs to 1 when RAM-constrained or low_memory is active to prevent OOM during parallel model fitting
+        config.setdefault("evaluation", {})[
+            "n_jobs"
+        ] = effective_n_jobs  # Write effective n_jobs back into config so all downstream model instantiation respects the safe value
 
         if effective_n_jobs != current_n_jobs:  # Verify if n_jobs was actually changed to issue a visible diagnostic
-            reason = "low_memory=True" if low_memory else f"ram_gb={ram_gb:.1f}GB (<={ram_threshold}GB)"  # Determine the specific reason that triggered the n_jobs override
-            print(f"{BackgroundColors.YELLOW}[RESOURCE GUARD] n_jobs overridden: {BackgroundColors.CYAN}{current_n_jobs}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{effective_n_jobs}{BackgroundColors.YELLOW} (reason: {reason}). Prevents OOM during parallel model fitting.{Style.RESET_ALL}")  # Inform operator that n_jobs was limited for OOM safety
-            send_telegram_message(TELEGRAM_BOT, f"[RESOURCE GUARD] n_jobs overridden: {current_n_jobs} -> {effective_n_jobs} (reason: {reason}). Prevents OOM during parallel model fitting.")  # Notify Telegram about the resource guard activation for remote monitoring
+            reason = (
+                "low_memory=True" if low_memory else f"ram_gb={ram_gb:.1f}GB (<={ram_threshold}GB)"
+            )  # Determine the specific reason that triggered the n_jobs override
+            print(
+                f"{BackgroundColors.YELLOW}[RESOURCE GUARD] n_jobs overridden:"
+                f" {BackgroundColors.CYAN}{current_n_jobs}{BackgroundColors.YELLOW} ->"
+                f" {BackgroundColors.CYAN}{effective_n_jobs}{BackgroundColors.YELLOW} (reason: {reason}). Prevents OOM"
+                f" during parallel model fitting.{Style.RESET_ALL}"
+            )  # Inform operator that n_jobs was limited for OOM safety
+            send_telegram_message(
+                TELEGRAM_BOT,
+                f"[RESOURCE GUARD] n_jobs overridden: {current_n_jobs} -> {effective_n_jobs} (reason: {reason})."
+                " Prevents OOM during parallel model fitting.",
+            )  # Notify Telegram about the resource guard activation for remote monitoring
 
         return threads_limit  # Return the threads limit value
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1871,7 +2594,9 @@ def set_threads_limit_based_on_ram(config=None):
         raise  # Re-raise to preserve original failure semantics
 
 
-def resolve_feature_extraction_n_jobs(config=None) -> Tuple[int, int, Optional[str]]:  # Resolve requested and RAM-safe feature extraction thread counts.
+def resolve_feature_extraction_n_jobs(
+    config=None,
+) -> Tuple[int, int, Optional[str]]:  # Resolve requested and RAM-safe feature extraction thread counts.
     """
     Resolve requested and effective feature extraction thread counts.
 
@@ -1882,23 +2607,43 @@ def resolve_feature_extraction_n_jobs(config=None) -> Tuple[int, int, Optional[s
     if config is None:  # Use global configuration when no explicit configuration is supplied.
         config = CONFIG  # Assign the global runtime configuration.
 
-    requested_n_jobs = validate_feature_extraction_n_jobs(config.get("evaluation", {}).get("feature_extraction_n_jobs", 1))  # Read and validate the independent feature extraction setting.
+    requested_n_jobs = validate_feature_extraction_n_jobs(
+        config.get("evaluation", {}).get("feature_extraction_n_jobs", 1)
+    )  # Read and validate the independent feature extraction setting.
     available_cpus = max(1, os.cpu_count() or 1)  # Resolve a safe positive CPU availability value.
-    effective_n_jobs = available_cpus if requested_n_jobs == -1 else min(requested_n_jobs, available_cpus)  # Resolve all-CPU mode and prevent CPU oversubscription.
+    effective_n_jobs = (
+        available_cpus if requested_n_jobs == -1 else min(requested_n_jobs, available_cpus)
+    )  # Resolve all-CPU mode and prevent CPU oversubscription.
     adjustment_reasons = []  # Accumulate only reasons that reduce the requested feature extraction capacity.
     if requested_n_jobs > available_cpus:  # Detect a fixed request above available CPU capacity.
-        adjustment_reasons.append(f"requested value exceeds {available_cpus} available CPUs")  # Record the CPU-capacity reduction reason.
+        adjustment_reasons.append(
+            f"requested value exceeds {available_cpus} available CPUs"
+        )  # Record the CPU-capacity reduction reason.
 
-    low_memory = bool(config.get("execution", {}).get("low_memory", False))  # Read the existing low-memory safety setting.
-    ram_threshold = float(config.get("evaluation", {}).get("ram_threshold_gb", 32))  # Read the existing classifier RAM threshold without changing it.
+    low_memory = bool(
+        config.get("execution", {}).get("low_memory", False)
+    )  # Read the existing low-memory safety setting.
+    ram_threshold = float(
+        config.get("evaluation", {}).get("ram_threshold_gb", 32)
+    )  # Read the existing classifier RAM threshold without changing it.
     ram_gb = psutil.virtual_memory().total / (1024**3)  # Read total system RAM using the existing project mechanism.
     ram_constrained = ram_gb <= ram_threshold  # Apply the existing RAM threshold comparison to feature extraction.
-    if effective_n_jobs != 1 and (low_memory or ram_constrained):  # Force sequential feature extraction under the existing memory safety conditions.
+    if effective_n_jobs != 1 and (
+        low_memory or ram_constrained
+    ):  # Force sequential feature extraction under the existing memory safety conditions.
         effective_n_jobs = 1  # Reduce PCA numerical work to one thread for RAM safety.
-        adjustment_reasons.append("low_memory=True" if low_memory else f"ram_gb={ram_gb:.1f}GB (<={ram_threshold:g}GB)")  # Record the exact memory safety reason.
+        adjustment_reasons.append(
+            "low_memory=True" if low_memory else f"ram_gb={ram_gb:.1f}GB (<={ram_threshold:g}GB)"
+        )  # Record the exact memory safety reason.
 
-    adjustment_reason = "; ".join(adjustment_reasons) if adjustment_reasons else None  # Format an optional concise adjustment reason.
-    return requested_n_jobs, effective_n_jobs, adjustment_reason  # Return independent requested and effective feature extraction values.
+    adjustment_reason = (
+        "; ".join(adjustment_reasons) if adjustment_reasons else None
+    )  # Format an optional concise adjustment reason.
+    return (
+        requested_n_jobs,
+        effective_n_jobs,
+        adjustment_reason,
+    )  # Return independent requested and effective feature extraction values.
 
 
 def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_part: str) -> str:
@@ -1912,8 +2657,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -1926,8 +2675,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -1942,8 +2693,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1970,35 +2724,50 @@ def get_files_to_process(directory_path, file_extension=".csv", config=None):
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Getting all {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files in: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Getting all {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files"
+            f" in: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}",
+            config=config,
         )  # Verbose: starting file collection
         verify_filepath_exists(directory_path)  # Validate directory path exists
 
         if not os.path.isdir(directory_path):  # Verify if path is a valid directory
             verbose_output(
                 f"{BackgroundColors.RED}Not a directory: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}",
-                config=config
+                config=config,
             )  # Verbose: invalid directory
             return []  # Return empty list for invalid paths
 
-        match_filenames = config.get("stacking", {}).get("match_filenames_to_process", [""])  # Get match filenames from config
+        match_filenames = config.get("stacking", {}).get(
+            "match_filenames_to_process", [""]
+        )  # Get match filenames from config
         ignore_files = config.get("stacking", {}).get("ignore_files", [])  # Get ignore files from config
-        
+
         match_names = (
             set(match_filenames) if match_filenames not in ([], [""], [" "]) else None
         )  # Load match list or None
         if match_names:
             verbose_output(
-                f"{BackgroundColors.GREEN}Filtering to filenames: {BackgroundColors.CYAN}{match_names}{Style.RESET_ALL}",
-                config=config
+                f"{BackgroundColors.GREEN}Filtering to filenames:"
+                f" {BackgroundColors.CYAN}{match_names}{Style.RESET_ALL}",
+                config=config,
             )  # Verbose: applying filename filter
 
         return file_discovery.discover_files(
-            directory_path, file_extension, match_names,
+            directory_path,
+            file_extension,
+            match_names,
             lambda filename, item_path: any((ignore == filename or ignore == item_path for ignore in ignore_files)),
-            lambda filename: verbose_output(f'{BackgroundColors.YELLOW}Ignoring {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (listed in IGNORE_FILES){Style.RESET_ALL}', config=config),
-            lambda filename: verbose_output(f'{BackgroundColors.YELLOW}Skipping {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (not in MATCH_FILENAMES_TO_PROCESS){Style.RESET_ALL}', config=config), filesystem=os,
+            lambda filename: verbose_output(
+                f'{BackgroundColors.YELLOW}Ignoring {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (listed'
+                f' in IGNORE_FILES){Style.RESET_ALL}',
+                config=config,
+            ),
+            lambda filename: verbose_output(
+                f'{BackgroundColors.YELLOW}Skipping {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (not in'
+                f' MATCH_FILENAMES_TO_PROCESS){Style.RESET_ALL}',
+                config=config,
+            ),
+            filesystem=os,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2027,10 +2796,15 @@ def order_files_by_size_descending(files_list: List[str], config: Optional[dict]
             try:  # Read the actual filesystem size for this file
                 file_sizes[file_path] = os.path.getsize(resolved_path)  # Store byte size from the resolved path
             except Exception as e:  # Handle size-read errors with path-specific logging
-                print(f"{BackgroundColors.RED}[ERROR] Failed to read file size for {BackgroundColors.CYAN}{resolved_path}{BackgroundColors.RED}: {e}{Style.RESET_ALL}")  # Log size-read failure before aborting
+                print(
+                    f"{BackgroundColors.RED}[ERROR] Failed to read file size for"
+                    f" {BackgroundColors.CYAN}{resolved_path}{BackgroundColors.RED}: {e}{Style.RESET_ALL}"
+                )  # Log size-read failure before aborting
                 raise  # Preserve failure instead of silently dropping files or guessing order
 
-        ordered_files = sorted(files_list, key=lambda file_path: (-file_sizes[file_path], resolved_paths[file_path]))  # Sort by size descending and resolved path ascending for ties
+        ordered_files = sorted(
+            files_list, key=lambda file_path: (-file_sizes[file_path], resolved_paths[file_path])
+        )  # Sort by size descending and resolved path ascending for ties
         return ordered_files  # Return ordered paths using the caller-provided path strings
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2048,7 +2822,8 @@ def get_dataset_name(input_path):
 
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Extracting dataset name from CSV path: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Extracting dataset name from CSV path:"
+            f" {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}"
         )
         return run_metadata.get_dataset_name(input_path)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2066,7 +2841,13 @@ def detect_label_column(columns):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        candidates = ["label", "class", "target", "y", "category"]  # Common label column names to verify for exact matches
+        candidates = [
+            "label",
+            "class",
+            "target",
+            "y",
+            "category",
+        ]  # Common label column names to verify for exact matches
 
         return label_detection.detect_label(columns, candidates)
     except Exception as e:  # Catch any exception for safe logging
@@ -2087,38 +2868,87 @@ def process_single_file(f, config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
-        progress_idx = config.get("execution", {}).get("progress_index", None)  # Get progress index from config when provided
-        progress_total = config.get("execution", {}).get("progress_total", None)  # Get progress total from config when provided
-        if progress_idx is not None and progress_total is not None:  # If both progress values are present
-            verbose_output(f"{BackgroundColors.GREEN}Processing file [{progress_idx}/{progress_total}]: {BackgroundColors.CYAN}{f}{Style.RESET_ALL}", config=config)  # Output the verbose message with index
-        else:  # If no progress metadata is available
-            verbose_output(f"{BackgroundColors.GREEN}Processing file: {BackgroundColors.CYAN}{f}{Style.RESET_ALL}", config=config)  # Output the verbose message without index
 
-        write_memory_phase_event("before_each_source_file_load", config=config, dataset_source=f, dataset_identity=os.path.basename(str(f)), event_outcome="starting")  # Publish source-file load start
+        progress_idx = config.get("execution", {}).get(
+            "progress_index", None
+        )  # Get progress index from config when provided
+        progress_total = config.get("execution", {}).get(
+            "progress_total", None
+        )  # Get progress total from config when provided
+        if progress_idx is not None and progress_total is not None:  # If both progress values are present
+            verbose_output(
+                f"{BackgroundColors.GREEN}Processing file [{progress_idx}/{progress_total}]:"
+                f" {BackgroundColors.CYAN}{f}{Style.RESET_ALL}",
+                config=config,
+            )  # Output the verbose message with index
+        else:  # If no progress metadata is available
+            verbose_output(
+                f"{BackgroundColors.GREEN}Processing file: {BackgroundColors.CYAN}{f}{Style.RESET_ALL}", config=config
+            )  # Output the verbose message without index
+
+        write_memory_phase_event(
+            "before_each_source_file_load",
+            config=config,
+            dataset_source=f,
+            dataset_identity=os.path.basename(str(f)),
+            event_outcome="starting",
+        )  # Publish source-file load start
         df = load_dataset(f, config=config)  # Load the dataset from the file
         if df is None:  # If loading failed
-            write_memory_phase_event("after_each_source_file_load", config=config, dataset_source=f, dataset_identity=os.path.basename(str(f)), event_outcome="load_failed")  # Publish failed source-file load
+            write_memory_phase_event(
+                "after_each_source_file_load",
+                config=config,
+                dataset_source=f,
+                dataset_identity=os.path.basename(str(f)),
+                event_outcome="load_failed",
+            )  # Publish failed source-file load
             return None  # Return None
-        
-        df_clean = preprocess_dataframe(df, remove_zero_variance=True, config=config)  # Always remove zero-variance features before stacking evaluation.
+
+        df_clean = preprocess_dataframe(
+            df, remove_zero_variance=True, config=config
+        )  # Always remove zero-variance features before stacking evaluation.
 
         del df  # Release raw dataframe to free memory after preprocessing
         gc.collect()  # Force garbage collection to reclaim memory from deleted raw dataframe
 
         if df_clean is None or df_clean.empty:  # If preprocessing failed or dataframe is empty
-            write_memory_phase_event("after_each_source_file_load", config=config, dataset_source=f, dataset_identity=os.path.basename(str(f)), event_outcome="empty_after_preprocessing")  # Publish empty source-file result
+            write_memory_phase_event(
+                "after_each_source_file_load",
+                config=config,
+                dataset_source=f,
+                dataset_identity=os.path.basename(str(f)),
+                event_outcome="empty_after_preprocessing",
+            )  # Publish empty source-file result
             return None  # Return None
 
         target_col = detect_label_column(df_clean.columns.tolist())  # Detect label column using naming conventions
         if target_col is None:  # If label column was not detected
             target_col = df_clean.columns[-1]  # Fall back to last column as target
-        feat_cols = [c for c in df_clean.columns if c != target_col and pd.api.types.is_numeric_dtype(df_clean[c])]  # Get numeric feature columns excluding label column
+        feat_cols = [
+            c for c in df_clean.columns if c != target_col and pd.api.types.is_numeric_dtype(df_clean[c])
+        ]  # Get numeric feature columns excluding label column
         if not feat_cols:  # If no numeric features
-            write_memory_phase_event("after_each_source_file_load", config=config, dataset_source=f, dataset_identity=os.path.basename(str(f)), row_count=len(df_clean), feature_count=0, event_outcome="no_numeric_features")  # Publish unusable source-file result
+            write_memory_phase_event(
+                "after_each_source_file_load",
+                config=config,
+                dataset_source=f,
+                dataset_identity=os.path.basename(str(f)),
+                row_count=len(df_clean),
+                feature_count=0,
+                event_outcome="no_numeric_features",
+            )  # Publish unusable source-file result
             return None  # Return None
 
-        write_memory_phase_event("after_each_source_file_load", config=config, dataset_source=f, dataset_identity=os.path.basename(str(f)), row_count=len(df_clean), feature_count=len(feat_cols), attack_scope=target_col, event_outcome="loaded")  # Publish successful source-file load
+        write_memory_phase_event(
+            "after_each_source_file_load",
+            config=config,
+            dataset_source=f,
+            dataset_identity=os.path.basename(str(f)),
+            row_count=len(df_clean),
+            feature_count=len(feat_cols),
+            attack_scope=target_col,
+            event_outcome="loaded",
+        )  # Publish successful source-file load
         return (df_clean, target_col, feat_cols)  # Return the processed data
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2143,14 +2973,19 @@ def handle_target_column_consistency(target_col_name, this_target, f, df_clean, 
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying target column consistency for: {BackgroundColors.CYAN}{f}{Style.RESET_ALL} (target: {BackgroundColors.CYAN}{this_target}{Style.RESET_ALL})...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Verifying target column consistency for:"
+            f" {BackgroundColors.CYAN}{f}{Style.RESET_ALL} (target:"
+            f" {BackgroundColors.CYAN}{this_target}{Style.RESET_ALL})...{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
         if target_col_name is None:  # If target column not set yet
             target_col_name = this_target  # Set it to this target
         elif this_target != target_col_name:  # If target column name differs
-            print(f"{BackgroundColors.YELLOW}Warning: target column name mismatch: {f} uses {this_target} while others use {target_col_name}. Trying to proceed by renaming.{Style.RESET_ALL}")  # Print warning
+            print(
+                f"{BackgroundColors.YELLOW}Warning: target column name mismatch: {f} uses {this_target} while others"
+                f" use {target_col_name}. Trying to proceed by renaming.{Style.RESET_ALL}"
+            )  # Print warning
             df_clean = df_clean.rename(columns={this_target: target_col_name})  # Rename the column
 
         return (target_col_name, df_clean)  # Return updated values
@@ -2175,8 +3010,7 @@ def intersect_features(common_features, feat_cols, config=None):
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Intersecting features for current file...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Intersecting features for current file...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
 
         if common_features is None:  # If common features not set yet
@@ -2205,8 +3039,9 @@ def find_common_features_and_target(processed_files, config=None):
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Finding common features and target column among processed files...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Finding common features and target column among processed"
+            f" files...{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
         dfs = []  # Initialize list to store valid dataframes
@@ -2214,7 +3049,9 @@ def find_common_features_and_target(processed_files, config=None):
         target_col_name = None  # Initialize target column name
 
         for f, df_clean, this_target, feat_cols in processed_files:  # Iterate over processed files
-            target_col_name, df_clean = handle_target_column_consistency(target_col_name, this_target, f, df_clean, config=config)  # Handle target consistency
+            target_col_name, df_clean = handle_target_column_consistency(
+                target_col_name, this_target, f, df_clean, config=config
+            )  # Handle target consistency
             common_features = intersect_features(common_features, feat_cols, config=config)  # Intersect features
             dfs.append((f, df_clean))  # Add the file and cleaned dataframe to the list
 
@@ -2246,17 +3083,21 @@ def create_reduced_dataframes(dfs, common_features, target_col_name, config=None
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         verbose_output(
             f"{BackgroundColors.GREEN}Creating reduced dataframes with common features and target...{Style.RESET_ALL}",
-            config=config
+            config=config,
         )  # Output the verbose message
 
         reduced_dfs = []  # Initialize list for reduced dataframes
         for idx, (f, df_clean) in enumerate(dfs):  # Iterate over valid dataframes with index for memory release
-            cols_to_keep = [c for c in common_features if c in df_clean.columns]  # Get common features present in this df
+            cols_to_keep = [
+                c for c in common_features if c in df_clean.columns
+            ]  # Get common features present in this df
             cols_to_keep.append(target_col_name)  # Add the target column
-            reduced = df_clean.loc[:, cols_to_keep].copy()  # Create reduced dataframe with only common features and target
+            reduced = df_clean.loc[
+                :, cols_to_keep
+            ].copy()  # Create reduced dataframe with only common features and target
             reduced_dfs.append(reduced)  # Add to list
 
             dfs[idx] = (f, None)  # Release original full dataframe reference to free memory
@@ -2283,10 +3124,9 @@ def combine_and_clean_dataframes(reduced_dfs, config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         verbose_output(
-            f"{BackgroundColors.GREEN}Combining reduced dataframes and cleaning...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Combining reduced dataframes and cleaning...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
 
         combined = pd.concat(reduced_dfs, ignore_index=True)  # Concatenate all reduced dataframes
@@ -2294,11 +3134,15 @@ def combine_and_clean_dataframes(reduced_dfs, config=None):
         del reduced_dfs  # Release list of reduced dataframes to free memory after concatenation
         gc.collect()  # Force garbage collection to reclaim memory from deleted reduced dataframes
 
-        combined.replace([np.inf, -np.inf], np.nan, inplace=True)  # Replace infinite values with NaN in-place to save memory
+        combined.replace(
+            [np.inf, -np.inf], np.nan, inplace=True
+        )  # Replace infinite values with NaN in-place to save memory
         combined.dropna(inplace=True)  # Drop rows with NaN values in-place to avoid creating a copy
 
         if combined.empty:  # If combined dataframe is empty
-            print(f"{BackgroundColors.RED}Combined dataset is empty after alignment and NaN removal.{Style.RESET_ALL}")  # Print error
+            print(
+                f"{BackgroundColors.RED}Combined dataset is empty after alignment and NaN removal.{Style.RESET_ALL}"
+            )  # Print error
             return None  # Return None
 
         return combined  # Return the combined dataframe
@@ -2323,7 +3167,7 @@ def combine_dataset_files(files_list, config=None):
 
         verbose_output(
             f"{BackgroundColors.GREEN}Combining dataset files: {BackgroundColors.CYAN}{files_list}{Style.RESET_ALL}",
-            config=config
+            config=config,
         )  # Output the verbose message
 
         processed_files = []  # Initialize list for processed file data
@@ -2340,10 +3184,15 @@ def combine_dataset_files(files_list, config=None):
                 processed_files.append((f, df_clean, target_col, feat_cols))  # Add to processed list
 
         if not processed_files:  # If no files were processed successfully
-            print(f"{BackgroundColors.RED}No compatible files found to combine for dataset: {files_list}.{Style.RESET_ALL}")  # Print error
+            print(
+                f"{BackgroundColors.RED}No compatible files found to combine for dataset:"
+                f" {files_list}.{Style.RESET_ALL}"
+            )  # Print error
             return None  # Return None
 
-        common_features, target_col_name, dfs = find_common_features_and_target(processed_files, config=config)  # Find common features and target
+        common_features, target_col_name, dfs = find_common_features_and_target(
+            processed_files, config=config
+        )  # Find common features and target
         if common_features is None:  # If finding common features failed
             print(f"{BackgroundColors.RED}No valid target column found.{Style.RESET_ALL}")  # Print error
             del processed_files  # Release processed files to free memory on failure path
@@ -2353,7 +3202,9 @@ def combine_dataset_files(files_list, config=None):
         del processed_files  # Release processed files list to free memory before creating reduced dataframes
         gc.collect()  # Force garbage collection to reclaim memory from released processed files
 
-        reduced_dfs = create_reduced_dataframes(dfs, common_features, target_col_name, config=config)  # Create reduced dataframes
+        reduced_dfs = create_reduced_dataframes(
+            dfs, common_features, target_col_name, config=config
+        )  # Create reduced dataframes
         combined = combine_and_clean_dataframes(reduced_dfs, config=config)  # Combine and clean the dataframes
 
         return combined, target_col_name  # Return the combined dataframe and target column name
@@ -2366,7 +3217,7 @@ def combine_dataset_files(files_list, config=None):
 def extract_attack_label_from_path(file_path):
     """
     Extract attack type label from file path for combined files evaluation.
-    
+
     :param file_path: Path to the dataset CSV file
     :return: Attack type string extracted from filename or path
     """
@@ -2397,48 +3248,98 @@ def concat_files_into_combined_files_df(processed_files_with_labels, common_feat
     """
 
     combined_parts = []  # Initialize list to accumulate dataframe parts
-    
-    total_samples = sum(len(df_clean) for _, df_clean, _, _, _ in processed_files_with_labels)  # Calculate total samples across all processed files for percentage reporting
 
-    for idx, (f, df_clean, this_target, feat_cols, attack_label) in enumerate(processed_files_with_labels):  # Iterate over processed files with index
-        df_subset = df_clean[common_features_list].copy(deep=False)  # Own the column container without duplicating numeric buffers; only metadata/target columns are assigned below.
+    total_samples = sum(
+        len(df_clean) for _, df_clean, _, _, _ in processed_files_with_labels
+    )  # Calculate total samples across all processed files for percentage reporting
+
+    for idx, (f, df_clean, this_target, feat_cols, attack_label) in enumerate(
+        processed_files_with_labels
+    ):  # Iterate over processed files with index
+        df_subset = df_clean[common_features_list].copy(
+            deep=False
+        )  # Own the column container without duplicating numeric buffers; only metadata/target columns are assigned below.
         df_subset[LSTM_SOURCE_FILE_COLUMN] = str(f)  # Preserve source-file grouping for later verified LSTM windows.
-        df_subset[LSTM_ROW_ORDER_COLUMN] = df_clean.index.to_numpy(copy=False) if pd.api.types.is_integer_dtype(df_clean.index.dtype) else df_clean.index.astype(str)  # Preserve pre-concat row chronology for LSTM only.
-        df_subset["attack_type"] = df_clean[this_target].values  # Preserve original label column values to maintain benign and attack class integrity
+        df_subset[LSTM_ROW_ORDER_COLUMN] = (
+            df_clean.index.to_numpy(copy=False)
+            if pd.api.types.is_integer_dtype(df_clean.index.dtype)
+            else df_clean.index.astype(str)
+        )  # Preserve pre-concat row chronology for LSTM only.
+        df_subset["attack_type"] = df_clean[
+            this_target
+        ].values  # Preserve original label column values to maintain benign and attack class integrity
         combined_parts.append(df_subset)  # Append to combined parts list
 
-        processed_files_with_labels[idx] = (f, None, this_target, feat_cols, attack_label)  # Release original full dataframe reference to free memory
+        processed_files_with_labels[idx] = (
+            f,
+            None,
+            this_target,
+            feat_cols,
+            attack_label,
+        )  # Release original full dataframe reference to free memory
 
         samples_count = len(df_subset)  # Get sample count contributed by the current attack type
-        samples_percentage = (samples_count / total_samples) * 100 if total_samples else 0.0  # Calculate percentage contribution to the final combined dataset
-        
+        samples_percentage = (
+            (samples_count / total_samples) * 100 if total_samples else 0.0
+        )  # Calculate percentage contribution to the final combined dataset
+
         verbose_output(
-            f"{BackgroundColors.GREEN}Added {BackgroundColors.CYAN}{samples_count}{BackgroundColors.GREEN} samples from {BackgroundColors.CYAN}{attack_label}{BackgroundColors.GREEN} ({BackgroundColors.CYAN}{samples_percentage:.2f}%{BackgroundColors.GREEN} of total){Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Added {BackgroundColors.CYAN}{samples_count}{BackgroundColors.GREEN} samples from"
+            f" {BackgroundColors.CYAN}{attack_label}{BackgroundColors.GREEN}"
+            f" ({BackgroundColors.CYAN}{samples_percentage:.2f}%{BackgroundColors.GREEN} of total){Style.RESET_ALL}",
+            config=config,
         )  # Output samples added message including percentage contribution
 
     if processed_files_with_labels:
         del df_clean, df_subset  # Release the final loop aliases before concatenation.
     gc.collect()  # Force garbage collection to reclaim memory from released original dataframes
 
-    write_memory_phase_event("before_combined_dataframe_creation", config=config, source_file_count=len(processed_files_with_labels), feature_count=len(common_features_list), attack_scope=sorted(list(attack_types_set)), train_sample_count=total_samples, event_outcome="starting")  # Publish combined dataframe creation start
+    write_memory_phase_event(
+        "before_combined_dataframe_creation",
+        config=config,
+        source_file_count=len(processed_files_with_labels),
+        feature_count=len(common_features_list),
+        attack_scope=sorted(list(attack_types_set)),
+        train_sample_count=total_samples,
+        event_outcome="starting",
+    )  # Publish combined dataframe creation start
     combined_df = pd.concat(combined_parts, ignore_index=True)  # Concatenate all parts into single dataframe
 
     del combined_parts  # Release list of dataframe parts to free memory after concatenation
     gc.collect()  # Force garbage collection to reclaim memory from deleted parts list
 
-    combined_df.replace([np.inf, -np.inf], np.nan, inplace=True)  # Replace infinite values with NaN in-place to save memory
+    combined_df.replace(
+        [np.inf, -np.inf], np.nan, inplace=True
+    )  # Replace infinite values with NaN in-place to save memory
     combined_df.dropna(inplace=True)  # Drop rows with NaN values in-place to avoid creating a copy
 
     if combined_df.empty:  # If combined dataframe is empty after cleaning
-        print(f"{BackgroundColors.RED}Combined files evaluation dataset is empty after cleaning.{Style.RESET_ALL}")  # Print error
-        write_memory_phase_event("after_combined_dataframe_creation", config=config, source_file_count=len(processed_files_with_labels), feature_count=len(common_features_list), attack_scope=sorted(list(attack_types_set)), event_outcome="empty_after_cleaning")  # Publish failed combined dataframe creation
+        print(
+            f"{BackgroundColors.RED}Combined files evaluation dataset is empty after cleaning.{Style.RESET_ALL}"
+        )  # Print error
+        write_memory_phase_event(
+            "after_combined_dataframe_creation",
+            config=config,
+            source_file_count=len(processed_files_with_labels),
+            feature_count=len(common_features_list),
+            attack_scope=sorted(list(attack_types_set)),
+            event_outcome="empty_after_cleaning",
+        )  # Publish failed combined dataframe creation
         return None  # Signal failure to caller
 
     attack_types_list = sorted(list(attack_types_set))  # Convert attack types set to sorted list
-    write_memory_phase_event("after_combined_dataframe_creation", config=config, source_file_count=len(processed_files_with_labels), row_count=len(combined_df), feature_count=len(common_features_list), attack_scope=attack_types_list, event_outcome="created")  # Publish successful combined dataframe creation
+    write_memory_phase_event(
+        "after_combined_dataframe_creation",
+        config=config,
+        source_file_count=len(processed_files_with_labels),
+        row_count=len(combined_df),
+        feature_count=len(common_features_list),
+        attack_scope=attack_types_list,
+        event_outcome="created",
+    )  # Publish successful combined dataframe creation
     print(
-        f"{BackgroundColors.GREEN}Combined files evaluation dataset feature list: {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Combined files evaluation dataset feature list:"
+        f" {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}"
     )  # Print all dataset features excluding target and reserved LSTM metadata
     return combined_df, attack_types_list  # Return combined dataframe and attack types list
 
@@ -2455,7 +3356,13 @@ def compute_common_features_across_files(processed_files_with_labels, config):
     common_features = None  # Initialize common features set
     target_col_name = None  # Initialize target column name
 
-    for f, df_clean, this_target, feat_cols, attack_label in processed_files_with_labels:  # Iterate over processed files
+    for (
+        f,
+        df_clean,
+        this_target,
+        feat_cols,
+        attack_label,
+    ) in processed_files_with_labels:  # Iterate over processed files
         if target_col_name is None:  # If target not yet set
             target_col_name = this_target  # Set target column name
 
@@ -2465,13 +3372,17 @@ def compute_common_features_across_files(processed_files_with_labels, config):
             common_features = common_features.intersection(set(feat_cols))  # Intersect with current file's features
 
     if not common_features:  # If no common features found
-        print(f"{BackgroundColors.RED}No common features found across files for combined files evaluation.{Style.RESET_ALL}")  # Print error
+        print(
+            f"{BackgroundColors.RED}No common features found across files for combined files"
+            f" evaluation.{Style.RESET_ALL}"
+        )  # Print error
         return None  # Signal failure to caller
 
     common_features_list = sorted(list(common_features))  # Convert to sorted list
     verbose_output(
-        f"{BackgroundColors.GREEN}Common features list for combined files evaluation - {len(common_features_list)} features: {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}",
-        config=config
+        f"{BackgroundColors.GREEN}Common features list for combined files evaluation - {len(common_features_list)}"
+        f" features: {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}",
+        config=config,
     )  # Output the complete sorted list of common dataset features
     return common_features_list, target_col_name  # Return common features and target column name
 
@@ -2502,19 +3413,27 @@ def process_files_and_extract_labels(files_list, config):
             classes = df_clean[target_col].unique()  # Extract all unique classes from the label column
             for cls in classes:  # Iterate over all unique classes found in this file
                 attack_types_set.add(str(cls))  # Add each class to the global attack types set
-            processed_files_with_labels.append((f, df_clean, target_col, feat_cols, attack_label))  # Add to processed list with label
+            processed_files_with_labels.append(
+                (f, df_clean, target_col, feat_cols, attack_label)
+            )  # Add to processed list with label
         else:  # If processing failed
             verbose_output(
-                f"{BackgroundColors.YELLOW}Skipping file due to processing failure: {BackgroundColors.CYAN}{f}{Style.RESET_ALL}",
-                config=cfg
+                f"{BackgroundColors.YELLOW}Skipping file due to processing failure:"
+                f" {BackgroundColors.CYAN}{f}{Style.RESET_ALL}",
+                config=cfg,
             )  # Output warning message including progress when available
 
     if not processed_files_with_labels:  # If no files were processed successfully
-        print(f"{BackgroundColors.RED}No compatible files found to combine for combined files evaluation dataset.{Style.RESET_ALL}")  # Print error message
+        print(
+            f"{BackgroundColors.RED}No compatible files found to combine for combined files evaluation"
+            f" dataset.{Style.RESET_ALL}"
+        )  # Print error message
         return None  # Signal failure to caller
 
     print(
-        f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(attack_types_set)}{BackgroundColors.GREEN} unique attack types for combined files evaluation: {BackgroundColors.CYAN}{sorted(attack_types_set)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(attack_types_set)}{BackgroundColors.GREEN} unique"
+        " attack types for combined files evaluation:"
+        f" {BackgroundColors.CYAN}{sorted(attack_types_set)}{Style.RESET_ALL}"
     )  # Print attack types summary
     return processed_files_with_labels, attack_types_set  # Return processed data and attack types set
 
@@ -2523,7 +3442,7 @@ def combine_files_for_combined_evaluation(files_list, config=None):
     """
     Combine multiple dataset files into a single combined files evaluation dataset.
     Each file represents a different attack type and becomes a unique class label.
-    
+
     :param files_list: List of dataset CSV file paths to combine for combined files evaluation
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (combined_df, attack_types_list, target_col_name) or (None, None, None) if failed
@@ -2532,45 +3451,67 @@ def combine_files_for_combined_evaluation(files_list, config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        
+
         verbose_output(
-            f"{BackgroundColors.GREEN}Combining files for combined files evaluation: {BackgroundColors.CYAN}{len(files_list)} files{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Combining files for combined files evaluation:"
+            f" {BackgroundColors.CYAN}{len(files_list)} files{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
-        
+
         if not files_list:  # If files list is empty
-            print(f"{BackgroundColors.RED}No files provided for combined files evaluation combination.{Style.RESET_ALL}")  # Print error message
+            print(
+                f"{BackgroundColors.RED}No files provided for combined files evaluation combination.{Style.RESET_ALL}"
+            )  # Print error message
             return (None, None, None)  # Return None tuple
-        
-        process_result = process_files_and_extract_labels(files_list, config)  # Process files with mandatory zero-variance removal before combination.
+
+        process_result = process_files_and_extract_labels(
+            files_list, config
+        )  # Process files with mandatory zero-variance removal before combination.
         if process_result is None:  # If processing failed
             return (None, None, None)  # Return failure tuple
         processed_files_with_labels, attack_types_set = process_result  # Unpack processed data and attack types set
-        
-        feature_result = compute_common_features_across_files(processed_files_with_labels, config)  # Compute common features across all files
+
+        feature_result = compute_common_features_across_files(
+            processed_files_with_labels, config
+        )  # Compute common features across all files
         if feature_result is None:  # If no common features found
             del processed_files_with_labels  # Release processed files to free memory on failure path
             gc.collect()  # Force garbage collection on failure path
             return (None, None, None)  # Return failure tuple
         common_features_list, target_col_name = feature_result  # Unpack common features and target column name
-        
-        concat_result = concat_files_into_combined_files_df(processed_files_with_labels, common_features_list, attack_types_set, config)  # Concatenate files into combined files evaluation dataframe
+
+        concat_result = concat_files_into_combined_files_df(
+            processed_files_with_labels, common_features_list, attack_types_set, config
+        )  # Concatenate files into combined files evaluation dataframe
 
         del processed_files_with_labels  # Release individual dataframes to free memory after concatenation
         gc.collect()  # Force garbage collection to reclaim memory from released individual dataframes
 
         if concat_result is None:  # If concatenation failed
             return (None, None, None)  # Return failure tuple
-        
-        if not isinstance(concat_result, (list, tuple)) or len(concat_result) != 2:  # Verify concat_result is iterable and has exactly two items
-            print(f"{BackgroundColors.RED}Unexpected return from concat_files_into_combined_files_df: {type(concat_result)}{Style.RESET_ALL}")  # Log unexpected return type for diagnosis
-            err_val = ValueError("concat_files_into_combined_files_df returned unexpected format")  # Create ValueError to describe unexpected format
-            send_exception_via_telegram(type(err_val), err_val, err_val.__traceback__)  # Notify via Telegram about unexpected format
+
+        if (
+            not isinstance(concat_result, (list, tuple)) or len(concat_result) != 2
+        ):  # Verify concat_result is iterable and has exactly two items
+            print(
+                f"{BackgroundColors.RED}Unexpected return from concat_files_into_combined_files_df:"
+                f" {type(concat_result)}{Style.RESET_ALL}"
+            )  # Log unexpected return type for diagnosis
+            err_val = ValueError(
+                "concat_files_into_combined_files_df returned unexpected format"
+            )  # Create ValueError to describe unexpected format
+            send_exception_via_telegram(
+                type(err_val), err_val, err_val.__traceback__
+            )  # Notify via Telegram about unexpected format
             return (None, None, None)  # Return failure tuple due to unexpected format
-        
+
         result = tuple(concat_result)  # Convert verified concat_result into tuple for safe unpacking
         combined_df, attack_types_list = result  # Unpack combined dataframe and attack types list after casting
-        return (combined_df, attack_types_list, 'attack_type')  # Return combined dataframe, attack types list, and target column name
+        return (
+            combined_df,
+            attack_types_list,
+            'attack_type',
+        )  # Return combined dataframe, attack types list, and target column name
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2592,30 +3533,48 @@ def find_data_augmentation_file(original_file_path, config=None):
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Looking for data augmentation file for: {BackgroundColors.CYAN}{original_file_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Looking for data augmentation file for:"
+            f" {BackgroundColors.CYAN}{original_file_path}{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
-        data_augmentation_suffix = config.get("stacking", {}).get("data_augmentation_suffix", "_data_augmented")  # Read the augmentation-specific suffix without using generic result artifact naming
+        data_augmentation_suffix = config.get("stacking", {}).get(
+            "data_augmentation_suffix", "_data_augmented"
+        )  # Read the augmentation-specific suffix without using generic result artifact naming
         original_path = Path(original_file_path)  # Create Path object from the original file path
-        data_aug_dir = config.get("paths", {}).get("data_augmentation_dir", "Data_Augmentation")  # Use configured data augmentation base directory name
-        data_aug_sample_dir = config.get("paths", {}).get("data_augmentation_sample_dir", "Samples")  # Use configured augmented samples subdirectory name
-        augmented_dir = original_path.parent / data_aug_dir / data_aug_sample_dir  # Build data augmentation samples subdirectory path using config
-        augmentation_format = config.get("stacking", {}).get("augmentation_file_format", "csv")  # Read configured augmentation file format
-        augmentation_extension = resolve_format_extension(augmentation_format)  # Resolve format string to file extension
-        augmented_filename = f"{original_path.stem}{data_augmentation_suffix}{augmentation_extension}"  # Build augmented filename with configured extension
+        data_aug_dir = config.get("paths", {}).get(
+            "data_augmentation_dir", "Data_Augmentation"
+        )  # Use configured data augmentation base directory name
+        data_aug_sample_dir = config.get("paths", {}).get(
+            "data_augmentation_sample_dir", "Samples"
+        )  # Use configured augmented samples subdirectory name
+        augmented_dir = (
+            original_path.parent / data_aug_dir / data_aug_sample_dir
+        )  # Build data augmentation samples subdirectory path using config
+        augmentation_format = config.get("stacking", {}).get(
+            "augmentation_file_format", "csv"
+        )  # Read configured augmentation file format
+        augmentation_extension = resolve_format_extension(
+            augmentation_format
+        )  # Resolve format string to file extension
+        augmented_filename = (  # Build augmented filename with configured extension
+            f"{original_path.stem}{data_augmentation_suffix}{augmentation_extension}"
+        )
         augmented_file = augmented_dir / augmented_filename  # Construct the full augmented file path
 
         if augmented_file.is_file():  # Verify the configured augmented artifact is a regular file
             verbose_output(
-                f"{BackgroundColors.GREEN}Found augmented file: {BackgroundColors.CYAN}{augmented_file}{Style.RESET_ALL}",
-                config=config
+                f"{BackgroundColors.GREEN}Found augmented file:"
+                f" {BackgroundColors.CYAN}{augmented_file}{Style.RESET_ALL}",
+                config=config,
             )  # Output success message with the found path
             return str(augmented_file)  # Return the augmented file path as a string
 
         verbose_output(
-            f"{BackgroundColors.YELLOW}No augmented file found for: {BackgroundColors.CYAN}{original_file_path}{BackgroundColors.YELLOW}. Expected: {BackgroundColors.CYAN}{augmented_file}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.YELLOW}No augmented file found for:"
+            f" {BackgroundColors.CYAN}{original_file_path}{BackgroundColors.YELLOW}. Expected:"
+            f" {BackgroundColors.CYAN}{augmented_file}{Style.RESET_ALL}",
+            config=config,
         )  # Output warning with expected path for debugging
         return None  # Return None when no augmented file is found
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2627,7 +3586,7 @@ def find_data_augmentation_file(original_file_path, config=None):
 def load_augmented_files_for_combined_evaluation(original_files_list, config=None):
     """
     Load augmented data files corresponding to original files for combined files evaluation mode.
-    
+
     :param original_files_list: List of original dataset CSV file paths
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: List of augmented file paths (None entries where augmented file not found)
@@ -2638,7 +3597,8 @@ def load_augmented_files_for_combined_evaluation(original_files_list, config=Non
             config = CONFIG  # Use global CONFIG as fallback
 
         verbose_output(  # Emit verbose startup message for combined files evaluation augmentation loading
-            f"{BackgroundColors.GREEN}Loading augmented files for combined files evaluation mode: {BackgroundColors.CYAN}{len(original_files_list)} files{Style.RESET_ALL}",
+            f"{BackgroundColors.GREEN}Loading augmented files for combined files evaluation mode:"
+            f" {BackgroundColors.CYAN}{len(original_files_list)} files{Style.RESET_ALL}",
             config=config,
         )
 
@@ -2647,24 +3607,30 @@ def load_augmented_files_for_combined_evaluation(original_files_list, config=Non
         total_originals = len(original_files_list)  # Compute total count for progress
 
         for idx, original_file in enumerate(original_files_list, start=1):  # Iterate originals with index for progress
-            augmented_file = find_data_augmentation_file(original_file, config=config)  # Locate augmented file path or None
+            augmented_file = find_data_augmentation_file(
+                original_file, config=config
+            )  # Locate augmented file path or None
             if augmented_file is not None:  # If an augmented file exists for this original
                 augmented_files.append(augmented_file)  # Append the found augmented file path
                 found_count += 1  # Increment found counter
             else:  # If no augmented file exists for this original
                 verbose_output(  # Emit a per-file informative warning to verbose output including progress
-                    f"{BackgroundColors.YELLOW}No augmented file found for: {BackgroundColors.CYAN}[{idx}/{total_originals}] {original_file}{Style.RESET_ALL}",
+                    f"{BackgroundColors.YELLOW}No augmented file found for:"
+                    f" {BackgroundColors.CYAN}[{idx}/{total_originals}] {original_file}{Style.RESET_ALL}",
                     config=config,
                 )  # Output missing-augmented-file warning with progress indicator
                 augmented_files.append(None)  # Preserve index alignment with None placeholder
 
         if found_count == 0:  # If none were found across all originals
             print(  # Print a consolidated warning about missing augmented files
-                f"{BackgroundColors.YELLOW}No augmented files found for any original files in combined files evaluation mode.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}No augmented files found for any original files in combined files evaluation"
+                f" mode.{Style.RESET_ALL}"
             )
         else:  # If at least one augmented file was found
             print(  # Print a consolidated summary of found augmented files
-                f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{found_count}/{len(original_files_list)}{BackgroundColors.GREEN} augmented files for combined files evaluation mode.{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Found"
+                f" {BackgroundColors.CYAN}{found_count}/{len(original_files_list)}{BackgroundColors.GREEN} augmented"
+                f" files for combined files evaluation mode.{Style.RESET_ALL}"
             )
 
         return augmented_files  # Return the list preserving None placeholders for missing entries
@@ -2683,21 +3649,23 @@ def merge_original_and_augmented(original_df, augmented_df, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Merged DataFrame
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Merging original ({len(original_df)} rows) and augmented ({len(augmented_df)} rows) data{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Merging original ({len(original_df)} rows) and augmented ({len(augmented_df)}"
+            f" rows) data{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
         merged_df = pd.concat([original_df, augmented_df], ignore_index=True)  # Concatenate dataframes
-        
+
         verbose_output(
-            f"{BackgroundColors.GREEN}Merged dataset has {BackgroundColors.CYAN}{len(merged_df)}{BackgroundColors.GREEN} rows{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Merged dataset has"
+            f" {BackgroundColors.CYAN}{len(merged_df)}{BackgroundColors.GREEN} rows{Style.RESET_ALL}",
+            config=config,
         )  # Output the result
 
         return merged_df  # Return merged dataframe
@@ -2715,7 +3683,7 @@ def extract_class_metrics(y_true, y_pred):
     :param y_pred: Predicted labels (array-like)
     :return: dict with structure specified by requirements
     """
-    
+
     try:
         return evaluation_metrics.extract_class_metrics(
             y_true,
@@ -2743,29 +3711,40 @@ def ensure_figure_min_4k_and_save(fig=None, path=None, dpi=None, **kwargs):
     :return: None
     """
 
-    return figure_export.ensure_figure_min_4k_and_save(
-        plt, fig, path, dpi, **kwargs
-    )
+    return figure_export.ensure_figure_min_4k_and_save(plt, fig, path, dpi, **kwargs)
 
 
 def plot_per_class_metric(metric_dict: dict, metric_name: str, output_path: str, dpi: int, fmt: str) -> None:
     """Delegate to :func:`reporting_pipeline.plot_per_class_metric` with the active runtime."""
     return reporting_pipeline.plot_per_class_metric(
-        metric_dict, metric_name, output_path, dpi, fmt, _runtime=sys.modules[__name__],
+        metric_dict,
+        metric_name,
+        output_path,
+        dpi,
+        fmt,
+        _runtime=sys.modules[__name__],
     )
 
 
 def plot_global_metrics(global_metrics: dict, output_path: str, dpi: int, fmt: str) -> None:
     """Delegate to :func:`reporting_pipeline.plot_global_metrics` with the active runtime."""
     return reporting_pipeline.plot_global_metrics(
-        global_metrics, output_path, dpi, fmt, _runtime=sys.modules[__name__],
+        global_metrics,
+        output_path,
+        dpi,
+        fmt,
+        _runtime=sys.modules[__name__],
     )
 
 
 def generate_and_save_metric_plots(y_true, y_pred, stacking_config: dict, resolved_results_dir: str) -> None:
     """Delegate to :func:`reporting_pipeline.generate_and_save_metric_plots` with the active runtime."""
     return reporting_pipeline.generate_and_save_metric_plots(
-        y_true, y_pred, stacking_config, resolved_results_dir, _runtime=sys.modules[__name__],
+        y_true,
+        y_pred,
+        stacking_config,
+        resolved_results_dir,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -2781,7 +3760,7 @@ def calculate_metric_improvement(original_value, augmented_value):
     try:
         if original_value == 0:  # Avoid division by zero
             return 0.0 if augmented_value == 0 else float('inf')  # Return 0 if both are 0, inf if only original is 0
-        
+
         improvement = ((augmented_value - original_value) / original_value) * 100  # Calculate percentage improvement
         return improvement  # Return improvement
     except Exception as e:
@@ -2802,10 +3781,20 @@ def generate_experiment_id(file_path, experiment_mode, augmentation_ratio=None):
 
     try:
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")  # Create a timestamp string for uniqueness
-        path_is_directory = resolve_path_represents_directory(str(file_path))  # Resolve whether experiment identity comes from a directory.
-        file_stem = build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(file_path), True)) if path_is_directory else Path(file_path).stem  # Resolve experiment filename identity by path scope.
-        ratio_tag = f"_ratio{int(augmentation_ratio * 100)}" if augmentation_ratio is not None else ""  # Build ratio tag string or empty
-        experiment_id = f"{timestamp}_{file_stem}_{experiment_mode}{ratio_tag}"  # Concatenate all parts into unique identifier
+        path_is_directory = resolve_path_represents_directory(
+            str(file_path)
+        )  # Resolve whether experiment identity comes from a directory.
+        file_stem = (
+            build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(file_path), True))
+            if path_is_directory
+            else Path(file_path).stem
+        )  # Resolve experiment filename identity by path scope.
+        ratio_tag = (
+            f"_ratio{int(augmentation_ratio * 100)}" if augmentation_ratio is not None else ""
+        )  # Build ratio tag string or empty
+        experiment_id = (  # Concatenate all parts into unique identifier
+            f"{timestamp}_{file_stem}_{experiment_mode}{ratio_tag}"
+        )
 
         return experiment_id  # Return the generated experiment identifier
     except Exception as e:
@@ -2827,7 +3816,8 @@ def validate_augmented_dataframe(original_df, augmented_df, file_path):
     try:
         if augmented_df is None or augmented_df.empty:  # Verify if augmented DataFrame is None or contains no rows
             print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented DataFrame is empty for {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Augmented DataFrame is empty for"
+                f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
             )  # Print warning about empty augmented data
             return False  # Return False for empty augmented data
 
@@ -2837,22 +3827,32 @@ def validate_augmented_dataframe(original_df, augmented_df, file_path):
 
         if missing_cols:  # If there are columns missing from the augmented DataFrame
             print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented data for {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW} is missing columns: {BackgroundColors.CYAN}{missing_cols}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Augmented data for"
+                f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW} is missing columns:"
+                f" {BackgroundColors.CYAN}{missing_cols}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
             )  # Print warning listing the missing column names
             return False  # Return False due to column mismatch
 
-        original_dtypes = original_df.select_dtypes(include=np.number).columns.tolist()  # Get list of numeric columns in original
-        augmented_dtypes = augmented_df.select_dtypes(include=np.number).columns.tolist()  # Get list of numeric columns in augmented
+        original_dtypes = original_df.select_dtypes(
+            include=np.number
+        ).columns.tolist()  # Get list of numeric columns in original
+        augmented_dtypes = augmented_df.select_dtypes(
+            include=np.number
+        ).columns.tolist()  # Get list of numeric columns in augmented
         numeric_overlap = set(original_dtypes) & set(augmented_dtypes)  # Compute intersection of numeric columns
 
         if len(numeric_overlap) < 2:  # Verify if there are at least 2 overlapping numeric columns (features + target)
             print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented data for {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW} has insufficient numeric column overlap ({len(numeric_overlap)}). Skipping.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Augmented data for"
+                f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW} has insufficient numeric column overlap"
+                f" ({len(numeric_overlap)}). Skipping.{Style.RESET_ALL}"
             )  # Print warning about insufficient numeric overlap
             return False  # Return False due to insufficient numeric columns
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Augmented data validation passed for {BackgroundColors.CYAN}{file_path}{BackgroundColors.GREEN}: {len(augmented_df)} rows, {len(augmented_cols)} columns{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Augmented data validation passed for"
+            f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.GREEN}: {len(augmented_df)} rows,"
+            f" {len(augmented_cols)} columns{Style.RESET_ALL}"
         )  # Output verbose message confirming validation success
 
         return True  # Return True indicating augmented data is valid and compatible
@@ -2876,13 +3876,16 @@ def sample_augmented_by_ratio(augmented_df, original_df, ratio, config=None):
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        n_original = int(original_df) if isinstance(original_df, (int, np.integer)) else len(original_df)  # Resolve original row count from dataframe or precomputed count.
+        n_original = (
+            int(original_df) if isinstance(original_df, (int, np.integer)) else len(original_df)
+        )  # Resolve original row count from dataframe or precomputed count.
         n_requested = max(1, int(round(ratio * n_original)))  # Calculate requested sample size capped at minimum 1 row
         n_available = len(augmented_df)  # Get the total number of rows available in augmented data
 
         if n_available == 0:  # Verify if augmented DataFrame has zero rows
             print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented DataFrame is empty. Cannot sample at ratio {ratio}.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Augmented DataFrame is empty. Cannot sample at ratio"
+                f" {ratio}.{Style.RESET_ALL}"
             )  # Print warning about empty augmented source
             return None  # Return None for empty augmented data
 
@@ -2890,13 +3893,18 @@ def sample_augmented_by_ratio(augmented_df, original_df, ratio, config=None):
 
         if n_sample < n_requested:  # Log a warning if capping occurred (fewer augmented rows than requested)
             verbose_output(
-                f"{BackgroundColors.YELLOW}Augmented data has only {n_available} rows; requested {n_requested} (ratio={ratio}). Using all {n_available}.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Augmented data has only {n_available} rows; requested {n_requested}"
+                f" (ratio={ratio}). Using all {n_available}.{Style.RESET_ALL}"
             )  # Warn that fewer rows than requested are available
 
-        sampled_df = augmented_df.sample(n=n_sample, random_state=config.get("evaluation", {}).get("random_state", 42), replace=False)  # Randomly sample n_sample rows with the active run seed.
+        sampled_df = augmented_df.sample(
+            n=n_sample, random_state=config.get("evaluation", {}).get("random_state", 42), replace=False
+        )  # Randomly sample n_sample rows with the active run seed.
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Sampled {BackgroundColors.CYAN}{n_sample}{BackgroundColors.GREEN} augmented rows at ratio {BackgroundColors.CYAN}{ratio}{BackgroundColors.GREEN} (original has {n_original} rows){Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Sampled {BackgroundColors.CYAN}{n_sample}{BackgroundColors.GREEN} augmented rows"
+            f" at ratio {BackgroundColors.CYAN}{ratio}{BackgroundColors.GREEN} (original has {n_original}"
+            f" rows){Style.RESET_ALL}"
         )  # Output verbose message confirming sampling details
 
         return sampled_df  # Return the sampled augmented DataFrame
@@ -2917,7 +3925,9 @@ def encode_known_synthetic_labels(labels: Any, class_labels: Any) -> np.ndarray:
     return augmentation_selection.encode_known_synthetic_labels(labels, class_labels, np=np, pd=pd)
 
 
-def allocate_synthetic_class_quotas(original_counts: Dict[int, int], available_counts: Dict[int, int], ratio: float) -> Tuple[Dict[int, int], Fraction]:
+def allocate_synthetic_class_quotas(
+    original_counts: Dict[int, int], available_counts: Dict[int, int], ratio: float
+) -> Tuple[Dict[int, int], Fraction]:
     """Allocate class-proportional synthetic quotas with exact largest-remainder rounding.
 
     :param original_counts: Original training rows per encoded class.
@@ -2935,7 +3945,14 @@ def allocate_synthetic_class_quotas(original_counts: Dict[int, int], available_c
     )
 
 
-def report_synthetic_class_allocation(original_counts: Dict[int, int], available_counts: Dict[int, int], quotas: Dict[int, int], ratio: float, effective_ratio: Fraction, class_labels: Optional[Any] = None) -> None:
+def report_synthetic_class_allocation(
+    original_counts: Dict[int, int],
+    available_counts: Dict[int, int],
+    quotas: Dict[int, int],
+    ratio: float,
+    effective_ratio: Fraction,
+    class_labels: Optional[Any] = None,
+) -> None:
     """Print the original, ideal, available, selected, and combined class distributions of a constrained allocation.
 
     :param original_counts: Original training rows per encoded class.
@@ -2950,25 +3967,53 @@ def report_synthetic_class_allocation(original_counts: Dict[int, int], available
     original_total = sum(int(count) for count in original_counts.values())  # Count all original training rows.
     selected_total = sum(int(count) for count in quotas.values())  # Count all selected synthetic rows.
     combined_total = original_total + selected_total  # Count the final augmented training population.
-    requested_total = int(round(Fraction(float(ratio)) * original_total))  # Count the synthetic rows requested by the configured ratio.
-    names = list(np.asarray(class_labels).tolist()) if class_labels is not None else None  # Resolve readable class names when available.
+    requested_total = int(
+        round(Fraction(float(ratio)) * original_total)
+    )  # Count the synthetic rows requested by the configured ratio.
+    names = (
+        list(np.asarray(class_labels).tolist()) if class_labels is not None else None
+    )  # Resolve readable class names when available.
     deviation = 0.0  # Track the largest absolute class-share change.
 
-    print(f"{BackgroundColors.YELLOW}[AUGMENTATION] Requested ratio {float(ratio):.4f} cannot be met for every class; applying common ratio {float(effective_ratio):.6f} to preserve class proportions | Requested synthetic rows={requested_total} | Selected synthetic rows={selected_total}{Style.RESET_ALL}")  # Report the unmet request explicitly.
+    print(
+        f"{BackgroundColors.YELLOW}[AUGMENTATION] Requested ratio {float(ratio):.4f} cannot be met for every class;"
+        f" applying common ratio {float(effective_ratio):.6f} to preserve class proportions | Requested synthetic"
+        f" rows={requested_total} | Selected synthetic rows={selected_total}{Style.RESET_ALL}"
+    )  # Report the unmet request explicitly.
 
     for class_index in sorted(original_counts):  # Report every original training class in encoded order.
         original_count = int(original_counts[class_index])  # Resolve original training rows for this class.
         selected_count = int(quotas.get(class_index, 0))  # Resolve selected synthetic rows for this class.
-        original_share = original_count / original_total if original_total else 0.0  # Original training class proportion.
-        combined_share = (original_count + selected_count) / combined_total if combined_total else 0.0  # Final augmented training class proportion.
+        original_share = (
+            original_count / original_total if original_total else 0.0
+        )  # Original training class proportion.
+        combined_share = (
+            (original_count + selected_count) / combined_total if combined_total else 0.0
+        )  # Final augmented training class proportion.
         deviation = max(deviation, abs(combined_share - original_share))  # Update the largest class-share deviation.
-        label = names[class_index] if names is not None and 0 <= class_index < len(names) else class_index  # Resolve the displayed class identity.
-        print(f"{BackgroundColors.YELLOW}[AUGMENTATION] Class {label}: original={original_count} ({original_share:.6f}) | ideal={float(ratio) * original_count:.2f} | available={int(available_counts.get(class_index, 0))} | selected={selected_count} | combined={original_count + selected_count} ({combined_share:.6f}){Style.RESET_ALL}")  # Report one class allocation row.
+        label = (
+            names[class_index] if names is not None and 0 <= class_index < len(names) else class_index
+        )  # Resolve the displayed class identity.
+        print(
+            f"{BackgroundColors.YELLOW}[AUGMENTATION] Class {label}: original={original_count} ({original_share:.6f}) |"
+            f" ideal={float(ratio) * original_count:.2f} | available={int(available_counts.get(class_index, 0))} |"
+            f" selected={selected_count} | combined={original_count + selected_count}"
+            f" ({combined_share:.6f}){Style.RESET_ALL}"
+        )  # Report one class allocation row.
 
-    print(f"{BackgroundColors.YELLOW}[AUGMENTATION] Maximum absolute class-share deviation after augmentation: {deviation:.6f}{Style.RESET_ALL}")  # Report the resulting distribution deviation.
+    print(
+        f"{BackgroundColors.YELLOW}[AUGMENTATION] Maximum absolute class-share deviation after augmentation:"
+        f" {deviation:.6f}{Style.RESET_ALL}"
+    )  # Report the resulting distribution deviation.
 
 
-def select_synthetic_training_samples(augmented_df: pd.DataFrame, original_train_labels: np.ndarray, label_encoder: LabelEncoder, ratio: float, config: Optional[dict] = None) -> pd.DataFrame:
+def select_synthetic_training_samples(
+    augmented_df: pd.DataFrame,
+    original_train_labels: np.ndarray,
+    label_encoder: LabelEncoder,
+    ratio: float,
+    config: Optional[dict] = None,
+) -> pd.DataFrame:
     """Select deterministic synthetic training rows independently for every original training class.
 
     :param augmented_df: Cleaned synthetic samples with the positional target column.
@@ -2985,13 +4030,25 @@ def select_synthetic_training_samples(augmented_df: pd.DataFrame, original_train
         raise ValueError("Synthetic training data is empty")  # Prevent silent zero-ratio training.
 
     target_column = augmented_df.columns[-1]  # Preserve the repository positional target convention.
-    synthetic_labels = encode_known_synthetic_labels(augmented_df[target_column].to_numpy(copy=False), label_encoder.classes_)  # Encode candidates with the original-training class identities.
-    selected_positions = select_synthetic_training_indices(synthetic_labels, original_train_labels, ratio, config=config, class_labels=label_encoder.classes_)  # Reuse the exact class-proportional selection shared by every execution path.
+    synthetic_labels = encode_known_synthetic_labels(
+        augmented_df[target_column].to_numpy(copy=False), label_encoder.classes_
+    )  # Encode candidates with the original-training class identities.
+    selected_positions = select_synthetic_training_indices(
+        synthetic_labels, original_train_labels, ratio, config=config, class_labels=label_encoder.classes_
+    )  # Reuse the exact class-proportional selection shared by every execution path.
 
-    return augmented_df.iloc[selected_positions].reset_index(drop=True)  # Return selected synthetic rows in deterministic class and source order.
+    return augmented_df.iloc[selected_positions].reset_index(
+        drop=True
+    )  # Return selected synthetic rows in deterministic class and source order.
 
 
-def select_synthetic_training_indices(synthetic_labels: Any, original_train_labels: Any, ratio: float, config: Optional[dict] = None, class_labels: Optional[Any] = None) -> np.ndarray:
+def select_synthetic_training_indices(
+    synthetic_labels: Any,
+    original_train_labels: Any,
+    ratio: float,
+    config: Optional[dict] = None,
+    class_labels: Optional[Any] = None,
+) -> np.ndarray:
     """Select deterministic synthetic row positions that preserve the original training class proportions.
 
     :param synthetic_labels: Encoded synthetic labels aligned with candidate rows, with -1 for unusable classes.
@@ -3007,29 +4064,56 @@ def select_synthetic_training_indices(synthetic_labels: Any, original_train_labe
     if ratio not in (0.25, 0.50, 0.75, 1.00):  # Restrict experiments to configured scientific ratios.
         raise ValueError(f"Unsupported training augmentation ratio: {ratio}")  # Preserve unambiguous ratio identities.
 
-    original_labels = np.asarray(original_train_labels, dtype=np.int64).reshape(-1)  # Normalize fixed training labels without copying feature data.
-    candidate_labels = np.asarray(synthetic_labels, dtype=np.int64).reshape(-1)  # Normalize synthetic labels without copying feature data.
+    original_labels = np.asarray(original_train_labels, dtype=np.int64).reshape(
+        -1
+    )  # Normalize fixed training labels without copying feature data.
+    candidate_labels = np.asarray(synthetic_labels, dtype=np.int64).reshape(
+        -1
+    )  # Normalize synthetic labels without copying feature data.
     seed = int(config.get("evaluation", {}).get("random_state", 42))  # Resolve active reproducible experiment seed.
-    classes = [int(class_index) for class_index in np.unique(original_labels)]  # Use every original training class as the reference distribution.
-    original_counts = {class_index: int(np.count_nonzero(original_labels == class_index)) for class_index in classes}  # Count fixed original training rows per class.
-    candidate_positions = {class_index: np.flatnonzero(candidate_labels == class_index) for class_index in classes}  # Locate synthetic candidates for each exact class.
-    available_counts = {class_index: int(len(positions)) for class_index, positions in candidate_positions.items()}  # Count usable synthetic rows per class.
-    quotas, effective_ratio = allocate_synthetic_class_quotas(original_counts, available_counts, ratio)  # Allocate proportional quotas within the available synthetic supply.
+    classes = [
+        int(class_index) for class_index in np.unique(original_labels)
+    ]  # Use every original training class as the reference distribution.
+    original_counts = {
+        class_index: int(np.count_nonzero(original_labels == class_index)) for class_index in classes
+    }  # Count fixed original training rows per class.
+    candidate_positions = {
+        class_index: np.flatnonzero(candidate_labels == class_index) for class_index in classes
+    }  # Locate synthetic candidates for each exact class.
+    available_counts = {
+        class_index: int(len(positions)) for class_index, positions in candidate_positions.items()
+    }  # Count usable synthetic rows per class.
+    quotas, effective_ratio = allocate_synthetic_class_quotas(
+        original_counts, available_counts, ratio
+    )  # Allocate proportional quotas within the available synthetic supply.
 
     if effective_ratio < Fraction(float(ratio)):  # Report every allocation that cannot meet the requested ratio.
-        report_synthetic_class_allocation(original_counts, available_counts, quotas, ratio, effective_ratio, class_labels)  # Disclose requested, available, selected, and combined distributions.
+        report_synthetic_class_allocation(
+            original_counts, available_counts, quotas, ratio, effective_ratio, class_labels
+        )  # Disclose requested, available, selected, and combined distributions.
     if effective_ratio == 0:  # Refuse a run that would contain no synthetic training rows.
-        raise ValueError(f"No synthetic rows can be selected at ratio {ratio} without distorting the original class distribution: available={available_counts}")  # Surface the exact missing class supply.
+        raise ValueError(
+            f"No synthetic rows can be selected at ratio {ratio} without distorting the original class distribution:"
+            f" available={available_counts}"
+        )  # Surface the exact missing class supply.
 
     selected_positions = []  # Retain only bounded per-class index vectors.
     for class_index in classes:  # Select every original training class independently.
-        generator = np.random.default_rng(seed + class_index + int(round(float(ratio) * 1000)))  # Derive deterministic independent class generator.
-        selected_positions.append(np.sort(generator.choice(candidate_positions[class_index], size=quotas[class_index], replace=False)))  # Select and order class rows without replacement.
+        generator = np.random.default_rng(
+            seed + class_index + int(round(float(ratio) * 1000))
+        )  # Derive deterministic independent class generator.
+        selected_positions.append(
+            np.sort(generator.choice(candidate_positions[class_index], size=quotas[class_index], replace=False))
+        )  # Select and order class rows without replacement.
 
-    return np.concatenate(selected_positions).astype(np.int64, copy=False)  # Return deterministic class-grouped source positions.
+    return np.concatenate(selected_positions).astype(
+        np.int64, copy=False
+    )  # Return deterministic class-grouped source positions.
 
 
-def sample_combined_files_by_ratio(files_list, original_sample_count, ratio, config=None, return_provenance=False, full_population=False):
+def sample_combined_files_by_ratio(
+    files_list, original_sample_count, ratio, config=None, return_provenance=False, full_population=False
+):
     """
     Sample combined-file augmentation sources without retaining every source DataFrame together.
 
@@ -3048,56 +4132,110 @@ def sample_combined_files_by_ratio(files_list, original_sample_count, ratio, con
     total_files = len(files_list)  # Resolve progress metadata once for both bounded passes
     for index, file_path in enumerate(files_list, start=1):  # Inspect one preprocessed source at a time
         source_config = dict(config)  # Isolate per-file progress metadata
-        source_config["execution"] = dict(source_config.get("execution", {}), progress_index=index, progress_total=total_files)  # Preserve established source progress reporting
-        processed = process_single_file(file_path, config=source_config)  # Apply the unchanged complete-file preprocessing semantics
+        source_config["execution"] = dict(
+            source_config.get("execution", {}), progress_index=index, progress_total=total_files
+        )  # Preserve established source progress reporting
+        processed = process_single_file(
+            file_path, config=source_config
+        )  # Apply the unchanged complete-file preprocessing semantics
         if processed is None:  # Skip sources rejected by the established combined-file loader
             continue  # Continue with the next compatible source
-        source_df, target_column, feature_columns = processed  # Resolve only the current source frame and compact metadata
-        common_features = set(feature_columns) if common_features is None else common_features.intersection(feature_columns)  # Match established common-feature intersection semantics
+        source_df, target_column, feature_columns = (
+            processed  # Resolve only the current source frame and compact metadata
+        )
+        common_features = (
+            set(feature_columns) if common_features is None else common_features.intersection(feature_columns)
+        )  # Match established common-feature intersection semantics
         source_metadata.append((file_path, len(source_df), target_column))  # Retain no source rows after this pass
         del source_df  # Release the current complete source before loading another
         gc.collect()  # Return current-source objects before the next file load
     if not source_metadata or not common_features:  # Reject an empty or schema-incompatible augmented source set
         return None  # Preserve the existing failed-load signal
-    total_rows = sum(row_count for _, row_count, _ in source_metadata)  # Compute the exact preprocessed global population
-    requested_rows = max(1, int(round(float(ratio) * int(original_sample_count))))  # Preserve established ratio cardinality
-    sample_rows = total_rows if full_population else min(requested_rows, total_rows)  # Retain every row for class-proportional selection or cap sampling at the available population.
-    random_state = np.random.RandomState(config.get("evaluation", {}).get("random_state", 42))  # Use the active run seed for deterministic uniform sampling.
+    total_rows = sum(
+        row_count for _, row_count, _ in source_metadata
+    )  # Compute the exact preprocessed global population
+    requested_rows = max(
+        1, int(round(float(ratio) * int(original_sample_count)))
+    )  # Preserve established ratio cardinality
+    sample_rows = (
+        total_rows if full_population else min(requested_rows, total_rows)
+    )  # Retain every row for class-proportional selection or cap sampling at the available population.
+    random_state = np.random.RandomState(
+        config.get("evaluation", {}).get("random_state", 42)
+    )  # Use the active run seed for deterministic uniform sampling.
     remaining_rows = total_rows  # Track the unvisited global population for exact hypergeometric allocation
     remaining_sample = sample_rows  # Track rows still required from later sources
     sampled_parts = []  # Retain only requested rows rather than every complete source
     provenance_parts = []  # Retain source identity and pre-concatenation row order for sequence inference.
     common_feature_list = sorted(common_features)  # Preserve established combined-file feature ordering
-    for index, (file_path, row_count, target_column) in enumerate(source_metadata, start=1):  # Reload and sample one compatible source at a time
-        source_sample_count = remaining_sample if index == len(source_metadata) else int(random_state.hypergeometric(row_count, remaining_rows - row_count, remaining_sample))  # Allocate an exact uniform global sample without global row storage
+    for index, (file_path, row_count, target_column) in enumerate(
+        source_metadata, start=1
+    ):  # Reload and sample one compatible source at a time
+        source_sample_count = (
+            remaining_sample
+            if index == len(source_metadata)
+            else int(random_state.hypergeometric(row_count, remaining_rows - row_count, remaining_sample))
+        )  # Allocate an exact uniform global sample without global row storage
         remaining_rows -= row_count  # Remove the current source population from later allocation
         remaining_sample -= source_sample_count  # Remove the current source contribution from later allocation
         if source_sample_count == 0:  # Avoid reloading a source that contributes no selected rows
             continue  # Proceed directly to the next allocated source
         source_config = dict(config)  # Isolate second-pass progress metadata
-        source_config["execution"] = dict(source_config.get("execution", {}), progress_index=index, progress_total=total_files)  # Preserve established source progress reporting
-        processed = process_single_file(file_path, config=source_config)  # Rebuild only the current source under bounded ownership
+        source_config["execution"] = dict(
+            source_config.get("execution", {}), progress_index=index, progress_total=total_files
+        )  # Preserve established source progress reporting
+        processed = process_single_file(
+            file_path, config=source_config
+        )  # Rebuild only the current source under bounded ownership
         if processed is None:  # Refuse silent sample corruption when a first-pass source disappears
-            raise RuntimeError(f"Augmented source became unavailable during sampling: {file_path}")  # Surface the unstable source explicitly
+            raise RuntimeError(
+                f"Augmented source became unavailable during sampling: {file_path}"
+            )  # Surface the unstable source explicitly
         source_df, current_target_column, _ = processed  # Resolve the current source and its authoritative target
-        if len(source_df) != row_count or current_target_column != target_column:  # Require stable row count and target identity across both passes
-            raise RuntimeError(f"Augmented source changed during sampling: {file_path}")  # Prevent a non-reproducible mixed snapshot
-        sampled_source = source_df.sample(n=source_sample_count, random_state=random_state, replace=False) if source_sample_count < row_count else source_df  # Select only this source's allocated uniform rows
+        if (
+            len(source_df) != row_count or current_target_column != target_column
+        ):  # Require stable row count and target identity across both passes
+            raise RuntimeError(
+                f"Augmented source changed during sampling: {file_path}"
+            )  # Prevent a non-reproducible mixed snapshot
+        sampled_source = (
+            source_df.sample(n=source_sample_count, random_state=random_state, replace=False)
+            if source_sample_count < row_count
+            else source_df
+        )  # Select only this source's allocated uniform rows
         sampled_part = sampled_source[common_feature_list].copy()  # Retain only the established common numeric schema
-        sampled_part["attack_type"] = sampled_source[current_target_column].to_numpy(copy=False)  # Preserve original label values in the established final target position
+        sampled_part["attack_type"] = sampled_source[current_target_column].to_numpy(
+            copy=False
+        )  # Preserve original label values in the established final target position
         sampled_parts.append(sampled_part)  # Retain only bounded sampled rows for final assembly
         if return_provenance:  # Keep source-local row chronology outside predictive features.
-            provenance_parts.append((np.full(len(sampled_part), index - 1, dtype=np.int64), sampled_source.index.to_numpy(dtype=np.int64, copy=True)))  # Preserve sampled order and original cleaned-row indices.
+            provenance_parts.append(
+                (
+                    np.full(len(sampled_part), index - 1, dtype=np.int64),
+                    sampled_source.index.to_numpy(dtype=np.int64, copy=True),
+                )
+            )  # Preserve sampled order and original cleaned-row indices.
         del source_df, sampled_source, sampled_part  # Release current complete-source references before the next load
         gc.collect()  # Reclaim current-source memory while sampled parts remain
     if not sampled_parts:  # Reject an unusable ratio sample
         return None  # Preserve the existing empty-source signal
-    sampled_df = pd.concat(sampled_parts, ignore_index=True)  # Combine only the requested rows instead of the complete augmented population
+    sampled_df = pd.concat(
+        sampled_parts, ignore_index=True
+    )  # Combine only the requested rows instead of the complete augmented population
     del sampled_parts  # Release sampled part containers after final assembly
     gc.collect()  # Reclaim intermediate sampled blocks before model artifact loading
-    verbose_output(f"{BackgroundColors.GREEN}Sampled {BackgroundColors.CYAN}{len(sampled_df)}{BackgroundColors.GREEN} augmented rows at ratio {BackgroundColors.CYAN}{ratio}{BackgroundColors.GREEN} from {BackgroundColors.CYAN}{len(source_metadata)}{BackgroundColors.GREEN} sequential sources{Style.RESET_ALL}", config=config)  # Report bounded global sampling completion
+    verbose_output(
+        f"{BackgroundColors.GREEN}Sampled {BackgroundColors.CYAN}{len(sampled_df)}{BackgroundColors.GREEN} augmented"
+        f" rows at ratio {BackgroundColors.CYAN}{ratio}{BackgroundColors.GREEN} from"
+        f" {BackgroundColors.CYAN}{len(source_metadata)}{BackgroundColors.GREEN} sequential sources{Style.RESET_ALL}",
+        config=config,
+    )  # Report bounded global sampling completion
     if return_provenance:  # Return aligned provenance without changing the legacy sampler response.
-        return sampled_df, np.concatenate([part[0] for part in provenance_parts]), np.concatenate([part[1] for part in provenance_parts])  # Keep file identity and sampled row order aligned.
+        return (
+            sampled_df,
+            np.concatenate([part[0] for part in provenance_parts]),
+            np.concatenate([part[1] for part in provenance_parts]),
+        )  # Keep file identity and sampled row order aligned.
     return sampled_df  # Return the deterministic combined ratio sample
 
 
@@ -3112,7 +4250,8 @@ def build_tsne_output_directory(original_file_path, augmented_file_path):
 
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Building t-SNE output directory for: {BackgroundColors.CYAN}{original_file_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Building t-SNE output directory for:"
+            f" {BackgroundColors.CYAN}{original_file_path}{Style.RESET_ALL}"
         )  # Output verbose message for directory creation
 
         original_path = Path(original_file_path)  # Create Path object for original file
@@ -3253,14 +4392,27 @@ def prepare_numeric_features_for_tsne(df, exclude_col='tsne_label'):
 def compute_and_save_tsne_plot(X_scaled, labels, output_path, title, perplexity=30, random_state=42):
     """Delegate to :func:`reporting_pipeline.compute_and_save_tsne_plot` with the active runtime."""
     return reporting_pipeline.compute_and_save_tsne_plot(
-        X_scaled, labels, output_path, title, perplexity, random_state, _runtime=sys.modules[__name__],
+        X_scaled,
+        labels,
+        output_path,
+        title,
+        perplexity,
+        random_state,
+        _runtime=sys.modules[__name__],
     )
 
 
-def generate_augmentation_tsne_visualization(original_file, original_df, augmented_df=None, augmentation_ratio=None, experiment_mode="original_only", config=None):
+def generate_augmentation_tsne_visualization(
+    original_file, original_df, augmented_df=None, augmentation_ratio=None, experiment_mode="original_only", config=None
+):
     """Delegate to :func:`reporting_pipeline.generate_augmentation_tsne_visualization` with the active runtime."""
     return reporting_pipeline.generate_augmentation_tsne_visualization(
-        original_file, original_df, augmented_df, augmentation_ratio, experiment_mode, config,
+        original_file,
+        original_df,
+        augmented_df,
+        augmentation_ratio,
+        experiment_mode,
+        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -3268,11 +4420,11 @@ def generate_augmentation_tsne_visualization(original_file, original_df, augment
 def zebra(row):
     """
     Apply zebra-striping style to a DataFrame row for visual clarity in exported images.
-    
+
     :param row: pandas Series representing a DataFrame row
     :return: List of CSS styles for each column in the row, alternating background colors
     """
-    
+
     return dataframe_reporting.column_stripes(row)
 
 
@@ -3317,7 +4469,9 @@ def generate_table_image_from_dataframe(df, csv_path):
     :return: Path to generated PNG image
     """
     try:
-        return dataframe_reporting.render_frame(df, csv_path, apply_zebra_style, export_dataframe_image, beside_csv=True)
+        return dataframe_reporting.render_frame(
+            df, csv_path, apply_zebra_style, export_dataframe_image, beside_csv=True
+        )
     except Exception:
         raise  # Propagate exceptions to caller
 
@@ -3332,7 +4486,7 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, config=None, **to
     :param to_csv_kwargs: Additional keyword args forwarded to pandas.DataFrame.to_csv
     :return: Path to saved CSV file
     """
-    
+
     try:
         out_path = Path(csv_path).resolve()  # Resolve to absolute path to normalize any traversal sequences
         base = str(out_path.parent)  # Derive safe base from the resolved output file's own parent directory
@@ -3340,9 +4494,13 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, config=None, **to
 
         df.to_csv(csv_path, **to_csv_kwargs)  # Save DataFrame to CSV with original kwargs
         dataframe_reporting.maybe_render(
-            df, is_visualizable,
+            df,
+            is_visualizable,
             lambda: generate_table_image_from_dataframe(df, csv_path),
-            lambda error: print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}: {error}{Style.RESET_ALL}"),
+            lambda error: print(
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}:"
+                f" {error}{Style.RESET_ALL}"
+            ),
         )
         return csv_path  # Return CSV path
     except Exception:
@@ -3357,7 +4515,7 @@ def aggregate_feature_usage(results_df, top_n=None):
     :param top_n: Optional integer for number of top features to return (None => use config)
     :return: DataFrame indexed by feature with columns per model and a `total` column, limited to top-N features
     """
-    
+
     try:
         if results_df is None or results_df.empty:  # Validate input presence
             raise ValueError("results_df is empty or None")  # Signal caller about empty input
@@ -3406,7 +4564,9 @@ def aggregate_feature_usage(results_df, top_n=None):
             row_vals = [counts[feat].get(m, 0) for m in model_names]  # Get counts per model with zero fill
             matrix.append(row_vals)  # Append the row values
 
-        df_counts = pd.DataFrame(matrix, index=pd.Index(feature_index), columns=pd.Index(model_names))  # Build counts DataFrame
+        df_counts = pd.DataFrame(
+            matrix, index=pd.Index(feature_index), columns=pd.Index(model_names)
+        )  # Build counts DataFrame
         df_counts["total"] = df_counts.sum(axis=1)  # Compute total occurrences across models
         df_counts = df_counts.sort_values("total", ascending=False)  # Sort by total descending for top-N selection
 
@@ -3424,7 +4584,7 @@ def export_top_features_csv(feature_counts_df, csv_path, dataset_file=None):
     :param csv_path: Destination CSV path
     :return: Path to saved CSV file
     """
-    
+
     try:
         if feature_counts_df is None or feature_counts_df.empty:  # Validate presence
             feature_counts_df = pd.DataFrame()  # Create empty DataFrame for consistent output
@@ -3449,7 +4609,7 @@ def generate_feature_usage_heatmap(feature_counts_df, output_path, dataset_file=
     :param output_path: Destination PNG path
     :return: Path to saved PNG file
     """
-    
+
     try:
         if feature_counts_df is None or feature_counts_df.empty:  # If no data, create a minimal empty heatmap
             fig, ax = plt.subplots(figsize=(6, 2))  # Create small figure for empty state
@@ -3465,7 +4625,9 @@ def generate_feature_usage_heatmap(feature_counts_df, output_path, dataset_file=
             plt.close(fig)  # Close the figure to free memory
             return out_png  # Return path to generated PNG
 
-        data = feature_counts_df.drop(columns=[c for c in feature_counts_df.columns if c == "total"], errors="ignore")  # Drop total for heatmap columns
+        data = feature_counts_df.drop(
+            columns=[c for c in feature_counts_df.columns if c == "total"], errors="ignore"
+        )  # Drop total for heatmap columns
         data = data.astype(int)  # Ensure integer type for plotting annotations
 
         n_rows = data.shape[0]  # Number of features (rows)
@@ -3492,70 +4654,95 @@ def generate_feature_usage_heatmap(feature_counts_df, output_path, dataset_file=
 def save_augmentation_comparison_results(file_path, comparison_results, config=None):
     """Delegate to :func:`reporting_pipeline.save_augmentation_comparison_results` with the active runtime."""
     return reporting_pipeline.save_augmentation_comparison_results(
-        file_path, comparison_results, config, _runtime=sys.modules[__name__],
+        file_path,
+        comparison_results,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def find_local_feature_file(file_dir, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_local_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_local_feature_file(
-        file_dir, filename, config, _runtime=sys.modules[__name__],
+        file_dir,
+        filename,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def find_parent_feature_file(file_dir, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_parent_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_parent_feature_file(
-        file_dir, filename, config, _runtime=sys.modules[__name__],
+        file_dir,
+        filename,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def find_dataset_level_feature_file(file_path, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_dataset_level_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_dataset_level_feature_file(
-        file_path, filename, config, _runtime=sys.modules[__name__],
+        file_path,
+        filename,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def find_feature_file(file_path, filename, config=None):
     """Delegate to :func:`feature_artifact_loading.find_feature_file` using the active domain dependencies."""
     return feature_artifact_loading.find_feature_file(
-        file_path, filename, config, _runtime=sys.modules[__name__],
+        file_path,
+        filename,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_genetic_algorithm_features(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.extract_genetic_algorithm_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_genetic_algorithm_features(
-        file_path, config, _runtime=sys.modules[__name__],
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_principal_component_analysis_features(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.extract_principal_component_analysis_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_principal_component_analysis_features(
-        file_path, config, _runtime=sys.modules[__name__],
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_recursive_feature_elimination_features(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.extract_recursive_feature_elimination_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_recursive_feature_elimination_features(
-        file_path, config, _runtime=sys.modules[__name__],
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_extra_trees_features(file_path: str, config: Optional[dict] = None) -> Optional[List[str]]:
     """Delegate to :func:`feature_artifact_loading.extract_extra_trees_features` using the active domain dependencies."""
     return feature_artifact_loading.extract_extra_trees_features(
-        file_path, config, _runtime=sys.modules[__name__],
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def load_feature_selection_results(file_path, config=None):
     """Delegate to :func:`feature_artifact_loading.load_feature_selection_results` using the active domain dependencies."""
     return feature_artifact_loading.load_feature_selection_results(
-        file_path, config, _runtime=sys.modules[__name__],
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -3589,8 +4776,9 @@ def load_arff_with_scipy(input_path: str, config=None) -> pd.DataFrame:
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Loading ARFF file with scipy: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Loading ARFF file with scipy:"
+            f" {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
         return dataset_readers.read_scipy_arff(input_path, scipy_arff.loadarff, pd.DataFrame)
@@ -3614,8 +4802,9 @@ def load_arff_with_liac(input_path: str, config=None) -> pd.DataFrame:
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Loading ARFF file with liac-arff: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Loading ARFF file with liac-arff:"
+            f" {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
         return dataset_readers.read_liac_arff(input_path, arff.load, pd.DataFrame, pd.Index)
@@ -3642,14 +4831,17 @@ def load_arff_file(input_path: str, config=None) -> pd.DataFrame:
             return load_arff_with_scipy(input_path, config=config)  # Return DataFrame from scipy loader
         except Exception as e:  # If scipy fails, warn and try liac-arff
             verbose_output(
-                f"{BackgroundColors.YELLOW}Warning: Failed to load ARFF with scipy ({e}). Trying liac-arff...{Style.RESET_ALL}",
-                config=config
+                f"{BackgroundColors.YELLOW}Warning: Failed to load ARFF with scipy ({e}). Trying"
+                f" liac-arff...{Style.RESET_ALL}",
+                config=config,
             )  # Output fallback warning message
 
             try:  # Attempt to load using liac-arff
                 return load_arff_with_liac(input_path, config=config)  # Return DataFrame from liac loader
             except Exception as e2:  # If both loaders fail
-                raise RuntimeError(f"Failed to load ARFF file with both scipy and liac-arff: {e2}")  # Raise combined error
+                raise RuntimeError(
+                    f"Failed to load ARFF file with both scipy and liac-arff: {e2}"
+                )  # Raise combined error
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -3671,7 +4863,7 @@ def load_parquet_file(input_path: str, config=None) -> pd.DataFrame:
 
         verbose_output(
             f"{BackgroundColors.GREEN}Loading Parquet file: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config
+            config=config,
         )  # Output the verbose message
 
         return pd.read_parquet(input_path)  # Load and return the Parquet file as a DataFrame
@@ -3696,7 +4888,7 @@ def load_txt_file(input_path: str, config=None) -> pd.DataFrame:
 
         verbose_output(
             f"{BackgroundColors.GREEN}Loading TXT file: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config
+            config=config,
         )  # Output the verbose message
 
         low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
@@ -3725,7 +4917,9 @@ def dispatch_format_loader(file_path: str, file_format: str, config=None) -> pd.
 
         supported_formats = {"arff", "csv", "parquet", "txt"}  # Set of supported file formats
         if file_format not in supported_formats:  # If the format is not supported
-            raise ValueError(f"Unsupported file format: '{file_format}'. Supported: {sorted(supported_formats)}")  # Raise error for unsupported format
+            raise ValueError(
+                f"Unsupported file format: '{file_format}'. Supported: {sorted(supported_formats)}"
+            )  # Raise error for unsupported format
 
         low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
 
@@ -3744,6 +4938,7 @@ def dispatch_format_loader(file_path: str, file_format: str, config=None) -> pd.
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
 
+
 def load_augmented_dataset(file_path: str, config=None) -> Optional[pd.DataFrame]:
     """
     Load an augmented dataset file and return a DataFrame.
@@ -3759,24 +4954,30 @@ def load_augmented_dataset(file_path: str, config=None) -> Optional[pd.DataFrame
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"\n{BackgroundColors.GREEN}Loading augmented dataset from: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
-            config=config
+            f"\n{BackgroundColors.GREEN}Loading augmented dataset from:"
+            f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
+            config=config,
         )  # Output the loading augmented dataset message
 
         if not verify_filepath_exists(file_path):  # If the augmented dataset file does not exist
             print(f"{BackgroundColors.RED}Augmented dataset file not found: {file_path}{Style.RESET_ALL}")
             return None  # Return None
 
-        file_format = config.get("stacking", {}).get("augmentation_file_format", "csv")  # Read configured augmentation file format
+        file_format = config.get("stacking", {}).get(
+            "augmentation_file_format", "csv"
+        )  # Read configured augmentation file format
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Loading augmented dataset with format: {BackgroundColors.CYAN}{file_format}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Loading augmented dataset with format:"
+            f" {BackgroundColors.CYAN}{file_format}{Style.RESET_ALL}",
+            config=config,
         )  # Output the selected format message
 
         df = dispatch_format_loader(file_path, file_format, config=config)  # Dispatch to the appropriate loader
 
-        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}Augmented dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        df = dataset_readers.validate_tabular_columns(
+            df, f"{BackgroundColors.RED}Augmented dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}"
+        )
         if df is None:
             return None
 
@@ -3796,30 +4997,35 @@ def load_dataset(file_path: str, config=None) -> Optional[pd.DataFrame]:
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: DataFrame
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
             f"{BackgroundColors.GREEN}Loading dataset from: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
-            config=config
+            config=config,
         )  # Output the loading dataset message
 
         if not verify_filepath_exists(file_path):  # If the dataset file does not exist
             print(f"{BackgroundColors.RED}Dataset file not found: {file_path}{Style.RESET_ALL}")
             return None  # Return None
 
-        file_format = config.get("stacking", {}).get("dataset_file_format", "csv")  # Read configured dataset file format
+        file_format = config.get("stacking", {}).get(
+            "dataset_file_format", "csv"
+        )  # Read configured dataset file format
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Loading dataset with format: {BackgroundColors.CYAN}{file_format}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Loading dataset with format:"
+            f" {BackgroundColors.CYAN}{file_format}{Style.RESET_ALL}",
+            config=config,
         )  # Output the selected format message
 
         df = dispatch_format_loader(file_path, file_format, config=config)  # Dispatch to the appropriate loader
 
-        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}Dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        df = dataset_readers.validate_tabular_columns(
+            df, f"{BackgroundColors.RED}Dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}"
+        )
         if df is None:
             return None
 
@@ -3841,7 +5047,9 @@ def sanitize_feature_name(name: str) -> str:
     try:
         if not isinstance(name, str):  # Verify the input is a string before processing
             name = str(name)  # Convert non-string input to string for safe normalization
-        name = re.sub(r"[\u200b\u200c\u200d\ufeff\u00a0\u2060\u2028\u2029]", "", name)  # Remove invisible and zero-width unicode characters
+        name = re.sub(
+            r"[\u200b\u200c\u200d\ufeff\u00a0\u2060\u2028\u2029]", "", name
+        )  # Remove invisible and zero-width unicode characters
         name = name.strip()  # Strip leading and trailing whitespace from the name
         name = re.sub(r" +", " ", name)  # Collapse multiple consecutive spaces into a single space
         return name.lower()  # Return lowercase form for case-insensitive comparison only
@@ -3859,7 +5067,7 @@ def sanitize_feature_names(columns):
     :param columns: pandas Index or list of column names
     :return: list of sanitized column names
     """
-    
+
     try:
         return feature_names.sanitize_feature_names(columns, scalar_string=True)
     except Exception as e:
@@ -3893,7 +5101,10 @@ def preprocess_dataframe(df, remove_zero_variance=True, config=None):
     _owned_df = [df]
     del df
     return preprocessing_pipeline.preprocess_dataframe(
-        _owned_df, remove_zero_variance, config, _runtime=sys.modules[__name__],
+        _owned_df,
+        remove_zero_variance,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -3902,7 +5113,13 @@ def scale_and_split(X, y, test_size=0.2, random_state=42, config=None, row_metad
     _owned_X = [X]
     del X
     return preprocessing_pipeline.scale_and_split(
-        _owned_X, y, test_size, random_state, config, row_metadata, _runtime=sys.modules[__name__],
+        _owned_X,
+        y,
+        test_size,
+        random_state,
+        config,
+        row_metadata,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -3913,23 +5130,35 @@ def get_models(config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Dictionary of model name and instance
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         models = classifier_catalog.stacking_prototypes(config)
 
-        classifiers_list = config.get("stacking", {}).get("enabled_classifiers", None)  # Read optional classifier filter list from config
+        classifiers_list = config.get("stacking", {}).get(
+            "enabled_classifiers", None
+        )  # Read optional classifier filter list from config
 
         if classifiers_list is None:  # If no classifier filter key is present, preserve original behavior
-            return {name: model for name, model in models.items() if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")}  # Preserve the original nine-classifier default without enabling expensive neural models
+            return {
+                name: model
+                for name, model in models.items()
+                if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
+            }  # Preserve the original nine-classifier default without enabling expensive neural models
 
-        unique_classifiers = list(dict.fromkeys(classifiers_list))  # Deduplicate classifiers list while preserving insertion order
-        filtered_models = {k: v for k, v in models.items() if k in unique_classifiers}  # Retain only classifiers whose names appear in the filter list
+        unique_classifiers = list(
+            dict.fromkeys(classifiers_list)
+        )  # Deduplicate classifiers list while preserving insertion order
+        filtered_models = {
+            k: v for k, v in models.items() if k in unique_classifiers
+        }  # Retain only classifiers whose names appear in the filter list
 
         enabled_names = list(filtered_models.keys())  # Collect names of enabled classifiers for logging
-        disabled_names = [k for k in models if k not in filtered_models]  # Collect names of disabled classifiers for logging
+        disabled_names = [
+            k for k in models if k not in filtered_models
+        ]  # Collect names of disabled classifiers for logging
 
         return filtered_models  # Return filtered models dictionary, may be empty if all names were invalid or list was empty
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -3952,27 +5181,45 @@ def filter_matching_hyperparams(df: pd.DataFrame, csv_path: str, config: dict) -
         if "dataset_path" not in df.columns:  # Combined-files matching requires an explicit dataset directory identity.
             return pd.DataFrame()  # Return no matches when the artifact cannot identify its dataset path.
 
-        repository_root = Path(__file__).resolve().parent  # Resolve relative artifact paths from the repository root used by the application.
-        runtime_path = Path(str(csv_path).strip()).expanduser()  # Normalize the representative runtime path without changing the raw input.
+        repository_root = (
+            Path(__file__).resolve().parent
+        )  # Resolve relative artifact paths from the repository root used by the application.
+        runtime_path = Path(
+            str(csv_path).strip()
+        ).expanduser()  # Normalize the representative runtime path without changing the raw input.
         if not runtime_path.is_absolute():  # Resolve relative runtime inputs using the same repository-root convention.
-            runtime_path = repository_root / runtime_path  # Build the complete runtime path before directory normalization.
-        normalized_runtime_path = os.path.normcase(str(resolve_dataset_root_path(str(runtime_path))))  # Normalize the representative file to its complete dataset-directory path.
+            runtime_path = (
+                repository_root / runtime_path
+            )  # Build the complete runtime path before directory normalization.
+        normalized_runtime_path = os.path.normcase(
+            str(resolve_dataset_root_path(str(runtime_path)))
+        )  # Normalize the representative file to its complete dataset-directory path.
 
-        normalized_artifact_paths = []  # Store comparison-only paths without modifying the dataframe's raw dataset_path values.
+        normalized_artifact_paths = (
+            []
+        )  # Store comparison-only paths without modifying the dataframe's raw dataset_path values.
         for raw_dataset_path in df["dataset_path"]:  # Normalize each artifact dataset directory deterministically.
             if pd.isna(raw_dataset_path) or not str(raw_dataset_path).strip():  # Ignore missing dataset identities.
                 normalized_artifact_paths.append(None)  # Preserve row alignment for non-matching missing values.
                 continue  # Continue with the next artifact row.
-            artifact_path = Path(str(raw_dataset_path).strip()).expanduser()  # Normalize user-home syntax and redundant path text.
+            artifact_path = Path(
+                str(raw_dataset_path).strip()
+            ).expanduser()  # Normalize user-home syntax and redundant path text.
             if not artifact_path.is_absolute():  # Resolve relative artifact paths from the verified repository root.
                 artifact_path = repository_root / artifact_path  # Build the complete artifact dataset path.
-            normalized_artifact_paths.append(os.path.normcase(str(resolve_dataset_root_path(str(artifact_path)))))  # Normalize directory intent, dot components, and trailing separators.
+            normalized_artifact_paths.append(
+                os.path.normcase(str(resolve_dataset_root_path(str(artifact_path))))
+            )  # Normalize directory intent, dot components, and trailing separators.
 
-        normalized_dataset_paths = pd.Series(normalized_artifact_paths, index=df.index, dtype="object")  # Align comparison-only normalized paths with the original rows.
-        path_match = cast(pd.DataFrame, df.loc[normalized_dataset_paths == normalized_runtime_path, :])  # Compare complete normalized dataset paths for equality.
+        normalized_dataset_paths = pd.Series(
+            normalized_artifact_paths, index=df.index, dtype="object"
+        )  # Align comparison-only normalized paths with the original rows.
+        path_match = cast(
+            pd.DataFrame, df.loc[normalized_dataset_paths == normalized_runtime_path, :]
+        )  # Compare complete normalized dataset paths for equality.
         verbose_output(
             f"[DEBUG] filter_matching_hyperparams: matched {len(path_match)} row(s) by normalized dataset_path",
-            config=config
+            config=config,
         )  # Log the deterministic combined-files match count.
         return path_match  # Return only exact normalized dataset-path matches.
     except Exception as e:
@@ -3996,11 +5243,13 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Dictionary mapping model names to their best hyperparameters, or None if not found.
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
-        config.setdefault("stacking", {})["hyperparameter_optimization_runtime_s_by_model"] = {}  # Reset HP timings for this dataset context.
+        config.setdefault("stacking", {})[
+            "hyperparameter_optimization_runtime_s_by_model"
+        ] = {}  # Reset HP timings for this dataset context.
         stack_cfg = config.get("stacking", {})
         policy = stack_cfg.get("hpo_artifact_policy", HPO_DEFAULT_POLICY)
         if policy not in HPO_POLICIES:
@@ -4008,7 +5257,10 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
         if policy in HPO_SCOPED_POLICIES:
             # The unscoped API cannot select a modern row without actual features and split.
             if stack_cfg.get("combined_files_evaluation", True) and read_hpo_rows(csv_path, config):
-                print("HPO: per-file optimized parameters are unavailable for combined-scope stacking; skipping optimized mode")
+                print(
+                    "HPO: per-file optimized parameters are unavailable for combined-scope stacking; skipping optimized"
+                    " mode"
+                )
             return None
         if stack_cfg.get("combined_files_evaluation", True):
             print("Legacy HPO: combined scope cannot be proven; skipping optimized mode")
@@ -4016,7 +5268,10 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
         hyperparams_path, matching_rows, source_method = read_legacy_rows(csv_path, config, filter_matching_hyperparams)
         if not matching_rows:
             return None
-        print(f"WARNING: explicitly opted-in legacy HPO from {hyperparams_path}; source={source_method}; ordered features, split and provenance are unverified")
+        print(
+            f"WARNING: explicitly opted-in legacy HPO from {hyperparams_path}; source={source_method}; ordered"
+            " features, split and provenance are unverified"
+        )
         base_filename = os.path.basename(csv_path)
 
         results = {}  # Initialize dictionary to hold parsed results per model
@@ -4030,7 +5285,9 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
                     row.get("best_params") or row.get("best_params_json") or row.get("best_params_str")
                 )  # Try common column names for best_params
                 best_params = None  # Default if parsing fails or value missing
-                if isinstance(best_params_raw, str) and best_params_raw.strip():  # If best_params_raw is a non-empty string
+                if (
+                    isinstance(best_params_raw, str) and best_params_raw.strip()
+                ):  # If best_params_raw is a non-empty string
                     try:  # Try to parse best_params as JSON first
                         best_params = json.loads(best_params_raw)  # Parse JSON string if possible
                     except Exception:  # If JSON parsing fails, try ast.literal_eval as a fallback
@@ -4039,22 +5296,42 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
                         except Exception:  # If both parsing attempts fail
                             best_params = None  # Leave as None if parsing fails
 
-                optimization_runtime_seconds = selected_row_runtime_seconds(pd.Series(row), ["elapsed_time_s"])  # Resolve HP optimization timing from the same matched row.
+                optimization_runtime_seconds = selected_row_runtime_seconds(
+                    pd.Series(row), ["elapsed_time_s"]
+                )  # Resolve HP optimization timing from the same matched row.
                 if optimization_runtime_seconds is None:  # Warn when the matched HP row has no trusted timing field.
-                    print(f"{BackgroundColors.YELLOW}Warning: Hyperparameter optimization time unavailable for {BackgroundColors.CYAN}{model}{BackgroundColors.YELLOW} in {BackgroundColors.CYAN}{hyperparams_path}{BackgroundColors.YELLOW}; leaving stacking timing empty.{Style.RESET_ALL}")  # Report unavailable HP timing without fabricating a value.
+                    print(
+                        f"{BackgroundColors.YELLOW}Warning: Hyperparameter optimization time unavailable for"
+                        f" {BackgroundColors.CYAN}{model}{BackgroundColors.YELLOW} in"
+                        f" {BackgroundColors.CYAN}{hyperparams_path}{BackgroundColors.YELLOW}; leaving stacking timing"
+                        f" empty.{Style.RESET_ALL}"
+                    )  # Report unavailable HP timing without fabricating a value.
                 else:  # Persist exact matched-row HP timing for result construction.
-                    store_runtime_phase_value(config, "hyperparameter_optimization_runtime_s_by_model", str(model), optimization_runtime_seconds)  # Store HP timing under artifact model name.
+                    store_runtime_phase_value(
+                        config,
+                        "hyperparameter_optimization_runtime_s_by_model",
+                        str(model),
+                        optimization_runtime_seconds,
+                    )  # Store HP timing under artifact model name.
 
-                results[str(model)] = {"best_params": best_params, "elapsed_time_s": optimization_runtime_seconds,
-                                       "source_feature_set": source_method,
-                                       "source_row_sha256": hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest(),
-                                       "experiment_id": None, "source_artifact": str(hyperparams_path)}
+                results[str(model)] = {
+                    "best_params": best_params,
+                    "elapsed_time_s": optimization_runtime_seconds,
+                    "source_feature_set": source_method,
+                    "source_row_sha256": (
+                        hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+                    ),
+                    "experiment_id": None,
+                    "source_artifact": str(hyperparams_path),
+                }
             except Exception:  # Catch any unexpected errors during row parsing
                 continue  # Skip problematic rows silently
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Loaded {BackgroundColors.CYAN}{len(results)}{BackgroundColors.GREEN} hyperparameter optimization results for {BackgroundColors.CYAN}{base_filename}{BackgroundColors.GREEN} from: {BackgroundColors.CYAN}{hyperparams_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Loaded {BackgroundColors.CYAN}{len(results)}{BackgroundColors.GREEN}"
+            f" hyperparameter optimization results for {BackgroundColors.CYAN}{base_filename}{BackgroundColors.GREEN}"
+            f" from: {BackgroundColors.CYAN}{hyperparams_path}{Style.RESET_ALL}",
+            config=config,
         )
         return results  # Return the normalized results mapping
     except Exception as e:
@@ -4066,11 +5343,11 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
 def normalize(name):
     """
     Normalize a model name by removing non-alphanumeric characters and converting to lowercase.
-    
+
     :param name: The model name to normalize.
     :return: Normalized model name string.
     """
-    
+
     return "".join(
         [c.lower() for c in str(name) if c.isalnum()]
     )  # Normalize model name by removing non-alphanumeric characters and converting to lowercase
@@ -4094,14 +5371,13 @@ def apply_hyperparameters_to_models(hyperparams_map, models_map, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Updated models_map with applied hyperparameters where possible
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Starting to apply hyperparameters to models...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Starting to apply hyperparameters to models...{Style.RESET_ALL}", config=config
         )  # Inform user that application is starting
 
         if not hyperparams_map:  # Nothing to apply
@@ -4140,27 +5416,39 @@ def apply_hyperparameters_to_models(hyperparams_map, models_map, config=None):
 
                 if not isinstance(params, dict):  # Ensure parameters are valid dictionary
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Warning: Parsed hyperparameters for {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} are not a dict. Skipping.{Style.RESET_ALL}",
-                        config=config
+                        f"{BackgroundColors.YELLOW}Warning: Parsed hyperparameters for"
+                        f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} are not a dict."
+                        f" Skipping.{Style.RESET_ALL}",
+                        config=config,
                     )
                     continue  # Skip invalid parameter entries
 
                 try:  # Try applying parameters
-                    guarded_n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Read the currently effective n_jobs to preserve any resource guard overrides
-                    if guarded_n_jobs == 1 and "n_jobs" in params:  # Prevent hyperparameter CSV from overriding the resource guard n_jobs=1 setting
-                        params = {k: v for k, v in params.items() if k != "n_jobs"}  # Strip n_jobs from params to preserve the RAM-based safety limit
+                    guarded_n_jobs = config.get("evaluation", {}).get(
+                        "n_jobs", 1
+                    )  # Read the currently effective n_jobs to preserve any resource guard overrides
+                    if (
+                        guarded_n_jobs == 1 and "n_jobs" in params
+                    ):  # Prevent hyperparameter CSV from overriding the resource guard n_jobs=1 setting
+                        params = {
+                            k: v for k, v in params.items() if k != "n_jobs"
+                        }  # Strip n_jobs from params to preserve the RAM-based safety limit
                         verbose_output(
-                            f"{BackgroundColors.YELLOW}[RESOURCE GUARD] Stripped n_jobs from hyperparameters for {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} to preserve n_jobs=1 safety limit.{Style.RESET_ALL}",
-                            config=config
+                            f"{BackgroundColors.YELLOW}[RESOURCE GUARD] Stripped n_jobs from hyperparameters for"
+                            f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} to preserve n_jobs=1 safety"
+                            f" limit.{Style.RESET_ALL}",
+                            config=config,
                         )  # Inform operator that n_jobs was removed from hyperparameters for OOM safety
                     model.set_params(**params)  # Apply parameters to estimator
                     verbose_output(
-                        f"{BackgroundColors.GREEN}Applied hyperparameters to {BackgroundColors.CYAN}{model_name}{Style.RESET_ALL}",
-                        config=config
+                        f"{BackgroundColors.GREEN}Applied hyperparameters to"
+                        f" {BackgroundColors.CYAN}{model_name}{Style.RESET_ALL}",
+                        config=config,
                     )  # Inform success
                 except Exception as e:  # If applying fails
                     print(
-                        f"{BackgroundColors.YELLOW}Failed to apply hyperparameters to {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Failed to apply hyperparameters to"
+                        f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}"
                     )  # Warn user
             except Exception:  # Catch any unexpected errors for this model
                 continue  # Skip problematic entries silently
@@ -4186,13 +5474,21 @@ def resolve_hyperparameters_for_model(model_name: str, hyperparams_map: dict) ->
 
     params = hyperparams_map.get(model_name, None)  # Prefer exact classifier-name matches from the artifact.
     if params is None:  # Try case-insensitive matching when an exact key is unavailable.
-        lower_matches = [key for key in hyperparams_map.keys() if str(key).lower() == model_name.lower()]  # Build case-insensitive candidate keys.
-        params = hyperparams_map[lower_matches[0]] if lower_matches else None  # Use the first case-insensitive match when present.
+        lower_matches = [
+            key for key in hyperparams_map.keys() if str(key).lower() == model_name.lower()
+        ]  # Build case-insensitive candidate keys.
+        params = (
+            hyperparams_map[lower_matches[0]] if lower_matches else None
+        )  # Use the first case-insensitive match when present.
 
     if params is None:  # Try normalized matching when case-insensitive matching is unavailable.
         normalized_model_name = normalize(model_name)  # Normalize the configured classifier name.
-        normalized_matches = [key for key in hyperparams_map.keys() if normalize(key) == normalized_model_name]  # Build normalized candidate keys.
-        params = hyperparams_map[normalized_matches[0]] if normalized_matches else None  # Use the first normalized match when present.
+        normalized_matches = [
+            key for key in hyperparams_map.keys() if normalize(key) == normalized_model_name
+        ]  # Build normalized candidate keys.
+        params = (
+            hyperparams_map[normalized_matches[0]] if normalized_matches else None
+        )  # Use the first normalized match when present.
 
     if isinstance(params, str):  # Decode serialized parameter dictionaries from CSV artifacts.
         try:  # Prefer JSON for exported artifact payloads.
@@ -4225,41 +5521,75 @@ def build_optimized_hyperparameter_models(file_path: str, config: Optional[dict]
     config.setdefault("stacking", {})["legacy_hpo_sources"] = {}
     optimized_params = {}  # Accumulate applied parameter dictionaries by classifier.
     active_models = get_models(config=config)  # Resolve enabled classifiers through the existing filtering logic.
-    hp_results_raw = extract_hyperparameter_optimization_results(file_path, config=config)  # Load matching hyperparameter artifact rows for this context.
+    hp_results_raw = extract_hyperparameter_optimization_results(
+        file_path, config=config
+    )  # Load matching hyperparameter artifact rows for this context.
 
     if not hp_results_raw:  # Warn when no artifact data exists for the requested optimized branch.
-        print(f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no matching artifact rows were found.{Style.RESET_ALL}")  # Report missing optimized artifact rows.
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
+            f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no matching artifact rows were"
+            f" found.{Style.RESET_ALL}"
+        )  # Report missing optimized artifact rows.
         return optimized_models, optimized_params  # Return empty optimized mappings.
 
-    hp_params_map = {key: (value.get("best_params") if isinstance(value, dict) else value) for key, value in hp_results_raw.items()}  # Extract best parameter payloads by artifact classifier name.
+    hp_params_map = {
+        key: value.get("best_params") if isinstance(value, dict) else value for key, value in hp_results_raw.items()
+    }  # Extract best parameter payloads by artifact classifier name.
 
     for model_name, model in active_models.items():  # Iterate active classifiers in configured order.
-        params = resolve_hyperparameters_for_model(model_name, hp_params_map)  # Resolve valid parameters for this exact classifier.
+        params = resolve_hyperparameters_for_model(
+            model_name, hp_params_map
+        )  # Resolve valid parameters for this exact classifier.
         if params is None:  # Skip optimized mode for classifiers without valid parameters.
-            print(f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: no valid matching optimized-parameter artifact exists for {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}")  # Report classifier-specific skip reason.
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
+                f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: no valid matching optimized-parameter"
+                f" artifact exists for {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
+            )  # Report classifier-specific skip reason.
             continue  # Continue with the next classifier.
 
         guarded_n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Read the effective n_jobs resource setting.
-        if guarded_n_jobs == 1 and "n_jobs" in params:  # Preserve resource guard when optimized artifacts include n_jobs.
-            params = {key: value for key, value in params.items() if key != "n_jobs"}  # Remove n_jobs from optimized parameters.
-            print(f"{BackgroundColors.YELLOW}[RESOURCE GUARD] Stripped n_jobs from optimized hyperparameters for {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} to preserve n_jobs=1 safety limit.{Style.RESET_ALL}")  # Report resource-guard parameter removal.
+        if (
+            guarded_n_jobs == 1 and "n_jobs" in params
+        ):  # Preserve resource guard when optimized artifacts include n_jobs.
+            params = {
+                key: value for key, value in params.items() if key != "n_jobs"
+            }  # Remove n_jobs from optimized parameters.
+            print(
+                f"{BackgroundColors.YELLOW}[RESOURCE GUARD] Stripped n_jobs from optimized hyperparameters for"
+                f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} to preserve n_jobs=1 safety"
+                f" limit.{Style.RESET_ALL}"
+            )  # Report resource-guard parameter removal.
         if "random_state" in params:  # Vary only optimized estimators that already expose random_state.
-            params["random_state"] = derive_experiment_run_seed(int(params["random_state"]), get_current_experiment_run(config))  # Apply the deterministic run-specific seed.
+            params["random_state"] = derive_experiment_run_seed(
+                int(params["random_state"]), get_current_experiment_run(config)
+            )  # Apply the deterministic run-specific seed.
 
         try:  # Apply the optimized parameters to the classifier instance.
             model.set_params(**params)  # Apply optimized parameters.
         except Exception as e:  # Skip this optimized classifier when parameters are incompatible.
-            print(f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: parameters could not be applied ({e}).{Style.RESET_ALL}")  # Report incompatible optimized parameters.
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
+                f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: parameters could not be applied"
+                f" ({e}).{Style.RESET_ALL}"
+            )  # Report incompatible optimized parameters.
             continue  # Continue with the next classifier.
 
         optimized_models[model_name] = model  # Store the optimized classifier instance.
         optimized_params[model_name] = params  # Store the applied optimized parameters.
         raw = next((value for key, value in hp_results_raw.items() if normalize(key) == normalize(model_name)), None)
         if isinstance(raw, dict) and raw.get("source_feature_set"):
-            config["stacking"]["legacy_hpo_sources"][model_name] = {key: value for key, value in raw.items() if key != "best_params"}
+            config["stacking"]["legacy_hpo_sources"][model_name] = {
+                key: value for key, value in raw.items() if key != "best_params"
+            }
 
     if not optimized_models:  # Warn when every optimized classifier branch was rejected.
-        print(f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no enabled classifier had valid applicable optimized parameters.{Style.RESET_ALL}")  # Report that optimized mode is unavailable.
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
+            f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no enabled classifier had valid applicable"
+            f" optimized parameters.{Style.RESET_ALL}"
+        )  # Report that optimized mode is unavailable.
 
     return optimized_models, optimized_params  # Return only classifiers with verified optimized parameters.
 
@@ -4270,7 +5600,17 @@ def hpo_compatible_pca(n_components, config=None):
     return PCA(n_components=n_components)
 
 
-def build_stacking_pca_cache_context(file_path: str, source_files: List[str], feature_names: List[Any], X_train_scaled: Any, X_test_scaled: Any, scaler: Any, n_components: int, evaluation_identity: dict, config: Optional[dict] = None) -> dict:  # Build deterministic provenance for one fitted stacking PCA transformer.
+def build_stacking_pca_cache_context(
+    file_path: str,
+    source_files: List[str],
+    feature_names: List[Any],
+    X_train_scaled: Any,
+    X_test_scaled: Any,
+    scaler: Any,
+    n_components: int,
+    evaluation_identity: dict,
+    config: Optional[dict] = None,
+) -> dict:  # Build deterministic provenance for one fitted stacking PCA transformer.
     """
     Build deterministic provenance for one fitted stacking PCA transformer.
 
@@ -4286,18 +5626,39 @@ def build_stacking_pca_cache_context(file_path: str, source_files: List[str], fe
     """
 
     if not source_files:  # Require exact source-file provenance before cache reuse can be enabled.
-        raise ValueError("PCA cache provenance requires an ordered non-empty source file list")  # Reject incomplete dataset provenance.
-    normalized_features = [str(feature) for feature in feature_names]  # Normalize ordered feature names for deterministic comparison.
-    if len(normalized_features) != int(X_train_scaled.shape[1]):  # Require feature metadata to describe every PCA input column.
-        raise ValueError(f"PCA cache feature metadata has {len(normalized_features)} names for {X_train_scaled.shape[1]} columns")  # Reject ambiguous feature order.
+        raise ValueError(
+            "PCA cache provenance requires an ordered non-empty source file list"
+        )  # Reject incomplete dataset provenance.
+    normalized_features = [
+        str(feature) for feature in feature_names
+    ]  # Normalize ordered feature names for deterministic comparison.
+    if len(normalized_features) != int(
+        X_train_scaled.shape[1]
+    ):  # Require feature metadata to describe every PCA input column.
+        raise ValueError(
+            f"PCA cache feature metadata has {len(normalized_features)} names for {X_train_scaled.shape[1]} columns"
+        )  # Reject ambiguous feature order.
 
     source_metadata = []  # Accumulate ordered source-file filesystem metadata.
-    for source_index, source_file in enumerate(source_files):  # Preserve source order because combined row order affects the split and fitted PCA state.
-        source_path = Path(str(source_file)).expanduser().resolve()  # Resolve one source path without changing its identity.
+    for source_index, source_file in enumerate(
+        source_files
+    ):  # Preserve source order because combined row order affects the split and fitted PCA state.
+        source_path = (
+            Path(str(source_file)).expanduser().resolve()
+        )  # Resolve one source path without changing its identity.
         if not source_path.is_file():  # Require every provenance source to exist as a regular file.
-            raise FileNotFoundError(f"PCA cache source file is unavailable: {source_path}")  # Reject incomplete source provenance.
+            raise FileNotFoundError(
+                f"PCA cache source file is unavailable: {source_path}"
+            )  # Reject incomplete source provenance.
         source_stat = source_path.stat()  # Read stable filesystem metadata for compatibility validation.
-        source_metadata.append({"index": source_index, "path": str(source_path), "size": int(source_stat.st_size), "mtime_ns": int(source_stat.st_mtime_ns)})  # Store ordered path, size, and nanosecond modification time.
+        source_metadata.append(
+            {
+                "index": source_index,
+                "path": str(source_path),
+                "size": int(source_stat.st_size),
+                "mtime_ns": int(source_stat.st_mtime_ns),
+            }
+        )  # Store ordered path, size, and nanosecond modification time.
 
     scaler_state = {  # Capture fitted scaling state without serializing a duplicate scaler artifact.
         "mean_": getattr(scaler, "mean_", None),  # Store the fitted per-feature means.
@@ -4305,14 +5666,24 @@ def build_stacking_pca_cache_context(file_path: str, source_files: List[str], fe
         "var_": getattr(scaler, "var_", None),  # Store the fitted per-feature variances.
         "n_samples_seen_": getattr(scaler, "n_samples_seen_", None),  # Store the scaler fitting sample count.
     }  # Complete the fitted scaler-state payload.
-    normalized_scaler_state = normalize_metadata_for_json(scaler_state)  # Normalize fitted scaler arrays for deterministic hashing.
-    scaler_state_digest = hashlib.sha256(json.dumps(normalized_scaler_state, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()  # Fingerprint the fitted scaler state used before PCA.
-    expected_pca = hpo_compatible_pca(int(n_components), config)  # Build the exact unfitted PCA configuration expected by this flow.
+    normalized_scaler_state = normalize_metadata_for_json(
+        scaler_state
+    )  # Normalize fitted scaler arrays for deterministic hashing.
+    scaler_state_digest = hashlib.sha256(
+        json.dumps(normalized_scaler_state, sort_keys=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()  # Fingerprint the fitted scaler state used before PCA.
+    expected_pca = hpo_compatible_pca(
+        int(n_components), config
+    )  # Build the exact unfitted PCA configuration expected by this flow.
     sklearn_module = sys.modules.get("sklearn")  # Resolve the already imported scikit-learn package metadata.
-    dataset_path = str(Path(str(file_path)).expanduser().resolve())  # Resolve the evaluated dataset identity to an absolute path.
+    dataset_path = str(
+        Path(str(file_path)).expanduser().resolve()
+    )  # Resolve the evaluated dataset identity to an absolute path.
 
     cache_context = {  # Assemble the complete compatibility identity without creation-time fields.
-        "artifact_type": "stacking_fitted_pca_transformer",  # Identify the artifact as a stacking-fitted PCA transformer.
+        "artifact_type": (
+            "stacking_fitted_pca_transformer"
+        ),  # Identify the artifact as a stacking-fitted PCA transformer.
         "schema_version": 1,  # Identify the supported metadata schema.
         "dataset_path": dataset_path,  # Store the resolved stacking dataset identity.
         "source_files": source_metadata,  # Store ordered source-file provenance.
@@ -4323,21 +5694,31 @@ def build_stacking_pca_cache_context(file_path: str, source_files: List[str], fe
         "test_sample_count": int(X_test_scaled.shape[0]),  # Store the transformed test sample count.
         "train_dtype": str(np.asarray(X_train_scaled).dtype),  # Store training matrix numeric representation.
         "test_dtype": str(np.asarray(X_test_scaled).dtype),  # Store testing matrix numeric representation.
-        "scaling_method": f"{scaler.__class__.__module__}.{scaler.__class__.__name__}",  # Store the fitted scaler class identity.
-        "scaler_params": normalize_metadata_for_json(scaler.get_params(deep=False) if hasattr(scaler, "get_params") else {}),  # Store scaler constructor semantics.
+        "scaling_method": (
+            f"{scaler.__class__.__module__}.{scaler.__class__.__name__}"
+        ),  # Store the fitted scaler class identity.
+        "scaler_params": normalize_metadata_for_json(
+            scaler.get_params(deep=False) if hasattr(scaler, "get_params") else {}
+        ),  # Store scaler constructor semantics.
         "scaler_state_digest": scaler_state_digest,  # Store the fitted scaler-state fingerprint.
         "split_identity": normalize_metadata_for_json(evaluation_identity),  # Store split and data-variant semantics.
         "random_state": int(evaluation_identity.get("random_state", 42)),  # Store the split random seed explicitly.
         "pca_class": f"{PCA.__module__}.{PCA.__name__}",  # Store the expected transformer class identity.
-        "pca_params": normalize_metadata_for_json(expected_pca.get_params(deep=False)),  # Store exact PCA constructor semantics.
-        "sklearn_version": str(getattr(sklearn_module, "__version__", "unknown")),  # Store the scikit-learn compatibility version.
+        "pca_params": normalize_metadata_for_json(
+            expected_pca.get_params(deep=False)
+        ),  # Store exact PCA constructor semantics.
+        "sklearn_version": str(
+            getattr(sklearn_module, "__version__", "unknown")
+        ),  # Store the scikit-learn compatibility version.
         "numpy_version": str(np.__version__),  # Store the NumPy compatibility version.
     }  # Complete the deterministic PCA cache context.
 
     return cache_context  # Return the complete deterministic compatibility context.
 
 
-def resolve_stacking_pca_artifact_paths(file_path: str, cache_context: dict, config: dict) -> dict:  # Resolve dataset-local fitted PCA artifact paths using the stacking model convention.
+def resolve_stacking_pca_artifact_paths(
+    file_path: str, cache_context: dict, config: dict
+) -> dict:  # Resolve dataset-local fitted PCA artifact paths using the stacking model convention.
     """
     Resolve dataset-local fitted PCA artifact paths using the stacking model convention.
 
@@ -4347,24 +5728,58 @@ def resolve_stacking_pca_artifact_paths(file_path: str, cache_context: dict, con
     :return: Dictionary containing stacking, model, metadata, transformer, and legacy paths.
     """
 
-    dataset_root = resolve_dataset_root_path(str(file_path))  # Resolve the dataset-local root that owns the Stacking directory.
-    dataset_identity = resolve_canonical_dataset_identity(str(dataset_root), True)  # Build the same canonical directory identity used by stacking artifacts.
-    dataset_slug = build_filename_safe_dataset_identity(dataset_identity)  # Generate the existing dataset slug convention.
-    stacking_directory = Path(get_stacking_output_dir(str(file_path), config)).resolve()  # Resolve the dataset-local Stacking directory.
-    models_directory = (stacking_directory / "Models" / dataset_slug).resolve()  # Resolve the dataset-specific fitted model directory.
-    cache_identity = hashlib.sha256(json.dumps(cache_context, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()  # Derive a stable identity that separates data variants and split contexts.
-    artifact_slug = f"{int(cache_context['n_components'])}_components_{cache_identity[:12]}"  # Build a short stable PCA feature slug for coexistence across compatible variants.
-    artifact_base = f"PCA Transformer__PCA Components__{artifact_slug}__"  # Match the existing model, feature-set, and feature-slug delimiter convention.
-    metadata_path = (models_directory / f"{artifact_base}_meta.json").resolve()  # Build the companion provenance metadata path.
-    transformer_path = (models_directory / f"{artifact_base}_transformer.joblib").resolve()  # Build the fitted PCA transformer joblib path.
-    legacy_path = (dataset_root / "Cache" / f"PCA_{int(cache_context['n_components'])}_components.pkl").resolve()  # Resolve the rejected legacy bare pickle path for explicit diagnostics.
-    shared_legacy_path = (dataset_root.parent / "Cache" / f"PCA_{int(cache_context['n_components'])}_components.pkl").resolve()  # Resolve the historical parent-shared bare pickle path for rejection diagnostics.
+    dataset_root = resolve_dataset_root_path(
+        str(file_path)
+    )  # Resolve the dataset-local root that owns the Stacking directory.
+    dataset_identity = resolve_canonical_dataset_identity(
+        str(dataset_root), True
+    )  # Build the same canonical directory identity used by stacking artifacts.
+    dataset_slug = build_filename_safe_dataset_identity(
+        dataset_identity
+    )  # Generate the existing dataset slug convention.
+    stacking_directory = Path(
+        get_stacking_output_dir(str(file_path), config)
+    ).resolve()  # Resolve the dataset-local Stacking directory.
+    models_directory = (
+        stacking_directory / "Models" / dataset_slug
+    ).resolve()  # Resolve the dataset-specific fitted model directory.
+    cache_identity = hashlib.sha256(
+        json.dumps(cache_context, sort_keys=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()  # Derive a stable identity that separates data variants and split contexts.
+    artifact_slug = (  # Build a short stable PCA feature slug for coexistence across compatible variants.
+        f"{int(cache_context['n_components'])}_components_{cache_identity[:12]}"
+    )
+    artifact_base = (  # Match the existing model, feature-set, and feature-slug delimiter convention.
+        f"PCA Transformer__PCA Components__{artifact_slug}__"
+    )
+    metadata_path = (
+        models_directory / f"{artifact_base}_meta.json"
+    ).resolve()  # Build the companion provenance metadata path.
+    transformer_path = (
+        models_directory / f"{artifact_base}_transformer.joblib"
+    ).resolve()  # Build the fitted PCA transformer joblib path.
+    legacy_path = (
+        dataset_root / "Cache" / f"PCA_{int(cache_context['n_components'])}_components.pkl"
+    ).resolve()  # Resolve the rejected legacy bare pickle path for explicit diagnostics.
+    shared_legacy_path = (
+        dataset_root.parent / "Cache" / f"PCA_{int(cache_context['n_components'])}_components.pkl"
+    ).resolve()  # Resolve the historical parent-shared bare pickle path for rejection diagnostics.
     legacy_paths = [str(legacy_path)]  # Start with the corrected dataset-local legacy location.
-    if shared_legacy_path != legacy_path:  # Avoid duplicate diagnostics when both legacy path forms resolve identically.
-        legacy_paths.append(str(shared_legacy_path))  # Include the historical shared-parent location without treating it as reusable.
-    validate_output_path(str(stacking_directory), str(models_directory))  # Verify the model directory remains inside the dataset-local Stacking root.
-    validate_output_path(str(stacking_directory), str(metadata_path))  # Verify the metadata path remains inside the dataset-local Stacking root.
-    validate_output_path(str(stacking_directory), str(transformer_path))  # Verify the transformer path remains inside the dataset-local Stacking root.
+    if (
+        shared_legacy_path != legacy_path
+    ):  # Avoid duplicate diagnostics when both legacy path forms resolve identically.
+        legacy_paths.append(
+            str(shared_legacy_path)
+        )  # Include the historical shared-parent location without treating it as reusable.
+    validate_output_path(
+        str(stacking_directory), str(models_directory)
+    )  # Verify the model directory remains inside the dataset-local Stacking root.
+    validate_output_path(
+        str(stacking_directory), str(metadata_path)
+    )  # Verify the metadata path remains inside the dataset-local Stacking root.
+    validate_output_path(
+        str(stacking_directory), str(transformer_path)
+    )  # Verify the transformer path remains inside the dataset-local Stacking root.
 
     artifact_paths = {  # Assemble resolved dataset-local artifact paths and identities.
         "stacking_directory": str(stacking_directory),  # Store the dataset-specific Stacking directory.
@@ -4393,7 +5808,9 @@ def calculate_file_sha256(file_path: str) -> str:  # Calculate a streaming SHA-2
         return sha256_stream(file_obj, digest=digest)
 
 
-def write_stacking_pca_artifact_atomically(value: Any, destination_path: str, artifact_format: str) -> None:  # Write one PCA cache artifact through a same-directory atomic replacement.
+def write_stacking_pca_artifact_atomically(
+    value: Any, destination_path: str, artifact_format: str
+) -> None:  # Write one PCA cache artifact through a same-directory atomic replacement.
     """
     Write one PCA cache artifact through a same-directory atomic replacement.
 
@@ -4405,7 +5822,9 @@ def write_stacking_pca_artifact_atomically(value: Any, destination_path: str, ar
 
     destination = Path(destination_path)  # Normalize the final artifact path.
     destination.parent.mkdir(parents=True, exist_ok=True)  # Create the dataset-specific model directory before writing.
-    temporary_fd, temporary_path = tempfile.mkstemp(dir=str(destination.parent), prefix=f".{destination.name}.", suffix=".tmp")  # Allocate the temporary file beside the final artifact.
+    temporary_fd, temporary_path = tempfile.mkstemp(
+        dir=str(destination.parent), prefix=f".{destination.name}.", suffix=".tmp"
+    )  # Allocate the temporary file beside the final artifact.
     os.close(temporary_fd)  # Close the raw descriptor before opening it through the selected serializer.
     try:  # Ensure temporary files are removed after success or failure.
         if artifact_format == "joblib":  # Serialize fitted estimators with the existing joblib dependency.
@@ -4419,12 +5838,18 @@ def write_stacking_pca_artifact_atomically(value: Any, destination_path: str, ar
                     file_obj.flush()  # Flush Python buffers before publishing the artifact.
                     os.fsync(file_obj.fileno())  # Flush artifact bytes to the filesystem before replacement.
         elif artifact_format == "json":  # Serialize provenance metadata as readable JSON.
-            with open(temporary_path, "w", encoding="utf-8") as file_obj:  # Open the temporary metadata file with explicit encoding.
-                json.dump(value, file_obj, indent=2, sort_keys=True, allow_nan=False)  # Serialize deterministic standards-compliant metadata.
+            with open(
+                temporary_path, "w", encoding="utf-8"
+            ) as file_obj:  # Open the temporary metadata file with explicit encoding.
+                json.dump(
+                    value, file_obj, indent=2, sort_keys=True, allow_nan=False
+                )  # Serialize deterministic standards-compliant metadata.
                 file_obj.flush()  # Flush Python buffers before publishing the metadata.
                 os.fsync(file_obj.fileno())  # Flush metadata bytes to the filesystem before replacement.
         else:  # Reject unknown serialization formats.
-            raise ValueError(f"Unsupported PCA artifact format: {artifact_format}")  # Prevent ambiguous artifact writes.
+            raise ValueError(
+                f"Unsupported PCA artifact format: {artifact_format}"
+            )  # Prevent ambiguous artifact writes.
         os.replace(temporary_path, destination)  # Atomically publish the completed artifact in the same directory.
     finally:  # Remove only an unpublished temporary file.
         if os.path.exists(temporary_path):  # Verify whether a temporary artifact remains after replacement or failure.
@@ -4444,7 +5869,9 @@ def acquire_stacking_artifact_lock(lock_path: str, exclusive: bool) -> Any:
     try:
         Path(lock_path).parent.mkdir(parents=True, exist_ok=True)  # Ensure the existing model directory is available
         lock_file = open(lock_path, "a+", encoding="utf-8")  # Open the persistent coordination file without truncation
-        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)  # Serialize writers while allowing concurrent complete loads
+        fcntl.flock(
+            lock_file.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
+        )  # Serialize writers while allowing concurrent complete loads
         return lock_file  # Keep the descriptor open for the caller's critical section
     except Exception:
         if lock_file is not None:  # Close a descriptor when lock acquisition fails
@@ -4452,7 +5879,9 @@ def acquire_stacking_artifact_lock(lock_path: str, exclusive: bool) -> Any:
         raise
 
 
-def validate_stacking_pca_cache_metadata(metadata: Any, expected_context: dict, artifact_paths: dict) -> Optional[str]:  # Validate provenance metadata before any transformer deserialization.
+def validate_stacking_pca_cache_metadata(
+    metadata: Any, expected_context: dict, artifact_paths: dict
+) -> Optional[str]:  # Validate provenance metadata before any transformer deserialization.
     """
     Validate provenance metadata before any transformer deserialization.
 
@@ -4464,32 +5893,67 @@ def validate_stacking_pca_cache_metadata(metadata: Any, expected_context: dict, 
 
     if not isinstance(metadata, dict):  # Require a JSON object as the metadata root.
         return "metadata root is not a JSON object"  # Reject malformed metadata roots.
-    for field_name, expected_value in expected_context.items():  # Compare every deterministic provenance field before loading joblib content.
-        if metadata.get(field_name) != expected_value:  # Reject the first incompatible provenance field with an exact reason.
-            return f"metadata field '{field_name}' does not match the current PCA input context"  # Report the incompatible field without deserializing the transformer.
-    if metadata.get("cache_identity") != artifact_paths.get("cache_identity"):  # Require metadata to identify the exact artifact filename variant.
-        return "cache_identity does not match the expected artifact identity"  # Reject metadata copied between cache variants.
-    if metadata.get("stacking_directory") != artifact_paths.get("stacking_directory"):  # Require the recorded Stacking directory to match the current dataset root.
-        return "stacking_directory does not match the current dataset artifact root"  # Reject relocated or cross-dataset metadata.
-    if metadata.get("models_directory") != artifact_paths.get("models_directory"):  # Require the recorded dataset model directory to match.
-        return "models_directory does not match the current dataset slug directory"  # Reject metadata from another dataset slug.
-    if metadata.get("transformer_artifact") != os.path.basename(str(artifact_paths.get("transformer_path"))):  # Require the referenced joblib filename to match the expected path.
-        return "transformer_artifact does not match the expected joblib filename"  # Reject filename substitution before deserialization.
-    if metadata.get("scaler_artifact", "missing") is not None:  # The current PCA flow must use the freshly fitted pre-PCA scaler rather than a duplicate scaler artifact.
-        return "scaler_artifact must be null for the current pre-scaled PCA flow"  # Reject incompatible scaling artifact semantics.
+    for (
+        field_name,
+        expected_value,
+    ) in expected_context.items():  # Compare every deterministic provenance field before loading joblib content.
+        if (
+            metadata.get(field_name) != expected_value
+        ):  # Reject the first incompatible provenance field with an exact reason.
+            return (  # Report the incompatible field without deserializing the transformer.
+                f"metadata field '{field_name}' does not match the current PCA input context"
+            )
+    if metadata.get("cache_identity") != artifact_paths.get(
+        "cache_identity"
+    ):  # Require metadata to identify the exact artifact filename variant.
+        return (  # Reject metadata copied between cache variants.
+            "cache_identity does not match the expected artifact identity"
+        )
+    if metadata.get("stacking_directory") != artifact_paths.get(
+        "stacking_directory"
+    ):  # Require the recorded Stacking directory to match the current dataset root.
+        return (  # Reject relocated or cross-dataset metadata.
+            "stacking_directory does not match the current dataset artifact root"
+        )
+    if metadata.get("models_directory") != artifact_paths.get(
+        "models_directory"
+    ):  # Require the recorded dataset model directory to match.
+        return (  # Reject metadata from another dataset slug.
+            "models_directory does not match the current dataset slug directory"
+        )
+    if metadata.get("transformer_artifact") != os.path.basename(
+        str(artifact_paths.get("transformer_path"))
+    ):  # Require the referenced joblib filename to match the expected path.
+        return (  # Reject filename substitution before deserialization.
+            "transformer_artifact does not match the expected joblib filename"
+        )
+    if (
+        metadata.get("scaler_artifact", "missing") is not None
+    ):  # The current PCA flow must use the freshly fitted pre-PCA scaler rather than a duplicate scaler artifact.
+        return (  # Reject incompatible scaling artifact semantics.
+            "scaler_artifact must be null for the current pre-scaled PCA flow"
+        )
     transformer_sha256 = metadata.get("transformer_sha256")  # Read the expected transformer integrity digest.
-    if not isinstance(transformer_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", transformer_sha256) is None:  # Require a valid lowercase SHA-256 value.
+    if (
+        not isinstance(transformer_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", transformer_sha256) is None
+    ):  # Require a valid lowercase SHA-256 value.
         return "transformer_sha256 is missing or invalid"  # Reject metadata without usable artifact integrity data.
-    if not isinstance(metadata.get("transformer_size_bytes"), int) or metadata.get("transformer_size_bytes", 0) <= 0:  # Require a positive serialized artifact size.
+    if (
+        not isinstance(metadata.get("transformer_size_bytes"), int) or metadata.get("transformer_size_bytes", 0) <= 0
+    ):  # Require a positive serialized artifact size.
         return "transformer_size_bytes is missing or invalid"  # Reject incomplete artifact metadata.
-    if not isinstance(metadata.get("created_at"), str) or not metadata.get("created_at"):  # Require a creation timestamp for provenance.
+    if not isinstance(metadata.get("created_at"), str) or not metadata.get(
+        "created_at"
+    ):  # Require a creation timestamp for provenance.
         return "created_at is missing or invalid"  # Reject incomplete provenance metadata.
     if "fitted_svd_solver" not in metadata:  # Require the fitted PCA solver selected by scikit-learn.
         return "fitted_svd_solver is missing"  # Reject metadata without fitted solver provenance.
     return None  # Accept metadata only after every compatibility requirement passes.
 
 
-def validate_loaded_stacking_pca_transformer(transformer: Any, expected_context: dict, metadata: dict) -> Optional[str]:  # Validate the deserialized fitted PCA object against current provenance.
+def validate_loaded_stacking_pca_transformer(
+    transformer: Any, expected_context: dict, metadata: dict
+) -> Optional[str]:  # Validate the deserialized fitted PCA object against current provenance.
     """
     Validate the deserialized fitted PCA object against current provenance.
 
@@ -4501,40 +5965,88 @@ def validate_loaded_stacking_pca_transformer(transformer: Any, expected_context:
 
     if not isinstance(transformer, PCA):  # Require the exact estimator family used by the stacking PCA flow.
         return f"loaded object type is {type(transformer).__name__}, expected PCA"  # Reject unrelated joblib content.
-    if normalize_metadata_for_json(transformer.get_params(deep=False)) != expected_context.get("pca_params"):  # Require constructor parameters to match current PCA semantics.
+    if normalize_metadata_for_json(transformer.get_params(deep=False)) != expected_context.get(
+        "pca_params"
+    ):  # Require constructor parameters to match current PCA semantics.
         return "loaded PCA parameters do not match the current PCA configuration"  # Reject parameter drift.
-    if int(getattr(transformer, "n_components_", -1)) != int(expected_context.get("n_components", -1)):  # Require the fitted output dimensionality to match.
+    if int(getattr(transformer, "n_components_", -1)) != int(
+        expected_context.get("n_components", -1)
+    ):  # Require the fitted output dimensionality to match.
         return "loaded PCA fitted component count does not match"  # Reject fitted dimensionality drift.
-    if int(getattr(transformer, "n_features_in_", -1)) != int(expected_context.get("feature_count", -1)):  # Require the fitted input width to match ordered feature provenance.
+    if int(getattr(transformer, "n_features_in_", -1)) != int(
+        expected_context.get("feature_count", -1)
+    ):  # Require the fitted input width to match ordered feature provenance.
         return "loaded PCA input feature count does not match"  # Reject fitted input-width drift.
-    components = getattr(transformer, "components_", None)  # Read the fitted component matrix for structural validation.
-    expected_shape = (int(expected_context.get("n_components", -1)), int(expected_context.get("feature_count", -1)))  # Build the required component matrix shape.
-    if not isinstance(components, np.ndarray) or components.shape != expected_shape:  # Require a complete fitted component matrix.
-        return f"loaded PCA component matrix shape does not match {expected_shape}"  # Reject incomplete or malformed fitted state.
-    if metadata.get("fitted_svd_solver") != getattr(transformer, "_fit_svd_solver", None):  # Require the serialized fitted solver to match metadata.
+    components = getattr(
+        transformer, "components_", None
+    )  # Read the fitted component matrix for structural validation.
+    expected_shape = (
+        int(expected_context.get("n_components", -1)),
+        int(expected_context.get("feature_count", -1)),
+    )  # Build the required component matrix shape.
+    if (
+        not isinstance(components, np.ndarray) or components.shape != expected_shape
+    ):  # Require a complete fitted component matrix.
+        return (  # Reject incomplete or malformed fitted state.
+            f"loaded PCA component matrix shape does not match {expected_shape}"
+        )
+    if metadata.get("fitted_svd_solver") != getattr(
+        transformer, "_fit_svd_solver", None
+    ):  # Require the serialized fitted solver to match metadata.
         return "loaded PCA fitted solver does not match metadata"  # Reject inconsistent fitted-state provenance.
     return None  # Accept the loaded transformer only after structural validation passes.
 
 
-def load_stacking_pca_cache(expected_context: dict, artifact_paths: dict, config: Optional[dict] = None) -> Optional[PCA]:  # Load a fitted PCA transformer only after strict metadata and integrity validation.
+def load_stacking_pca_cache(
+    expected_context: dict, artifact_paths: dict, config: Optional[dict] = None
+) -> Optional[PCA]:  # Load a fitted PCA transformer only after strict metadata and integrity validation.
     """Delegate to :func:`model_artifacts.load_stacking_pca_cache` with the active runtime."""
     return model_artifacts.load_stacking_pca_cache(
-        expected_context, artifact_paths, config, _runtime=sys.modules[__name__],
+        expected_context,
+        artifact_paths,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def save_stacking_pca_cache(transformer: PCA, cache_context: dict, artifact_paths: dict, config: Optional[dict] = None) -> bool:  # Atomically save a fitted PCA transformer and companion provenance metadata.
+def save_stacking_pca_cache(
+    transformer: PCA, cache_context: dict, artifact_paths: dict, config: Optional[dict] = None
+) -> bool:  # Atomically save a fitted PCA transformer and companion provenance metadata.
     """Delegate to :func:`model_artifacts.save_stacking_pca_cache` with the active runtime."""
     return model_artifacts.save_stacking_pca_cache(
-        transformer, cache_context, artifact_paths, config, _runtime=sys.modules[__name__],
+        transformer,
+        cache_context,
+        artifact_paths,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def apply_pca_transformation(X_train_scaled, X_test_scaled, pca_n_components, file_path=None, config=None, feature_names=None, scaler=None, source_files=None, cache_context=None, fit_row_count=None):  # Apply or safely reuse the fitted PCA transformation for one evaluation split.
+def apply_pca_transformation(
+    X_train_scaled,
+    X_test_scaled,
+    pca_n_components,
+    file_path=None,
+    config=None,
+    feature_names=None,
+    scaler=None,
+    source_files=None,
+    cache_context=None,
+    fit_row_count=None,
+):  # Apply or safely reuse the fitted PCA transformation for one evaluation split.
     """Delegate to :func:`preprocessing_pipeline.apply_pca_transformation` with the active runtime."""
     return preprocessing_pipeline.apply_pca_transformation(
-        X_train_scaled, X_test_scaled, pca_n_components, file_path, config, feature_names, scaler,
-        source_files, cache_context, fit_row_count, _runtime=sys.modules[__name__],
+        X_train_scaled,
+        X_test_scaled,
+        pca_n_components,
+        file_path,
+        config,
+        feature_names,
+        scaler,
+        source_files,
+        cache_context,
+        fit_row_count,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -4548,7 +6060,7 @@ def get_feature_subset(X_scaled, features, feature_names):
     :param feature_names: List of all feature names corresponding to columns in X_scaled.
     :return: Tuple of (subset array, list of actual selected feature names)
     """
-    
+
     try:
         return feature_sets.get_feature_subset(X_scaled, features, feature_names, np=np)
     except Exception as e:
@@ -4573,11 +6085,13 @@ def build_array_memory_metadata(prefix: str, array: Any) -> dict:
         metadata[f"{prefix}_shape"] = list(arr.shape)  # Store matrix shape
         metadata[f"{prefix}_dtype"] = str(arr.dtype)  # Store dtype string
         metadata[f"{prefix}_nbytes"] = int(arr.nbytes)  # Store exact byte count
-        metadata[f"{prefix}_nbytes_gb"] = round(arr.nbytes / (1024 ** 3), 4)  # Store byte count in GiB
+        metadata[f"{prefix}_nbytes_gb"] = round(arr.nbytes / (1024**3), 4)  # Store byte count in GiB
         metadata[f"{prefix}_c_contiguous"] = bool(arr.flags.c_contiguous)  # Store C-contiguous flag
         metadata[f"{prefix}_f_contiguous"] = bool(arr.flags.f_contiguous)  # Store F-contiguous flag
         metadata[f"{prefix}_writeable"] = bool(arr.flags.writeable)  # Store writeability flag
-        metadata[f"{prefix}_base_type"] = type(arr.base).__name__ if arr.base is not None else None  # Store base owner type when present
+        metadata[f"{prefix}_base_type"] = (
+            type(arr.base).__name__ if arr.base is not None else None
+        )  # Store base owner type when present
     except Exception as exc:  # Keep diagnostics best-effort
         metadata[f"{prefix}_metadata_error"] = str(exc)  # Report metadata failure without interrupting training
     return metadata  # Return compact array metadata
@@ -4600,60 +6114,75 @@ def get_array_nbytes(array: Any) -> int:
 def resolve_feature_source_spill_base_directory(file: str, config: Optional[dict] = None) -> Path:
     """Delegate to :func:`memory_lifecycle.resolve_feature_source_spill_base_directory` using the active domain dependencies."""
     return memory_lifecycle.resolve_feature_source_spill_base_directory(
-        file, config, _runtime=sys.modules[__name__],
+        file,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_stale_feature_source_directories(base_directory: Path, config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.cleanup_stale_feature_source_directories` using the active domain dependencies."""
     return memory_lifecycle.cleanup_stale_feature_source_directories(
-        base_directory, config, _runtime=sys.modules[__name__],
+        base_directory,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def close_feature_source_memmap(array: Any, array_name: str) -> None:
     """Delegate to :func:`memory_lifecycle.close_feature_source_memmap` using the active domain dependencies."""
     return memory_lifecycle.close_feature_source_memmap(
-        array, array_name, _runtime=sys.modules[__name__],
+        array,
+        array_name,
+        _runtime=sys.modules[__name__],
     )
 
 
 def spill_array_to_memmap(array: Any, temp_dir: str, name: str) -> Tuple[np.memmap, str]:
     """Delegate to :func:`memory_lifecycle.spill_array_to_memmap` using the active domain dependencies."""
     return memory_lifecycle.spill_array_to_memmap(
-        array, temp_dir, name, _runtime=sys.modules[__name__],
+        array,
+        temp_dir,
+        name,
+        _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_feature_source_arrays(feature_source_arrays: Optional[dict], config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.cleanup_feature_source_arrays` using the active domain dependencies."""
     return memory_lifecycle.cleanup_feature_source_arrays(
-        feature_source_arrays, config, _runtime=sys.modules[__name__],
+        feature_source_arrays,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def maybe_spill_feature_source_arrays(feature_source_arrays: dict, file: str, config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.maybe_spill_feature_source_arrays` using the active domain dependencies."""
     return memory_lifecycle.maybe_spill_feature_source_arrays(
-        feature_source_arrays, file, config, _runtime=sys.modules[__name__],
+        feature_source_arrays,
+        file,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_tracked_feature_source_directories(config: Optional[dict] = None) -> None:
     """Delegate to :func:`memory_lifecycle.cleanup_tracked_feature_source_directories` using the active domain dependencies."""
     return memory_lifecycle.cleanup_tracked_feature_source_directories(
-        config, _runtime=sys.modules[__name__],
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def truncate_value(value):
     """
     Format a numeric value to 4 decimal places, or return None if not possible.
-    
+
     :param value: Numeric value
     :return: Formatted string or None
     """
-    
+
     try:
         return numeric_formatting.truncate_value(value)
     except Exception as e:
@@ -4662,7 +6191,23 @@ def truncate_value(value):
         raise
 
 
-def build_stacking_model_artifact_context(dataset_csv_path: str, source_files: List[str], execution_mode_str: str, attack_types_combined: Any, target_column: str, model_name: str, model: Any, feature_set: str, input_feature_names: List[Any], model_feature_names: List[Any], label_classes: List[Any], transformer: Any, hyperparameters_enabled: bool, experiment_run: int = 1, random_state: int = 42) -> dict:
+def build_stacking_model_artifact_context(
+    dataset_csv_path: str,
+    source_files: List[str],
+    execution_mode_str: str,
+    attack_types_combined: Any,
+    target_column: str,
+    model_name: str,
+    model: Any,
+    feature_set: str,
+    input_feature_names: List[Any],
+    model_feature_names: List[Any],
+    label_classes: List[Any],
+    transformer: Any,
+    hyperparameters_enabled: bool,
+    experiment_run: int = 1,
+    random_state: int = 42,
+) -> dict:
     """
     Build the deterministic compatibility identity for one original-trained classifier.
 
@@ -4711,7 +6256,9 @@ def build_stacking_model_artifact_context(dataset_csv_path: str, source_files: L
     )
 
 
-def resolve_stacking_model_artifact_paths(dataset_name: str, dataset_csv_path: str, model_name: str, feature_set: str, artifact_context: dict, config: dict) -> dict:
+def resolve_stacking_model_artifact_paths(
+    dataset_name: str, dataset_csv_path: str, model_name: str, feature_set: str, artifact_context: dict, config: dict
+) -> dict:
     """
     Resolve deterministic dataset-local paths for one classifier artifact.
 
@@ -4725,8 +6272,12 @@ def resolve_stacking_model_artifact_paths(dataset_name: str, dataset_csv_path: s
     """
 
     stacking_output_dir = get_stacking_output_dir(dataset_csv_path, config)
-    models_directory = (Path(stacking_output_dir) / "Models" / re.sub(r'[\\/*?:"<>|]', "_", str(dataset_name))).resolve()
-    artifact_identity = hashlib.sha256(json.dumps(artifact_context, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
+    models_directory = (
+        Path(stacking_output_dir) / "Models" / re.sub(r'[\\/*?:"<>|]', "_", str(dataset_name))
+    ).resolve()
+    artifact_identity = hashlib.sha256(
+        json.dumps(artifact_context, sort_keys=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()
     safe_model_name = re.sub(r'[\\/*?:"<>|]', "_", str(model_name))
     safe_feature_set = re.sub(r'[\\/*?:"<>|]', "_", str(feature_set))
     artifact_base = f"{safe_model_name}__{safe_feature_set}__{artifact_identity[:16]}"
@@ -4778,7 +6329,9 @@ def stacking_model_artifact_pair_is_valid(artifact_paths: dict, artifact_context
         return False  # Treat unreadable pairs as incomplete so they can be safely replaced
 
 
-def cleanup_superseded_stacking_model_artifacts(artifact_paths: dict, artifact_context: dict, config: Optional[dict] = None) -> None:
+def cleanup_superseded_stacking_model_artifacts(
+    artifact_paths: dict, artifact_context: dict, config: Optional[dict] = None
+) -> None:
     """
     Remove temporary classifier files for the exact current artifact identity.
 
@@ -4788,38 +6341,58 @@ def cleanup_superseded_stacking_model_artifacts(artifact_paths: dict, artifact_c
     :return: None.
     """
 
-    models_directory = Path(str(artifact_paths["models_directory"]))  # Restrict cleanup to current dataset model directory.
+    models_directory = Path(
+        str(artifact_paths["models_directory"])
+    )  # Restrict cleanup to current dataset model directory.
     current_metadata_path = Path(str(artifact_paths["metadata_path"]))  # Resolve current full-identity metadata path.
-    for current_path in (Path(str(artifact_paths["model_path"])), current_metadata_path):  # Remove only temporary files for exact current identity.
+    for current_path in (
+        Path(str(artifact_paths["model_path"])),
+        current_metadata_path,
+    ):  # Remove only temporary files for exact current identity.
         for temporary_candidate in models_directory.glob(f".{current_path.name}.*.tmp"):
             try:
                 temporary_candidate.unlink()  # Remove incomplete atomic-write file after exclusive lock acquisition.
             except Exception as exc:
-                print(f"{BackgroundColors.YELLOW}[WARNING] Failed to remove incomplete stacking artifact {temporary_candidate}: {exc}{Style.RESET_ALL}")  # Keep temporary cleanup non-fatal.
+                print(
+                    f"{BackgroundColors.YELLOW}[WARNING] Failed to remove incomplete stacking artifact"
+                    f" {temporary_candidate}: {exc}{Style.RESET_ALL}"
+                )  # Keep temporary cleanup non-fatal.
 
 
 def cleanup_incomplete_stacking_model_transactions(models_directory: str, config: Optional[dict] = None) -> None:
     """Delegate to :func:`model_artifacts.cleanup_incomplete_stacking_model_transactions` with the active runtime."""
     return model_artifacts.cleanup_incomplete_stacking_model_transactions(
-        models_directory, config, _runtime=sys.modules[__name__],
+        models_directory,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-
-
-def should_export_completed_classifier(config: dict, result_entry: dict, confusion_matrix_prefix: Optional[str], *, requires_model_artifact: bool = False) -> bool:
+def should_export_completed_classifier(
+    config: dict, result_entry: dict, confusion_matrix_prefix: Optional[str], *, requires_model_artifact: bool = False
+) -> bool:
     """Call only after the existing primary/backup cache persistence succeeds.
 
     On missing scientific evidence, retain the model for recovery. Never remove
     an existing shared artifact here: another run may have loaded it already.
     """
-    if completed_classifier_requires_retention(config, result_entry.get("experiment_mode", ""), requires_model_artifact=requires_model_artifact):
+    if completed_classifier_requires_retention(
+        config, result_entry.get("experiment_mode", ""), requires_model_artifact=requires_model_artifact
+    ):
         return True
     if not confusion_matrix_prefix:
         print("[MODEL RETENTION] Retaining fitted model: per-run confusion-matrix persistence was not confirmed.")
         return True
     # All new metrics must be present before treating the model as disposable.
-    for metric in ("accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "fpr", "fnr"):
+    for metric in (
+        "accuracy",
+        "weighted_precision",
+        "weighted_recall",
+        "weighted_f1_score",
+        "macro_f1_score",
+        "fpr",
+        "fnr",
+    ):
         value = resolve_result_metric_float(result_entry, metric)
         if value is None or not math.isfinite(value) or not 0 <= value <= 1:
             print(f"[MODEL RETENTION] Retaining fitted model: missing or invalid {metric}.")
@@ -4838,15 +6411,40 @@ def should_export_completed_classifier(config: dict, result_entry: dict, confusi
     except (TypeError, ValueError, KeyError, OverflowError):
         print("[MODEL RETENTION] Retaining fitted model: per-class F1 evidence is missing or invalid.")
         return True
-    print(f"[MODEL RETENTION] No persistent classifier export needed: {format_historical_model_recovery_identity(result_entry)}.")
+    print(
+        "[MODEL RETENTION] No persistent classifier export needed:"
+        f" {format_historical_model_recovery_identity(result_entry)}."
+    )
     return False
 
 
-def export_model_and_scaler(model, scaler, dataset_name, model_name, feature_set=None, dataset_csv_path=None, config=None, artifact_context=None, label_encoder=None, transformer=None, force_replace_incompatible=False):
+def export_model_and_scaler(
+    model,
+    scaler,
+    dataset_name,
+    model_name,
+    feature_set=None,
+    dataset_csv_path=None,
+    config=None,
+    artifact_context=None,
+    label_encoder=None,
+    transformer=None,
+    force_replace_incompatible=False,
+):
     """Delegate to :func:`model_artifacts.export_model_and_scaler` with the active runtime."""
     return model_artifacts.export_model_and_scaler(
-        model, scaler, dataset_name, model_name, feature_set, dataset_csv_path, config, artifact_context,
-        label_encoder, transformer, force_replace_incompatible, _runtime=sys.modules[__name__],
+        model,
+        scaler,
+        dataset_name,
+        model_name,
+        feature_set,
+        dataset_csv_path,
+        config,
+        artifact_context,
+        label_encoder,
+        transformer,
+        force_replace_incompatible,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -4892,70 +6490,224 @@ def compute_classification_metrics(y_true: Any, y_pred: Any, class_labels: Optio
     )
 
 
-def load_existing_model_if_available(model_name, dataset_file, dataset_name, feature_set, artifact_context, config=None):
+def load_existing_model_if_available(
+    model_name, dataset_file, dataset_name, feature_set, artifact_context, config=None
+):
     """Delegate to :func:`model_artifacts.load_existing_model_if_available` with the active runtime."""
     return model_artifacts.load_existing_model_if_available(
-        model_name, dataset_file, dataset_name, feature_set, artifact_context, config,
+        model_name,
+        dataset_file,
+        dataset_name,
+        feature_set,
+        artifact_context,
+        config,
         _runtime=sys.modules[__name__],
     )
 
 
-def evaluate_individual_classifier(model, model_name, X_train, y_train, X_test, y_test, dataset_file=None, scaler=None, feature_names=None, feature_set=None, config=None, phase_metadata=None, training_ram_stats=None, fit_model=True, notification_context=None, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None, precomputed_predictions: Optional[np.ndarray] = None, precomputed_prediction_seconds: float = 0.0, training_eta_callback: Optional[Callable[[str, Optional[float]], None]] = None, estimated_training_seconds: Optional[float] = None, cancellation_checker: Optional[Callable[[], bool]] = None, local_combination_index: Optional[int] = None, local_combination_total: Optional[int] = None, active_workers_callback: Optional[Callable[[], str]] = None, previous_run_duration_label: str = "unavailable", eta_pending_run_experiments_label: str = "unavailable", class_labels: Optional[Any] = None):  # Evaluate one classifier with watcher metadata, RAM statistics, optional bounded predictions, and cooperative cancellation
+def evaluate_individual_classifier(
+    model,
+    model_name,
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    dataset_file=None,
+    scaler=None,
+    feature_names=None,
+    feature_set=None,
+    config=None,
+    phase_metadata=None,
+    training_ram_stats=None,
+    fit_model=True,
+    notification_context=None,
+    hyperparameters_enabled: Optional[bool] = None,
+    augmentation_ratio: Optional[float] = None,
+    precomputed_predictions: Optional[np.ndarray] = None,
+    precomputed_prediction_seconds: float = 0.0,
+    training_eta_callback: Optional[Callable[[str, Optional[float]], None]] = None,
+    estimated_training_seconds: Optional[float] = None,
+    cancellation_checker: Optional[Callable[[], bool]] = None,
+    local_combination_index: Optional[int] = None,
+    local_combination_total: Optional[int] = None,
+    active_workers_callback: Optional[Callable[[], str]] = None,
+    previous_run_duration_label: str = "unavailable",
+    eta_pending_run_experiments_label: str = "unavailable",
+    class_labels: Optional[Any] = None,
+):  # Evaluate one classifier with watcher metadata, RAM statistics, optional bounded predictions, and cooperative cancellation
     """Delegate to :func:`individual_evaluation.evaluate_individual_classifier` using the active domain dependencies."""
     _owned_model = [model]
     del model
     return individual_evaluation.evaluate_individual_classifier(
-        _owned_model, model_name, X_train, y_train, X_test, y_test, dataset_file, scaler, feature_names,
-        feature_set, config, phase_metadata, training_ram_stats, fit_model, notification_context,
-        hyperparameters_enabled, augmentation_ratio, precomputed_predictions, precomputed_prediction_seconds,
-        training_eta_callback, estimated_training_seconds, cancellation_checker, local_combination_index,
-        local_combination_total, active_workers_callback, previous_run_duration_label,
-        eta_pending_run_experiments_label, class_labels, _runtime=sys.modules[__name__],
+        _owned_model,
+        model_name,
+        X_train,
+        y_train,
+        X_test,
+        y_test,
+        dataset_file,
+        scaler,
+        feature_names,
+        feature_set,
+        config,
+        phase_metadata,
+        training_ram_stats,
+        fit_model,
+        notification_context,
+        hyperparameters_enabled,
+        augmentation_ratio,
+        precomputed_predictions,
+        precomputed_prediction_seconds,
+        training_eta_callback,
+        estimated_training_seconds,
+        cancellation_checker,
+        local_combination_index,
+        local_combination_total,
+        active_workers_callback,
+        previous_run_duration_label,
+        eta_pending_run_experiments_label,
+        class_labels,
+        _runtime=sys.modules[__name__],
     )
 
 
-def evaluate_stacking_classifier(model, X_train, y_train, X_test, y_test, config=None, training_ram_stats=None, fit_model=True, notification_context=None, feature_set=None, hyperparameters_enabled: Optional[bool] = None, augmentation_ratio: Optional[float] = None, training_eta_callback: Optional[Callable[[str, Optional[float]], None]] = None, local_combination_index: Optional[int] = None, local_combination_total: Optional[int] = None, previous_run_duration_label: str = "unavailable", eta_pending_run_experiments_label: str = "unavailable", class_labels: Optional[Any] = None, estimated_training_seconds: Optional[float] = None):  # Evaluate stacking with RAM statistics and notification context
+def evaluate_stacking_classifier(
+    model,
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    config=None,
+    training_ram_stats=None,
+    fit_model=True,
+    notification_context=None,
+    feature_set=None,
+    hyperparameters_enabled: Optional[bool] = None,
+    augmentation_ratio: Optional[float] = None,
+    training_eta_callback: Optional[Callable[[str, Optional[float]], None]] = None,
+    local_combination_index: Optional[int] = None,
+    local_combination_total: Optional[int] = None,
+    previous_run_duration_label: str = "unavailable",
+    eta_pending_run_experiments_label: str = "unavailable",
+    class_labels: Optional[Any] = None,
+    estimated_training_seconds: Optional[float] = None,
+):  # Evaluate stacking with RAM statistics and notification context
     """Delegate to :func:`classifier_execution.evaluate_stacking_classifier` with the active runtime."""
     return classifier_execution.evaluate_stacking_classifier(
-        model, X_train, y_train, X_test, y_test, config, training_ram_stats, fit_model, notification_context,
-        feature_set, hyperparameters_enabled, augmentation_ratio, training_eta_callback,
-        local_combination_index, local_combination_total, previous_run_duration_label,
-        eta_pending_run_experiments_label, class_labels, estimated_training_seconds,
+        model,
+        X_train,
+        y_train,
+        X_test,
+        y_test,
+        config,
+        training_ram_stats,
+        fit_model,
+        notification_context,
+        feature_set,
+        hyperparameters_enabled,
+        augmentation_ratio,
+        training_eta_callback,
+        local_combination_index,
+        local_combination_total,
+        previous_run_duration_label,
+        eta_pending_run_experiments_label,
+        class_labels,
+        estimated_training_seconds,
         _runtime=sys.modules[__name__],
     )
 
 
-
-def save_shap_summary_and_bar_plots(shap_values_summary, X_test_sampled, feature_names, output_dir, dataset_name, model_name, max_display, feature_set=None, explainer_name=None, shape_metadata=None, model_class_count=None, config=None):
+def save_shap_summary_and_bar_plots(
+    shap_values_summary,
+    X_test_sampled,
+    feature_names,
+    output_dir,
+    dataset_name,
+    model_name,
+    max_display,
+    feature_set=None,
+    explainer_name=None,
+    shape_metadata=None,
+    model_class_count=None,
+    config=None,
+):
     """Delegate to :func:`explainability_pipeline.save_shap_summary_and_bar_plots` with the active runtime."""
     return explainability_pipeline.save_shap_summary_and_bar_plots(
-        shap_values_summary, X_test_sampled, feature_names, output_dir, dataset_name, model_name,
-        max_display, feature_set, explainer_name, shape_metadata, model_class_count, config,
+        shap_values_summary,
+        X_test_sampled,
+        feature_names,
+        output_dir,
+        dataset_name,
+        model_name,
+        max_display,
+        feature_set,
+        explainer_name,
+        shape_metadata,
+        model_class_count,
+        config,
         _runtime=sys.modules[__name__],
     )
 
 
-
-def generate_shap_explanations(model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, execution_mode, config=None, feature_set=None):
+def generate_shap_explanations(
+    model,
+    X_test,
+    y_test,
+    feature_names,
+    output_dir,
+    model_name,
+    dataset_name,
+    execution_mode,
+    config=None,
+    feature_set=None,
+):
     """Delegate to :func:`explainability_pipeline.generate_shap_explanations` with the active runtime."""
     return explainability_pipeline.generate_shap_explanations(
-        model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, execution_mode, config,
-        feature_set, _runtime=sys.modules[__name__],
-    )
-
-
-def generate_lime_explanations(model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, execution_mode, config=None):
-    """Delegate to :func:`explainability_pipeline.generate_lime_explanations` with the active runtime."""
-    return explainability_pipeline.generate_lime_explanations(
-        model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, execution_mode, config,
+        model,
+        X_test,
+        y_test,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        execution_mode,
+        config,
+        feature_set,
         _runtime=sys.modules[__name__],
     )
 
 
-def generate_permutation_importance(model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, config=None):
+def generate_lime_explanations(
+    model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, execution_mode, config=None
+):
+    """Delegate to :func:`explainability_pipeline.generate_lime_explanations` with the active runtime."""
+    return explainability_pipeline.generate_lime_explanations(
+        model,
+        X_test,
+        y_test,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        execution_mode,
+        config,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def generate_permutation_importance(
+    model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, config=None
+):
     """Delegate to :func:`explainability_pipeline.generate_permutation_importance` with the active runtime."""
     return explainability_pipeline.generate_permutation_importance(
-        model, X_test, y_test, feature_names, output_dir, model_name, dataset_name, config,
+        model,
+        X_test,
+        y_test,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -4963,29 +6715,65 @@ def generate_permutation_importance(model, X_test, y_test, feature_names, output
 def extract_linear_model_importance(model, feature_names, output_dir, model_name, dataset_name, config=None):
     """Delegate to :func:`explainability_pipeline.extract_linear_model_importance` with the active runtime."""
     return explainability_pipeline.extract_linear_model_importance(
-        model, feature_names, output_dir, model_name, dataset_name, config, _runtime=sys.modules[__name__],
+        model,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_tree_based_importance(model, feature_names, output_dir, model_name, dataset_name, config=None):
     """Delegate to :func:`explainability_pipeline.extract_tree_based_importance` with the active runtime."""
     return explainability_pipeline.extract_tree_based_importance(
-        model, feature_names, output_dir, model_name, dataset_name, config, _runtime=sys.modules[__name__],
+        model,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_model_feature_importance(model, feature_names, output_dir, model_name, dataset_name, config=None):
     """Delegate to :func:`explainability_pipeline.extract_model_feature_importance` with the active runtime."""
     return explainability_pipeline.extract_model_feature_importance(
-        model, feature_names, output_dir, model_name, dataset_name, config, _runtime=sys.modules[__name__],
+        model,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def generate_combined_importance_report(shap_result, lime_result, perm_result, model_result, feature_names, output_dir, model_name, dataset_name, config=None):
+def generate_combined_importance_report(
+    shap_result,
+    lime_result,
+    perm_result,
+    model_result,
+    feature_names,
+    output_dir,
+    model_name,
+    dataset_name,
+    config=None,
+):
     """Delegate to :func:`explainability_pipeline.generate_combined_importance_report` with the active runtime."""
     return explainability_pipeline.generate_combined_importance_report(
-        shap_result, lime_result, perm_result, model_result, feature_names, output_dir, model_name,
-        dataset_name, config, _runtime=sys.modules[__name__],
+        shap_result,
+        lime_result,
+        perm_result,
+        model_result,
+        feature_names,
+        output_dir,
+        model_name,
+        dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -5012,9 +6800,9 @@ def get_explainability_dataset_label(input_path: str, execution_mode: str, confi
                 last_part = parts[-1]  # Inspect last segment to determine if it's a filename.
                 is_file_like = "." in last_part  # Heuristic: dot in segment suggests a filename.
                 if is_file_like:
-                    remaining = parts[idx+1:-1]  # Exclude filename from remaining segments.
+                    remaining = parts[idx + 1 : -1]  # Exclude filename from remaining segments.
                 else:
-                    remaining = parts[idx+1:]  # Include all trailing directory parts when no file present.
+                    remaining = parts[idx + 1 :]  # Include all trailing directory parts when no file present.
                 if remaining:  # If there are trailing segments, append them with underscores.
                     label = base + "_" + "_".join([seg for seg in remaining])  # Build final label by joining segments.
         else:
@@ -5024,10 +6812,20 @@ def get_explainability_dataset_label(input_path: str, execution_mode: str, confi
         return Path(input_path).stem  # Fallback to stem on unexpected errors.
 
 
-def run_explainability_pipeline(model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config=None):
+def run_explainability_pipeline(
+    model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config=None
+):
     """Delegate to :func:`explainability_pipeline.run_explainability_pipeline` with the active runtime."""
     return explainability_pipeline.run_explainability_pipeline(
-        model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config,
+        model,
+        model_name,
+        X_test,
+        y_test,
+        feature_names,
+        dataset_file,
+        feature_set,
+        execution_mode,
+        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -5063,7 +6861,9 @@ def copy_explainability_model(model: Any) -> Any:
     return pickle.loads(pickle.dumps(model))  # Snapshot fitted model state before any later refit can mutate it.
 
 
-def snapshot_explainability_inputs(model: Any, X_test: Any, y_test: Any, feature_names: Any, config: dict) -> Tuple[Any, Any, Any, List[Any], dict]:
+def snapshot_explainability_inputs(
+    model: Any, X_test: Any, y_test: Any, feature_names: Any, config: dict
+) -> Tuple[Any, Any, Any, List[Any], dict]:
     """
     Snapshot explainability inputs before dispatching background execution.
 
@@ -5078,12 +6878,32 @@ def snapshot_explainability_inputs(model: Any, X_test: Any, y_test: Any, feature
     model_snapshot = copy_explainability_model(model)  # Snapshot fitted model state for background ownership.
     X_test_snapshot = copy_explainability_value(X_test)  # Copy test feature data before caller reuse or release.
     y_test_snapshot = copy_explainability_value(y_test)  # Copy test labels before caller reuse or release.
-    feature_names_snapshot = list(feature_names) if feature_names is not None else []  # Snapshot feature metadata as an independent list.
-    config_snapshot = pickle.loads(pickle.dumps(config))  # Snapshot configuration so later mutations do not affect queued work.
-    return model_snapshot, X_test_snapshot, y_test_snapshot, feature_names_snapshot, config_snapshot  # Return the detached explainability inputs.
+    feature_names_snapshot = (
+        list(feature_names) if feature_names is not None else []
+    )  # Snapshot feature metadata as an independent list.
+    config_snapshot = pickle.loads(
+        pickle.dumps(config)
+    )  # Snapshot configuration so later mutations do not affect queued work.
+    return (
+        model_snapshot,
+        X_test_snapshot,
+        y_test_snapshot,
+        feature_names_snapshot,
+        config_snapshot,
+    )  # Return the detached explainability inputs.
 
 
-def execute_explainability_job(model: Any, model_name: str, X_test: Any, y_test: Any, feature_names: List[Any], dataset_file: str, feature_set: str, execution_mode: str, config: dict) -> Optional[dict]:
+def execute_explainability_job(
+    model: Any,
+    model_name: str,
+    X_test: Any,
+    y_test: Any,
+    feature_names: List[Any],
+    dataset_file: str,
+    feature_set: str,
+    execution_mode: str,
+    config: dict,
+) -> Optional[dict]:
     """
     Run one explainability job and propagate its failures.
 
@@ -5100,11 +6920,17 @@ def execute_explainability_job(model: Any, model_name: str, X_test: Any, y_test:
     """
 
     try:  # Run the existing explainability implementation under one failure boundary.
-        return run_explainability_pipeline(model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config)  # Run the existing explainability pipeline.
+        return run_explainability_pipeline(
+            model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config
+        )  # Run the existing explainability pipeline.
     except Exception as e:  # Log explainability failure before propagating it.
         print(str(e))  # Print the error through the existing logging path.
-        verbose_output(f"{BackgroundColors.YELLOW}Explainability failed for {model_name}: {e}{Style.RESET_ALL}", config=config)  # Log failure using the existing verbose pattern.
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send failure details through the existing Telegram exception path.
+        verbose_output(
+            f"{BackgroundColors.YELLOW}Explainability failed for {model_name}: {e}{Style.RESET_ALL}", config=config
+        )  # Log failure using the existing verbose pattern.
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send failure details through the existing Telegram exception path.
         raise  # Preserve explainability failure propagation.
 
 
@@ -5117,11 +6943,25 @@ def prepare_explainability_child_config(config: dict) -> dict:
     """
 
     config_snapshot = pickle.loads(pickle.dumps(config))  # Detach configuration before it crosses the process boundary.
-    config_snapshot.setdefault("logging", {})["clean"] = False  # Prevent child logger initialization from truncating the parent log.
+    config_snapshot.setdefault("logging", {})[
+        "clean"
+    ] = False  # Prevent child logger initialization from truncating the parent log.
     return config_snapshot  # Return child-safe configuration snapshot.
 
 
-def run_explainability_process(status_queue: Any, model: Any, model_name: str, X_test: Any, y_test: Any, feature_names: List[Any], dataset_file: str, feature_set: str, execution_mode: str, config: dict, runtime_process_name: Optional[str] = None) -> None:
+def run_explainability_process(
+    status_queue: Any,
+    model: Any,
+    model_name: str,
+    X_test: Any,
+    y_test: Any,
+    feature_names: List[Any],
+    dataset_file: str,
+    feature_set: str,
+    execution_mode: str,
+    config: dict,
+    runtime_process_name: Optional[str] = None,
+) -> None:
     """
     Run explainability inside a child process and report lifecycle status.
 
@@ -5143,18 +6983,46 @@ def run_explainability_process(status_queue: Any, model: Any, model_name: str, X
     retention_lock = None
     try:  # Initialize child-side runtime state before reporting startup.
         retention_lock = acquire_model_retention_session_lock(exclusive=False)
-        if runtime_process_name is not None:  # Re-apply parent-selected runtime title inside spawned explainability children.
-            set_runtime_process_name(runtime_process_name)  # Prevent spawn import fallback names from leaking into htop.
+        if (
+            runtime_process_name is not None
+        ):  # Re-apply parent-selected runtime title inside spawned explainability children.
+            set_runtime_process_name(
+                runtime_process_name
+            )  # Prevent spawn import fallback names from leaking into htop.
         CONFIG = config  # Set child CONFIG so existing fallback logic remains valid.
         if logger is None:  # Initialize child logging only when the child has no logger.
             initialize_logger(config=config)  # Attach child stdout and stderr to the existing log file in append mode.
         setup_telegram_bot(config=config)  # Initialize Telegram in the child when configured.
-        status_queue.put({"status": "started", "pid": os.getpid(), "model_name": model_name, "feature_set": feature_set})  # Confirm successful child startup before heavy explainability begins.
-        result = execute_explainability_job(model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config)  # Run the existing explainability pipeline without reimplementation.
-        result_keys = sorted(result.keys()) if isinstance(result, dict) else []  # Summarize result shape without sending large artifacts through the queue.
-        status_queue.put({"status": "success", "pid": os.getpid(), "model_name": model_name, "feature_set": feature_set, "result_keys": result_keys})  # Report successful explainability completion.
+        status_queue.put(
+            {"status": "started", "pid": os.getpid(), "model_name": model_name, "feature_set": feature_set}
+        )  # Confirm successful child startup before heavy explainability begins.
+        result = execute_explainability_job(
+            model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config
+        )  # Run the existing explainability pipeline without reimplementation.
+        result_keys = (
+            sorted(result.keys()) if isinstance(result, dict) else []
+        )  # Summarize result shape without sending large artifacts through the queue.
+        status_queue.put(
+            {
+                "status": "success",
+                "pid": os.getpid(),
+                "model_name": model_name,
+                "feature_set": feature_set,
+                "result_keys": result_keys,
+            }
+        )  # Report successful explainability completion.
     except BaseException as e:  # Report any child failure before preserving the nonzero exit.
-        status_queue.put({"status": "failure", "pid": os.getpid(), "model_name": model_name, "feature_set": feature_set, "exception_type": type(e).__name__, "message": str(e), "traceback": traceback.format_exc()})  # Send structured child failure details to the parent.
+        status_queue.put(
+            {
+                "status": "failure",
+                "pid": os.getpid(),
+                "model_name": model_name,
+                "feature_set": feature_set,
+                "exception_type": type(e).__name__,
+                "message": str(e),
+                "traceback": traceback.format_exc(),
+            }
+        )  # Send structured child failure details to the parent.
         try:  # Preserve existing Telegram exception reporting for child failures.
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify Telegram about the child failure.
         except Exception:  # Avoid masking the original child failure during notification.
@@ -5191,44 +7059,95 @@ def drain_explainability_status_queue(status_queue: Any) -> List[dict]:
 def await_explainability_process_start(process_record: dict, timeout_seconds: float, config: Optional[dict]) -> dict:
     """Delegate to :func:`explainability_pipeline.await_explainability_process_start` with the active runtime."""
     return explainability_pipeline.await_explainability_process_start(
-        process_record, timeout_seconds, config, _runtime=sys.modules[__name__],
+        process_record,
+        timeout_seconds,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def finalize_explainability_process_record(process_record: dict, config: Optional[dict], terminate: bool) -> None:
     """Delegate to :func:`explainability_pipeline.finalize_explainability_process_record` with the active runtime."""
     return explainability_pipeline.finalize_explainability_process_record(
-        process_record, config, terminate, _runtime=sys.modules[__name__],
+        process_record,
+        config,
+        terminate,
+        _runtime=sys.modules[__name__],
     )
 
 
 def reap_finished_explainability_processes(config: Optional[dict] = None) -> None:
     """Delegate to :func:`explainability_pipeline.reap_finished_explainability_processes` with the active runtime."""
     return explainability_pipeline.reap_finished_explainability_processes(
-        config, _runtime=sys.modules[__name__],
-    )
-
-
-def start_explainability_process(model: Any, model_name: str, X_test: Any, y_test: Any, feature_names: Any, dataset_file: str, feature_set: str, execution_mode: str, config: dict) -> dict:
-    """Delegate to :func:`explainability_pipeline.start_explainability_process` with the active runtime."""
-    return explainability_pipeline.start_explainability_process(
-        model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config,
+        config,
         _runtime=sys.modules[__name__],
     )
 
 
-def schedule_explainability_job(model: Any, model_name: str, X_test: Any, y_test: Any, feature_names: Any, dataset_file: str, feature_set: str, execution_mode: str, config: Optional[dict], experiment_mode: str, hyperparameters_enabled: bool, training_ram_stats: Optional[dict] = None) -> Optional[dict]:
+def start_explainability_process(
+    model: Any,
+    model_name: str,
+    X_test: Any,
+    y_test: Any,
+    feature_names: Any,
+    dataset_file: str,
+    feature_set: str,
+    execution_mode: str,
+    config: dict,
+) -> dict:
+    """Delegate to :func:`explainability_pipeline.start_explainability_process` with the active runtime."""
+    return explainability_pipeline.start_explainability_process(
+        model,
+        model_name,
+        X_test,
+        y_test,
+        feature_names,
+        dataset_file,
+        feature_set,
+        execution_mode,
+        config,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def schedule_explainability_job(
+    model: Any,
+    model_name: str,
+    X_test: Any,
+    y_test: Any,
+    feature_names: Any,
+    dataset_file: str,
+    feature_set: str,
+    execution_mode: str,
+    config: Optional[dict],
+    experiment_mode: str,
+    hyperparameters_enabled: bool,
+    training_ram_stats: Optional[dict] = None,
+) -> Optional[dict]:
     """Delegate to :func:`explainability_pipeline.schedule_explainability_job` with the active runtime."""
     return explainability_pipeline.schedule_explainability_job(
-        model, model_name, X_test, y_test, feature_names, dataset_file, feature_set, execution_mode, config,
-        experiment_mode, hyperparameters_enabled, training_ram_stats, _runtime=sys.modules[__name__],
+        model,
+        model_name,
+        X_test,
+        y_test,
+        feature_names,
+        dataset_file,
+        feature_set,
+        execution_mode,
+        config,
+        experiment_mode,
+        hyperparameters_enabled,
+        training_ram_stats,
+        _runtime=sys.modules[__name__],
     )
 
 
 def finalize_pending_explainability_jobs(config: Optional[dict] = None, terminate: bool = False) -> None:
     """Delegate to :func:`explainability_pipeline.finalize_pending_explainability_jobs` with the active runtime."""
     return explainability_pipeline.finalize_pending_explainability_jobs(
-        config, terminate, _runtime=sys.modules[__name__],
+        config,
+        terminate,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -5239,11 +7158,9 @@ def get_hardware_specifications():
 
     :return: Dictionary with keys: cpu_model, cores, ram_gb, os
     """
-    
+
     try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}"
-        )
+        verbose_output(f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}")
         return run_metadata.get_hardware_specifications(psutil, platform, subprocess)
     except Exception as e:
         print(str(e))
@@ -5261,7 +7178,7 @@ def add_hardware_column(df, columns_order, column_name="Hardware"):
     :param column_name: hardware column name to add (default: "Hardware")
     :return: None
     """
-    
+
     try:
         if column_name not in df.columns:
             df[column_name] = run_metadata.current_hardware(get_hardware_specifications)
@@ -5271,7 +7188,7 @@ def add_hardware_column(df, columns_order, column_name="Hardware"):
                 (columns_order.index("elapsed_time_s") + 1) if "elapsed_time_s" in columns_order else len(columns_order)
             )  # Determine insertion index
             columns_order.insert(insert_idx, column_name)  # Insert hardware column into the desired position
-            
+
         return df  # Return the modified DataFrame
     except Exception as e:
         print(str(e))
@@ -5314,7 +7231,9 @@ def store_runtime_phase_value(config: Optional[dict], section_name: str, key: st
     runtime_seconds = coerce_runtime_seconds(value)  # Normalize value through the shared runtime parser.
     if runtime_seconds is None:  # Leave prior values untouched when source timing is unavailable.
         return  # Return without recording unavailable timing.
-    config.setdefault("stacking", {}).setdefault(section_name, {})[str(key)] = runtime_seconds  # Store current context timing under the caller key.
+    config.setdefault("stacking", {}).setdefault(section_name, {})[
+        str(key)
+    ] = runtime_seconds  # Store current context timing under the caller key.
 
 
 def read_runtime_phase_value(config: Optional[dict], section_name: str, key: str) -> Optional[float]:
@@ -5329,7 +7248,9 @@ def read_runtime_phase_value(config: Optional[dict], section_name: str, key: str
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
-    value = config.get("stacking", {}).get(section_name, {}).get(str(key), None)  # Read stored runtime value for this key.
+    value = (
+        config.get("stacking", {}).get(section_name, {}).get(str(key), None)
+    )  # Read stored runtime value for this key.
     return coerce_runtime_seconds(value)  # Return normalized runtime seconds.
 
 
@@ -5382,7 +7303,9 @@ def record_feature_selection_runtime(config: Optional[dict], feature_set_name: s
     :return: None.
     """
 
-    store_runtime_phase_value(config, "feature_selection_runtime_s_by_feature_set", feature_set_runtime_key(feature_set_name), value)  # Store feature-selection timing for current dataset context.
+    store_runtime_phase_value(
+        config, "feature_selection_runtime_s_by_feature_set", feature_set_runtime_key(feature_set_name), value
+    )  # Store feature-selection timing for current dataset context.
 
 
 def read_feature_selection_runtime(config: Optional[dict], feature_set_name: str) -> Optional[float]:
@@ -5396,10 +7319,14 @@ def read_feature_selection_runtime(config: Optional[dict], feature_set_name: str
 
     if feature_set_runtime_key(feature_set_name) == "full":  # Full features require no feature-selection artifact.
         return 0.0  # Return exact zero for full-feature mode.
-    return read_runtime_phase_value(config, "feature_selection_runtime_s_by_feature_set", feature_set_runtime_key(feature_set_name))  # Read selected artifact timing.
+    return read_runtime_phase_value(
+        config, "feature_selection_runtime_s_by_feature_set", feature_set_runtime_key(feature_set_name)
+    )  # Read selected artifact timing.
 
 
-def read_hyperparameter_runtime(config: Optional[dict], model_name: str, hyperparameters_enabled: bool, feature_set_name: Optional[str] = None) -> Optional[float]:
+def read_hyperparameter_runtime(
+    config: Optional[dict], model_name: str, hyperparameters_enabled: bool, feature_set_name: Optional[str] = None
+) -> Optional[float]:
     """
     Read hyperparameter optimization runtime for one classifier.
 
@@ -5420,15 +7347,23 @@ def read_hyperparameter_runtime(config: Optional[dict], model_name: str, hyperpa
             values = [value for name, value in runtime_map.items() if name != "SVM"]
             return sum(values) if values and all(value is not None for value in values) else None
         return coerce_runtime_seconds(runtime_map.get(model_name))
-    runtime_map = config.get("stacking", {}).get("hyperparameter_optimization_runtime_s_by_model", {})  # Read timing values captured from matched HP rows.
-    runtime_seconds = coerce_runtime_seconds(runtime_map.get(model_name, None))  # Prefer exact configured classifier name.
+    runtime_map = config.get("stacking", {}).get(
+        "hyperparameter_optimization_runtime_s_by_model", {}
+    )  # Read timing values captured from matched HP rows.
+    runtime_seconds = coerce_runtime_seconds(
+        runtime_map.get(model_name, None)
+    )  # Prefer exact configured classifier name.
     if runtime_seconds is not None:  # Return exact-name timing when present.
         return runtime_seconds  # Return matched HP timing.
-    lower_matches = [key for key in runtime_map.keys() if str(key).lower() == str(model_name).lower()]  # Reuse existing case-insensitive model matching.
+    lower_matches = [
+        key for key in runtime_map.keys() if str(key).lower() == str(model_name).lower()
+    ]  # Reuse existing case-insensitive model matching.
     if lower_matches:  # Use first case-insensitive timing match.
         return coerce_runtime_seconds(runtime_map.get(lower_matches[0], None))  # Return case-insensitive HP timing.
     normalized_model_name = normalize(model_name)  # Reuse existing normalized classifier matching.
-    normalized_matches = [key for key in runtime_map.keys() if normalize(key) == normalized_model_name]  # Reuse existing alphanumeric model matching.
+    normalized_matches = [
+        key for key in runtime_map.keys() if normalize(key) == normalized_model_name
+    ]  # Reuse existing alphanumeric model matching.
     if normalized_matches:  # Use first normalized timing match.
         return coerce_runtime_seconds(runtime_map.get(normalized_matches[0], None))  # Return normalized HP timing.
     return None  # Return unavailable timing when no matched HP row supplied it.
@@ -5446,7 +7381,14 @@ def read_preprocessing_runtime(config: Optional[dict], preprocessing_time_s: Opt
     return coerce_runtime_seconds(preprocessing_time_s)  # Return only the measured current preprocessing boundary.
 
 
-def build_runtime_phase_fields(config: Optional[dict], feature_set_name: str, model_name: str, hyperparameters_enabled: bool, preprocessing_time_s: Optional[float], training_ram_stats: Optional[dict]) -> dict:
+def build_runtime_phase_fields(
+    config: Optional[dict],
+    feature_set_name: str,
+    model_name: str,
+    hyperparameters_enabled: bool,
+    preprocessing_time_s: Optional[float],
+    training_ram_stats: Optional[dict],
+) -> dict:
     """
     Build phase-separated runtime fields for one result row.
 
@@ -5464,11 +7406,21 @@ def build_runtime_phase_fields(config: Optional[dict], feature_set_name: str, mo
     sources = result_sources(config, feature_set_name, model_name, hyperparameters_enabled)
     return {  # Build all phase fields in canonical result names.
         **({"hpo_parameter_sources": sources} if sources else {}),
-        "preprocessing_time_s": read_preprocessing_runtime(config, preprocessing_time_s),  # Use current preprocessing timing only.
-        "feature_selection_time_s": read_feature_selection_runtime(config, feature_set_name),  # Use exact selected feature artifact timing when known.
-        "hyperparameter_optimization_time_s": read_hyperparameter_runtime(config, model_name, hyperparameters_enabled, feature_set_name),  # Use exact matched HP artifact timing when known.
-        "training_time_s": coerce_runtime_seconds(runtime_stats.get("training_time_s", None)),  # Use direct fit timing from evaluator.
-        "inference_time_s": coerce_runtime_seconds(runtime_stats.get("inference_time_s", None)),  # Use direct prediction timing from evaluator.
+        "preprocessing_time_s": read_preprocessing_runtime(
+            config, preprocessing_time_s
+        ),  # Use current preprocessing timing only.
+        "feature_selection_time_s": read_feature_selection_runtime(
+            config, feature_set_name
+        ),  # Use exact selected feature artifact timing when known.
+        "hyperparameter_optimization_time_s": read_hyperparameter_runtime(
+            config, model_name, hyperparameters_enabled, feature_set_name
+        ),  # Use exact matched HP artifact timing when known.
+        "training_time_s": coerce_runtime_seconds(
+            runtime_stats.get("training_time_s", None)
+        ),  # Use direct fit timing from evaluator.
+        "inference_time_s": coerce_runtime_seconds(
+            runtime_stats.get("inference_time_s", None)
+        ),  # Use direct prediction timing from evaluator.
     }  # Return phase runtime mapping.
 
 
@@ -5488,26 +7440,50 @@ def export_feature_artifacts(df, file_path_obj, stacking_dir, config=None):
             config = CONFIG  # Use global CONFIG
 
         try:  # Attempt feature usage aggregation
-            feature_counts_df = aggregate_feature_usage(df, None)  # Aggregate feature usage from results DataFrame (None uses config)
+            feature_counts_df = aggregate_feature_usage(
+                df, None
+            )  # Aggregate feature usage from results DataFrame (None uses config)
         except ValueError as ve:
-            print(f"{BackgroundColors.YELLOW}No features to aggregate: {ve}{Style.RESET_ALL}")  # Warn when no feature columns are present
+            print(
+                f"{BackgroundColors.YELLOW}No features to aggregate: {ve}{Style.RESET_ALL}"
+            )  # Warn when no feature columns are present
             feature_counts_df = pd.DataFrame()  # Provide empty DataFrame to proceed without crashing
         except Exception as e:
-            print(f"{BackgroundColors.RED}Feature aggregation failed: {e}{Style.RESET_ALL}")  # Log aggregation failure for debugging
+            print(
+                f"{BackgroundColors.RED}Feature aggregation failed: {e}{Style.RESET_ALL}"
+            )  # Log aggregation failure for debugging
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send aggregation error via Telegram
             feature_counts_df = pd.DataFrame()  # Provide empty DataFrame to allow downstream code to continue
 
         try:  # Attempt to export top-features CSV and heatmap
-            path_is_directory = resolve_path_represents_directory(str(file_path_obj))  # Resolve whether artifact identity comes from a directory.
-            dataset_base = build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(file_path_obj), True)) if path_is_directory else file_path_obj.stem  # Resolve artifact filename identity by path scope.
+            path_is_directory = resolve_path_represents_directory(
+                str(file_path_obj)
+            )  # Resolve whether artifact identity comes from a directory.
+            dataset_base = (
+                build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(file_path_obj), True))
+                if path_is_directory
+                else file_path_obj.stem
+            )  # Resolve artifact filename identity by path scope.
             experiment_run = get_current_experiment_run(config)  # Resolve run metadata for feature artifacts.
-            top_csv = stacking_dir / f"{dataset_base}_top_features_Run_{experiment_run}.csv"  # Build path for top-features CSV
-            top_png = stacking_dir / f"{dataset_base}_top_features_Run_{experiment_run}.png"  # Build path for feature usage heatmap
-            export_top_features_csv(feature_counts_df, str(top_csv), dataset_file=str(file_path_obj))  # Export aggregated feature counts to CSV
-            generate_feature_usage_heatmap(feature_counts_df, str(top_png), dataset_file=str(file_path_obj))  # Generate heatmap PNG of feature usage frequencies
+            top_csv = (
+                stacking_dir / f"{dataset_base}_top_features_Run_{experiment_run}.csv"
+            )  # Build path for top-features CSV
+            top_png = (
+                stacking_dir / f"{dataset_base}_top_features_Run_{experiment_run}.png"
+            )  # Build path for feature usage heatmap
+            export_top_features_csv(
+                feature_counts_df, str(top_csv), dataset_file=str(file_path_obj)
+            )  # Export aggregated feature counts to CSV
+            generate_feature_usage_heatmap(
+                feature_counts_df, str(top_png), dataset_file=str(file_path_obj)
+            )  # Generate heatmap PNG of feature usage frequencies
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to export top-features CSV or heatmap: {e}{Style.RESET_ALL}")  # Log export failure details
-            send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram but do not interrupt main flow
+            print(
+                f"{BackgroundColors.RED}Failed to export top-features CSV or heatmap: {e}{Style.RESET_ALL}"
+            )  # Log export failure details
+            send_exception_via_telegram(
+                type(e), e, e.__traceback__
+            )  # Notify via Telegram but do not interrupt main flow
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -5526,8 +7502,14 @@ def get_stacking_results_csv_columns(config: Optional[dict] = None) -> List[str]
         config = CONFIG  # Assign the global configuration reference.
 
     configured_columns = config.get("stacking", {}).get("results_csv_columns")
-    columns = list(configured_columns) if isinstance(configured_columns, list) and configured_columns else list(get_default_stacking_config()["results_csv_columns"])
-    if (config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")) and "hpo_parameter_sources" not in columns:
+    columns = (
+        list(configured_columns)
+        if isinstance(configured_columns, list) and configured_columns
+        else list(get_default_stacking_config()["results_csv_columns"])
+    )
+    if (
+        config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
+    ) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     return columns
 
@@ -5544,8 +7526,14 @@ def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
         config = CONFIG  # Assign the global configuration reference.
 
     configured_columns = config.get("stacking", {}).get("cache_results_csv_columns")
-    columns = list(configured_columns) if isinstance(configured_columns, list) and configured_columns else list(get_default_stacking_config()["cache_results_csv_columns"])
-    if (config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")) and "hpo_parameter_sources" not in columns:
+    columns = (
+        list(configured_columns)
+        if isinstance(configured_columns, list) and configured_columns
+        else list(get_default_stacking_config()["cache_results_csv_columns"])
+    )
+    if (
+        config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
+    ) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     return columns
 
@@ -5569,7 +7557,7 @@ def result_file_schema_is_current(
         if legacy_columns.intersection(columns):  # Reject persisted legacy metric names.
             return False  # Require persisted canonical names only.
         if allow_additional_columns:  # Preserve legitimate final-result extension columns after configured fields.
-            return columns[:len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
+            return columns[: len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
         return columns == expected_columns  # Require exact cache schema ordering.
     except Exception:  # Let normal validation report unreadable or malformed files.
         return False  # Treat unreadable headers as noncanonical.
@@ -5651,7 +7639,9 @@ def serialize_effective_estimator_parameters(model: Any) -> str:
     )
 
 
-def serialize_result_hyperparameters(model_name: str, hyperparams_map: Optional[dict] = None, effective_hyperparameters: Any = None) -> Optional[str]:
+def serialize_result_hyperparameters(
+    model_name: str, hyperparams_map: Optional[dict] = None, effective_hyperparameters: Any = None
+) -> Optional[str]:
     """
     Serialize row hyperparameters from the evaluated estimator or applied mapping.
 
@@ -5704,10 +7694,14 @@ def resolve_persisted_feature_selection_enabled(feature_set: Any, feature_select
     if str(feature_set or "").strip().lower() == "full features":  # Detect the all-feature baseline mode.
         return False  # Full Features does not apply a selection strategy.
 
-    return resolve_boolean_value(feature_selection_enabled, False)  # Preserve normalized caller semantics for non-baseline feature sets.
+    return resolve_boolean_value(
+        feature_selection_enabled, False
+    )  # Preserve normalized caller semantics for non-baseline feature sets.
 
 
-def resolve_persisted_data_augmentation_enabled(experiment_mode: Any, augmentation_ratio: Any, data_augmentation_enabled: Any) -> bool:
+def resolve_persisted_data_augmentation_enabled(
+    experiment_mode: Any, augmentation_ratio: Any, data_augmentation_enabled: Any
+) -> bool:
     """
     Resolve row-level data-augmentation metadata.
 
@@ -5721,16 +7715,26 @@ def resolve_persisted_data_augmentation_enabled(experiment_mode: Any, augmentati
     if normalized_mode == "original_only":  # Detect baseline rows explicitly.
         return False  # Baseline rows do not use generated data.
 
-    if normalized_mode in ("original_plus_augmented", "original_training_augmented_testing", "original_training_augmented_training"):  # Detect legacy and current augmentation rows.
+    if normalized_mode in (
+        "original_plus_augmented",
+        "original_training_augmented_testing",
+        "original_training_augmented_training",
+    ):  # Detect legacy and current augmentation rows.
         return True  # Augmented rows use generated data.
 
-    resolved_ratio = resolve_persisted_augmentation_ratio(experiment_mode, augmentation_ratio)  # Resolve ratio for legacy rows without explicit mode.
+    resolved_ratio = resolve_persisted_augmentation_ratio(
+        experiment_mode, augmentation_ratio
+    )  # Resolve ratio for legacy rows without explicit mode.
     try:  # Interpret numeric legacy ratios when mode metadata is unavailable.
-        ratio_active = float(resolved_ratio) > 0.0 if has_serialized_value(resolved_ratio) else False  # Treat only positive numeric ratios as augmented.
+        ratio_active = (
+            float(resolved_ratio) > 0.0 if has_serialized_value(resolved_ratio) else False
+        )  # Treat only positive numeric ratios as augmented.
     except Exception:  # Fall back to payload presence for non-numeric legacy ratios.
         ratio_active = has_serialized_value(resolved_ratio)  # Treat meaningful legacy ratio payload as augmented.
 
-    return resolve_boolean_value(data_augmentation_enabled, ratio_active)  # Preserve explicit flag when recognized, otherwise use ratio-derived semantics.
+    return resolve_boolean_value(
+        data_augmentation_enabled, ratio_active
+    )  # Preserve explicit flag when recognized, otherwise use ratio-derived semantics.
 
 
 def reorder_and_annotate_dataframe(df, config=None):
@@ -5746,10 +7750,16 @@ def reorder_and_annotate_dataframe(df, config=None):
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        column_order = get_stacking_results_csv_columns(config)  # Resolve the final results column order from configuration.
+        column_order = get_stacking_results_csv_columns(
+            config
+        )  # Resolve the final results column order from configuration.
         df = add_hardware_column(df, column_order)  # Populate the hardware column before the final ordering pass.
-        existing_columns = [col for col in column_order if col in df.columns]  # Select configured columns that exist in the DataFrame.
-        df = df[existing_columns + [c for c in df.columns if c not in existing_columns]]  # Reorder configured columns first and preserve any extra columns after them.
+        existing_columns = [
+            col for col in column_order if col in df.columns
+        ]  # Select configured columns that exist in the DataFrame.
+        df = df[
+            existing_columns + [c for c in df.columns if c not in existing_columns]
+        ]  # Reorder configured columns first and preserve any extra columns after them.
 
         return df  # Return the reordered and annotated DataFrame
     except Exception as e:
@@ -5788,7 +7798,10 @@ def flatten_and_serialize_results(results_list):
 def save_stacking_results(csv_path, results_list, config=None):
     """Delegate to :func:`reporting_pipeline.save_stacking_results` with the active runtime."""
     return reporting_pipeline.save_stacking_results(
-        csv_path, results_list, config, _runtime=sys.modules[__name__],
+        csv_path,
+        results_list,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -5802,59 +7815,84 @@ def get_cache_file_path(csv_path, config=None, experiment_run: Optional[int] = N
     :param legacy: Whether to return the unsuffixed legacy cache filename
     :return: Path to the cache file
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Generating cache file path for: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Generating cache file path for:"
+            f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
-        run_index = get_current_experiment_run(config) if experiment_run is None else validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Resolve the active run index.
+        run_index = (
+            get_current_experiment_run(config)
+            if experiment_run is None
+            else validate_experiment_runs(experiment_run, "stacking.experiment_run")
+        )  # Resolve the active run index.
         cache_prefix = config.get("stacking", {}).get("cache_prefix", "CACHE_")  # Get cache prefix from config
-        cache_results_subdir = config.get("stacking", {}).get("cache_results_subdir", "Cache_Results")  # Get cache results subdirectory from config
-        path_is_directory = resolve_path_represents_directory(str(csv_path))  # Resolve whether cache identity comes from a directory.
+        cache_results_subdir = config.get("stacking", {}).get(
+            "cache_results_subdir", "Cache_Results"
+        )  # Get cache results subdirectory from config
+        path_is_directory = resolve_path_represents_directory(
+            str(csv_path)
+        )  # Resolve whether cache identity comes from a directory.
         if path_is_directory:  # Use directory identity for combined-files cache names.
-            dataset_identity = resolve_canonical_dataset_identity(str(csv_path), True)  # Resolve canonical directory identity.
-            dataset_name = build_filename_safe_dataset_identity(dataset_identity)  # Build filename-safe directory identity.
-            cache_filename_prefix = f"{cache_prefix.rstrip('_-')}-"  # Use hyphen delimiter for path-derived cache identity.
+            dataset_identity = resolve_canonical_dataset_identity(
+                str(csv_path), True
+            )  # Resolve canonical directory identity.
+            dataset_name = build_filename_safe_dataset_identity(
+                dataset_identity
+            )  # Build filename-safe directory identity.
+            cache_filename_prefix = (  # Use hyphen delimiter for path-derived cache identity.
+                f"{cache_prefix.rstrip('_-')}-"
+            )
         else:  # Preserve single-file cache naming behavior.
             dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Get base dataset name.
             cache_filename_prefix = cache_prefix  # Preserve configured single-file cache prefix.
-        stacking_output_dir = get_stacking_output_dir(csv_path, config)  # Get stacking results directory from config-aware path resolver
-        output_dir = os.path.join(stacking_output_dir, cache_results_subdir)  # Build cache directory inside the stacking results directory
+        stacking_output_dir = get_stacking_output_dir(
+            csv_path, config
+        )  # Get stacking results directory from config-aware path resolver
+        output_dir = os.path.join(
+            stacking_output_dir, cache_results_subdir
+        )  # Build cache directory inside the stacking results directory
 
-        validate_output_path(stacking_output_dir, str(Path(output_dir).resolve()))  # Verify cache directory is within the stacking results directory to prevent directory traversal
+        validate_output_path(
+            stacking_output_dir, str(Path(output_dir).resolve())
+        )  # Verify cache directory is within the stacking results directory to prevent directory traversal
         os.makedirs(output_dir, exist_ok=True)  # Ensure the cache directory exists
-        cache_filename = build_experiment_run_filename(f"{cache_filename_prefix}{dataset_name}-Stacking_Classifiers_Results.csv", run_index, legacy=legacy)  # Build run-specific cache filename.
+        cache_filename = build_experiment_run_filename(
+            f"{cache_filename_prefix}{dataset_name}-Stacking_Classifiers_Results.csv", run_index, legacy=legacy
+        )  # Build run-specific cache filename.
         cache_path = os.path.join(output_dir, cache_filename)  # Full cache file path
 
         return cache_path  # Return the cache file path
     except Exception as e:  # Catch any unexpected exceptions during cache path generation
         print(str(e))  # Log the error message for debugging
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send the exception details via Telegram for monitoring
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send the exception details via Telegram for monitoring
         raise  # Re-raise the exception to allow upstream handling if necessary
 
 
 def safe_load_json(val):
     """
     Safely load a JSON string if it's a string, otherwise return the value as is.
-    
+
     :param val: The value to load as JSON if it's a string
     :return: The loaded JSON object if val is a string, None if val is Na
     """
-    
+
     if pd.isna(val):  # Verify value is NaN before returning None
         return None  # Return None for NaN values
-    
+
     if isinstance(val, str):  # If the value is a string, attempt to parse it as JSON
         try:  # Try to load the string as JSON
             return json.loads(val)  # Return the loaded JSON object
         except Exception:  # If parsing fails, return the original string value
             return val  # Return the original value if it's a string but not valid JSON
-    
+
     return val  # For non-string values, return as is
 
 
@@ -5883,7 +7921,8 @@ def get_cache_lock_path(cache_path: str) -> str:
 def get_cache_thread_lock(cache_path: str) -> Any:
     """Delegate to :func:`cache_storage.get_cache_thread_lock` with the active runtime."""
     return cache_storage.get_cache_thread_lock(
-        cache_path, _runtime=sys.modules[__name__],
+        cache_path,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -5891,7 +7930,9 @@ def get_cache_thread_lock(cache_path: str) -> Any:
 def cache_file_lock(cache_path: str, exclusive: bool = True) -> Any:
     """Delegate to :func:`cache_storage.cache_file_lock` with the active runtime."""
     yield from cache_storage.cache_file_lock(
-        cache_path, exclusive, _runtime=sys.modules[__name__],
+        cache_path,
+        exclusive,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -5918,42 +7959,76 @@ def deserialize_cache_dataframe(df_cache: pd.DataFrame) -> dict:
     )
 
 
-def read_validated_cache_file(cache_path: str, config: Optional[dict] = None, expected_experiment_run: Optional[int] = None) -> Tuple[pd.DataFrame, dict]:
+def read_validated_cache_file(
+    cache_path: str, config: Optional[dict] = None, expected_experiment_run: Optional[int] = None
+) -> Tuple[pd.DataFrame, dict]:
     """Delegate to :func:`cache_storage.read_validated_cache_file` with the active runtime."""
     return cache_storage.read_validated_cache_file(
-        cache_path, config, expected_experiment_run, _runtime=sys.modules[__name__],
+        cache_path,
+        config,
+        expected_experiment_run,
+        _runtime=sys.modules[__name__],
     )
 
 
-def merge_valid_cache_snapshots(primary_df: Optional[pd.DataFrame], backup_df: Optional[pd.DataFrame], config: Optional[dict] = None, expected_experiment_run: Optional[int] = None, source_path: str = "cache snapshots") -> Tuple[pd.DataFrame, dict]:
+def merge_valid_cache_snapshots(
+    primary_df: Optional[pd.DataFrame],
+    backup_df: Optional[pd.DataFrame],
+    config: Optional[dict] = None,
+    expected_experiment_run: Optional[int] = None,
+    source_path: str = "cache snapshots",
+) -> Tuple[pd.DataFrame, dict]:
     """Delegate to :func:`cache_storage.merge_valid_cache_snapshots` with the active runtime."""
     return cache_storage.merge_valid_cache_snapshots(
-        primary_df, backup_df, config, expected_experiment_run, source_path, _runtime=sys.modules[__name__],
+        primary_df,
+        backup_df,
+        config,
+        expected_experiment_run,
+        source_path,
+        _runtime=sys.modules[__name__],
     )
 
 
 def migrate_legacy_cache_file_for_run(csv_path: str, config: Optional[dict] = None) -> None:
     """Delegate to :func:`cache_storage.migrate_legacy_cache_file_for_run` with the active runtime."""
     return cache_storage.migrate_legacy_cache_file_for_run(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def load_cache_results(csv_path, config=None, notify_discovery: bool = True):  # Load cache rows with optional operator discovery notification.
+def load_cache_results(
+    csv_path, config=None, notify_discovery: bool = True
+):  # Load cache rows with optional operator discovery notification.
     """Delegate to :func:`cache_storage.load_cache_results` with the active runtime."""
     return cache_storage.load_cache_results(
-        csv_path, config, notify_discovery, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        notify_discovery,
+        _runtime=sys.modules[__name__],
     )
 
 
 def remove_cache_file(csv_path, config=None):
     """Delegate to :func:`cache_storage.remove_cache_file` with the active runtime."""
     return cache_storage.remove_cache_file(
-        csv_path, config, _runtime=sys.modules[__name__],
+        csv_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_resume_cache_key(execution_mode_str: str, data_source_label: str, experiment_mode: str, augmentation_ratio, attack_types_combined, feature_set: str, model_name: str, hyperparameters_enabled: bool = False) -> tuple:
+def build_resume_cache_key(
+    execution_mode_str: str,
+    data_source_label: str,
+    experiment_mode: str,
+    augmentation_ratio,
+    attack_types_combined,
+    feature_set: str,
+    model_name: str,
+    hyperparameters_enabled: bool = False,
+) -> tuple:
     """
     Build a deterministic, collision-free resume cache key for one evaluation unit.
 
@@ -5968,14 +8043,35 @@ def build_resume_cache_key(execution_mode_str: str, data_source_label: str, expe
     """
 
     try:  # Build a deterministic cache key tuple from all relevant dimensions, using JSON serialization for complex fields to ensure hashability and uniqueness
-        attack_key = json.dumps(sorted(str(a) for a in attack_types_combined), sort_keys=True) if attack_types_combined else "None"  # Serialize attack types deterministically or use sentinel string
-        resolved_ratio = resolve_persisted_augmentation_ratio(experiment_mode, augmentation_ratio)  # Normalize baseline ratios before identity construction.
-        ratio_key = str(resolved_ratio) if resolved_ratio is not None else "None"  # Serialize augmentation ratio as string or use sentinel
-        hyperparameter_mode_key = "optimized" if hyperparameters_enabled else "default"  # Distinguish default and optimized evaluations so resume never crosses HP modes
-        return (execution_mode_str, data_source_label, experiment_mode, ratio_key, attack_key, hyperparameter_mode_key, feature_set, model_name)  # Return tuple covering all dimensions that uniquely identify an evaluation unit
+        attack_key = (
+            json.dumps(sorted(str(a) for a in attack_types_combined), sort_keys=True)
+            if attack_types_combined
+            else "None"
+        )  # Serialize attack types deterministically or use sentinel string
+        resolved_ratio = resolve_persisted_augmentation_ratio(
+            experiment_mode, augmentation_ratio
+        )  # Normalize baseline ratios before identity construction.
+        ratio_key = (
+            str(resolved_ratio) if resolved_ratio is not None else "None"
+        )  # Serialize augmentation ratio as string or use sentinel
+        hyperparameter_mode_key = (
+            "optimized" if hyperparameters_enabled else "default"
+        )  # Distinguish default and optimized evaluations so resume never crosses HP modes
+        return (
+            execution_mode_str,
+            data_source_label,
+            experiment_mode,
+            ratio_key,
+            attack_key,
+            hyperparameter_mode_key,
+            feature_set,
+            model_name,
+        )  # Return tuple covering all dimensions that uniquely identify an evaluation unit
     except Exception as e:  # Catch any unexpected errors in key construction
         print(str(e))  # Log the error message for debugging
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send the exception details via Telegram for monitoring
+        send_exception_via_telegram(
+            type(e), e, e.__traceback__
+        )  # Send the exception details via Telegram for monitoring
         raise  # Re-raise the exception to allow upstream handling if necessary
 
 
@@ -6022,8 +8118,22 @@ def build_cached_rerun_identity_from_row(row: Any) -> tuple:
     :return: Hashable cached rerun identity.
     """
 
-    fields = ("execution_mode", "data_source", "augmentation_ratio", "feature_selection_enabled", "hyperparameters_enabled", "data_augmentation_enabled", "hyperparameter_mode", "feature_set", "classifier_type", "model_name", "model")  # Preserve exact persisted rerun identity columns.
-    return tuple((field, str(row.get(field, "")).strip()) for field in fields)  # Exclude run-result metadata from cached rerun identity.
+    fields = (
+        "execution_mode",
+        "data_source",
+        "augmentation_ratio",
+        "feature_selection_enabled",
+        "hyperparameters_enabled",
+        "data_augmentation_enabled",
+        "hyperparameter_mode",
+        "feature_set",
+        "classifier_type",
+        "model_name",
+        "model",
+    )  # Preserve exact persisted rerun identity columns.
+    return tuple(
+        (field, str(row.get(field, "")).strip()) for field in fields
+    )  # Exclude run-result metadata from cached rerun identity.
 
 
 def find_cached_rerun_result(task: dict, cache_dict: Optional[dict]) -> Optional[dict]:
@@ -6035,32 +8145,59 @@ def find_cached_rerun_result(task: dict, cache_dict: Optional[dict]) -> Optional
     :return: Matching persisted rerun row, or None.
     """
 
-    expected_ratio = resolve_persisted_augmentation_ratio(task["experiment_mode"], task["augmentation_ratio"])  # Normalize generated augmentation ratio to persisted form.
-    expected_mode = "Optimized Hyperparameters" if task["hyperparameters_enabled"] else "Default Hyperparameters"  # Preserve generated hyperparameter mode semantics.
-    expected_feature_selection = task["feature_set"] != "Full Features"  # Match existing persisted full-feature selection semantics.
-    expected_augmentation = task["augmentation_ratio"] is not None  # Match existing persisted augmented-testing semantics.
+    expected_ratio = resolve_persisted_augmentation_ratio(
+        task["experiment_mode"], task["augmentation_ratio"]
+    )  # Normalize generated augmentation ratio to persisted form.
+    expected_mode = (
+        "Optimized Hyperparameters" if task["hyperparameters_enabled"] else "Default Hyperparameters"
+    )  # Preserve generated hyperparameter mode semantics.
+    expected_feature_selection = (
+        task["feature_set"] != "Full Features"
+    )  # Match existing persisted full-feature selection semantics.
+    expected_augmentation = (
+        task["augmentation_ratio"] is not None
+    )  # Match existing persisted augmented-testing semantics.
     for result_entry in (cache_dict or {}).values():  # Inspect every canonical persisted rerun experiment.
         if str(result_entry.get("execution_mode", "")) != task["execution_mode"]:  # Require execution mode identity.
             continue  # Skip another execution mode.
         if str(result_entry.get("data_source", "")) != task["data_source_label"]:  # Require data source identity.
             continue  # Skip another data source.
-        if resolve_persisted_augmentation_ratio(result_entry.get("experiment_mode", "original_only"), result_entry.get("augmentation_ratio")) != expected_ratio:  # Require augmentation ratio identity.
+        if (
+            resolve_persisted_augmentation_ratio(
+                result_entry.get("experiment_mode", "original_only"), result_entry.get("augmentation_ratio")
+            )
+            != expected_ratio
+        ):  # Require augmentation ratio identity.
             continue  # Skip another augmentation ratio.
-        if resolve_boolean_value(result_entry.get("feature_selection_enabled"), False) != expected_feature_selection:  # Require feature-selection identity.
+        if (
+            resolve_boolean_value(result_entry.get("feature_selection_enabled"), False) != expected_feature_selection
+        ):  # Require feature-selection identity.
             continue  # Skip another feature-selection mode.
-        if resolve_boolean_value(result_entry.get("hyperparameters_enabled"), False) != bool(task["hyperparameters_enabled"]):  # Require hyperparameter toggle identity.
+        if resolve_boolean_value(result_entry.get("hyperparameters_enabled"), False) != bool(
+            task["hyperparameters_enabled"]
+        ):  # Require hyperparameter toggle identity.
             continue  # Skip another hyperparameter toggle.
-        if resolve_boolean_value(result_entry.get("data_augmentation_enabled"), False) != expected_augmentation:  # Require augmentation toggle identity.
+        if (
+            resolve_boolean_value(result_entry.get("data_augmentation_enabled"), False) != expected_augmentation
+        ):  # Require augmentation toggle identity.
             continue  # Skip another augmentation toggle.
         if resolve_hyperparameter_mode_from_row(result_entry) != expected_mode:  # Require hyperparameter mode identity.
             continue  # Skip another hyperparameter mode.
-        if str(result_entry.get("feature_set", "")) != task["feature_set"] or str(result_entry.get("model_name", "")) != task["classifier_name"]:  # Require generated feature and classifier identity.
+        if (
+            str(result_entry.get("feature_set", "")) != task["feature_set"]
+            or str(result_entry.get("model_name", "")) != task["classifier_name"]
+        ):  # Require generated feature and classifier identity.
             continue  # Skip another feature or classifier.
         return result_entry  # Return first canonical persisted match in stable source order.
     return None  # Report no persisted rerun match.
 
 
-def normalize_cache_dataframe(df: pd.DataFrame, config: Optional[dict] = None, expected_experiment_run: Optional[int] = None, source_path: str = "cache dataframe") -> pd.DataFrame:
+def normalize_cache_dataframe(
+    df: pd.DataFrame,
+    config: Optional[dict] = None,
+    expected_experiment_run: Optional[int] = None,
+    source_path: str = "cache dataframe",
+) -> pd.DataFrame:
     """
     Normalize cache rows from current and legacy temporary cache schemas.
 
@@ -6106,7 +8243,12 @@ def deduplicate_cache_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def prepare_cache_dataframe(df: pd.DataFrame, config: Optional[dict] = None, expected_experiment_run: Optional[int] = None, source_path: str = "cache dataframe") -> pd.DataFrame:
+def prepare_cache_dataframe(
+    df: pd.DataFrame,
+    config: Optional[dict] = None,
+    expected_experiment_run: Optional[int] = None,
+    source_path: str = "cache dataframe",
+) -> pd.DataFrame:
     """
     Normalize, deduplicate, and order temporary cache rows.
 
@@ -6117,14 +8259,18 @@ def prepare_cache_dataframe(df: pd.DataFrame, config: Optional[dict] = None, exp
     :return: Prepared cache DataFrame using the canonical schema.
     """
 
-    normalized_df = normalize_cache_dataframe(df, config=config, expected_experiment_run=expected_experiment_run, source_path=source_path)  # Normalize current and legacy cache schemas.
+    normalized_df = normalize_cache_dataframe(
+        df, config=config, expected_experiment_run=expected_experiment_run, source_path=source_path
+    )  # Normalize current and legacy cache schemas.
     deduped_df = deduplicate_cache_dataframe(normalized_df)  # Remove duplicate rows by resume identity.
     ordered_df = deduped_df[get_cache_results_csv_columns(config)]  # Enforce canonical cache column order.
 
     return ordered_df  # Return prepared cache rows.
 
 
-def validate_cache_result_payload(result_entry: dict, config: Optional[dict] = None) -> None:  # Validate one cache row before any disk write.
+def validate_cache_result_payload(
+    result_entry: dict, config: Optional[dict] = None
+) -> None:  # Validate one cache row before any disk write.
     """
     Validate that one completed atomic result can form a complete canonical cache row.
 
@@ -6152,64 +8298,115 @@ def validate_cache_result_payload(result_entry: dict, config: Optional[dict] = N
 def sync_cache_file_data(cache_file: Any) -> None:  # Synchronize temp-file contents where the platform supports it.
     """Delegate to :func:`cache_storage.sync_cache_file_data` with the active runtime."""
     return cache_storage.sync_cache_file_data(
-        cache_file, _runtime=sys.modules[__name__],
+        cache_file,
+        _runtime=sys.modules[__name__],
     )
 
 
-def sync_cache_parent_directory(cache_path: str) -> None:  # Synchronize rename metadata where the platform supports directory descriptors.
+def sync_cache_parent_directory(
+    cache_path: str,
+) -> None:  # Synchronize rename metadata where the platform supports directory descriptors.
     """Delegate to :func:`cache_storage.sync_cache_parent_directory` with the active runtime."""
     return cache_storage.sync_cache_parent_directory(
-        cache_path, _runtime=sys.modules[__name__],
+        cache_path,
+        _runtime=sys.modules[__name__],
     )
 
 
 def remove_cache_temporary_file(temporary_path: Optional[str]) -> None:
     """Delegate to :func:`cache_storage.remove_cache_temporary_file` with the active runtime."""
     return cache_storage.remove_cache_temporary_file(
-        temporary_path, _runtime=sys.modules[__name__],
+        temporary_path,
+        _runtime=sys.modules[__name__],
     )
 
 
-def write_cache_dataframe_temporary(cache_path: str, cache_df: pd.DataFrame, config: Optional[dict], purpose: str, expected_experiment_run: Optional[int] = None) -> str:
+def write_cache_dataframe_temporary(
+    cache_path: str,
+    cache_df: pd.DataFrame,
+    config: Optional[dict],
+    purpose: str,
+    expected_experiment_run: Optional[int] = None,
+) -> str:
     """Delegate to :func:`cache_storage.write_cache_dataframe_temporary` with the active runtime."""
     return cache_storage.write_cache_dataframe_temporary(
-        cache_path, cache_df, config, purpose, expected_experiment_run, _runtime=sys.modules[__name__],
+        cache_path,
+        cache_df,
+        config,
+        purpose,
+        expected_experiment_run,
+        _runtime=sys.modules[__name__],
     )
 
 
 def replace_cache_file_atomically(temporary_path: str, destination_path: str) -> None:
     """Delegate to :func:`cache_storage.replace_cache_file_atomically` with the active runtime."""
     return cache_storage.replace_cache_file_atomically(
-        temporary_path, destination_path, _runtime=sys.modules[__name__],
-    )
-
-
-def persist_cache_dataframe_atomically(cache_path: str, cache_df: pd.DataFrame, primary_df: Optional[pd.DataFrame], backup_df: Optional[pd.DataFrame], config: Optional[dict] = None, expected_experiment_run: Optional[int] = None) -> None:
-    """Delegate to :func:`cache_storage.persist_cache_dataframe_atomically` with the active runtime."""
-    return cache_storage.persist_cache_dataframe_atomically(
-        cache_path, cache_df, primary_df, backup_df, config, expected_experiment_run,
+        temporary_path,
+        destination_path,
         _runtime=sys.modules[__name__],
     )
 
 
-def verify_cache_result_persisted(cache_ref_file: str, resume_key: tuple, config: Optional[dict] = None) -> None:  # Verify the real resume loader can discover the written identity.
+def persist_cache_dataframe_atomically(
+    cache_path: str,
+    cache_df: pd.DataFrame,
+    primary_df: Optional[pd.DataFrame],
+    backup_df: Optional[pd.DataFrame],
+    config: Optional[dict] = None,
+    expected_experiment_run: Optional[int] = None,
+) -> None:
+    """Delegate to :func:`cache_storage.persist_cache_dataframe_atomically` with the active runtime."""
+    return cache_storage.persist_cache_dataframe_atomically(
+        cache_path,
+        cache_df,
+        primary_df,
+        backup_df,
+        config,
+        expected_experiment_run,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def verify_cache_result_persisted(
+    cache_ref_file: str, resume_key: tuple, config: Optional[dict] = None
+) -> None:  # Verify the real resume loader can discover the written identity.
     """Delegate to :func:`cache_storage.verify_cache_result_persisted` with the active runtime."""
     return cache_storage.verify_cache_result_persisted(
-        cache_ref_file, resume_key, config, _runtime=sys.modules[__name__],
+        cache_ref_file,
+        resume_key,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def persist_cache_result_entry(cache_ref_file: Optional[str], result_entry: dict, cache_dict: Optional[dict], config: Optional[dict] = None) -> None:
+def persist_cache_result_entry(
+    cache_ref_file: Optional[str], result_entry: dict, cache_dict: Optional[dict], config: Optional[dict] = None
+) -> None:
     """Delegate to :func:`cache_storage.persist_cache_result_entry` with the active runtime."""
     return cache_storage.persist_cache_result_entry(
-        cache_ref_file, result_entry, cache_dict, config, _runtime=sys.modules[__name__],
+        cache_ref_file,
+        result_entry,
+        cache_dict,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def persist_exported_model_filename(cache_ref_file: Optional[str], result_entry: dict, cache_dict: Optional[dict], exported_model_path: str, config: Optional[dict] = None) -> str:
+def persist_exported_model_filename(
+    cache_ref_file: Optional[str],
+    result_entry: dict,
+    cache_dict: Optional[dict],
+    exported_model_path: str,
+    config: Optional[dict] = None,
+) -> str:
     """Delegate to :func:`cache_storage.persist_exported_model_filename` with the active runtime."""
     return cache_storage.persist_exported_model_filename(
-        cache_ref_file, result_entry, cache_dict, exported_model_path, config,
+        cache_ref_file,
+        result_entry,
+        cache_dict,
+        exported_model_path,
+        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -6217,11 +8414,16 @@ def persist_exported_model_filename(cache_ref_file: Optional[str], result_entry:
 def save_cache_result_entry(csv_path: str, result_entry: dict, config=None) -> None:
     """Delegate to :func:`cache_storage.save_cache_result_entry` with the active runtime."""
     return cache_storage.save_cache_result_entry(
-        csv_path, result_entry, config, _runtime=sys.modules[__name__],
+        csv_path,
+        result_entry,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def get_automl_search_spaces(config: Optional[dict] = None):  # Include neural classifier searches only when explicitly enabled
+def get_automl_search_spaces(
+    config: Optional[dict] = None,
+):  # Include neural classifier searches only when explicitly enabled
     """
     Return hyperparameter search space definitions for all AutoML candidate models.
 
@@ -6240,84 +8442,139 @@ def get_automl_search_spaces(config: Optional[dict] = None):  # Include neural c
 def suggest_hyperparameters_for_model(trial, model_name, search_spaces):
     """Delegate to :func:`automl_pipeline.suggest_hyperparameters_for_model` using the active domain dependencies."""
     return automl_pipeline.suggest_hyperparameters_for_model(
-        trial, model_name, search_spaces, _runtime=sys.modules[__name__],
+        trial,
+        model_name,
+        search_spaces,
+        _runtime=sys.modules[__name__],
     )
 
 
 def create_model_from_params(model_name, params, config=None):
     """Delegate to :func:`automl_pipeline.create_model_from_params` using the active domain dependencies."""
     return automl_pipeline.create_model_from_params(
-        model_name, params, config, _runtime=sys.modules[__name__],
+        model_name,
+        params,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def automl_cross_validate_model(model, X_train, y_train, cv_folds, trial=None, config=None):
     """Delegate to :func:`automl_pipeline.automl_cross_validate_model` using the active domain dependencies."""
     return automl_pipeline.automl_cross_validate_model(
-        model, X_train, y_train, cv_folds, trial, config, _runtime=sys.modules[__name__],
+        model,
+        X_train,
+        y_train,
+        cv_folds,
+        trial,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def automl_objective(trial, X_train, y_train, cv_folds, config=None):
     """Delegate to :func:`automl_pipeline.automl_objective` using the active domain dependencies."""
     return automl_pipeline.automl_objective(
-        trial, X_train, y_train, cv_folds, config, _runtime=sys.modules[__name__],
+        trial,
+        X_train,
+        y_train,
+        cv_folds,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_model_search(X_train, y_train, file_path, config=None):
     """Delegate to :func:`automl_pipeline.run_automl_model_search` using the active domain dependencies."""
     return automl_pipeline.run_automl_model_search(
-        X_train, y_train, file_path, config, _runtime=sys.modules[__name__],
+        X_train,
+        y_train,
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def automl_stacking_objective(trial, X_train, y_train, cv_folds, candidate_models, config=None):
     """Delegate to :func:`automl_pipeline.automl_stacking_objective` using the active domain dependencies."""
     return automl_pipeline.automl_stacking_objective(
-        trial, X_train, y_train, cv_folds, candidate_models, config, _runtime=sys.modules[__name__],
+        trial,
+        X_train,
+        y_train,
+        cv_folds,
+        candidate_models,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def extract_top_automl_models(study, top_n=5):
     """Delegate to :func:`automl_pipeline.extract_top_automl_models` using the active domain dependencies."""
     return automl_pipeline.extract_top_automl_models(
-        study, top_n, _runtime=sys.modules[__name__],
+        study,
+        top_n,
+        _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_stacking_search(X_train, y_train, model_study, file_path, config=None):
     """Delegate to :func:`automl_pipeline.run_automl_stacking_search` using the active domain dependencies."""
     return automl_pipeline.run_automl_stacking_search(
-        X_train, y_train, model_study, file_path, config, _runtime=sys.modules[__name__],
+        X_train,
+        y_train,
+        model_study,
+        file_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def build_automl_stacking_model(best_config, config=None):
     """Delegate to :func:`automl_pipeline.build_automl_stacking_model` using the active domain dependencies."""
     return automl_pipeline.build_automl_stacking_model(
-        best_config, config, _runtime=sys.modules[__name__],
+        best_config,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def evaluate_automl_model_on_test(model, model_name, X_train, y_train, X_test, y_test, config=None):
     """Delegate to :func:`automl_pipeline.evaluate_automl_model_on_test` using the active domain dependencies."""
     return automl_pipeline.evaluate_automl_model_on_test(
-        model, model_name, X_train, y_train, X_test, y_test, config, _runtime=sys.modules[__name__],
+        model,
+        model_name,
+        X_train,
+        y_train,
+        X_test,
+        y_test,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def export_automl_search_history(study, output_dir, study_name, dataset_file=None):
     """Delegate to :func:`automl_pipeline.export_automl_search_history` using the active domain dependencies."""
     return automl_pipeline.export_automl_search_history(
-        study, output_dir, study_name, dataset_file, _runtime=sys.modules[__name__],
+        study,
+        output_dir,
+        study_name,
+        dataset_file,
+        _runtime=sys.modules[__name__],
     )
 
 
-def export_automl_best_config(best_model_name, best_params, test_metrics, stacking_config, output_dir, feature_names, dataset_file=None):
+def export_automl_best_config(
+    best_model_name, best_params, test_metrics, stacking_config, output_dir, feature_names, dataset_file=None
+):
     """Delegate to :func:`automl_pipeline.export_automl_best_config` using the active domain dependencies."""
     return automl_pipeline.export_automl_best_config(
-        best_model_name, best_params, test_metrics, stacking_config, output_dir, feature_names, dataset_file,
+        best_model_name,
+        best_params,
+        test_metrics,
+        stacking_config,
+        output_dir,
+        feature_names,
+        dataset_file,
         _runtime=sys.modules[__name__],
     )
 
@@ -6325,71 +8582,150 @@ def export_automl_best_config(best_model_name, best_params, test_metrics, stacki
 def export_automl_best_model(model, scaler, output_dir, model_name, feature_names, dataset_file=None):
     """Delegate to :func:`automl_pipeline.export_automl_best_model` using the active domain dependencies."""
     return automl_pipeline.export_automl_best_model(
-        model, scaler, output_dir, model_name, feature_names, dataset_file, _runtime=sys.modules[__name__],
+        model,
+        scaler,
+        output_dir,
+        model_name,
+        feature_names,
+        dataset_file,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_automl_results_list(best_model_name, best_params, individual_metrics, stacking_metrics, stacking_config, file_path, feature_names, n_train, n_test, config=None):
+def build_automl_results_list(
+    best_model_name,
+    best_params,
+    individual_metrics,
+    stacking_metrics,
+    stacking_config,
+    file_path,
+    feature_names,
+    n_train,
+    n_test,
+    config=None,
+):
     """Delegate to :func:`automl_pipeline.build_automl_results_list` using the active domain dependencies."""
     return automl_pipeline.build_automl_results_list(
-        best_model_name, best_params, individual_metrics, stacking_metrics, stacking_config, file_path,
-        feature_names, n_train, n_test, config, _runtime=sys.modules[__name__],
+        best_model_name,
+        best_params,
+        individual_metrics,
+        stacking_metrics,
+        stacking_config,
+        file_path,
+        feature_names,
+        n_train,
+        n_test,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def save_automl_results(csv_path, results_list, config=None):
     """Delegate to :func:`automl_pipeline.save_automl_results` using the active domain dependencies."""
     return automl_pipeline.save_automl_results(
-        csv_path, results_list, config, _runtime=sys.modules[__name__],
+        csv_path,
+        results_list,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_stacking_phase(X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, model_study, file, config=None):
     """Delegate to :func:`automl_pipeline.run_automl_stacking_phase` using the active domain dependencies."""
     return automl_pipeline.run_automl_stacking_phase(
-        X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, model_study, file, config,
+        X_train_scaled,
+        y_train_arr,
+        X_test_scaled,
+        y_test_arr,
+        model_study,
+        file,
+        config,
         _runtime=sys.modules[__name__],
     )
 
 
-def export_automl_pipeline_artifacts(model_study, stacking_study, stacking_config, stacking_metrics, best_model_name, best_params, individual_metrics, best_individual_model, scaler, file, feature_names, X_train_scaled, y_train_arr, automl_output_dir, config=None):
+def export_automl_pipeline_artifacts(
+    model_study,
+    stacking_study,
+    stacking_config,
+    stacking_metrics,
+    best_model_name,
+    best_params,
+    individual_metrics,
+    best_individual_model,
+    scaler,
+    file,
+    feature_names,
+    X_train_scaled,
+    y_train_arr,
+    automl_output_dir,
+    config=None,
+):
     """Delegate to :func:`automl_pipeline.export_automl_pipeline_artifacts` using the active domain dependencies."""
     return automl_pipeline.export_automl_pipeline_artifacts(
-        model_study, stacking_study, stacking_config, stacking_metrics, best_model_name, best_params,
-        individual_metrics, best_individual_model, scaler, file, feature_names, X_train_scaled, y_train_arr,
-        automl_output_dir, config, _runtime=sys.modules[__name__],
+        model_study,
+        stacking_study,
+        stacking_config,
+        stacking_metrics,
+        best_model_name,
+        best_params,
+        individual_metrics,
+        best_individual_model,
+        scaler,
+        file,
+        feature_names,
+        X_train_scaled,
+        y_train_arr,
+        automl_output_dir,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_model_search_and_eval(X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, file):
     """Delegate to :func:`automl_pipeline.run_automl_model_search_and_eval` using the active domain dependencies."""
     return automl_pipeline.run_automl_model_search_and_eval(
-        X_train_scaled, y_train_arr, X_test_scaled, y_test_arr, file, _runtime=sys.modules[__name__],
+        X_train_scaled,
+        y_train_arr,
+        X_test_scaled,
+        y_test_arr,
+        file,
+        _runtime=sys.modules[__name__],
     )
 
 
 def prepare_automl_training_data(df, config=None):
     """Delegate to :func:`automl_pipeline.prepare_automl_training_data` using the active domain dependencies."""
     return automl_pipeline.prepare_automl_training_data(
-        df, config, _runtime=sys.modules[__name__],
+        df,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def print_automl_pipeline_header(file):
     """Delegate to :func:`automl_pipeline.print_automl_pipeline_header` using the active domain dependencies."""
     return automl_pipeline.print_automl_pipeline_header(
-        file, _runtime=sys.modules[__name__],
+        file,
+        _runtime=sys.modules[__name__],
     )
 
 
 def run_automl_pipeline(file, df, feature_names, data_source_label="Original", config=None):
     """Delegate to :func:`automl_pipeline.run_automl_pipeline` using the active domain dependencies."""
     return automl_pipeline.run_automl_pipeline(
-        file, df, feature_names, data_source_label, config, _runtime=sys.modules[__name__],
+        file,
+        df,
+        feature_names,
+        data_source_label,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def sanitize_and_verify_feature_selections(ga_selected_features, rfe_selected_features, extra_trees_selected_features, feature_names, config=None):  # Sanitize selector artifacts before matrix slicing
+def sanitize_and_verify_feature_selections(
+    ga_selected_features, rfe_selected_features, extra_trees_selected_features, feature_names, config=None
+):  # Sanitize selector artifacts before matrix slicing
     """
     Sanitize and verify GA, RFE, and Extra Trees feature selections against available features.
 
@@ -6410,42 +8746,60 @@ def sanitize_and_verify_feature_selections(ga_selected_features, rfe_selected_fe
         if rfe_selected_features:  # If RFE features are provided
             rfe_selected_features = sanitize_feature_names(rfe_selected_features)  # Sanitize RFE feature names
         if extra_trees_selected_features:  # If Extra Trees features are provided
-            extra_trees_selected_features = sanitize_feature_names(extra_trees_selected_features)  # Sanitize Extra Trees feature names
+            extra_trees_selected_features = sanitize_feature_names(
+                extra_trees_selected_features
+            )  # Sanitize Extra Trees feature names
 
         try:  # Verify GA features exist in dataset
             if ga_selected_features:  # If GA features remain after sanitization
-                ga_selected_features = verify_selected_features_exist(ga_selected_features, feature_names, "GA")  # Verify GA features exist
+                ga_selected_features = verify_selected_features_exist(
+                    ga_selected_features, feature_names, "GA"
+                )  # Verify GA features exist
         except ValueError as e:  # All GA features missing from dataset
             verbose_output(str(e), config=config)  # Log warning about missing GA features
             ga_selected_features = []  # Reset GA features to empty list
 
         try:  # Verify RFE features exist in dataset
             if rfe_selected_features:  # If RFE features remain after sanitization
-                rfe_selected_features = verify_selected_features_exist(rfe_selected_features, feature_names, "RFE")  # Verify RFE features exist
+                rfe_selected_features = verify_selected_features_exist(
+                    rfe_selected_features, feature_names, "RFE"
+                )  # Verify RFE features exist
         except ValueError as e:  # All RFE features missing from dataset
             verbose_output(str(e), config=config)  # Log warning about missing RFE features
             rfe_selected_features = []  # Reset RFE features to empty list
 
         try:  # Verify Extra Trees features exist in dataset
             if extra_trees_selected_features:  # If Extra Trees features remain after sanitization
-                extra_trees_selected_features = verify_selected_features_exist(extra_trees_selected_features, feature_names, "Extra Trees")  # Verify Extra Trees features exist
+                extra_trees_selected_features = verify_selected_features_exist(
+                    extra_trees_selected_features, feature_names, "Extra Trees"
+                )  # Verify Extra Trees features exist
         except ValueError as e:  # All Extra Trees features missing from dataset
             verbose_output(str(e), config=config)  # Log warning about missing Extra Trees features
             extra_trees_selected_features = []  # Reset Extra Trees features to empty list
 
-        return ga_selected_features, rfe_selected_features, extra_trees_selected_features  # Return cleaned and verified feature selections
+        return (
+            ga_selected_features,
+            rfe_selected_features,
+            extra_trees_selected_features,
+        )  # Return cleaned and verified feature selections
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
 
-def prepare_evaluation_data_splits(df, config=None, include_lstm_metadata: bool = False, lstm_source_file: str = "single_file"):
+def prepare_evaluation_data_splits(
+    df, config=None, include_lstm_metadata: bool = False, lstm_source_file: str = "single_file"
+):
     """Delegate to :func:`preprocessing_pipeline.prepare_evaluation_data_splits` with the active runtime."""
     _owned_df = [df]
     del df
     return preprocessing_pipeline.prepare_evaluation_data_splits(
-        _owned_df, config, include_lstm_metadata, lstm_source_file, _runtime=sys.modules[__name__],
+        _owned_df,
+        config,
+        include_lstm_metadata,
+        lstm_source_file,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -6465,11 +8819,15 @@ def build_evaluation_stacking_model(base_models, config=None):
         estimators = [
             (name, model) for name, model in base_models.items() if name != "SVM"
         ]  # Define estimators list excluding SVM which is incompatible with stacking
-        random_state = config.get("evaluation", {}).get("random_state", 42)  # Use the active run seed for stacking internals.
+        random_state = config.get("evaluation", {}).get(
+            "random_state", 42
+        )  # Use the active run seed for stacking internals.
 
         stacking_model = StackingClassifier(
             estimators=estimators,
-            final_estimator=classifier_catalog.module_for("Random Forest").create(n_estimators=50, random_state=random_state, n_jobs=config.get("evaluation", {}).get("n_jobs", 1)),
+            final_estimator=classifier_catalog.module_for("Random Forest").create(
+                n_estimators=50, random_state=random_state, n_jobs=config.get("evaluation", {}).get("n_jobs", 1)
+            ),
             cv=StratifiedKFold(n_splits=10, shuffle=True, random_state=random_state),
             n_jobs=config.get("evaluation", {}).get("n_jobs", 1),
         )  # Define the Stacking Classifier model with sequential CV folds to prevent nested loky deadlock
@@ -6481,7 +8839,18 @@ def build_evaluation_stacking_model(base_models, config=None):
         raise
 
 
-def assemble_feature_sets(X_train_scaled, X_test_scaled, feature_names, ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features, file, feature_sets_config=None, config=None):  # Build enabled feature representations
+def assemble_feature_sets(
+    X_train_scaled,
+    X_test_scaled,
+    feature_names,
+    ga_selected_features,
+    pca_n_components,
+    rfe_selected_features,
+    extra_trees_selected_features,
+    file,
+    feature_sets_config=None,
+    config=None,
+):  # Build enabled feature representations
     """
     Build feature sets dictionary from configurable feature selection strategies.
 
@@ -6530,17 +8899,67 @@ def assemble_feature_sets(X_train_scaled, X_test_scaled, feature_names, ga_selec
         raise
 
 
-def iterate_feature_sets_sequentially(feature_source_arrays: dict, feature_names: List[Any], ga_selected_features: Any, pca_n_components: Any, rfe_selected_features: Any, extra_trees_selected_features: Any, file: str, feature_sets_config: dict, config: Optional[dict], scaler: Any = None, source_files: Optional[List[str]] = None, pca_cache_context: Optional[dict] = None, pca_input_feature_names: Optional[List[Any]] = None, target_feature_mode: Optional[str] = None, pca_fit_row_count: Optional[int] = None) -> Any:  # Yield feature matrices while carrying exact PCA cache provenance.
+def iterate_feature_sets_sequentially(
+    feature_source_arrays: dict,
+    feature_names: List[Any],
+    ga_selected_features: Any,
+    pca_n_components: Any,
+    rfe_selected_features: Any,
+    extra_trees_selected_features: Any,
+    file: str,
+    feature_sets_config: dict,
+    config: Optional[dict],
+    scaler: Any = None,
+    source_files: Optional[List[str]] = None,
+    pca_cache_context: Optional[dict] = None,
+    pca_input_feature_names: Optional[List[Any]] = None,
+    target_feature_mode: Optional[str] = None,
+    pca_fit_row_count: Optional[int] = None,
+) -> Any:  # Yield feature matrices while carrying exact PCA cache provenance.
     """Delegate to :func:`dataset_evaluation.iterate_feature_sets_sequentially` with the active runtime."""
     yield from dataset_evaluation.iterate_feature_sets_sequentially(
-        feature_source_arrays, feature_names, ga_selected_features, pca_n_components, rfe_selected_features,
-        extra_trees_selected_features, file, feature_sets_config, config, scaler, source_files,
-        pca_cache_context, pca_input_feature_names, target_feature_mode, pca_fit_row_count,
+        feature_source_arrays,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        file,
+        feature_sets_config,
+        config,
+        scaler,
+        source_files,
+        pca_cache_context,
+        pca_input_feature_names,
+        target_feature_mode,
+        pca_fit_row_count,
         _runtime=sys.modules[__name__],
     )
 
 
-def build_classifier_result_entry(model_class, file, execution_mode_str, attack_types_combined, feature_set_name, classifier_type, model_name, data_source_label, experiment_id, experiment_mode, augmentation_ratio, n_features, n_samples_train, n_samples_test, metrics_tuple, subset_feature_names, hyperparams_map=None, hyperparameters_enabled=False, effective_hyperparameters=None, experiment_run=1, phase_runtime_fields: Optional[dict] = None):  # Build a standardized classifier result entry.
+def build_classifier_result_entry(
+    model_class,
+    file,
+    execution_mode_str,
+    attack_types_combined,
+    feature_set_name,
+    classifier_type,
+    model_name,
+    data_source_label,
+    experiment_id,
+    experiment_mode,
+    augmentation_ratio,
+    n_features,
+    n_samples_train,
+    n_samples_test,
+    metrics_tuple,
+    subset_feature_names,
+    hyperparams_map=None,
+    hyperparameters_enabled=False,
+    effective_hyperparameters=None,
+    experiment_run=1,
+    phase_runtime_fields: Optional[dict] = None,
+):  # Build a standardized classifier result entry.
     """
     Build a standardized result entry dictionary for classifier evaluation results.
 
@@ -6607,7 +9026,9 @@ def build_classifier_result_entry(model_class, file, execution_mode_str, attack_
         raise
 
 
-def build_telegram_combination_header(name, model_name, augmentation_ratio=None, hyperparameters_enabled=False, include_model=True, experiment_run=None):
+def build_telegram_combination_header(
+    name, model_name, augmentation_ratio=None, hyperparameters_enabled=False, include_model=True, experiment_run=None
+):
     """
     Build a Telegram combination header reflecting the current evaluation configuration.
 
@@ -6619,7 +9040,7 @@ def build_telegram_combination_header(name, model_name, augmentation_ratio=None,
     :param experiment_run: Optional one-based repeated experiment run index.
     :return: Human-readable combination header string.
     """
-    
+
     return notifications.build_telegram_combination_header(
         name,
         model_name,
@@ -6631,7 +9052,9 @@ def build_telegram_combination_header(name, model_name, augmentation_ratio=None,
     )
 
 
-def build_cached_telegram_result_messages(cached_result, feature_set_name, model_name, augmentation_ratio, hyperparameters_enabled, execution_mode_str):  # Build established cache summary and Telegram text from one persisted result
+def build_cached_telegram_result_messages(
+    cached_result, feature_set_name, model_name, augmentation_ratio, hyperparameters_enabled, execution_mode_str
+):  # Build established cache summary and Telegram text from one persisted result
     """
     Build the established cached-result console summary and Telegram message.
 
@@ -6676,14 +9099,26 @@ def find_metric_comparison_baselines(task: dict, cache_dict: dict) -> list:
         for entry in cache_dict.values():
             if not isinstance(entry, dict):
                 continue
-            if entry.get("experiment_run") != task.get("experiment_run") or entry.get("feature_set") != task.get("feature_set") or entry.get("model_name") != task.get("classifier_name"):
+            if (
+                entry.get("experiment_run") != task.get("experiment_run")
+                or entry.get("feature_set") != task.get("feature_set")
+                or entry.get("model_name") != task.get("classifier_name")
+            ):
                 continue
-            if os.path.normpath(str(entry.get("dataset"))) != os.path.normpath(str(task.get("dataset"))) or str(entry.get("execution_mode")) != str(task.get("execution_mode")):  # Normalize equivalent dataset directory paths before comparing baseline identities.
+            if os.path.normpath(str(entry.get("dataset"))) != os.path.normpath(str(task.get("dataset"))) or str(
+                entry.get("execution_mode")
+            ) != str(
+                task.get("execution_mode")
+            ):  # Normalize equivalent dataset directory paths before comparing baseline identities.
                 continue
             if (entry.get("hyperparameter_mode") == "Optimized Hyperparameters") != target_hp:
                 continue
-            actual_ratio = resolve_persisted_augmentation_ratio(entry.get("experiment_mode"), entry.get("augmentation_ratio"))
-            expected_ratio = resolve_persisted_augmentation_ratio("original_only" if target_ratio is None else "original_training_augmented_training", target_ratio)
+            actual_ratio = resolve_persisted_augmentation_ratio(
+                entry.get("experiment_mode"), entry.get("augmentation_ratio")
+            )
+            expected_ratio = resolve_persisted_augmentation_ratio(
+                "original_only" if target_ratio is None else "original_training_augmented_training", target_ratio
+            )
             if actual_ratio != expected_ratio:
                 continue
             f1 = resolve_result_metric_float(entry, "weighted_f1_score")
@@ -6711,7 +9146,9 @@ def format_metric_comparison_suffix(f1: Any, seconds: Any, baselines: Any) -> st
         delta_time = current_time - baseline_time
         sign = "+" if delta_time >= 0 else "-"
         duration = calculate_execution_time(0, abs(delta_time))
-        comparisons.append(f"vs {label}: Weighted F1: {current_f1 - baseline_f1:+.6f} / Execution Time: {sign}{duration}")
+        comparisons.append(
+            f"vs {label}: Weighted F1: {current_f1 - baseline_f1:+.6f} / Execution Time: {sign}{duration}"
+        )
     return f" ({'; '.join(comparisons)})" if comparisons else ""
 
 
@@ -6725,10 +9162,18 @@ def resolve_result_metric_float(result_entry: dict, metric_name: str) -> Optiona
     """
 
     try:  # Contain malformed legacy scalar values.
-        legacy_aliases = {"weighted_precision": "precision", "weighted_recall": "recall", "weighted_f1_score": "f1_score"}  # Define read-only aliases for historical stacking rows.
+        legacy_aliases = {
+            "weighted_precision": "precision",
+            "weighted_recall": "recall",
+            "weighted_f1_score": "f1_score",
+        }  # Define read-only aliases for historical stacking rows.
         metric_value = result_entry.get(metric_name, None)  # Prefer the canonical metric value.
-        if metric_value is None or bool(cast(Any, pd.isna(metric_value))):  # Detect a missing canonical value before legacy fallback.
-            metric_value = result_entry.get(legacy_aliases.get(metric_name, ""), None)  # Read the historical weighted alias when available.
+        if metric_value is None or bool(
+            cast(Any, pd.isna(metric_value))
+        ):  # Detect a missing canonical value before legacy fallback.
+            metric_value = result_entry.get(
+                legacy_aliases.get(metric_name, ""), None
+            )  # Read the historical weighted alias when available.
         if metric_value is None or bool(cast(Any, pd.isna(metric_value))):  # Reject null and pandas missing scalars.
             return None  # Return no comparable value.
         metric_float = float(metric_value)  # Convert numeric strings and numpy scalars.
@@ -6767,7 +9212,9 @@ def format_result_value(value: Any) -> str:
     metric_float = resolve_result_metric_float({"value": value}, "value")  # Reuse finite numeric parsing for scalars.
     if metric_float is not None:  # Format finite numbers consistently.
         return f"{metric_float:.6g}"  # Return compact numeric text.
-    if value is None or (not isinstance(value, (list, dict, tuple, set)) and bool(cast(Any, pd.isna(value)))):  # Detect missing scalar values.
+    if value is None or (
+        not isinstance(value, (list, dict, tuple, set)) and bool(cast(Any, pd.isna(value)))
+    ):  # Detect missing scalar values.
         return "N/A"  # Return explicit missing marker.
     return str(value)  # Return textual fallback for identity fields.
 
@@ -6780,11 +9227,30 @@ def build_result_identity_lines(result_entry: dict) -> List[str]:
     :return: Ordered identity lines.
     """
 
-    identity_fields = [("Experiment ID", "experiment_id"), ("Experiment run", "experiment_run"), ("Dataset", "dataset"), ("Execution mode", "execution_mode"), ("Data source", "data_source"), ("Experiment mode", "experiment_mode"), ("Attack types", "attack_types_combined"), ("Augmentation ratio", "augmentation_ratio"), ("Feature set", "feature_set"), ("Hyperparameter mode", "hyperparameter_mode"), ("Classifier type", "classifier_type"), ("Model name", "model_name"), ("Model", "model"), ("Features", "n_features"), ("Train samples", "n_samples_train"), ("Test samples", "n_samples_test")]  # Preserve actual result-row identity fields.
+    identity_fields = [
+        ("Experiment ID", "experiment_id"),
+        ("Experiment run", "experiment_run"),
+        ("Dataset", "dataset"),
+        ("Execution mode", "execution_mode"),
+        ("Data source", "data_source"),
+        ("Experiment mode", "experiment_mode"),
+        ("Attack types", "attack_types_combined"),
+        ("Augmentation ratio", "augmentation_ratio"),
+        ("Feature set", "feature_set"),
+        ("Hyperparameter mode", "hyperparameter_mode"),
+        ("Classifier type", "classifier_type"),
+        ("Model name", "model_name"),
+        ("Model", "model"),
+        ("Features", "n_features"),
+        ("Train samples", "n_samples_train"),
+        ("Test samples", "n_samples_test"),
+    ]  # Preserve actual result-row identity fields.
     lines = []  # Accumulate available identity text.
     for label, field_name in identity_fields:  # Iterate stable identity fields.
         value = result_entry.get(field_name, None)  # Read one identity value.
-        if value is None or (not isinstance(value, (list, dict, tuple, set)) and bool(cast(Any, pd.isna(value)))):  # Skip unavailable identity values.
+        if value is None or (
+            not isinstance(value, (list, dict, tuple, set)) and bool(cast(Any, pd.isna(value)))
+        ):  # Skip unavailable identity values.
             continue  # Move to the next field.
         lines.append(f"{label}: {format_result_value(value)}")  # Add formatted identity line.
     return lines  # Return all available identity lines.
@@ -6799,8 +9265,16 @@ def metric_improvement_direction(metric_name: str) -> Optional[str]:
     """
 
     lower_metrics = {"fpr", "fnr", "elapsed_time_s"}  # Define lower-is-better metrics recorded by this framework.
-    higher_metrics = {"accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score"}  # Define higher-is-better canonical metrics.
-    if metric_name in lower_metrics or metric_name.endswith("_time_s") or metric_name.endswith("time_s"):  # Treat recorded second-based runtime metrics as lower-is-better.
+    higher_metrics = {
+        "accuracy",
+        "weighted_precision",
+        "weighted_recall",
+        "weighted_f1_score",
+        "macro_f1_score",
+    }  # Define higher-is-better canonical metrics.
+    if (
+        metric_name in lower_metrics or metric_name.endswith("_time_s") or metric_name.endswith("time_s")
+    ):  # Treat recorded second-based runtime metrics as lower-is-better.
         return "lower"  # Return downward improvement direction.
     if metric_name in higher_metrics:  # Match classifier quality metrics calculated in this file.
         return "higher"  # Return upward improvement direction.
@@ -6816,10 +9290,30 @@ def list_comparable_result_metrics(previous_result: dict, new_result: dict) -> L
     :return: Ordered metric field names.
     """
 
-    ordered_metrics = ["weighted_f1_score", "macro_f1_score", "accuracy", "weighted_precision", "weighted_recall", "fpr", "fnr", "elapsed_time_s"]  # Start with canonical framework metrics.
-    configured_metrics = [field for field in get_stacking_results_csv_columns(CONFIG) if metric_improvement_direction(str(field)) is not None]  # Add configured meaningful metrics with known direction.
-    metric_names = list(dict.fromkeys(ordered_metrics + configured_metrics))  # Preserve order while removing duplicates.
-    return [metric for metric in metric_names if resolve_result_metric_float(previous_result, metric) is not None and resolve_result_metric_float(new_result, metric) is not None]  # Keep metrics comparable in both rows.
+    ordered_metrics = [
+        "weighted_f1_score",
+        "macro_f1_score",
+        "accuracy",
+        "weighted_precision",
+        "weighted_recall",
+        "fpr",
+        "fnr",
+        "elapsed_time_s",
+    ]  # Start with canonical framework metrics.
+    configured_metrics = [
+        field
+        for field in get_stacking_results_csv_columns(CONFIG)
+        if metric_improvement_direction(str(field)) is not None
+    ]  # Add configured meaningful metrics with known direction.
+    metric_names = list(
+        dict.fromkeys(ordered_metrics + configured_metrics)
+    )  # Preserve order while removing duplicates.
+    return [
+        metric
+        for metric in metric_names
+        if resolve_result_metric_float(previous_result, metric) is not None
+        and resolve_result_metric_float(new_result, metric) is not None
+    ]  # Keep metrics comparable in both rows.
 
 
 def build_metric_comparison_lines(previous_result: dict, new_result: dict) -> List[str]:
@@ -6833,14 +9327,25 @@ def build_metric_comparison_lines(previous_result: dict, new_result: dict) -> Li
 
     lines = []  # Accumulate metric comparison text.
     for metric_name in list_comparable_result_metrics(previous_result, new_result):  # Iterate comparable known metrics.
-        previous_value = cast(float, resolve_result_metric_float(previous_result, metric_name))  # Read previous finite value.
+        previous_value = cast(
+            float, resolve_result_metric_float(previous_result, metric_name)
+        )  # Read previous finite value.
         new_value = cast(float, resolve_result_metric_float(new_result, metric_name))  # Read new finite value.
         difference = new_value - previous_value  # Calculate absolute new-minus-previous difference.
         direction = metric_improvement_direction(metric_name)  # Resolve metric direction.
-        improved = difference > 0.0 if direction == "higher" else difference < 0.0 if direction == "lower" else None  # Interpret change using metric semantics.
-        status = "improvement" if improved is True else "regression" if improved is False and difference != 0.0 else "tie"  # Name semantic outcome.
-        percent_text = "N/A" if previous_value == 0.0 else f"{(difference / abs(previous_value)) * 100.0:+.2f}%"  # Avoid meaningless division by zero.
-        lines.append(f"{metric_name}: previous={previous_value:.6g} | new={new_value:.6g} | diff={difference:+.6g} | change={percent_text} | {status}")  # Add complete metric comparison.
+        improved = (
+            difference > 0.0 if direction == "higher" else difference < 0.0 if direction == "lower" else None
+        )  # Interpret change using metric semantics.
+        status = (
+            "improvement" if improved is True else "regression" if improved is False and difference != 0.0 else "tie"
+        )  # Name semantic outcome.
+        percent_text = (
+            "N/A" if previous_value == 0.0 else f"{(difference / abs(previous_value)) * 100.0:+.2f}%"
+        )  # Avoid meaningless division by zero.
+        lines.append(
+            f"{metric_name}: previous={previous_value:.6g} | new={new_value:.6g} | diff={difference:+.6g} |"
+            f" change={percent_text} | {status}"
+        )  # Add complete metric comparison.
     return lines  # Return metric comparisons.
 
 
@@ -6855,15 +9360,28 @@ def build_new_best_result_message(new_result: dict, previous_result: Optional[di
 
     dataset_identity = resolve_result_dataset_identity(new_result) or "unknown"  # Resolve display dataset identity.
     f1_value = resolve_result_metric_float(new_result, "weighted_f1_score")  # Read authoritative weighted F1 value.
-    lines = [f"[NEW DATASET BEST WEIGHTED F1] Dataset: {dataset_identity}", f"New weighted F1-Score: {format_result_value(f1_value)}"]  # Start notification with explicit averaging semantics.
-    lines.extend(["New experiment:", *build_result_identity_lines(new_result)])  # Add complete available new experiment identity.
+    lines = [
+        f"[NEW DATASET BEST WEIGHTED F1] Dataset: {dataset_identity}",
+        f"New weighted F1-Score: {format_result_value(f1_value)}",
+    ]  # Start notification with explicit averaging semantics.
+    lines.extend(
+        ["New experiment:", *build_result_identity_lines(new_result)]
+    )  # Add complete available new experiment identity.
     lines.append("New metrics:")  # Add new metric section heading.
-    for metric_name in [metric for metric in get_stacking_results_csv_columns(CONFIG) if resolve_result_metric_float(new_result, str(metric)) is not None]:  # Include all recorded numeric framework metrics.
-        lines.append(f"{metric_name}: {format_result_value(resolve_result_metric_float(new_result, str(metric_name)))}")  # Add one canonical or legacy-compatible metric value.
+    for metric_name in [
+        metric
+        for metric in get_stacking_results_csv_columns(CONFIG)
+        if resolve_result_metric_float(new_result, str(metric)) is not None
+    ]:  # Include all recorded numeric framework metrics.
+        lines.append(
+            f"{metric_name}: {format_result_value(resolve_result_metric_float(new_result, str(metric_name)))}"
+        )  # Add one canonical or legacy-compatible metric value.
     if previous_result is None:  # Handle first valid row for this dataset.
         lines.append("Previous best: none; initial benchmark established.")  # Report initial benchmark explicitly.
     else:  # Compare against displaced dataset best.
-        lines.extend(["Previous best experiment:", *build_result_identity_lines(previous_result), "Metric comparison:"])  # Add previous identity and comparison heading.
+        lines.extend(
+            ["Previous best experiment:", *build_result_identity_lines(previous_result), "Metric comparison:"]
+        )  # Add previous identity and comparison heading.
         lines.extend(build_metric_comparison_lines(previous_result, new_result))  # Add comparable metric deltas.
     return "\n".join(lines)  # Return complete notification text.
 
@@ -6876,14 +9394,20 @@ def sanitize_best_artifact_component(value: Any) -> str:  # Build one filesystem
     :return: Filesystem-safe component preserving safe characters.
     """
 
-    component = re.sub(r'[\x00-\x1f<>:"/\\|?*]', "_", str(value).strip())  # Replace control and cross-platform path-unsafe characters only.
+    component = re.sub(
+        r'[\x00-\x1f<>:"/\\|?*]', "_", str(value).strip()
+    )  # Replace control and cross-platform path-unsafe characters only.
     component = component.rstrip(". ")  # Remove Windows-unsafe trailing dots and spaces.
     if component in {"", ".", ".."}:  # Reject empty and traversal components after sanitization.
-        raise ValueError(f"Invalid best-result artifact component: {value!r}")  # Surface unsafe runtime identity instead of inventing a name.
+        raise ValueError(
+            f"Invalid best-result artifact component: {value!r}"
+        )  # Surface unsafe runtime identity instead of inventing a name.
     return component  # Return deterministic sanitized text.
 
 
-def build_best_artifact_directory_name(result_entry: dict) -> str:  # Build the deterministic scientific artifact directory name.
+def build_best_artifact_directory_name(
+    result_entry: dict,
+) -> str:  # Build the deterministic scientific artifact directory name.
     """
     Build a deterministic directory name from one new-best result.
 
@@ -6891,18 +9415,49 @@ def build_best_artifact_directory_name(result_entry: dict) -> str:  # Build the 
     :return: Deterministic artifact directory name.
     """
 
-    f1_value = resolve_result_metric_float(result_entry, "weighted_f1_score")  # Resolve authoritative finite weighted F1 with legacy read fallback.
+    f1_value = resolve_result_metric_float(
+        result_entry, "weighted_f1_score"
+    )  # Resolve authoritative finite weighted F1 with legacy read fallback.
     if f1_value is None:  # Reject rows that cannot participate in existing best-result semantics.
-        raise ValueError("New-best artifact result has no finite weighted F1 score")  # Prevent ambiguous artifact naming.
-    execution_mode = result_entry.get("execution_mode")  # Read structured execution mode from authoritative persisted row.
-    if execution_mode not in {"combined_files", "separate_files"}:  # Reject unsupported modes instead of mislabeling scientific evidence.
-        raise ValueError(f"Unsupported best-result execution mode: {execution_mode}")  # Surface missing or ambiguous evaluation semantics.
-    evaluation_mode = "Multiclass" if execution_mode == "combined_files" else "Binary"  # Map established combined and separate modes to scientific labels.
-    hyperparameter_mode = "OptimizedHyperparameters" if result_entry.get("hyperparameter_mode") == "Optimized Hyperparameters" else "DefaultHyperparameters"  # Map persisted mode to required deterministic token.
-    augmentation_mode = "DataAugment" if bool(result_entry.get("data_augmentation_enabled", False)) else "NoDataAugment"  # Derive augmentation state from normalized persisted metadata.
-    run_number = parse_persisted_experiment_run_value(result_entry.get("experiment_run", 1), "artifact experiment_run")  # Resolve run identity to prevent rounded-F1 directory collisions across runs.
-    components = [f"{f1_value:.6f}".replace(".", ","), evaluation_mode, result_entry.get("model_name"), result_entry.get("feature_set"), hyperparameter_mode, augmentation_mode, f"Run{run_number}"]  # Preserve required runtime identity in stable order.
-    return "-".join(sanitize_best_artifact_component(component) for component in components)  # Join sanitized components without altering safe characters.
+        raise ValueError(
+            "New-best artifact result has no finite weighted F1 score"
+        )  # Prevent ambiguous artifact naming.
+    execution_mode = result_entry.get(
+        "execution_mode"
+    )  # Read structured execution mode from authoritative persisted row.
+    if execution_mode not in {
+        "combined_files",
+        "separate_files",
+    }:  # Reject unsupported modes instead of mislabeling scientific evidence.
+        raise ValueError(
+            f"Unsupported best-result execution mode: {execution_mode}"
+        )  # Surface missing or ambiguous evaluation semantics.
+    evaluation_mode = (
+        "Multiclass" if execution_mode == "combined_files" else "Binary"
+    )  # Map established combined and separate modes to scientific labels.
+    hyperparameter_mode = (
+        "OptimizedHyperparameters"
+        if result_entry.get("hyperparameter_mode") == "Optimized Hyperparameters"
+        else "DefaultHyperparameters"
+    )  # Map persisted mode to required deterministic token.
+    augmentation_mode = (
+        "DataAugment" if bool(result_entry.get("data_augmentation_enabled", False)) else "NoDataAugment"
+    )  # Derive augmentation state from normalized persisted metadata.
+    run_number = parse_persisted_experiment_run_value(
+        result_entry.get("experiment_run", 1), "artifact experiment_run"
+    )  # Resolve run identity to prevent rounded-F1 directory collisions across runs.
+    components = [
+        f"{f1_value:.6f}".replace(".", ","),
+        evaluation_mode,
+        result_entry.get("model_name"),
+        result_entry.get("feature_set"),
+        hyperparameter_mode,
+        augmentation_mode,
+        f"Run{run_number}",
+    ]  # Preserve required runtime identity in stable order.
+    return "-".join(
+        sanitize_best_artifact_component(component) for component in components
+    )  # Join sanitized components without altering safe characters.
 
 
 def sanitize_confusion_matrix_artifact_token(value: Any) -> str:
@@ -6914,7 +9469,9 @@ def sanitize_confusion_matrix_artifact_token(value: Any) -> str:
     """
 
     token = re.sub(r"\s+", "_", str(value).strip())  # Replace locale-independent whitespace with one visible separator.
-    token = re.sub(r"[^A-Za-z0-9._-]", "_", token)  # Replace path separators, control characters, and platform-unsafe punctuation.
+    token = re.sub(
+        r"[^A-Za-z0-9._-]", "_", token
+    )  # Replace path separators, control characters, and platform-unsafe punctuation.
     token = re.sub(r"_+", "_", token).strip("._-")  # Collapse replacement runs and prevent traversal components.
     if not token or token in {".", ".."}:  # Reject settings that contain no safe meaningful text.
         raise ValueError(f"Invalid confusion-matrix artifact token: {value!r}")  # Surface missing structured identity.
@@ -6929,26 +9486,83 @@ def build_confusion_matrix_artifact_prefix(result_entry: dict) -> str:
     :return: Deterministic filename prefix for the experiment's confusion matrices.
     """
 
-    model_token = sanitize_confusion_matrix_artifact_token(result_entry.get("model_name"))  # Preserve configured model identity.
-    feature_token = sanitize_confusion_matrix_artifact_token(result_entry.get("feature_set"))  # Preserve feature-set identity.
-    hyperparameter_token = sanitize_confusion_matrix_artifact_token(result_entry.get("hyperparameter_mode"))  # Preserve default or optimized mode.
-    augmentation_enabled = resolve_persisted_data_augmentation_enabled(result_entry.get("experiment_mode"), result_entry.get("augmentation_ratio"), result_entry.get("data_augmentation_enabled"))  # Resolve authoritative augmentation state.
-    augmentation_token = "Data_Augmentation" if augmentation_enabled else "No_Data_Augmentation"  # Build the readable augmentation mode token.
-    components = [model_token, feature_token, hyperparameter_token, augmentation_token]  # Start with the required human-readable experiment settings.
+    model_token = sanitize_confusion_matrix_artifact_token(
+        result_entry.get("model_name")
+    )  # Preserve configured model identity.
+    feature_token = sanitize_confusion_matrix_artifact_token(
+        result_entry.get("feature_set")
+    )  # Preserve feature-set identity.
+    hyperparameter_token = sanitize_confusion_matrix_artifact_token(
+        result_entry.get("hyperparameter_mode")
+    )  # Preserve default or optimized mode.
+    augmentation_enabled = resolve_persisted_data_augmentation_enabled(
+        result_entry.get("experiment_mode"),
+        result_entry.get("augmentation_ratio"),
+        result_entry.get("data_augmentation_enabled"),
+    )  # Resolve authoritative augmentation state.
+    augmentation_token = (
+        "Data_Augmentation" if augmentation_enabled else "No_Data_Augmentation"
+    )  # Build the readable augmentation mode token.
+    components = [
+        model_token,
+        feature_token,
+        hyperparameter_token,
+        augmentation_token,
+    ]  # Start with the required human-readable experiment settings.
     if augmentation_enabled:  # Distinguish multiple supported augmentation ratios in one run.
-        ratio = resolve_persisted_augmentation_ratio(result_entry.get("experiment_mode"), result_entry.get("augmentation_ratio"))  # Resolve the canonical persisted ratio.
+        ratio = resolve_persisted_augmentation_ratio(
+            result_entry.get("experiment_mode"), result_entry.get("augmentation_ratio")
+        )  # Resolve the canonical persisted ratio.
         if ratio is None or not math.isfinite(float(ratio)):  # Refuse ambiguous augmented experiment naming.
-            raise ValueError("Augmented confusion-matrix artifact lacks a finite ratio")  # Prevent cross-ratio overwrites.
-        ratio_token = sanitize_confusion_matrix_artifact_token(repr(float(ratio)).replace(".", "_"))  # Serialize the shortest exact round-trip ratio without locale dependence.
+            raise ValueError(
+                "Augmented confusion-matrix artifact lacks a finite ratio"
+            )  # Prevent cross-ratio overwrites.
+        ratio_token = sanitize_confusion_matrix_artifact_token(
+            repr(float(ratio)).replace(".", "_")
+        )  # Serialize the shortest exact round-trip ratio without locale dependence.
         components.append(f"Ratio_{ratio_token}")  # Append only the required augmented-ratio dimension.
-    identity_fields = ("dataset", "execution_mode", "attack_types_combined", "feature_set", "classifier_type", "model_name", "model", "hyperparameter_mode", "experiment_id", "experiment_run", "experiment_mode", "augmentation_ratio", "data_source", "n_features", "n_samples_train", "n_samples_test", "hyperparameters", "features_list")  # Bind remaining dimensions that can distinguish experiments sharing readable settings.
-    identity_payload = {field: normalize_artifact_identity_value(result_entry.get(field)) for field in identity_fields}  # Normalize structured CSV and runtime values consistently.
-    identity_digest = hashlib.sha256(json.dumps(identity_payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()[:16]  # Add compact deterministic collision protection.
-    components.append(f"Identity_{identity_digest}")  # Prevent distinct datasets, modes, scopes, parameters, or experiment IDs from overwriting one another.
+    identity_fields = (
+        "dataset",
+        "execution_mode",
+        "attack_types_combined",
+        "feature_set",
+        "classifier_type",
+        "model_name",
+        "model",
+        "hyperparameter_mode",
+        "experiment_id",
+        "experiment_run",
+        "experiment_mode",
+        "augmentation_ratio",
+        "data_source",
+        "n_features",
+        "n_samples_train",
+        "n_samples_test",
+        "hyperparameters",
+        "features_list",
+    )  # Bind remaining dimensions that can distinguish experiments sharing readable settings.
+    identity_payload = {
+        field: normalize_artifact_identity_value(result_entry.get(field)) for field in identity_fields
+    }  # Normalize structured CSV and runtime values consistently.
+    identity_digest = hashlib.sha256(
+        json.dumps(identity_payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+    ).hexdigest()[
+        :16
+    ]  # Add compact deterministic collision protection.
+    components.append(
+        f"Identity_{identity_digest}"
+    )  # Prevent distinct datasets, modes, scopes, parameters, or experiment IDs from overwriting one another.
     return "-".join(components)  # Return the smallest readable prefix with complete collision identity.
 
 
-def write_confusion_matrix_artifact_files(destination: Path, filename_prefix: str, raw_matrix: np.ndarray, normalized_matrix: np.ndarray, class_names: List[str], normalized_float_format: str = "%.17g") -> List[Path]:
+def write_confusion_matrix_artifact_files(
+    destination: Path,
+    filename_prefix: str,
+    raw_matrix: np.ndarray,
+    normalized_matrix: np.ndarray,
+    class_names: List[str],
+    normalized_float_format: str = "%.17g",
+) -> List[Path]:
     """
     Write four machine-readable and visual confusion-matrix files.
 
@@ -6963,17 +9577,45 @@ def write_confusion_matrix_artifact_files(destination: Path, filename_prefix: st
 
     raw_csv = destination / f"{filename_prefix}confusion_matrix_raw.csv"  # Resolve raw count CSV path.
     raw_png = destination / f"{filename_prefix}confusion_matrix_raw.png"  # Resolve raw count PNG path.
-    normalized_csv = destination / f"{filename_prefix}confusion_matrix_normalized_true.csv"  # Resolve normalized CSV path.
-    normalized_png = destination / f"{filename_prefix}confusion_matrix_normalized_true.png"  # Resolve normalized PNG path.
-    raw_frame = pd.DataFrame(raw_matrix, index=class_names, columns=class_names)  # Label raw true and predicted axes in validated order.
-    normalized_frame = pd.DataFrame(normalized_matrix, index=class_names, columns=class_names)  # Label normalized true and predicted axes identically.
+    normalized_csv = (
+        destination / f"{filename_prefix}confusion_matrix_normalized_true.csv"
+    )  # Resolve normalized CSV path.
+    normalized_png = (
+        destination / f"{filename_prefix}confusion_matrix_normalized_true.png"
+    )  # Resolve normalized PNG path.
+    raw_frame = pd.DataFrame(
+        raw_matrix, index=class_names, columns=class_names
+    )  # Label raw true and predicted axes in validated order.
+    normalized_frame = pd.DataFrame(
+        normalized_matrix, index=class_names, columns=class_names
+    )  # Label normalized true and predicted axes identically.
     raw_frame.to_csv(raw_csv, index_label="true_label")  # Persist exact integer counts as the scientific source.
-    normalized_frame.to_csv(normalized_csv, index_label="true_label", float_format=normalized_float_format)  # Preserve caller-selected scientific serialization precision.
-    plot_specs = ((raw_matrix, "Raw confusion matrix", raw_png, "d"), (normalized_matrix, "True-class row-normalized confusion matrix", normalized_png, ".3f"))  # Define consistent raw and normalized visualizations.
-    for matrix, title, output_path, value_format in plot_specs:  # Render both required PNG files from the unchanged matrices.
-        figure, axis = plt.subplots(figsize=(max(8, len(class_names) * 0.8), max(6, len(class_names) * 0.65)))  # Scale the figure with class count.
+    normalized_frame.to_csv(
+        normalized_csv, index_label="true_label", float_format=normalized_float_format
+    )  # Preserve caller-selected scientific serialization precision.
+    plot_specs = (
+        (raw_matrix, "Raw confusion matrix", raw_png, "d"),
+        (normalized_matrix, "True-class row-normalized confusion matrix", normalized_png, ".3f"),
+    )  # Define consistent raw and normalized visualizations.
+    for (
+        matrix,
+        title,
+        output_path,
+        value_format,
+    ) in plot_specs:  # Render both required PNG files from the unchanged matrices.
+        figure, axis = plt.subplots(
+            figsize=(max(8, len(class_names) * 0.8), max(6, len(class_names) * 0.65))
+        )  # Scale the figure with class count.
         try:  # Guarantee figure closure after successful or failed rendering.
-            sns.heatmap(matrix, annot=True, fmt=value_format, cmap="Blues", xticklabels=class_names, yticklabels=class_names, ax=axis)  # Render matrix values in validated order.
+            sns.heatmap(
+                matrix,
+                annot=True,
+                fmt=value_format,
+                cmap="Blues",
+                xticklabels=class_names,
+                yticklabels=class_names,
+                ax=axis,
+            )  # Render matrix values in validated order.
             axis.set_xlabel("Predicted class")  # Label the column axis.
             axis.set_ylabel("True class")  # Label the row axis.
             axis.set_title(title)  # State raw or true-class normalization semantics.
@@ -6981,13 +9623,24 @@ def write_confusion_matrix_artifact_files(destination: Path, filename_prefix: st
             figure.savefig(output_path, dpi=300, bbox_inches="tight")  # Write the complete staged PNG.
         finally:  # Release matplotlib state for high-volume experiment runs.
             plt.close(figure)  # Close the exact figure created for this file.
-    for output_path in (raw_csv, raw_png, normalized_csv, normalized_png):  # Synchronize all staged bytes before publication.
+    for output_path in (
+        raw_csv,
+        raw_png,
+        normalized_csv,
+        normalized_png,
+    ):  # Synchronize all staged bytes before publication.
         with open(output_path, "rb") as output_file:  # Open one completed artifact without modifying it.
             os.fsync(output_file.fileno())  # Flush file contents to the same filesystem used for atomic replacement.
     return [raw_csv, raw_png, normalized_csv, normalized_png]  # Return the complete staged bundle in publication order.
 
 
-def confusion_matrix_artifact_set_is_current(run_directory: Path, filename_prefix: str, raw_matrix: np.ndarray, normalized_matrix: np.ndarray, class_names: List[str]) -> bool:
+def confusion_matrix_artifact_set_is_current(
+    run_directory: Path,
+    filename_prefix: str,
+    raw_matrix: np.ndarray,
+    normalized_matrix: np.ndarray,
+    class_names: List[str],
+) -> bool:
     """
     Return whether one complete published artifact set matches exact matrix evidence.
 
@@ -7004,17 +9657,28 @@ def confusion_matrix_artifact_set_is_current(run_directory: Path, filename_prefi
     raw_png = run_directory / f"{prefix}confusion_matrix_raw.png"  # Resolve expected raw PNG.
     normalized_csv = run_directory / f"{prefix}confusion_matrix_normalized_true.csv"  # Resolve expected normalized CSV.
     normalized_png = run_directory / f"{prefix}confusion_matrix_normalized_true.png"  # Resolve expected normalized PNG.
-    if not all(path.is_file() and path.stat().st_size > 0 for path in (raw_csv, raw_png, normalized_csv, normalized_png)):  # Require the complete nonempty four-file set.
+    if not all(
+        path.is_file() and path.stat().st_size > 0 for path in (raw_csv, raw_png, normalized_csv, normalized_png)
+    ):  # Require the complete nonempty four-file set.
         return False  # Treat incomplete publication as eligible for safe regeneration.
     try:  # Reject malformed or foreign files at this deterministic identity.
         raw_frame = pd.read_csv(raw_csv, index_col="true_label")  # Read exact persisted raw counts.
-        normalized_frame = pd.read_csv(normalized_csv, index_col="true_label", float_precision="round_trip")  # Read normalized values without parser precision loss.
+        normalized_frame = pd.read_csv(
+            normalized_csv, index_col="true_label", float_precision="round_trip"
+        )  # Read normalized values without parser precision loss.
         raw_frame.index = raw_frame.index.map(str)  # Normalize CSV label text.
         raw_frame.columns = raw_frame.columns.map(str)  # Normalize predicted-label text.
         normalized_frame.index = normalized_frame.index.map(str)  # Normalize normalized-row label text.
         normalized_frame.columns = normalized_frame.columns.map(str)  # Normalize normalized-column label text.
-        labels_match = raw_frame.index.tolist() == class_names and raw_frame.columns.tolist() == class_names and normalized_frame.index.tolist() == class_names and normalized_frame.columns.tolist() == class_names  # Require identical validated axis ordering.
-        matrices_match = np.array_equal(raw_frame.to_numpy(dtype=float), raw_matrix.astype(float)) and np.array_equal(normalized_frame.to_numpy(dtype=float), normalized_matrix)  # Require exact count and round-trip normalized values.
+        labels_match = (
+            raw_frame.index.tolist() == class_names
+            and raw_frame.columns.tolist() == class_names
+            and normalized_frame.index.tolist() == class_names
+            and normalized_frame.columns.tolist() == class_names
+        )  # Require identical validated axis ordering.
+        matrices_match = np.array_equal(raw_frame.to_numpy(dtype=float), raw_matrix.astype(float)) and np.array_equal(
+            normalized_frame.to_numpy(dtype=float), normalized_matrix
+        )  # Require exact count and round-trip normalized values.
         plt.imread(raw_png)  # Parse the raw image to reject truncated files without creating a figure.
         plt.imread(normalized_png)  # Parse the normalized image under the same rule.
         return labels_match and matrices_match  # Reuse only a scientifically identical complete set.
@@ -7022,21 +9686,37 @@ def confusion_matrix_artifact_set_is_current(run_directory: Path, filename_prefi
         return False  # Permit replacement only while exact evidence is in memory.
 
 
-def persist_per_run_confusion_matrix_counts(result_entry: dict, raw_matrix: Any, class_names: List[str], cache_directory: Path) -> str:
+def persist_per_run_confusion_matrix_counts(
+    result_entry: dict, raw_matrix: Any, class_names: List[str], cache_directory: Path
+) -> str:
     """Delegate to :func:`model_artifacts.persist_per_run_confusion_matrix_counts` with the active runtime."""
     return model_artifacts.persist_per_run_confusion_matrix_counts(
-        result_entry, raw_matrix, class_names, cache_directory, _runtime=sys.modules[__name__],
+        result_entry,
+        raw_matrix,
+        class_names,
+        cache_directory,
+        _runtime=sys.modules[__name__],
     )
 
 
-def persist_per_run_confusion_matrix_artifacts(result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict) -> str:
+def persist_per_run_confusion_matrix_artifacts(
+    result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict
+) -> str:
     """Delegate to :func:`model_artifacts.persist_per_run_confusion_matrix_artifacts` with the active runtime."""
     return model_artifacts.persist_per_run_confusion_matrix_artifacts(
-        result_entry, y_true, y_pred, label_classes, cache_ref_file, config, _runtime=sys.modules[__name__],
+        result_entry,
+        y_true,
+        y_pred,
+        label_classes,
+        cache_ref_file,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def persist_per_run_confusion_matrix_artifacts_safely(result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict) -> Optional[str]:
+def persist_per_run_confusion_matrix_artifacts_safely(
+    result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict
+) -> Optional[str]:
     """
     Persist per-run confusion matrices without changing durable experiment success.
 
@@ -7050,17 +9730,32 @@ def persist_per_run_confusion_matrix_artifacts_safely(result_entry: dict, y_true
     """
 
     try:  # Isolate observational artifact failure from the authoritative persisted result.
-        return persist_per_run_confusion_matrix_artifacts(result_entry, y_true, y_pred, label_classes, cache_ref_file, config)  # Reuse exact in-memory vectors once.
+        return persist_per_run_confusion_matrix_artifacts(
+            result_entry, y_true, y_pred, label_classes, cache_ref_file, config
+        )  # Reuse exact in-memory vectors once.
     except Exception as artifact_error:  # Preserve successful experiment persistence while reporting missing evidence.
-        print(f"{BackgroundColors.YELLOW}[WARNING] Per-run confusion-matrix persistence failed: {artifact_error}{Style.RESET_ALL}")  # Emit visible local diagnostics.
-        send_exception_via_telegram(type(artifact_error), artifact_error, artifact_error.__traceback__)  # Reuse established remote error reporting.
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] Per-run confusion-matrix persistence failed:"
+            f" {artifact_error}{Style.RESET_ALL}"
+        )  # Emit visible local diagnostics.
+        send_exception_via_telegram(
+            type(artifact_error), artifact_error, artifact_error.__traceback__
+        )  # Reuse established remote error reporting.
         return None  # Report auxiliary artifact failure without mutating the result.
 
 
-def persist_best_result_artifacts(result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict) -> str:  # Atomically persist one new-best scientific artifact bundle.
+def persist_best_result_artifacts(
+    result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict
+) -> str:  # Atomically persist one new-best scientific artifact bundle.
     """Delegate to :func:`model_artifacts.persist_best_result_artifacts` with the active runtime."""
     return model_artifacts.persist_best_result_artifacts(
-        result_entry, y_true, y_pred, label_classes, cache_ref_file, config, _runtime=sys.modules[__name__],
+        result_entry,
+        y_true,
+        y_pred,
+        label_classes,
+        cache_ref_file,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -7137,10 +9832,25 @@ def validate_saved_artifact_identity(result_entry: dict, artifact_directory: Pat
         raise ValueError("Artifact metadata lacks result or experiment identity")  # Reject incomplete provenance.
 
     identity_fields = (  # List every experiment field persisted in artifact metadata.
-        "dataset", "execution_mode", "attack_types_combined", "feature_set", "classifier_type", "model_name",
-        "model", "hyperparameter_mode", "experiment_id", "experiment_run", "experiment_mode", "augmentation_ratio",
-        "data_augmentation_enabled", "n_features", "n_samples_train", "n_samples_test", "cv_method",
-        "hyperparameters", "features_list",
+        "dataset",
+        "execution_mode",
+        "attack_types_combined",
+        "feature_set",
+        "classifier_type",
+        "model_name",
+        "model",
+        "hyperparameter_mode",
+        "experiment_id",
+        "experiment_run",
+        "experiment_mode",
+        "augmentation_ratio",
+        "data_augmentation_enabled",
+        "n_features",
+        "n_samples_train",
+        "n_samples_test",
+        "cv_method",
+        "hyperparameters",
+        "features_list",
     )  # Finish exact persisted experiment identity fields.
     required_sources = (experiment, artifact_result, result_entry)  # Group three identity layers.
     for field in identity_fields:  # Validate every recorded experiment dimension.
@@ -7165,7 +9875,12 @@ def validate_saved_artifact_identity(result_entry: dict, artifact_directory: Pat
     if not isinstance(metadata_metrics, dict):  # Require aggregate provenance data.
         raise ValueError("Artifact metadata lacks aggregate metrics")  # Reject incomplete bundle metadata.
     aggregate_names = (  # List authoritative aggregates.
-        "accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "fpr", "fnr",
+        "accuracy",
+        "weighted_precision",
+        "weighted_recall",
+        "weighted_f1_score",
+        "fpr",
+        "fnr",
     )  # Finish aggregate names.
     for metric_name in aggregate_names:  # Validate authoritative aggregates.
         row_metric = resolve_result_metric_float(result_entry, metric_name)  # Read historical authoritative value.
@@ -7304,13 +10019,19 @@ def load_classification_report_recovery(report_path: Path, class_order: List[str
     }  # Finish report aggregate fingerprint.
     derived_values = {  # Derive internal report consistency values from exact class rows.
         "accuracy": sum(recall * support for recall, support in zip(recalls, supports)) / total_support,
-        "weighted_precision": sum(  # Derive support-weighted precision.
-            precision * support for precision, support in zip(precisions, supports)  # Weight each class.
-        ) / total_support,  # Normalize by total support.
+        "weighted_precision": (
+            sum(  # Derive support-weighted precision.
+                precision * support for precision, support in zip(precisions, supports)  # Weight each class.
+            )
+            / total_support
+        ),  # Normalize by total support.
         "weighted_recall": sum(recall * support for recall, support in zip(recalls, supports)) / total_support,
-        "weighted_f1_score": sum(  # Derive support-weighted F1.
-            class_f1 * support for class_f1, support in zip(per_class_f1, supports)  # Weight each class.
-        ) / total_support,  # Normalize by total support.
+        "weighted_f1_score": (
+            sum(  # Derive support-weighted F1.
+                class_f1 * support for class_f1, support in zip(per_class_f1, supports)  # Weight each class.
+            )
+            / total_support
+        ),  # Normalize by total support.
         "macro_f1_score": sum(per_class_f1) / len(per_class_f1),
     }  # Finish exact consistency derivation.
     for metric_name, derived_value in derived_values.items():  # Validate direct aggregates against class rows.
@@ -7362,7 +10083,9 @@ def load_confusion_matrix_recovery(matrix_path: Path, class_order: List[str]) ->
     :return: Macro F1, deterministic per-class JSON, and full aggregate fingerprint.
     """
 
-    matrix: np.ndarray = load_validated_confusion_matrix_counts(matrix_path, class_order).astype(float)  # Reuse strict raw count and axis validation.
+    matrix: np.ndarray = load_validated_confusion_matrix_counts(matrix_path, class_order).astype(
+        float
+    )  # Reuse strict raw count and axis validation.
     total = float(matrix.sum())  # Resolve evaluation sample count.
 
     true_positive = np.diag(matrix)  # Read per-class true positives.
@@ -7422,8 +10145,12 @@ def load_confusion_matrix_recovery(matrix_path: Path, class_order: List[str]) ->
         per_class_rows, sort_keys=True, separators=(",", ":"), allow_nan=False  # Preserve mapped order.
     )  # Finish deterministic per-class JSON.
     fingerprint = {  # Return every aggregate derivable from counts.
-        "accuracy": accuracy, "weighted_precision": weighted_precision, "weighted_recall": weighted_recall,
-        "weighted_f1_score": weighted_f1, "fpr": fpr, "fnr": fnr,
+        "accuracy": accuracy,
+        "weighted_precision": weighted_precision,
+        "weighted_recall": weighted_recall,
+        "weighted_f1_score": weighted_f1,
+        "fpr": fpr,
+        "fnr": fnr,
     }  # Finish full aggregate fingerprint.
     return macro_f1, per_class_json, fingerprint  # Return exact derived recovery values and fingerprint.
 
@@ -7513,20 +10240,37 @@ def persist_saved_raw_confusion_matrix_if_available(result_entry: dict, artifact
     """
 
     resolved_root = artifact_root.resolve()  # Normalize the authoritative Cache_Results directory.
-    artifact_directory = resolved_root / build_best_artifact_directory_name(result_entry)  # Resolve the identity-bearing Task 3 bundle.
-    validate_output_path(str(resolved_root), str(artifact_directory.resolve()))  # Contain historical artifact lookup within Cache_Results.
-    metadata_path = artifact_directory / "experiment_metrics_metadata.json"  # Resolve strongest persisted experiment identity.
+    artifact_directory = resolved_root / build_best_artifact_directory_name(
+        result_entry
+    )  # Resolve the identity-bearing Task 3 bundle.
+    validate_output_path(
+        str(resolved_root), str(artifact_directory.resolve())
+    )  # Contain historical artifact lookup within Cache_Results.
+    metadata_path = (
+        artifact_directory / "experiment_metrics_metadata.json"
+    )  # Resolve strongest persisted experiment identity.
     mapping_path = artifact_directory / "class_label_mapping.json"  # Resolve validated original class ordering.
     matrix_path = artifact_directory / "confusion_matrix_raw.csv"  # Resolve exact count evidence only.
-    if not artifact_directory.is_dir() or not metadata_path.is_file() or not mapping_path.is_file() or not matrix_path.is_file():  # Require a complete identity-bound raw matrix source.
+    if (
+        not artifact_directory.is_dir()
+        or not metadata_path.is_file()
+        or not mapping_path.is_file()
+        or not matrix_path.is_file()
+    ):  # Require a complete identity-bound raw matrix source.
         return False  # Never infer a matrix from classification reports or aggregate metrics.
     metadata = load_exact_artifact_json(metadata_path)  # Load exact bundle provenance.
     validate_saved_artifact_identity(result_entry, artifact_directory, metadata)  # Prove row-to-artifact association.
     class_order = load_saved_artifact_class_order(artifact_directory)  # Preserve exact fitted encoder order.
-    _, _, fingerprint = load_confusion_matrix_recovery(matrix_path, class_order)  # Derive validation aggregates from exact counts.
+    _, _, fingerprint = load_confusion_matrix_recovery(
+        matrix_path, class_order
+    )  # Derive validation aggregates from exact counts.
     validate_recovered_aggregate_fingerprint(result_entry, fingerprint)  # Require authoritative historical agreement.
-    raw_matrix = load_validated_confusion_matrix_counts(matrix_path, class_order)  # Retain exact integer counts for publication.
-    persist_per_run_confusion_matrix_counts(result_entry, raw_matrix, class_order, resolved_root)  # Publish without prediction or invented values.
+    raw_matrix = load_validated_confusion_matrix_counts(
+        matrix_path, class_order
+    )  # Retain exact integer counts for publication.
+    persist_per_run_confusion_matrix_counts(
+        result_entry, raw_matrix, class_order, resolved_root
+    )  # Publish without prediction or invented values.
     return True  # Report exact historical matrix availability.
 
 
@@ -7572,10 +10316,14 @@ def backfill_saved_evaluation_metrics(result_df: pd.DataFrame, artifact_root: Pa
     for row_index, row in recovered_df.iterrows():  # Inspect canonical rows without changing order.
         row_entry = row.to_dict()  # Build mapping for existing identity and metric readers.
         try:  # Keep one unavailable or mismatched matrix from blocking unrelated historical rows.
-            persist_saved_raw_confusion_matrix_if_available(row_entry, artifact_root)  # Reuse exact Task 3 raw counts even when metrics are already complete.
+            persist_saved_raw_confusion_matrix_if_available(
+                row_entry, artifact_root
+            )  # Reuse exact Task 3 raw counts even when metrics are already complete.
         except Exception as exc:  # Reject unproven matrix publication without changing metric recovery priority.
             experiment_id = row_entry.get("experiment_id", "unknown")  # Identify the affected historical row.
-            print(f"{BackgroundColors.YELLOW}[CONFUSION MATRIX RECOVERY REJECTED] {experiment_id}: {exc}{Style.RESET_ALL}")  # Emit clear scientific evidence rejection.
+            print(
+                f"{BackgroundColors.YELLOW}[CONFUSION MATRIX RECOVERY REJECTED] {experiment_id}: {exc}{Style.RESET_ALL}"
+            )  # Emit clear scientific evidence rejection.
         macro_missing = resolve_result_metric_float(row_entry, "macro_f1_score") is None  # Detect missing Macro F1.
         per_class_value = row_entry.get("per_class_f1_scores")  # Read persisted per-class payload.
         per_class_missing = not per_class_f1_value_is_valid(per_class_value)  # Detect absent or invalid per-class F1.
@@ -7610,13 +10358,45 @@ def extract_stacking_model_artifact_context(metadata: dict) -> dict:
     :return: Exact schema-version-one artifact context.
     """
 
-    context_fields = ("artifact_type", "schema_version", "training_data", "experiment_run", "dataset_path", "source_files", "execution_mode", "attack_types", "target_column", "input_feature_names", "model_feature_names", "feature_set", "hyperparameter_mode", "model_name", "model_class", "model_params", "scaler_class", "scaler_params", "label_encoder_class", "label_classes", "transformer", "pre_split_feature_removal", "test_size", "random_state", "stratified", "sklearn_version", "numpy_version")  # Define every field hashed by the current persisted classifier schema.
+    context_fields = (
+        "artifact_type",
+        "schema_version",
+        "training_data",
+        "experiment_run",
+        "dataset_path",
+        "source_files",
+        "execution_mode",
+        "attack_types",
+        "target_column",
+        "input_feature_names",
+        "model_feature_names",
+        "feature_set",
+        "hyperparameter_mode",
+        "model_name",
+        "model_class",
+        "model_params",
+        "scaler_class",
+        "scaler_params",
+        "label_encoder_class",
+        "label_classes",
+        "transformer",
+        "pre_split_feature_removal",
+        "test_size",
+        "random_state",
+        "stratified",
+        "sklearn_version",
+        "numpy_version",
+    )  # Define every field hashed by the current persisted classifier schema.
     if any(field not in metadata for field in context_fields):  # Require the complete compatibility identity.
         raise ValueError("Classifier metadata lacks required artifact-context fields")  # Reject incomplete provenance.
-    return {field: metadata[field] for field in context_fields}  # Preserve exact persisted values used by the artifact hash.
+    return {
+        field: metadata[field] for field in context_fields
+    }  # Preserve exact persisted values used by the artifact hash.
 
 
-def discover_stacking_model_artifacts(csv_path: str, config: dict, artifact_metadata_cache: Optional[dict] = None) -> List[Tuple[Path, dict, dict]]:
+def discover_stacking_model_artifacts(
+    csv_path: str, config: dict, artifact_metadata_cache: Optional[dict] = None
+) -> List[Tuple[Path, dict, dict]]:
     """
     Discover identity-bearing classifier metadata for one stacking result reference.
 
@@ -7626,17 +10406,25 @@ def discover_stacking_model_artifacts(csv_path: str, config: dict, artifact_meta
     :return: Metadata path, full metadata, and artifact context tuples.
     """
 
-    cache_key = str(Path(str(csv_path)).expanduser().resolve())  # Identify one result family for shared metadata discovery.
-    if artifact_metadata_cache is not None and cache_key in artifact_metadata_cache:  # Reuse candidates across cache and final storage.
+    cache_key = str(
+        Path(str(csv_path)).expanduser().resolve()
+    )  # Identify one result family for shared metadata discovery.
+    if (
+        artifact_metadata_cache is not None and cache_key in artifact_metadata_cache
+    ):  # Reuse candidates across cache and final storage.
         return artifact_metadata_cache[cache_key]  # Return previously parsed companion metadata.
-    models_root = Path(get_stacking_output_dir(csv_path, config)) / "Models"  # Restrict discovery to the existing dataset-local model area.
+    models_root = (
+        Path(get_stacking_output_dir(csv_path, config)) / "Models"
+    )  # Restrict discovery to the existing dataset-local model area.
     if not models_root.is_dir():  # Leave rows untouched when no model area exists.
         if artifact_metadata_cache is not None:  # Cache empty discovery for this maintenance pass.
             artifact_metadata_cache[cache_key] = []  # Avoid repeated directory access.
         return []  # Report no identity-bearing candidates.
     resolved_dataset_path = str(Path(str(csv_path)).expanduser().resolve())  # Resolve the exact result reference once.
     artifacts: List[Tuple[Path, dict, dict]] = []  # Accumulate readable contexts for this dataset reference.
-    for metadata_path in sorted(models_root.glob("*/*_meta.json")):  # Inspect only established model companion locations.
+    for metadata_path in sorted(
+        models_root.glob("*/*_meta.json")
+    ):  # Inspect only established model companion locations.
         try:  # Preserve unrelated or malformed metadata conservatively.
             metadata = load_exact_artifact_json(metadata_path)  # Parse without ambiguous duplicate keys.
             if not isinstance(metadata, dict):  # Require a structured companion document.
@@ -7644,7 +10432,9 @@ def discover_stacking_model_artifacts(csv_path: str, config: dict, artifact_meta
             context = extract_stacking_model_artifact_context(metadata)  # Recover the exact hashed identity.
             if context.get("dataset_path") != resolved_dataset_path:  # Exclude artifacts for other dataset references.
                 continue  # Keep discovery scoped to this result family.
-            artifacts.append((metadata_path, metadata, context))  # Retain identity-bearing evidence without loading a model.
+            artifacts.append(
+                (metadata_path, metadata, context)
+            )  # Retain identity-bearing evidence without loading a model.
         except Exception:
             continue  # Leave unreadable artifacts untouched and unavailable for recovery.
     if artifact_metadata_cache is not None:  # Share parsed candidates with subsequent provenance and metric recovery.
@@ -7676,10 +10466,14 @@ def format_historical_model_recovery_identity(result_entry: dict) -> str:
     feature_set = result_entry.get("feature_set", "unknown")  # Read feature-set identity.
     hyperparameter_mode = resolve_hyperparameter_mode_from_row(result_entry)  # Normalize persisted hyperparameter mode.
     experiment_id = result_entry.get("experiment_id", "unknown")  # Read diagnostic experiment identifier.
-    return f"Run {run_value} | {model_name} | {feature_set} | {hyperparameter_mode} | Experiment ID: {experiment_id}"  # Distinguish combinations sharing one experiment identifier.
+    return (  # Distinguish combinations sharing one experiment identifier.
+        f"Run {run_value} | {model_name} | {feature_set} | {hyperparameter_mode} | Experiment ID: {experiment_id}"
+    )
 
 
-def describe_stacking_model_context_mismatch(result_entry: dict, csv_path: str, metadata: dict, context: dict) -> Optional[str]:
+def describe_stacking_model_context_mismatch(
+    result_entry: dict, csv_path: str, metadata: dict, context: dict
+) -> Optional[str]:
     """
     Describe the first decisive incompatibility between one row and artifact context.
 
@@ -7748,14 +10542,27 @@ def stacking_model_context_matches_result(result_entry: dict, csv_path: str, met
     )
 
 
-def resolve_historical_stacking_model_artifact(result_entry: dict, csv_path: str, config: dict, artifacts: Optional[List[Tuple[Path, dict, dict]]] = None, artifact_metadata_cache: Optional[dict] = None) -> Tuple[Path, dict, dict, str]:
+def resolve_historical_stacking_model_artifact(
+    result_entry: dict,
+    csv_path: str,
+    config: dict,
+    artifacts: Optional[List[Tuple[Path, dict, dict]]] = None,
+    artifact_metadata_cache: Optional[dict] = None,
+) -> Tuple[Path, dict, dict, str]:
     """Delegate to :func:`model_artifacts.resolve_historical_stacking_model_artifact` with the active runtime."""
     return model_artifacts.resolve_historical_stacking_model_artifact(
-        result_entry, csv_path, config, artifacts, artifact_metadata_cache, _runtime=sys.modules[__name__],
+        result_entry,
+        csv_path,
+        config,
+        artifacts,
+        artifact_metadata_cache,
+        _runtime=sys.modules[__name__],
     )
 
 
-def backfill_exported_model_filenames(result_df: pd.DataFrame, csv_path: str, config: dict, artifact_metadata_cache: Optional[dict] = None) -> Tuple[pd.DataFrame, dict]:
+def backfill_exported_model_filenames(
+    result_df: pd.DataFrame, csv_path: str, config: dict, artifact_metadata_cache: Optional[dict] = None
+) -> Tuple[pd.DataFrame, dict]:
     """
     Fill missing historical model basenames from exact companion metadata.
 
@@ -7767,33 +10574,64 @@ def backfill_exported_model_filenames(result_df: pd.DataFrame, csv_path: str, co
     """
 
     recovered_df = result_df.copy()  # Preserve caller-owned storage snapshot.
-    outcomes = {"recovered": 0, "no_exact_artifact": 0, "incompatible": 0, "ambiguous": 0}  # Count metadata-only maintenance outcomes.
-    pending_rows = [(row_index, row.to_dict()) for row_index, row in recovered_df.iterrows() if not has_serialized_value(row.get("exported_model_filename"))]  # Select rows with unknown artifact provenance only.
+    outcomes = {
+        "recovered": 0,
+        "no_exact_artifact": 0,
+        "incompatible": 0,
+        "ambiguous": 0,
+    }  # Count metadata-only maintenance outcomes.
+    pending_rows = [
+        (row_index, row.to_dict())
+        for row_index, row in recovered_df.iterrows()
+        if not has_serialized_value(row.get("exported_model_filename"))
+    ]  # Select rows with unknown artifact provenance only.
     if not pending_rows:  # Avoid filesystem discovery for already populated storage.
         return recovered_df, outcomes  # Preserve idempotent content without artifact work.
     for row_index, row_entry in pending_rows:  # Attempt each unknown historical association independently.
         try:  # Keep one unavailable artifact from blocking unrelated rows.
-            _, _, _, model_filename = resolve_historical_stacking_model_artifact(row_entry, csv_path, config, artifact_metadata_cache=artifact_metadata_cache)  # Prove unique full-context association and pair integrity.
+            _, _, _, model_filename = resolve_historical_stacking_model_artifact(
+                row_entry, csv_path, config, artifact_metadata_cache=artifact_metadata_cache
+            )  # Prove unique full-context association and pair integrity.
         except FileNotFoundError as exc:
             outcomes["no_exact_artifact"] += 1  # Count rows lacking exact compatible metadata.
-            verbose_output(f"{BackgroundColors.YELLOW}[MODEL PROVENANCE SKIPPED] {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}", config=config)  # Emit combination-specific absence diagnostic.
+            verbose_output(
+                f"{BackgroundColors.YELLOW}[MODEL PROVENANCE SKIPPED]"
+                f" {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}",
+                config=config,
+            )  # Emit combination-specific absence diagnostic.
             continue  # Preserve genuinely empty filename.
         except RuntimeError as exc:
             outcomes["ambiguous"] += 1  # Count identities with multiple exact candidates.
-            print(f"{BackgroundColors.YELLOW}[MODEL PROVENANCE AMBIGUOUS] {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}")  # Emit combination-specific ambiguity diagnostic.
+            print(
+                f"{BackgroundColors.YELLOW}[MODEL PROVENANCE AMBIGUOUS]"
+                f" {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}"
+            )  # Emit combination-specific ambiguity diagnostic.
             continue  # Refuse arbitrary candidate selection.
         except Exception as exc:
             outcomes["incompatible"] += 1  # Count malformed, missing, stale, or integrity-failed pairs.
-            print(f"{BackgroundColors.YELLOW}[MODEL PROVENANCE REJECTED] {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}")  # Emit combination-specific rejection reason.
+            print(
+                f"{BackgroundColors.YELLOW}[MODEL PROVENANCE REJECTED]"
+                f" {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}"
+            )  # Emit combination-specific rejection reason.
             continue  # Leave unknown provenance empty.
-        if recovered_df["exported_model_filename"].dtype != "object":  # Prepare basename storage only after exact recovery.
-            recovered_df["exported_model_filename"] = recovered_df["exported_model_filename"].astype("object")  # Preserve string values without coercion.
+        if (
+            recovered_df["exported_model_filename"].dtype != "object"
+        ):  # Prepare basename storage only after exact recovery.
+            recovered_df["exported_model_filename"] = recovered_df["exported_model_filename"].astype(
+                "object"
+            )  # Preserve string values without coercion.
         recovered_df.at[row_index, "exported_model_filename"] = model_filename  # Update only provenance metadata.
         outcomes["recovered"] += 1  # Count one successfully changed historical row.
     return recovered_df, outcomes  # Return existing atomic-writer input and factual counts.
 
 
-def reconstruct_historical_test_population(context: dict, loaded_bundle: dict, evaluation_df: pd.DataFrame, evaluation_source_files: List[str], evaluation_attack_types: Any) -> Tuple[np.ndarray, np.ndarray, int]:
+def reconstruct_historical_test_population(
+    context: dict,
+    loaded_bundle: dict,
+    evaluation_df: pd.DataFrame,
+    evaluation_source_files: List[str],
+    evaluation_attack_types: Any,
+) -> Tuple[np.ndarray, np.ndarray, int]:
     """
     Reconstruct one exact historical test partition from the loaded evaluation population.
 
@@ -7806,56 +10644,127 @@ def reconstruct_historical_test_population(context: dict, loaded_bundle: dict, e
     """
 
     sklearn_module = sys.modules.get("sklearn")  # Resolve active library version used by split code.
-    if context.get("sklearn_version") != str(getattr(sklearn_module, "__version__", "unknown")) or context.get("numpy_version") != str(np.__version__):  # Require the same split implementation versions.
-        raise ValueError("Current sklearn or NumPy version differs from classifier provenance")  # Refuse an unproven historical split.
+    if context.get("sklearn_version") != str(getattr(sklearn_module, "__version__", "unknown")) or context.get(
+        "numpy_version"
+    ) != str(
+        np.__version__
+    ):  # Require the same split implementation versions.
+        raise ValueError(
+            "Current sklearn or NumPy version differs from classifier provenance"
+        )  # Refuse an unproven historical split.
     test_size_value = context.get("test_size")  # Read the persisted split fraction.
-    if context.get("pre_split_feature_removal") is not False or context.get("stratified") is not True or not isinstance(test_size_value, (int, float)) or isinstance(test_size_value, bool) or float(test_size_value) != 0.2:  # Require supported production split semantics.
+    if (
+        context.get("pre_split_feature_removal") is not False
+        or context.get("stratified") is not True
+        or not isinstance(test_size_value, (int, float))
+        or isinstance(test_size_value, bool)
+        or float(test_size_value) != 0.2
+    ):  # Require supported production split semantics.
         raise ValueError("Classifier provenance uses unsupported split semantics")  # Refuse approximate reconstruction.
     source_metadata = context.get("source_files")  # Read ordered original source provenance.
     if not isinstance(source_metadata, list) or not source_metadata:  # Require exact source population metadata.
         raise ValueError("Classifier provenance lacks ordered source files")  # Refuse missing data identity.
     source_files: List[str] = []  # Accumulate exact source paths in persisted order.
     for source_index, source_entry in enumerate(source_metadata):  # Validate every source before loading data.
-        if not isinstance(source_entry, dict) or source_entry.get("index") != source_index:  # Require deterministic ordering.
+        if (
+            not isinstance(source_entry, dict) or source_entry.get("index") != source_index
+        ):  # Require deterministic ordering.
             raise ValueError("Classifier source ordering is invalid")  # Reject reordered provenance.
         source_path = Path(str(source_entry.get("path", ""))).expanduser().resolve()  # Resolve persisted source.
         if not source_path.is_file():  # Require original bytes to remain available.
             raise FileNotFoundError(f"Classifier source file is unavailable: {source_path}")  # Refuse substituted data.
         source_stat = source_path.stat()  # Read current provenance properties.
-        if int(source_entry.get("size", -1)) != int(source_stat.st_size) or int(source_entry.get("mtime_ns", -1)) != int(source_stat.st_mtime_ns):  # Require unchanged source identity.
+        if int(source_entry.get("size", -1)) != int(source_stat.st_size) or int(
+            source_entry.get("mtime_ns", -1)
+        ) != int(
+            source_stat.st_mtime_ns
+        ):  # Require unchanged source identity.
             raise ValueError(f"Classifier source provenance changed: {source_path}")  # Refuse altered datasets.
         source_files.append(str(source_path))  # Preserve validated source order.
-    active_source_files = [str(Path(str(source_file)).expanduser().resolve()) for source_file in evaluation_source_files]  # Normalize the already-loaded source order.
-    if source_files != active_source_files:  # Require the active in-memory population to use exact persisted sources and ordering.
-        raise ValueError("Loaded evaluation source ordering differs from classifier provenance")  # Refuse another population without disk fallback.
+    active_source_files = [
+        str(Path(str(source_file)).expanduser().resolve()) for source_file in evaluation_source_files
+    ]  # Normalize the already-loaded source order.
+    if (
+        source_files != active_source_files
+    ):  # Require the active in-memory population to use exact persisted sources and ordering.
+        raise ValueError(
+            "Loaded evaluation source ordering differs from classifier provenance"
+        )  # Refuse another population without disk fallback.
     execution_mode = context.get("execution_mode")  # Read established population construction mode.
     if execution_mode == "combined_files":  # Validate the supplied combined-files population scope.
-        if normalize_metadata_for_json(evaluation_attack_types) != context.get("attack_types"):  # Require identical loaded class scope.
-            raise ValueError("Loaded combined attack scope differs from classifier provenance")  # Reject another combined population.
-    elif execution_mode != "separate_files" or len(source_files) != 1 or evaluation_attack_types is not None:  # Require exact separate-file population semantics.
-        raise ValueError("Loaded evaluation population is incompatible with classifier execution mode")  # Refuse uncertain population use.
+        if normalize_metadata_for_json(evaluation_attack_types) != context.get(
+            "attack_types"
+        ):  # Require identical loaded class scope.
+            raise ValueError(
+                "Loaded combined attack scope differs from classifier provenance"
+            )  # Reject another combined population.
+    elif (
+        execution_mode != "separate_files" or len(source_files) != 1 or evaluation_attack_types is not None
+    ):  # Require exact separate-file population semantics.
+        raise ValueError(
+            "Loaded evaluation population is incompatible with classifier execution mode"
+        )  # Refuse uncertain population use.
     target_column = str(context.get("target_column", ""))  # Read target identity from proven artifact context.
-    if evaluation_df is None or evaluation_df.empty or target_column not in evaluation_df.columns or str(evaluation_df.columns[-1]) != target_column:  # Require exact target placement and identity.
-        raise ValueError("Historical target schema differs from classifier provenance")  # Reject changed preprocessing output.
-    persisted_input_feature_names = [str(feature) for feature in context.get("input_feature_names", [])]  # Read identity-bound historical feature metadata.
-    input_feature_names = [str(feature) for feature in feature_columns_without_lstm_metadata(persisted_input_feature_names)]  # Reproduce numeric scaling semantics by excluding only reserved nonnumeric sequence provenance.
-    current_feature_names = [str(column) for column, dtype in evaluation_df.dtypes.items() if str(column) != target_column and not is_lstm_metadata_column(column) and pd.api.types.is_numeric_dtype(dtype)]  # Rebuild numeric schema without copying active rows.
+    if (
+        evaluation_df is None
+        or evaluation_df.empty
+        or target_column not in evaluation_df.columns
+        or str(evaluation_df.columns[-1]) != target_column
+    ):  # Require exact target placement and identity.
+        raise ValueError(
+            "Historical target schema differs from classifier provenance"
+        )  # Reject changed preprocessing output.
+    persisted_input_feature_names = [
+        str(feature) for feature in context.get("input_feature_names", [])
+    ]  # Read identity-bound historical feature metadata.
+    input_feature_names = [
+        str(feature) for feature in feature_columns_without_lstm_metadata(persisted_input_feature_names)
+    ]  # Reproduce numeric scaling semantics by excluding only reserved nonnumeric sequence provenance.
+    current_feature_names = [
+        str(column)
+        for column, dtype in evaluation_df.dtypes.items()
+        if str(column) != target_column and not is_lstm_metadata_column(column) and pd.api.types.is_numeric_dtype(dtype)
+    ]  # Rebuild numeric schema without copying active rows.
     if not input_feature_names or current_feature_names != input_feature_names:  # Require exact feature ordering.
-        raise ValueError("Historical input feature schema differs from classifier provenance")  # Reject reordered or removed inputs.
-    target_values = evaluation_df[target_column].to_numpy(copy=False)  # Recover original target values without fitting an encoder.
+        raise ValueError(
+            "Historical input feature schema differs from classifier provenance"
+        )  # Reject reordered or removed inputs.
+    target_values = evaluation_df[target_column].to_numpy(
+        copy=False
+    )  # Recover original target values without fitting an encoder.
     label_encoder = loaded_bundle["label_encoder"]  # Reuse the persisted fitted label mapping.
-    if normalize_metadata_for_json(np.unique(target_values)) != context.get("label_classes"):  # Require the complete original class universe.
+    if normalize_metadata_for_json(np.unique(target_values)) != context.get(
+        "label_classes"
+    ):  # Require the complete original class universe.
         raise ValueError("Historical target classes differ from classifier provenance")  # Reject changed labels.
-    sample_indices: np.ndarray = np.arange(target_values.shape[0], dtype=np.int64)  # Reproduce index-based production splitting.
-    train_idx, test_idx = train_test_split(sample_indices, test_size=float(context["test_size"]), random_state=int(context["random_state"]), stratify=target_values)  # Reproduce exact historical stratified split.
-    y_test = np.asarray(label_encoder.transform(target_values[test_idx]), dtype=np.int64)  # Transform with persisted encoder only.
-    return np.asarray(test_idx, dtype=np.int64), y_test, len(train_idx)  # Cache only lightweight split evidence, never a model-sized test matrix.
+    sample_indices: np.ndarray = np.arange(
+        target_values.shape[0], dtype=np.int64
+    )  # Reproduce index-based production splitting.
+    train_idx, test_idx = train_test_split(
+        sample_indices,
+        test_size=float(context["test_size"]),
+        random_state=int(context["random_state"]),
+        stratify=target_values,
+    )  # Reproduce exact historical stratified split.
+    y_test = np.asarray(
+        label_encoder.transform(target_values[test_idx]), dtype=np.int64
+    )  # Transform with persisted encoder only.
+    return (
+        np.asarray(test_idx, dtype=np.int64),
+        y_test,
+        len(train_idx),
+    )  # Cache only lightweight split evidence, never a model-sized test matrix.
 
 
 @contextmanager
 def report_historical_recovery_stage(
-    result_entry: dict, progress: str, stage: str, config: dict,
-    start_detail: str = "", completed_detail: str = "", heartbeat: bool = True,
+    result_entry: dict,
+    progress: str,
+    stage: str,
+    config: dict,
+    start_detail: str = "",
+    completed_detail: str = "",
+    heartbeat: bool = True,
 ) -> Iterator[None]:
     """
     Report one historical recovery stage with scoped periodic activity.
@@ -7908,8 +10817,11 @@ def report_historical_recovery_stage(
     )  # Finish interval selection.
     interval_minutes = validate_training_progress_interval_minutes(configured_minutes)  # Reuse its validated minutes.
     monitor = TrainingProgress(  # Reuse the existing scoped timer and stop event.
-        None, "Historical recovery", calculate_execution_time,  # Keep training-specific fields absent.
-        output_stream=sys.stdout, heartbeat=heartbeat,  # Emit stage activity to the active logger.
+        None,
+        "Historical recovery",
+        calculate_execution_time,  # Keep training-specific fields absent.
+        output_stream=sys.stdout,
+        heartbeat=heartbeat,  # Emit stage activity to the active logger.
         report_interval_seconds=interval_minutes * 60.0,  # Use the configured cadence.
         heartbeat_message_formatter=format_stage_heartbeat,  # Include stage and optional ETA.
     )  # Finish the scoped monitor.
@@ -7929,30 +10841,59 @@ def report_historical_recovery_stage(
 
 
 def recover_metrics_from_stacking_model(
-    result_entry: dict, csv_path: str, config: dict,
-    artifacts: Optional[List[Tuple[Path, dict, dict]]], evaluation_data_cache: dict,
-    evaluation_df: pd.DataFrame, evaluation_source_files: List[str], evaluation_attack_types: Any,
-    progress: str, missing_metric_fields: List[str],
+    result_entry: dict,
+    csv_path: str,
+    config: dict,
+    artifacts: Optional[List[Tuple[Path, dict, dict]]],
+    evaluation_data_cache: dict,
+    evaluation_df: pd.DataFrame,
+    evaluation_source_files: List[str],
+    evaluation_attack_types: Any,
+    progress: str,
+    missing_metric_fields: List[str],
     artifact_metadata_cache: Optional[dict] = None,
 ) -> Tuple[dict, str]:
     """Delegate to :func:`model_artifacts.recover_metrics_from_stacking_model` with the active runtime."""
     return model_artifacts.recover_metrics_from_stacking_model(
-        result_entry, csv_path, config, artifacts, evaluation_data_cache, evaluation_df,
-        evaluation_source_files, evaluation_attack_types, progress, missing_metric_fields,
-        artifact_metadata_cache, _runtime=sys.modules[__name__],
+        result_entry,
+        csv_path,
+        config,
+        artifacts,
+        evaluation_data_cache,
+        evaluation_df,
+        evaluation_source_files,
+        evaluation_attack_types,
+        progress,
+        missing_metric_fields,
+        artifact_metadata_cache,
+        _runtime=sys.modules[__name__],
     )
 
 
 def backfill_saved_model_metrics(
-    result_df: pd.DataFrame, csv_path: str, config: dict, evaluation_df: pd.DataFrame,
-    evaluation_source_files: List[str], evaluation_attack_types: Any, cache_dict: dict,
-    model_metric_cache: Optional[dict] = None, evaluation_data_cache: Optional[dict] = None,
+    result_df: pd.DataFrame,
+    csv_path: str,
+    config: dict,
+    evaluation_df: pd.DataFrame,
+    evaluation_source_files: List[str],
+    evaluation_attack_types: Any,
+    cache_dict: dict,
+    model_metric_cache: Optional[dict] = None,
+    evaluation_data_cache: Optional[dict] = None,
     artifact_metadata_cache: Optional[dict] = None,
 ) -> Tuple[pd.DataFrame, dict]:
     """Delegate to :func:`model_artifacts.backfill_saved_model_metrics` with the active runtime."""
     return model_artifacts.backfill_saved_model_metrics(
-        result_df, csv_path, config, evaluation_df, evaluation_source_files, evaluation_attack_types,
-        cache_dict, model_metric_cache, evaluation_data_cache, artifact_metadata_cache,
+        result_df,
+        csv_path,
+        config,
+        evaluation_df,
+        evaluation_source_files,
+        evaluation_attack_types,
+        cache_dict,
+        model_metric_cache,
+        evaluation_data_cache,
+        artifact_metadata_cache,
         _runtime=sys.modules[__name__],
     )
 
@@ -7967,36 +10908,59 @@ def synchronize_historical_recovery_to_final(csv_path: str, result_entry: dict, 
     :return: None.
     """
 
-    run_index = get_current_experiment_run(config)  # Resolve the exact logical run represented by the recovered cache row.
-    final_path = str(get_stacking_results_file_path(csv_path, config=config, experiment_run=run_index, legacy=False))  # Resolve the corresponding run-specific final file.
+    run_index = get_current_experiment_run(
+        config
+    )  # Resolve the exact logical run represented by the recovered cache row.
+    final_path = str(
+        get_stacking_results_file_path(csv_path, config=config, experiment_run=run_index, legacy=False)
+    )  # Resolve the corresponding run-specific final file.
     backup_path = get_cache_backup_path(final_path)  # Resolve its synchronized backup.
-    if not os.path.isfile(final_path) and not os.path.isfile(backup_path):  # Leave absent final storage for normal later export.
+    if not os.path.isfile(final_path) and not os.path.isfile(
+        backup_path
+    ):  # Leave absent final storage for normal later export.
         return  # Avoid creating a final-result file from cache maintenance alone.
-    with cache_file_lock(final_path, exclusive=True):  # Hold the final lock only for short read, merge, and atomic publication.
+    with cache_file_lock(
+        final_path, exclusive=True
+    ):  # Hold the final lock only for short read, merge, and atomic publication.
         primary_df = None  # Track validated primary content.
         backup_df = None  # Track validated backup content.
         if os.path.isfile(final_path):  # Read existing primary when present.
             try:  # Exclude invalid primary content from authoritative merging.
-                primary_df = read_validated_final_results_file(final_path, config=config, expected_experiment_run=run_index)  # Normalize the current primary.
+                primary_df = read_validated_final_results_file(
+                    final_path, config=config, expected_experiment_run=run_index
+                )  # Normalize the current primary.
             except Exception:  # Preserve existing recovery behavior through the backup.
                 primary_df = None  # Mark primary unavailable.
         if os.path.isfile(backup_path):  # Read existing backup when present.
             try:  # Exclude invalid backup content from authoritative merging.
-                backup_df = read_validated_final_results_file(backup_path, config=config, expected_experiment_run=run_index)  # Normalize the current backup.
+                backup_df = read_validated_final_results_file(
+                    backup_path, config=config, expected_experiment_run=run_index
+                )  # Normalize the current backup.
             except Exception:  # Preserve valid primary content when backup is unusable.
                 backup_df = None  # Mark backup unavailable.
-        frames = [frame for frame in (backup_df, primary_df) if frame is not None]  # Preserve primary precedence over backup duplicates.
+        frames = [
+            frame for frame in (backup_df, primary_df) if frame is not None
+        ]  # Preserve primary precedence over backup duplicates.
         if not frames:  # Leave unusable final storage untouched.
             return  # Avoid fabricating a replacement without validated rows.
-        merged_df = normalize_final_results_dataframe(pd.concat(frames, ignore_index=True), config, run_index, final_path)  # Build authoritative final snapshot.
+        merged_df = normalize_final_results_dataframe(
+            pd.concat(frames, ignore_index=True), config, run_index, final_path
+        )  # Build authoritative final snapshot.
         target_identity = build_cache_identity_from_row(result_entry)  # Reuse production result identity.
         changed = False  # Track whether matching final content gains recovery data.
         for row_index, row in merged_df.iterrows():  # Locate exact matching final representation.
             if build_cache_identity_from_row(row) != target_identity:  # Ignore every unrelated experiment row.
                 continue  # Advance without mutation.
             for column in (  # Copy only proven missing metrics and provenance.
-                "accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score",  # Add aggregates.
-                "fpr", "fnr", "macro_f1_score", "per_class_f1_scores", "exported_model_filename",  # Add others.
+                "accuracy",
+                "weighted_precision",
+                "weighted_recall",
+                "weighted_f1_score",  # Add aggregates.
+                "fpr",
+                "fnr",
+                "macro_f1_score",
+                "per_class_f1_scores",
+                "exported_model_filename",  # Add others.
             ):  # Visit each recoverable field.
                 recovered_value = result_entry.get(column)  # Read cache-authoritative recovered value.
                 if column == "per_class_f1_scores":  # Validate structured per-class final content.
@@ -8015,18 +10979,34 @@ def synchronize_historical_recovery_to_final(csv_path: str, result_entry: dict, 
                     changed = True  # Mark final snapshot for publication.
             break  # Stop after the unique production identity.
         if changed:  # Publish only when an existing final row gained data.
-            persist_final_results_dataframe_atomically(final_path, merged_df, primary_df, backup_df, config=config, expected_experiment_run=run_index)  # Keep primary and backup transactionally consistent.
+            persist_final_results_dataframe_atomically(
+                final_path, merged_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
+            )  # Keep primary and backup transactionally consistent.
 
 
-def recover_loaded_cache_model_metrics(csv_path: str, evaluation_df: pd.DataFrame, evaluation_source_files: List[str], evaluation_attack_types: Any, config: dict, run_numbers: Optional[List[int]] = None) -> dict:
+def recover_loaded_cache_model_metrics(
+    csv_path: str,
+    evaluation_df: pd.DataFrame,
+    evaluation_source_files: List[str],
+    evaluation_attack_types: Any,
+    config: dict,
+    run_numbers: Optional[List[int]] = None,
+) -> dict:
     """Delegate to :func:`model_artifacts.recover_loaded_cache_model_metrics` with the active runtime."""
     return model_artifacts.recover_loaded_cache_model_metrics(
-        csv_path, evaluation_df, evaluation_source_files, evaluation_attack_types, config, run_numbers,
+        csv_path,
+        evaluation_df,
+        evaluation_source_files,
+        evaluation_attack_types,
+        config,
+        run_numbers,
         _runtime=sys.modules[__name__],
     )
 
 
-def persist_best_result_artifacts_safely(result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict) -> Optional[str]:  # Persist artifacts without changing durable experiment success.
+def persist_best_result_artifacts_safely(
+    result_entry: dict, y_true: Any, y_pred: Any, label_classes: Any, cache_ref_file: str, config: dict
+) -> Optional[str]:  # Persist artifacts without changing durable experiment success.
     """
     Persist new-best artifacts while isolating artifact failures from cache state.
 
@@ -8040,146 +11020,278 @@ def persist_best_result_artifacts_safely(result_entry: dict, y_true: Any, y_pred
     """
 
     try:  # Isolate observational artifact persistence from authoritative cache success.
-        artifact_path = persist_best_result_artifacts(result_entry, y_true, y_pred, label_classes, cache_ref_file, config)  # Persist exact evaluation evidence atomically.
-        print(f"{BackgroundColors.GREEN}[NEW BEST ARTIFACTS] Saved scientific evaluation bundle: {BackgroundColors.CYAN}{artifact_path}{Style.RESET_ALL}")  # Report successful bundle publication.
+        artifact_path = persist_best_result_artifacts(
+            result_entry, y_true, y_pred, label_classes, cache_ref_file, config
+        )  # Persist exact evaluation evidence atomically.
+        print(
+            f"{BackgroundColors.GREEN}[NEW BEST ARTIFACTS] Saved scientific evaluation bundle:"
+            f" {BackgroundColors.CYAN}{artifact_path}{Style.RESET_ALL}"
+        )  # Report successful bundle publication.
         return artifact_path  # Return published path to callers needing confirmation.
     except Exception as artifact_error:  # Preserve valid cached result when auxiliary artifact writing fails.
-        print(f"{BackgroundColors.YELLOW}[WARNING] New-best scientific artifact persistence failed: {artifact_error}{Style.RESET_ALL}")  # Make artifact failure visible in production logs.
-        send_exception_via_telegram(type(artifact_error), artifact_error, artifact_error.__traceback__)  # Reuse established remote failure reporting.
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] New-best scientific artifact persistence failed:"
+            f" {artifact_error}{Style.RESET_ALL}"
+        )  # Make artifact failure visible in production logs.
+        send_exception_via_telegram(
+            type(artifact_error), artifact_error, artifact_error.__traceback__
+        )  # Reuse established remote failure reporting.
         return None  # Report artifact failure without altering metrics or cache state.
 
 
 def register_known_best_result(result_entry: dict) -> None:
     """Delegate to :func:`notification_coordinator.register_known_best_result` using the active domain dependencies."""
     return notification_coordinator.register_known_best_result(
-        result_entry, _runtime=sys.modules[__name__],
+        result_entry,
+        _runtime=sys.modules[__name__],
     )
 
 
-def initialize_new_best_result_state(reference_path: str, cache_dict: Optional[dict], config: Optional[dict] = None) -> None:
+def initialize_new_best_result_state(
+    reference_path: str, cache_dict: Optional[dict], config: Optional[dict] = None
+) -> None:
     """Delegate to :func:`notification_coordinator.initialize_new_best_result_state` using the active domain dependencies."""
     return notification_coordinator.initialize_new_best_result_state(
-        reference_path, cache_dict, config, _runtime=sys.modules[__name__],
+        reference_path,
+        cache_dict,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def notify_new_best_result_if_applicable(result_entry: dict, y_true: Any = None, y_pred: Any = None, label_classes: Any = None, cache_ref_file: Optional[str] = None, config: Optional[dict] = None) -> bool:  # Compare through existing semantics and optionally persist exact evaluation evidence.
+def notify_new_best_result_if_applicable(
+    result_entry: dict,
+    y_true: Any = None,
+    y_pred: Any = None,
+    label_classes: Any = None,
+    cache_ref_file: Optional[str] = None,
+    config: Optional[dict] = None,
+) -> bool:  # Compare through existing semantics and optionally persist exact evaluation evidence.
     """Delegate to :func:`notification_coordinator.notify_new_best_result_if_applicable` using the active domain dependencies."""
     return notification_coordinator.notify_new_best_result_if_applicable(
-        result_entry, y_true, y_pred, label_classes, cache_ref_file, config, _runtime=sys.modules[__name__],
+        result_entry,
+        y_true,
+        y_pred,
+        label_classes,
+        cache_ref_file,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_feature_process_notification_result(result_entry: dict) -> dict:  # Reduce one persisted result to small Telegram fields
+def build_feature_process_notification_result(
+    result_entry: dict,
+) -> dict:  # Reduce one persisted result to small Telegram fields
     """Delegate to :func:`notification_coordinator.build_feature_process_notification_result` using the active domain dependencies."""
     return notification_coordinator.build_feature_process_notification_result(
-        result_entry, _runtime=sys.modules[__name__],
+        result_entry,
+        _runtime=sys.modules[__name__],
     )
 
 
-def describe_process_exit_signal(exitcode: Optional[int]) -> Optional[str]:  # Resolve a multiprocessing negative exit code to a signal name
+def describe_process_exit_signal(
+    exitcode: Optional[int],
+) -> Optional[str]:  # Resolve a multiprocessing negative exit code to a signal name
     """Delegate to :func:`runtime_recovery.describe_process_exit_signal` using the active domain dependencies."""
     return runtime_recovery.describe_process_exit_signal(
-        exitcode, _runtime=sys.modules[__name__],
+        exitcode,
+        _runtime=sys.modules[__name__],
     )
 
 
-def capture_stacking_resource_diagnostics(context: Optional[dict] = None) -> dict:  # Capture failure-time memory, swap, process, and cgroup facts
+def capture_stacking_resource_diagnostics(
+    context: Optional[dict] = None,
+) -> dict:  # Capture failure-time memory, swap, process, and cgroup facts
     """Delegate to :func:`runtime_recovery.capture_stacking_resource_diagnostics` using the active domain dependencies."""
     return runtime_recovery.capture_stacking_resource_diagnostics(
-        context, _runtime=sys.modules[__name__],
+        context,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_stacking_failure_notification(category: str, exception: Optional[BaseException], context: Optional[dict] = None) -> str:  # Build one contextual Telegram failure report
+def build_stacking_failure_notification(
+    category: str, exception: Optional[BaseException], context: Optional[dict] = None
+) -> str:  # Build one contextual Telegram failure report
     """Delegate to :func:`runtime_recovery.build_stacking_failure_notification` using the active domain dependencies."""
     return runtime_recovery.build_stacking_failure_notification(
-        category, exception, context, _runtime=sys.modules[__name__],
+        category,
+        exception,
+        context,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_failure_combination_details(task: Optional[dict]) -> dict:  # Build full failing-combination details from authoritative task metadata.
+def build_failure_combination_details(
+    task: Optional[dict],
+) -> dict:  # Build full failing-combination details from authoritative task metadata.
     """Delegate to :func:`runtime_recovery.build_failure_combination_details` using the active domain dependencies."""
     return runtime_recovery.build_failure_combination_details(
-        task, _runtime=sys.modules[__name__],
+        task,
+        _runtime=sys.modules[__name__],
     )
 
 
 def format_failure_combination_details(task: Optional[dict]) -> List[str]:  # Format full failing-combination details.
     """Delegate to :func:`runtime_recovery.format_failure_combination_details` using the active domain dependencies."""
     return runtime_recovery.format_failure_combination_details(
-        task, _runtime=sys.modules[__name__],
+        task,
+        _runtime=sys.modules[__name__],
     )
 
 
 def canonicalize_skip_rule_text(rule_text: str) -> str:  # Canonicalize one skip rule through the existing parser.
     """Delegate to :func:`runtime_recovery.canonicalize_skip_rule_text` using the active domain dependencies."""
     return runtime_recovery.canonicalize_skip_rule_text(
-        rule_text, _runtime=sys.modules[__name__],
-    )
-
-
-def schedule_oom_restart_if_needed(failure: dict, task: Optional[dict], process_payload: dict, failure_context: dict) -> dict:  # Schedule one exact OOM restart when safe.
-    """Delegate to :func:`runtime_recovery.schedule_oom_restart_if_needed` using the active domain dependencies."""
-    return runtime_recovery.schedule_oom_restart_if_needed(
-        failure, task, process_payload, failure_context, _runtime=sys.modules[__name__],
-    )
-
-
-def report_stacking_execution_failure(category: str, exception: Optional[BaseException] = None, context: Optional[dict] = None) -> bool:  # Send one deduplicated stacking failure notification
-    """Delegate to :func:`runtime_recovery.report_stacking_execution_failure` using the active domain dependencies."""
-    return runtime_recovery.report_stacking_execution_failure(
-        category, exception, context, _runtime=sys.modules[__name__],
-    )
-
-
-def build_feature_process_training_start_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-start Telegram message.
-    """Delegate to :func:`notification_coordinator.build_feature_process_training_start_message` using the active domain dependencies."""
-    return notification_coordinator.build_feature_process_training_start_message(
-        task, dynamic_total, eta_label, resource_snapshot, _runtime=sys.modules[__name__],
-    )
-
-
-def build_feature_process_training_eta_message(task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None) -> str:  # Build one classifier training-ETA Telegram message
-    """Delegate to :func:`notification_coordinator.build_feature_process_training_eta_message` using the active domain dependencies."""
-    return notification_coordinator.build_feature_process_training_eta_message(
-        task, dynamic_total, eta_label, resource_snapshot, _runtime=sys.modules[__name__],
-    )
-
-
-def send_feature_process_training_start_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_training_start_global_ids: set, training_start_unavailable_global_ids: set, notification_acknowledgements: dict) -> bool:  # Send one coordinator-owned classifier training-start notification
-    """Delegate to :func:`notification_coordinator.send_feature_process_training_start_notification` using the active domain dependencies."""
-    return notification_coordinator.send_feature_process_training_start_notification(
-        status, tasks_by_global_id, dynamic_total, notified_training_start_global_ids,
-        training_start_unavailable_global_ids, notification_acknowledgements, _runtime=sys.modules[__name__],
-    )
-
-
-def send_feature_process_training_eta_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_training_eta_global_ids: set, training_start_unavailable_global_ids: set) -> bool:  # Send one coordinator-owned classifier training-ETA notification
-    """Delegate to :func:`notification_coordinator.send_feature_process_training_eta_notification` using the active domain dependencies."""
-    return notification_coordinator.send_feature_process_training_eta_notification(
-        status, tasks_by_global_id, dynamic_total, notified_training_eta_global_ids,
-        training_start_unavailable_global_ids, _runtime=sys.modules[__name__],
-    )
-
-
-def send_feature_process_result_notification(task: dict, result_entry: dict, event: str, dynamic_total: int, notified_global_ids: set, new_best_decision: Any = None) -> bool:  # Send one coordinator-owned result notification and publish its best-result decision.
-    """Delegate to :func:`notification_coordinator.send_feature_process_result_notification` using the active domain dependencies."""
-    return notification_coordinator.send_feature_process_result_notification(
-        task, result_entry, event, dynamic_total, notified_global_ids, new_best_decision,
+        rule_text,
         _runtime=sys.modules[__name__],
     )
 
 
-def handle_feature_process_result_notification(status: dict, tasks_by_global_id: dict, dynamic_total: int, notified_global_ids: set, notification_acknowledgements: dict, new_best_decisions: Optional[dict] = None) -> bool:  # Handle one small worker result event and return authoritative best state.
-    """Delegate to :func:`notification_coordinator.handle_feature_process_result_notification` using the active domain dependencies."""
-    return notification_coordinator.handle_feature_process_result_notification(
-        status, tasks_by_global_id, dynamic_total, notified_global_ids, notification_acknowledgements,
-        new_best_decisions, _runtime=sys.modules[__name__],
+def schedule_oom_restart_if_needed(
+    failure: dict, task: Optional[dict], process_payload: dict, failure_context: dict
+) -> dict:  # Schedule one exact OOM restart when safe.
+    """Delegate to :func:`runtime_recovery.schedule_oom_restart_if_needed` using the active domain dependencies."""
+    return runtime_recovery.schedule_oom_restart_if_needed(
+        failure,
+        task,
+        process_payload,
+        failure_context,
+        _runtime=sys.modules[__name__],
     )
 
 
-def submit_classifier_evaluations_to_pool(executor, individual_models, current_combination, name, X_train_df, y_train, X_test_df, y_test, file, scaler, subset_feature_names, total_steps, augmentation_ratio=None, hyperparameters_enabled=False):
+def report_stacking_execution_failure(
+    category: str, exception: Optional[BaseException] = None, context: Optional[dict] = None
+) -> bool:  # Send one deduplicated stacking failure notification
+    """Delegate to :func:`runtime_recovery.report_stacking_execution_failure` using the active domain dependencies."""
+    return runtime_recovery.report_stacking_execution_failure(
+        category,
+        exception,
+        context,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def build_feature_process_training_start_message(
+    task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None
+) -> str:  # Build one classifier training-start Telegram message.
+    """Delegate to :func:`notification_coordinator.build_feature_process_training_start_message` using the active domain dependencies."""
+    return notification_coordinator.build_feature_process_training_start_message(
+        task,
+        dynamic_total,
+        eta_label,
+        resource_snapshot,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def build_feature_process_training_eta_message(
+    task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None
+) -> str:  # Build one classifier training-ETA Telegram message
+    """Delegate to :func:`notification_coordinator.build_feature_process_training_eta_message` using the active domain dependencies."""
+    return notification_coordinator.build_feature_process_training_eta_message(
+        task,
+        dynamic_total,
+        eta_label,
+        resource_snapshot,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def send_feature_process_training_start_notification(
+    status: dict,
+    tasks_by_global_id: dict,
+    dynamic_total: int,
+    notified_training_start_global_ids: set,
+    training_start_unavailable_global_ids: set,
+    notification_acknowledgements: dict,
+) -> bool:  # Send one coordinator-owned classifier training-start notification
+    """Delegate to :func:`notification_coordinator.send_feature_process_training_start_notification` using the active domain dependencies."""
+    return notification_coordinator.send_feature_process_training_start_notification(
+        status,
+        tasks_by_global_id,
+        dynamic_total,
+        notified_training_start_global_ids,
+        training_start_unavailable_global_ids,
+        notification_acknowledgements,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def send_feature_process_training_eta_notification(
+    status: dict,
+    tasks_by_global_id: dict,
+    dynamic_total: int,
+    notified_training_eta_global_ids: set,
+    training_start_unavailable_global_ids: set,
+) -> bool:  # Send one coordinator-owned classifier training-ETA notification
+    """Delegate to :func:`notification_coordinator.send_feature_process_training_eta_notification` using the active domain dependencies."""
+    return notification_coordinator.send_feature_process_training_eta_notification(
+        status,
+        tasks_by_global_id,
+        dynamic_total,
+        notified_training_eta_global_ids,
+        training_start_unavailable_global_ids,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def send_feature_process_result_notification(
+    task: dict,
+    result_entry: dict,
+    event: str,
+    dynamic_total: int,
+    notified_global_ids: set,
+    new_best_decision: Any = None,
+) -> bool:  # Send one coordinator-owned result notification and publish its best-result decision.
+    """Delegate to :func:`notification_coordinator.send_feature_process_result_notification` using the active domain dependencies."""
+    return notification_coordinator.send_feature_process_result_notification(
+        task,
+        result_entry,
+        event,
+        dynamic_total,
+        notified_global_ids,
+        new_best_decision,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def handle_feature_process_result_notification(
+    status: dict,
+    tasks_by_global_id: dict,
+    dynamic_total: int,
+    notified_global_ids: set,
+    notification_acknowledgements: dict,
+    new_best_decisions: Optional[dict] = None,
+) -> bool:  # Handle one small worker result event and return authoritative best state.
+    """Delegate to :func:`notification_coordinator.handle_feature_process_result_notification` using the active domain dependencies."""
+    return notification_coordinator.handle_feature_process_result_notification(
+        status,
+        tasks_by_global_id,
+        dynamic_total,
+        notified_global_ids,
+        notification_acknowledgements,
+        new_best_decisions,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def submit_classifier_evaluations_to_pool(
+    executor,
+    individual_models,
+    current_combination,
+    name,
+    X_train_df,
+    y_train,
+    X_test_df,
+    y_test,
+    file,
+    scaler,
+    subset_feature_names,
+    total_steps,
+    augmentation_ratio=None,
+    hyperparameters_enabled=False,
+):
     """
     Submit each individual classifier to the thread pool executor and return the futures map alongside the updated combination counter.
 
@@ -8200,7 +11312,9 @@ def submit_classifier_evaluations_to_pool(executor, individual_models, current_c
 
     future_to_model = {}  # Map futures to (model_name, model_class, combination_index)
     for model_name, model in individual_models.items():  # Iterate over each individual model
-        artifact_feature_set = f"{name} - {'Optimized Hyperparameters' if hyperparameters_enabled else 'Default Hyperparameters'}"  # Keep exported/resumed model artifacts isolated by HP mode
+        artifact_feature_set = (  # Keep exported/resumed model artifacts isolated by HP mode
+            f"{name} - {'Optimized Hyperparameters' if hyperparameters_enabled else 'Default Hyperparameters'}"
+        )
         future = executor.submit(
             evaluate_individual_classifier,
             model,
@@ -8214,12 +11328,36 @@ def submit_classifier_evaluations_to_pool(executor, individual_models, current_c
             subset_feature_names,
             artifact_feature_set,
         )  # Submit evaluation task to thread pool using numpy arrays
-        future_to_model[future] = (model_name, model.__class__.__name__, current_combination)  # Store future with metadata
+        future_to_model[future] = (
+            model_name,
+            model.__class__.__name__,
+            current_combination,
+        )  # Store future with metadata
         current_combination += 1  # Advance the global combination counter
     return future_to_model, current_combination  # Return futures map and updated combination counter
 
 
-def collect_classifier_results_from_futures(future_to_model, individual_models, name, X_test_subset, X_train_n_cols, file, execution_mode_str, attack_types_combined, data_source_label, experiment_id, experiment_mode, augmentation_ratio, y_train, y_test, hyperparams_map, subset_feature_names, total_steps, progress_bar, config):
+def collect_classifier_results_from_futures(
+    future_to_model,
+    individual_models,
+    name,
+    X_test_subset,
+    X_train_n_cols,
+    file,
+    execution_mode_str,
+    attack_types_combined,
+    data_source_label,
+    experiment_id,
+    experiment_mode,
+    augmentation_ratio,
+    y_train,
+    y_test,
+    hyperparams_map,
+    subset_feature_names,
+    total_steps,
+    progress_bar,
+    config,
+):
     """
     Collect results from completed classifier futures, build standardized result entries, and optionally run explainability for each model.
 
@@ -8250,78 +11388,307 @@ def collect_classifier_results_from_futures(future_to_model, individual_models, 
         model_name, model_class, comb_idx = future_to_model[future]  # Retrieve model metadata for this future
         metrics = future.result()  # Collect metrics tuple from completed evaluation
         result_entry = build_classifier_result_entry(
-            model_class, file, execution_mode_str, attack_types_combined, name, "Individual",
-            model_name, data_source_label, experiment_id, experiment_mode, augmentation_ratio,
-            X_train_n_cols, len(y_train), len(y_test), metrics, subset_feature_names,
-            hyperparams_map=hyperparams_map, hyperparameters_enabled=bool(hyperparams_map),
+            model_class,
+            file,
+            execution_mode_str,
+            attack_types_combined,
+            name,
+            "Individual",
+            model_name,
+            data_source_label,
+            experiment_id,
+            experiment_mode,
+            augmentation_ratio,
+            X_train_n_cols,
+            len(y_train),
+            len(y_test),
+            metrics,
+            subset_feature_names,
+            hyperparams_map=hyperparams_map,
+            hyperparameters_enabled=bool(hyperparams_map),
             effective_hyperparameters=serialize_effective_estimator_parameters(individual_models[model_name]),
             experiment_run=get_current_experiment_run(config),  # Persist the active run on individual result rows.
         )  # Build standardized result entry for this individual classifier
         results_dict[(name, model_name)] = result_entry  # Store result keyed by (feature_set, model_name)
         progress_bar.update(1)  # Advance progress bar by one step
 
-        if config.get("explainability", {}).get("enabled", False) and experiment_mode == "original_only":  # Only queue explainability on original data
+        if (
+            config.get("explainability", {}).get("enabled", False) and experiment_mode == "original_only"
+        ):  # Only queue explainability on original data
             try:  # Attempt to dispatch explainability for this model.
                 trained_model = individual_models[model_name]  # Retrieve trained model object for snapshotting
-                schedule_explainability_job(trained_model, model_name, X_test_subset, y_test, subset_feature_names, file, name, execution_mode_str, config, experiment_mode, bool(hyperparams_map), training_ram_stats=None)  # Dispatch synchronous explainability when legacy future path lacks RAM statistics.
+                schedule_explainability_job(
+                    trained_model,
+                    model_name,
+                    X_test_subset,
+                    y_test,
+                    subset_feature_names,
+                    file,
+                    name,
+                    execution_mode_str,
+                    config,
+                    experiment_mode,
+                    bool(hyperparams_map),
+                    training_ram_stats=None,
+                )  # Dispatch synchronous explainability when legacy future path lacks RAM statistics.
             except Exception as e:  # If explainability queueing fails
                 verbose_output(
                     f"{BackgroundColors.YELLOW}Explainability failed for {model_name}: {e}{Style.RESET_ALL}",
-                    config=config
+                    config=config,
                 )  # Log explainability failure before propagation.
                 raise  # Preserve explainability failure propagation.
     return results_dict  # Return accumulated result entries
 
 
-def recover_cached_individual_classifier_result(cache_dict, execution_mode_str, data_source_label, experiment_mode, augmentation_ratio, attack_types_combined, feature_set_name, model_name, results_dict, current_combination, total_steps, progress_bar, hyperparameters_enabled=False, expected_n_features=None, expected_feature_names=None, expected_n_samples_train=None, expected_n_samples_test=None):  # Recover a cached classifier result only when its evaluated data shape matches.
+def recover_cached_individual_classifier_result(
+    cache_dict,
+    execution_mode_str,
+    data_source_label,
+    experiment_mode,
+    augmentation_ratio,
+    attack_types_combined,
+    feature_set_name,
+    model_name,
+    results_dict,
+    current_combination,
+    total_steps,
+    progress_bar,
+    hyperparameters_enabled=False,
+    expected_n_features=None,
+    expected_feature_names=None,
+    expected_n_samples_train=None,
+    expected_n_samples_test=None,
+):  # Recover a cached classifier result only when its evaluated data shape matches.
     """Delegate to :func:`classifier_execution.recover_cached_individual_classifier_result` with the active runtime."""
     return classifier_execution.recover_cached_individual_classifier_result(
-        cache_dict, execution_mode_str, data_source_label, experiment_mode, augmentation_ratio,
-        attack_types_combined, feature_set_name, model_name, results_dict, current_combination, total_steps,
-        progress_bar, hyperparameters_enabled, expected_n_features, expected_feature_names,
-        expected_n_samples_train, expected_n_samples_test, _runtime=sys.modules[__name__],
-    )
-
-
-def schedule_cached_classifier_explainability(model_prototype, model_name, X_test, y_test, subset_feature_names, file, feature_set_name, execution_mode_str, attack_types_combined, experiment_mode, hyperparameters_enabled, config, source_files, target_column, input_feature_names, label_encoder, transformer):
-    """Delegate to :func:`classifier_execution.schedule_cached_classifier_explainability` with the active runtime."""
-    return classifier_execution.schedule_cached_classifier_explainability(
-        model_prototype, model_name, X_test, y_test, subset_feature_names, file, feature_set_name,
-        execution_mode_str, attack_types_combined, experiment_mode, hyperparameters_enabled, config,
-        source_files, target_column, input_feature_names, label_encoder, transformer,
+        cache_dict,
+        execution_mode_str,
+        data_source_label,
+        experiment_mode,
+        augmentation_ratio,
+        attack_types_combined,
+        feature_set_name,
+        model_name,
+        results_dict,
+        current_combination,
+        total_steps,
+        progress_bar,
+        hyperparameters_enabled,
+        expected_n_features,
+        expected_feature_names,
+        expected_n_samples_train,
+        expected_n_samples_test,
         _runtime=sys.modules[__name__],
     )
 
 
-def run_individual_classifiers_for_feature_set(name, individual_models, X_train_df, y_train, X_test_df, y_test, X_test_subset, X_train_n_cols, file, execution_mode_str, attack_types_combined, data_source_label, experiment_id, experiment_mode, augmentation_ratio, hyperparams_map, scaler, label_encoder, transformer, input_feature_names, target_column, source_files, subset_feature_names, total_steps, current_combination, progress_bar, config=None, cache_dict=None, cache_ref_file=None, hyperparameters_enabled=False, train_row_metadata: Optional[pd.DataFrame] = None, test_row_metadata: Optional[pd.DataFrame] = None, preprocessing_time_s: Optional[float] = None, pending_run_duration_tasks: Optional[List[dict]] = None):
+def schedule_cached_classifier_explainability(
+    model_prototype,
+    model_name,
+    X_test,
+    y_test,
+    subset_feature_names,
+    file,
+    feature_set_name,
+    execution_mode_str,
+    attack_types_combined,
+    experiment_mode,
+    hyperparameters_enabled,
+    config,
+    source_files,
+    target_column,
+    input_feature_names,
+    label_encoder,
+    transformer,
+):
+    """Delegate to :func:`classifier_execution.schedule_cached_classifier_explainability` with the active runtime."""
+    return classifier_execution.schedule_cached_classifier_explainability(
+        model_prototype,
+        model_name,
+        X_test,
+        y_test,
+        subset_feature_names,
+        file,
+        feature_set_name,
+        execution_mode_str,
+        attack_types_combined,
+        experiment_mode,
+        hyperparameters_enabled,
+        config,
+        source_files,
+        target_column,
+        input_feature_names,
+        label_encoder,
+        transformer,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def run_individual_classifiers_for_feature_set(
+    name,
+    individual_models,
+    X_train_df,
+    y_train,
+    X_test_df,
+    y_test,
+    X_test_subset,
+    X_train_n_cols,
+    file,
+    execution_mode_str,
+    attack_types_combined,
+    data_source_label,
+    experiment_id,
+    experiment_mode,
+    augmentation_ratio,
+    hyperparams_map,
+    scaler,
+    label_encoder,
+    transformer,
+    input_feature_names,
+    target_column,
+    source_files,
+    subset_feature_names,
+    total_steps,
+    current_combination,
+    progress_bar,
+    config=None,
+    cache_dict=None,
+    cache_ref_file=None,
+    hyperparameters_enabled=False,
+    train_row_metadata: Optional[pd.DataFrame] = None,
+    test_row_metadata: Optional[pd.DataFrame] = None,
+    preprocessing_time_s: Optional[float] = None,
+    pending_run_duration_tasks: Optional[List[dict]] = None,
+):
     """Delegate to :func:`classifier_execution.run_individual_classifiers_for_feature_set` with the active runtime."""
     return classifier_execution.run_individual_classifiers_for_feature_set(
-        name, individual_models, X_train_df, y_train, X_test_df, y_test, X_test_subset, X_train_n_cols, file,
-        execution_mode_str, attack_types_combined, data_source_label, experiment_id, experiment_mode,
-        augmentation_ratio, hyperparams_map, scaler, label_encoder, transformer, input_feature_names,
-        target_column, source_files, subset_feature_names, total_steps, current_combination, progress_bar,
-        config, cache_dict, cache_ref_file, hyperparameters_enabled, train_row_metadata, test_row_metadata,
-        preprocessing_time_s, pending_run_duration_tasks, _runtime=sys.modules[__name__],
+        name,
+        individual_models,
+        X_train_df,
+        y_train,
+        X_test_df,
+        y_test,
+        X_test_subset,
+        X_train_n_cols,
+        file,
+        execution_mode_str,
+        attack_types_combined,
+        data_source_label,
+        experiment_id,
+        experiment_mode,
+        augmentation_ratio,
+        hyperparams_map,
+        scaler,
+        label_encoder,
+        transformer,
+        input_feature_names,
+        target_column,
+        source_files,
+        subset_feature_names,
+        total_steps,
+        current_combination,
+        progress_bar,
+        config,
+        cache_dict,
+        cache_ref_file,
+        hyperparameters_enabled,
+        train_row_metadata,
+        test_row_metadata,
+        preprocessing_time_s,
+        pending_run_duration_tasks,
+        _runtime=sys.modules[__name__],
     )
 
 
-def run_stacking_evaluation_for_feature_set(name, stacking_model, X_train_df, y_train, X_test_df, y_test, X_test_subset, X_train_n_cols, file, execution_mode_str, attack_types_combined, data_source_label, experiment_id, experiment_mode, augmentation_ratio, scaler, label_encoder, transformer, input_feature_names, target_column, source_files, subset_feature_names, total_steps, current_combination, progress_bar, config=None, cache_dict=None, cache_ref_file=None, hyperparameters_enabled=False, preprocessing_time_s: Optional[float] = None, pending_run_duration_tasks: Optional[List[dict]] = None):
+def run_stacking_evaluation_for_feature_set(
+    name,
+    stacking_model,
+    X_train_df,
+    y_train,
+    X_test_df,
+    y_test,
+    X_test_subset,
+    X_train_n_cols,
+    file,
+    execution_mode_str,
+    attack_types_combined,
+    data_source_label,
+    experiment_id,
+    experiment_mode,
+    augmentation_ratio,
+    scaler,
+    label_encoder,
+    transformer,
+    input_feature_names,
+    target_column,
+    source_files,
+    subset_feature_names,
+    total_steps,
+    current_combination,
+    progress_bar,
+    config=None,
+    cache_dict=None,
+    cache_ref_file=None,
+    hyperparameters_enabled=False,
+    preprocessing_time_s: Optional[float] = None,
+    pending_run_duration_tasks: Optional[List[dict]] = None,
+):
     """Delegate to :func:`classifier_execution.run_stacking_evaluation_for_feature_set` with the active runtime."""
     return classifier_execution.run_stacking_evaluation_for_feature_set(
-        name, stacking_model, X_train_df, y_train, X_test_df, y_test, X_test_subset, X_train_n_cols, file,
-        execution_mode_str, attack_types_combined, data_source_label, experiment_id, experiment_mode,
-        augmentation_ratio, scaler, label_encoder, transformer, input_feature_names, target_column,
-        source_files, subset_feature_names, total_steps, current_combination, progress_bar, config,
-        cache_dict, cache_ref_file, hyperparameters_enabled, preprocessing_time_s,
-        pending_run_duration_tasks, _runtime=sys.modules[__name__],
+        name,
+        stacking_model,
+        X_train_df,
+        y_train,
+        X_test_df,
+        y_test,
+        X_test_subset,
+        X_train_n_cols,
+        file,
+        execution_mode_str,
+        attack_types_combined,
+        data_source_label,
+        experiment_id,
+        experiment_mode,
+        augmentation_ratio,
+        scaler,
+        label_encoder,
+        transformer,
+        input_feature_names,
+        target_column,
+        source_files,
+        subset_feature_names,
+        total_steps,
+        current_combination,
+        progress_bar,
+        config,
+        cache_dict,
+        cache_ref_file,
+        hyperparameters_enabled,
+        preprocessing_time_s,
+        pending_run_duration_tasks,
+        _runtime=sys.modules[__name__],
     )
 
 
-def print_dataset_evaluation_header(data_source_label, evaluation_plan, execution_mode_str, attack_types_combined, cached_results=None, pending_by_feature=None, skip_summary=None):  # Print one cache-aware eligible-plan header.
+def print_dataset_evaluation_header(
+    data_source_label,
+    evaluation_plan,
+    execution_mode_str,
+    attack_types_combined,
+    cached_results=None,
+    pending_by_feature=None,
+    skip_summary=None,
+):  # Print one cache-aware eligible-plan header.
     """Delegate to :func:`reporting_pipeline.print_dataset_evaluation_header` with the active runtime."""
     return reporting_pipeline.print_dataset_evaluation_header(
-        data_source_label, evaluation_plan, execution_mode_str, attack_types_combined, cached_results,
-        pending_by_feature, skip_summary, _runtime=sys.modules[__name__],
+        data_source_label,
+        evaluation_plan,
+        execution_mode_str,
+        attack_types_combined,
+        cached_results,
+        pending_by_feature,
+        skip_summary,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -8338,7 +11705,9 @@ def setup_feature_set_names(name, X_train_subset, subset_feature_names_list):
     if name == "PCA Components":  # If the feature set is pca components
         return [f"PC{i+1}" for i in range(X_train_subset.shape[1])]  # Generate pca component names
     return (
-        subset_feature_names_list if subset_feature_names_list else [f"feature_{i}" for i in range(X_train_subset.shape[1])]
+        subset_feature_names_list
+        if subset_feature_names_list
+        else [f"feature_{i}" for i in range(X_train_subset.shape[1])]
     )  # Use actual feature names or generate generic ones
 
 
@@ -8367,7 +11736,9 @@ def align_feature_names_to_array(X_subset, feature_names, label):
     if n_features_names > n_features_array:  # Verify if names list is longer than array columns
         return feature_names[:n_features_array]  # Truncate names list to match array column count
 
-    extra_names = [f"feature_{i}" for i in range(n_features_names, n_features_array)]  # Generate synthetic names for missing indices
+    extra_names = [
+        f"feature_{i}" for i in range(n_features_names, n_features_array)
+    ]  # Generate synthetic names for missing indices
     return feature_names + extra_names  # Extend names list with synthetic entries to match array column count
 
 
@@ -8381,11 +11752,19 @@ def convert_subset_to_dataframes(X_train_subset, X_test_subset, subset_feature_n
     :return: Tuple of (X_train_df, X_test_df) DataFrames with named columns.
     """
 
-    train_names = align_feature_names_to_array(X_train_subset, subset_feature_names, "X_train_subset")  # Align feature names to training array shape
-    test_names = align_feature_names_to_array(X_test_subset, subset_feature_names, "X_test_subset")  # Align feature names to test array shape
+    train_names = align_feature_names_to_array(
+        X_train_subset, subset_feature_names, "X_train_subset"
+    )  # Align feature names to training array shape
+    test_names = align_feature_names_to_array(
+        X_test_subset, subset_feature_names, "X_test_subset"
+    )  # Align feature names to test array shape
 
-    X_train_df = pd.DataFrame(X_train_subset, columns=train_names, copy=False)  # Wrap training features without requesting an additional copy
-    X_test_df = pd.DataFrame(X_test_subset, columns=test_names, copy=False)  # Wrap test features without requesting an additional copy
+    X_train_df = pd.DataFrame(
+        X_train_subset, columns=train_names, copy=False
+    )  # Wrap training features without requesting an additional copy
+    X_test_df = pd.DataFrame(
+        X_test_subset, columns=test_names, copy=False
+    )  # Wrap test features without requesting an additional copy
 
     return X_train_df, X_test_df  # Return DataFrames with named columns
 
@@ -8408,13 +11787,24 @@ def initialize_evaluation_run_state(base_models, feature_sets, data_source_label
     if stacking_enabled:  # Count one extra step per feature set only when stacking is enabled
         total_steps += len(feature_sets)
 
-    progress_bar = tqdm(total=total_steps, desc=f"{data_source_label} Data", file=sys.stdout, disable=not interactive_terminal_attached(sys.stdout))  # Render evaluation progress interactively only on an attached terminal
+    progress_bar = tqdm(
+        total=total_steps,
+        desc=f"{data_source_label} Data",
+        file=sys.stdout,
+        disable=not interactive_terminal_attached(sys.stdout),
+    )  # Render evaluation progress interactively only on an attached terminal
 
     all_results = {}  # Dictionary to store results: (feature_set, model_name) -> result_entry
 
     current_combination = 1  # Counter for combination index
 
-    return individual_models, total_steps, progress_bar, all_results, current_combination  # Return all initialized evaluation state variables
+    return (
+        individual_models,
+        total_steps,
+        progress_bar,
+        all_results,
+        current_combination,
+    )  # Return all initialized evaluation state variables
 
 
 def evaluate_single_feature_set(
@@ -8456,12 +11846,41 @@ def evaluate_single_feature_set(
 ):
     """Delegate to :func:`classifier_execution.evaluate_single_feature_set` with the active runtime."""
     return classifier_execution.evaluate_single_feature_set(
-        idx, name, X_train_subset, X_test_subset, subset_feature_names_list, individual_models,
-        stacking_model, y_train, y_test, file, execution_mode_str, attack_types_combined, data_source_label,
-        experiment_id, experiment_mode, augmentation_ratio, hyperparams_map, scaler, label_encoder,
-        transformer, input_feature_names, target_column, source_files, total_steps, current_combination,
-        progress_bar, stacking_enabled, config, cache_dict, cache_ref_file, hyperparameters_enabled,
-        train_row_metadata, test_row_metadata, preprocessing_time_s, pending_run_duration_tasks,
+        idx,
+        name,
+        X_train_subset,
+        X_test_subset,
+        subset_feature_names_list,
+        individual_models,
+        stacking_model,
+        y_train,
+        y_test,
+        file,
+        execution_mode_str,
+        attack_types_combined,
+        data_source_label,
+        experiment_id,
+        experiment_mode,
+        augmentation_ratio,
+        hyperparams_map,
+        scaler,
+        label_encoder,
+        transformer,
+        input_feature_names,
+        target_column,
+        source_files,
+        total_steps,
+        current_combination,
+        progress_bar,
+        stacking_enabled,
+        config,
+        cache_dict,
+        cache_ref_file,
+        hyperparameters_enabled,
+        train_row_metadata,
+        test_row_metadata,
+        preprocessing_time_s,
+        pending_run_duration_tasks,
         _runtime=sys.modules[__name__],
     )
 
@@ -8469,7 +11888,9 @@ def evaluate_single_feature_set(
 def select_disk_synthetic_training_rows(source, y_train, label_encoder, augmentation_ratio, config):
     """Use the established deterministic class quotas and ordered row selection."""
     candidate_labels = encode_known_synthetic_labels(source.labels, label_encoder.classes_)
-    selected_positions = select_synthetic_training_indices(candidate_labels, y_train, augmentation_ratio, config=config, class_labels=label_encoder.classes_)
+    selected_positions = select_synthetic_training_indices(
+        candidate_labels, y_train, augmentation_ratio, config=config, class_labels=label_encoder.classes_
+    )
     y_synthetic = np.asarray(label_encoder.transform(source.labels[selected_positions]), dtype=np.int64)
     return selected_positions, y_synthetic
 
@@ -8510,19 +11931,43 @@ def evaluate_on_dataset(
     _owned_df_augmented_for_training = [df_augmented_for_training]
     del df_augmented_for_training
     return dataset_evaluation.evaluate_on_dataset(
-        file, _owned_df, feature_names, ga_selected_features, pca_n_components, rfe_selected_features,
-        base_models, data_source_label, hyperparams_map, experiment_id, experiment_mode, augmentation_ratio,
-        execution_mode_str, attack_types_combined, _owned_df_augmented_for_training,
-        _owned_df_augmented_for_testing, config, cache_ref_file, hyperparameters_enabled, grid_progress,
-        source_files, artifact_recovery_target, feature_mode_name, extra_trees_selected_features,
-        planned_classifier_names, prepared_original_splits, _runtime=sys.modules[__name__],
+        file,
+        _owned_df,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        base_models,
+        data_source_label,
+        hyperparams_map,
+        experiment_id,
+        experiment_mode,
+        augmentation_ratio,
+        execution_mode_str,
+        attack_types_combined,
+        _owned_df_augmented_for_training,
+        _owned_df_augmented_for_testing,
+        config,
+        cache_ref_file,
+        hyperparameters_enabled,
+        grid_progress,
+        source_files,
+        artifact_recovery_target,
+        feature_mode_name,
+        extra_trees_selected_features,
+        planned_classifier_names,
+        prepared_original_splits,
+        _runtime=sys.modules[__name__],
     )
 
 
 def determine_files_to_process(csv_file, input_path, config=None):
     """Determines which files to process based on CLI override or directory scan."""
     return path_orchestration.determine_files_to_process(
-        csv_file, input_path, config, _runtime=sys.modules[__name__],
+        csv_file,
+        input_path,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -8534,32 +11979,40 @@ def combine_dataset_if_needed(files_to_process, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (combined_df, combined_file_for_features, updated_files_list) or (None, None, files_to_process)
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if dataset combination is needed...{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Verifying if dataset combination is needed...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
-        
-        process_entire_dataset = config.get("execution", {}).get("process_entire_dataset", False)  # Get process entire dataset flag from config
+
+        process_entire_dataset = config.get("execution", {}).get(
+            "process_entire_dataset", False
+        )  # Get process entire dataset flag from config
 
         if process_entire_dataset and len(files_to_process) > 1:  # If combining is enabled and multiple files exist
             verbose_output(
-                f"{BackgroundColors.GREEN}Attempting to combine {BackgroundColors.CYAN}{len(files_to_process)}{BackgroundColors.GREEN} dataset files...{Style.RESET_ALL}",
-                config=config
+                f"{BackgroundColors.GREEN}Attempting to combine"
+                f" {BackgroundColors.CYAN}{len(files_to_process)}{BackgroundColors.GREEN} dataset"
+                f" files...{Style.RESET_ALL}",
+                config=config,
             )  # Output the verbose message
             result = combine_dataset_files(files_to_process, config=config)  # Attempt to combine all files
             if result is not None:  # If combination was successful
                 combined_df, combined_target_col = result  # Unpack the combined dataframe and target column
                 combined_file_for_features = files_to_process[0]  # Use first file for feature selection metadata
                 files_to_process = ["combined"]  # Replace file list with single "combined" entry
-                return (combined_df, combined_file_for_features, files_to_process)  # Return combined data and updated file list
+                return (
+                    combined_df,
+                    combined_file_for_features,
+                    files_to_process,
+                )  # Return combined data and updated file list
             else:  # If combination failed
                 print(
-                    f"{BackgroundColors.YELLOW}Warning: Could not combine dataset files. Processing individually.{Style.RESET_ALL}"
+                    f"{BackgroundColors.YELLOW}Warning: Could not combine dataset files. Processing"
+                    f" individually.{Style.RESET_ALL}"
                 )  # Output warning message
 
         return (None, None, files_to_process)  # Return original file list unchanged
@@ -8572,7 +12025,10 @@ def combine_dataset_if_needed(files_to_process, config=None):
 def load_and_preprocess_dataset(file, combined_df, config=None):
     """Delegate to :func:`dataset_evaluation.load_and_preprocess_dataset` with the active runtime."""
     return dataset_evaluation.load_and_preprocess_dataset(
-        file, combined_df, config, _runtime=sys.modules[__name__],
+        file,
+        combined_df,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -8584,29 +12040,34 @@ def prepare_models_with_hyperparameters(file_path, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (base_models, hp_params_map)
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Preparing models with hyperparameters for: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
-            config=config
+            f"{BackgroundColors.GREEN}Preparing models with hyperparameters for:"
+            f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
+            config=config,
         )  # Output the verbose message
 
         base_models = get_models(config=config)  # Get the base models with default parameters
 
         hp_params_map = {}  # Initialize empty hyperparameters mapping
-        hp_results_raw = extract_hyperparameter_optimization_results(file_path, config=config)  # Extract hyperparameter optimization results
+        hp_results_raw = extract_hyperparameter_optimization_results(
+            file_path, config=config
+        )  # Extract hyperparameter optimization results
 
         if hp_results_raw:  # If results were found, extract the params mapping and apply
             hp_params_map = {
-                k: (v.get("best_params") if isinstance(v, dict) else v) for k, v in hp_results_raw.items()
+                k: v.get("best_params") if isinstance(v, dict) else v for k, v in hp_results_raw.items()
             }  # Extract only the best_params mapping
-            base_models = apply_hyperparameters_to_models(hp_params_map, base_models, config=config)  # Apply hyperparameters to base models
+            base_models = apply_hyperparameters_to_models(
+                hp_params_map, base_models, config=config
+            )  # Apply hyperparameters to base models
             verbose_output(
                 f"{BackgroundColors.GREEN}Applied hyperparameters from optimization results{Style.RESET_ALL}",
-                config=config
+                config=config,
             )  # Output the verbose message
 
         return (base_models, hp_params_map)  # Return models and hyperparameters mapping
@@ -8624,7 +12085,7 @@ def locate_and_verify_artifacts(file_path, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Dict with keys: 'ga', 'pca', 'rfe', 'extra_trees', 'hyperparams', 'augmented_file'
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -8640,55 +12101,81 @@ def locate_and_verify_artifacts(file_path, config=None):
         try:
             ga_features = extract_genetic_algorithm_features(file_path, config=config)  # Try extracting GA features
         except Exception as e:  # Guard extraction to avoid raising
-            print(f"{BackgroundColors.YELLOW}Warning: GA extraction failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on failure
+            print(
+                f"{BackgroundColors.YELLOW}Warning: GA extraction failed for {file_path}: {e}{Style.RESET_ALL}"
+            )  # Warn on failure
             ga_features = None  # Normalize to None on failure
         artifacts["ga"] = ga_features  # Store GA features (or None)
 
         pca_n = None  # Placeholder for PCA components
         try:
-            pca_n = extract_principal_component_analysis_features(file_path, config=config)  # Try extracting PCA n_components
+            pca_n = extract_principal_component_analysis_features(
+                file_path, config=config
+            )  # Try extracting PCA n_components
         except Exception as e:  # Guard extraction
-            print(f"{BackgroundColors.YELLOW}Warning: PCA extraction failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on failure
+            print(
+                f"{BackgroundColors.YELLOW}Warning: PCA extraction failed for {file_path}: {e}{Style.RESET_ALL}"
+            )  # Warn on failure
             pca_n = None  # Normalize to None
         artifacts["pca"] = pca_n  # Store PCA components (or None)
 
         rfe_sel = None  # Placeholder for RFE selected features
         try:
-            rfe_sel = extract_recursive_feature_elimination_features(file_path, config=config)  # Try extracting RFE features
+            rfe_sel = extract_recursive_feature_elimination_features(
+                file_path, config=config
+            )  # Try extracting RFE features
         except Exception as e:  # Guard extraction
-            print(f"{BackgroundColors.YELLOW}Warning: RFE extraction failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on failure
+            print(
+                f"{BackgroundColors.YELLOW}Warning: RFE extraction failed for {file_path}: {e}{Style.RESET_ALL}"
+            )  # Warn on failure
             rfe_sel = None  # Normalize to None
         artifacts["rfe"] = rfe_sel  # Store RFE selection (or None)
 
         extra_trees_sel = None  # Placeholder for Extra Trees selected features
         try:  # Attempt Extra Trees artifact extraction
-            extra_trees_sel = extract_extra_trees_features(file_path, config=config)  # Try extracting Extra Trees features
+            extra_trees_sel = extract_extra_trees_features(
+                file_path, config=config
+            )  # Try extracting Extra Trees features
         except Exception as e:  # Handle Extra Trees extraction failures according to enablement
-            if config.get("stacking", {}).get("feature_sets_config", {}).get("use_extra_trees", True):  # Preserve enabled Extra Trees as a required artifact
+            if (
+                config.get("stacking", {}).get("feature_sets_config", {}).get("use_extra_trees", True)
+            ):  # Preserve enabled Extra Trees as a required artifact
                 raise  # Re-raise enabled Extra Trees artifact errors
-            print(f"{BackgroundColors.YELLOW}Warning: Extra Trees extraction failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on disabled-mode extraction failure
+            print(
+                f"{BackgroundColors.YELLOW}Warning: Extra Trees extraction failed for {file_path}: {e}{Style.RESET_ALL}"
+            )  # Warn on disabled-mode extraction failure
             extra_trees_sel = None  # Normalize to None
         artifacts["extra_trees"] = extra_trees_sel  # Store Extra Trees selection (or None)
 
         hyperparams = None  # Placeholder for hyperparameters mapping
         try:
             if not config.get("stacking", {}).get("hpo_legacy_context"):
-                hyperparams = extract_hyperparameter_optimization_results(file_path, config=config)  # Try locating HP CSV and parsing
+                hyperparams = extract_hyperparameter_optimization_results(
+                    file_path, config=config
+                )  # Try locating HP CSV and parsing
         except Exception as e:  # Guard extraction
-            print(f"{BackgroundColors.YELLOW}Warning: Hyperparameter extraction failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on failure
+            print(
+                f"{BackgroundColors.YELLOW}Warning: Hyperparameter extraction failed for {file_path}:"
+                f" {e}{Style.RESET_ALL}"
+            )  # Warn on failure
             hyperparams = None  # Normalize to None
         artifacts["hyperparams"] = hyperparams  # Store HP mapping (or None)
 
         augmented = None  # Placeholder for augmented CSV path
         try:
-            augmented = find_data_augmentation_file(file_path, config=config)  # Try locating augmented CSV using config-aware finder
+            augmented = find_data_augmentation_file(
+                file_path, config=config
+            )  # Try locating augmented CSV using config-aware finder
             if augmented:  # If found
                 # Also collect PNG image path with same stem if present
                 aug_png = Path(augmented).with_suffix(".png")  # Build PNG path by changing suffix
                 if aug_png.exists():  # If PNG exists
                     artifacts["augmented_image"] = str(aug_png)  # Store image path
         except Exception as e:  # Guard finder
-            print(f"{BackgroundColors.YELLOW}Warning: Data augmentation lookup failed for {file_path}: {e}{Style.RESET_ALL}")  # Warn on failure
+            print(
+                f"{BackgroundColors.YELLOW}Warning: Data augmentation lookup failed for {file_path}:"
+                f" {e}{Style.RESET_ALL}"
+            )  # Warn on failure
             augmented = None  # Normalize to None
         artifacts["augmented_file"] = augmented  # Store augmented CSV path (or None)
 
@@ -8706,7 +12193,7 @@ def extract_metrics_from_result(result):
     :param result: Result dictionary containing metric keys
     :return: List preserving accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, and elapsed time before appended macro and per-class F1.
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Extracting metrics from result dictionary...{Style.RESET_ALL}"
@@ -8714,9 +12201,11 @@ def extract_metrics_from_result(result):
 
         return [
             result.get("accuracy", 0),  # Get accuracy or default to 0
-            resolve_result_metric_float(result, "weighted_precision") or 0,  # Read weighted precision with legacy fallback.
+            resolve_result_metric_float(result, "weighted_precision")
+            or 0,  # Read weighted precision with legacy fallback.
             resolve_result_metric_float(result, "weighted_recall") or 0,  # Read weighted recall with legacy fallback.
-            resolve_result_metric_float(result, "weighted_f1_score") or 0,  # Read authoritative weighted F1 with legacy fallback.
+            resolve_result_metric_float(result, "weighted_f1_score")
+            or 0,  # Read authoritative weighted F1 with legacy fallback.
             result.get("fpr", 0),  # Get false positive rate or default to 0
             result.get("fnr", 0),  # Get false negative rate or default to 0
             result.get("elapsed_time_s", 0),  # Get elapsed time or default to 0
@@ -8737,21 +12226,37 @@ def calculate_all_improvements(orig_metrics, merged_metrics):
     :param merged_metrics: Metric list with established first seven positions and appended macro/per-class F1.
     :return: Dictionary of improvement percentages for each metric
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Calculating metric improvements...{Style.RESET_ALL}"
         )  # Output the verbose message
 
         return {
-            "accuracy": calculate_metric_improvement(orig_metrics[0], merged_metrics[0]),  # Calculate accuracy improvement
-            "weighted_precision": calculate_metric_improvement(orig_metrics[1], merged_metrics[1]),  # Calculate weighted precision improvement.
-            "weighted_recall": calculate_metric_improvement(orig_metrics[2], merged_metrics[2]),  # Calculate weighted recall improvement.
-            "weighted_f1_score": calculate_metric_improvement(orig_metrics[3], merged_metrics[3]),  # Calculate weighted F1 improvement.
-            "fpr": calculate_metric_improvement(orig_metrics[4], merged_metrics[4]),  # Calculate FPR change (lower is better)
-            "fnr": calculate_metric_improvement(orig_metrics[5], merged_metrics[5]),  # Calculate FNR change (lower is better)
-            "training_time": calculate_metric_improvement(orig_metrics[6], merged_metrics[6]),  # Calculate time change (lower is better)
-            "macro_f1_score": calculate_metric_improvement(orig_metrics[7], merged_metrics[7]),  # Calculate macro F1 improvement.
+            "accuracy": calculate_metric_improvement(
+                orig_metrics[0], merged_metrics[0]
+            ),  # Calculate accuracy improvement
+            "weighted_precision": calculate_metric_improvement(
+                orig_metrics[1], merged_metrics[1]
+            ),  # Calculate weighted precision improvement.
+            "weighted_recall": calculate_metric_improvement(
+                orig_metrics[2], merged_metrics[2]
+            ),  # Calculate weighted recall improvement.
+            "weighted_f1_score": calculate_metric_improvement(
+                orig_metrics[3], merged_metrics[3]
+            ),  # Calculate weighted F1 improvement.
+            "fpr": calculate_metric_improvement(
+                orig_metrics[4], merged_metrics[4]
+            ),  # Calculate FPR change (lower is better)
+            "fnr": calculate_metric_improvement(
+                orig_metrics[5], merged_metrics[5]
+            ),  # Calculate FNR change (lower is better)
+            "training_time": calculate_metric_improvement(
+                orig_metrics[6], merged_metrics[6]
+            ),  # Calculate time change (lower is better)
+            "macro_f1_score": calculate_metric_improvement(
+                orig_metrics[7], merged_metrics[7]
+            ),  # Calculate macro F1 improvement.
         }  # Return dictionary of improvements
     except Exception as e:
         print(str(e))
@@ -8762,12 +12267,31 @@ def calculate_all_improvements(orig_metrics, merged_metrics):
 def print_model_comparison(feature_set, model_name, orig_metrics, aug_metrics, merged_metrics, improvements):
     """Delegate to :func:`reporting_pipeline.print_model_comparison` with the active runtime."""
     return reporting_pipeline.print_model_comparison(
-        feature_set, model_name, orig_metrics, aug_metrics, merged_metrics, improvements,
+        feature_set,
+        model_name,
+        orig_metrics,
+        aug_metrics,
+        merged_metrics,
+        improvements,
         _runtime=sys.modules[__name__],
     )
 
 
-def build_comparison_result_entry(orig_result, feature_set, classifier_type, model_name, data_source, metrics, improvements, n_features_override=None, n_samples_train_override=None, n_samples_test_override=None, experiment_id=None, experiment_mode="original_only", augmentation_ratio=None):
+def build_comparison_result_entry(
+    orig_result,
+    feature_set,
+    classifier_type,
+    model_name,
+    data_source,
+    metrics,
+    improvements,
+    n_features_override=None,
+    n_samples_train_override=None,
+    n_samples_test_override=None,
+    experiment_id=None,
+    experiment_mode="original_only",
+    augmentation_ratio=None,
+):
     """
     Builds a single comparison result entry for CSV export.
 
@@ -8786,10 +12310,12 @@ def build_comparison_result_entry(orig_result, feature_set, classifier_type, mod
     :param augmentation_ratio: Augmentation ratio float or None
     :return: Dictionary containing comparison result entry
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Building comparison result entry for: {BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}, data source: {BackgroundColors.CYAN}{data_source}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Building comparison result entry for:"
+            f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}, data source:"
+            f" {BackgroundColors.CYAN}{data_source}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         return {
@@ -8799,12 +12325,22 @@ def build_comparison_result_entry(orig_result, feature_set, classifier_type, mod
             "model_name": model_name,  # Model name
             "data_source": data_source,  # Data source label
             "experiment_id": experiment_id,  # Unique experiment identifier for traceability
-            "experiment_run": parse_persisted_experiment_run_value(orig_result.get("experiment_run", 1), "experiment_run"),  # Preserve repeated-run index from source result.
+            "experiment_run": parse_persisted_experiment_run_value(
+                orig_result.get("experiment_run", 1), "experiment_run"
+            ),  # Preserve repeated-run index from source result.
             "experiment_mode": experiment_mode,  # Persist original-only or augmented-testing semantics.
-            "augmentation_ratio": resolve_persisted_augmentation_ratio(experiment_mode, augmentation_ratio),  # Augmentation ratio with 0.0 for original-only rows
-            "n_features": n_features_override if n_features_override is not None else orig_result["n_features"],  # Number of features
-            "n_samples_train": n_samples_train_override if n_samples_train_override is not None else orig_result["n_samples_train"],  # Training samples count
-            "n_samples_test": n_samples_test_override if n_samples_test_override is not None else orig_result["n_samples_test"],  # Test samples count
+            "augmentation_ratio": resolve_persisted_augmentation_ratio(
+                experiment_mode, augmentation_ratio
+            ),  # Augmentation ratio with 0.0 for original-only rows
+            "n_features": (
+                n_features_override if n_features_override is not None else orig_result["n_features"]
+            ),  # Number of features
+            "n_samples_train": (
+                n_samples_train_override if n_samples_train_override is not None else orig_result["n_samples_train"]
+            ),  # Training samples count
+            "n_samples_test": (
+                n_samples_test_override if n_samples_test_override is not None else orig_result["n_samples_test"]
+            ),  # Test samples count
             "accuracy": metrics[0],  # Accuracy metric
             "weighted_precision": metrics[1],  # Support-weighted precision metric.
             "weighted_recall": metrics[2],  # Support-weighted recall metric.
@@ -8815,9 +12351,15 @@ def build_comparison_result_entry(orig_result, feature_set, classifier_type, mod
             "fnr": metrics[5],  # False negative rate
             "training_time": metrics[6],  # Training time in seconds
             "accuracy_improvement": improvements.get("accuracy", 0.0),  # Accuracy improvement percentage
-            "weighted_precision_improvement": improvements.get("weighted_precision", 0.0),  # Weighted precision improvement percentage.
-            "weighted_recall_improvement": improvements.get("weighted_recall", 0.0),  # Weighted recall improvement percentage.
-            "weighted_f1_score_improvement": improvements.get("weighted_f1_score", 0.0),  # Weighted F1 improvement percentage.
+            "weighted_precision_improvement": improvements.get(
+                "weighted_precision", 0.0
+            ),  # Weighted precision improvement percentage.
+            "weighted_recall_improvement": improvements.get(
+                "weighted_recall", 0.0
+            ),  # Weighted recall improvement percentage.
+            "weighted_f1_score_improvement": improvements.get(
+                "weighted_f1_score", 0.0
+            ),  # Weighted F1 improvement percentage.
             "macro_f1_score_improvement": improvements.get("macro_f1_score", 0.0),  # Macro F1 improvement percentage.
             "fpr_improvement": improvements.get("fpr", 0.0),  # FPR improvement percentage
             "fnr_improvement": improvements.get("fnr", 0.0),  # FNR improvement percentage
@@ -8833,7 +12375,10 @@ def build_comparison_result_entry(orig_result, feature_set, classifier_type, mod
 def generate_ratio_comparison_report(results_original, all_ratio_results, config=None):
     """Delegate to :func:`reporting_pipeline.generate_ratio_comparison_report` with the active runtime."""
     return reporting_pipeline.generate_ratio_comparison_report(
-        results_original, all_ratio_results, config, _runtime=sys.modules[__name__],
+        results_original,
+        all_ratio_results,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -8851,25 +12396,35 @@ def load_and_validate_augmented_data(file, df_original_cleaned, config=None):
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        augmented_file = find_data_augmentation_file(file, config=config)  # Look for augmented data file using wgangp.py naming convention
+        augmented_file = find_data_augmentation_file(
+            file, config=config
+        )  # Look for augmented data file using wgangp.py naming convention
 
         if augmented_file is None:  # If no augmented file found at expected path
             print(
-                f"\n{BackgroundColors.YELLOW}No augmented data found for this file. Skipping augmentation comparison.{Style.RESET_ALL}"
+                f"\n{BackgroundColors.YELLOW}No augmented data found for this file. Skipping augmentation"
+                f" comparison.{Style.RESET_ALL}"
             )  # Print warning message about missing augmented file
             return None  # Signal caller that no augmented data is available
 
-        df_augmented = load_augmented_dataset(augmented_file, config=config)  # Load the augmented dataset using configured augmentation format
+        df_augmented = load_augmented_dataset(
+            augmented_file, config=config
+        )  # Load the augmented dataset using configured augmentation format
 
         if df_augmented is None:  # If augmented dataset failed to load from disk
             print(
-                f"{BackgroundColors.YELLOW}Warning: Failed to load augmented dataset from {BackgroundColors.CYAN}{augmented_file}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Failed to load augmented dataset from"
+                f" {BackgroundColors.CYAN}{augmented_file}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
             )  # Print warning message about load failure
             return None  # Signal caller that loading failed
 
-        df_augmented_cleaned = preprocess_dataframe(df_augmented, remove_zero_variance=True, config=config)  # Always remove zero-variance features before augmented testing.
+        df_augmented_cleaned = preprocess_dataframe(
+            df_augmented, remove_zero_variance=True, config=config
+        )  # Always remove zero-variance features before augmented testing.
 
-        if not validate_augmented_dataframe(df_original_cleaned, df_augmented_cleaned, file):  # Validate augmented data is compatible with original
+        if not validate_augmented_dataframe(
+            df_original_cleaned, df_augmented_cleaned, file
+        ):  # Validate augmented data is compatible with original
             return None  # Signal caller that validation failed
 
         return df_augmented_cleaned  # Return the cleaned and validated augmented dataframe
@@ -8879,21 +12434,69 @@ def load_and_validate_augmented_data(file, df_original_cleaned, config=None):
         raise
 
 
-def run_single_ratio_experiment(file, df_original_cleaned, df_augmented_cleaned, feature_names, ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features, base_models, hp_params_map, ratio, ratio_idx, total_ratios, config=None):  # Run one augmented ratio with all enabled feature artifacts
+def run_single_ratio_experiment(
+    file,
+    df_original_cleaned,
+    df_augmented_cleaned,
+    feature_names,
+    ga_selected_features,
+    pca_n_components,
+    rfe_selected_features,
+    extra_trees_selected_features,
+    base_models,
+    hp_params_map,
+    ratio,
+    ratio_idx,
+    total_ratios,
+    config=None,
+):  # Run one augmented ratio with all enabled feature artifacts
     """Delegate to :func:`dataset_evaluation.run_single_ratio_experiment` with the active runtime."""
     return dataset_evaluation.run_single_ratio_experiment(
-        file, df_original_cleaned, df_augmented_cleaned, feature_names, ga_selected_features,
-        pca_n_components, rfe_selected_features, extra_trees_selected_features, base_models, hp_params_map,
-        ratio, ratio_idx, total_ratios, config, _runtime=sys.modules[__name__],
+        file,
+        df_original_cleaned,
+        df_augmented_cleaned,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        base_models,
+        hp_params_map,
+        ratio,
+        ratio_idx,
+        total_ratios,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def process_augmented_data_evaluation(file, df_original_cleaned, feature_names, ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features, base_models, hp_params_map, results_original, config=None):  # Run ratio-based augmented evaluation
+def process_augmented_data_evaluation(
+    file,
+    df_original_cleaned,
+    feature_names,
+    ga_selected_features,
+    pca_n_components,
+    rfe_selected_features,
+    extra_trees_selected_features,
+    base_models,
+    hp_params_map,
+    results_original,
+    config=None,
+):  # Run ratio-based augmented evaluation
     """Delegate to :func:`dataset_evaluation.process_augmented_data_evaluation` with the active runtime."""
     return dataset_evaluation.process_augmented_data_evaluation(
-        file, df_original_cleaned, feature_names, ga_selected_features, pca_n_components,
-        rfe_selected_features, extra_trees_selected_features, base_models, hp_params_map, results_original,
-        config, _runtime=sys.modules[__name__],
+        file,
+        df_original_cleaned,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        base_models,
+        hp_params_map,
+        results_original,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -8911,17 +12514,31 @@ def save_combined_files_results_to_csv(reference_file, results_list, config=None
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        combined_files_results_filename = config.get("stacking", {}).get("combined_files_results_filename", "Stacking_Classifiers_CombinedFiles_Results.csv")  # Get combined files evaluation results filename from config
+        combined_files_results_filename = config.get("stacking", {}).get(
+            "combined_files_results_filename", "Stacking_Classifiers_CombinedFiles_Results.csv"
+        )  # Get combined files evaluation results filename from config
         reference_file_path = Path(reference_file)  # Create Path object from reference file
-        dataset_root = resolve_dataset_root_path(str(reference_file_path))  # Resolve Feature_Analysis root from file or directory input.
-        feature_analysis_dir = dataset_root / "Feature_Analysis"  # Build Feature_Analysis directory path from dataset root.
+        dataset_root = resolve_dataset_root_path(
+            str(reference_file_path)
+        )  # Resolve Feature_Analysis root from file or directory input.
+        feature_analysis_dir = (
+            dataset_root / "Feature_Analysis"
+        )  # Build Feature_Analysis directory path from dataset root.
         os.makedirs(feature_analysis_dir, exist_ok=True)  # Ensure directory exists on disk
 
         combined_config = dict(config)  # Copy configuration so combined export can override only the result filename
-        combined_stacking_config = dict(combined_config.get("stacking", {}))  # Copy stacking configuration before filename override
-        combined_stacking_config["results_filename"] = combined_files_results_filename  # Use the configured combined-files result filename
-        combined_config["stacking"] = combined_stacking_config  # Store the filename override in the copied configuration
-        save_stacking_results(str(reference_file_path), results_list, config=combined_config)  # Save combined files evaluation results with the combined filename
+        combined_stacking_config = dict(
+            combined_config.get("stacking", {})
+        )  # Copy stacking configuration before filename override
+        combined_stacking_config["results_filename"] = (
+            combined_files_results_filename  # Use the configured combined-files result filename
+        )
+        combined_config["stacking"] = (
+            combined_stacking_config  # Store the filename override in the copied configuration
+        )
+        save_stacking_results(
+            str(reference_file_path), results_list, config=combined_config
+        )  # Save combined files evaluation results with the combined filename
 
         return feature_analysis_dir  # Return Feature_Analysis directory path for reuse
     except Exception as e:
@@ -8930,7 +12547,9 @@ def save_combined_files_results_to_csv(reference_file, results_list, config=None
         raise
 
 
-def save_combined_files_augmentation_comparison(results_original, all_ratio_results, feature_analysis_dir, config=None, comparison_results=None):
+def save_combined_files_augmentation_comparison(
+    results_original, all_ratio_results, feature_analysis_dir, config=None, comparison_results=None
+):
     """
     Generates a ratio comparison report and saves it to a CSV file in the feature analysis directory.
 
@@ -8945,23 +12564,37 @@ def save_combined_files_augmentation_comparison(results_original, all_ratio_resu
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        if comparison_results is None and not all_ratio_results:  # If no prebuilt comparisons or ratio experiments produced results
+        if (
+            comparison_results is None and not all_ratio_results
+        ):  # If no prebuilt comparisons or ratio experiments produced results
             print(
-                f"{BackgroundColors.YELLOW}No augmentation ratio experiments completed successfully for combined files evaluation.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}No augmentation ratio experiments completed successfully for combined files"
+                f" evaluation.{Style.RESET_ALL}"
             )  # Print warning about no completed experiments
             return  # Exit early since there is nothing to compare
 
         if comparison_results is None:  # Build comparisons from result mappings for legacy callers
-            comparison_results = generate_ratio_comparison_report(results_original, all_ratio_results, config=config)  # Generate comparison report across all evaluated augmentation ratios
+            comparison_results = generate_ratio_comparison_report(
+                results_original, all_ratio_results, config=config
+            )  # Generate comparison report across all evaluated augmentation ratios
 
-        augmentation_comparison_filename = config.get("stacking", {}).get("augmentation_comparison_filename", "Data_Augmentation_Comparison_Results.csv")  # Get base comparison filename from config
-        combined_files_comparison_filename = augmentation_comparison_filename.replace(".csv", "_CombinedFiles.csv")  # Build combined files evaluation-specific comparison filename
-        combined_files_comparison_path = feature_analysis_dir / combined_files_comparison_filename  # Construct full output path inside Feature_Analysis directory
+        augmentation_comparison_filename = config.get("stacking", {}).get(
+            "augmentation_comparison_filename", "Data_Augmentation_Comparison_Results.csv"
+        )  # Get base comparison filename from config
+        combined_files_comparison_filename = augmentation_comparison_filename.replace(
+            ".csv", "_CombinedFiles.csv"
+        )  # Build combined files evaluation-specific comparison filename
+        combined_files_comparison_path = (
+            feature_analysis_dir / combined_files_comparison_filename
+        )  # Construct full output path inside Feature_Analysis directory
 
-        save_augmentation_comparison_results(str(combined_files_comparison_path), comparison_results, config=config)  # Save comparison results to the CSV file
+        save_augmentation_comparison_results(
+            str(combined_files_comparison_path), comparison_results, config=config
+        )  # Save comparison results to the CSV file
 
         print(
-            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Combined files evaluation data augmentation ratio-based comparison complete!{Style.RESET_ALL}"
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Combined files evaluation data augmentation ratio-based"
+            f" comparison complete!{Style.RESET_ALL}"
         )  # Print success message indicating comparison report has been saved
     except Exception as e:
         print(str(e))
@@ -8969,12 +12602,42 @@ def save_combined_files_augmentation_comparison(results_original, all_ratio_resu
         raise
 
 
-def run_combined_files_augmentation_ratio_experiment(reference_file, combined_files_df, combined_augmented_df, feature_names, ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features, base_models, hp_params_map, attack_types_list, ratio, ratio_idx, total_steps, dataset_name, config=None):  # Run one combined-files augmented ratio
+def run_combined_files_augmentation_ratio_experiment(
+    reference_file,
+    combined_files_df,
+    combined_augmented_df,
+    feature_names,
+    ga_selected_features,
+    pca_n_components,
+    rfe_selected_features,
+    extra_trees_selected_features,
+    base_models,
+    hp_params_map,
+    attack_types_list,
+    ratio,
+    ratio_idx,
+    total_steps,
+    dataset_name,
+    config=None,
+):  # Run one combined-files augmented ratio
     """Delegate to :func:`combined_orchestration.run_combined_files_augmentation_ratio_experiment` with the active runtime."""
     return combined_orchestration.run_combined_files_augmentation_ratio_experiment(
-        reference_file, combined_files_df, combined_augmented_df, feature_names, ga_selected_features,
-        pca_n_components, rfe_selected_features, extra_trees_selected_features, base_models, hp_params_map,
-        attack_types_list, ratio, ratio_idx, total_steps, dataset_name, config,
+        reference_file,
+        combined_files_df,
+        combined_augmented_df,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        base_models,
+        hp_params_map,
+        attack_types_list,
+        ratio,
+        ratio_idx,
+        total_steps,
+        dataset_name,
+        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -8992,10 +12655,12 @@ def print_combined_files_augmentation_header(augmentation_ratios):
             f"\n{BackgroundColors.BOLD}{BackgroundColors.CYAN}{'='*100}{Style.RESET_ALL}"
         )  # Print top separator line for the augmentation experiments section
         print(
-            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}RATIO-BASED DATA AUGMENTATION EXPERIMENTS (Combined Files Evaluation){Style.RESET_ALL}"
+            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}RATIO-BASED DATA AUGMENTATION EXPERIMENTS (Combined Files"
+            f" Evaluation){Style.RESET_ALL}"
         )  # Print the section title for ratio-based combined files evaluation augmentation
         print(
-            f"{BackgroundColors.GREEN}Ratios to evaluate: {BackgroundColors.CYAN}{[f'{int(r*100)}%' for r in augmentation_ratios]}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Ratios to evaluate:"
+            f" {BackgroundColors.CYAN}{[f'{int(r*100)}%' for r in augmentation_ratios]}{Style.RESET_ALL}"
         )  # Print the list of augmentation ratios that will be evaluated
         print(
             f"{BackgroundColors.BOLD}{BackgroundColors.CYAN}{'='*100}{Style.RESET_ALL}\n"
@@ -9019,19 +12684,25 @@ def load_and_combine_augmented_combined_files(original_files_list, config=None):
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        augmented_files_list = load_augmented_files_for_combined_evaluation(original_files_list, config=config)  # Load the list of augmented file paths
+        augmented_files_list = load_augmented_files_for_combined_evaluation(
+            original_files_list, config=config
+        )  # Load the list of augmented file paths
 
         if not augmented_files_list:  # If no augmented files were found
             print(
-                f"{BackgroundColors.YELLOW}No augmented files found for combined files evaluation mode. Skipping augmentation testing.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}No augmented files found for combined files evaluation mode. Skipping"
+                f" augmentation testing.{Style.RESET_ALL}"
             )  # Print warning about missing augmented files
             return None  # Signal caller to exit early
 
-        combined_augmented_df, augmented_attack_types, augmented_target_col = combine_files_for_combined_evaluation(augmented_files_list, config=config)  # Combine augmented sources after mandatory zero-variance removal.
+        combined_augmented_df, augmented_attack_types, augmented_target_col = combine_files_for_combined_evaluation(
+            augmented_files_list, config=config
+        )  # Combine augmented sources after mandatory zero-variance removal.
 
         if combined_augmented_df is None:  # If augmented file combination failed
             print(
-                f"{BackgroundColors.YELLOW}Failed to combine augmented files for combined files evaluation. Skipping augmentation testing.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Failed to combine augmented files for combined files evaluation. Skipping"
+                f" augmentation testing.{Style.RESET_ALL}"
             )  # Print warning about combination failure
             return None  # Signal caller to exit early
 
@@ -9042,13 +12713,45 @@ def load_and_combine_augmented_combined_files(original_files_list, config=None):
         raise
 
 
-def process_combined_files_augmentation_testing(reference_file, original_files_list, combined_files_df, feature_names, ga_selected_features, pca_n_components, rfe_selected_features, base_models, hp_params_map, attack_types_list, results_original, augmentation_ratios, total_steps, feature_analysis_dir, dataset_name, config=None, extra_trees_selected_features=None):  # Process combined-files augmentation with every selected-feature artifact available.
+def process_combined_files_augmentation_testing(
+    reference_file,
+    original_files_list,
+    combined_files_df,
+    feature_names,
+    ga_selected_features,
+    pca_n_components,
+    rfe_selected_features,
+    base_models,
+    hp_params_map,
+    attack_types_list,
+    results_original,
+    augmentation_ratios,
+    total_steps,
+    feature_analysis_dir,
+    dataset_name,
+    config=None,
+    extra_trees_selected_features=None,
+):  # Process combined-files augmentation with every selected-feature artifact available.
     """Delegate to :func:`combined_orchestration.process_combined_files_augmentation_testing` with the active runtime."""
     return combined_orchestration.process_combined_files_augmentation_testing(
-        reference_file, original_files_list, combined_files_df, feature_names, ga_selected_features,
-        pca_n_components, rfe_selected_features, base_models, hp_params_map, attack_types_list,
-        results_original, augmentation_ratios, total_steps, feature_analysis_dir, dataset_name, config,
-        extra_trees_selected_features, _runtime=sys.modules[__name__],
+        reference_file,
+        original_files_list,
+        combined_files_df,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        base_models,
+        hp_params_map,
+        attack_types_list,
+        results_original,
+        augmentation_ratios,
+        total_steps,
+        feature_analysis_dir,
+        dataset_name,
+        config,
+        extra_trees_selected_features,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -9063,15 +12766,21 @@ def compute_class_distribution(combined_df: pd.DataFrame, target_col: str) -> Li
 
     try:
         counts = combined_df[target_col].value_counts(dropna=False)  # Get value counts including NaN as a category
-        counts_sorted = counts.sort_values(ascending=False)  # Sort counts descending to show most frequent classes first
+        counts_sorted = counts.sort_values(
+            ascending=False
+        )  # Sort counts descending to show most frequent classes first
         total_samples = int(counts_sorted.sum())  # Compute total number of samples across all classes
-        distribution = [(str(label), int(count), (int(count) / total_samples) * 100) for label, count in counts_sorted.items()]  # Build list of (label, count, percentage) tuples
+        distribution = [
+            (str(label), int(count), (int(count) / total_samples) * 100) for label, count in counts_sorted.items()
+        ]  # Build list of (label, count, percentage) tuples
         return distribution  # Return the structured distribution result
     except Exception as e:  # On exception, propagate for outer handlers to log and notify
         raise
 
 
-def order_sequential_combined_tasks_by_runtime(sort_tasks: List[dict], cache_dict: dict, process_payload: dict) -> List[tuple]:
+def order_sequential_combined_tasks_by_runtime(
+    sort_tasks: List[dict], cache_dict: dict, process_payload: dict
+) -> List[tuple]:
     """Reorder classifiers inside canonical feature/HP/ratio groups only."""
 
     sort_groups = {}
@@ -9086,14 +12795,22 @@ def order_sequential_combined_tasks_by_runtime(sort_tasks: List[dict], cache_dic
     ]
 
 
-def order_sequential_tasks_by_metrics(evaluation_plan, feature_metadata, sample_count, cache_dict,
-                                      process_payload, skip_summary):
+def order_sequential_tasks_by_metrics(
+    evaluation_plan, feature_metadata, sample_count, cache_dict, process_payload, skip_summary
+):
     """Rank cache-miss slots in the active run without changing canonical group boundaries."""
     return pending_metric_order.reorder_sequential_plan(
-        evaluation_plan, feature_metadata, sample_count, cache_dict, process_payload,
-        get_current_experiment_run(process_payload["config"]), skip_summary["global_ids"],
-        skip_summary["canonical_total"], build_plan=build_feature_process_plan,
-        cache_result=feature_process_cache_result, sort_queues=sort_pending_feature_process_tasks,
+        evaluation_plan,
+        feature_metadata,
+        sample_count,
+        cache_dict,
+        process_payload,
+        get_current_experiment_run(process_payload["config"]),
+        skip_summary["global_ids"],
+        skip_summary["canonical_total"],
+        build_plan=build_feature_process_plan,
+        cache_result=feature_process_cache_result,
+        sort_queues=sort_pending_feature_process_tasks,
     )
 
 
@@ -9101,24 +12818,40 @@ def sequential_combined_reuse_enabled(config):
     """Keep specialized worker, recovery, cached-rerun and AutoML lifecycles unchanged."""
     stacking_cfg = config.get("stacking", {})
     memory_cfg = stacking_cfg.get("memory_management", {})
-    return (resolve_boolean_value(memory_cfg.get("reuse_combined_preprocessing", True), True)
-            and resolve_boolean_value(memory_cfg.get("spill_full_feature_arrays_after_full_eval", True), True)
-            and not any(validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers")).values())
-            and not stacking_cfg.get("model_recovery", False)
-            and not config.get("execution", {}).get("skip_train_if_model_exists", False)
-            and not config.get("explainability", {}).get("enabled", False)
-            and not stacking_cfg.get("automl_only", False)
-            and not stacking_cfg.get("methods", {}).get("automl", True)
-            and resolve_cached_rerun_count(config) == 0)
+    return (
+        resolve_boolean_value(memory_cfg.get("reuse_combined_preprocessing", True), True)
+        and resolve_boolean_value(memory_cfg.get("spill_full_feature_arrays_after_full_eval", True), True)
+        and not any(validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers")).values())
+        and not stacking_cfg.get("model_recovery", False)
+        and not config.get("execution", {}).get("skip_train_if_model_exists", False)
+        and not config.get("explainability", {}).get("enabled", False)
+        and not stacking_cfg.get("automl_only", False)
+        and not stacking_cfg.get("methods", {}).get("automl", True)
+        and resolve_cached_rerun_count(config) == 0
+    )
 
 
-def process_combined_files_evaluation(original_files_list, combined_files_df, attack_types_list, dataset_name, config=None, _data_session=None, _original_signatures=None):
+def process_combined_files_evaluation(
+    original_files_list,
+    combined_files_df,
+    attack_types_list,
+    dataset_name,
+    config=None,
+    _data_session=None,
+    _original_signatures=None,
+):
     """Delegate to :func:`combined_orchestration.process_combined_files_evaluation` with the active runtime."""
     _owned_combined_files_df = [combined_files_df]
     del combined_files_df
     return combined_orchestration.process_combined_files_evaluation(
-        original_files_list, _owned_combined_files_df, attack_types_list, dataset_name, config,
-        _data_session, _original_signatures, _runtime=sys.modules[__name__],
+        original_files_list,
+        _owned_combined_files_df,
+        attack_types_list,
+        dataset_name,
+        config,
+        _data_session,
+        _original_signatures,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -9130,28 +12863,42 @@ def print_file_processing_header(file, config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        progress_idx = config.get("execution", {}).get("progress_index", None)  # Get progress index from config when provided
-        progress_total = config.get("execution", {}).get("progress_total", None)  # Get progress total from config when provided
+        progress_idx = config.get("execution", {}).get(
+            "progress_index", None
+        )  # Get progress index from config when provided
+        progress_total = config.get("execution", {}).get(
+            "progress_total", None
+        )  # Get progress total from config when provided
         if progress_idx is not None and progress_total is not None:  # If both progress values are present
-            verbose_output(f"{BackgroundColors.GREEN}Printing file processing header for: {BackgroundColors.CYAN}[{progress_idx}/{progress_total}]: {file}{Style.RESET_ALL}", config=config)  # Output the verbose message with index
+            verbose_output(
+                f"{BackgroundColors.GREEN}Printing file processing header for:"
+                f" {BackgroundColors.CYAN}[{progress_idx}/{progress_total}]: {file}{Style.RESET_ALL}",
+                config=config,
+            )  # Output the verbose message with index
         else:  # If no progress metadata is available
-            verbose_output(f"{BackgroundColors.GREEN}Printing file processing header for: {BackgroundColors.CYAN}{file}{Style.RESET_ALL}", config=config)  # Output the verbose message without index
+            verbose_output(
+                f"{BackgroundColors.GREEN}Printing file processing header for:"
+                f" {BackgroundColors.CYAN}{file}{Style.RESET_ALL}",
+                config=config,
+            )  # Output the verbose message without index
 
-        print(
-            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}{'='*100}{Style.RESET_ALL}"
-        )  # Print separator line
+        print(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}{'='*100}{Style.RESET_ALL}")  # Print separator line
         if progress_idx is not None and progress_total is not None:  # If both progress values are present
-            print(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing file [{progress_idx}/{progress_total}]: {BackgroundColors.CYAN}{file}{Style.RESET_ALL}")  # Print file being processed with index
+            print(
+                f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing file [{progress_idx}/{progress_total}]:"
+                f" {BackgroundColors.CYAN}{file}{Style.RESET_ALL}"
+            )  # Print file being processed with index
         else:  # If no progress metadata is available
-            print(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing file: {BackgroundColors.CYAN}{file}{Style.RESET_ALL}")  # Print file being processed without index
-        print(
-            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}{'='*100}{Style.RESET_ALL}\n"
-        )  # Print separator line
+            print(
+                f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing file:"
+                f" {BackgroundColors.CYAN}{file}{Style.RESET_ALL}"
+            )  # Print file being processed without index
+        print(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}{'='*100}{Style.RESET_ALL}\n")  # Print separator line
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -9161,11 +12908,17 @@ def print_file_processing_header(file, config=None):
 def process_single_file_evaluation(file, combined_df, combined_file_for_features, config=None):
     """Delegate to :func:`dataset_evaluation.process_single_file_evaluation` with the active runtime."""
     return dataset_evaluation.process_single_file_evaluation(
-        file, combined_df, combined_file_for_features, config, _runtime=sys.modules[__name__],
+        file,
+        combined_df,
+        combined_file_for_features,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def annotate_results_with_combination_flags(results_list, feature_selection_enabled, hyperparameters_enabled, data_augmentation_enabled=False):
+def annotate_results_with_combination_flags(
+    results_list, feature_selection_enabled, hyperparameters_enabled, data_augmentation_enabled=False
+):
     """
     Annotate result entries with combination flags for FS, HP, and DA.
 
@@ -9178,18 +12931,35 @@ def annotate_results_with_combination_flags(results_list, feature_selection_enab
 
     try:
         for row in results_list:  # For each result row in the list
-            row["augmentation_ratio"] = resolve_persisted_augmentation_ratio(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None))  # Persist explicit baseline or augmented ratio metadata.
-            row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(row.get("feature_set", ""), feature_selection_enabled)  # Mark row-level feature selection status.
+            row["augmentation_ratio"] = resolve_persisted_augmentation_ratio(
+                row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None)
+            )  # Persist explicit baseline or augmented ratio metadata.
+            row["feature_selection_enabled"] = resolve_persisted_feature_selection_enabled(
+                row.get("feature_set", ""), feature_selection_enabled
+            )  # Mark row-level feature selection status.
             row["hyperparameters_enabled"] = hyperparameters_enabled  # Mark hyperparameters status
-            row["hyperparameter_mode"] = "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"  # Preserve the explicit HP mode in exported rows
-            row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(row.get("experiment_mode", "original_only"), row.get("augmentation_ratio", None), data_augmentation_enabled)  # Mark row-level data augmentation status.
+            row["hyperparameter_mode"] = (
+                "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
+            )  # Preserve the explicit HP mode in exported rows
+            row["data_augmentation_enabled"] = resolve_persisted_data_augmentation_enabled(
+                row.get("experiment_mode", "original_only"),
+                row.get("augmentation_ratio", None),
+                data_augmentation_enabled,
+            )  # Mark row-level data augmentation status.
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
 
-def list_grid_feature_modes(ga_selected_features: Optional[List[Any]], pca_n_components: Optional[int], rfe_selected_features: Optional[List[Any]], extra_trees_selected_features: Optional[List[Any]], feature_names: List[Any], config: Optional[dict] = None) -> List[str]:  # List canonical feature modes
+def list_grid_feature_modes(
+    ga_selected_features: Optional[List[Any]],
+    pca_n_components: Optional[int],
+    rfe_selected_features: Optional[List[Any]],
+    extra_trees_selected_features: Optional[List[Any]],
+    feature_names: List[Any],
+    config: Optional[dict] = None,
+) -> List[str]:  # List canonical feature modes
     """
     List the feature modes that the sequential evaluation iterator will generate.
 
@@ -9206,46 +12976,83 @@ def list_grid_feature_modes(ga_selected_features: Optional[List[Any]], pca_n_com
         config = CONFIG  # Use global CONFIG
 
     methods_cfg = config.get("stacking", {}).get("methods", {})  # Read feature-selection method toggle
-    if not methods_cfg.get("feature_selection", True):  # Disabled feature selection always produces only the required full-feature baseline
+    if not methods_cfg.get(
+        "feature_selection", True
+    ):  # Disabled feature selection always produces only the required full-feature baseline
         return ["Full Features"]  # Return only the full-feature baseline
 
     feature_sets_config = config.get("stacking", {}).get("feature_sets_config", {})  # Read enabled feature strategies
-    feature_signatures: set[Tuple[str, Any]] = set()  # Track semantic feature-set identities to mirror assembly behavior
+    feature_signatures: set[Tuple[str, Any]] = (
+        set()
+    )  # Track semantic feature-set identities to mirror assembly behavior
     feature_modes = []  # Accumulate only feature modes enabled by the resolved configuration
-    if feature_sets_config.get("use_full", True):  # Include Full Features only when its config or CLI strategy is enabled
-        full_signature = ("features", tuple(sorted(sanitize_feature_name(name) for name in feature_names)))  # Build full-feature identity
+    if feature_sets_config.get(
+        "use_full", True
+    ):  # Include Full Features only when its config or CLI strategy is enabled
+        full_signature = (
+            "features",
+            tuple(sorted(sanitize_feature_name(name) for name in feature_names)),
+        )  # Build full-feature identity
         feature_signatures.add(full_signature)  # Register full-feature identity for duplicate suppression
         feature_modes.append("Full Features")  # Add the enabled full-feature mode first
 
-    explicit_features = feature_sets_config.get("explicit_features", []) or []  # Read optional explicit feature strategy
+    explicit_features = (
+        feature_sets_config.get("explicit_features", []) or []
+    )  # Read optional explicit feature strategy
     sanitized_col_map = {sanitize_feature_name(name): name for name in feature_names}  # Build normalized feature lookup
-    valid_explicit = list(dict.fromkeys(sanitized_col_map[sanitize_feature_name(name)] for name in explicit_features if sanitize_feature_name(name) in sanitized_col_map))  # Resolve valid explicit features without duplicates
+    valid_explicit = list(
+        dict.fromkeys(
+            sanitized_col_map[sanitize_feature_name(name)]
+            for name in explicit_features
+            if sanitize_feature_name(name) in sanitized_col_map
+        )
+    )  # Resolve valid explicit features without duplicates
     if valid_explicit:  # Count explicit mode only when at least one requested feature exists
-        explicit_signature = ("features", tuple(sorted(sanitize_feature_name(name) for name in valid_explicit)))  # Build explicit feature identity
+        explicit_signature = (
+            "features",
+            tuple(sorted(sanitize_feature_name(name) for name in valid_explicit)),
+        )  # Build explicit feature identity
         if explicit_signature not in feature_signatures:  # Count explicit only when semantically distinct
             feature_signatures.add(explicit_signature)  # Register explicit feature identity
             feature_modes.append("Explicit Features")  # Add the distinct explicit feature mode
 
-    if feature_sets_config.get("use_extra_trees", True) and extra_trees_selected_features:  # Count Extra Trees only when enabled and backed by a non-empty artifact
-        extra_trees_signature = ("features", tuple(sorted(sanitize_feature_name(name) for name in extra_trees_selected_features)))  # Build Extra Trees feature identity
+    if (
+        feature_sets_config.get("use_extra_trees", True) and extra_trees_selected_features
+    ):  # Count Extra Trees only when enabled and backed by a non-empty artifact
+        extra_trees_signature = (
+            "features",
+            tuple(sorted(sanitize_feature_name(name) for name in extra_trees_selected_features)),
+        )  # Build Extra Trees feature identity
         if extra_trees_signature not in feature_signatures:  # Count Extra Trees only when semantically distinct
             feature_signatures.add(extra_trees_signature)  # Register Extra Trees feature identity
             feature_modes.append("Extra Trees Features")  # Add the distinct Extra Trees feature mode
 
-    if feature_sets_config.get("use_ga", True) and ga_selected_features:  # Count GA only when enabled and backed by a non-empty artifact
-        ga_signature = ("features", tuple(sorted(sanitize_feature_name(name) for name in ga_selected_features)))  # Build GA feature identity
+    if (
+        feature_sets_config.get("use_ga", True) and ga_selected_features
+    ):  # Count GA only when enabled and backed by a non-empty artifact
+        ga_signature = (
+            "features",
+            tuple(sorted(sanitize_feature_name(name) for name in ga_selected_features)),
+        )  # Build GA feature identity
         if ga_signature not in feature_signatures:  # Count GA only when semantically distinct
             feature_signatures.add(ga_signature)  # Register GA feature identity
             feature_modes.append("GA Features")  # Add the distinct GA feature mode
 
-    if feature_sets_config.get("use_pca", True) and pca_n_components:  # Count PCA only when enabled and backed by a valid component count
+    if (
+        feature_sets_config.get("use_pca", True) and pca_n_components
+    ):  # Count PCA only when enabled and backed by a valid component count
         pca_signature = ("pca", int(min(pca_n_components, len(feature_names))))  # Build PCA component-space identity
         if pca_signature not in feature_signatures:  # Count PCA only when distinct from existing modes
             feature_signatures.add(pca_signature)  # Register PCA component identity
             feature_modes.append("PCA Components")  # Add the PCA feature mode
 
-    if feature_sets_config.get("use_rfe", True) and rfe_selected_features:  # Count RFE only when enabled and backed by a non-empty artifact
-        rfe_signature = ("features", tuple(sorted(sanitize_feature_name(name) for name in rfe_selected_features)))  # Build RFE feature identity
+    if (
+        feature_sets_config.get("use_rfe", True) and rfe_selected_features
+    ):  # Count RFE only when enabled and backed by a non-empty artifact
+        rfe_signature = (
+            "features",
+            tuple(sorted(sanitize_feature_name(name) for name in rfe_selected_features)),
+        )  # Build RFE feature identity
         if rfe_signature not in feature_signatures:  # Count RFE only when semantically distinct
             feature_signatures.add(rfe_signature)  # Register RFE feature identity
             feature_modes.append("RFE Features")  # Add the distinct RFE feature mode
@@ -9253,8 +13060,9 @@ def list_grid_feature_modes(ga_selected_features: Optional[List[Any]], pca_n_com
     return feature_modes  # Return the exact ordered feature modes expected from sequential evaluation
 
 
-
-def persistent_feature_set_processes_enabled(feature_mode_names: List[str], config: Optional[dict] = None) -> bool:  # Resolve whether the complete grid uses persistent feature-set processes
+def persistent_feature_set_processes_enabled(
+    feature_mode_names: List[str], config: Optional[dict] = None
+) -> bool:  # Resolve whether the complete grid uses persistent feature-set processes
     """
     Resolve whether persistent feature-set processes are enabled for a complete grid.
 
@@ -9265,20 +13073,40 @@ def persistent_feature_set_processes_enabled(feature_mode_names: List[str], conf
 
     if config is None:  # Use global configuration when no explicit configuration is supplied
         config = CONFIG  # Assign the global runtime configuration
-    worker_counts = validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers", None))  # Normalize the effective process mapping
+    worker_counts = validate_feature_set_workers(
+        config.get("evaluation", {}).get("feature_set_workers", None)
+    )  # Normalize the effective process mapping
     if not any(worker_counts.values()):  # Preserve the established sequential path when every count is zero
         return False  # Report disabled persistent feature-set multiprocessing
-    active_keys = [resolve_feature_set_worker_key(name) for name in feature_mode_names]  # Resolve every active runtime feature set
-    if any(worker_counts[key] != 1 for key in active_keys):  # Require one persistent process for every active feature set
-        raise ValueError(f"Persistent feature-set execution requires exactly one worker for every active feature set: {active_keys}")  # Reject partial process mappings
-    inactive_positive_keys = [key for key, count in worker_counts.items() if count == 1 and key not in active_keys]  # Identify configured workers without an active feature queue
+    active_keys = [
+        resolve_feature_set_worker_key(name) for name in feature_mode_names
+    ]  # Resolve every active runtime feature set
+    if any(
+        worker_counts[key] != 1 for key in active_keys
+    ):  # Require one persistent process for every active feature set
+        raise ValueError(
+            f"Persistent feature-set execution requires exactly one worker for every active feature set: {active_keys}"
+        )  # Reject partial process mappings
+    inactive_positive_keys = [
+        key for key, count in worker_counts.items() if count == 1 and key not in active_keys
+    ]  # Identify configured workers without an active feature queue
     if inactive_positive_keys:  # Reject process creation for feature sets absent from the plan
-        raise ValueError(f"Configured feature-set workers have no active evaluation plan: {inactive_positive_keys}")  # Prevent misleading idle workers outside the requested plan
+        raise ValueError(
+            f"Configured feature-set workers have no active evaluation plan: {inactive_positive_keys}"
+        )  # Prevent misleading idle workers outside the requested plan
     return True  # Enable one persistent process per active feature set
 
 
-
-def build_feature_process_plan(evaluation_plan: List[Tuple[str, bool, Optional[float], str]], feature_metadata: dict, original_sample_count: int, file: str, execution_mode_str: str, experiment_run: int = 1, plan_global_ids: Optional[dict] = None, canonical_total: Optional[int] = None) -> List[dict]:  # Enrich the authoritative plan with stable global and feature-local identities
+def build_feature_process_plan(
+    evaluation_plan: List[Tuple[str, bool, Optional[float], str]],
+    feature_metadata: dict,
+    original_sample_count: int,
+    file: str,
+    execution_mode_str: str,
+    experiment_run: int = 1,
+    plan_global_ids: Optional[dict] = None,
+    canonical_total: Optional[int] = None,
+) -> List[dict]:  # Enrich the authoritative plan with stable global and feature-local identities
     """
     Build small persistent-process task descriptors from the authoritative plan.
 
@@ -9309,7 +13137,9 @@ def build_feature_process_plan(evaluation_plan: List[Tuple[str, bool, Optional[f
     )
 
 
-def feature_process_cache_result(task: dict, cache_dict: Optional[dict], attack_types_combined: Any) -> Optional[dict]:  # Resolve one shape-compatible cached task result
+def feature_process_cache_result(
+    task: dict, cache_dict: Optional[dict], attack_types_combined: Any
+) -> Optional[dict]:  # Resolve one shape-compatible cached task result
     """
     Resolve one shape-compatible cached result for a process task.
 
@@ -9319,19 +13149,46 @@ def feature_process_cache_result(task: dict, cache_dict: Optional[dict], attack_
     :return: Compatible cached result dictionary, or None.
     """
 
-    if task.get("experiment_mode") == "original_training_augmented_training":  # Require a fresh fit until cache rows carry complete split and synthetic provenance.
+    if (
+        task.get("experiment_mode") == "original_training_augmented_training"
+    ):  # Require a fresh fit until cache rows carry complete split and synthetic provenance.
         return None  # Prevent incomplete historical cache metadata from authorizing augmented-training reuse.
     if not cache_dict:  # Return a cache miss when no recovered entries exist
         return None  # Signal that this task remains pending
-    resume_key = build_resume_cache_key(task["execution_mode"], task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"], attack_types_combined, task["feature_set"], task["classifier_name"], task["hyperparameters_enabled"])  # Build the unchanged complete cache identity
+    resume_key = build_resume_cache_key(
+        task["execution_mode"],
+        task["data_source_label"],
+        task["experiment_mode"],
+        task["augmentation_ratio"],
+        attack_types_combined,
+        task["feature_set"],
+        task["classifier_name"],
+        task["hyperparameters_enabled"],
+    )  # Build the unchanged complete cache identity
     cached_result = cache_dict.get(resume_key)  # Read the candidate cache row without mutation
     if cached_result is None:  # Return a cache miss for an absent identity
         return None  # Keep the task pending
     cached_feature_names = cached_result.get("features_list")  # Read ordered persisted feature identity
-    expected_test_count = task.get("expected_n_samples_test")  # Read exact original count or deferred augmented cardinality
-    sample_counts_compatible = True if is_lstm_classifier_name(task.get("classifier_name")) else int(cached_result.get("n_samples_train", -1)) == int(task["expected_n_samples_train"])  # LSTM sequence counts are produced after verified windowing.
-    test_count_compatible = is_lstm_classifier_name(task.get("classifier_name")) or expected_test_count is None or int(cached_result.get("n_samples_test", -1)) == int(expected_test_count)  # Avoid opening augmentation rows solely to validate cached ratio cardinality
-    compatible = int(cached_result.get("n_features", -1)) == int(task["expected_n_features"]) and [str(name) for name in (cached_feature_names if isinstance(cached_feature_names, list) else [])] == [str(name) for name in task["expected_feature_names"]] and sample_counts_compatible and test_count_compatible  # Require exact active shape and ordered feature identity
+    expected_test_count = task.get(
+        "expected_n_samples_test"
+    )  # Read exact original count or deferred augmented cardinality
+    sample_counts_compatible = (
+        True
+        if is_lstm_classifier_name(task.get("classifier_name"))
+        else int(cached_result.get("n_samples_train", -1)) == int(task["expected_n_samples_train"])
+    )  # LSTM sequence counts are produced after verified windowing.
+    test_count_compatible = (
+        is_lstm_classifier_name(task.get("classifier_name"))
+        or expected_test_count is None
+        or int(cached_result.get("n_samples_test", -1)) == int(expected_test_count)
+    )  # Avoid opening augmentation rows solely to validate cached ratio cardinality
+    compatible = (
+        int(cached_result.get("n_features", -1)) == int(task["expected_n_features"])
+        and [str(name) for name in (cached_feature_names if isinstance(cached_feature_names, list) else [])]
+        == [str(name) for name in task["expected_feature_names"]]
+        and sample_counts_compatible
+        and test_count_compatible
+    )  # Require exact active shape and ordered feature identity
     return cached_result if compatible else None  # Return only a fully compatible cached result
 
 
@@ -9367,12 +13224,17 @@ def resolve_previous_run_duration_seconds(result_entry: dict) -> Optional[float]
     :return: Positive finite total execution seconds, or None when unavailable.
     """
 
-    return resolve_runtime_elapsed_seconds(result_entry.get("elapsed_time_s", None))  # Use elapsed_time_s because evaluate_individual_classifier records total fit-to-metrics duration.
+    return resolve_runtime_elapsed_seconds(
+        result_entry.get("elapsed_time_s", None)
+    )  # Use elapsed_time_s because evaluate_individual_classifier records total fit-to-metrics duration.
 
 
 def build_previous_run_duration_seconds_by_task(
-    csv_path: str, tasks: List[dict], config: Optional[dict],
-    attack_types_combined: Any, history_rows: Optional[List[dict]] = None,
+    csv_path: str,
+    tasks: List[dict],
+    config: Optional[dict],
+    attack_types_combined: Any,
+    history_rows: Optional[List[dict]] = None,
 ) -> dict:
     """
     Build previous-run duration seconds for planned tasks from authoritative earlier cache runs.
@@ -9387,42 +13249,69 @@ def build_previous_run_duration_seconds_by_task(
 
     active_config = config if config is not None else CONFIG  # Resolve runtime configuration.
     current_run = get_current_experiment_run(active_config)  # Resolve current logical run.
-    duration_seconds_by_task: Dict[Any, Optional[float]] = {task["global_id"]: None for task in tasks}  # Initialize every task with no trusted duration.
-    prior_runs = [run_number for run_number in discover_cache_artifact_run_numbers(csv_path, config=active_config) if int(run_number) < current_run]  # Keep only genuinely earlier logical runs.
+    duration_seconds_by_task: Dict[Any, Optional[float]] = {
+        task["global_id"]: None for task in tasks
+    }  # Initialize every task with no trusted duration.
+    prior_runs = [
+        run_number
+        for run_number in discover_cache_artifact_run_numbers(csv_path, config=active_config)
+        if int(run_number) < current_run
+    ]  # Keep only genuinely earlier logical runs.
     if not prior_runs:  # Return defaults when no earlier cache artifact exists.
         return duration_seconds_by_task  # Preserve first-execution semantics.
     for run_number in prior_runs:  # Visit every earlier run so longest matching duration wins.
-        run_config = build_experiment_run_config(active_config, int(run_number))  # Build run-specific cache configuration.
-        run_cache = load_cache_results(csv_path, config=run_config, notify_discovery=False)  # Load authoritative recovered rows for this logical run.
+        run_config = build_experiment_run_config(
+            active_config, int(run_number)
+        )  # Build run-specific cache configuration.
+        run_cache = load_cache_results(
+            csv_path, config=run_config, notify_discovery=False
+        )  # Load authoritative recovered rows for this logical run.
         if not run_cache:  # Ignore empty or unrecoverable earlier runs.
             continue  # Move to next earlier run.
         if history_rows is not None:
             # Retain only timing metadata, not large metrics or prediction payloads.
             timing_fields = (
-                "elapsed_time_s", "execution_mode", "dataset",
-                "attack_types_combined", "hyperparameter_mode",
-                "hyperparameters_enabled", "data_source", "experiment_mode",
-                "augmentation_ratio", "feature_set", "model_name",
-                "features_list", "n_features", "n_samples_train", "n_samples_test",
+                "elapsed_time_s",
+                "execution_mode",
+                "dataset",
+                "attack_types_combined",
+                "hyperparameter_mode",
+                "hyperparameters_enabled",
+                "data_source",
+                "experiment_mode",
+                "augmentation_ratio",
+                "feature_set",
+                "model_name",
+                "features_list",
+                "n_features",
+                "n_samples_train",
+                "n_samples_test",
             )
-            history_rows.extend(
-                {key: row[key] for key in timing_fields if key in row}
-                for row in run_cache.values()
-            )
+            history_rows.extend({key: row[key] for key in timing_fields if key in row} for row in run_cache.values())
         for task in tasks:  # Resolve this run's matching row for every planned task.
-            previous_result = feature_process_cache_result(task, run_cache, attack_types_combined)  # Reuse production cache identity and compatibility rules.
+            previous_result = feature_process_cache_result(
+                task, run_cache, attack_types_combined
+            )  # Reuse production cache identity and compatibility rules.
             if previous_result is None:  # Leave prior label unchanged when this run lacks the task.
                 continue  # Move to next task.
-            duration_seconds = resolve_previous_run_duration_seconds(previous_result)  # Resolve trustworthy total duration seconds.
+            duration_seconds = resolve_previous_run_duration_seconds(
+                previous_result
+            )  # Resolve trustworthy total duration seconds.
             if duration_seconds is None:  # Ignore missing or invalid historical timings.
                 continue  # Move to next task.
             global_id = task["global_id"]  # Reuse existing task identity for label storage.
-            if duration_seconds_by_task[global_id] is None or duration_seconds > float(duration_seconds_by_task[global_id]):  # Keep longest valid historical duration.
-                duration_seconds_by_task[global_id] = duration_seconds  # Store conservative historical duration reference.
+            if duration_seconds_by_task[global_id] is None or duration_seconds > float(
+                duration_seconds_by_task[global_id]
+            ):  # Keep longest valid historical duration.
+                duration_seconds_by_task[global_id] = (
+                    duration_seconds  # Store conservative historical duration reference.
+                )
     return duration_seconds_by_task  # Return resolved numeric durations without retaining cache rows.
 
 
-def build_previous_run_duration_labels(csv_path: str, tasks: List[dict], config: Optional[dict], attack_types_combined: Any) -> dict:
+def build_previous_run_duration_labels(
+    csv_path: str, tasks: List[dict], config: Optional[dict], attack_types_combined: Any
+) -> dict:
     """
     Build previous-run duration labels for planned tasks from authoritative earlier cache runs.
 
@@ -9433,14 +13322,22 @@ def build_previous_run_duration_labels(csv_path: str, tasks: List[dict], config:
     :return: Mapping from task global ID to previous duration label.
     """
 
-    duration_seconds_by_task = build_previous_run_duration_seconds_by_task(csv_path, tasks, config, attack_types_combined)  # Resolve historical seconds through the shared cache identity path.
-    duration_labels = {global_id: format_previous_run_duration_label(duration_seconds) for global_id, duration_seconds in duration_seconds_by_task.items()}  # Format every task label through the established duration formatter.
+    duration_seconds_by_task = build_previous_run_duration_seconds_by_task(
+        csv_path, tasks, config, attack_types_combined
+    )  # Resolve historical seconds through the shared cache identity path.
+    duration_labels = {
+        global_id: format_previous_run_duration_label(duration_seconds)
+        for global_id, duration_seconds in duration_seconds_by_task.items()
+    }  # Format every task label through the established duration formatter.
     return duration_labels  # Return resolved labels without retaining cache rows.
 
 
 def annotate_previous_run_durations(
-    tasks: List[dict], csv_path: str, config: Optional[dict],
-    attack_types_combined: Any, cache_dict: Optional[dict] = None,
+    tasks: List[dict],
+    csv_path: str,
+    config: Optional[dict],
+    attack_types_combined: Any,
+    cache_dict: Optional[dict] = None,
 ) -> None:
     """
     Attach previous-run duration labels to planned tasks before training starts.
@@ -9457,18 +13354,25 @@ def annotate_previous_run_durations(
         return
     history_rows: List[dict] = []
     duration_seconds_by_task = build_previous_run_duration_seconds_by_task(
-        csv_path, tasks, config, attack_types_combined, history_rows=history_rows,
+        csv_path,
+        tasks,
+        config,
+        attack_types_combined,
+        history_rows=history_rows,
     )
     for task in tasks:  # Attach immutable display value to each task descriptor.
         duration_seconds = duration_seconds_by_task.get(task["global_id"])  # Read the numeric historical duration.
         task["previous_run_duration_seconds"] = duration_seconds  # Store numeric value for pending-run totals.
-        task["previous_run_duration_label"] = format_previous_run_duration_label(duration_seconds)  # Store required progress field value.
+        task["previous_run_duration_label"] = format_previous_run_duration_label(
+            duration_seconds
+        )  # Store required progress field value.
 
     # Keep duplicate identities from different logical runs as independent samples.
     history_rows.extend((cache_dict or {}).values())
     if history_rows:
         payload = {
-            "file": csv_path, "execution_mode": tasks[0]["execution_mode"],
+            "file": csv_path,
+            "execution_mode": tasks[0]["execution_mode"],
             "attack_types_combined": attack_types_combined,
         }
         annotate_pending_runtime_estimates(tasks, dict(enumerate(history_rows)), payload)
@@ -9484,8 +13388,7 @@ def format_eta_pending_run_experiments_label(duration_seconds: Optional[float], 
     """
 
     if duration_seconds is None or (unknown_count > 0 and duration_seconds <= 0):
-        return (f"unavailable ({unknown_count} without estimates)"
-                if unknown_count else "unavailable")
+        return f"unavailable ({unknown_count} without estimates)" if unknown_count else "unavailable"
     duration = calculate_execution_time(0, duration_seconds)
     if unknown_count > 0:
         return f"{duration} (partial estimated serial work; {unknown_count} without estimates)"
@@ -9508,7 +13411,9 @@ def build_eta_pending_run_experiments_label(tasks: List[dict]) -> str:
             unknown_count += 1  # Record unavailable task history.
             continue  # Move to next pending task.
         total_seconds += float(duration_seconds)  # Add trusted historical duration.
-    return format_eta_pending_run_experiments_label(total_seconds, unknown_count)  # Format complete total or unavailable.
+    return format_eta_pending_run_experiments_label(
+        total_seconds, unknown_count
+    )  # Format complete total or unavailable.
 
 
 def remove_eta_pending_run_experiment_task(tasks: Optional[List[dict]], global_id: Any) -> None:
@@ -9523,7 +13428,9 @@ def remove_eta_pending_run_experiment_task(tasks: Optional[List[dict]], global_i
     if tasks is None or global_id is None:  # Preserve callers without mutable pending state.
         return  # Nothing to update.
     resolved_global_id = int(global_id)  # Normalize task identity for comparison.
-    tasks[:] = [task for task in tasks if int(task.get("global_id", -1)) != resolved_global_id]  # Remove terminal task in place for later messages.
+    tasks[:] = [
+        task for task in tasks if int(task.get("global_id", -1)) != resolved_global_id
+    ]  # Remove terminal task in place for later messages.
 
 
 def create_eta_pending_run_experiments_state(process_context: Any, pending_tasks: List[dict]) -> dict:
@@ -9535,10 +13442,18 @@ def create_eta_pending_run_experiments_state(process_context: Any, pending_tasks
     :return: Spawn-safe pending-run duration state.
     """
 
-    max_global_id = max((int(task["global_id"]) for task in pending_tasks), default=0)  # Size compact arrays by real global IDs.
-    remaining_flags = process_context.Array("b", [0] * (max_global_id + 1), lock=False)  # Store whether each global ID remains pending.
-    duration_values = process_context.Array("d", [0.0] * (max_global_id + 1), lock=False)  # Store trusted seconds for each global ID.
-    unknown_flags = process_context.Array("b", [0] * (max_global_id + 1), lock=False)  # Store missing-history flags for each global ID.
+    max_global_id = max(
+        (int(task["global_id"]) for task in pending_tasks), default=0
+    )  # Size compact arrays by real global IDs.
+    remaining_flags = process_context.Array(
+        "b", [0] * (max_global_id + 1), lock=False
+    )  # Store whether each global ID remains pending.
+    duration_values = process_context.Array(
+        "d", [0.0] * (max_global_id + 1), lock=False
+    )  # Store trusted seconds for each global ID.
+    unknown_flags = process_context.Array(
+        "b", [0] * (max_global_id + 1), lock=False
+    )  # Store missing-history flags for each global ID.
     total_seconds = 0.0  # Accumulate initial known pending seconds.
     unknown_count = 0  # Count initial pending tasks lacking trusted history.
     for task in pending_tasks:  # Seed arrays from actual cache-filtered pending work.
@@ -9551,7 +13466,14 @@ def create_eta_pending_run_experiments_state(process_context: Any, pending_tasks
         else:  # Store trusted historical seconds.
             duration_values[global_id] = float(duration_seconds)  # Store numeric duration for later subtraction.
             total_seconds += float(duration_seconds)  # Add to initial complete portion.
-    return {"lock": process_context.RLock(), "remaining": remaining_flags, "durations": duration_values, "unknowns": unknown_flags, "total_seconds": process_context.Value("d", total_seconds), "unknown_count": process_context.Value("q", unknown_count)}  # Return compact shared state.
+    return {
+        "lock": process_context.RLock(),
+        "remaining": remaining_flags,
+        "durations": duration_values,
+        "unknowns": unknown_flags,
+        "total_seconds": process_context.Value("d", total_seconds),
+        "unknown_count": process_context.Value("q", unknown_count),
+    }  # Return compact shared state.
 
 
 def resolve_eta_pending_run_experiments_label(state: Optional[dict]) -> str:
@@ -9565,7 +13487,9 @@ def resolve_eta_pending_run_experiments_label(state: Optional[dict]) -> str:
     if state is None:  # Preserve unavailable when no pending state exists.
         return "unavailable"  # Return required unavailable marker.
     with state["lock"]:  # Read shared counters consistently.
-        return format_eta_pending_run_experiments_label(float(state["total_seconds"].value), int(state["unknown_count"].value))  # Format shared pending state.
+        return format_eta_pending_run_experiments_label(
+            float(state["total_seconds"].value), int(state["unknown_count"].value)
+        )  # Format shared pending state.
 
 
 def finish_eta_pending_run_experiment(state: Optional[dict], task: dict) -> None:
@@ -9581,13 +13505,19 @@ def finish_eta_pending_run_experiment(state: Optional[dict], task: dict) -> None
         return  # Nothing to update.
     global_id = int(task["global_id"])  # Resolve real global ID.
     with state["lock"]:  # Serialize updates across feature workers.
-        if global_id < 0 or global_id >= len(state["remaining"]) or not state["remaining"][global_id]:  # Ignore duplicate or out-of-range terminal events.
+        if (
+            global_id < 0 or global_id >= len(state["remaining"]) or not state["remaining"][global_id]
+        ):  # Ignore duplicate or out-of-range terminal events.
             return  # Preserve idempotent terminal handling.
         state["remaining"][global_id] = 0  # Mark task no longer pending.
         if state["unknowns"][global_id]:  # Remove one missing-history blocker.
-            state["unknown_count"].value = max(0, int(state["unknown_count"].value) - 1)  # Decrement unavailable-duration count.
+            state["unknown_count"].value = max(
+                0, int(state["unknown_count"].value) - 1
+            )  # Decrement unavailable-duration count.
         else:  # Remove known historical duration.
-            state["total_seconds"].value = max(0.0, float(state["total_seconds"].value) - float(state["durations"][global_id]))  # Subtract trusted duration after terminal success.
+            state["total_seconds"].value = max(
+                0.0, float(state["total_seconds"].value) - float(state["durations"][global_id])
+            )  # Subtract trusted duration after terminal success.
 
 
 def resolve_runtime_elapsed_seconds(value: Any) -> Optional[float]:
@@ -9622,15 +13552,35 @@ def build_feature_process_task_runtime_identity(task: dict, process_payload: dic
     :return: Hashable runtime identity tuple.
     """
 
-    dataset_identity = resolve_canonical_dataset_identity(str(process_payload["file"]), True) if task["execution_mode"] == "combined_files" else os.path.relpath(str(process_payload["file"]))  # Match result-row dataset identity semantics.
-    resume_identity = build_resume_cache_key(task["execution_mode"], task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"], process_payload["attack_types_combined"], task["feature_set"], task["classifier_name"], task["hyperparameters_enabled"])  # Reuse existing cache identity dimensions.
+    dataset_identity = (
+        resolve_canonical_dataset_identity(str(process_payload["file"]), True)
+        if task["execution_mode"] == "combined_files"
+        else os.path.relpath(str(process_payload["file"]))
+    )  # Match result-row dataset identity semantics.
+    resume_identity = build_resume_cache_key(
+        task["execution_mode"],
+        task["data_source_label"],
+        task["experiment_mode"],
+        task["augmentation_ratio"],
+        process_payload["attack_types_combined"],
+        task["feature_set"],
+        task["classifier_name"],
+        task["hyperparameters_enabled"],
+    )  # Reuse existing cache identity dimensions.
     runtime_identity = (dataset_identity,) + resume_identity  # Add dataset identity to the established resume key.
     if not include_shape:  # Return the fallback identity when exact shape is not required.
         return runtime_identity  # Return same classifier and same experiment-group identity.
-    return runtime_identity + (task["expected_n_features"], task["expected_n_samples_train"], task["expected_n_samples_test"], tuple(str(name) for name in task["expected_feature_names"]))  # Add shape and feature order for exact comparable history.
+    return runtime_identity + (
+        task["expected_n_features"],
+        task["expected_n_samples_train"],
+        task["expected_n_samples_test"],
+        tuple(str(name) for name in task["expected_feature_names"]),
+    )  # Add shape and feature order for exact comparable history.
 
 
-def build_feature_process_result_runtime_identity(result_entry: dict, process_payload: dict, include_shape: bool) -> Optional[tuple]:
+def build_feature_process_result_runtime_identity(
+    result_entry: dict, process_payload: dict, include_shape: bool
+) -> Optional[tuple]:
     """
     Build a runtime identity for one recovered cache result.
 
@@ -9641,22 +13591,48 @@ def build_feature_process_result_runtime_identity(result_entry: dict, process_pa
     """
 
     try:  # Read only normalized cache fields already trusted by resume loading.
-        execution_mode = str(result_entry.get("execution_mode", process_payload["execution_mode"]))  # Resolve execution mode.
+        execution_mode = str(
+            result_entry.get("execution_mode", process_payload["execution_mode"])
+        )  # Resolve execution mode.
         dataset_identity = str(result_entry.get("dataset", ""))  # Resolve persisted dataset identity.
         attack_types_raw = result_entry.get("attack_types_combined", None)  # Read serialized attack-scope metadata.
-        attack_types_value = safe_load_json(attack_types_raw) if isinstance(attack_types_raw, str) else attack_types_raw  # Decode only serialized attack-scope strings.
-        attack_types_list = attack_types_value if isinstance(attack_types_value, list) else None  # Normalize attack scope for resume identity.
-        hyperparameter_mode = str(result_entry.get("hyperparameter_mode", "Default Hyperparameters"))  # Read explicit HP mode.
-        hyperparameters_enabled = resolve_boolean_value(result_entry.get("hyperparameters_enabled", False), hyperparameter_mode == "Optimized Hyperparameters")  # Resolve HP identity.
-        resume_identity = build_resume_cache_key(execution_mode, str(result_entry.get("data_source", "")), str(result_entry.get("experiment_mode", "original_only")), result_entry.get("augmentation_ratio", None), attack_types_list, str(result_entry.get("feature_set", "")), str(result_entry.get("model_name", "")), hyperparameters_enabled)  # Reuse existing cache identity dimensions.
+        attack_types_value = (
+            safe_load_json(attack_types_raw) if isinstance(attack_types_raw, str) else attack_types_raw
+        )  # Decode only serialized attack-scope strings.
+        attack_types_list = (
+            attack_types_value if isinstance(attack_types_value, list) else None
+        )  # Normalize attack scope for resume identity.
+        hyperparameter_mode = str(
+            result_entry.get("hyperparameter_mode", "Default Hyperparameters")
+        )  # Read explicit HP mode.
+        hyperparameters_enabled = resolve_boolean_value(
+            result_entry.get("hyperparameters_enabled", False), hyperparameter_mode == "Optimized Hyperparameters"
+        )  # Resolve HP identity.
+        resume_identity = build_resume_cache_key(
+            execution_mode,
+            str(result_entry.get("data_source", "")),
+            str(result_entry.get("experiment_mode", "original_only")),
+            result_entry.get("augmentation_ratio", None),
+            attack_types_list,
+            str(result_entry.get("feature_set", "")),
+            str(result_entry.get("model_name", "")),
+            hyperparameters_enabled,
+        )  # Reuse existing cache identity dimensions.
         runtime_identity = (dataset_identity,) + resume_identity  # Add dataset identity to the established resume key.
         if not include_shape:  # Return the fallback identity when exact shape is not required.
             return runtime_identity  # Return same classifier and same experiment-group identity.
         features_value = result_entry.get("features_list", None)  # Read canonical ordered feature metadata.
-        features_list = safe_load_json(features_value) if isinstance(features_value, str) else features_value  # Decode serialized feature lists only.
+        features_list = (
+            safe_load_json(features_value) if isinstance(features_value, str) else features_value
+        )  # Decode serialized feature lists only.
         if not isinstance(features_list, list):  # Require ordered feature metadata for exact comparable history.
             return None  # Skip exact-shape identity without ordered features.
-        return runtime_identity + (int(result_entry.get("n_features")), int(result_entry.get("n_samples_train")), int(result_entry.get("n_samples_test")), tuple(str(name) for name in features_list))  # Add shape and feature order for exact comparable history.
+        return runtime_identity + (
+            int(result_entry.get("n_features")),
+            int(result_entry.get("n_samples_train")),
+            int(result_entry.get("n_samples_test")),
+            tuple(str(name) for name in features_list),
+        )  # Add shape and feature order for exact comparable history.
     except Exception:  # Treat incomplete cache metadata as unusable for runtime ordering.
         return None  # Return no runtime identity for invalid metadata.
 
@@ -9695,12 +13671,16 @@ def annotate_pending_runtime_estimates(tasks: List[dict], cache_dict: dict, proc
 
 def resolve_pending_task_duration(task: dict) -> Optional[float]:
     """Prefer exact earlier-run evidence, then a historical cache estimate."""
-    return (resolve_runtime_elapsed_seconds(task.get("previous_run_duration_seconds"))
-            or resolve_runtime_elapsed_seconds(task.get("eta_runtime_estimate_s"))
-            or resolve_runtime_elapsed_seconds(task.get("pending_elapsed_time_estimate_s")))
+    return (
+        resolve_runtime_elapsed_seconds(task.get("previous_run_duration_seconds"))
+        or resolve_runtime_elapsed_seconds(task.get("eta_runtime_estimate_s"))
+        or resolve_runtime_elapsed_seconds(task.get("pending_elapsed_time_estimate_s"))
+    )
 
 
-def estimate_feature_process_task_elapsed_seconds(task: dict, cache_dict: dict, process_payload: dict) -> Optional[float]:
+def estimate_feature_process_task_elapsed_seconds(
+    task: dict, cache_dict: dict, process_payload: dict
+) -> Optional[float]:
     """
     Estimate one task runtime from already-loaded comparable cache rows.
 
@@ -9715,7 +13695,9 @@ def estimate_feature_process_task_elapsed_seconds(task: dict, cache_dict: dict, 
     return estimate
 
 
-def sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature: dict, cache_dict: dict, process_payload: dict) -> None:
+def sort_pending_feature_process_tasks_by_elapsed_time(
+    pending_by_feature: dict, cache_dict: dict, process_payload: dict
+) -> None:
     """
     Sort pending process queues by historical elapsed time within comparable groups.
 
@@ -9742,16 +13724,23 @@ def sort_pending_feature_process_tasks(pending_by_feature: dict, cache_dict: dic
     policy = pending_sort.resolve_policy(config)
     if policy.enabled and not resolve_cached_rerun_count(config):
         pending_metric_order.sort_pending_queues(
-            pending_by_feature, cache_dict or {}, process_payload, get_current_experiment_run(config), policy,
+            pending_by_feature,
+            cache_dict or {},
+            process_payload,
+            get_current_experiment_run(config),
+            policy,
             task_identity=build_feature_process_task_runtime_identity,
             result_identity=build_feature_process_result_runtime_identity,
-            parse_run=parse_persisted_experiment_run_value, is_lstm=is_lstm_classifier_name,
+            parse_run=parse_persisted_experiment_run_value,
+            is_lstm=is_lstm_classifier_name,
         )
     else:
         sort_pending_feature_process_tasks_by_elapsed_time(pending_by_feature, cache_dict, process_payload)
 
 
-def build_feature_process_artifact_context(task: dict, process_payload: dict, model_prototype: Any) -> dict:  # Build the unchanged original-model artifact identity from small metadata
+def build_feature_process_artifact_context(
+    task: dict, process_payload: dict, model_prototype: Any
+) -> dict:  # Build the unchanged original-model artifact identity from small metadata
     """
     Build an original-trained model artifact context for a process task.
 
@@ -9761,17 +13750,58 @@ def build_feature_process_artifact_context(task: dict, process_payload: dict, mo
     :return: Deterministic production model artifact context.
     """
 
-    transformer = hpo_compatible_pca(int(task["expected_n_features"]), process_payload["config"]) if task["feature_set"] == "PCA Components" else None  # Build the equivalent configured PCA identity when required
-    artifact_feature_set = f"{task['feature_set']} - {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"  # Preserve the existing model slot identity
-    context = build_stacking_model_artifact_context(process_payload["file"], process_payload["source_files"], process_payload["execution_mode"], process_payload["attack_types_combined"], process_payload["target_column"], task["classifier_name"], model_prototype, artifact_feature_set, process_payload["input_feature_names"], task["expected_feature_names"], process_payload["label_classes"], transformer, task["hyperparameters_enabled"], task["experiment_run"], process_payload["config"].get("evaluation", {}).get("random_state", 42))  # Build existing deterministic baseline identity.
-    if task["augmentation_ratio"] is not None:  # Extend only train-augmentation artifacts without invalidating baseline artifacts.
-        source_paths = [str(Path(path).expanduser().resolve()) for path in process_payload["augmentation_file_paths"]]  # Preserve exact configured synthetic sources.
-        source_stats = [{"path": path, "size": int(Path(path).stat().st_size), "mtime_ns": int(Path(path).stat().st_mtime_ns)} for path in source_paths]  # Preserve synthetic source provenance without loading source contents.
-        context.update({"artifact_type": "stacking_augmented_training_classifier", "training_data": "original_training_plus_synthetic", "experiment_mode": "original_training_augmented_training", "augmentation_ratio": float(task["augmentation_ratio"]), "synthetic_source_files": source_stats, "original_split_identity": process_payload.get("original_split_identity")})  # Require exact train augmentation and split provenance for reuse.
+    transformer = (
+        hpo_compatible_pca(int(task["expected_n_features"]), process_payload["config"])
+        if task["feature_set"] == "PCA Components"
+        else None
+    )  # Build the equivalent configured PCA identity when required
+    artifact_feature_set = (  # Preserve the existing model slot identity
+        f"{task['feature_set']} -"
+        f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"
+    )
+    context = build_stacking_model_artifact_context(
+        process_payload["file"],
+        process_payload["source_files"],
+        process_payload["execution_mode"],
+        process_payload["attack_types_combined"],
+        process_payload["target_column"],
+        task["classifier_name"],
+        model_prototype,
+        artifact_feature_set,
+        process_payload["input_feature_names"],
+        task["expected_feature_names"],
+        process_payload["label_classes"],
+        transformer,
+        task["hyperparameters_enabled"],
+        task["experiment_run"],
+        process_payload["config"].get("evaluation", {}).get("random_state", 42),
+    )  # Build existing deterministic baseline identity.
+    if (
+        task["augmentation_ratio"] is not None
+    ):  # Extend only train-augmentation artifacts without invalidating baseline artifacts.
+        source_paths = [
+            str(Path(path).expanduser().resolve()) for path in process_payload["augmentation_file_paths"]
+        ]  # Preserve exact configured synthetic sources.
+        source_stats = [
+            {"path": path, "size": int(Path(path).stat().st_size), "mtime_ns": int(Path(path).stat().st_mtime_ns)}
+            for path in source_paths
+        ]  # Preserve synthetic source provenance without loading source contents.
+        context.update(
+            {
+                "artifact_type": "stacking_augmented_training_classifier",
+                "training_data": "original_training_plus_synthetic",
+                "experiment_mode": "original_training_augmented_training",
+                "augmentation_ratio": float(task["augmentation_ratio"]),
+                "synthetic_source_files": source_stats,
+                "original_split_identity": process_payload.get("original_split_identity"),
+            }
+        )  # Require exact train augmentation and split provenance for reuse.
     return context  # Return baseline or augmented-training artifact identity.
 
 
-def feature_process_model_artifact_valid(task: dict, process_payload: dict, model_prototype: Any) -> bool:  # Validate a required original-trained model pair without loading it
+def feature_process_model_artifact_valid(
+    task: dict, process_payload: dict, model_prototype: Any
+) -> bool:  # Validate a required original-trained model pair without loading it
     """
     Validate an original-trained model artifact required by an augmented task.
 
@@ -9781,14 +13811,34 @@ def feature_process_model_artifact_valid(task: dict, process_payload: dict, mode
     :return: True when the exact synchronized model and metadata pair is valid.
     """
 
-    artifact_feature_set = f"{task['feature_set']} - {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"  # Preserve the existing model slot identity
-    dataset_name = build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(process_payload["file"]), True)) if process_payload["execution_mode"] == "combined_files" else os.path.basename(os.path.dirname(process_payload["file"]))  # Resolve the established model directory identity
-    artifact_context = build_feature_process_artifact_context(task, process_payload, model_prototype)  # Build the complete expected artifact provenance
-    artifact_paths = resolve_stacking_model_artifact_paths(dataset_name, process_payload["file"], task["classifier_name"], artifact_feature_set, artifact_context, process_payload["config"])  # Resolve the existing artifact pair paths
-    return stacking_model_artifact_pair_is_valid(artifact_paths, artifact_context)  # Require synchronized metadata and model bytes
+    artifact_feature_set = (  # Preserve the existing model slot identity
+        f"{task['feature_set']} -"
+        f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"
+    )
+    dataset_name = (
+        build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(process_payload["file"]), True))
+        if process_payload["execution_mode"] == "combined_files"
+        else os.path.basename(os.path.dirname(process_payload["file"]))
+    )  # Resolve the established model directory identity
+    artifact_context = build_feature_process_artifact_context(
+        task, process_payload, model_prototype
+    )  # Build the complete expected artifact provenance
+    artifact_paths = resolve_stacking_model_artifact_paths(
+        dataset_name,
+        process_payload["file"],
+        task["classifier_name"],
+        artifact_feature_set,
+        artifact_context,
+        process_payload["config"],
+    )  # Resolve the existing artifact pair paths
+    return stacking_model_artifact_pair_is_valid(
+        artifact_paths, artifact_context
+    )  # Require synchronized metadata and model bytes
 
 
-def build_feature_process_model_maps(config: dict, optimized_params: dict) -> dict:  # Rebuild estimator prototypes inside one clean spawned interpreter
+def build_feature_process_model_maps(
+    config: dict, optimized_params: dict
+) -> dict:  # Rebuild estimator prototypes inside one clean spawned interpreter
     """
     Build default and optimized estimator prototype mappings.
 
@@ -9797,9 +13847,14 @@ def build_feature_process_model_maps(config: dict, optimized_params: dict) -> di
     :return: Mapping keyed by hyperparameter mode boolean.
     """
 
-    default_models = get_models(config=config)  # Rebuild default estimators so no model objects cross the process boundary
+    default_models = get_models(
+        config=config
+    )  # Rebuild default estimators so no model objects cross the process boundary
     optimized_models = {}  # Accumulate only planned optimized estimators
-    for model_name, params in optimized_params.items():  # Rebuild each optimized prototype from the enabled default factory
+    for (
+        model_name,
+        params,
+    ) in optimized_params.items():  # Rebuild each optimized prototype from the enabled default factory
         if model_name not in default_models:  # Ignore optimized metadata for disabled classifiers
             continue  # Move to the next optimized parameter record
         optimized_model = clone(default_models[model_name])  # Isolate optimized parameters from the default prototype
@@ -9808,7 +13863,9 @@ def build_feature_process_model_maps(config: dict, optimized_params: dict) -> di
     return {False: default_models, True: optimized_models}  # Return mode-isolated estimator prototypes
 
 
-def partition_feature_process_tasks(tasks: List[dict], cache_dict: dict, process_payload: dict, model_maps: dict) -> Tuple[dict, dict]:  # Mark every task cached or pending before process startup
+def partition_feature_process_tasks(
+    tasks: List[dict], cache_dict: dict, process_payload: dict, model_maps: dict
+) -> Tuple[dict, dict]:  # Mark every task cached or pending before process startup
     """
     Partition process tasks by feature set after complete cache classification.
 
@@ -9829,7 +13886,9 @@ def partition_feature_process_tasks(tasks: List[dict], cache_dict: dict, process
     )
 
 
-def partition_evaluation_plan_by_cache(tasks: List[dict], cache_dict: dict, feature_mode_names: List[str], attack_types_combined: Any) -> Tuple[dict, dict]:
+def partition_evaluation_plan_by_cache(
+    tasks: List[dict], cache_dict: dict, feature_mode_names: List[str], attack_types_combined: Any
+) -> Tuple[dict, dict]:
     """
     Partition planned evaluation tasks with the existing cache match rules.
 
@@ -9849,7 +13908,9 @@ def partition_evaluation_plan_by_cache(tasks: List[dict], cache_dict: dict, feat
     )
 
 
-def create_feature_process_temp_directory(file: str, config: Optional[dict] = None) -> str:  # Create one ownership-bearing memmap directory for the current process
+def create_feature_process_temp_directory(
+    file: str, config: Optional[dict] = None
+) -> str:  # Create one ownership-bearing memmap directory for the current process
     """
     Create an ownership-bearing feature-process memmap directory.
 
@@ -9858,15 +13919,29 @@ def create_feature_process_temp_directory(file: str, config: Optional[dict] = No
     :return: Absolute path to the created temporary directory.
     """
 
-    base_directory = resolve_feature_source_spill_base_directory(file, config=config)  # Resolve the existing dataset-local array cache root
-    host_identity = hashlib.sha256(platform.node().encode("utf-8")).hexdigest()[:12]  # Identify the host owning this temporary directory
-    process_create_time = int(psutil.Process(os.getpid()).create_time() * 1000000)  # Pair PID with process birth time for stale-directory safety
-    temp_dir = str(Path(tempfile.mkdtemp(prefix=f"FeatureSource_{host_identity}_{os.getpid()}_{process_create_time}_", dir=str(base_directory))).resolve())  # Create a collision-resistant ownership-bearing directory
+    base_directory = resolve_feature_source_spill_base_directory(
+        file, config=config
+    )  # Resolve the existing dataset-local array cache root
+    host_identity = hashlib.sha256(platform.node().encode("utf-8")).hexdigest()[
+        :12
+    ]  # Identify the host owning this temporary directory
+    process_create_time = int(
+        psutil.Process(os.getpid()).create_time() * 1000000
+    )  # Pair PID with process birth time for stale-directory safety
+    temp_dir = str(
+        Path(
+            tempfile.mkdtemp(
+                prefix=f"FeatureSource_{host_identity}_{os.getpid()}_{process_create_time}_", dir=str(base_directory)
+            )
+        ).resolve()
+    )  # Create a collision-resistant ownership-bearing directory
     FEATURE_SOURCE_TEMP_DIRS.add(temp_dir)  # Track the exact directory for process-local final cleanup
     return temp_dir  # Return the created directory path
 
 
-def persist_feature_process_array(array: Any, temp_dir: str, name: str, chunk_rows: int = 100000) -> dict:  # Persist one array to a coordinator- or worker-owned memmap
+def persist_feature_process_array(
+    array: Any, temp_dir: str, name: str, chunk_rows: int = 100000
+) -> dict:  # Persist one array to a coordinator- or worker-owned memmap
     """
     Persist one array to a temporary C-contiguous memmap.
 
@@ -9879,9 +13954,13 @@ def persist_feature_process_array(array: Any, temp_dir: str, name: str, chunk_ro
 
     source = np.asarray(array)  # Normalize the source without dtype conversion
     if source.ndim not in (1, 2):  # Restrict shared resources to labels and feature matrices
-        raise ValueError(f"Feature-process array {name} must be one- or two-dimensional, got {source.shape}")  # Reject unsupported array shapes
+        raise ValueError(
+            f"Feature-process array {name} must be one- or two-dimensional, got {source.shape}"
+        )  # Reject unsupported array shapes
     file_path = os.path.join(temp_dir, f"{name}_{uuid.uuid4().hex}.dat")  # Build a collision-resistant backing path
-    destination = np.memmap(file_path, dtype=source.dtype, mode="w+", shape=source.shape, order="C")  # Allocate the exact disk-backed representation
+    destination = np.memmap(
+        file_path, dtype=source.dtype, mode="w+", shape=source.shape, order="C"
+    )  # Allocate the exact disk-backed representation
     try:  # Flush and close every created mapping after bounded persistence
         row_count = int(source.shape[0])  # Resolve the first-axis extent for bounded writes
         effective_chunk_rows = max(1, int(chunk_rows))  # Normalize the configured bounded write size
@@ -9891,7 +13970,12 @@ def persist_feature_process_array(array: Any, temp_dir: str, name: str, chunk_ro
         destination.flush()  # Publish every backing byte before descriptor handoff
     finally:  # Close the creating mapping before another process reopens it
         close_feature_source_memmap(destination, name)  # Release the creating process's file mapping
-    return {"path": file_path, "shape": list(source.shape), "dtype": str(source.dtype), "order": "C"}  # Return only small cross-process metadata
+    return {
+        "path": file_path,
+        "shape": list(source.shape),
+        "dtype": str(source.dtype),
+        "order": "C",
+    }  # Return only small cross-process metadata
 
 
 def open_feature_process_array(descriptor: dict) -> np.memmap:  # Reopen one shared memmap as a read-only array
@@ -9902,10 +13986,18 @@ def open_feature_process_array(descriptor: dict) -> np.memmap:  # Reopen one sha
     :return: Read-only NumPy memmap.
     """
 
-    return np.memmap(descriptor["path"], dtype=np.dtype(descriptor["dtype"]), mode="r", shape=tuple(descriptor["shape"]), order=descriptor.get("order", "C"))  # Reopen shared bytes without ordinary Python object sharing
+    return np.memmap(
+        descriptor["path"],
+        dtype=np.dtype(descriptor["dtype"]),
+        mode="r",
+        shape=tuple(descriptor["shape"]),
+        order=descriptor.get("order", "C"),
+    )  # Reopen shared bytes without ordinary Python object sharing
 
 
-def cleanup_feature_process_directory(temp_dir: Optional[str], arrays: Optional[List[Any]] = None) -> None:  # Close owned mappings before removing one exact temporary directory
+def cleanup_feature_process_directory(
+    temp_dir: Optional[str], arrays: Optional[List[Any]] = None
+) -> None:  # Close owned mappings before removing one exact temporary directory
     """
     Close memmaps and remove one exact feature-process temporary directory.
 
@@ -9915,22 +14007,33 @@ def cleanup_feature_process_directory(temp_dir: Optional[str], arrays: Optional[
     """
 
     for index, array in enumerate(arrays or []):  # Release every current-process mapping before filesystem cleanup
-        close_feature_source_memmap(array, f"feature_process_array_{index}")  # Close one exact mapping without affecting other processes
+        close_feature_source_memmap(
+            array, f"feature_process_array_{index}"
+        )  # Close one exact mapping without affecting other processes
     gc.collect()  # Reclaim released mapping wrappers before directory removal
     if temp_dir and os.path.isdir(temp_dir):  # Remove only the exact ownership-bearing directory supplied by the caller
         shutil.rmtree(temp_dir)  # Delete backing files after every using process has exited or closed them
     if temp_dir and not os.path.exists(temp_dir):  # Clear tracking only after confirmed removal
-        FEATURE_SOURCE_TEMP_DIRS.discard(str(Path(temp_dir).resolve()))  # Remove the exact process-local ownership record
+        FEATURE_SOURCE_TEMP_DIRS.discard(
+            str(Path(temp_dir).resolve())
+        )  # Remove the exact process-local ownership record
 
 
-def create_feature_process_shared_resources(original_df: pd.DataFrame, file: str, config: dict) -> dict:  # Split and persist original arrays once for read-only spawned-process reopening
+def create_feature_process_shared_resources(
+    original_df: pd.DataFrame, file: str, config: dict
+) -> dict:  # Split and persist original arrays once for read-only spawned-process reopening
     """Delegate to :func:`worker_lifecycle.create_feature_process_shared_resources` with the active runtime."""
     return worker_lifecycle.create_feature_process_shared_resources(
-        original_df, file, config, _runtime=sys.modules[__name__],
+        original_df,
+        file,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def materialize_feature_process_subset(source: np.memmap, indices: List[int], temp_dir: str, name: str, chunk_rows: int) -> np.memmap:  # Materialize selected columns directly into a worker-owned memmap
+def materialize_feature_process_subset(
+    source: np.memmap, indices: List[int], temp_dir: str, name: str, chunk_rows: int
+) -> np.memmap:  # Materialize selected columns directly into a worker-owned memmap
     """
     Materialize selected feature columns into a worker-owned memmap.
 
@@ -9943,35 +14046,51 @@ def materialize_feature_process_subset(source: np.memmap, indices: List[int], te
     """
 
     output_shape = (int(source.shape[0]), len(indices))  # Resolve the exact selected matrix shape
-    output_path = os.path.join(temp_dir, f"{name}_{uuid.uuid4().hex}.dat")  # Build a collision-resistant worker-owned path
-    destination = np.memmap(output_path, dtype=source.dtype, mode="w+", shape=output_shape, order="C")  # Allocate the selected matrix directly on disk
+    output_path = os.path.join(
+        temp_dir, f"{name}_{uuid.uuid4().hex}.dat"
+    )  # Build a collision-resistant worker-owned path
+    destination = np.memmap(
+        output_path, dtype=source.dtype, mode="w+", shape=output_shape, order="C"
+    )  # Allocate the selected matrix directly on disk
     try:  # Flush and close a complete selected matrix before read-only reopening
         selected_indices = np.asarray(indices, dtype=np.intp)  # Build the small ordered column index vector once
         effective_chunk_rows = max(1, int(chunk_rows))  # Normalize bounded row materialization
         for start in range(0, output_shape[0], effective_chunk_rows):  # Select columns in bounded row slices
             end = min(start + effective_chunk_rows, output_shape[0])  # Resolve the current bounded slice end
-            destination[start:end] = np.take(source[start:end], selected_indices, axis=1)  # Preserve exact feature values and order with bounded temporary memory
+            destination[start:end] = np.take(
+                source[start:end], selected_indices, axis=1
+            )  # Preserve exact feature values and order with bounded temporary memory
         destination.flush()  # Publish the complete selected matrix before reopening
     finally:  # Release the writeable creating mapping
         close_feature_source_memmap(destination, name)  # Close the worker's creating file mapping
-    return np.memmap(output_path, dtype=source.dtype, mode="r", shape=output_shape, order="C")  # Reopen the completed selected matrix read-only
+    return np.memmap(
+        output_path, dtype=source.dtype, mode="r", shape=output_shape, order="C"
+    )  # Reopen the completed selected matrix read-only
 
 
-def prepare_feature_process_original_resources(process_payload: dict) -> dict:  # Open shared sources and prepare only this worker's feature representation
+def prepare_feature_process_original_resources(
+    process_payload: dict,
+) -> dict:  # Open shared sources and prepare only this worker's feature representation
     """Delegate to :func:`worker_lifecycle.prepare_feature_process_original_resources` with the active runtime."""
     return worker_lifecycle.prepare_feature_process_original_resources(
-        process_payload, _runtime=sys.modules[__name__],
+        process_payload,
+        _runtime=sys.modules[__name__],
     )
 
 
-def cleanup_feature_process_original_resources(resources: Optional[dict]) -> None:  # Release one worker's original-data mappings and owned backing files
+def cleanup_feature_process_original_resources(
+    resources: Optional[dict],
+) -> None:  # Release one worker's original-data mappings and owned backing files
     """Delegate to :func:`worker_lifecycle.cleanup_feature_process_original_resources` with the active runtime."""
     return worker_lifecycle.cleanup_feature_process_original_resources(
-        resources, _runtime=sys.modules[__name__],
+        resources,
+        _runtime=sys.modules[__name__],
     )
 
 
-def load_feature_process_ratio_frame_data(process_payload: dict, ratio: float) -> dict:  # Load the complete synthetic candidate population into a worker-local frame
+def load_feature_process_ratio_frame_data(
+    process_payload: dict, ratio: float
+) -> dict:  # Load the complete synthetic candidate population into a worker-local frame
     """
     Load the complete cleaned synthetic candidate population for one augmentation ratio into a worker-local frame.
 
@@ -9981,40 +14100,92 @@ def load_feature_process_ratio_frame_data(process_payload: dict, ratio: float) -
     """
 
     from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
+
     source_before = single_source_snapshot(process_payload["augmentation_file_paths"])
-    if process_payload["execution_mode"] == "combined_files":  # Preserve combined-files augmented source assembly semantics
-        sampled_df, source_codes, row_orders = sample_combined_files_by_ratio(process_payload["augmentation_file_paths"], process_payload["original_sample_count"], ratio, config=process_payload["config"], return_provenance=True, full_population=True)  # Load every cleaned synthetic row with source-local chronology for class-proportional selection.
+    if (
+        process_payload["execution_mode"] == "combined_files"
+    ):  # Preserve combined-files augmented source assembly semantics
+        sampled_df, source_codes, row_orders = sample_combined_files_by_ratio(
+            process_payload["augmentation_file_paths"],
+            process_payload["original_sample_count"],
+            ratio,
+            config=process_payload["config"],
+            return_provenance=True,
+            full_population=True,
+        )  # Load every cleaned synthetic row with source-local chronology for class-proportional selection.
     else:  # Preserve separate-file augmented source loading semantics
-        augmented_raw = load_augmented_dataset(process_payload["augmentation_file_paths"][0], config=process_payload["config"])  # Load the one located augmented file
-        augmented_df = preprocess_dataframe(augmented_raw, remove_zero_variance=True, config=process_payload["config"]) if augmented_raw is not None else None  # Apply unchanged cleaning semantics
+        augmented_raw = load_augmented_dataset(
+            process_payload["augmentation_file_paths"][0], config=process_payload["config"]
+        )  # Load the one located augmented file
+        augmented_df = (
+            preprocess_dataframe(augmented_raw, remove_zero_variance=True, config=process_payload["config"])
+            if augmented_raw is not None
+            else None
+        )  # Apply unchanged cleaning semantics
         if augmented_df is None:  # Reject a failed single-file augmentation load for the active required ratio
-            raise RuntimeError(f"Failed to load augmented data for ratio {ratio}")  # Surface ratio-specific loading failure
+            raise RuntimeError(
+                f"Failed to load augmented data for ratio {ratio}"
+            )  # Surface ratio-specific loading failure
         sampled_df = augmented_df  # Retain every cleaned synthetic row for class-proportional selection after the original split.
         source_codes = np.zeros(len(sampled_df), dtype=np.int64)  # Encode the single augmented file as source zero.
-        row_orders = sampled_df.index.to_numpy(dtype=np.int64, copy=True)  # Preserve original cleaned-row chronology before any index reset.
+        row_orders = sampled_df.index.to_numpy(
+            dtype=np.int64, copy=True
+        )  # Preserve original cleaned-row chronology before any index reset.
     if sampled_df is None or sampled_df.empty:  # Reject an unusable deterministic ratio sample
-        raise RuntimeError(f"Training augmentation ratio {ratio} produced no synthetic candidate rows")  # Surface ratio-specific synthetic sample failure.
-    augmented_features = sampled_df.iloc[:, :-1].select_dtypes(include=np.number)  # Preserve the established positional target and numeric feature selection
-    missing_features = [feature for feature in process_payload["input_feature_names"] if feature not in augmented_features.columns]  # Identify incompatible augmented schemas
+        raise RuntimeError(
+            f"Training augmentation ratio {ratio} produced no synthetic candidate rows"
+        )  # Surface ratio-specific synthetic sample failure.
+    augmented_features = sampled_df.iloc[:, :-1].select_dtypes(
+        include=np.number
+    )  # Preserve the established positional target and numeric feature selection
+    missing_features = [
+        feature for feature in process_payload["input_feature_names"] if feature not in augmented_features.columns
+    ]  # Identify incompatible augmented schemas
     if missing_features:  # Reject augmented data missing any original model input feature
-        raise ValueError(f"Synthetic training data is missing original feature columns: {missing_features}")  # Preserve the established schema failure.
-    X_raw = augmented_features[process_payload["input_feature_names"]].to_numpy(copy=False)  # Preserve exact original feature order without an unnecessary copy
-    y_raw = sampled_df.iloc[:, -1].to_numpy(copy=False)  # Preserve exact sampled target values without an unnecessary copy
-    frame_data = {"ratio": ratio, "sampled_df": sampled_df, "augmented_features": augmented_features, "X_raw": X_raw, "y_raw": y_raw, "source_codes": source_codes, "row_orders": row_orders}  # Retain aligned features, labels, and source-local row provenance
-    if process_payload.get("label_classes") is not None:  # Encode only when the original-training class identity is available.
-        frame_data["y_encoded"] = encode_known_synthetic_labels(y_raw, process_payload["label_classes"])  # Encode candidates with original-training classes and mark unusable labels.
-    frame_data["dashboard_source_observation"] = stable_source_observation(source_before, process_payload["augmentation_file_paths"])
+        raise ValueError(
+            f"Synthetic training data is missing original feature columns: {missing_features}"
+        )  # Preserve the established schema failure.
+    X_raw = augmented_features[process_payload["input_feature_names"]].to_numpy(
+        copy=False
+    )  # Preserve exact original feature order without an unnecessary copy
+    y_raw = sampled_df.iloc[:, -1].to_numpy(
+        copy=False
+    )  # Preserve exact sampled target values without an unnecessary copy
+    frame_data = {
+        "ratio": ratio,
+        "sampled_df": sampled_df,
+        "augmented_features": augmented_features,
+        "X_raw": X_raw,
+        "y_raw": y_raw,
+        "source_codes": source_codes,
+        "row_orders": row_orders,
+    }  # Retain aligned features, labels, and source-local row provenance
+    if (
+        process_payload.get("label_classes") is not None
+    ):  # Encode only when the original-training class identity is available.
+        frame_data["y_encoded"] = encode_known_synthetic_labels(
+            y_raw, process_payload["label_classes"]
+        )  # Encode candidates with original-training classes and mark unusable labels.
+    frame_data["dashboard_source_observation"] = stable_source_observation(
+        source_before, process_payload["augmentation_file_paths"]
+    )
     return frame_data  # Return the complete aligned synthetic candidate frame
 
 
-def load_shared_feature_process_ratio_data(process_payload: dict, ratio: float) -> dict:  # Lazily create or reopen one coordinator-owned augmentation ratio memmap pair
+def load_shared_feature_process_ratio_data(
+    process_payload: dict, ratio: float
+) -> dict:  # Lazily create or reopen one coordinator-owned augmentation ratio memmap pair
     """Delegate to :func:`worker_lifecycle.load_shared_feature_process_ratio_data` with the active runtime."""
     return worker_lifecycle.load_shared_feature_process_ratio_data(
-        process_payload, ratio, _runtime=sys.modules[__name__],
+        process_payload,
+        ratio,
+        _runtime=sys.modules[__name__],
     )
 
 
-def load_feature_process_ratio_data(process_payload: dict, ratio: float) -> dict:  # Load only one required augmentation ratio through shared or local resources
+def load_feature_process_ratio_data(
+    process_payload: dict, ratio: float
+) -> dict:  # Load only one required augmentation ratio through shared or local resources
     """
     Load one required augmentation ratio for a feature-set worker.
 
@@ -10023,33 +14194,51 @@ def load_feature_process_ratio_data(process_payload: dict, ratio: float) -> dict
     :return: Ratio-specific feature and label resources.
     """
 
-    if process_payload.get("augmentation_shared_directory"):  # Reuse one coordinator-owned ratio pair across persistent feature processes
-        return load_shared_feature_process_ratio_data(process_payload, ratio)  # Avoid complete augmented-source duplication between workers
-    return load_feature_process_ratio_frame_data(process_payload, ratio)  # Preserve local loading for focused and sequential-compatible callers
+    if process_payload.get(
+        "augmentation_shared_directory"
+    ):  # Reuse one coordinator-owned ratio pair across persistent feature processes
+        return load_shared_feature_process_ratio_data(
+            process_payload, ratio
+        )  # Avoid complete augmented-source duplication between workers
+    return load_feature_process_ratio_frame_data(
+        process_payload, ratio
+    )  # Preserve local loading for focused and sequential-compatible callers
 
 
-def cleanup_feature_process_ratio_data(ratio_data: Optional[dict]) -> None:  # Release one worker's current augmentation ratio resources
+def cleanup_feature_process_ratio_data(
+    ratio_data: Optional[dict],
+) -> None:  # Release one worker's current augmentation ratio resources
     """Delegate to :func:`worker_lifecycle.cleanup_feature_process_ratio_data` with the active runtime."""
     return worker_lifecycle.cleanup_feature_process_ratio_data(
-        ratio_data, _runtime=sys.modules[__name__],
+        ratio_data,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_feature_process_augmented_training_data(task: dict, process_payload: dict, resources: dict, ratio_data: dict) -> dict:
+def build_feature_process_augmented_training_data(
+    task: dict, process_payload: dict, resources: dict, ratio_data: dict
+) -> dict:
     """Delegate to :func:`experiment_transaction.build_feature_process_augmented_training_data` using the active domain dependencies."""
     return experiment_transaction.build_feature_process_augmented_training_data(
-        task, process_payload, resources, ratio_data, _runtime=sys.modules[__name__],
+        task,
+        process_payload,
+        resources,
+        ratio_data,
+        _runtime=sys.modules[__name__],
     )
 
 
 def cleanup_feature_process_augmented_training_data(training_data: Optional[dict]) -> None:
     """Delegate to :func:`experiment_transaction.cleanup_feature_process_augmented_training_data` using the active domain dependencies."""
     return experiment_transaction.cleanup_feature_process_augmented_training_data(
-        training_data, _runtime=sys.modules[__name__],
+        training_data,
+        _runtime=sys.modules[__name__],
     )
 
 
-def create_feature_process_status(process_context: Any, tasks: List[dict], pending_by_feature: dict) -> dict:  # Create synchronized global and feature-local runtime counters
+def create_feature_process_status(
+    process_context: Any, tasks: List[dict], pending_by_feature: dict
+) -> dict:  # Create synchronized global and feature-local runtime counters
     """
     Create process-safe status counters from one authoritative task plan.
 
@@ -10062,7 +14251,9 @@ def create_feature_process_status(process_context: Any, tasks: List[dict], pendi
     return worker_status.create_feature_process_status(process_context, tasks, pending_by_feature)
 
 
-def read_feature_process_status(status_state: dict) -> dict:  # Read one consistent global and feature-local status snapshot
+def read_feature_process_status(
+    status_state: dict,
+) -> dict:  # Read one consistent global and feature-local status snapshot
     """
     Read synchronized feature-process status counters.
 
@@ -10076,7 +14267,9 @@ def read_feature_process_status(status_state: dict) -> dict:  # Read one consist
     )
 
 
-def transition_feature_process_status(status_state: dict, task: dict, event: str) -> dict:  # Apply one atomic task lifecycle transition
+def transition_feature_process_status(
+    status_state: dict, task: dict, event: str
+) -> dict:  # Apply one atomic task lifecycle transition
     """
     Apply one process-safe task status transition.
 
@@ -10095,7 +14288,9 @@ def transition_feature_process_status(status_state: dict, task: dict, event: str
     )
 
 
-def reconcile_feature_process_status_after_failure(status_state: dict, failing_feature: Optional[str]) -> dict:  # Reconcile interrupted running tasks after every worker exits
+def reconcile_feature_process_status_after_failure(
+    status_state: dict, failing_feature: Optional[str]
+) -> dict:  # Reconcile interrupted running tasks after every worker exits
     """
     Reconcile running counters after a worker failure and sibling termination.
 
@@ -10112,7 +14307,9 @@ def reconcile_feature_process_status_after_failure(status_state: dict, failing_f
     )
 
 
-def format_feature_process_progress(task: dict, status_state: dict, pid: Optional[int] = None) -> str:  # Format one durable process-safe combination progress prefix
+def format_feature_process_progress(
+    task: dict, status_state: dict, pid: Optional[int] = None
+) -> str:  # Format one durable process-safe combination progress prefix
     """
     Format one persistent feature-set combination progress prefix.
 
@@ -10131,7 +14328,9 @@ def format_feature_process_progress(task: dict, status_state: dict, pid: Optiona
     )
 
 
-def initialize_feature_process_logger(config: dict) -> None:  # Initialize one spawned worker logger in append-only process-safe mode
+def initialize_feature_process_logger(
+    config: dict,
+) -> None:  # Initialize one spawned worker logger in append-only process-safe mode
     """
     Initialize logging and global configuration inside one spawned worker.
 
@@ -10143,11 +14342,15 @@ def initialize_feature_process_logger(config: dict) -> None:  # Initialize one s
     CONFIG = config  # Store the small spawned configuration snapshot
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve the existing stacking log directory
     log_path = runtime_logging.prepare_log_path(logs_dir, Path(__file__).stem, os)
-    logger = Logger(str(log_path), clean=False, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Open timestamped append mode so no child can truncate coordinator logs
+    logger = Logger(
+        str(log_path), clean=False, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+    )  # Open timestamped append mode so no child can truncate coordinator logs
     runtime_logging.redirect_streams(logger, sys)
 
 
-def configure_feature_process_parent_death(coordinator_pid: int) -> None:  # Terminate Linux feature workers when their coordinator exits
+def configure_feature_process_parent_death(
+    coordinator_pid: int,
+) -> None:  # Terminate Linux feature workers when their coordinator exits
     """
     Configure one Linux feature worker to terminate when its coordinator exits.
 
@@ -10159,16 +14362,26 @@ def configure_feature_process_parent_death(coordinator_pid: int) -> None:  # Ter
         return  # Leave non-Linux lifecycle ownership with the coordinator
     libc = ctypes.CDLL(None, use_errno=True)  # Load the current process C runtime without another dependency
     prctl = libc.prctl  # Resolve the Linux process-control function
-    prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]  # Declare the fixed Linux prctl argument layout
+    prctl.argtypes = [
+        ctypes.c_int,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+        ctypes.c_ulong,
+    ]  # Declare the fixed Linux prctl argument layout
     prctl.restype = ctypes.c_int  # Declare the integer Linux prctl result
     if prctl(1, signal.SIGTERM, 0, 0, 0) != 0:  # Arm PR_SET_PDEATHSIG before opening shared files or locks
         error_number = ctypes.get_errno()  # Read the preserved C error number immediately
         raise OSError(error_number, os.strerror(error_number))  # Surface parent-death setup failure to the coordinator
     if os.getppid() != int(coordinator_pid):  # Detect coordinator death during spawn before prctl became active
-        raise RuntimeError(f"Feature worker coordinator exited before startup: {coordinator_pid}")  # Prevent an already orphaned worker from entering the task queue
+        raise RuntimeError(
+            f"Feature worker coordinator exited before startup: {coordinator_pid}"
+        )  # Prevent an already orphaned worker from entering the task queue
 
 
-def log_feature_process_combination(task: dict, status_state: dict, message: str) -> None:  # Emit one complete combination lifecycle record
+def log_feature_process_combination(
+    task: dict, status_state: dict, message: str
+) -> None:  # Emit one complete combination lifecycle record
     """
     Emit one feature-process combination lifecycle record.
 
@@ -10178,78 +14391,170 @@ def log_feature_process_combination(task: dict, status_state: dict, message: str
     :return: None.
     """
 
-    noisy_messages = {"Final cache verification started", "Original memmap data loading started", "Original memmap data loading completed", "Fit started", "Augmentation ratio data loading started"}  # Define preparation-only records hidden from normal output.
-    if message in noisy_messages or str(message).startswith("Augmentation ratio data loading completed"):  # Suppress preparation chatter without changing task state.
+    noisy_messages = {
+        "Final cache verification started",
+        "Original memmap data loading started",
+        "Original memmap data loading completed",
+        "Fit started",
+        "Augmentation ratio data loading started",
+    }  # Define preparation-only records hidden from normal output.
+    if message in noisy_messages or str(message).startswith(
+        "Augmentation ratio data loading completed"
+    ):  # Suppress preparation chatter without changing task state.
         return  # Keep normal output focused on active ETA, completion, cache, and failure records.
-    ratio_label = "None" if task["augmentation_ratio"] is None else f"{float(task['augmentation_ratio']):.2f}"  # Format the active augmentation ratio
-    hp_label = "Optimized Hyperparameters" if task["hyperparameters_enabled"] else "Default Hyperparameters"  # Resolve the active hyperparameter mode
+    ratio_label = (
+        "None" if task["augmentation_ratio"] is None else f"{float(task['augmentation_ratio']):.2f}"
+    )  # Format the active augmentation ratio
+    hp_label = (
+        "Optimized Hyperparameters" if task["hyperparameters_enabled"] else "Default Hyperparameters"
+    )  # Resolve the active hyperparameter mode
     testing_label = "Original held-out"  # Preserve held-out original testing semantics for every experiment.
     prefix = format_feature_process_progress(task, status_state)  # Build complete dynamic status and process identity
-    print(f"{prefix} Run={task['experiment_run']} | Feature Set={task['feature_set']} | Classifier={task['classifier_name']} | Hyperparameters={hp_label} | Testing={testing_label} | Training Augmentation Ratio={ratio_label} | {message}")  # Write one complete durable process record
+    print(
+        f"{prefix} Run={task['experiment_run']} | Feature Set={task['feature_set']} |"
+        f" Classifier={task['classifier_name']} | Hyperparameters={hp_label} | Testing={testing_label} | Training"
+        f" Augmentation Ratio={ratio_label} | {message}"
+    )  # Write one complete durable process record
     sys.stdout.flush()  # Flush every lifecycle record for detached SSH observability
 
 
-def evaluate_feature_process_original_task(task: dict, process_payload: dict, resources: dict, model_prototype: Any, cache_dict: dict, status_state: dict, status_queue: Any) -> Tuple[dict, Any, Any, Any]:  # Fit, persist, and retain exact labels until coordinator new-best decision.
+def evaluate_feature_process_original_task(
+    task: dict,
+    process_payload: dict,
+    resources: dict,
+    model_prototype: Any,
+    cache_dict: dict,
+    status_state: dict,
+    status_queue: Any,
+) -> Tuple[dict, Any, Any, Any]:  # Fit, persist, and retain exact labels until coordinator new-best decision.
     """Delegate to :func:`classifier_execution.evaluate_feature_process_original_task` with the active runtime."""
     return classifier_execution.evaluate_feature_process_original_task(
-        task, process_payload, resources, model_prototype, cache_dict, status_state, status_queue,
+        task,
+        process_payload,
+        resources,
+        model_prototype,
+        cache_dict,
+        status_state,
+        status_queue,
         _runtime=sys.modules[__name__],
     )
 
 
-def evaluate_feature_process_augmented_training_task(task: dict, process_payload: dict, resources: dict, ratio_data: dict, model_prototype: Any, cache_dict: dict, status_state: dict, status_queue: Any) -> Tuple[dict, Any, Any, Any]:
+def evaluate_feature_process_augmented_training_task(
+    task: dict,
+    process_payload: dict,
+    resources: dict,
+    ratio_data: dict,
+    model_prototype: Any,
+    cache_dict: dict,
+    status_state: dict,
+    status_queue: Any,
+) -> Tuple[dict, Any, Any, Any]:
     """Delegate to :func:`classifier_execution.evaluate_feature_process_augmented_training_task` with the active runtime."""
     return classifier_execution.evaluate_feature_process_augmented_training_task(
-        task, process_payload, resources, ratio_data, model_prototype, cache_dict, status_state,
-        status_queue, _runtime=sys.modules[__name__],
+        task,
+        process_payload,
+        resources,
+        ratio_data,
+        model_prototype,
+        cache_dict,
+        status_state,
+        status_queue,
+        _runtime=sys.modules[__name__],
     )
 
 
-def ensure_feature_process_original_model_artifact(task: dict, process_payload: dict, model_prototype: Any, status_state: dict, status_queue: Any) -> None:
+def ensure_feature_process_original_model_artifact(
+    task: dict, process_payload: dict, model_prototype: Any, status_state: dict, status_queue: Any
+) -> None:
     """Delegate to :func:`experiment_transaction.ensure_feature_process_original_model_artifact` using the active domain dependencies."""
     return experiment_transaction.ensure_feature_process_original_model_artifact(
-        task, process_payload, model_prototype, status_state, status_queue, _runtime=sys.modules[__name__],
+        task,
+        process_payload,
+        model_prototype,
+        status_state,
+        status_queue,
+        _runtime=sys.modules[__name__],
     )
 
 
-def predict_feature_process_augmented_lstm(task: dict, process_payload: dict, ratio_data: dict, artifact_bundle: dict, y_encoded: np.ndarray, prediction_rows: int, model_feature_indices: Optional[List[int]]) -> Tuple[np.ndarray, np.ndarray, float, float]:
+def predict_feature_process_augmented_lstm(
+    task: dict,
+    process_payload: dict,
+    ratio_data: dict,
+    artifact_bundle: dict,
+    y_encoded: np.ndarray,
+    prediction_rows: int,
+    model_feature_indices: Optional[List[int]],
+) -> Tuple[np.ndarray, np.ndarray, float, float]:
     """Delegate to :func:`experiment_transaction.predict_feature_process_augmented_lstm` using the active domain dependencies."""
     return experiment_transaction.predict_feature_process_augmented_lstm(
-        task, process_payload, ratio_data, artifact_bundle, y_encoded, prediction_rows, model_feature_indices,
+        task,
+        process_payload,
+        ratio_data,
+        artifact_bundle,
+        y_encoded,
+        prediction_rows,
+        model_feature_indices,
         _runtime=sys.modules[__name__],
     )
 
 
-def evaluate_feature_process_augmented_task(task: dict, process_payload: dict, ratio_data: dict, model_prototype: Any, cache_dict: dict, status_state: dict) -> Tuple[dict, Any, Any, Any]:  # Evaluate, persist, and retain exact labels until coordinator new-best decision.
+def evaluate_feature_process_augmented_task(
+    task: dict, process_payload: dict, ratio_data: dict, model_prototype: Any, cache_dict: dict, status_state: dict
+) -> Tuple[dict, Any, Any, Any]:  # Evaluate, persist, and retain exact labels until coordinator new-best decision.
     """Delegate to :func:`classifier_execution.evaluate_feature_process_augmented_task` with the active runtime."""
     return classifier_execution.evaluate_feature_process_augmented_task(
-        task, process_payload, ratio_data, model_prototype, cache_dict, status_state,
+        task,
+        process_payload,
+        ratio_data,
+        model_prototype,
+        cache_dict,
+        status_state,
         _runtime=sys.modules[__name__],
     )
 
 
-def reload_feature_process_task_cache(task: dict, process_payload: dict, model_prototype: Any) -> Tuple[Optional[dict], dict]:  # Perform final cache validation immediately before data loading or fitting
+def reload_feature_process_task_cache(
+    task: dict, process_payload: dict, model_prototype: Any
+) -> Tuple[Optional[dict], dict]:  # Perform final cache validation immediately before data loading or fitting
     """Delegate to :func:`experiment_transaction.reload_feature_process_task_cache` using the active domain dependencies."""
     return experiment_transaction.reload_feature_process_task_cache(
-        task, process_payload, model_prototype, _runtime=sys.modules[__name__],
+        task,
+        process_payload,
+        model_prototype,
+        _runtime=sys.modules[__name__],
     )
 
 
-def acquire_feature_process_combination_lock(task: dict, process_payload: dict) -> Any:  # Serialize one complete combination across independent coordinators
+def acquire_feature_process_combination_lock(
+    task: dict, process_payload: dict
+) -> Any:  # Serialize one complete combination across independent coordinators
     """Delegate to :func:`experiment_transaction.acquire_feature_process_combination_lock` using the active domain dependencies."""
     return experiment_transaction.acquire_feature_process_combination_lock(
-        task, process_payload, _runtime=sys.modules[__name__],
+        task,
+        process_payload,
+        _runtime=sys.modules[__name__],
     )
 
 
-def publish_feature_process_result_event(task: dict, process_payload: dict, result_entry: dict, event: str, status_queue: Any) -> None:  # Publish one persisted result without blocking feature-queue progress
+def publish_feature_process_result_event(
+    task: dict, process_payload: dict, result_entry: dict, event: str, status_queue: Any
+) -> None:  # Publish one persisted result without blocking feature-queue progress
     """Delegate to :func:`experiment_transaction.publish_feature_process_result_event` using the active domain dependencies."""
     return experiment_transaction.publish_feature_process_result_event(
-        task, process_payload, result_entry, event, status_queue, _runtime=sys.modules[__name__],
+        task,
+        process_payload,
+        result_entry,
+        event,
+        status_queue,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_feature_process_task_status_fields(task: Optional[dict]) -> dict:  # Copy authoritative task fields for lifecycle events.
+def build_feature_process_task_status_fields(
+    task: Optional[dict],
+) -> dict:  # Copy authoritative task fields for lifecycle events.
     """
     Copy authoritative task fields for lifecycle events.
 
@@ -10259,7 +14564,18 @@ def build_feature_process_task_status_fields(task: Optional[dict]) -> dict:  # C
 
     if not isinstance(task, dict):  # Reject missing task metadata.
         return {}  # Return no copied fields.
-    return {"classifier_name": task.get("classifier_name"), "hyperparameters_enabled": task.get("hyperparameters_enabled"), "augmentation_ratio": task.get("augmentation_ratio"), "experiment_run": task.get("experiment_run"), "feature_local_position": task.get("feature_local_position"), "feature_local_total": task.get("feature_local_total"), "canonical_total": task.get("canonical_total"), "total_combinations": task.get("total_combinations"), "previous_run_duration_label": task.get("previous_run_duration_label", "unavailable"), "eta_pending_run_experiments_label": task.get("eta_pending_run_experiments_label", "unavailable")}  # Return only scalar active-combination fields.
+    return {
+        "classifier_name": task.get("classifier_name"),
+        "hyperparameters_enabled": task.get("hyperparameters_enabled"),
+        "augmentation_ratio": task.get("augmentation_ratio"),
+        "experiment_run": task.get("experiment_run"),
+        "feature_local_position": task.get("feature_local_position"),
+        "feature_local_total": task.get("feature_local_total"),
+        "canonical_total": task.get("canonical_total"),
+        "total_combinations": task.get("total_combinations"),
+        "previous_run_duration_label": task.get("previous_run_duration_label", "unavailable"),
+        "eta_pending_run_experiments_label": task.get("eta_pending_run_experiments_label", "unavailable"),
+    }  # Return only scalar active-combination fields.
 
 
 def sanitize_process_title_fragment(value: Any) -> str:  # Normalize one process-title suffix fragment.
@@ -10270,11 +14586,15 @@ def sanitize_process_title_fragment(value: Any) -> str:  # Normalize one process
     :return: Compact process-title-safe fragment.
     """
 
-    compact_value = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("_")  # Keep only process-title-safe characters and collapse separators.
+    compact_value = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip(
+        "_"
+    )  # Keep only process-title-safe characters and collapse separators.
     return compact_value[:48]  # Keep suffix fragments short enough for htop readability.
 
 
-def build_feature_worker_process_name(runtime_process_name: Optional[str], feature_set: Any, worker_index: Any) -> Optional[str]:  # Build one stable idle feature-worker process title.
+def build_feature_worker_process_name(
+    runtime_process_name: Optional[str], feature_set: Any, worker_index: Any
+) -> Optional[str]:  # Build one stable idle feature-worker process title.
     """
     Build one stable idle feature-worker process title.
 
@@ -10292,7 +14612,9 @@ def build_feature_worker_process_name(runtime_process_name: Optional[str], featu
     )
 
 
-def build_feature_task_process_name(runtime_process_name: Optional[str], task: Optional[dict]) -> Optional[str]:  # Build one active-combination process title for htop.
+def build_feature_task_process_name(
+    runtime_process_name: Optional[str], task: Optional[dict]
+) -> Optional[str]:  # Build one active-combination process title for htop.
     """
     Build one active-combination process title for htop.
 
@@ -10312,11 +14634,18 @@ def build_feature_process_active_worker_status(status_state: dict, process_paylo
     """Build live active-worker count fields for training notifications."""
 
     snapshot = read_feature_process_status(status_state)
-    runnable_workers = sum(1 for feature_name in process_payload.get("feature_mode_names", []) if snapshot["features"].get(feature_name, {}).get("pending", 0) or snapshot["features"].get(feature_name, {}).get("running", 0))
+    runnable_workers = sum(
+        1
+        for feature_name in process_payload.get("feature_mode_names", [])
+        if snapshot["features"].get(feature_name, {}).get("pending", 0)
+        or snapshot["features"].get(feature_name, {}).get("running", 0)
+    )
     return {"active_workers": snapshot["global"]["running"], "runnable_workers": runnable_workers}
 
 
-def publish_feature_process_training_start_event(task: dict, process_payload: dict, status_queue: Any, status_state: dict) -> None:
+def publish_feature_process_training_start_event(
+    task: dict, process_payload: dict, status_queue: Any, status_state: dict
+) -> None:
     """
     Publish one classifier training-start event before expensive fitting begins.
 
@@ -10326,11 +14655,32 @@ def publish_feature_process_training_start_event(task: dict, process_payload: di
     :return: None.
     """
 
-    task["eta_pending_run_experiments_label"] = resolve_eta_pending_run_experiments_label(process_payload.get("eta_pending_run_experiments_state"))  # Capture pending-run estimate while current task remains pending.
-    status_queue.put({"status": "training_start", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": "training_start", "initial_eta": "unavailable", "pid": os.getpid(), "worker_resource_snapshot": worker_instant_snapshot(), **build_feature_process_task_status_fields(task), **build_feature_process_active_worker_status(status_state, process_payload)})  # Publish factual start metadata after final cache miss and before data loading or fit.
+    task["eta_pending_run_experiments_label"] = resolve_eta_pending_run_experiments_label(
+        process_payload.get("eta_pending_run_experiments_state")
+    )  # Capture pending-run estimate while current task remains pending.
+    status_queue.put(
+        {
+            "status": "training_start",
+            "feature_set": process_payload["feature_set"],
+            "global_id": task["global_id"],
+            "event": "training_start",
+            "initial_eta": "unavailable",
+            "pid": os.getpid(),
+            "worker_resource_snapshot": worker_instant_snapshot(),
+            **build_feature_process_task_status_fields(task),
+            **build_feature_process_active_worker_status(status_state, process_payload),
+        }
+    )  # Publish factual start metadata after final cache miss and before data loading or fit.
 
 
-def publish_feature_process_training_eta_event(task: dict, process_payload: dict, status_queue: Any, eta_label: str, eta_seconds: Optional[float], status_state: dict) -> None:  # Publish one classifier training-ETA event
+def publish_feature_process_training_eta_event(
+    task: dict,
+    process_payload: dict,
+    status_queue: Any,
+    eta_label: str,
+    eta_seconds: Optional[float],
+    status_state: dict,
+) -> None:  # Publish one classifier training-ETA event
     """
     Publish one classifier training-ETA event after the progress reporter emits ETA.
 
@@ -10341,7 +14691,20 @@ def publish_feature_process_training_eta_event(task: dict, process_payload: dict
     :return: None.
     """
 
-    status_queue.put({"status": "training_eta", "feature_set": process_payload["feature_set"], "global_id": task["global_id"], "event": "training_eta", "eta": eta_label, "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds), "pid": os.getpid(), "worker_resource_snapshot": worker_instant_snapshot(), **build_feature_process_task_status_fields(task), **build_feature_process_active_worker_status(status_state, process_payload)})  # Publish factual ETA metadata after local progress logging emits it.
+    status_queue.put(
+        {
+            "status": "training_eta",
+            "feature_set": process_payload["feature_set"],
+            "global_id": task["global_id"],
+            "event": "training_eta",
+            "eta": eta_label,
+            "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds),
+            "pid": os.getpid(),
+            "worker_resource_snapshot": worker_instant_snapshot(),
+            **build_feature_process_task_status_fields(task),
+            **build_feature_process_active_worker_status(status_state, process_payload),
+        }
+    )  # Publish factual ETA metadata after local progress logging emits it.
 
 
 def await_feature_process_notification_acknowledgement(task: dict, process_payload: dict) -> None:
@@ -10353,14 +14716,18 @@ def await_feature_process_notification_acknowledgement(task: dict, process_paylo
     :return: None.
     """
 
-    acknowledgement = process_payload.get("notification_acknowledgement")  # Resolve shared coordinator acknowledgement when present.
+    acknowledgement = process_payload.get(
+        "notification_acknowledgement"
+    )  # Resolve shared coordinator acknowledgement when present.
     if acknowledgement is None:  # Preserve focused tests and alternate process targets without acknowledgement wiring.
         return  # Continue without blocking outside production coordinator ownership.
     while int(acknowledgement.value) < int(task["global_id"]):  # Wait until coordinator handles this start event.
         time.sleep(0.01)  # Poll tiny shared state without extra threads or dependencies.
 
 
-def await_feature_process_new_best_decision(task: dict, process_payload: dict) -> bool:  # Wait for coordinator's authoritative strict-F1 comparison outcome.
+def await_feature_process_new_best_decision(
+    task: dict, process_payload: dict
+) -> bool:  # Wait for coordinator's authoritative strict-F1 comparison outcome.
     """
     Wait for the coordinator new-best decision for one persisted worker result.
 
@@ -10369,65 +14736,91 @@ def await_feature_process_new_best_decision(task: dict, process_payload: dict) -
     :return: True when this task established a new best result.
     """
 
-    decision = process_payload.get("new_best_decision")  # Resolve shared signed decision value when production wiring supplies it.
+    decision = process_payload.get(
+        "new_best_decision"
+    )  # Resolve shared signed decision value when production wiring supplies it.
     if decision is None:  # Preserve focused tests and alternate process targets without coordinator decision wiring.
         return False  # Skip artifact publication when no authoritative comparison outcome exists.
     global_id = int(task["global_id"])  # Resolve exact task identity represented by signed shared state.
-    while abs(int(decision.value)) != global_id:  # Wait until coordinator processes this exact task despite runtime queue sorting.
+    while (
+        abs(int(decision.value)) != global_id
+    ):  # Wait until coordinator processes this exact task despite runtime queue sorting.
         time.sleep(0.01)  # Poll tiny shared state without copying labels or predictions.
     return int(decision.value) == global_id  # Accept only positive exact-task decision as new best.
-
-
-
-
-
-
 
 
 def feature_process_active_cancel_supported(task: dict) -> bool:
     """Delegate to :func:`runtime_recovery.feature_process_active_cancel_supported` using the active domain dependencies."""
     return runtime_recovery.feature_process_active_cancel_supported(
-        task, _runtime=sys.modules[__name__],
+        task,
+        _runtime=sys.modules[__name__],
     )
 
 
 def resolve_runtime_skip_command_target(command: Any, execution_id: str) -> Tuple[Optional[dict], str]:
     """Delegate to :func:`runtime_recovery.resolve_runtime_skip_command_target` using the active domain dependencies."""
     return runtime_recovery.resolve_runtime_skip_command_target(
-        command, execution_id, registry=RUNTIME_COMBINATION_REGISTRY,
+        command,
+        execution_id,
+        registry=RUNTIME_COMBINATION_REGISTRY,
     )
 
 
-def handle_feature_process_runtime_skip_message(message: dict, execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None) -> None:
+def handle_feature_process_runtime_skip_message(
+    message: dict, execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None
+) -> None:
     """Delegate to :func:`runtime_recovery.handle_feature_process_runtime_skip_message` using the active domain dependencies."""
     return runtime_recovery.handle_feature_process_runtime_skip_message(
-        message, execution_id, skip_state, active_cancel_global_ids, _runtime=sys.modules[__name__],
-    )
-
-
-def drain_feature_process_runtime_skip_messages(execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None) -> None:
-    """Delegate to :func:`runtime_recovery.drain_feature_process_runtime_skip_messages` using the active domain dependencies."""
-    return runtime_recovery.drain_feature_process_runtime_skip_messages(
-        execution_id, skip_state, active_cancel_global_ids, _runtime=sys.modules[__name__],
-    )
-
-
-def process_feature_process_task(task: dict, process_payload: dict, model_maps: dict, resource_state: dict, status_queue: Any, status_state: dict) -> None:  # Process one matrix-free task under a complete combination reservation
-    """Delegate to :func:`experiment_transaction.process_feature_process_task` using the active domain dependencies."""
-    return experiment_transaction.process_feature_process_task(
-        task, process_payload, model_maps, resource_state, status_queue, status_state,
+        message,
+        execution_id,
+        skip_state,
+        active_cancel_global_ids,
         _runtime=sys.modules[__name__],
     )
 
 
-def run_feature_set_process_worker(process_payload: dict, status_queue: Any, status_state: dict) -> None:  # Run one persistent spawned feature-set queue sequentially
-    """Delegate to :func:`worker_lifecycle.run_feature_set_process_worker` with the active runtime."""
-    return worker_lifecycle.run_feature_set_process_worker(
-        process_payload, status_queue, status_state, _runtime=sys.modules[__name__],
+def drain_feature_process_runtime_skip_messages(
+    execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None
+) -> None:
+    """Delegate to :func:`runtime_recovery.drain_feature_process_runtime_skip_messages` using the active domain dependencies."""
+    return runtime_recovery.drain_feature_process_runtime_skip_messages(
+        execution_id,
+        skip_state,
+        active_cancel_global_ids,
+        _runtime=sys.modules[__name__],
     )
 
 
-def validate_feature_process_payload(value: Any, path: str = "payload") -> None:  # Reject full matrices, frames, labels, or estimators from process payloads
+def process_feature_process_task(
+    task: dict, process_payload: dict, model_maps: dict, resource_state: dict, status_queue: Any, status_state: dict
+) -> None:  # Process one matrix-free task under a complete combination reservation
+    """Delegate to :func:`experiment_transaction.process_feature_process_task` using the active domain dependencies."""
+    return experiment_transaction.process_feature_process_task(
+        task,
+        process_payload,
+        model_maps,
+        resource_state,
+        status_queue,
+        status_state,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def run_feature_set_process_worker(
+    process_payload: dict, status_queue: Any, status_state: dict
+) -> None:  # Run one persistent spawned feature-set queue sequentially
+    """Delegate to :func:`worker_lifecycle.run_feature_set_process_worker` with the active runtime."""
+    return worker_lifecycle.run_feature_set_process_worker(
+        process_payload,
+        status_queue,
+        status_state,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def validate_feature_process_payload(
+    value: Any, path: str = "payload"
+) -> None:  # Reject full matrices, frames, labels, or estimators from process payloads
     """
     Validate that a spawned process payload contains only small metadata.
 
@@ -10436,10 +14829,16 @@ def validate_feature_process_payload(value: Any, path: str = "payload") -> None:
     :return: None.
     """
 
-    if isinstance(value, (np.ndarray, np.memmap, pd.DataFrame, pd.Series)):  # Reject every full in-memory data representation explicitly
-        raise TypeError(f"Feature-process payload contains forbidden matrix data at {path}: {type(value).__name__}")  # Prevent accidental matrix pickling
+    if isinstance(
+        value, (np.ndarray, np.memmap, pd.DataFrame, pd.Series)
+    ):  # Reject every full in-memory data representation explicitly
+        raise TypeError(
+            f"Feature-process payload contains forbidden matrix data at {path}: {type(value).__name__}"
+        )  # Prevent accidental matrix pickling
     if hasattr(value, "fit") and hasattr(value, "get_params"):  # Reject estimator objects from spawned payloads
-        raise TypeError(f"Feature-process payload contains forbidden estimator data at {path}: {type(value).__name__}")  # Require worker-local estimator reconstruction
+        raise TypeError(
+            f"Feature-process payload contains forbidden estimator data at {path}: {type(value).__name__}"
+        )  # Require worker-local estimator reconstruction
     if isinstance(value, dict):  # Traverse small metadata mappings recursively
         for key, nested_value in value.items():  # Validate every mapping value
             validate_feature_process_payload(nested_value, f"{path}.{key}")  # Preserve the exact diagnostic path
@@ -10448,17 +14847,24 @@ def validate_feature_process_payload(value: Any, path: str = "payload") -> None:
             validate_feature_process_payload(nested_value, f"{path}[{index}]")  # Preserve the exact diagnostic path
 
 
-def log_feature_process_tree(process_records: List[dict]) -> dict:  # Log feature workers separately from auxiliary OS children
+def log_feature_process_tree(
+    process_records: List[dict],
+) -> dict:  # Log feature workers separately from auxiliary OS children
     """Delegate to :func:`worker_lifecycle.log_feature_process_tree` with the active runtime."""
     return worker_lifecycle.log_feature_process_tree(
-        process_records, _runtime=sys.modules[__name__],
+        process_records,
+        _runtime=sys.modules[__name__],
     )
 
 
-def resolve_feature_process_worker_capacity(pending_by_feature: dict, process_payload: dict) -> dict:  # Resolve safe simultaneous matrix-heavy worker capacity
+def resolve_feature_process_worker_capacity(
+    pending_by_feature: dict, process_payload: dict
+) -> dict:  # Resolve safe simultaneous matrix-heavy worker capacity
     """Delegate to :func:`worker_lifecycle.resolve_feature_process_worker_capacity` with the active runtime."""
     return worker_lifecycle.resolve_feature_process_worker_capacity(
-        pending_by_feature, process_payload, _runtime=sys.modules[__name__],
+        pending_by_feature,
+        process_payload,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -10466,24 +14872,44 @@ def create_dynamic_feature_capacity_control(process_context: Any, capacity_decis
     """Create shared dynamic capacity state for RAM-aware worker admission."""
 
     lock = process_context.RLock()
-    return {"lock": lock, "condition": process_context.Condition(lock), "active_workers": process_context.Value("q", 0, lock=False), "reserve_bytes": int(capacity_decision["reserve_bytes"]), "pending_worker_count": int(capacity_decision["pending_worker_count"]), "largest_worker_bytes": int(capacity_decision["largest_worker_bytes"]), "hard_worker_cap": capacity_decision.get("hard_worker_cap")}
+    return {
+        "lock": lock,
+        "condition": process_context.Condition(lock),
+        "active_workers": process_context.Value("q", 0, lock=False),
+        "reserve_bytes": int(capacity_decision["reserve_bytes"]),
+        "pending_worker_count": int(capacity_decision["pending_worker_count"]),
+        "largest_worker_bytes": int(capacity_decision["largest_worker_bytes"]),
+        "hard_worker_cap": capacity_decision.get("hard_worker_cap"),
+    }
 
 
 def resolve_dynamic_feature_capacity_limit(capacity_control: dict) -> dict:
     """Recalculate safe worker admission from current RAM."""
 
     memory_snapshot = psutil.virtual_memory()
-    safe_available_bytes = max(0, int(getattr(memory_snapshot, "available", 0)) - int(capacity_control["reserve_bytes"]))
+    safe_available_bytes = max(
+        0, int(getattr(memory_snapshot, "available", 0)) - int(capacity_control["reserve_bytes"])
+    )
     largest_worker_bytes = max(0, int(capacity_control["largest_worker_bytes"]))
     pending_worker_count = max(1, int(capacity_control["pending_worker_count"]))
-    admitted_worker_count = pending_worker_count if largest_worker_bytes == 0 else max(1, min(pending_worker_count, safe_available_bytes // largest_worker_bytes))
+    admitted_worker_count = (
+        pending_worker_count
+        if largest_worker_bytes == 0
+        else max(1, min(pending_worker_count, safe_available_bytes // largest_worker_bytes))
+    )
     hard_worker_cap = capacity_control.get("hard_worker_cap")
     if hard_worker_cap is not None:
         admitted_worker_count = min(admitted_worker_count, int(hard_worker_cap))
-    return {"admitted_worker_count": int(admitted_worker_count), "safe_available_bytes": safe_available_bytes, "available_bytes": int(getattr(memory_snapshot, "available", 0))}
+    return {
+        "admitted_worker_count": int(admitted_worker_count),
+        "safe_available_bytes": safe_available_bytes,
+        "available_bytes": int(getattr(memory_snapshot, "available", 0)),
+    }
 
 
-def acquire_dynamic_feature_capacity(capacity_control: dict, feature_set: str, worker_index: int, phase_ratio: Any) -> None:
+def acquire_dynamic_feature_capacity(
+    capacity_control: dict, feature_set: str, worker_index: int, phase_ratio: Any
+) -> None:
     """Wait until current RAM permits another matrix-heavy worker."""
 
     with capacity_control["condition"]:
@@ -10492,10 +14918,21 @@ def acquire_dynamic_feature_capacity(capacity_control: dict, feature_set: str, w
             active_workers = int(capacity_control["active_workers"].value)
             if active_workers < int(capacity_limit["admitted_worker_count"]):
                 capacity_control["active_workers"].value = active_workers + 1
-                print(f"[RESOURCE CAPACITY] Feature Set={feature_set} | Worker Index={worker_index} | PID={os.getpid()} | State=Admitted | Ratio={phase_ratio} | Active Workers={active_workers + 1}/{capacity_limit['admitted_worker_count']} | Safe Available Bytes={capacity_limit['safe_available_bytes']} | Available Bytes={capacity_limit['available_bytes']}")
+                print(
+                    f"[RESOURCE CAPACITY] Feature Set={feature_set} | Worker Index={worker_index} | PID={os.getpid()} |"
+                    f" State=Admitted | Ratio={phase_ratio} | Active"
+                    f" Workers={active_workers + 1}/{capacity_limit['admitted_worker_count']} | Safe Available"
+                    f" Bytes={capacity_limit['safe_available_bytes']} | Available"
+                    f" Bytes={capacity_limit['available_bytes']}"
+                )
                 sys.stdout.flush()
                 return
-            print(f"[RESOURCE CAPACITY] Feature Set={feature_set} | Worker Index={worker_index} | PID={os.getpid()} | State=Waiting | Ratio={phase_ratio} | Active Workers={active_workers}/{capacity_limit['admitted_worker_count']} | Safe Available Bytes={capacity_limit['safe_available_bytes']} | Available Bytes={capacity_limit['available_bytes']}")
+            print(
+                f"[RESOURCE CAPACITY] Feature Set={feature_set} | Worker Index={worker_index} | PID={os.getpid()} |"
+                f" State=Waiting | Ratio={phase_ratio} | Active"
+                f" Workers={active_workers}/{capacity_limit['admitted_worker_count']} | Safe Available"
+                f" Bytes={capacity_limit['safe_available_bytes']} | Available Bytes={capacity_limit['available_bytes']}"
+            )
             sys.stdout.flush()
             capacity_control["condition"].wait(timeout=30.0)
 
@@ -10508,30 +14945,82 @@ def release_dynamic_feature_capacity(capacity_control: dict) -> None:
         capacity_control["condition"].notify_all()
 
 
-def execute_feature_set_processes(pending_by_feature: dict, process_payload: dict, tasks: List[dict], cached_results: dict, process_context: Any = None, process_target: Any = None) -> dict:  # Start, monitor, join, and close one persistent process per active feature set
+def execute_feature_set_processes(
+    pending_by_feature: dict,
+    process_payload: dict,
+    tasks: List[dict],
+    cached_results: dict,
+    process_context: Any = None,
+    process_target: Any = None,
+) -> dict:  # Start, monitor, join, and close one persistent process per active feature set
     """Delegate to :func:`worker_lifecycle.execute_feature_set_processes` with the active runtime."""
     return worker_lifecycle.execute_feature_set_processes(
-        pending_by_feature, process_payload, tasks, cached_results, process_context, process_target,
+        pending_by_feature,
+        process_payload,
+        tasks,
+        cached_results,
+        process_context,
+        process_target,
         _runtime=sys.modules[__name__],
     )
 
 
-def collect_feature_process_results(tasks: List[dict], process_payload: dict) -> Tuple[List[dict], List[dict]]:  # Reload every final result in original global order and build comparisons
+def collect_feature_process_results(
+    tasks: List[dict], process_payload: dict
+) -> Tuple[List[dict], List[dict]]:  # Reload every final result in original global order and build comparisons
     """Delegate to :func:`experiment_transaction.collect_feature_process_results` using the active domain dependencies."""
     return experiment_transaction.collect_feature_process_results(
-        tasks, process_payload, _runtime=sys.modules[__name__],
+        tasks,
+        process_payload,
+        _runtime=sys.modules[__name__],
     )
 
 
-def run_persistent_feature_set_grid(original_df: pd.DataFrame, file: str, source_files: List[str], attack_types_combined: Any, feature_names: List[Any], ga_selected_features: Any, pca_n_components: Any, rfe_selected_features: Any, hp_runs: List[Tuple[bool, dict, dict]], augmentation_file_paths: List[str], augmentation_ratios: List[float], evaluation_plan: List[Tuple[str, bool, Optional[float], str]], execution_mode_str: str, data_source_label: str, config: dict, extra_trees_selected_features: Any = None, plan_global_ids: Optional[dict] = None, canonical_total: Optional[int] = None, skip_summary: Optional[dict] = None) -> Tuple[List[dict], List[dict]]:  # Coordinate one cache-first persistent feature-set grid
+def run_persistent_feature_set_grid(
+    original_df: pd.DataFrame,
+    file: str,
+    source_files: List[str],
+    attack_types_combined: Any,
+    feature_names: List[Any],
+    ga_selected_features: Any,
+    pca_n_components: Any,
+    rfe_selected_features: Any,
+    hp_runs: List[Tuple[bool, dict, dict]],
+    augmentation_file_paths: List[str],
+    augmentation_ratios: List[float],
+    evaluation_plan: List[Tuple[str, bool, Optional[float], str]],
+    execution_mode_str: str,
+    data_source_label: str,
+    config: dict,
+    extra_trees_selected_features: Any = None,
+    plan_global_ids: Optional[dict] = None,
+    canonical_total: Optional[int] = None,
+    skip_summary: Optional[dict] = None,
+) -> Tuple[List[dict], List[dict]]:  # Coordinate one cache-first persistent feature-set grid
     """Delegate to :func:`worker_lifecycle.run_persistent_feature_set_grid` with the active runtime."""
     _owned_original_df = [original_df]
     del original_df
     return worker_lifecycle.run_persistent_feature_set_grid(
-        _owned_original_df, file, source_files, attack_types_combined, feature_names, ga_selected_features,
-        pca_n_components, rfe_selected_features, hp_runs, augmentation_file_paths, augmentation_ratios,
-        evaluation_plan, execution_mode_str, data_source_label, config, extra_trees_selected_features,
-        plan_global_ids, canonical_total, skip_summary, _runtime=sys.modules[__name__],
+        _owned_original_df,
+        file,
+        source_files,
+        attack_types_combined,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        hp_runs,
+        augmentation_file_paths,
+        augmentation_ratios,
+        evaluation_plan,
+        execution_mode_str,
+        data_source_label,
+        config,
+        extra_trees_selected_features,
+        plan_global_ids,
+        canonical_total,
+        skip_summary,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -10547,11 +15036,15 @@ def create_grid_progress(total_steps, description):
     return {
         "total_steps": total_steps,
         "current_combination": 1,
-        "progress_bar": tqdm(total=total_steps, desc=description, file=sys.stdout, disable=not interactive_terminal_attached(sys.stdout)),  # Render shared grid progress interactively only on an attached terminal.
+        "progress_bar": tqdm(
+            total=total_steps, desc=description, file=sys.stdout, disable=not interactive_terminal_attached(sys.stdout)
+        ),  # Render shared grid progress interactively only on an attached terminal.
     }  # Return shared denominator, counter, and progress bar
 
 
-def save_results_with_optional_suffix(file, results_list, suffix, base_filename_key, fallback_filename, use_stacking_subdir=False, config=None):
+def save_results_with_optional_suffix(
+    file, results_list, suffix, base_filename_key, fallback_filename, use_stacking_subdir=False, config=None
+):
     """
     Save results to CSV with optional suffix-based filename.
 
@@ -10569,15 +15062,23 @@ def save_results_with_optional_suffix(file, results_list, suffix, base_filename_
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        use_suffix = config.get("stacking", {}).get("use_suffix_filenames", False)  # Verify if suffix filenames are configured
+        use_suffix = config.get("stacking", {}).get(
+            "use_suffix_filenames", False
+        )  # Verify if suffix filenames are configured
         if use_suffix:  # If suffix-based files desired
             base = config.get("stacking", {}).get(base_filename_key, fallback_filename)  # Get base filename from config
             out_name = base.replace('.csv', f"{suffix}.csv")  # Compose suffixed filename
-            dataset_root = resolve_dataset_root_path(str(file))  # Resolve suffixed export root from file or directory input.
+            dataset_root = resolve_dataset_root_path(
+                str(file)
+            )  # Resolve suffixed export root from file or directory input.
             if use_stacking_subdir:  # If Stacking subdirectory should be used
-                out_path = dataset_root / "Feature_Analysis" / "Stacking" / out_name  # Build path with Stacking subdir from dataset root.
+                out_path = (
+                    dataset_root / "Feature_Analysis" / "Stacking" / out_name
+                )  # Build path with Stacking subdir from dataset root.
             else:  # Without Stacking subdirectory
-                out_path = dataset_root / "Feature_Analysis" / out_name  # Build path without Stacking subdir from dataset root.
+                out_path = (
+                    dataset_root / "Feature_Analysis" / out_name
+                )  # Build path without Stacking subdir from dataset root.
             save_stacking_results(str(out_path), results_list, config=config)  # Save suffixed CSV
         else:  # Default single CSV with extra columns
             save_stacking_results(file, results_list, config=config)  # Save to default location
@@ -10587,32 +15088,118 @@ def save_results_with_optional_suffix(file, results_list, suffix, base_filename_
         raise
 
 
-def orchestrate_binary_combination(file, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, data_augmentation_enabled, suffix, config=None):  # Orchestrate one legacy separate-file grid slice
+def orchestrate_binary_combination(
+    file,
+    ga_sel,
+    pca_n,
+    rfe_sel,
+    extra_trees_sel,
+    base_models,
+    hp_params_map,
+    hyperparameters_enabled,
+    feature_selection_enabled,
+    data_augmentation_enabled,
+    suffix,
+    config=None,
+):  # Orchestrate one legacy separate-file grid slice
     """Delegate to :func:`combined_orchestration.orchestrate_binary_combination` with the active runtime."""
     return combined_orchestration.orchestrate_binary_combination(
-        file, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled,
-        feature_selection_enabled, data_augmentation_enabled, suffix, config, _runtime=sys.modules[__name__],
-    )
-
-
-def execute_original_combined_files_evaluation(files_to_process, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, suffix, config):  # Execute one legacy original combined-files grid slice
-    """Delegate to :func:`combined_orchestration.execute_original_combined_files_evaluation` with the active runtime."""
-    return combined_orchestration.execute_original_combined_files_evaluation(
-        files_to_process, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map,
-        hyperparameters_enabled, feature_selection_enabled, suffix, config, _runtime=sys.modules[__name__],
-    )
-
-
-def execute_combined_files_augmentation(files_to_process, combined_df, attack_types, feature_names, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, suffix, config):  # Execute legacy combined-files augmented ratios
-    """Delegate to :func:`combined_orchestration.execute_combined_files_augmentation` with the active runtime."""
-    return combined_orchestration.execute_combined_files_augmentation(
-        files_to_process, combined_df, attack_types, feature_names, ga_sel, pca_n, rfe_sel, extra_trees_sel,
-        base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, suffix, config,
+        file,
+        ga_sel,
+        pca_n,
+        rfe_sel,
+        extra_trees_sel,
+        base_models,
+        hp_params_map,
+        hyperparameters_enabled,
+        feature_selection_enabled,
+        data_augmentation_enabled,
+        suffix,
+        config,
         _runtime=sys.modules[__name__],
     )
 
 
-def orchestrate_combined_files_combination(files_to_process, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, data_augmentation_enabled, suffix, config=None):  # Orchestrate one legacy combined-files grid slice
+def execute_original_combined_files_evaluation(
+    files_to_process,
+    ga_sel,
+    pca_n,
+    rfe_sel,
+    extra_trees_sel,
+    base_models,
+    hp_params_map,
+    hyperparameters_enabled,
+    feature_selection_enabled,
+    suffix,
+    config,
+):  # Execute one legacy original combined-files grid slice
+    """Delegate to :func:`combined_orchestration.execute_original_combined_files_evaluation` with the active runtime."""
+    return combined_orchestration.execute_original_combined_files_evaluation(
+        files_to_process,
+        ga_sel,
+        pca_n,
+        rfe_sel,
+        extra_trees_sel,
+        base_models,
+        hp_params_map,
+        hyperparameters_enabled,
+        feature_selection_enabled,
+        suffix,
+        config,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def execute_combined_files_augmentation(
+    files_to_process,
+    combined_df,
+    attack_types,
+    feature_names,
+    ga_sel,
+    pca_n,
+    rfe_sel,
+    extra_trees_sel,
+    base_models,
+    hp_params_map,
+    hyperparameters_enabled,
+    feature_selection_enabled,
+    suffix,
+    config,
+):  # Execute legacy combined-files augmented ratios
+    """Delegate to :func:`combined_orchestration.execute_combined_files_augmentation` with the active runtime."""
+    return combined_orchestration.execute_combined_files_augmentation(
+        files_to_process,
+        combined_df,
+        attack_types,
+        feature_names,
+        ga_sel,
+        pca_n,
+        rfe_sel,
+        extra_trees_sel,
+        base_models,
+        hp_params_map,
+        hyperparameters_enabled,
+        feature_selection_enabled,
+        suffix,
+        config,
+        _runtime=sys.modules[__name__],
+    )
+
+
+def orchestrate_combined_files_combination(
+    files_to_process,
+    ga_sel,
+    pca_n,
+    rfe_sel,
+    extra_trees_sel,
+    base_models,
+    hp_params_map,
+    hyperparameters_enabled,
+    feature_selection_enabled,
+    data_augmentation_enabled,
+    suffix,
+    config=None,
+):  # Orchestrate one legacy combined-files grid slice
     """
     Orchestrate evaluation for a single combined files evaluation combination of FS/HP/DA flags.
 
@@ -10634,18 +15221,49 @@ def orchestrate_combined_files_combination(files_to_process, ga_sel, pca_n, rfe_
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        status, data = execute_original_combined_files_evaluation(files_to_process, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, suffix, config)  # Combine files, evaluate original dataset, and persist results
+        status, data = execute_original_combined_files_evaluation(
+            files_to_process,
+            ga_sel,
+            pca_n,
+            rfe_sel,
+            extra_trees_sel,
+            base_models,
+            hp_params_map,
+            hyperparameters_enabled,
+            feature_selection_enabled,
+            suffix,
+            config,
+        )  # Combine files, evaluate original dataset, and persist results
         if status != "ok":  # If evaluation did not succeed
             return status  # Propagate flow control signal to caller
 
         if data is None:  # Verify that data payload is present before unpacking
-            print(f"{BackgroundColors.RED}Combined files evaluation returned no data for combo {suffix}.{Style.RESET_ALL}")
-            return "break"  # Signal to break out of combination loop since we cannot proceed without the combined dataset and metadata
+            print(
+                f"{BackgroundColors.RED}Combined files evaluation returned no data for combo {suffix}.{Style.RESET_ALL}"
+            )
+            return (  # Signal to break out of combination loop since we cannot proceed without the combined dataset and metadata
+                "break"
+            )
 
         combined_df, attack_types, feature_names = data  # Unpack evaluation results payload
 
         if data_augmentation_enabled:  # If augmentation requested
-            augmentation_signal = execute_combined_files_augmentation(files_to_process, combined_df, attack_types, feature_names, ga_sel, pca_n, rfe_sel, extra_trees_sel, base_models, hp_params_map, hyperparameters_enabled, feature_selection_enabled, suffix, config)  # Run augmented experiments for all configured ratios
+            augmentation_signal = execute_combined_files_augmentation(
+                files_to_process,
+                combined_df,
+                attack_types,
+                feature_names,
+                ga_sel,
+                pca_n,
+                rfe_sel,
+                extra_trees_sel,
+                base_models,
+                hp_params_map,
+                hyperparameters_enabled,
+                feature_selection_enabled,
+                suffix,
+                config,
+            )  # Run augmented experiments for all configured ratios
             if augmentation_signal is not None:  # If augmentation returned a flow control signal
                 return augmentation_signal  # Propagate signal to caller
 
@@ -10653,8 +15271,12 @@ def orchestrate_combined_files_combination(files_to_process, ga_sel, pca_n, rfe_
         gc.collect()  # Force garbage collection to reclaim memory from combined files evaluation combination
 
         try:  # Attempt to remove the cache file now that all results are safely persisted to CSV
-            combined_dataset_identity = resolve_combined_files_dataset_identity(files_to_process)  # Resolve canonical combined directory identity.
-            remove_cache_file(combined_dataset_identity.rstrip("/"), config)  # Remove the directory-based cache once the full combined files evaluation is confirmed complete
+            combined_dataset_identity = resolve_combined_files_dataset_identity(
+                files_to_process
+            )  # Resolve canonical combined directory identity.
+            remove_cache_file(
+                combined_dataset_identity.rstrip("/"), config
+            )  # Remove the directory-based cache once the full combined files evaluation is confirmed complete
         except Exception:  # If cache removal fails for any reason
             pass  # Proceed without failing the run since the CSV output is already written
 
@@ -10668,89 +15290,107 @@ def orchestrate_combined_files_combination(files_to_process, ga_sel, pca_n, rfe_
 def orchestrate_all_combinations(input_path, dataset_name=None, config=None):
     """Delegate to :func:`combined_orchestration.orchestrate_all_combinations` with the active runtime."""
     return combined_orchestration.orchestrate_all_combinations(
-        input_path, dataset_name, config, _runtime=sys.modules[__name__],
+        input_path,
+        dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def execute_both_mode_pipeline(files_to_process, local_dataset_name, config=None):
     """Delegate to :func:`combined_orchestration.execute_both_mode_pipeline` with the active runtime."""
     return combined_orchestration.execute_both_mode_pipeline(
-        files_to_process, local_dataset_name, config, _runtime=sys.modules[__name__],
+        files_to_process,
+        local_dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def execute_combined_files_mode_pipeline(files_to_process, local_dataset_name, config=None):
     """Delegate to :func:`combined_orchestration.execute_combined_files_mode_pipeline` with the active runtime."""
     return combined_orchestration.execute_combined_files_mode_pipeline(
-        files_to_process, local_dataset_name, config, _runtime=sys.modules[__name__],
+        files_to_process,
+        local_dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def execute_binary_mode_pipeline(files_to_process, local_dataset_name, config=None):
     """Execute separate files evaluation classification pipeline only."""
     return path_orchestration.execute_binary_mode_pipeline(
-        files_to_process, local_dataset_name, config, _runtime=sys.modules[__name__],
+        files_to_process,
+        local_dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def process_files_in_path(input_path, dataset_name, config=None):
     """Processes all files in a given input path including file discovery and dataset combination."""
     return path_orchestration.process_files_in_path(
-        input_path, dataset_name, config, _runtime=sys.modules[__name__],
+        input_path,
+        dataset_name,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def process_dataset_paths(dataset_name, paths, config=None):
     """Processes all paths for a given dataset."""
     return path_orchestration.process_dataset_paths(
-        dataset_name, paths, config, _runtime=sys.modules[__name__],
+        dataset_name,
+        paths,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def run_stacking_pipeline(config_path=None, **config_overrides):
     """
     Programmatic entry point for stacking classifier evaluation.
-    
+
     Allows calling this module as a library with configuration overrides:
-    
+
     Example:
         from stacking import run_stacking_pipeline
-        
+
         # Using config file
         run_stacking_pipeline(config_path="custom_config.yaml")
-        
+
         # Using direct parameter overrides
         run_stacking_pipeline(
             execution={\"verbose\": True, \"test_data_augmentation\": False},
             automl={\"enabled\": True, \"n_trials\": 100}
         )
-    
+
     :param config_path: Path to configuration file (None for default config.yaml)
     :param config_overrides: Dictionary overrides for configuration
     :return: None
     """
-    
+
     config = initialize_config(config_path=config_path, cli_args=None)  # Load base config
-    
+
     for key, value in config_overrides.items():  # Iterate over provided overrides
         if isinstance(value, dict) and key in config:  # If override is dict and key exists
             config[key] = deep_merge_dicts(config[key], value)  # Deep merge override
         else:  # Direct override
             config[key] = value  # Set value directly
-    
+
     initialize_logger(config=config)  # Setup logging
-    
+
     main(config=config)  # Execute stacking pipeline
 
 
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     try:
         return runtime_timing.to_seconds(obj)
     except Exception as e:
@@ -10767,11 +15407,9 @@ def calculate_execution_time(start_time, finish_time=None):
     :param finish_time: Optional finish time; if None, start_time is treated as the total duration.
     :return: Human-readable execution time string formatted as days, hours, minutes, and seconds.
     """
-    
+
     try:
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -10785,7 +15423,7 @@ def play_sound(config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None.
     """
-    
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -10793,12 +15431,14 @@ def play_sound(config=None):
         current_os = platform.system()  # Get the current operating system
         if current_os == "Windows":  # If the current operating system is Windows
             return  # Do nothing
-        
+
         sound_enabled = config.get("sound", {}).get("enabled", True)  # Get sound enabled flag from config
         if not sound_enabled:  # If sound is disabled
             return  # Do nothing
-        
-        sound_file = config.get("sound", {}).get("file", "./.assets/Sounds/NotificationSound.wav")  # Get sound file from config
+
+        sound_file = config.get("sound", {}).get(
+            "file", "./.assets/Sounds/NotificationSound.wav"
+        )  # Get sound file from config
         sound_commands = config.get("sound", {}).get("commands", {})  # Get sound commands from config
 
         if verify_filepath_exists(sound_file):  # If the sound file exists
@@ -10806,11 +15446,14 @@ def play_sound(config=None):
                 os.system(f"{sound_commands[current_os]} {sound_file}")  # Play the sound
             else:  # If the platform.system() is not in the sound_commands dictionary
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}sound_commands dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                    f" {BackgroundColors.CYAN}sound_commands dictionary{BackgroundColors.RED}. Please add"
+                    f" it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found."
+                f" Make sure the file exists.{Style.RESET_ALL}"
             )
     except Exception as e:
         print(str(e))
@@ -10831,23 +15474,33 @@ def validate_and_resolve_dataset_path(dataset_path: str, config: dict) -> dict:
         resolved = os.path.abspath(dataset_path)  # Resolve to absolute path
 
         if not verify_filepath_exists(resolved):  # Verify path existence before proceeding
-            raise FileNotFoundError(f"Dataset path does not exist: {resolved}")  # Raise descriptive error for missing path
+            raise FileNotFoundError(
+                f"Dataset path does not exist: {resolved}"
+            )  # Raise descriptive error for missing path
 
         dataset_name = get_dataset_name(resolved)  # Extract dataset name from resolved path
 
         if os.path.isfile(resolved):  # Verify if the path points to a single file
             if not resolved.lower().endswith(".csv"):  # Verify file has CSV extension
                 raise ValueError(f"Dataset file must be a CSV: {resolved}")  # Raise error for non-CSV files
-            print(f"{BackgroundColors.GREEN}[INFO] CLI --dataset-path resolved to single file: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log resolved file path
+            print(
+                f"{BackgroundColors.GREEN}[INFO] CLI --dataset-path resolved to single file:"
+                f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+            )  # Log resolved file path
             config["execution"]["csv_file"] = resolved  # Set CSV file override for single-file processing
             return {dataset_name: [os.path.dirname(resolved)]}  # Return parent directory containing the file
 
         elif os.path.isdir(resolved):  # Verify if the path points to a directory
-            print(f"{BackgroundColors.GREEN}[INFO] CLI --dataset-path resolved to directory: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log resolved directory path
+            print(
+                f"{BackgroundColors.GREEN}[INFO] CLI --dataset-path resolved to directory:"
+                f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+            )  # Log resolved directory path
             return {dataset_name: [resolved]}  # Return directory path as dataset entry
 
         else:  # Path exists but is neither file nor directory
-            raise ValueError(f"Dataset path is neither a file nor directory: {resolved}")  # Raise error for unsupported path type
+            raise ValueError(
+                f"Dataset path is neither a file nor directory: {resolved}"
+            )  # Raise error for unsupported path type
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -10857,11 +15510,19 @@ def validate_and_resolve_dataset_path(dataset_path: str, config: dict) -> dict:
 def log_resolved_configuration(config: dict) -> None:
     """Delegate to :func:`reporting_pipeline.log_resolved_configuration` with the active runtime."""
     return reporting_pipeline.log_resolved_configuration(
-        config, _runtime=sys.modules[__name__],
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
-def build_telegram_pipeline_summary(config: Optional[dict], dataset_path: Optional[str] = None, dataset_name: Optional[str] = None, classification_mode: Optional[str] = None, attack_types_list: Optional[List[Any]] = None, include_attack_types: bool = False) -> List[str]:
+def build_telegram_pipeline_summary(
+    config: Optional[dict],
+    dataset_path: Optional[str] = None,
+    dataset_name: Optional[str] = None,
+    classification_mode: Optional[str] = None,
+    attack_types_list: Optional[List[Any]] = None,
+    include_attack_types: bool = False,
+) -> List[str]:
     """
     Build a Telegram message bundle describing the pipeline that will run.
 
@@ -10899,28 +15560,39 @@ def build_telegram_pipeline_summary(config: Optional[dict], dataset_path: Option
 def acquire_model_retention_session_lock(exclusive: bool) -> Any:
     """Delegate to :func:`model_retention.acquire_model_retention_session_lock` using the active domain dependencies."""
     return model_retention.acquire_model_retention_session_lock(
-        exclusive, _runtime=sys.modules[__name__],
+        exclusive,
+        _runtime=sys.modules[__name__],
     )
 
 
 def validate_retirement_matrix_evidence(row: dict, cache_directory: Path, class_names: List[str]) -> None:
     """Delegate to :func:`model_retention.validate_retirement_matrix_evidence` using the active domain dependencies."""
     return model_retention.validate_retirement_matrix_evidence(
-        row, cache_directory, class_names, _runtime=sys.modules[__name__],
+        row,
+        cache_directory,
+        class_names,
+        _runtime=sys.modules[__name__],
     )
 
 
 def validate_retirement_context(row: dict, reference: str, metadata: dict, config: dict) -> Tuple[dict, dict]:
     """Delegate to :func:`model_retention.validate_retirement_context` using the active domain dependencies."""
     return model_retention.validate_retirement_context(
-        row, reference, metadata, config, _runtime=sys.modules[__name__],
+        row,
+        reference,
+        metadata,
+        config,
+        _runtime=sys.modules[__name__],
     )
 
 
 def prune_completed_classifier_models(reference: str, config: dict, *, apply: bool = False) -> dict:
     """Delegate to :func:`model_retention.prune_completed_classifier_models` using the active domain dependencies."""
     return model_retention.prune_completed_classifier_models(
-        reference, config, apply=apply, _runtime=sys.modules[__name__],
+        reference,
+        config,
+        apply=apply,
+        _runtime=sys.modules[__name__],
     )
 
 
@@ -10933,92 +15605,160 @@ def main(config=None):
     """
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
-    
+
     normal_completion = False  # Track whether the program reached successful explainability finalization.
     retention_lock = acquire_model_retention_session_lock(exclusive=False)
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
         execution_id = ensure_execution_id(config)  # Preserve or create the one execution ID for this top-level run.
-        telegram_module.EXECUTION_ID = execution_id  # Make early Telegram exception formatting use the same ID after setup.
+        telegram_module.EXECUTION_ID = (
+            execution_id  # Make early Telegram exception formatting use the same ID after setup.
+        )
 
         print(
-            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Classifiers Stacking{BackgroundColors.GREEN} program!{Style.RESET_ALL}\n"
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}Classifiers Stacking{BackgroundColors.GREEN} program!{Style.RESET_ALL}\n"
         )  # Output the welcome message
 
         log_resolved_configuration(config=config)  # Log resolved dataset path and method toggle states
         start_memory_watcher(config=config)  # Start the single watcher sidecar before expensive source-file loading
-        
-        test_data_augmentation = config.get("execution", {}).get("test_data_augmentation", True)  # Get test augmentation flag from config
-        augmentation_ratios = config.get("stacking", {}).get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00])  # Get augmentation ratios from config
+
+        test_data_augmentation = config.get("execution", {}).get(
+            "test_data_augmentation", True
+        )  # Get test augmentation flag from config
+        augmentation_ratios = config.get("stacking", {}).get(
+            "augmentation_ratios", [0.25, 0.50, 0.75, 1.00]
+        )  # Get augmentation ratios from config
 
         if test_data_augmentation:  # If data augmentation testing is enabled
             print(
-                f"{BackgroundColors.BOLD}{BackgroundColors.YELLOW}Training Data Augmentation: {BackgroundColors.CYAN}ENABLED{Style.RESET_ALL}"
+                f"{BackgroundColors.BOLD}{BackgroundColors.YELLOW}Training Data Augmentation:"
+                f" {BackgroundColors.CYAN}ENABLED{Style.RESET_ALL}"
             )  # Print augmentation enabled message
             print(
-                f"{BackgroundColors.GREEN}Will compare original-only training against synthetic-augmented training on the same original held-out test at ratios: {BackgroundColors.CYAN}{[f'{int(r*100)}%' for r in augmentation_ratios]}{Style.RESET_ALL}\n"
+                f"{BackgroundColors.GREEN}Will compare original-only training against synthetic-augmented training on"
+                " the same original held-out test at ratios:"
+                f" {BackgroundColors.CYAN}{[f'{int(r*100)}%' for r in augmentation_ratios]}{Style.RESET_ALL}\n"
             )  # Print augmentation ratios to be evaluated
 
         start_time = datetime.datetime.now()  # Get the start time of the program
 
-        setup_telegram_bot(config=config, start_inbound_listener=True)  # Setup Telegram bot and top-level inbound listener if configured
-        start_message = f"Starting Classifiers Stacking at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"  # Build the isolated startup timestamp notification
+        setup_telegram_bot(
+            config=config, start_inbound_listener=True
+        )  # Setup Telegram bot and top-level inbound listener if configured
+        start_message = (  # Build the isolated startup timestamp notification
+            f"Starting Classifiers Stacking at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"
+        )
         send_telegram_message(TELEGRAM_BOT, start_message)  # Send the startup timestamp as exactly one Telegram message
 
         _exec_mode = config.get("execution", {}).get("execution_mode", "both")  # Retrieve execution mode from config
-        dataset_path_override = config.get("execution", {}).get("dataset_path", None)  # Retrieve CLI --dataset-path override
+        dataset_path_override = config.get("execution", {}).get(
+            "dataset_path", None
+        )  # Retrieve CLI --dataset-path override
 
         if dataset_path_override is not None:  # Verify if CLI dataset path was provided
-            datasets = validate_and_resolve_dataset_path(dataset_path_override, config=config)  # Validate and resolve CLI dataset path into datasets dict
+            datasets = validate_and_resolve_dataset_path(
+                dataset_path_override, config=config
+            )  # Validate and resolve CLI dataset path into datasets dict
         else:  # No CLI override, use config.yaml datasets
             datasets = config.get("dataset", {}).get("datasets", {})  # Get datasets from config
 
-        dataset_names = ", ".join(str(name) for name in datasets.keys())  # Consolidate every resolved dataset name for one startup configuration message
-        dataset_paths = [path for paths in datasets.values() for path in (paths if isinstance(paths, list) else [paths])]  # Flatten resolved dataset paths without changing processing inputs
-        dataset_paths_display = ", ".join(os.path.relpath(str(path)) for path in dataset_paths)  # Format resolved paths consistently with existing startup output
-        configuration_lines = build_telegram_pipeline_summary(config, dataset_path=dataset_paths_display, dataset_name=dataset_names, classification_mode=_exec_mode)  # Build the complete resolved pipeline configuration once
-        configuration_message = "\n".join(configuration_lines)  # Consolidate configuration lines under one device and script prefix
-        send_telegram_message(TELEGRAM_BOT, configuration_message)  # Send all startup configuration as exactly one Telegram message
-        threads_limit = set_threads_limit_based_on_ram(config=config)  # Apply resource limits only after both consolidated startup notifications
+        dataset_names = ", ".join(
+            str(name) for name in datasets.keys()
+        )  # Consolidate every resolved dataset name for one startup configuration message
+        dataset_paths = [
+            path for paths in datasets.values() for path in (paths if isinstance(paths, list) else [paths])
+        ]  # Flatten resolved dataset paths without changing processing inputs
+        dataset_paths_display = ", ".join(
+            os.path.relpath(str(path)) for path in dataset_paths
+        )  # Format resolved paths consistently with existing startup output
+        configuration_lines = build_telegram_pipeline_summary(
+            config, dataset_path=dataset_paths_display, dataset_name=dataset_names, classification_mode=_exec_mode
+        )  # Build the complete resolved pipeline configuration once
+        configuration_message = "\n".join(
+            configuration_lines
+        )  # Consolidate configuration lines under one device and script prefix
+        send_telegram_message(
+            TELEGRAM_BOT, configuration_message
+        )  # Send all startup configuration as exactly one Telegram message
+        threads_limit = set_threads_limit_based_on_ram(
+            config=config
+        )  # Apply resource limits only after both consolidated startup notifications
 
         for dataset_name, paths in datasets.items():  # For each dataset in the datasets dictionary
             dataset_name = str(dataset_name).strip()  # Normalize dataset name by removing leading and trailing spaces
-            paths = [p.strip() if isinstance(p, str) else p for p in paths] if isinstance(paths, list) else paths  # Normalize paths list by stripping each string entry
+            paths = (
+                [p.strip() if isinstance(p, str) else p for p in paths] if isinstance(paths, list) else paths
+            )  # Normalize paths list by stripping each string entry
             process_dataset_paths(dataset_name, paths, config=config)  # Process all paths for this dataset
 
-        finalize_pending_explainability_jobs(config=config, terminate=False)  # Wait for asynchronous explainability artifacts before final program reporting
+        finalize_pending_explainability_jobs(
+            config=config, terminate=False
+        )  # Wait for asynchronous explainability artifacts before final program reporting
         normal_completion = True  # Mark successful explainability finalization before final success reporting.
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(
-            f"\n{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"\n{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output the start and finish times
         print(
             f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
         )  # Output the end of the program message
 
-        send_telegram_message(TELEGRAM_BOT, [f"Finished Classifiers Stacking at {finish_time.strftime('%Y-%m-%d %H:%M:%S')} | Execution time: {calculate_execution_time(start_time, finish_time)}"])  # Send Telegram message indicating finish
-        finalize_memory_watcher(config=config, phase="normal_completion", event_outcome="completed")  # Publish normal watcher terminal phase
-        
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [
+                f"Finished Classifiers Stacking at {finish_time.strftime('%Y-%m-%d %H:%M:%S')} | Execution time:"
+                f" {calculate_execution_time(start_time, finish_time)}"
+            ],
+        )  # Send Telegram message indicating finish
+        finalize_memory_watcher(
+            config=config, phase="normal_completion", event_outcome="completed"
+        )  # Publish normal watcher terminal phase
+
         play_sound_enabled = config.get("sound", {}).get("enabled", True)  # Get play sound flag from config
         if play_sound_enabled:  # If play sound is enabled
-            atexit.register(play_sound, config=config)  # Register the play_sound function to be called when the program finishes
+            atexit.register(
+                play_sound, config=config
+            )  # Register the play_sound function to be called when the program finishes
     except MemoryError as e:  # Handle top-level memory errors with watcher terminal metadata
-        write_memory_phase_event("memory_error", config=config, event_outcome=str(e))  # Publish top-level memory error phase
-        finalize_memory_watcher(config=config, phase="abnormal_completion", event_outcome=f"memory_error:{e}")  # Publish abnormal watcher terminal phase
+        write_memory_phase_event(
+            "memory_error", config=config, event_outcome=str(e)
+        )  # Publish top-level memory error phase
+        finalize_memory_watcher(
+            config=config, phase="abnormal_completion", event_outcome=f"memory_error:{e}"
+        )  # Publish abnormal watcher terminal phase
         print(str(e))  # Print memory error to terminal logs
-        report_stacking_execution_failure("Main memory failure", e, {"execution_mode": config.get("execution", {}).get("execution_mode") if config else None})  # Notify before re-raising top-level memory failure
+        report_stacking_execution_failure(
+            "Main memory failure",
+            e,
+            {"execution_mode": config.get("execution", {}).get("execution_mode") if config else None},
+        )  # Notify before re-raising top-level memory failure
         raise  # Preserve original MemoryError behavior
     except Exception as e:
-        finalize_memory_watcher(config=config, phase="abnormal_completion", event_outcome=str(e))  # Publish abnormal watcher terminal phase
+        finalize_memory_watcher(
+            config=config, phase="abnormal_completion", event_outcome=str(e)
+        )  # Publish abnormal watcher terminal phase
         print(str(e))
-        report_stacking_execution_failure("Main pipeline failure", e, {"execution_mode": config.get("execution", {}).get("execution_mode") if config else None})  # Notify before re-raising top-level pipeline failure
+        report_stacking_execution_failure(
+            "Main pipeline failure",
+            e,
+            {"execution_mode": config.get("execution", {}).get("execution_mode") if config else None},
+        )  # Notify before re-raising top-level pipeline failure
         raise
     finally:  # Always finalize queued explainability work before leaving main
         try:
-            finalize_memory_watcher(config=config, phase="abnormal_completion", event_outcome="leaving_main_without_normal_completion")  # Publish abnormal terminal phase if no earlier terminal event exists
-            finalize_pending_explainability_jobs(config=config, terminate=not normal_completion)  # Finalize or terminate asynchronous explainability work before main exits
+            finalize_memory_watcher(
+                config=config, phase="abnormal_completion", event_outcome="leaving_main_without_normal_completion"
+            )  # Publish abnormal terminal phase if no earlier terminal event exists
+            finalize_pending_explainability_jobs(
+                config=config, terminate=not normal_completion
+            )  # Finalize or terminate asynchronous explainability work before main exits
         finally:
             try:  # Stop only the top-level inbound listener owned by this process
                 if TELEGRAM_BOT is not None:  # Listener exists only when Telegram setup succeeded
@@ -11026,7 +15766,9 @@ def main(config=None):
             except Exception:  # Keep shutdown cleanup from changing pipeline outcome
                 pass  # Preserve original main result
             try:
-                cleanup_tracked_feature_source_directories(config=config)  # Retry exact current-run spill cleanup after every normal, failed, or interrupted execution
+                cleanup_tracked_feature_source_directories(
+                    config=config
+                )  # Retry exact current-run spill cleanup after every normal, failed, or interrupted execution
             finally:
                 retention_lock.close()
 
@@ -11037,13 +15779,21 @@ if __name__ == "__main__":
 
     :return: None
     """
-    
+
     try:  # Protect top-level execution to ensure errors are reported and notified
         cli_args = parse_cli_args()  # Parse command-line arguments into namespace
-        set_runtime_process_name(cli_args.process_name, script_path=__file__)  # Apply immediate CLI or generated htop identity before configuration and logging initialization.
-        config = initialize_config(config_path=cli_args.config, cli_args=cli_args)  # Merge configuration from file and CLI
-        set_runtime_process_name(cli_args.process_name, script_path=__file__, config=config)  # Re-apply with merged config so config.yaml can override only when CLI omitted the process name.
-        CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(cli_args.process_name, script_path=__file__, config=config)  # Preserve one exact resolved runtime title for spawned children.
+        set_runtime_process_name(
+            cli_args.process_name, script_path=__file__
+        )  # Apply immediate CLI or generated htop identity before configuration and logging initialization.
+        config = initialize_config(
+            config_path=cli_args.config, cli_args=cli_args
+        )  # Merge configuration from file and CLI
+        set_runtime_process_name(
+            cli_args.process_name, script_path=__file__, config=config
+        )  # Re-apply with merged config so config.yaml can override only when CLI omitted the process name.
+        CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(
+            cli_args.process_name, script_path=__file__, config=config
+        )  # Preserve one exact resolved runtime title for spawned children.
         if getattr(cli_args, "cache_statistics_only", False):
             if not Path(cli_args.dataset_path).exists():
                 raise ValueError(f"Dataset path does not exist: {cli_args.dataset_path}")
@@ -11051,7 +15801,9 @@ if __name__ == "__main__":
             raise SystemExit(0)  # Reporting never starts training, the watcher or the main logger.
         if getattr(cli_args, "prune_completed_models", None):
             with acquire_model_retention_session_lock(exclusive=True):
-                prune_completed_classifier_models(cli_args.dataset_path, config, apply=cli_args.prune_completed_models == "apply")
+                prune_completed_classifier_models(
+                    cli_args.dataset_path, config, apply=cli_args.prune_completed_models == "apply"
+                )
             raise SystemExit(0)  # Maintenance never starts training or truncates its log.
         initialize_logger(config=config)  # Initialize logger and redirect stdout/stderr to logger
         try:  # Run main and handle user interrupts separately
@@ -11059,7 +15811,9 @@ if __name__ == "__main__":
         except KeyboardInterrupt:  # Handle user-initiated interrupts with friendly notification
             try:  # Attempt graceful interrupt notification and cleanup
                 print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt
-                send_telegram_message(TELEGRAM_BOT, ["Stacking pipeline interrupted by user (KeyboardInterrupt)"])  # Notify via Telegram about interrupt
+                send_telegram_message(
+                    TELEGRAM_BOT, ["Stacking pipeline interrupted by user (KeyboardInterrupt)"]
+                )  # Notify via Telegram about interrupt
             except Exception:  # Ignore failures sending interrupt notification to avoid masking the interrupt
                 pass  # No-op on notification failure
             try:  # Best-effort logger flush/close during interrupt handling
@@ -11070,11 +15824,22 @@ if __name__ == "__main__":
                 pass  # Continue to re-raise the interrupt
             raise  # Re-raise KeyboardInterrupt to preserve original exit semantics
     except BaseException as e:  # Catch everything (including SystemExit) and report
-        if isinstance(e, SystemExit) and getattr(e, "code", None) in (None, 0):  # Preserve expected successful CLI exits without error notification
+        if isinstance(e, SystemExit) and getattr(e, "code", None) in (
+            None,
+            0,
+        ):  # Preserve expected successful CLI exits without error notification
             raise  # Re-raise normal SystemExit success
         try:  # Try to log and notify about the fatal error
             print(f"Fatal error: {e}")  # Print the exception message to terminal for visibility
-            report_stacking_execution_failure("Module entry-point failure", e, {"execution_mode": config.get("execution", {}).get("execution_mode") if "config" in locals() and config else None})  # Notify before re-raising module-level failure
+            report_stacking_execution_failure(
+                "Module entry-point failure",
+                e,
+                {
+                    "execution_mode": (
+                        config.get("execution", {}).get("execution_mode") if "config" in locals() and config else None
+                    )
+                },
+            )  # Notify before re-raising module-level failure
         except Exception:  # If notification fails, attempt to print traceback to stderr as fallback
             try:  # Attempt fallback traceback printing for diagnostics
                 traceback.print_exc()  # Print full traceback to stderr as a fallback notification

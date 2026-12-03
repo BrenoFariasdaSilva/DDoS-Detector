@@ -72,8 +72,13 @@ def repeated_groups(rows: list[dict]) -> dict:
         run = row["experiment_run"]
         scope = context(row)
         # Unknown evaluation context is not evidence of cross-run equivalence.
-        key = (row["cache_family"], row["cache_identity"], scope if scope is not None else ("unknown", run),
-               text(row.get("model")), text(row.get("classifier_type")))
+        key = (
+            row["cache_family"],
+            row["cache_identity"],
+            scope if scope is not None else ("unknown", run),
+            text(row.get("model")),
+            text(row.get("classifier_type")),
+        )
         group = grouped.setdefault(key, {"representative": row, "runs": set(), "run_rows": {}})
         group["runs"].add(run)
         group["run_rows"][run] = row
@@ -85,8 +90,18 @@ def run_deltas(groups: dict) -> list[dict]:
     output = []
     for group in groups.values():
         for (first, before), (second, after) in combinations(sorted(group["run_rows"].items()), 2):
-            row = {key: before.get(key) for key in ("cache_family", "dataset", "cache_identity", "model",
-                                                   "classifier_type", "cv_method", "n_samples_test")}
+            row = {
+                key: before.get(key)
+                for key in (
+                    "cache_family",
+                    "dataset",
+                    "cache_identity",
+                    "model",
+                    "classifier_type",
+                    "cv_method",
+                    "n_samples_test",
+                )
+            }
             row.update(baseline_run=first, experiment_run=second)
             for metric in METRICS:
                 left, right = metric_value(before, metric), metric_value(after, metric)
@@ -174,12 +189,38 @@ def matched_pairs(rows: list[dict], dimension: str) -> list[dict]:
             if pair is None:
                 continue
             left, right = pair
-            output = dict(zip(("experiment_run", "cache_family", "dataset", "execution_mode", "cv_method",
-                               "n_samples_test", "attack_scope"), key[:7]))
-            output.update(baseline=level(left, dimension), candidate=level(right, dimension),
-                          baseline_identity=left["cache_identity"], candidate_identity=right["cache_identity"])
-            for name in ("feature_set", "model_name", "hyperparameter_mode", "experiment_mode", "augmentation_ratio",
-                         "n_samples_train", "n_features", "features_list", "hyperparameters", "Hardware"):
+            output = dict(
+                zip(
+                    (
+                        "experiment_run",
+                        "cache_family",
+                        "dataset",
+                        "execution_mode",
+                        "cv_method",
+                        "n_samples_test",
+                        "attack_scope",
+                    ),
+                    key[:7],
+                )
+            )
+            output.update(
+                baseline=level(left, dimension),
+                candidate=level(right, dimension),
+                baseline_identity=left["cache_identity"],
+                candidate_identity=right["cache_identity"],
+            )
+            for name in (
+                "feature_set",
+                "model_name",
+                "hyperparameter_mode",
+                "experiment_mode",
+                "augmentation_ratio",
+                "n_samples_train",
+                "n_features",
+                "features_list",
+                "hyperparameters",
+                "Hardware",
+            ):
                 output[f"baseline_{name}"] = left.get(name)
                 output[f"candidate_{name}"] = right.get(name)
             for field in ("features_list", "hyperparameters", "n_samples_train", "Hardware"):
@@ -197,18 +238,32 @@ def matched_pairs(rows: list[dict], dimension: str) -> list[dict]:
 def paired_summary(pairs: list[dict]) -> list[dict]:
     """Summarize each exact contrast across matched runs, not pooled unlike experiments."""
     groups = defaultdict(list)
-    fields = ("cache_family", "dataset", "execution_mode", "cv_method", "n_samples_test", "attack_scope",
-              "baseline", "candidate", "baseline_identity", "candidate_identity")
+    fields = (
+        "cache_family",
+        "dataset",
+        "execution_mode",
+        "cv_method",
+        "n_samples_test",
+        "attack_scope",
+        "baseline",
+        "candidate",
+        "baseline_identity",
+        "candidate_identity",
+    )
     for pair in pairs:
         groups[tuple(pair[field] for field in fields)].append(pair)
     results = []
     for key, members in groups.items():
         for metric in METRICS:
-            values = [(pair["experiment_run"], pair[f"delta_{metric}"]) for pair in members
-                      if pair[f"delta_{metric}"] is not None]
+            values = [
+                (pair["experiment_run"], pair[f"delta_{metric}"])
+                for pair in members
+                if pair[f"delta_{metric}"] is not None
+            ]
             result = dict(zip(fields, key))
-            result.update(metric=metric, matched_runs=",".join(str(run) for run in sorted({p["experiment_run"]
-                                                                                           for p in members})))
+            result.update(
+                metric=metric, matched_runs=",".join(str(run) for run in sorted({p["experiment_run"] for p in members}))
+            )
             result.update(calculate_metric_statistics(values, DIRECTIONS[metric]))
             results.append(result)
     return results
@@ -221,6 +276,7 @@ def rankings(rows: list[dict]) -> list[dict]:
         groups[factor_key(row, "Classifiers")].append(row)
     ranked = []
     for key, members in groups.items():
+
         def order(row):
             f1 = metric_value(row, "weighted_f1_score")
             acc = metric_value(row, "accuracy")

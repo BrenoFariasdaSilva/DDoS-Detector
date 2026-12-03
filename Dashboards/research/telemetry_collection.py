@@ -20,9 +20,7 @@ def telemetry_collection(documents, kind):
             raise ValueError("Missing or duplicate event identity")
         ids.add(event)
         if kind == "ga":
-            if not {"generation", "state_id", "population_count", "members"}.issubset(
-                raw
-            ):
+            if not {"generation", "state_id", "population_count", "members"}.issubset(raw):
                 raise ValueError("Not a GA population event")
             batch = raw.get("evaluation_batch") or {}
             records.append(

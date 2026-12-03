@@ -22,11 +22,7 @@ def explainability_analyses(frame, raw=None):
     if not methods:
         return []
     data = frame[["feature", *methods]].copy()
-    data[methods] = (
-        data[methods]
-        .apply(pd.to_numeric, errors="coerce")
-        .replace([np.inf, -np.inf], np.nan)
-    )
+    data[methods] = data[methods].apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan)
     output = [
         Analysis(
             f"Feature importance — {metric}",

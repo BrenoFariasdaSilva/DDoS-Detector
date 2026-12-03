@@ -37,20 +37,12 @@ def hpo_analyses(frame, raw=None):
         if group.trial_hash.duplicated().any():
             continue  # Conflicting or duplicate trial evidence is not a repeated trial.
         group["recorded_trial"] = range(1, len(group) + 1)
-        valid = group[
-            group.f1_score.between(0, 1) & group.timestamp_full.notna()
-        ].copy()
+        valid = group[group.f1_score.between(0, 1) & group.timestamp_full.notna()].copy()
         valid["best_observed_f1"] = valid.f1_score.cummax()
         if "elapsed_time_s" in valid:
-            valid["elapsed_time_s"] = pd.to_numeric(
-                valid.elapsed_time_s, errors="coerce"
-            )
+            valid["elapsed_time_s"] = pd.to_numeric(valid.elapsed_time_s, errors="coerce")
             seconds = valid.elapsed_time_s
-            if (
-                seconds.notna().all()
-                and (seconds >= 0).all()
-                and (seconds < float("inf")).all()
-            ):
+            if seconds.notna().all() and (seconds >= 0).all() and (seconds < float("inf")).all():
                 valid["cumulative_recorded_seconds"] = seconds.cumsum()
         label = f"{context} [{index}]"
         result.append(
@@ -72,11 +64,7 @@ def hpo_analyses(frame, raw=None):
                 "scatter",
             )
         )
-        result.append(
-            Analysis(
-                f"Best observed parameters — {label}", valid.nlargest(1, "f1_score")
-            )
-        )
+        result.append(Analysis(f"Best observed parameters — {label}", valid.nlargest(1, "f1_score")))
         if "elapsed_time_s" in valid:
             result.append(
                 Analysis(
@@ -122,7 +110,10 @@ def hpo_analyses(frame, raw=None):
                         effects,
                         "parameter",
                         "eta_squared",
-                        note="Unadjusted observed association among replicated values; confounding and adaptive search remain. Not Optuna fANOVA or causal importance.",
+                        note=(
+                            "Unadjusted observed association among replicated values; confounding and adaptive search"
+                            " remain. Not Optuna fANOVA or causal importance."
+                        ),
                     )
                 )
             for parameter, observations in table.groupby("parameter"):

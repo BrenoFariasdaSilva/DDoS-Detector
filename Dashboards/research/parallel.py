@@ -10,9 +10,7 @@ def parallel_dimensions(frame):
         levels = sorted(frame[column].unique())
         # Keep the chart readable without silently truncating categories.
         if len(levels) > 50:
-            raise ValueError(
-                "Too many parameter levels for parallel coordinates; narrow the cohort"
-            )
+            raise ValueError("Too many parameter levels for parallel coordinates; narrow the cohort")
         codes = {value: index for index, value in enumerate(levels)}
         dimensions.append(
             {
@@ -22,9 +20,7 @@ def parallel_dimensions(frame):
                 "ticktext": levels,
             }
         )
-    dimensions.append(
-        {"label": "F1", "values": frame.f1_score.tolist(), "range": [0, 1]}
-    )
+    dimensions.append({"label": "F1", "values": frame.f1_score.tolist(), "range": [0, 1]})
     return dimensions
 
 

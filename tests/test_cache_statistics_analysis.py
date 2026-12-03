@@ -9,70 +9,114 @@ import pytest
 from utils.stacking import run_metrics, statistics_analysis as analysis
 
 
-def row(run=1, *, family='CACHE-A.csv', model='RF', feature='Full Features', hp='default', ratio=0.0,
-        f1=0.8, accuracy=0.9, dataset='A', test_count=100, attack='["DDoS"]', mode=None):
+def row(
+    run=1,
+    *,
+    family='CACHE-A.csv',
+    model='RF',
+    feature='Full Features',
+    hp='default',
+    ratio=0.0,
+    f1=0.8,
+    accuracy=0.9,
+    dataset='A',
+    test_count=100,
+    attack='["DDoS"]',
+    mode=None,
+):
     """Build one normalized cache row with a production-shaped identity."""
     mode = mode or (analysis.AUGMENTED if ratio else analysis.ORIGINAL)
     source = 'Original' if not ratio else f'TrainingAugmented@{int(ratio * 100)}%'
     identity = ('separate_files', source, mode, str(ratio), attack, hp, feature, model)
-    return dict(cache_family=family, experiment_run=run, cache_identity=json.dumps(identity),
-                dataset=dataset, execution_mode='separate_files', cv_method='split', n_samples_test=test_count,
-                model_name=model, model=model, classifier_type='Individual', feature_set=feature,
-                hyperparameter_mode=hp, experiment_mode=mode, augmentation_ratio=ratio,
-                weighted_f1_score=f1, accuracy=accuracy, elapsed_time_s=10 + ratio)
+    return dict(
+        cache_family=family,
+        experiment_run=run,
+        cache_identity=json.dumps(identity),
+        dataset=dataset,
+        execution_mode='separate_files',
+        cv_method='split',
+        n_samples_test=test_count,
+        model_name=model,
+        model=model,
+        classifier_type='Individual',
+        feature_set=feature,
+        hyperparameter_mode=hp,
+        experiment_mode=mode,
+        augmentation_ratio=ratio,
+        weighted_f1_score=f1,
+        accuracy=accuracy,
+        elapsed_time_s=10 + ratio,
+    )
 
 
-@pytest.mark.parametrize('dimension,changes,count', [
-    ('Augmentation', {'ratio': .5}, 1),
-    ('Augmentation_Ratios', {'ratio': .75}, 0),
-    ('Hyperparameters', {'hp': 'optimized'}, 1),
-    ('Feature_Selection', {'feature': 'GA Features'}, 1),
-    ('Classifiers', {'model': 'LR'}, 1),
-])
+@pytest.mark.parametrize(
+    'dimension,changes,count',
+    [
+        ('Augmentation', {'ratio': 0.5}, 1),
+        ('Augmentation_Ratios', {'ratio': 0.75}, 0),
+        ('Hyperparameters', {'hp': 'optimized'}, 1),
+        ('Feature_Selection', {'feature': 'GA Features'}, 1),
+        ('Classifiers', {'model': 'LR'}, 1),
+    ],
+)
 def test_one_factor(dimension, changes, count):
-    pairs = analysis.matched_pairs([row(), row(f1=.9, **changes)], dimension)
+    pairs = analysis.matched_pairs([row(), row(f1=0.9, **changes)], dimension)
     assert len(pairs) == count
     if pairs:
-        assert abs(pairs[0]['delta_weighted_f1_score']) == pytest.approx(.1)
+        assert abs(pairs[0]['delta_weighted_f1_score']) == pytest.approx(0.1)
 
 
 def test_augmented_ratios_and_historical_test_exclusion():
-    pairs = analysis.matched_pairs([row(ratio=.75), row(ratio=.25), row(ratio=1, mode='augmented_testing')],
-                                 'Augmentation_Ratios')
+    pairs = analysis.matched_pairs(
+        [row(ratio=0.75), row(ratio=0.25), row(ratio=1, mode='augmented_testing')], 'Augmentation_Ratios'
+    )
     assert len(pairs) == 1
     assert pairs[0]['baseline'] == 'Augmented 0.25'
     assert pairs[0]['candidate'] == 'Augmented 0.75'
 
 
-@pytest.mark.parametrize('change', [dict(run=2), dict(dataset='B'), dict(family='CACHE-B.csv'),
-                                   dict(test_count=101), dict(attack='["other"]'), dict(hp='optimized'),
-                                   dict(feature='PCA Components'), dict(model='LR')])
+@pytest.mark.parametrize(
+    'change',
+    [
+        dict(run=2),
+        dict(dataset='B'),
+        dict(family='CACHE-B.csv'),
+        dict(test_count=101),
+        dict(attack='["other"]'),
+        dict(hp='optimized'),
+        dict(feature='PCA Components'),
+        dict(model='LR'),
+    ],
+)
 def test_augmentation_does_not_cross_context(change):
-    assert not analysis.matched_pairs([row(), row(ratio=.5, **change)], 'Augmentation')
+    assert not analysis.matched_pairs([row(), row(ratio=0.5, **change)], 'Augmentation')
 
 
 @pytest.mark.parametrize('bad', [float('nan'), float('inf'), -1, 2, None, 'bad'])
 def test_invalid_scores_not_imputed(bad):
-    pair = analysis.matched_pairs([row(f1=bad), row(ratio=.5)], 'Augmentation')[0]
+    pair = analysis.matched_pairs([row(f1=bad), row(ratio=0.5)], 'Augmentation')[0]
     assert pair['delta_weighted_f1_score'] is None
     assert pair['delta_accuracy'] == 0
 
 
 def test_matched_summary_uses_only_paired_runs():
-    rows = [row(1), row(1, ratio=.5, f1=.9), row(2), row(2, ratio=.5, f1=.7), row(3)]
+    rows = [row(1), row(1, ratio=0.5, f1=0.9), row(2), row(2, ratio=0.5, f1=0.7), row(3)]
     pairs = analysis.matched_pairs(rows, 'Augmentation')
     summary = next(item for item in analysis.paired_summary(pairs) if item['metric'] == 'weighted_f1_score')
     assert summary['matched_runs'] == '1,2'
     assert summary['Sample Count'] == 2
     assert summary['Mean'] == pytest.approx(0)
-    assert summary['Standard Deviation'] == pytest.approx(.141421356)
+    assert summary['Standard Deviation'] == pytest.approx(0.141421356)
 
 
 def test_rankings_are_run_local_and_missing_last():
-    rows = [row(model='A'), row(model='B', f1=.9), row(model='C', f1=None), row(2, model='A')]
+    rows = [row(model='A'), row(model='B', f1=0.9), row(model='C', f1=None), row(2, model='A')]
     ranked = analysis.rankings(rows)
     assert [(r['experiment_run'], r['model_name'], r['cohort_rank']) for r in ranked] == [
-        (1, 'B', 1), (1, 'A', 2), (1, 'C', None), (2, 'A', 1),
+        (1, 'B', 1),
+        (1, 'A', 2),
+        (1, 'C', None),
+        (2, 'A', 1),
     ]
 
 
@@ -81,8 +125,11 @@ def test_legacy_and_backup_union_primary_wins(tmp_path):
     cache.mkdir()
     legacy = cache / 'CACHE-A.csv'
     primary = cache / 'CACHE-A_Run_1.csv'
-    for path, models in ((legacy, ['legacy', 'same']), (primary, ['same', 'new']),
-                         (cache / (primary.name + '.bak'), ['backup', 'same'])):
+    for path, models in (
+        (legacy, ['legacy', 'same']),
+        (primary, ['same', 'new']),
+        (cache / (primary.name + '.bak'), ['backup', 'same']),
+    ):
         pd.DataFrame({'model_name': models, 'source': path.name}).to_csv(path, index=False)
     (cache / (primary.name + '.lock')).touch()
     records = run_metrics.discover_logical_cache_runs(cache)
@@ -97,7 +144,12 @@ def test_legacy_and_backup_union_primary_wins(tmp_path):
 
     statuses = []
     snapshot = run_metrics.read_logical_cache_dataframe(
-        records[0], {}, read, merge, lambda *args, **kwargs: nullcontext(), on_source=statuses.append,
+        records[0],
+        {},
+        read,
+        merge,
+        lambda *args, **kwargs: nullcontext(),
+        on_source=statuses.append,
     )
     assert set(snapshot.model_name) == {'legacy', 'same', 'backup', 'new'}
     assert snapshot.loc[snapshot.model_name == 'same', 'source'].item() == primary.name
@@ -121,15 +173,15 @@ def test_single_run_summary_is_available_without_fabricated_uncertainty():
     assert run_metrics.build_summary_rows(groups) == []
     summary = run_metrics.build_summary_rows(groups, minimum_runs=1, include_family=True)[0]
     assert summary['cache_family'] == raw['cache_family']
-    assert summary['Weighted F1-Score Mean'] == .8
+    assert summary['Weighted F1-Score Mean'] == 0.8
     assert summary['Weighted F1-Score Standard Deviation'] == ''
 
 
 def test_cross_run_context_changes_are_not_pooled():
-    rows = [row(1), row(2, f1=.9), row(3, test_count=101), row(4, dataset='B'), row(5, dataset='')]
+    rows = [row(1), row(2, f1=0.9), row(3, test_count=101), row(4, dataset='B'), row(5, dataset='')]
     groups = analysis.repeated_groups(rows)
     assert sorted(len(group['runs']) for group in groups.values()) == [1, 1, 1, 2]
     pairs = analysis.run_deltas(groups)
     assert len(pairs) == 1
     assert pairs[0]['baseline_run'] == 1 and pairs[0]['experiment_run'] == 2
-    assert pairs[0]['delta_weighted_f1_score'] == pytest.approx(.1)
+    assert pairs[0]['delta_weighted_f1_score'] == pytest.approx(0.1)

@@ -9,4 +9,5 @@ def test_budget_and_scoped_executor():
     with experiments([], cpu_workers=2):
         assert 1 <= audit_workers() <= 2
     assert audit_workers() == 1
-    with pytest.raises(ValueError): bounded_cpu_budget(0)
+    with pytest.raises(ValueError):
+        bounded_cpu_budget(0)

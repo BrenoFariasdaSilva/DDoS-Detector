@@ -13,7 +13,8 @@ def extract_attack_label_from_path(file_path, *, BackgroundColors, Path, Style, 
     """
 
     verbose_output(
-        f"{BackgroundColors.GREEN}Extracting attack label from path: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Extracting attack label from path:"
+        f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
     )  # Output the verbose message
 
     file_path_obj = Path(file_path)  # Create Path object from file path string

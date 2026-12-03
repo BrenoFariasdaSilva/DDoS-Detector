@@ -12,7 +12,7 @@ def get_dataset_name(input_path: str) -> str:
     """Return the first component following /Datasets/, or the basename."""
     datasets_pos = input_path.find("/Datasets/")
     if datasets_pos != -1:
-        after_datasets = input_path[datasets_pos + len("/Datasets/"):]
+        after_datasets = input_path[datasets_pos + len("/Datasets/") :]
         next_slash = after_datasets.find("/")
         if next_slash != -1:
             return after_datasets[:next_slash]
@@ -21,16 +21,17 @@ def get_dataset_name(input_path: str) -> str:
 
 
 def get_hardware_specifications(
-    psutil: Any, platform: Any = platform, subprocess: Any = subprocess,
-    *, optional_psutil: bool = False,
+    psutil: Any,
+    platform: Any = platform,
+    subprocess: Any = subprocess,
+    *,
+    optional_psutil: bool = False,
 ) -> dict[str, Any]:
     """Collect the historical CPU, physical-core, RAM and OS metadata."""
     system = platform.system()
     try:
         if system == "Windows":
-            out = subprocess.check_output("wmic cpu get Name", shell=True).decode(
-                errors="ignore"
-            )
+            out = subprocess.check_output("wmic cpu get Name", shell=True).decode(errors="ignore")
             cpu_model = out.strip().split("\n")[1].strip()
         elif system == "Linux":
             cpu_model = "Unknown"
@@ -76,8 +77,7 @@ def current_hardware(specifications_provider=None) -> str | None:
         return None
 
 
-def annotate_hardware(frame: Any, *, column: str = "Hardware",
-                      specifications_provider=None) -> Any:
+def annotate_hardware(frame: Any, *, column: str = "Hardware", specifications_provider=None) -> Any:
     """Annotate a newly produced table without changing its scientific data.
 
     An existing column (including unknown historical values) is authoritative.
@@ -87,8 +87,9 @@ def annotate_hardware(frame: Any, *, column: str = "Hardware",
     if column in frame.columns:
         return frame
     output = frame.copy()
-    position = (output.columns.get_loc("elapsed_time_s") + 1
-                if "elapsed_time_s" in output.columns else len(output.columns))
+    position = (
+        output.columns.get_loc("elapsed_time_s") + 1 if "elapsed_time_s" in output.columns else len(output.columns)
+    )
     output.insert(position, column, current_hardware(specifications_provider))
     return output
 
@@ -98,7 +99,8 @@ class HardwareSchemaError(ValueError):
 
 
 def result_hardware_header(
-    columns: list[str], preferred: str = "Hardware",
+    columns: list[str],
+    preferred: str = "Hardware",
 ) -> tuple[list[str], str]:
     """Retain the native schema or add its missing hardware field.
 
@@ -111,16 +113,14 @@ def result_hardware_header(
         raise HardwareSchemaError("Result header has multiple hardware columns")
     if aliases:
         return header, aliases[0]
-    position = (header.index("elapsed_time_s") + 1
-                if "elapsed_time_s" in header else len(header))
+    position = header.index("elapsed_time_s") + 1 if "elapsed_time_s" in header else len(header)
     header.insert(position, preferred)
     return header, preferred
 
 
 def align_hardware_column(frame: Any, column: str) -> Any:
     """Match historical hardware capitalization to the configured result header."""
-    aliases = [name for name in frame.columns
-               if isinstance(name, str) and name.casefold() == "hardware"]
+    aliases = [name for name in frame.columns if isinstance(name, str) and name.casefold() == "hardware"]
     if len(aliases) > 1:
         raise HardwareSchemaError("Result data has multiple hardware columns")
     if aliases and aliases[0] != column:

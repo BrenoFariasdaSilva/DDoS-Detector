@@ -40,9 +40,7 @@ class SequentialCombinedScheduleTests(unittest.TestCase):
                 groups[("Full Features", False, None)][1],
                 groups[("Full Features", False, None)][0],
             ]
-            groups[("Full Features", True, 0.25)][:] = list(
-                reversed(groups[("Full Features", True, 0.25)])
-            )
+            groups[("Full Features", True, 0.25)][:] = list(reversed(groups[("Full Features", True, 0.25)]))
 
         with mock.patch.object(
             stacking, "sort_pending_feature_process_tasks_by_elapsed_time", side_effect=fake_runtime_sort
@@ -71,9 +69,7 @@ class SequentialCombinedScheduleTests(unittest.TestCase):
             ],
         )
         self.assertEqual(set(ordered), original_tuples)
-        self.assertEqual(
-            {item["classifier_name"]: item["global_id"] for item in tasks}, original_ids
-        )
+        self.assertEqual({item["classifier_name"]: item["global_id"] for item in tasks}, original_ids)
 
     def test_disabled_runtime_sort_keeps_stable_pending_order(self):
         pending = {
@@ -85,9 +81,7 @@ class SequentialCombinedScheduleTests(unittest.TestCase):
         stacking.sort_pending_feature_process_tasks_by_elapsed_time(
             pending, {}, {"config": {"stacking": {"sort_pending_by_elapsed_time": False}}}
         )
-        self.assertEqual(
-            [item["classifier_name"] for item in pending["Full Features"]], ["Second", "First"]
-        )
+        self.assertEqual([item["classifier_name"] for item in pending["Full Features"]], ["Second", "First"])
 
 
 if __name__ == "__main__":

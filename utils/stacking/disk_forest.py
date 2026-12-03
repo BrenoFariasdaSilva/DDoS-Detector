@@ -4,6 +4,7 @@ The estimator is still sklearn's RandomForestClassifier. Only the storage of
 completed trees changes. Each tree is serialized independently, and prediction
 uses sklearn's ordinary ordered probability averaging with n_jobs=1.
 """
+
 from collections.abc import Sequence
 import copy
 import errno
@@ -13,7 +14,6 @@ import zipfile
 
 from joblib import dump, load
 from sklearn.ensemble import RandomForestClassifier
-
 
 _BUNDLE = "forest-bundle.joblib"
 

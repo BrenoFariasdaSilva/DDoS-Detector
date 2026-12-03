@@ -23,10 +23,7 @@ def normalize_hardware(value):
     cores, ram = finite_number(data.get("cores")), finite_number(data.get("ram_gb"))
     if cores is None or not cores.is_integer() or cores <= 0 or ram is None or ram <= 0:
         return {}
-    if not all(
-        isinstance(data.get(key), str) and data[key].strip()
-        for key in ("cpu_model", "os")
-    ):
+    if not all(isinstance(data.get(key), str) and data[key].strip() for key in ("cpu_model", "os")):
         return {}
     return {
         "cpu_model": data["cpu_model"].strip(),

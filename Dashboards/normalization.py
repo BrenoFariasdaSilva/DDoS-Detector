@@ -5,9 +5,7 @@ import re
 import pandas as pd
 from Dashboards.research.metric_validation import metric_number
 
-DESCRIPTOR_COUNTS = frozenset(
-    {"Number of Samples", "Number of Features", "Number of Labels"}
-)
+DESCRIPTOR_COUNTS = frozenset({"Number of Samples", "Number of Features", "Number of Labels"})
 
 
 def normalize_frame(frame: pd.DataFrame, producer: str) -> pd.DataFrame:
@@ -18,8 +16,7 @@ def normalize_frame(frame: pd.DataFrame, producer: str) -> pd.DataFrame:
             result[column] = result[column].map(
                 lambda value: (
                     value.replace(",", "")
-                    if isinstance(value, str)
-                    and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
+                    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
                     else value
                 )
             )

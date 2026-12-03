@@ -1,4 +1,5 @@
 """Shared nonrecursive file discovery with caller-owned filtering and diagnostics."""
+
 from __future__ import annotations
 
 import os
@@ -6,9 +7,16 @@ from collections.abc import Callable
 from typing import Any
 
 
-def discover_files(directory: str, extension: str, match_names: set | None,
-                   ignored: Callable[[str, str], bool], on_ignore: Callable[[str], Any],
-                   on_skip: Callable[[str], Any], *, filesystem: Any = os) -> list[str]:
+def discover_files(
+    directory: str,
+    extension: str,
+    match_names: set | None,
+    ignored: Callable[[str, str], bool],
+    on_ignore: Callable[[str], Any],
+    on_skip: Callable[[str], Any],
+    *,
+    filesystem: Any = os,
+) -> list[str]:
     """Return sorted paths; retain ignore-before-isfile and extension matching order."""
     files = []
     for item in filesystem.listdir(directory):

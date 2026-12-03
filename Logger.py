@@ -37,15 +37,18 @@ Assumptions:
     - The log file will contain cleaned, human-readable text (no ANSI codes).
     - The logger is safe for short-lived scripts and long-running processes.
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
 
 
 import os  # For interacting with the filesystem
+
 if os.name == "nt":
     import msvcrt  # Windows byte-range locks
 else:
@@ -58,8 +61,12 @@ from zoneinfo import ZoneInfo  # Resolve the standard-library São Paulo timezon
 
 # Regex Constants:
 ANSI_ESCAPE_REGEX = re.compile(r"\x1B\[[0-9;]*[a-zA-Z]")  # Pattern to remove ANSI colors
-LEADING_ANSI_ESCAPE_REGEX = re.compile(r"^(?:\x1B\[[0-9;]*[a-zA-Z])+")  # Preserve leading terminal controls before the visible timestamp
-LOG_TIMESTAMP_PREFIX_REGEX = re.compile(r"^\d{2}/\d{2}/\d{4} - \d{2}h\d{2}m\d{2}s: ")  # Recognize the exact durable timestamp prefix
+LEADING_ANSI_ESCAPE_REGEX = re.compile(
+    r"^(?:\x1B\[[0-9;]*[a-zA-Z])+"
+)  # Preserve leading terminal controls before the visible timestamp
+LOG_TIMESTAMP_PREFIX_REGEX = re.compile(
+    r"^\d{2}/\d{2}/\d{4} - \d{2}h\d{2}m\d{2}s: "
+)  # Recognize the exact durable timestamp prefix
 LOG_TIMESTAMP_FORMAT = "%d/%m/%Y - %Hh%Mm%Ss: "
 SAO_PAULO_TIMEZONE_NAME = "America/Sao_Paulo"  # Define the explicit Brazilian runtime log timezone
 
@@ -79,7 +86,9 @@ class Logger:
     :param clean: If True, truncate the log file on init; otherwise append.
     """
 
-    def __init__(self, logfile_path, clean=False, timestamp_timezone=None, timestamp_now=None):  # Initialize optional per-record timezone formatting
+    def __init__(
+        self, logfile_path, clean=False, timestamp_timezone=None, timestamp_now=None
+    ):  # Initialize optional per-record timezone formatting
         """
         Initialize the Logger.
 
@@ -96,7 +105,9 @@ class Logger:
         if parent and not os.path.exists(parent):  # Create parent directories if needed
             os.makedirs(parent, exist_ok=True)  # Safe creation
 
-        self.logfile = open(logfile_path, "a+", encoding="utf-8")  # Keep every process descriptor append-only so stale offsets cannot overwrite records
+        self.logfile = open(
+            logfile_path, "a+", encoding="utf-8"
+        )  # Keep every process descriptor append-only so stale offsets cannot overwrite records
         if clean:  # Reset prior run contents before concurrent writers exist
             self.logfile.seek(0)  # Position the initial coordinator descriptor for truncation
             self.logfile.truncate()  # Clear prior run contents while retaining append-only writes
@@ -107,8 +118,12 @@ class Logger:
                 self._lockfile.write(b"\0")
                 self._lockfile.flush()
         self.is_tty = sys.stdout.isatty()  # Verify if stdout is a TTY
-        self.timestamp_zone = ZoneInfo(str(timestamp_timezone)) if timestamp_timezone is not None else None  # Resolve the explicit timezone once per logger instance
-        self.timestamp_now = timestamp_now if timestamp_now is not None else datetime.now  # Use an injectable timezone-aware emission clock
+        self.timestamp_zone = (
+            ZoneInfo(str(timestamp_timezone)) if timestamp_timezone is not None else None
+        )  # Resolve the explicit timezone once per logger instance
+        self.timestamp_now = (
+            timestamp_now if timestamp_now is not None else datetime.now
+        )  # Use an injectable timezone-aware emission clock
         self._pending = ""  # Buffer partial print messages until the terminating newline arrives
         self._thread_lock = threading.RLock()  # Synchronize pending fragments and explicit flushes between threads
 
@@ -123,18 +138,30 @@ class Logger:
 
         if self.timestamp_zone is None:  # Preserve callers that do not opt into timestamp formatting
             return message  # Return the original record unchanged
-        emitted_at = self.timestamp_now(self.timestamp_zone)  # Obtain the current explicit-zone time when the record is emitted
+        emitted_at = self.timestamp_now(
+            self.timestamp_zone
+        )  # Obtain the current explicit-zone time when the record is emitted
         timestamp_prefix = emitted_at.strftime(LOG_TIMESTAMP_FORMAT)  # Format the exact zero-padded Brazilian timestamp
         formatted_lines = []  # Collect physical lines while preserving original line endings
         for line in message.splitlines(keepends=True):  # Format every physical line in one locked logical record
-            leading_match = LEADING_ANSI_ESCAPE_REGEX.match(line)  # Locate leading terminal controls such as screen clearing and colors
-            leading_ansi = leading_match.group(0) if leading_match is not None else ""  # Preserve leading terminal controls before visible output
-            visible_line = line[len(leading_ansi):]  # Read record content after leading terminal controls
-            clean_visible_line = ANSI_ESCAPE_REGEX.sub("", visible_line)  # Normalize content before duplicate-prefix detection
-            if not clean_visible_line.strip() or LOG_TIMESTAMP_PREFIX_REGEX.match(clean_visible_line):  # Preserve blank lines and already timestamped records
+            leading_match = LEADING_ANSI_ESCAPE_REGEX.match(
+                line
+            )  # Locate leading terminal controls such as screen clearing and colors
+            leading_ansi = (
+                leading_match.group(0) if leading_match is not None else ""
+            )  # Preserve leading terminal controls before visible output
+            visible_line = line[len(leading_ansi) :]  # Read record content after leading terminal controls
+            clean_visible_line = ANSI_ESCAPE_REGEX.sub(
+                "", visible_line
+            )  # Normalize content before duplicate-prefix detection
+            if not clean_visible_line.strip() or LOG_TIMESTAMP_PREFIX_REGEX.match(
+                clean_visible_line
+            ):  # Preserve blank lines and already timestamped records
                 formatted_lines.append(line)  # Keep the physical line unchanged
             else:  # Prefix one previously untimestamped non-empty physical line
-                formatted_lines.append(f"{leading_ansi}{timestamp_prefix}{visible_line}")  # Place terminal controls before the visible timestamp without duplicating content
+                formatted_lines.append(
+                    f"{leading_ansi}{timestamp_prefix}{visible_line}"
+                )  # Place terminal controls before the visible timestamp without duplicating content
         return "".join(formatted_lines)  # Return one complete formatted record for locked output
 
     def _emit_line(self, line):  # Write one complete log line atomically across processes
@@ -204,7 +231,9 @@ class Logger:
         with self._thread_lock:  # Prevent local threads from interleaving message fragments
             self._pending += out  # Append this fragment to the current partial physical line
             while "\n" in self._pending:  # Emit every complete line found in the buffer
-                line, self._pending = self._pending.split("\n", 1)  # Separate the first complete line and remaining fragment
+                line, self._pending = self._pending.split(
+                    "\n", 1
+                )  # Separate the first complete line and remaining fragment
                 self._emit_line(line + "\n")  # Atomically emit one complete line across processes
 
     def flush(self):  # Finish any incomplete output and flush the log file

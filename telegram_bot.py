@@ -50,9 +50,11 @@ Assumptions & Notes:
     - Bot must be added to the chat and have send message permissions
     - Sound notification is optional and follows project conventions
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -80,7 +82,6 @@ from dotenv import load_dotenv  # For loading .env file
 from telegram import Bot  # For Telegram bot operations
 from telegram.error import BadRequest, RetryAfter  # For handling Telegram errors
 
-
 # Telegram Configuration:
 TELEGRAM_DEVICE_INFO = ""  # Device info for Telegram messages, set by calling script
 RUNNING_CODE = ""  # Name of the running script, set by calling script
@@ -90,6 +91,7 @@ TELEGRAM_QUEUE_RETRY_BASE_SECONDS = 5.0  # Base delay for retryable Telegram del
 TELEGRAM_QUEUE_RETRY_MAX_SECONDS = 300.0  # Maximum retry delay for retryable Telegram delivery failures
 TELEGRAM_QUEUE_RATE_LIMIT_MAX_SLEEP_SECONDS = 60.0  # Maximum in-lock sleep for Telegram RetryAfter handling
 TELEGRAM_QUEUE_RATE_LIMIT_ATTEMPTS = 3  # Immediate RetryAfter retries before returning work to the queue
+
 
 # Macros:
 class BackgroundColors:  # Colors for the terminal
@@ -153,7 +155,8 @@ class TelegramBot:
 
         if not verify_filepath_exists(env_path):  # Verify if the .env file exists
             print(
-                f"{BackgroundColors.RED}Error: {BackgroundColors.CYAN}.env{BackgroundColors.RED} file not found at {env_path}.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Error: {BackgroundColors.CYAN}.env{BackgroundColors.RED} file not found at"
+                f" {env_path}.{Style.RESET_ALL}"
             )
             self.bot = None  # Set bot to None if .env file is missing
             return  # Exit the constructor
@@ -171,7 +174,8 @@ class TelegramBot:
 
         if missing_vars:  # If there are missing variables
             print(
-                f"{BackgroundColors.RED}Error: The following required variables were not found in {env_path}: {BackgroundColors.CYAN}{', '.join(missing_vars)}{BackgroundColors.RED}.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Error: The following required variables were not found in {env_path}:"
+                f" {BackgroundColors.CYAN}{', '.join(missing_vars)}{BackgroundColors.RED}.{Style.RESET_ALL}"
             )
             self.bot = None  # Set bot to None if tokens are missing
         elif self.TELEGRAM_BOT_TOKEN and self.CHAT_ID:  # If both tokens are present
@@ -213,7 +217,9 @@ class TelegramBot:
 
         if self.bot:  # If the bot is initialized
             async with self.bot:  # Use the bot context
-                await self.bot.send_message(text=text, chat_id=chat_id, parse_mode="MarkdownV2")  # Send the message with MarkdownV2 parse mode
+                await self.bot.send_message(
+                    text=text, chat_id=chat_id, parse_mode="MarkdownV2"
+                )  # Send the message with MarkdownV2 parse mode
         else:  # If the bot is not initialized
             print(f"{BackgroundColors.RED}Bot not initialized.{Style.RESET_ALL}")
 
@@ -244,7 +250,9 @@ class TelegramBot:
             async with self.bot:  # Use the bot context
                 for part in parts:  # Send each part
                     try:  # Try to send the message part
-                        await self.bot.send_message(chat_id=chat_id, text=part, parse_mode="MarkdownV2")  # Send the message part with MarkdownV2 parse mode
+                        await self.bot.send_message(
+                            chat_id=chat_id, text=part, parse_mode="MarkdownV2"
+                        )  # Send the message part with MarkdownV2 parse mode
                     except BadRequest as e:  # Handle BadRequest error
                         print(f"{BackgroundColors.RED}Failed to send message part: {str(e)}{Style.RESET_ALL}")
                         raise  # Preserve queued work until Telegram confirms delivery
@@ -267,7 +275,8 @@ class TelegramBot:
             return  # Exit the function
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Running Telegram bot to send messages to chat ID {BackgroundColors.CYAN}{chat_id}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Running Telegram bot to send messages to chat ID"
+            f" {BackgroundColors.CYAN}{chat_id}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         text = "\n".join(messages)  # Join messages into a single string
@@ -301,10 +310,14 @@ class TelegramBot:
         :return: True if a listener is running, False otherwise
         """
 
-        if not self.TELEGRAM_BOT_TOKEN or not self.CHAT_ID or self.bot is None:  # Require the same configured bot used by outbound messages
+        if (
+            not self.TELEGRAM_BOT_TOKEN or not self.CHAT_ID or self.bot is None
+        ):  # Require the same configured bot used by outbound messages
             return False  # Cannot listen without configured Telegram credentials
         with self._inbound_listener_lock:  # Serialize startup so one process cannot create duplicate pollers
-            if self._inbound_listener_thread is not None and self._inbound_listener_thread.is_alive():  # Listener already active
+            if (
+                self._inbound_listener_thread is not None and self._inbound_listener_thread.is_alive()
+            ):  # Listener already active
                 return True  # Report the existing listener
             self._initialize_inbound_bus_paths()  # Prepare shared local fan-out before deciding poll ownership.
             self._inbound_bus_offset = self._get_inbound_bus_size()  # Ignore historical local bus entries on startup.
@@ -312,7 +325,10 @@ class TelegramBot:
             self._inbound_poll_timeout_seconds = poll_timeout_seconds  # Preserve caller-selected polling timeout.
             self._inbound_retry_delay_seconds = retry_delay_seconds  # Preserve caller-selected retry delay.
             if not self._acquire_inbound_polling_lock():  # Telegram allows only one getUpdates poller per bot token.
-                print(f"{BackgroundColors.YELLOW}Telegram inbound polling owned by another local process; using local inbound message bus only.{Style.RESET_ALL}")  # Explain why this process will not poll.
+                print(
+                    f"{BackgroundColors.YELLOW}Telegram inbound polling owned by another local process; using local"
+                    f" inbound message bus only.{Style.RESET_ALL}"
+                )  # Explain why this process will not poll.
                 return False  # Outbound Telegram still works; inbound commands arrive through the local bus.
             self._inbound_listener_stop_event.clear()  # Reset stop signal before starting
             self._inbound_listener_owner_pid = os.getpid()  # Own listener in the creating process only
@@ -377,7 +393,9 @@ class TelegramBot:
             except queue.Empty:  # Queue drained
                 break  # Continue with local bus drain when applicable.
         self._maybe_take_over_inbound_polling()  # Let a sibling become poller if the previous local owner exited.
-        if self._inbound_listener_owner_pid != os.getpid():  # Non-polling sibling processes consume validated messages from the local fan-out bus.
+        if (
+            self._inbound_listener_owner_pid != os.getpid()
+        ):  # Non-polling sibling processes consume validated messages from the local fan-out bus.
             messages.extend(self._drain_inbound_bus_messages())  # Read messages produced by the single local poller.
         return messages  # Return all available messages
 
@@ -390,11 +408,17 @@ class TelegramBot:
 
         if self._inbound_lock_path and self._inbound_bus_path:  # Already initialized
             return  # Preserve existing paths
-        identity = f"{self.TELEGRAM_BOT_TOKEN}:{self.CHAT_ID}".encode("utf-8", errors="ignore")  # Include token only in memory.
+        identity = f"{self.TELEGRAM_BOT_TOKEN}:{self.CHAT_ID}".encode(
+            "utf-8", errors="ignore"
+        )  # Include token only in memory.
         digest = hashlib.sha256(identity).hexdigest()[:24]  # Non-secret stable key for local filenames.
         base_dir = tempfile.gettempdir()  # Use per-machine temp storage shared by same-user processes.
-        self._inbound_lock_path = os.path.join(base_dir, f"ddos_detector_telegram_{digest}.lock")  # Lock one getUpdates owner per bot/chat.
-        self._inbound_bus_path = os.path.join(base_dir, f"ddos_detector_telegram_{digest}.jsonl")  # Fan out validated updates to sibling executions.
+        self._inbound_lock_path = os.path.join(
+            base_dir, f"ddos_detector_telegram_{digest}.lock"
+        )  # Lock one getUpdates owner per bot/chat.
+        self._inbound_bus_path = os.path.join(
+            base_dir, f"ddos_detector_telegram_{digest}.jsonl"
+        )  # Fan out validated updates to sibling executions.
 
     def _get_inbound_bus_size(self):
         """
@@ -420,6 +444,7 @@ class TelegramBot:
         self._initialize_inbound_bus_paths()
         try:
             import fcntl  # Unix advisory locks cover the Linux SSH server use case.
+
             lock_file = open(self._inbound_lock_path, "a+", encoding="utf-8")
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             lock_file.seek(0)
@@ -435,7 +460,10 @@ class TelegramBot:
                 pass
             return False
         except Exception as e:
-            print(f"{BackgroundColors.YELLOW}Telegram inbound polling lock unavailable: {self._safe_inbound_error(e)}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound polling lock unavailable:"
+                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+            )
             return False
 
     def _release_inbound_polling_lock(self):
@@ -451,6 +479,7 @@ class TelegramBot:
             return
         try:
             import fcntl
+
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
         except Exception:
             pass
@@ -469,7 +498,9 @@ class TelegramBot:
         if self._inbound_listener_owner_pid == os.getpid():  # This process already owns polling.
             return
         now = time.monotonic()
-        if now - self._last_inbound_lock_attempt_time < 30.0:  # Avoid tight lock retry loops during coordinator polling.
+        if (
+            now - self._last_inbound_lock_attempt_time < 30.0
+        ):  # Avoid tight lock retry loops during coordinator polling.
             return
         self._last_inbound_lock_attempt_time = now
         with self._inbound_listener_lock:
@@ -486,7 +517,9 @@ class TelegramBot:
                 daemon=True,
             )
             self._inbound_listener_thread.start()
-            print(f"{BackgroundColors.YELLOW}Telegram inbound polling ownership moved to this process.{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound polling ownership moved to this process.{Style.RESET_ALL}"
+            )
 
     def _append_inbound_bus_message(self, inbound_message):
         """
@@ -501,7 +534,10 @@ class TelegramBot:
             with open(self._inbound_bus_path, "a", encoding="utf-8") as bus_file:
                 bus_file.write(json.dumps(inbound_message, default=str, ensure_ascii=True) + "\n")
         except Exception as e:
-            print(f"{BackgroundColors.YELLOW}Telegram inbound bus write failed: {self._safe_inbound_error(e)}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound bus write failed:"
+                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+            )
 
     def _drain_inbound_bus_messages(self):
         """
@@ -533,7 +569,10 @@ class TelegramBot:
         except FileNotFoundError:
             self._inbound_bus_offset = 0
         except Exception as e:
-            print(f"{BackgroundColors.YELLOW}Telegram inbound bus read failed: {self._safe_inbound_error(e)}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound bus read failed:"
+                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+            )
         return messages
 
     def _run_inbound_listener(self, poll_timeout_seconds, retry_delay_seconds):
@@ -546,9 +585,14 @@ class TelegramBot:
         """
 
         try:  # Keep listener failures isolated from experiments
-            asyncio.run(self._poll_inbound_messages(poll_timeout_seconds, retry_delay_seconds))  # Run async getUpdates loop in this thread
+            asyncio.run(
+                self._poll_inbound_messages(poll_timeout_seconds, retry_delay_seconds)
+            )  # Run async getUpdates loop in this thread
         except Exception as e:  # Listener thread must never crash the experiment
-            print(f"{BackgroundColors.YELLOW}Telegram inbound listener stopped: {self._safe_inbound_error(e)}{Style.RESET_ALL}")  # Report listener failure without token data
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound listener stopped:"
+                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+            )  # Report listener failure without token data
 
     async def _poll_inbound_messages(self, poll_timeout_seconds, retry_delay_seconds):
         """
@@ -559,24 +603,41 @@ class TelegramBot:
         :return: None
         """
 
-        polling_bot = Bot(token=self.TELEGRAM_BOT_TOKEN)  # Use a separate bot instance so outbound sends keep their existing context behavior
+        polling_bot = Bot(
+            token=self.TELEGRAM_BOT_TOKEN
+        )  # Use a separate bot instance so outbound sends keep their existing context behavior
         safe_poll_timeout = max(1, int(poll_timeout_seconds))  # Avoid tight polling loops
         safe_retry_delay = max(1, int(retry_delay_seconds))  # Avoid tight retry loops on network failures
         async with polling_bot:  # Initialize and close the polling bot in this listener thread
-            discard_ok, update_offset = await self._discard_pending_inbound_updates(polling_bot)  # Avoid replaying historical startup backlog
-            while not discard_ok and not self._inbound_listener_stop_event.is_set():  # Never process backlog if startup discard failed
+            discard_ok, update_offset = await self._discard_pending_inbound_updates(
+                polling_bot
+            )  # Avoid replaying historical startup backlog
+            while (
+                not discard_ok and not self._inbound_listener_stop_event.is_set()
+            ):  # Never process backlog if startup discard failed
                 await asyncio.sleep(safe_retry_delay)  # Back off before retrying startup discard
-                discard_ok, update_offset = await self._discard_pending_inbound_updates(polling_bot)  # Retry until backlog state is known
+                discard_ok, update_offset = await self._discard_pending_inbound_updates(
+                    polling_bot
+                )  # Retry until backlog state is known
             while not self._inbound_listener_stop_event.is_set():  # Continue until owner asks for shutdown
                 try:  # Isolate every Telegram API poll
-                    updates = await polling_bot.get_updates(offset=update_offset, timeout=safe_poll_timeout, allowed_updates=["message"])  # Long-poll text message updates
+                    updates = await polling_bot.get_updates(
+                        offset=update_offset, timeout=safe_poll_timeout, allowed_updates=["message"]
+                    )  # Long-poll text message updates
                 except Exception as e:  # Temporary Telegram/network failure
-                    print(f"{BackgroundColors.YELLOW}Telegram inbound polling failed: {self._safe_inbound_error(e)}{Style.RESET_ALL}")  # Report without token data
+                    print(
+                        f"{BackgroundColors.YELLOW}Telegram inbound polling failed:"
+                        f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+                    )  # Report without token data
                     await asyncio.sleep(safe_retry_delay)  # Back off before retrying
                     continue  # Keep experiments unaffected
                 for update in updates:  # Process each returned update once
                     update_id = getattr(update, "update_id", None)  # Read Telegram update identity
-                    if update_id is not None and self._last_inbound_update_id is not None and int(update_id) <= int(self._last_inbound_update_id):  # Skip duplicate API responses
+                    if (
+                        update_id is not None
+                        and self._last_inbound_update_id is not None
+                        and int(update_id) <= int(self._last_inbound_update_id)
+                    ):  # Skip duplicate API responses
                         continue  # Do not deliver duplicate update
                     self._last_inbound_update_id = update_id  # Mark update consumed even if chat is unrelated
                     if update_id is not None:  # Advance offset past every seen update, including ignored chats
@@ -595,9 +656,14 @@ class TelegramBot:
         """
 
         try:  # Best-effort backlog discard before normal polling
-            updates = await polling_bot.get_updates(offset=-1, limit=1, timeout=0, allowed_updates=["message"])  # Ask Telegram for only the newest queued update
+            updates = await polling_bot.get_updates(
+                offset=-1, limit=1, timeout=0, allowed_updates=["message"]
+            )  # Ask Telegram for only the newest queued update
         except Exception as e:  # Startup discard failure should not stop listener
-            print(f"{BackgroundColors.YELLOW}Telegram inbound backlog discard failed: {self._safe_inbound_error(e)}{Style.RESET_ALL}")  # Report without token data
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound backlog discard failed:"
+                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+            )  # Report without token data
             return False, None  # Retry discard before normal polling
         if not updates:  # No pending backlog
             return True, None  # Start normal polling without offset
@@ -615,7 +681,9 @@ class TelegramBot:
         :return: Message dictionary, or None when update is not a configured-chat text message
         """
 
-        message = getattr(update, "effective_message", None) or getattr(update, "message", None)  # Resolve message payload across python-telegram-bot versions
+        message = getattr(update, "effective_message", None) or getattr(
+            update, "message", None
+        )  # Resolve message payload across python-telegram-bot versions
         if message is None:  # Ignore non-message updates
             return None  # No application delivery
         chat = getattr(message, "chat", None)  # Resolve chat metadata
@@ -645,14 +713,19 @@ class TelegramBot:
         """
 
         self.inbound_messages.put(inbound_message)  # Preserve message for application polling
-        self._append_inbound_bus_message(inbound_message)  # Fan out validated messages to sibling executions using the same bot.
+        self._append_inbound_bus_message(
+            inbound_message
+        )  # Fan out validated messages to sibling executions using the same bot.
         callback = self._inbound_listener_callback  # Read optional callback
         if callback is None:  # No callback registered
             return  # Queue delivery is enough for this step
         try:  # Keep callback failures isolated from Telegram polling and experiments
             callback(inbound_message)  # Notify application-owned callback
         except Exception as e:  # Callback failed
-            print(f"{BackgroundColors.YELLOW}Telegram inbound callback failed: {self._safe_inbound_error(e)}{Style.RESET_ALL}")  # Report without stopping polling
+            print(
+                f"{BackgroundColors.YELLOW}Telegram inbound callback failed:"
+                f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
+            )  # Report without stopping polling
 
     def _safe_inbound_error(self, error):
         """
@@ -685,9 +758,9 @@ def get_local_ip():
 
     :return: Local IP address as string
     """
-    
+
     verbose_output(f"Attempting to get local IP address...")  # Output the verbose message
-    
+
     try:  # Try to get the local IP address
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # Use UDP socket
         s.connect(("8.8.8.8", 80))  # Connect to Google's DNS
@@ -701,11 +774,11 @@ def get_local_ip():
 def strip_ansi(text: str) -> str:
     """
     Strips ANSI escape sequences from the given text.
-    
+
     :param text: The text to strip ANSI sequences from
     :return: The text without ANSI sequences
     """
-    
+
     try:  # Try to strip ANSI sequences
         text = re.sub(r"\x1B\[[0-?]*[ -/]*[@-~]", "", text)  # Remove ANSI escape sequences
         text = re.sub(r"\[\d+(?:;\d+)*m", "", text)  # Remove color codes
@@ -726,7 +799,9 @@ def escape_markdown_v2(text: str) -> str:
     """
 
     try:  # Try to escape special characters
-        return re.sub(r"([_\*\[\]\(\)~`>\#\+\-\=\|\{\}\.\!])", r"\\\1", str(text))  # Escape the set of special characters for MarkdownV2
+        return re.sub(
+            r"([_\*\[\]\(\)~`>\#\+\-\=\|\{\}\.\!])", r"\\\1", str(text)
+        )  # Escape the set of special characters for MarkdownV2
     except Exception:  # If any error occurs
         return text  # Return the original text
 
@@ -739,11 +814,17 @@ def resolve_telegram_queue_paths(bot: TelegramBot) -> tuple[str, str]:
     :return: Queue path and lock path tuple.
     """
 
-    identity = f"{bot.TELEGRAM_BOT_TOKEN}:{bot.CHAT_ID}".encode("utf-8", errors="ignore")  # Build per-bot identity without writing token text
+    identity = f"{bot.TELEGRAM_BOT_TOKEN}:{bot.CHAT_ID}".encode(
+        "utf-8", errors="ignore"
+    )  # Build per-bot identity without writing token text
     digest = hashlib.sha256(identity).hexdigest()[:24]  # Build non-secret stable filename key
     base_dir = tempfile.gettempdir()  # Use per-machine temp storage shared by independent framework processes
-    queue_path = os.path.join(base_dir, f"ddos_detector_telegram_outbound_{digest}.jsonl")  # Store pending outbound messages durably
-    lock_path = os.path.join(base_dir, f"ddos_detector_telegram_outbound_{digest}.lock")  # Serialize producers and consumers across OS processes
+    queue_path = os.path.join(
+        base_dir, f"ddos_detector_telegram_outbound_{digest}.jsonl"
+    )  # Store pending outbound messages durably
+    lock_path = os.path.join(
+        base_dir, f"ddos_detector_telegram_outbound_{digest}.lock"
+    )  # Serialize producers and consumers across OS processes
     return queue_path, lock_path  # Return both queue coordination paths
 
 
@@ -1002,9 +1083,7 @@ def send_telegram_message(bot, messages, condition=True):
             execution_suffix = f" - Execution ID: {str(EXECUTION_ID)}" if EXECUTION_ID else ""  # Preserve old prefix
             prefixed_messages = [  # Prefix each message with device info and running code
                 escape_markdown_v2(
-                    strip_ansi(
-                        f"{str(TELEGRAM_DEVICE_INFO)} - {str(RUNNING_CODE)}{execution_suffix}: {str(msg)}"
-                    )
+                    strip_ansi(f"{str(TELEGRAM_DEVICE_INFO)} - {str(RUNNING_CODE)}{execution_suffix}: {str(msg)}")
                 )
                 for msg in messages
             ]
@@ -1018,13 +1097,13 @@ def send_telegram_message(bot, messages, condition=True):
 def send_exception_via_telegram(exc_type, exc_value, exc_tb):  # Custom exception handler exposed for global use
     """
     Custom exception handler that sends uncaught exceptions to Telegram.
-    
+
     :param exc_type: Exception type
     :param exc_value: Exception value
     :param exc_tb: Exception traceback object
     :return: None
     """
-    
+
     try:  # Attempt to format the traceback into a string for the message
         tb = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))  # Traceback string
     except Exception as e:  # Formatting may fail, provide safe fallback and notify minimally
@@ -1035,7 +1114,9 @@ def send_exception_via_telegram(exc_type, exc_value, exc_tb):  # Custom exceptio
             pass  # Ignore notification failures to avoid recursion
         tb = "Could not format traceback."  # Fallback traceback string when formatting fails
 
-    msg = f"Uncaught exception in {RUNNING_CODE}:\n{exc_value}\n\nTraceback:\n{tb}"  # Construct notification message including running code context
+    msg = (  # Construct notification message including running code context
+        f"Uncaught exception in {RUNNING_CODE}:\n{exc_value}\n\nTraceback:\n{tb}"
+    )
 
     try:  # Attempt to ensure bot is initialized in this module before sending
         if "TELEGRAM_BOT" in globals() and TELEGRAM_BOT is None:  # If module bot variable exists but not set
@@ -1050,7 +1131,9 @@ def send_exception_via_telegram(exc_type, exc_value, exc_tb):  # Custom exceptio
         send_telegram_message(TELEGRAM_BOT, msg)  # Send the detailed exception message to Telegram
     except Exception as e:  # If sending fails, ensure terminal still receives full diagnostics
         try:  # Try to print an error marker to stderr for immediate visibility
-            print(f"{BackgroundColors.RED}Failed to send telegram message: {e}{Style.RESET_ALL}", file=sys.stderr)  # Print to stderr
+            print(
+                f"{BackgroundColors.RED}Failed to send telegram message: {e}{Style.RESET_ALL}", file=sys.stderr
+            )  # Print to stderr
             traceback.print_exc()  # Print the internal send failure traceback to stderr
         except Exception as e:  # If printing to stderr fails, fall back to stdout printing
             try:  # Attempt to output the error to stdout as a last-resort visible channel
@@ -1070,10 +1153,10 @@ _GLOBAL_HOOK_INSTALLED = False  # Internal flag tracking whether the global hook
 def setup_global_exception_hook():  # Install the global excepthook to route uncaught exceptions here
     """
     Install the module-level global exception hook to forward uncaught exceptions to Telegram.
-    
+
     :return: None
     """
-    
+
     global _GLOBAL_HOOK_INSTALLED  # Refer to the module-level installation flag
     if _GLOBAL_HOOK_INSTALLED:  # If already installed, do nothing to avoid duplicate hooks
         return  # Skip installation when already done
@@ -1116,11 +1199,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -1133,7 +1219,8 @@ async def main():
     """
 
     print(
-        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Telegram Bot Notification{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}Telegram Bot Notification{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
         end="\n\n",
     )  # Output the welcome message
 
@@ -1149,7 +1236,7 @@ async def main():
     if messages:  # If there are messages to send
         await bot.send_messages(messages)  # Send messages
         print(f"{BackgroundColors.GREEN}Messages sent to Telegram chat.{Style.RESET_ALL}")
-    
+
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
     )  # Output the end of the program message

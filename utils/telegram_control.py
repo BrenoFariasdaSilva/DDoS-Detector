@@ -4,7 +4,6 @@ import shlex
 from dataclasses import dataclass
 from typing import Any, Optional
 
-
 GLOBAL_ID_FIELDS = {"execution", "combination"}
 METADATA_FIELDS = {"execution", "classifier", "run", "feature_set", "hyperparameters", "data"}
 ALL_FIELDS = GLOBAL_ID_FIELDS | METADATA_FIELDS

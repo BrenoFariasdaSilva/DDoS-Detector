@@ -5,7 +5,6 @@ Small runtime execution identity helpers.
 import uuid  # For collision-resistant execution identifiers
 from typing import Optional  # For optional type hints
 
-
 EXECUTION_ID_LENGTH = 3  # Keep the default execution ID very short for manual Telegram targeting.
 
 
@@ -30,7 +29,9 @@ def assign_execution_id(config: dict, execution_id: Optional[str] = None) -> str
     :return: Assigned execution identifier.
     """
 
-    runtime_config = config.setdefault("runtime", {})  # Keep transient runtime identity outside user-facing experiment sections.
+    runtime_config = config.setdefault(
+        "runtime", {}
+    )  # Keep transient runtime identity outside user-facing experiment sections.
     assigned_execution_id = str(execution_id or create_execution_id()).strip().upper()  # Normalize display form.
     runtime_config["execution_id"] = assigned_execution_id  # Store one picklable scalar for child processes.
     return assigned_execution_id  # Return assigned value for logging and Telegram setup.
@@ -49,4 +50,6 @@ def ensure_execution_id(config: dict) -> str:
     if execution_id:  # Preserve existing top-level execution identity.
         runtime_config["execution_id"] = execution_id  # Normalize case in-place.
         return execution_id  # Return stable value.
-    return assign_execution_id(config)  # Create an identifier only for config paths that skipped top-level initialization.
+    return assign_execution_id(
+        config
+    )  # Create an identifier only for config paths that skipped top-level initialization.

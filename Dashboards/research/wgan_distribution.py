@@ -21,15 +21,10 @@ def distribution_analyses(frame, raw=None):
             if not isinstance(report, dict) or not isinstance(report.get("class"), str):
                 continue
             for feature in report.get("feature_quantiles", []):
-                if not isinstance(feature, dict) or not isinstance(
-                    feature.get("feature"), str
-                ):
+                if not isinstance(feature, dict) or not isinstance(feature.get("feature"), str):
                     continue
                 try:
-                    q, r, g = (
-                        np.asarray(feature[key], dtype=float)
-                        for key in ("levels", "reference", "generated")
-                    )
+                    q, r, g = (np.asarray(feature[key], dtype=float) for key in ("levels", "reference", "generated"))
                     if (
                         q.ndim != 1
                         or q.shape != r.shape
@@ -44,9 +39,7 @@ def distribution_analyses(frame, raw=None):
                     ):
                         continue
                     delta = np.abs(r - g)
-                    average = np.sum(np.diff(q) * (delta[:-1] + delta[1:]) / 2) / (
-                        q[-1] - q[0]
-                    )
+                    average = np.sum(np.diff(q) * (delta[:-1] + delta[1:]) / 2) / (q[-1] - q[0])
                     if not np.isfinite(average):
                         continue
                     rows.append(
@@ -70,19 +63,15 @@ def distribution_analyses(frame, raw=None):
                     "observed_quantile_gap",
                     "scatter",
                     "class",
-                    "Trapezoidal average absolute difference on the persisted quantile interval, in original feature units. Not full Wasserstein distance; compare the same feature and quantile grid.",
+                    "Trapezoidal average absolute difference on the persisted quantile interval, in original feature"
+                    " units. Not full Wasserstein distance; compare the same feature and quantile grid.",
                 )
             )
         evidence = raw.get("generation_uniqueness", raw)
         if isinstance(evidence, dict) and evidence.get("verified") is True:
             requested = _count(evidence.get("requested_rows"))
             accepted = _count(evidence.get("accepted_unique_rows"))
-            if (
-                requested is not None
-                and accepted is not None
-                and requested > 0
-                and accepted <= requested
-            ):
+            if requested is not None and accepted is not None and requested > 0 and accepted <= requested:
                 output.append(
                     Analysis(
                         "Verified requested versus accepted unique rows",
@@ -95,17 +84,17 @@ def distribution_analyses(frame, raw=None):
                                 }
                             ]
                         ),
-                        note="Final verified generation uniqueness evidence, not downstream effective training augmentation.",
+                        note=(
+                            "Final verified generation uniqueness evidence, not downstream effective training"
+                            " augmentation."
+                        ),
                     )
                 )
     required = {"original_num_samples", "generated_num_samples", "generated_ratio"}
     if required.issubset(frame.columns):
         rows = []
         for row in frame.to_dict("records"):
-            original, generated = (
-                _count(row[name])
-                for name in ("original_num_samples", "generated_num_samples")
-            )
+            original, generated = (_count(row[name]) for name in ("original_num_samples", "generated_num_samples"))
             ratio = metric_number("generated_ratio", row["generated_ratio"])
             if (
                 original is not None

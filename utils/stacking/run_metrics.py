@@ -64,6 +64,7 @@ def student_t_critical(degrees_freedom: int, probability: float = 0.975) -> floa
     """
 
     from scipy.stats import t as scipy_student_t  # type: ignore[import-untyped]  # Import project SciPy lazily.
+
     return float(scipy_student_t.ppf(probability, degrees_freedom))  # Return Student t critical value.
 
 
@@ -255,7 +256,10 @@ def format_summary_value(value: Any) -> Any:
 
 
 def build_summary_rows(
-    observations_by_identity: Dict[tuple, dict], *, minimum_runs: int = 2, include_family: bool = False,
+    observations_by_identity: Dict[tuple, dict],
+    *,
+    minimum_runs: int = 2,
+    include_family: bool = False,
 ) -> List[dict]:
     """
     Build deterministic summary rows from grouped cache observations.
@@ -305,7 +309,8 @@ def read_logical_cache_dataframe(
     read_validated_cache_file: Callable[..., Tuple[Any, dict]],  # Receive production cache reader.
     merge_valid_cache_snapshots: Callable[..., Tuple[Any, dict]],  # Receive production cache merger.
     cache_file_lock: Callable[..., Any],  # Receive production cache lock.
-    *, on_source: Optional[Callable[[dict], None]] = None,
+    *,
+    on_source: Optional[Callable[[dict], None]] = None,
 ) -> Optional[Any]:
     """
     Read one logical cache run without modifying Run_N artifacts.
@@ -326,12 +331,20 @@ def read_logical_cache_dataframe(
             continue
         with cache_file_lock(str(primary_path), exclusive=False):
             for path in (Path(f"{primary_path}.bak"), primary_path):
-                status = {"cache_family": record["family"], "experiment_run": run_number,
-                          "source": path.name, "status": "missing", "rows": 0, "error": ""}
+                status = {
+                    "cache_family": record["family"],
+                    "experiment_run": run_number,
+                    "source": path.name,
+                    "status": "missing",
+                    "rows": 0,
+                    "error": "",
+                }
                 if path.is_file():
                     try:
                         frame, _ = read_validated_cache_file(
-                            str(path), config=config, expected_experiment_run=run_number,
+                            str(path),
+                            config=config,
+                            expected_experiment_run=run_number,
                         )
                         frames.append(frame)
                         status.update(status="valid", rows=len(frame))
@@ -344,7 +357,10 @@ def read_logical_cache_dataframe(
     merged = frames[0]
     for frame in frames[1:]:
         merged, _ = merge_valid_cache_snapshots(
-            frame, merged, config=config, expected_experiment_run=run_number,
+            frame,
+            merged,
+            config=config,
+            expected_experiment_run=run_number,
             source_path=str(record["primary"]),
         )
     return merged
@@ -357,7 +373,8 @@ def group_logical_cache_runs(
     read_validated_cache_file: Callable[..., Tuple[Any, dict]],  # Receive production cache reader.
     merge_valid_cache_snapshots: Callable[..., Tuple[Any, dict]],  # Receive production cache merger.
     cache_file_lock: Callable[..., Any],  # Receive production cache lock.
-    *, on_source: Optional[Callable[[dict], None]] = None,
+    *,
+    on_source: Optional[Callable[[dict], None]] = None,
 ) -> Dict[tuple, dict]:
     """
     Group authoritative logical cache rows by production experiment identity.
@@ -474,7 +491,16 @@ def write_run_metrics_summary(
     # Keep the historical public entry point while using the same report publication contract.
     from utils.stacking.statistics_export import refresh_cache_statistics
 
-    result = refresh_cache_statistics(cache_path, config, build_cache_identity_from_row,
-                                      read_validated_cache_file, merge_valid_cache_snapshots, cache_file_lock)
-    return {"path": str(Path(result["path"]) / "Across_Runs" / RUN_METRICS_FILENAME),
-            "rows": result["configurations"], "logical_runs": result["logical_runs"]}
+    result = refresh_cache_statistics(
+        cache_path,
+        config,
+        build_cache_identity_from_row,
+        read_validated_cache_file,
+        merge_valid_cache_snapshots,
+        cache_file_lock,
+    )
+    return {
+        "path": str(Path(result["path"]) / "Across_Runs" / RUN_METRICS_FILENAME),
+        "rows": result["configurations"],
+        "logical_runs": result["logical_runs"],
+    }

@@ -2,6 +2,7 @@
 
 Callers own default discovery, fallback policies, and exception reporting.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -9,8 +10,9 @@ from pathlib import Path
 from typing import Any
 
 
-def read_yaml(path: str | Path, loader: Callable[..., Any], *, encoding: str | None = "utf-8",
-              empty_mapping: bool = True) -> Any:
+def read_yaml(
+    path: str | Path, loader: Callable[..., Any], *, encoding: str | None = "utf-8", empty_mapping: bool = True
+) -> Any:
     """Read YAML with the caller's loader and historical empty-value policy."""
     with open(path, "r", encoding=encoding) as stream:
         return parse_yaml(stream, loader, empty_mapping=empty_mapping)
@@ -29,8 +31,14 @@ def require_mapping(value: Any, message: str) -> dict:
     return value
 
 
-def merge_dicts(base: dict, override: dict, recurse: Callable[..., dict], *,
-                copy_method: bool = False, allow_empty_override: bool = False) -> dict:
+def merge_dicts(
+    base: dict,
+    override: dict,
+    recurse: Callable[..., dict],
+    *,
+    copy_method: bool = False,
+    allow_empty_override: bool = False,
+) -> dict:
     """Shallow-copy the base; recurse only when both values are dictionaries.
 
     The recursion callback retains entry-point exception reporting and legacy

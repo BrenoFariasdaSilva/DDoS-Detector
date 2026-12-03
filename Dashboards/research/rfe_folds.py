@@ -8,11 +8,7 @@ from utils.rfe_dashboard import METRICS
 
 
 def fold_analyses(frame, raw=None):
-    if (
-        not isinstance(raw, dict)
-        or raw.get("schema_version") != 1
-        or "folds" not in raw
-    ):
+    if not isinstance(raw, dict) or raw.get("schema_version") != 1 or "folds" not in raw:
         return []
     features, folds = raw.get("feature_names"), raw.get("folds")
     if (
@@ -38,9 +34,7 @@ def fold_analyses(frame, raw=None):
             or len(support) != len(features)
             or any(type(value) is not int or value < 1 for value in ranking)
             or any(type(value) is not int or value not in (0, 1) for value in support)
-            or any(
-                (rank == 1) != bool(chosen) for rank, chosen in zip(ranking, support)
-            )
+            or any((rank == 1) != bool(chosen) for rank, chosen in zip(ranking, support))
         ):
             raise ValueError("Invalid RFE fold ranks or supports")
         metrics = {name: metric_number(name, fold.get(name)) for name in METRICS}
@@ -60,7 +54,10 @@ def fold_analyses(frame, raw=None):
         )
         .reset_index()
     )
-    note = "Folds of one CV execution, not independent experiment seeds; scores refer to the final selected subset in each fold, not intermediate elimination steps."
+    note = (
+        "Folds of one CV execution, not independent experiment seeds; scores refer to the final selected subset in each"
+        " fold, not intermediate elimination steps."
+    )
     return [
         Analysis("RFE completed fold metrics", data, note=note),
         Analysis(

@@ -12,30 +12,18 @@ def generation_evolution(documents):
     cells = 0
     for source, raw in documents.items():
         entries = raw.get("members")
-        if (
-            not isinstance(entries, list)
-            or not entries
-            or len(entries) != raw.get("population_count")
-        ):
+        if not isinstance(entries, list) or not entries or len(entries) != raw.get("population_count"):
             continue
         state = raw.get("state_id")
         event = raw.get("event_id")
         generation = metric_number("generation", raw.get("generation"))
-        if (
-            not isinstance(state, str)
-            or not isinstance(event, str)
-            or generation is None
-        ):
+        if not isinstance(state, str) or not isinstance(event, str) or generation is None:
             raise ValueError("Invalid GA generation identity")
         masks = []
         staged = []
         for row in entries:
             mask = row.get("mask") if isinstance(row, dict) else None
-            score = (
-                metric_number("f1_score", row.get("f1_score"))
-                if isinstance(row, dict)
-                else None
-            )
+            score = metric_number("f1_score", row.get("f1_score")) if isinstance(row, dict) else None
             if (
                 not isinstance(mask, str)
                 or not mask
@@ -71,12 +59,14 @@ def generation_evolution(documents):
                 "event_id": event,
                 "generation": generation,
                 "feature_index": index,
-                "selected_fraction": sum(mask[index] == "1" for mask in masks)
-                / len(masks),
+                "selected_fraction": sum(mask[index] == "1" for mask in masks) / len(masks),
             }
             for index in range(widths[state])
         )
-    note = "Surviving populations only. Repeated generation events remain separate; mask positions are comparable only within the same feature ordering and state."
+    note = (
+        "Surviving populations only. Repeated generation events remain separate; mask positions are comparable only"
+        " within the same feature ordering and state."
+    )
     output = []
     if members:
         output.append(

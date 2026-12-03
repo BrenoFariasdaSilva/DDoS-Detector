@@ -1,4 +1,5 @@
 """Bounded, lossless storage of large numeric evaluation matrices."""
+
 import errno
 import os
 from pathlib import Path
@@ -45,7 +46,7 @@ def copy_matrix(source, path, dtype=None, chunk_rows=100000):
     result = allocate_matrix(path, source.shape, source.dtype if dtype is None else dtype)
     try:
         for start in range(0, len(source), chunk_rows):
-            result[start:start + chunk_rows] = source[start:start + chunk_rows]
+            result[start : start + chunk_rows] = source[start : start + chunk_rows]
         result.flush()
         return result
     except BaseException:
@@ -55,6 +56,7 @@ def copy_matrix(source, path, dtype=None, chunk_rows=100000):
 
 class DiskSyntheticSource:
     """Same cleaned candidate rows, ordered original feature schema, and labels."""
+
     def __init__(self, frame, columns, directory, chunk_rows=100000):
         self.directory = Path(directory)
         self.matrix = None
@@ -67,7 +69,9 @@ class DiskSyntheticSource:
             dtype = numeric[list(columns)].to_numpy(copy=False).dtype
             self.matrix = allocate_matrix(self.directory / 'synthetic.dat', (len(frame), len(columns)), dtype)
             for start in range(0, len(frame), chunk_rows):
-                self.matrix[start:start + chunk_rows] = frame.iloc[start:start + chunk_rows][list(columns)].to_numpy(copy=False)
+                self.matrix[start : start + chunk_rows] = frame.iloc[start : start + chunk_rows][
+                    list(columns)
+                ].to_numpy(copy=False)
             self.matrix.flush()
             self.labels = frame.iloc[:, -1].to_numpy(copy=True)
         except BaseException:
@@ -89,14 +93,18 @@ def merge_scaled_training(original, synthetic, positions, scaler, path, chunk_ro
     """Write the exact original-then-synthetic matrix without a dense concat."""
     # Transform a real row to match sklearn's output dtype, including integer inputs.
     transformed_dtype = scaler.transform(synthetic[positions[:1]]).dtype if len(positions) else original.dtype
-    result = allocate_matrix(path, (len(original) + len(positions), original.shape[1]), np.result_type(original.dtype, transformed_dtype))
+    result = allocate_matrix(
+        path, (len(original) + len(positions), original.shape[1]), np.result_type(original.dtype, transformed_dtype)
+    )
     try:
         for start in range(0, len(original), chunk_rows):
             end = min(start + chunk_rows, len(original))
             result[start:end] = original[start:end]
         for start in range(0, len(positions), chunk_rows):
-            selected = positions[start:start + chunk_rows]
-            result[len(original) + start:len(original) + start + len(selected)] = scaler.transform(synthetic[selected])
+            selected = positions[start : start + chunk_rows]
+            result[len(original) + start : len(original) + start + len(selected)] = scaler.transform(
+                synthetic[selected]
+            )
         result.flush()
         return result
     except BaseException:

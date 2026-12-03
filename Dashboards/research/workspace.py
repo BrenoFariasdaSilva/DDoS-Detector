@@ -56,29 +56,18 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
 
             quality = st.multiselect(
                 "Quality source snapshots",
-                [
-                    item
-                    for item in artifacts
-                    if item.path.endswith(".synthetic_quality_meta.json")
-                ],
+                [item for item in artifacts if item.path.endswith(".synthetic_quality_meta.json")],
                 format_func=lambda item: item.path,
                 max_selections=20,
             )
             evaluations = st.multiselect(
                 "Fresh evaluation observations",
-                [
-                    item
-                    for item in artifacts
-                    if item.path.endswith(".synthetic_utility_meta.json")
-                ],
+                [item for item in artifacts if item.path.endswith(".synthetic_utility_meta.json")],
                 format_func=lambda item: item.path,
                 max_selections=200,
             )
             if quality and evaluations:
-                if (
-                    sum(item.size_bytes for item in [*quality, *evaluations])
-                    > 32 * 1024**2
-                ):
+                if sum(item.size_bytes for item in [*quality, *evaluations]) > 32 * 1024**2:
                     raise ValueError("Selected observations exceed 32 MiB")
                 render_analyses(
                     utility_analyses(
@@ -94,11 +83,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 "hpo": ".trial_meta.json",
                 "stacking": ".lifecycle_meta.json",
             }[kind]
-            options = [
-                item
-                for item in artifacts
-                if item.producer == kind and item.path.endswith(suffix)
-            ]
+            options = [item for item in artifacts if item.producer == kind and item.path.endswith(suffix)]
             chosen = st.multiselect(
                 "Recorded events",
                 options,
@@ -112,9 +97,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             if len({item.dataset for item in chosen}) != 1:
                 raise ValueError("Choose telemetry from one dataset scope")
             render_analyses(
-                telemetry_collection(
-                    {item.path: read_json(root, item.path) for item in chosen}, kind
-                ),
+                telemetry_collection({item.path: read_json(root, item.path) for item in chosen}, kind),
                 "telemetry-collection",
             )
         elif mode == "Extra Trees ranking variability":
@@ -122,25 +105,16 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
 
             chosen = st.multiselect(
                 "Full Extra Trees ranking artifacts",
-                [
-                    item
-                    for item in artifacts
-                    if item.producer == "extra_trees" and item.kind == "csv"
-                ],
+                [item for item in artifacts if item.producer == "extra_trees" and item.kind == "csv"],
                 format_func=lambda item: item.path,
                 max_selections=8,
             )
             if len(chosen) < 2:
                 return
-            if (
-                len({item.dataset for item in chosen}) != 1
-                or sum(item.size_bytes for item in chosen) > 32 * 1024**2
-            ):
+            if len({item.dataset for item in chosen}) != 1 or sum(item.size_bytes for item in chosen) > 32 * 1024**2:
                 raise ValueError("Select one dataset scope within 32 MiB")
             render_analyses(
-                importance_stability(
-                    {item.path: load_complete_table(root, item) for item in chosen}
-                ),
+                importance_stability({item.path: load_complete_table(root, item) for item in chosen}),
                 "importance-stability",
             )
         elif mode == "PCA principal subspace stability":
@@ -149,9 +123,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 [
                     item
                     for item in artifacts
-                    if item.producer == "pca"
-                    and item.kind == "json"
-                    and item.path.endswith(".variance.json")
+                    if item.producer == "pca" and item.kind == "json" and item.path.endswith(".variance.json")
                 ],
                 format_func=lambda item: item.path,
                 max_selections=8,
@@ -161,17 +133,14 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             if len({item.dataset for item in chosen}) != 1:
                 raise ValueError("Choose PCA artifacts from the same dataset scope")
             render_analyses(
-                stability_analyses(
-                    {item.path: read_json(root, item.path) for item in chosen}
-                ),
+                stability_analyses({item.path: read_json(root, item.path) for item in chosen}),
                 "pca-stability",
             )
         elif mode == "Feature selection agreement":
             options = [
                 item
                 for item in artifacts
-                if item.producer in {"ga", "rfe", "extra_trees"}
-                and item.kind in {"csv", "json"}
+                if item.producer in {"ga", "rfe", "extra_trees"} and item.kind in {"csv", "json"}
             ]
             chosen = st.multiselect(
                 "Selection artifacts (same feature universe)",
@@ -185,26 +154,21 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 raise ValueError("Choose artifacts from the same dataset scope")
             selections = {}
             for artifact in chosen:
-                frame = (
-                    load_complete_table(root, artifact)
-                    if artifact.kind == "csv"
-                    else pd.DataFrame()
-                )
-                raw = (
-                    read_json(root, artifact.path) if artifact.kind == "json" else None
-                )
+                frame = load_complete_table(root, artifact) if artifact.kind == "csv" else pd.DataFrame()
+                raw = read_json(root, artifact.path) if artifact.kind == "json" else None
                 for key, names in feature_sets(frame, raw).items():
                     if len(selections) >= 200:
-                        raise ValueError(
-                            "Select fewer artifacts: 200 selection record budget"
-                        )
+                        raise ValueError("Select fewer artifacts: 200 selection record budget")
                     selections[f"{artifact.producer}: {artifact.path} [{key}]"] = names
             render_analyses(
                 [
                     Analysis(
                         "Pairwise feature selection agreement",
                         agreement(selections),
-                        note="Jaccard overlap of explicitly persisted feature names. Verify identical source feature universe; PCA is excluded.",
+                        note=(
+                            "Jaccard overlap of explicitly persisted feature names. Verify identical source feature"
+                            " universe; PCA is excluded."
+                        ),
                     )
                 ],
                 "agreement",
@@ -227,9 +191,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             if not chosen:
                 return
             frames = [
-                observation_frame(root, item).assign(
-                    source_artifact=item.path, dataset_scope=item.dataset
-                )
+                observation_frame(root, item).assign(source_artifact=item.path, dataset_scope=item.dataset)
                 for item in chosen
             ]
             if mode == "Paired equivalence testing":
@@ -240,9 +202,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
 
                 if len(frames) != 1:
                     raise ValueError("Choose one verified observation report")
-                cohort = filter_frame(
-                    frames[0], PROFILES["stacking"].dimensions, "equivalence"
-                )
+                cohort = filter_frame(frames[0], PROFILES["stacking"].dimensions, "equivalence")
                 dimension = st.selectbox("Matched dimension", stats.DIMENSIONS)
                 metric = st.selectbox("Equivalence metric", stats.METRICS)
                 margin = st.number_input(
@@ -252,9 +212,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                     format="%.6f",
                 )
                 alpha = st.selectbox("Significance level", [0.01, 0.05, 0.10], index=1)
-                if margin > 0 and st.checkbox(
-                    "I have specified the margin independently of the observed results"
-                ):
+                if margin > 0 and st.checkbox("I have specified the margin independently of the observed results"):
                     render_analyses(
                         equivalence_analyses(cohort, dimension, metric, margin, alpha),
                         "equivalence",
@@ -266,14 +224,10 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 from Dashboards.views import filter_frame
                 from Dashboards.profiles import PROFILES
 
-                cohort = filter_frame(
-                    frames[0], PROFILES["stacking"].dimensions, "metric-relationships"
-                )
+                cohort = filter_frame(frames[0], PROFILES["stacking"].dimensions, "metric-relationships")
                 available = list(numeric_series(cohort))
                 metrics = st.multiselect("Metrics", available, max_selections=12)
-                confidence = st.selectbox(
-                    "Confidence level", [0.90, 0.95, 0.99], index=1
-                )
+                confidence = st.selectbox("Confidence level", [0.90, 0.95, 0.99], index=1)
                 if metrics:
                     render_analyses(
                         metric_relationships(cohort, metrics, confidence),
@@ -281,9 +235,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                     )
             elif mode == "Experimental completeness":
                 if len(frames) != 1:
-                    raise ValueError(
-                        "Coverage requires one observation report and one explicit matching plan"
-                    )
+                    raise ValueError("Coverage requires one observation report and one explicit matching plan")
                 plans = [
                     item
                     for item in artifacts
@@ -294,9 +246,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 stored = st.selectbox(
                     "Persisted runtime plan",
                     [None, *plans],
-                    format_func=lambda item: (
-                        item.path if item else "Upload a manual plan"
-                    ),
+                    format_func=lambda item: (item.path if item else "Upload a manual plan"),
                 )
                 if stored is not None:
                     result = runtime_coverage(
@@ -306,16 +256,15 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                         chosen[0].path,
                     )
                     st.caption(
-                        "Plan snapshot states, not live process states. Pending does not mean failed or currently running."
+                        "Plan snapshot states, not live process states. Pending does not mean failed or currently"
+                        " running."
                     )
                     render_analyses(
                         [
                             Analysis("Runtime experiment matrix", result),
                             Analysis(
                                 "Runtime plan status counts",
-                                result.status.value_counts()
-                                .rename_axis("status")
-                                .reset_index(name="count"),
+                                result.status.value_counts().rename_axis("status").reset_index(name="count"),
                                 "status",
                                 "count",
                             ),
@@ -325,15 +274,14 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                     return
                 plan = st.file_uploader("Expected experiment plan (JSON)", type="json")
                 st.caption(
-                    "Expected records: cache_family, cache_identity (8 fields), experiment_run, optional skip. Absence is pending, not failure."
+                    "Expected records: cache_family, cache_identity (8 fields), experiment_run, optional skip. Absence"
+                    " is pending, not failure."
                 )
                 if plan is not None:
                     if plan.size > 8 * 1024**2:
                         raise ValueError("Plan exceeds 8 MiB")
                     result = coverage(json.loads(plan.getvalue()), frames[0])
-                    render_analyses(
-                        [Analysis("Expected experiment matrix", result)], "coverage"
-                    )
+                    render_analyses([Analysis("Expected experiment matrix", result)], "coverage")
             else:
                 render_analyses(source_analyses(frames), "cross-dataset")
     except (OSError, ValueError, KeyError) as error:

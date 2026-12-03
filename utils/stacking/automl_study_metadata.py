@@ -23,11 +23,7 @@ def publish_study_trials(study, history_path):
                 or not 0 <= float(trial.value) <= 1
             ):
                 continue
-            if (
-                not trial.params
-                or len(trial.params) > 12
-                or set(trial.params) != set(trial.distributions)
-            ):
+            if not trial.params or len(trial.params) > 12 or set(trial.params) != set(trial.distributions):
                 continue
             records.append(
                 {
@@ -35,8 +31,7 @@ def publish_study_trials(study, history_path):
                     "value": float(trial.value),
                     "params": trial.params,
                     "distributions": {
-                        name: distribution_to_json(distribution)
-                        for name, distribution in trial.distributions.items()
+                        name: distribution_to_json(distribution) for name, distribution in trial.distributions.items()
                     },
                 }
             )

@@ -46,9 +46,7 @@ def load_inventory(root: str):
 
 def main() -> None:
     """Render the currently selected dashboard."""
-    root = (
-        Path(os.environ.get("DDOS_RESULTS_ROOT", "./Datasets")).expanduser().resolve()
-    )
+    root = Path(os.environ.get("DDOS_RESULTS_ROOT", "./Datasets")).expanduser().resolve()
 
     st.title("DDoS-Detector — Experiment Analytics")
     st.caption("Read-only scientific experiment results")
@@ -98,23 +96,13 @@ def main() -> None:
     datasets = ["All datasets", *sorted({item.dataset for item in inventory.artifacts})]
     with st.sidebar:
         workspace_preferences(pages, datasets)
-    page = st.sidebar.selectbox(
-        "Dashboard", pages, key=PAGE_KEY, on_change=mark_workspace_changed
-    )
-    st.sidebar.caption(
-        "Appearance: choose System, Light, or Dark in the top-right menu."
-    )
+    page = st.sidebar.selectbox("Dashboard", pages, key=PAGE_KEY, on_change=mark_workspace_changed)
+    st.sidebar.caption("Appearance: choose System, Light, or Dark in the top-right menu.")
     st.session_state["research_plot_rows"] = settings.max_plot_rows
 
-    dataset = st.sidebar.selectbox(
-        "Dataset scope", datasets, key=DATASET_KEY, on_change=mark_workspace_changed
-    )
+    dataset = st.sidebar.selectbox("Dataset scope", datasets, key=DATASET_KEY, on_change=mark_workspace_changed)
 
-    selected = [
-        item
-        for item in inventory.artifacts
-        if dataset == "All datasets" or item.dataset == dataset
-    ]
+    selected = [item for item in inventory.artifacts if dataset == "All datasets" or item.dataset == dataset]
 
     st.sidebar.caption(f"Active dataset scope: {dataset} ({len(selected)} artifacts)")
 
@@ -148,9 +136,7 @@ def main() -> None:
         return
 
     if page != "Data Explorer":
-        producer = next(
-            key for key, profile in PROFILES.items() if profile.title == page
-        )
+        producer = next(key for key, profile in PROFILES.items() if profile.title == page)
 
         st.caption(PROFILES[producer].description)
 
@@ -159,9 +145,7 @@ def main() -> None:
         if producer == "converter":
             converter_view(selected, key=f"converter:{dataset}")
             history_files = [
-                item
-                for item in selected
-                if item.kind == "json" and item.path.endswith(".conversion_meta.json")
+                item for item in selected if item.kind == "json" and item.path.endswith(".conversion_meta.json")
             ]
             if history_files and st.checkbox("Analyze recorded conversion history"):
                 from Dashboards.research.conversion_history import history_analyses
@@ -169,20 +153,13 @@ def main() -> None:
                 from Dashboards.readers import read_json
 
                 try:
-                    if (
-                        len(history_files) > 1000
-                        or sum(item.size_bytes for item in history_files) > 32 * 1024**2
-                    ):
-                        raise ValueError(
-                            "Narrow dataset scope: conversion history read budget exceeded"
-                        )
+                    if len(history_files) > 1000 or sum(item.size_bytes for item in history_files) > 32 * 1024**2:
+                        raise ValueError("Narrow dataset scope: conversion history read budget exceeded")
                     st.caption(
                         "Only explicit event IDs are counted; duplicate latest sidecars are not additional attempts."
                     )
                     render_analyses(
-                        history_analyses(
-                            read_json(root, item.path) for item in history_files
-                        ),
+                        history_analyses(read_json(root, item.path) for item in history_files),
                         "conversion-history",
                     )
                 except (OSError, ValueError) as error:
@@ -211,9 +188,7 @@ def main() -> None:
         ["All types", *sorted({item.kind for item in selected})],
     )
 
-    selected = [
-        item for item in selected if category == "All types" or item.kind == category
-    ]
+    selected = [item for item in selected if category == "All types" or item.kind == category]
 
     if not selected:
         return

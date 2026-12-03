@@ -30,7 +30,11 @@ def build_telegram_combination_header(
     # Build explicit HP mode label
     hyperparameter_label = "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
     # Build the active training-mode label.
-    augmentation_label = f"Training Augmentation Ratio = {augmentation_ratio:.2f}" if augmentation_ratio is not None else "Original Training Data"
+    augmentation_label = (
+        f"Training Augmentation Ratio = {augmentation_ratio:.2f}"
+        if augmentation_ratio is not None
+        else "Original Training Data"
+    )
     parts = [feature_label, hyperparameter_label, augmentation_label]  # Build configuration label in the expected order
     if experiment_run is not None:  # Add run context only when the caller provides it.
         # Prefix the visible run index.
@@ -69,11 +73,21 @@ def build_cached_telegram_result_messages(
     """
 
     # Reuse the established evaluation label with row run metadata.
-    combination_header = build_telegram_combination_header(feature_set_name, model_name, augmentation_ratio, hyperparameters_enabled, experiment_run=cached_result.get("experiment_run"))
+    combination_header = build_telegram_combination_header(
+        feature_set_name,
+        model_name,
+        augmentation_ratio,
+        hyperparameters_enabled,
+        experiment_run=cached_result.get("experiment_run"),
+    )
     # Resolve execution mode from the persisted row
     cached_execution_mode = cached_result.get("execution_mode", execution_mode_str)
     # Preserve the established CamelCase mode label
-    evaluation_mode = str(cached_execution_mode).replace("_", " ").title().replace(" ", "") if cached_execution_mode else "SeparateFiles"
+    evaluation_mode = (
+        str(cached_execution_mode).replace("_", " ").title().replace(" ", "")
+        if cached_execution_mode
+        else "SeparateFiles"
+    )
     acc = cached_result.get("accuracy", "N/A")  # Recover persisted accuracy
     # Recover canonical weighted precision with legacy read fallback.
     prec = resolve_result_metric_float(cached_result, "weighted_precision")
@@ -90,9 +104,26 @@ def build_cached_telegram_result_messages(
     # Format elapsed time through the established duration formatter
     cached_human_time = calculate_execution_time(cached_elapsed)
     # Report explicit averaging semantics for recovered results.
-    cached_msg = f"{BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}: Mode {BackgroundColors.CYAN}{evaluation_mode}{BackgroundColors.GREEN} | Weighted F1-Score {BackgroundColors.CYAN}{format_result_value(f1)}{BackgroundColors.GREEN} | Macro F1-Score: {BackgroundColors.CYAN}{format_result_value(macro_f1)}{BackgroundColors.GREEN} | Accuracy: {BackgroundColors.CYAN}{acc}{BackgroundColors.GREEN} | Weighted Precision: {BackgroundColors.CYAN}{format_result_value(prec)}{BackgroundColors.GREEN} | Weighted Recall: {BackgroundColors.CYAN}{format_result_value(rec)}{BackgroundColors.GREEN} | FPR: {BackgroundColors.CYAN}{fpr}{BackgroundColors.GREEN} | FNR: {BackgroundColors.CYAN}{fnr}{BackgroundColors.GREEN} | Training Time: {BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN} | Execution Time: {BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN} | Total Time: {BackgroundColors.CYAN}{cached_human_time}{BackgroundColors.GREEN} ({BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN}){Style.RESET_ALL}"
+    cached_msg = (
+        f"{BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}: Mode"
+        f" {BackgroundColors.CYAN}{evaluation_mode}{BackgroundColors.GREEN} | Weighted F1-Score"
+        f" {BackgroundColors.CYAN}{format_result_value(f1)}{BackgroundColors.GREEN} | Macro F1-Score:"
+        f" {BackgroundColors.CYAN}{format_result_value(macro_f1)}{BackgroundColors.GREEN} | Accuracy:"
+        f" {BackgroundColors.CYAN}{acc}{BackgroundColors.GREEN} | Weighted Precision:"
+        f" {BackgroundColors.CYAN}{format_result_value(prec)}{BackgroundColors.GREEN} | Weighted Recall:"
+        f" {BackgroundColors.CYAN}{format_result_value(rec)}{BackgroundColors.GREEN} | FPR:"
+        f" {BackgroundColors.CYAN}{fpr}{BackgroundColors.GREEN} | FNR:"
+        f" {BackgroundColors.CYAN}{fnr}{BackgroundColors.GREEN} | Training Time:"
+        f" {BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN} | Execution Time:"
+        f" {BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN} | Total Time:"
+        f" {BackgroundColors.CYAN}{cached_human_time}{BackgroundColors.GREEN}"
+        f" ({BackgroundColors.CYAN}{cached_elapsed}s{BackgroundColors.GREEN}){Style.RESET_ALL}"
+    )
     # Preserve the existing cache notification wording
-    telegram_msg = f"[CACHE] Recovered saved result without fit, prediction, or metric recomputation | {combination_header}\n{cached_msg}"
+    telegram_msg = (
+        "[CACHE] Recovered saved result without fit, prediction, or metric recomputation |"
+        f" {combination_header}\n{cached_msg}"
+    )
     return cached_msg, telegram_msg  # Return identical console and Telegram representations
 
 
@@ -133,11 +164,23 @@ def build_telegram_pipeline_summary(
     feature_sets_cfg = stacking_cfg.get("feature_sets_config", {})
 
     # Mirror the classifier identities and order exposed by the model factory
-    available_classifiers = list(classifier_catalog.STACKING_NAMES) + [name for name in classifier_catalog.OPTIONAL_STACKING_NAMES if name in (config.get("stacking", {}).get("enabled_classifiers") or [])]
+    available_classifiers = list(classifier_catalog.STACKING_NAMES) + [
+        name
+        for name in classifier_catalog.OPTIONAL_STACKING_NAMES
+        if name in (config.get("stacking", {}).get("enabled_classifiers") or [])
+    ]
     # Read the optional classifier filter with model-factory fallback semantics
     configured_classifiers = stacking_cfg.get("enabled_classifiers", None)
     # Match model-factory defaults while requiring explicit neural selection
-    enabled_classifiers = [name for name in available_classifiers if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")] if configured_classifiers is None else [name for name in available_classifiers if name in list(dict.fromkeys(configured_classifiers))]
+    enabled_classifiers = (
+        [
+            name
+            for name in available_classifiers
+            if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
+        ]
+        if configured_classifiers is None
+        else [name for name in available_classifiers if name in list(dict.fromkeys(configured_classifiers))]
+    )
     # Resolve classifiers excluded from this execution
     disabled_classifiers = [name for name in available_classifiers if name not in enabled_classifiers]
     feature_methods = []
@@ -197,7 +240,12 @@ def build_telegram_pipeline_summary(
         # Report requested complete cached reruns.
         f"Rerun cached experiments: {rerun_cached_experiment_count if rerun_cached_experiment_count else 'OFF'}",
         # Report all pipeline method toggles
-        f"Methods: Feature Selection: {'ON' if feature_selection_enabled else 'OFF'}, Hyperparameters: {'ON' if hyperparameters_enabled else 'OFF'}, Data Augmentation: {'ON' if augmentation_enabled else 'OFF'}, AutoML: {'ON' if automl_enabled else 'OFF'}, Stacking: {'ON' if stacking_enabled else 'OFF'}",
+        (
+            f"Methods: Feature Selection: {'ON' if feature_selection_enabled else 'OFF'}, Hyperparameters:"
+            f" {'ON' if hyperparameters_enabled else 'OFF'}, Data Augmentation:"
+            f" {'ON' if augmentation_enabled else 'OFF'}, AutoML: {'ON' if automl_enabled else 'OFF'}, Stacking:"
+            f" {'ON' if stacking_enabled else 'OFF'}"
+        ),
         # Report classifiers instantiated by the model factory
         f"Enabled classifiers: {', '.join(enabled_classifiers) if enabled_classifiers else 'None'}",
         # Report classifiers excluded from the model factory
@@ -205,13 +253,19 @@ def build_telegram_pipeline_summary(
         # Report the configured feature-set strategies
         f"Feature selection methods: {', '.join(feature_methods) if feature_methods else 'None'}",
         # Report process isolation configuration
-        f"Feature-set workers: full={feature_set_workers['full']}, ga={feature_set_workers['ga']}, pca={feature_set_workers['pca']}, rfe={feature_set_workers['rfe']}, extra_trees={feature_set_workers['extra_trees']} | start method: {FEATURE_PROCESS_START_METHOD}",
+        (
+            f"Feature-set workers: full={feature_set_workers['full']}, ga={feature_set_workers['ga']},"
+            f" pca={feature_set_workers['pca']}, rfe={feature_set_workers['rfe']},"
+            f" extra_trees={feature_set_workers['extra_trees']} | start method: {FEATURE_PROCESS_START_METHOD}"
+        ),
         f"Auto-restart on OOM: {'ON' if auto_restart_on_oom else 'OFF'}",  # Report OOM restart setting.
         f"Historical model recovery: {'ON' if model_recovery_enabled else 'OFF'}",  # Report recovery state.
         # Report skip-rule source and normalized rules.
-        f"Skip combinations: {len(skip_rules)} rule(s) from {skip_source}" + (f" | {', '.join(rule.canonical for rule in skip_rules)}" if skip_rules else ""),
+        f"Skip combinations: {len(skip_rules)} rule(s) from {skip_source}"
+        + (f" | {', '.join(rule.canonical for rule in skip_rules)}" if skip_rules else ""),
         # Report allowlist source and normalized rules.
-        f"Only combinations: {len(only_rules)} rule(s) from {only_source}" + (f" | {', '.join(rule.canonical for rule in only_rules)}" if only_rules else ""),
+        f"Only combinations: {len(only_rules)} rule(s) from {only_source}"
+        + (f" | {', '.join(rule.canonical for rule in only_rules)}" if only_rules else ""),
         # Report the independent augmented-test toggle
         f"Test data augmentation: {'ON' if test_data_augmentation else 'OFF'}",
     ]
@@ -221,6 +275,8 @@ def build_telegram_pipeline_summary(
         lines.append(f"Data augmentation ratios: {', '.join(f'{int(r * 100)}%' for r in augmentation_ratios)}")
 
     if include_attack_types and attack_types_list:
-        lines.append(f"Attack types: {len(attack_types_list)} attack types: {', '.join(str(a) for a in attack_types_list)}")
+        lines.append(
+            f"Attack types: {len(attack_types_list)} attack types: {', '.join(str(a) for a in attack_types_list)}"
+        )
 
     return [line for line in lines if line]

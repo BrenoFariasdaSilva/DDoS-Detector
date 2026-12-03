@@ -15,6 +15,4 @@ def prepared_page(content, relative, columns, page):
 @st.cache_data(ttl=60, max_entries=4, show_spinner=False)
 def prepared_summary(content, relative, metric, producer, group_by):
     """Avoid repeating the full bounded scan on unrelated table widget reruns."""
-    return grouped_full_summary(
-        content, relative, metric, producer=producer, group_by=group_by
-    )
+    return grouped_full_summary(content, relative, metric, producer=producer, group_by=group_by)

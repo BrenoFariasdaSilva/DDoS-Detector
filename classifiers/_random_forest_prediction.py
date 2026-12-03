@@ -3,6 +3,7 @@
 Each worker calls the unchanged public estimator API with n_jobs=1 on disjoint
 rows. No tree-parallel floating-point reduction, model mutation, or new process.
 """
+
 from concurrent.futures import ThreadPoolExecutor
 import json
 import multiprocessing
@@ -20,7 +21,7 @@ from classifiers._knn_prediction import _resources
 
 _SUPPORTED = {'1.7.0', '1.8.0'}
 _BLOCK_ROWS = 32768
-_MIB = 1024 ** 2
+_MIB = 1024**2
 
 
 # The default is deliberately bounded, not all CPUs. Explicit caps remain
@@ -60,12 +61,15 @@ def _plan(model, X, config, method, requested):
         return 1, 'unreviewed sklearn version'
     evaluation = (config or {}).get('evaluation', {})
     workers = evaluation.get('feature_set_workers', {})
-    if (threading.current_thread() is not threading.main_thread() or
-            multiprocessing.parent_process() is not None or
-            evaluation.get('n_jobs', 1) != 1 or
-            evaluation.get('feature_extraction_n_jobs', 1) != 1 or
-            not isinstance(workers, dict) or any(workers.values()) or
-            model.n_jobs != 1):
+    if (
+        threading.current_thread() is not threading.main_thread()
+        or multiprocessing.parent_process() is not None
+        or evaluation.get('n_jobs', 1) != 1
+        or evaluation.get('feature_extraction_n_jobs', 1) != 1
+        or not isinstance(workers, dict)
+        or any(workers.values())
+        or model.n_jobs != 1
+    ):
         return 1, 'requires sequential single-job owner'
     # A custom joblib backend may not preserve normal n_jobs=1 semantics.
     backend, _ = get_active_backend()
@@ -76,14 +80,17 @@ def _plan(model, X, config, method, requested):
     trees = getattr(model, 'estimators_', None)
     if type(trees) is not list or not trees or len(trees) != model.n_estimators:
         return 1, 'requires fitted in-memory forest'
-    if (method not in ('predict', 'predict_proba') or
-            getattr(model, 'n_outputs_', None) != 1 or
-            hasattr(model, 'feature_names_in_') or
-            type(X) not in (np.ndarray, np.memmap) or X.ndim != 2 or
-            X.dtype not in (np.dtype('float32'), np.dtype('float64')) or
-            not (X.flags.c_contiguous or X.flags.f_contiguous) or
-            X.shape[1] != getattr(model, 'n_features_in_', None) or
-            len(X) < 2 * _BLOCK_ROWS):
+    if (
+        method not in ('predict', 'predict_proba')
+        or getattr(model, 'n_outputs_', None) != 1
+        or hasattr(model, 'feature_names_in_')
+        or type(X) not in (np.ndarray, np.memmap)
+        or X.ndim != 2
+        or X.dtype not in (np.dtype('float32'), np.dtype('float64'))
+        or not (X.flags.c_contiguous or X.flags.f_contiguous)
+        or X.shape[1] != getattr(model, 'n_features_in_', None)
+        or len(X) < 2 * _BLOCK_ROWS
+    ):
         return 1, 'unsupported input or small query'
     resources = _resources()
     if resources is None:
@@ -119,7 +126,7 @@ def _predict_rows(model, X, method, cancellation_check, workers):
     def block(start):
         # sklearn's configuration is thread-local; preserve caller settings.
         with sklearn.config_context(**sklearn_config):
-            return original(X[start:start + _BLOCK_ROWS])
+            return original(X[start : start + _BLOCK_ROWS])
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='rf-predict') as pool:
         # Submit at most workers blocks, never queue the entire dataset. Await and
@@ -131,7 +138,7 @@ def _predict_rows(model, X, method, cancellation_check, workers):
             pending = [(offset, pool.submit(block, offset)) for offset in starts]
             for offset, future in pending:
                 values = future.result()
-                result[offset:offset + len(values)] = values
+                result[offset : offset + len(values)] = values
                 del values
             del pending, future
     return result
@@ -151,14 +158,20 @@ def predict_random_forest(model, X, config=None, method='predict', *, cancellati
     requested, profile = settings['prediction_workers'], settings['profile']
     if requested in (0, 1) and not (profile or _audit is not None):
         return original(X)
-    workers, reason = (_plan(model, X, config, method, requested)
-                       if requested not in (0, 1) else (1, 'disabled'))
-    audit = {'applied': workers > 1, 'reason': reason,
-             'workers': workers, 'requested_workers': requested, 'block_rows': _BLOCK_ROWS,
-             'method': method, 'shape': getattr(X, 'shape', None), 'sklearn': sklearn.__version__}
+    workers, reason = _plan(model, X, config, method, requested) if requested not in (0, 1) else (1, 'disabled')
+    audit = {
+        'applied': workers > 1,
+        'reason': reason,
+        'workers': workers,
+        'requested_workers': requested,
+        'block_rows': _BLOCK_ROWS,
+        'method': method,
+        'shape': getattr(X, 'shape', None),
+        'sklearn': sklearn.__version__,
+    }
     start = time.perf_counter()
     try:
-        result = (_predict_rows(model, X, method, cancellation_check, workers) if workers > 1 else original(X))
+        result = _predict_rows(model, X, method, cancellation_check, workers) if workers > 1 else original(X)
         audit['outcome'] = 'completed'
         return result
     except BaseException:

@@ -53,9 +53,7 @@ def audit_archive(path: Path) -> dict:
 
                 if kind == "csv":
                     table = parse_artifact_table(content, member.filename)
-                    coverage[
-                        f"{producer}/{kind}/{'preview' if table.truncated else 'syntax-validated'}"
-                    ] += 1
+                    coverage[f"{producer}/{kind}/{'preview' if table.truncated else 'syntax-validated'}"] += 1
                     validated[producer] += 1
                 else:
                     json.loads(content.decode("utf-8-sig"))

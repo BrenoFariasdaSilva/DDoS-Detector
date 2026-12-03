@@ -36,11 +36,15 @@ def hpo_config() -> tuple[MLPClassifier, dict[str, list[Any]]]:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
     hidden_0 = clean_params.pop("hidden_layer_sizes_0", 100)  # Extract first hidden layer size
     hidden_1 = clean_params.pop("hidden_layer_sizes_1", 0)  # Extract second hidden layer size
     hidden_layers = (hidden_0,) if hidden_1 == 0 else (hidden_0, hidden_1)  # Build hidden layer tuple
-    return create(hidden_layer_sizes=hidden_layers, random_state=automl_random_state, **clean_params)  # Create MLP instance
+    return create(
+        hidden_layer_sizes=hidden_layers, random_state=automl_random_state, **clean_params
+    )  # Create MLP instance

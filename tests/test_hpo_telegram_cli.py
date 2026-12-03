@@ -103,15 +103,30 @@ def test_active_pipeline_emits_context_and_durable_completion(tmp_path, monkeypa
     monkeypatch.setattr(hpo, "CACHE_PREFIX", "Cache_")
     monkeypatch.setattr(hpo, "CURRENT_RUNTIME_PROCESS_NAME", "DDoSDetector-Hyperparameters-LATAM")
     monkeypatch.setattr(hpo, "RUN_FUNCTIONS", {"Play Sound": False})
-    monkeypatch.setattr(hpo, "get_models_and_param_grids", lambda: {
-        "Decision Tree": (DecisionTreeClassifier(random_state=42), {"max_depth": [1, 2]}),
-    })
-    monkeypatch.setattr(hpo, "get_hardware_specifications", lambda: {
-        "cpu_model": "fixture", "cores": 1, "ram_gb": 1, "os": "fixture",
-    })
-    monkeypatch.setattr(hpo, "compute_metrics_from_predictions", lambda _, labels, pred, X, **kw: {
-        "f1_score": f1_score(labels, pred, average="weighted"),
-    })
+    monkeypatch.setattr(
+        hpo,
+        "get_models_and_param_grids",
+        lambda: {
+            "Decision Tree": (DecisionTreeClassifier(random_state=42), {"max_depth": [1, 2]}),
+        },
+    )
+    monkeypatch.setattr(
+        hpo,
+        "get_hardware_specifications",
+        lambda: {
+            "cpu_model": "fixture",
+            "cores": 1,
+            "ram_gb": 1,
+            "os": "fixture",
+        },
+    )
+    monkeypatch.setattr(
+        hpo,
+        "compute_metrics_from_predictions",
+        lambda _, labels, pred, X, **kw: {
+            "f1_score": f1_score(labels, pred, average="weighted"),
+        },
+    )
     monkeypatch.setattr(hpo, "iterate_dataset_directories", lambda: [("LATAM", str(tmp_path))])
     monkeypatch.setattr(hpo, "get_files_to_process", lambda *a, **kw: [str(csv)])
     hpo.run_optimization()

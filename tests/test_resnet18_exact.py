@@ -1,4 +1,5 @@
 """Exact regression tests for ResNet18's bounded CPU preparation paths."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,8 +16,11 @@ import resnet18
 def reference_encode(labels):
     classes = np.unique(labels)
     contiguous = np.array_equal(classes, np.arange(classes.shape[0]))
-    encoded = (np.asarray(labels, dtype=np.int64) if contiguous else
-               np.searchsorted(classes, labels).astype(np.int64, copy=False))
+    encoded = (
+        np.asarray(labels, dtype=np.int64)
+        if contiguous
+        else np.searchsorted(classes, labels).astype(np.int64, copy=False)
+    )
     return classes, encoded, np.bincount(encoded, minlength=len(classes))
 
 
@@ -26,11 +30,18 @@ def reference_gather(features, indices):
 
 class ResNet18ExactTests(unittest.TestCase):
     def test_label_mapping(self):
-        fixtures = [np.array([2, 0, 1, 2, 0], dtype=dtype)
-                    for dtype in (np.int8, np.int32, np.int64, np.uint64, '>i8', np.float64)]
-        fixtures += [np.array([-5, 0, 10, -5]), np.array([0, 2, 0]),
-                     np.array([0, 2**63], dtype=np.uint64), np.array(['b', 'a', 'b']),
-                     np.array([True, False, True]), np.arange(5000)]
+        fixtures = [
+            np.array([2, 0, 1, 2, 0], dtype=dtype)
+            for dtype in (np.int8, np.int32, np.int64, np.uint64, '>i8', np.float64)
+        ]
+        fixtures += [
+            np.array([-5, 0, 10, -5]),
+            np.array([0, 2, 0]),
+            np.array([0, 2**63], dtype=np.uint64),
+            np.array(['b', 'a', 'b']),
+            np.array([True, False, True]),
+            np.arange(5000),
+        ]
         for labels in fixtures:
             with self.subTest(dtype=labels.dtype, size=labels.size):
                 for expected, actual in zip(reference_encode(labels), resnet18.encode_training_labels(labels)):
@@ -45,8 +56,16 @@ class ResNet18ExactTests(unittest.TestCase):
             path = Path(directory) / 'features.npy'
             np.save(path, x)
             mapped = np.load(path, mmap_mode='r')
-            for array in (x, x.astype(np.float64), np.asfortranarray(x), x[::-1],
-                          x[:, ::2], x.astype('>f4'), np.asarray(mapped), mapped):
+            for array in (
+                x,
+                x.astype(np.float64),
+                np.asfortranarray(x),
+                x[::-1],
+                x[:, ::2],
+                x.astype('>f4'),
+                np.asarray(mapped),
+                mapped,
+            ):
                 with self.subTest(dtype=array.dtype, strides=array.strides):
                     expected = array[indices]
                     actual = resnet18.gather_feature_rows(array, indices)
@@ -57,21 +76,33 @@ class ResNet18ExactTests(unittest.TestCase):
 
     def test_fitted_state_and_serialization(self):
         rng = np.random.default_rng(23)
-        for dtype, class_weight, classes, fortran in ((np.float32, 'none', 2, False),
-                (np.float64, 'balanced', 3, False), (np.float32, 'balanced', 3, True)):
+        for dtype, class_weight, classes, fortran in (
+            (np.float32, 'none', 2, False),
+            (np.float64, 'balanced', 3, False),
+            (np.float32, 'balanced', 3, True),
+        ):
             with self.subTest(dtype=dtype, class_weight=class_weight, classes=classes, fortran=fortran):
                 x = rng.normal(size=(120, 12)).astype(dtype)
                 if fortran:
                     x = np.asfortranarray(x)
                 y = np.arange(len(x)) % classes
-                model = resnet18.ResNet18Classifier(device='cpu', epochs=3, batch_size=16,
-                    prediction_batch_size=17, initial_channels=4, stage_widths=(4, 8, 8, 8),
-                    class_weight=class_weight, gradient_clip_norm=1.0, random_state=23)
+                model = resnet18.ResNet18Classifier(
+                    device='cpu',
+                    epochs=3,
+                    batch_size=16,
+                    prediction_batch_size=17,
+                    initial_channels=4,
+                    stage_widths=(4, 8, 8, 8),
+                    class_weight=class_weight,
+                    gradient_clip_norm=1.0,
+                    random_state=23,
+                )
                 old, new = clone(model), clone(model)
                 old_progress, new_progress = [], []
                 old.progress_callback, new.progress_callback = old_progress.append, new_progress.append
-                with patch.object(resnet18, 'encode_training_labels', reference_encode), \
-                     patch.object(resnet18, 'gather_feature_rows', reference_gather):
+                with patch.object(resnet18, 'encode_training_labels', reference_encode), patch.object(
+                    resnet18, 'gather_feature_rows', reference_gather
+                ):
                     old.fit(x, y)
                     old_rng = torch.get_rng_state().clone()
                 new.fit(x, y)
@@ -96,12 +127,14 @@ class ResNet18ExactTests(unittest.TestCase):
         class TracedClassifier(resnet18.ResNet18Classifier):
             def build_network(self, n_features, n_classes):
                 network = super().build_network(n_features, n_classes)
-                network.register_forward_hook(lambda _m, _i, output:
-                    self.trace.append(('forward', output.detach().cpu().numpy().tobytes())))
+                network.register_forward_hook(
+                    lambda _m, _i, output: self.trace.append(('forward', output.detach().cpu().numpy().tobytes()))
+                )
                 return network
 
             def build_optimizer(self, network):
                 optimizer = super().build_optimizer(network)
+
                 def record_step(opt, _args, _kwargs):
                     for param in network.parameters():
                         self.trace.append(('parameter', param.detach().cpu().numpy().tobytes()))
@@ -113,18 +146,28 @@ class ResNet18ExactTests(unittest.TestCase):
                             self.trace.append((key, value))
                     for value in network.buffers():
                         self.trace.append(('buffer', value.detach().cpu().numpy().tobytes()))
+
                 optimizer.register_step_post_hook(record_step)
                 return optimizer
 
         x = np.random.default_rng(91).normal(size=(96, 12)).astype(np.float32)
         y = np.array([0] * 64 + [1] * 24 + [2] * 8)
-        params = dict(device='cpu', epochs=5, batch_size=16, initial_channels=4,
-                      stage_widths=(4, 8, 8, 8), min_delta=1e6, patience=1,
-                      class_weight='balanced', random_state=91)
+        params = dict(
+            device='cpu',
+            epochs=5,
+            batch_size=16,
+            initial_channels=4,
+            stage_widths=(4, 8, 8, 8),
+            min_delta=1e6,
+            patience=1,
+            class_weight='balanced',
+            random_state=91,
+        )
         old, new = TracedClassifier(**params), TracedClassifier(**params)
         old.trace, new.trace = [], []
-        with patch.object(resnet18, 'encode_training_labels', reference_encode), \
-             patch.object(resnet18, 'gather_feature_rows', reference_gather):
+        with patch.object(resnet18, 'encode_training_labels', reference_encode), patch.object(
+            resnet18, 'gather_feature_rows', reference_gather
+        ):
             old.fit(x, y)
         new.fit(x, y)
         self.assertEqual(old.trace, new.trace)

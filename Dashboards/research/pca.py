@@ -40,14 +40,8 @@ def pca_analyses(frame, raw=None):
                     )
                 )
     if isinstance(raw, dict) and isinstance(raw.get("explained_variance_ratio"), list):
-        values = pd.to_numeric(
-            pd.Series(raw["explained_variance_ratio"]), errors="coerce"
-        )
-        if (
-            values.notna().all()
-            and values.between(0, 1).all()
-            and values.sum() <= 1.000001
-        ):
+        values = pd.to_numeric(pd.Series(raw["explained_variance_ratio"]), errors="coerce")
+        if values.notna().all() and values.between(0, 1).all() and values.sum() <= 1.000001:
             data = pd.DataFrame(
                 {
                     "component": range(1, len(values) + 1),

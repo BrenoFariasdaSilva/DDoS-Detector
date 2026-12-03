@@ -112,9 +112,7 @@ def converter_view(artifacts: list[Artifact], *, key="converter") -> None:
         st.info("No converted dataset artifacts found.")
         return
 
-    summary = frame.groupby("format", as_index=False).agg(
-        files=("path", "count"), size_mib=("size_mib", "sum")
-    )
+    summary = frame.groupby("format", as_index=False).agg(files=("path", "count"), size_mib=("size_mib", "sum"))
 
     left, right = st.columns(2)
 
@@ -151,11 +149,7 @@ def filter_frame(
     """Filter available dimensions without changing the source data."""
     result = frame
 
-    available = [
-        name
-        for name in dimensions
-        if name in result.columns and 1 < result[name].nunique(dropna=True) <= 200
-    ]
+    available = [name for name in dimensions if name in result.columns and 1 < result[name].nunique(dropna=True) <= 200]
 
     if available:
         with st.expander("Observation filters", expanded=True):
@@ -173,9 +167,7 @@ def filter_frame(
     return result
 
 
-def table_dashboard(
-    frame: pd.DataFrame, producer: str, *, key: str, filtered=False
-) -> None:
+def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=False) -> None:
     """Provide exploration without combining unrelated artifact families."""
     profile = PROFILES[producer]
 
@@ -225,8 +217,7 @@ def table_dashboard(
 
         if len(frame) > MAX_PLOT_ROWS:
             st.warning(
-                f"Charts display the first {MAX_PLOT_ROWS:,} "
-                "filtered observations. Summaries use all loaded rows."
+                f"Charts display the first {MAX_PLOT_ROWS:,} filtered observations. Summaries use all loaded rows."
             )
 
         left, right = st.columns(2)
@@ -256,9 +247,7 @@ def table_dashboard(
         groups = [
             name
             for name in dict.fromkeys(profile.dimensions)
-            if name in frame.columns
-            and name != metric
-            and 1 < frame[name].nunique(dropna=True) <= 100
+            if name in frame.columns and name != metric and 1 < frame[name].nunique(dropna=True) <= 100
         ]
 
         if groups:
@@ -354,8 +343,7 @@ def table_dashboard(
             )
 
             st.caption(
-                "Points are individual observations; no interpolation "
-                "or cross-configuration trajectory is inferred."
+                "Points are individual observations; no interpolation or cross-configuration trajectory is inferred."
             )
 
     st.subheader("Data explorer")
@@ -388,18 +376,14 @@ def render_provider(artifact, frame, raw=None):
     provider = st.selectbox(
         "Scientific analysis family",
         providers,
-        format_func=lambda item: (
-            item.__name__.replace("_analyses", "").replace("_", " ").title()
-        ),
+        format_func=lambda item: (item.__name__.replace("_analyses", "").replace("_", " ").title()),
         key=f"provider-{artifact.path}",
     )
     if len(frame) > 2000 and not st.checkbox(
         "Compute scientific analyses for this filtered report",
         key=f"large-{artifact.path}",
     ):
-        st.caption(
-            "Large reports are analyzed only on request; narrow filters for costly comparisons."
-        )
+        st.caption("Large reports are analyzed only on request; narrow filters for costly comparisons.")
         return
     render_analyses(provider(frame, raw), artifact.path)
 
@@ -409,17 +393,11 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
     st.caption(artifact.path)
     parts = Path(artifact.path).parts
     verified_content = None
-    if artifact.producer == "stacking" and "statistics" in [
-        part.casefold() for part in parts
-    ]:
-        index = next(
-            i for i, part in enumerate(parts) if part.casefold() == "statistics"
-        )
+    if artifact.producer == "stacking" and "statistics" in [part.casefold() for part in parts]:
+        index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
         manifest = Path(*parts[: index + 1], "Manifest.csv").as_posix()
         verified_content = verified_member(root, manifest, artifact.path)
-        st.caption(
-            "Statistics member checked against the completed manifest at read time."
-        )
+        st.caption("Statistics member checked against the completed manifest at read time.")
 
     if artifact.kind == "csv":
         table = (
@@ -445,35 +423,23 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 )
                 show_raw = st.checkbox("Read raw page", key=f"raw-read-{artifact.path}")
             if columns and show_raw:
-                content = (
-                    verified_content
-                    if verified_content is not None
-                    else read_bytes(root, artifact.path)
-                )
-                total, rows = prepared_page(
-                    content, artifact.path, tuple(columns), page
-                )
-                st.caption(
-                    f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied."
-                )
+                content = verified_content if verified_content is not None else read_bytes(root, artifact.path)
+                total, rows = prepared_page(content, artifact.path, tuple(columns), page)
+                st.caption(f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied.")
                 interactive_table(
                     pd.DataFrame(rows, columns=columns),
                     key=f"raw:{artifact.path}:{page}",
                     scope="Only this projected raw page, not the full on-disk artifact",
                 )
 
-        full = normalize_frame(
-            pd.DataFrame(table.rows, columns=table.columns), artifact.producer
-        )
+        full = normalize_frame(pd.DataFrame(table.rows, columns=table.columns), artifact.producer)
         frame = filter_frame(
             full,
             PROFILES[artifact.producer].dimensions,
             artifact.path,
         )
         if table.truncated:
-            st.warning(
-                "Cohort-based scientific analyses require a complete report; the explorer below is a preview."
-            )
+            st.warning("Cohort-based scientific analyses require a complete report; the explorer below is a preview.")
             metric = st.selectbox(
                 "Full bounded CSV metric",
                 table.columns,
@@ -485,17 +451,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 max_selections=4,
                 key=f"full-group-{artifact.path}",
             )
-            if st.checkbox(
-                "Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"
-            ):
-                content = (
-                    verified_content
-                    if verified_content is not None
-                    else read_bytes(root, artifact.path)
-                )
-                st.caption(
-                    "Full read-time snapshot; this summary does not apply preview filters."
-                )
+            if st.checkbox("Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"):
+                content = verified_content if verified_content is not None else read_bytes(root, artifact.path)
+                st.caption("Full read-time snapshot; this summary does not apply preview filters.")
                 interactive_table(
                     pd.DataFrame(
                         prepared_summary(
@@ -513,16 +471,17 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             scientific = scientific_frame(full, frame)
             if scientific is full and len(frame) != len(full):
                 st.caption(
-                    "Ranking/matrix scientific analysis retains complete artifact context; filters affect the explorer only."
+                    "Ranking/matrix scientific analysis retains complete artifact context; filters affect the explorer"
+                    " only."
                 )
             render_provider(
                 artifact,
                 scientific,
-                {"matrix_kind": "normalized_true"}
-                if Path(artifact.path).name.endswith(
-                    "confusion_matrix_normalized_true.csv"
-                )
-                else None,
+                (
+                    {"matrix_kind": "normalized_true"}
+                    if Path(artifact.path).name.endswith("confusion_matrix_normalized_true.csv")
+                    else None
+                ),
             )
         table_dashboard(frame, artifact.producer, key=artifact.path, filtered=True)
 
@@ -535,26 +494,18 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         render_provider(artifact, pd.DataFrame(), value)
         records = json_records(value)
         if len(records) == 50_000:
-            st.warning(
-                "JSON history reached the 50,000-record display limit; additional observations may exist."
-            )
+            st.warning("JSON history reached the 50,000-record display limit; additional observations may exist.")
 
         if records:
             normalized = [
                 {
-                    key: (
-                        json.dumps(item, ensure_ascii=False)
-                        if isinstance(item, (list, dict))
-                        else item
-                    )
+                    key: json.dumps(item, ensure_ascii=False) if isinstance(item, (list, dict)) else item
                     for key, item in record.items()
                 }
                 for record in records
             ]
 
-            table_dashboard(
-                pd.DataFrame(normalized), artifact.producer, key=artifact.path
-            )
+            table_dashboard(pd.DataFrame(normalized), artifact.producer, key=artifact.path)
 
         else:
             st.info("Metadata-only artifact; no tabular schema inferred.")
@@ -587,11 +538,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         )
 
     elif artifact.kind == "image":
-        st.image(
-            verified_content
-            if verified_content is not None
-            else read_bytes(root, artifact.path)
-        )
+        st.image(verified_content if verified_content is not None else read_bytes(root, artifact.path))
 
     elif artifact.kind == "unrecognized_csv":
         st.warning(
@@ -604,12 +551,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
 def definitions() -> None:
     """Explain metric semantics and interpretation boundaries."""
     interactive_table(
-        pd.DataFrame(
-            [
-                {"metric": name, "definition": definition}
-                for name, definition in METRIC_NOTES.items()
-            ]
-        ),
+        pd.DataFrame([{"metric": name, "definition": definition} for name, definition in METRIC_NOTES.items()]),
         key="metric-definitions",
         scope="Metric definitions",
     )

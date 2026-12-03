@@ -1,4 +1,5 @@
 """Catch lazy pandas Styler namespace failures before any training starts."""
+
 import ast
 from pathlib import Path
 import subprocess
@@ -64,14 +65,20 @@ class StylerImportTests(unittest.TestCase):
                 tree = ast.parse(path.read_text(encoding='utf-8'))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Attribute) and node.attr == 'Styler':
-                        self.assertNotIn(ast.unparse(node),
-                                         ('pd.io.formats.style.Styler', 'pandas.io.formats.style.Styler'))
+                        self.assertNotIn(
+                            ast.unparse(node), ('pd.io.formats.style.Styler', 'pandas.io.formats.style.Styler')
+                        )
 
     def test_each_affected_exporter_in_fresh_python(self):
         for name in AFFECTED:
             with self.subTest(module=name):
-                result = subprocess.run([sys.executable, '-c', PROBE, str(ROOT / f'{name}.py')],
-                                        cwd=ROOT, capture_output=True, text=True, timeout=120)
+                result = subprocess.run(
+                    [sys.executable, '-c', PROBE, str(ROOT / f'{name}.py')],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

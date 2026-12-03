@@ -1,4 +1,5 @@
 """Shared feature-name normalization, with no model or dataset side effects."""
+
 from __future__ import annotations
 
 import re

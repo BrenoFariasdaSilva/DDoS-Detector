@@ -22,10 +22,7 @@ def combined_inventory(results, explainability, scanner, memory_watch=None):
         path = Path(supplied).expanduser().resolve(strict=True)
         if results == path or results.is_relative_to(path):
             raise ValueError(f"{label} root must not contain the results root")
-        if any(
-            path.is_relative_to(previous) or previous.is_relative_to(path)
-            for _, previous in extra
-        ):
+        if any(path.is_relative_to(previous) or previous.is_relative_to(path) for _, previous in extra):
             raise ValueError("Supplementary roots must not overlap")
         extra.append((label, path))
     root = Path(os.path.commonpath((results, *(path for _, path in extra))))
@@ -33,8 +30,7 @@ def combined_inventory(results, explainability, scanner, memory_watch=None):
     artifacts = {
         item.path: item
         for item in (
-            replace(item, path=(results.relative_to(root) / item.path).as_posix())
-            for item in primary.artifacts
+            replace(item, path=(results.relative_to(root) / item.path).as_posix()) for item in primary.artifacts
         )
     }
     examined = primary.examined
@@ -42,25 +38,18 @@ def combined_inventory(results, explainability, scanner, memory_watch=None):
     for label, extra_root in extra:
         for directory, dirs, files in os.walk(extra_root, followlinks=False):
             dirs[:] = sorted(
-                name
-                for name in dirs
-                if not name.startswith(".")
-                and not (Path(directory) / name).is_symlink()
+                name for name in dirs if not name.startswith(".") and not (Path(directory) / name).is_symlink()
             )
             for name in sorted(files):
                 if examined >= MAX_FILES:
-                    return root, Inventory(
-                        tuple(artifacts.values()), examined, True, tuple(errors)
-                    )
+                    return root, Inventory(tuple(artifacts.values()), examined, True, tuple(errors))
                 examined += 1
                 path = Path(directory) / name
                 try:
                     info = path.lstat()
                     if not stat.S_ISREG(info.st_mode):
                         continue
-                    kind = classify(
-                        label + "/" + path.relative_to(extra_root).as_posix()
-                    )
+                    kind = classify(label + "/" + path.relative_to(extra_root).as_posix())
                     if kind:
                         producer, dataset, artifact_kind = kind
                         relative = path.relative_to(root).as_posix()
@@ -75,6 +64,4 @@ def combined_inventory(results, explainability, scanner, memory_watch=None):
                 except OSError as error:
                     if len(errors) < 100:
                         errors.append(str(error))
-    return root, Inventory(
-        tuple(artifacts.values()), examined, primary.truncated, tuple(errors)
-    )
+    return root, Inventory(tuple(artifacts.values()), examined, primary.truncated, tuple(errors))

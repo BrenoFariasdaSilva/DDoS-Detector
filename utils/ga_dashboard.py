@@ -16,11 +16,7 @@ def population_snapshot(population, batch):
         return None
     members = []
     for individual in population:
-        if (
-            len(individual) != width
-            or not individual.fitness.valid
-            or len(individual.fitness.values) < 2
-        ):
+        if len(individual) != width or not individual.fitness.valid or len(individual.fitness.values) < 2:
             return None
         mask = list(individual)
         if any(value not in (0, 1) for value in mask):
@@ -60,9 +56,7 @@ def population_snapshot(population, batch):
     }
 
 
-def publish_generation(
-    output_dir, state_id, generation, expected, run, population, batch
-):
+def publish_generation(output_dir, state_id, generation, expected, run, population, batch):
     """Never interrupt GA for metadata. Each publication has a distinct event ID."""
     try:
         snapshot = population_snapshot(population, batch)

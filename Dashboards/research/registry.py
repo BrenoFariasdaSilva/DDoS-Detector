@@ -84,9 +84,7 @@ def analysis_providers(producer, frame=None, raw=None):
     columns = set(frame.columns)
     preferred = None
     if producer == "stacking":
-        if {"true_label", "per_class_f1_scores", "label"} & columns or isinstance(
-            raw, list
-        ):
+        if {"true_label", "per_class_f1_scores", "label"} & columns or isinstance(raw, list):
             preferred = classification_analyses
         if isinstance(raw, dict):
             if raw.get("event_kind") in {
@@ -98,19 +96,13 @@ def analysis_providers(producer, frame=None, raw=None):
                 preferred = study_metadata_analyses
             elif "best_stacking_config" in raw:
                 preferred = automl_analyses
-            elif "per_class" in raw or any(
-                isinstance(value, dict) and "f1-score" in value
-                for value in raw.values()
-            ):
+            elif "per_class" in raw or any(isinstance(value, dict) and "f1-score" in value for value in raw.values()):
                 preferred = classification_analyses
         if {"trial_number", "value", "state", "duration_s"}.issubset(columns):
             preferred = automl_analyses
         if {"cache_family", "cache_identity", "experiment_run"}.issubset(columns):
             preferred = stacking_analyses
-        if (
-            "classifier_type" in columns
-            and frame.classifier_type.astype(str).str.startswith("AutoML").any()
-        ):
+        if "classifier_type" in columns and frame.classifier_type.astype(str).str.startswith("AutoML").any():
             preferred = automl_analyses
         if "feature" in columns and columns.intersection(
             {"shap_importance", "permutation_importance_mean", "model_importance"}
@@ -128,9 +120,7 @@ def analysis_providers(producer, frame=None, raw=None):
         preferred = population_analyses
     elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
         preferred = ga_analyses
-    elif (
-        producer == "pca" and isinstance(raw, dict) and "component_coefficients" in raw
-    ):
+    elif producer == "pca" and isinstance(raw, dict) and "component_coefficients" in raw:
         preferred = loading_analyses
     if preferred in providers:
         return (
@@ -142,8 +132,4 @@ def analysis_providers(producer, frame=None, raw=None):
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""
-    return [
-        result
-        for analyzer in ANALYZERS.get(producer, ())
-        for result in analyzer(frame, raw)
-    ]
+    return [result for analyzer in ANALYZERS.get(producer, ()) for result in analyzer(frame, raw)]

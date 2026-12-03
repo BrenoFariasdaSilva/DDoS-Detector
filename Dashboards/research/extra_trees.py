@@ -12,12 +12,8 @@ def extra_trees_analyses(frame, raw=None):
     if not required.issubset(frame.columns):
         return []
     data = frame[list(sorted(required))].copy()
-    data["extra_trees_importance"], importance_valid = valid_metric(
-        data["extra_trees_importance"]
-    )
-    data["importance_rank"], rank_valid = valid_metric(
-        data["importance_rank"], counts=True
-    )
+    data["extra_trees_importance"], importance_valid = valid_metric(data["extra_trees_importance"])
+    data["importance_rank"], rank_valid = valid_metric(data["importance_rank"], counts=True)
     if not (importance_valid & rank_valid).all() or data.empty:
         return []
     data = data.sort_values("importance_rank")

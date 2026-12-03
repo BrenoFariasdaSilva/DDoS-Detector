@@ -23,16 +23,12 @@ def parameter_rows(frame):
         if not isinstance(params, dict) or score is None or not params:
             continue
         if len(params) > MAX_PARAMETERS or any(
-            not isinstance(name, str)
-            or type(value) not in (str, int, float, bool, type(None))
+            not isinstance(name, str) or type(value) not in (str, int, float, bool, type(None))
             for name, value in params.items()
         ):
             continue
         try:
-            encoded = {
-                name: json.dumps(value, allow_nan=False)
-                for name, value in params.items()
-            }
+            encoded = {name: json.dumps(value, allow_nan=False) for name, value in params.items()}
         except (ValueError, TypeError):
             continue
         rows.append((encoded, score))
@@ -48,9 +44,7 @@ def matched_parameter_contrasts(rows):
     strata = defaultdict(lambda: defaultdict(list))
     for params, score in rows:
         for name, value in params.items():
-            rest = tuple(
-                sorted((key, item) for key, item in params.items() if key != name)
-            )
+            rest = tuple(sorted((key, item) for key, item in params.items() if key != name))
             strata[(name, rest)][value].append(score)
     count = sum(len(levels) * (len(levels) - 1) // 2 for levels in strata.values())
     if count > MAX_PAIRS:
@@ -90,15 +84,16 @@ def interaction_analyses(frame, label):
                 "parameter",
                 "mean_delta_f1",
                 "scatter",
-                note="Exact other-parameter backgrounds; ambiguous duplicate cells excluded. Legacy objectives may contain failure fallbacks. Not fANOVA or causal importance.",
+                note=(
+                    "Exact other-parameter backgrounds; ambiguous duplicate cells excluded. Legacy objectives may"
+                    " contain failure fallbacks. Not fANOVA or causal importance."
+                ),
             )
         )
     # Avoid mixing conditional search spaces in one parallel-coordinate chart.
     groups = defaultdict(list)
     for params, score in rows:
-        groups[tuple(sorted(params))].append(
-            {**{f"param: {k}": v for k, v in params.items()}, "f1_score": score}
-        )
+        groups[tuple(sorted(params))].append({**{f"param: {k}": v for k, v in params.items()}, "f1_score": score})
     for index, (keys, records) in enumerate(groups.items(), 1):
         if len(records) < 2:
             continue
@@ -109,7 +104,10 @@ def interaction_analyses(frame, label):
                 "f1_score",
                 "f1_score",
                 "parallel",
-                note="Categorical parameter values are encoded as labelled discrete levels; no interpolation or inferred search-space coverage.",
+                note=(
+                    "Categorical parameter values are encoded as labelled discrete levels; no interpolation or inferred"
+                    " search-space coverage."
+                ),
             )
         )
     return result

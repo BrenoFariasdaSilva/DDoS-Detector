@@ -23,9 +23,7 @@ def repeated_analyses(frame, raw=None):
             ]
             if not observations:
                 continue
-            summary = calculate_metric_statistics(
-                observations, stats.DIRECTIONS[metric]
-            )
+            summary = calculate_metric_statistics(observations, stats.DIRECTIONS[metric])
             records.append(
                 {
                     "configuration": row["cache_identity"],

@@ -18,9 +18,7 @@ def descriptor_analyses(frame, raw=None):
     types = []
     for _, row in frame.iterrows():
         dataset = row.get("Dataset Name", "Unnamed observation")
-        for label, count, percent in CLASS_PATTERN.findall(
-            str(row.get("Class Distribution", "")).strip("{}")
-        ):
+        for label, count, percent in CLASS_PATTERN.findall(str(row.get("Class Distribution", "")).strip("{}")):
             classes.append(
                 {
                     "dataset": dataset,
@@ -29,12 +27,8 @@ def descriptor_analyses(frame, raw=None):
                     "percent": float(percent),
                 }
             )
-        for feature, count in MISSING_PATTERN.findall(
-            str(row.get("Missing Values", ""))
-        ):
-            missing.append(
-                {"dataset": dataset, "feature": feature.strip(), "count": int(count)}
-            )
+        for feature, count in MISSING_PATTERN.findall(str(row.get("Missing Values", ""))):
+            missing.append({"dataset": dataset, "feature": feature.strip(), "count": int(count)})
         for count, kind in re.findall(
             r"(\d+) (numeric|integer|categorical|other)",
             str(row.get("Feature Types", "")),
@@ -44,9 +38,7 @@ def descriptor_analyses(frame, raw=None):
         table = pd.DataFrame(classes)
         result.extend(
             [
-                Analysis(
-                    "Class distribution", table, "class", "count", color="dataset"
-                ),
+                Analysis("Class distribution", table, "class", "count", color="dataset"),
                 Analysis("Class imbalance", table, "class", "percent", color="dataset"),
             ]
         )
@@ -61,17 +53,11 @@ def descriptor_analyses(frame, raw=None):
             )
         )
     if types:
-        result.append(
-            Analysis(
-                "Feature types", pd.DataFrame(types), "type", "count", color="dataset"
-            )
-        )
+        result.append(Analysis("Feature types", pd.DataFrame(types), "type", "count", color="dataset"))
     fields = [
         name
         for name in frame
-        if name.startswith(
-            ("removed_rows_", "rows_after_", "dropped_", "features_transformed_")
-        )
+        if name.startswith(("removed_rows_", "rows_after_", "dropped_", "features_transformed_"))
         or name == "original_num_rows"
     ]
     if fields:
