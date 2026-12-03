@@ -80,3 +80,9 @@ def test_importance_rejects_invalid_domains():
     assert extra_trees_analyses(frame)
     frame.loc[1, "importance_rank"] = 1
     assert not extra_trees_analyses(frame)
+
+
+def test_boolean_confusion_counts_rejected():
+    from Dashboards.research.classification import classification_analyses
+    frame = pd.DataFrame({"true_label": ["a", "b"], "a": [True, False], "b": [False, True]})
+    assert not classification_analyses(frame)

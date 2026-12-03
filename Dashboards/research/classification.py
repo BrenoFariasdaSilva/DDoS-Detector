@@ -119,7 +119,10 @@ def classification_analyses(frame, raw=None):
         labels = frame.true_label.astype(str).tolist()
         columns = [column for column in frame if column != "true_label"]
         if len(set(labels)) == len(labels) and set(labels) == set(columns):
-            values = frame[labels].apply(pd.to_numeric, errors="coerce")
+            typed = frame[labels]
+            if any(isinstance(value, (bool, np.bool_)) for value in typed.to_numpy().flat):
+                return result
+            values = typed.apply(pd.to_numeric, errors="coerce")
             # Raw matrices have integral counts. Normalized matrices require an
             # explicit artifact kind supplied by the caller; unknown fractional
             # units are not assumed to be counts.
