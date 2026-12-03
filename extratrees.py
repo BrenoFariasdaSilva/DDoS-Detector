@@ -42,7 +42,7 @@ from colorama import Style  # Match project terminal color reset style
 from sklearn.ensemble import ExtraTreesClassifier  # Fit Extra Trees feature importances
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score  # Compute selector diagnostics
 from sklearn.model_selection import StratifiedKFold, train_test_split  # Split before selector fitting and optional CV diagnostics
-from tqdm import tqdm  # Show progress bars with ETA for iterable stages
+from utils.runtime_progress import DurableTqdm as tqdm  # Show progress bars with ETA for iterable stages
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # Reuse project logger for terminal and file output
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -653,7 +653,7 @@ def evaluate_cross_validation_metrics(X_train: pd.DataFrame, y_train: np.ndarray
         fold_elapsed = time.perf_counter() - fold_start  # Resolve fold elapsed seconds
         remaining_folds = max(effective_folds - fold_number, 0)  # Resolve remaining fold count
         cv_eta_label = "complete" if remaining_folds == 0 else format_duration_seconds((time.perf_counter() - cv_started_at) / fold_number * remaining_folds)  # Estimate current CV ETA from completed folds
-        fold_iterator.set_postfix(f1=f"{fold_metric.get('f1_score'):.6f}", elapsed=f"{int(round(fold_elapsed))}s", eta=cv_eta_label)  # Update progress bar metrics
+        fold_iterator.set_postfix(f1=f"{fold_metric.get('f1_score'):.6f}", elapsed=f"{int(round(fold_elapsed))}s", eta=cv_eta_label, refresh=False)  # Update progress bar metrics
         print(f"{BackgroundColors.GREEN}[CV] Fold {BackgroundColors.CYAN}{fold_number}/{effective_folds}{BackgroundColors.GREEN} complete: F1={BackgroundColors.CYAN}{fold_metric.get('f1_score')}{BackgroundColors.GREEN}, time={BackgroundColors.CYAN}{int(round(fold_elapsed))}s{BackgroundColors.GREEN}, CV ETA={BackgroundColors.CYAN}{cv_eta_label}{Style.RESET_ALL}")  # Log fold completion with current CV ETA
         send_telegram_notice(TELEGRAM_BOT, format_cv_metrics_notice(f"[EXTRA TREES CV] Fold {fold_number}/{effective_folds}", fold_metric, fold_elapsed, cv_eta_label))  # Send per-fold CV result notice with current CV ETA
     metric_names = ("accuracy", "precision", "recall", "f1_score", "fpr", "fnr")  # Define exported metric names
