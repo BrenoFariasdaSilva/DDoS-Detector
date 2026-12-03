@@ -247,3 +247,13 @@ def test_hpo_missing_objective_is_not_completed():
     assert evaluated_metrics({"f1_score": None}, 10, 10).evaluation_state == "objective_unavailable"
     assert evaluated_metrics({"f1_score": 0.0}, 10, 10).evaluation_state == "completed"
     assert evaluated_metrics({"f1_score": 0.0}, 9, 10).evaluation_state == "partial_folds"
+
+
+
+def test_hpo_grid_scheduling_counts(tmp_path):
+    from utils.hpo_dashboard import publish_search_plan
+    from Dashboards.research.hpo_states import trial_state_analyses
+    import json
+    assert publish_search_plan(tmp_path / "partial.csv", "RF", "full", "D", {"depth": [1,2,3]}, 3, 1, 1, 1)
+    raw = json.loads(next((tmp_path / "Dashboard_Trials").glob("*.json")).read_text())
+    assert trial_state_analyses(pd.DataFrame(), raw)[0].frame.combinations.tolist() == [1,1,1]

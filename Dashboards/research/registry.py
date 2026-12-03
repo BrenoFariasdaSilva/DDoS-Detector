@@ -79,7 +79,7 @@ def analysis_providers(producer, frame=None, raw=None):
             preferred = automl_analyses
         if "feature" in columns and columns.intersection({"shap_importance", "permutation_importance_mean", "model_importance"}):
             preferred = explainability_analyses
-    elif producer == "hpo" and isinstance(raw, dict) and "evaluation_state" in raw:
+    elif producer == "hpo" and isinstance(raw, dict) and ("evaluation_state" in raw or raw.get("search_method") == "grid"):
         preferred = trial_state_analyses
     elif producer == "ga" and isinstance(raw, dict) and "population_count" in raw:
         preferred = population_analyses
