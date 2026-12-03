@@ -401,3 +401,17 @@ def test_gpu_native_sample_discovery_and_analysis(tmp_path):
     views = watcher_analyses(path.read_bytes(), path.name)
     assert views[0].frame.device_memory_fraction.tolist() == [.5]
     assert "not target-process" in views[0].note
+
+
+def test_publication_bundle_neutralizes_spreadsheet_formulas():
+    import csv
+    import io
+    import zipfile
+    import pandas as pd
+    from Dashboards.research.contracts import Analysis
+    from Dashboards.research.exports import publication_bundle
+
+    payload = publication_bundle(Analysis("T", pd.DataFrame({"text": ["=2+2", "normal"]})), "test")
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        rows = list(csv.reader(io.StringIO(archive.read("analysis.csv").decode("utf-8-sig"))))
+        assert rows == [["text"], ["'=2+2"], ["normal"]]
