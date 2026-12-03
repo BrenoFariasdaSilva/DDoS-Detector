@@ -50,7 +50,11 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             "scatter": px.scatter,
             "box": px.box,
         }.get(analysis.chart, px.scatter)
-        if analysis.chart == "parallel":
+        if analysis.chart == "critical_difference":
+            from Dashboards.research.critical_difference import critical_difference_figure
+
+            figure = critical_difference_figure(frame, analysis.title)
+        elif analysis.chart == "parallel":
             from Dashboards.research.parallel import parallel_figure
 
             figure = parallel_figure(data, analysis.title)

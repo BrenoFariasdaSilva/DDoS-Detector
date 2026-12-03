@@ -135,3 +135,15 @@ def test_paired_equivalence_with_predeclared_margin():
     assert tost([0, 0, 0], .01) is None
     with pytest.raises(ValueError):
         tost([0, 1, 2], 0)
+
+
+def test_nemenyi_critical_difference_and_diagram():
+    import pandas as pd
+    import pytest
+    from Dashboards.research.critical_difference import critical_difference_table, critical_difference_figure
+
+    ranks = pd.DataFrame({"classifier": ["A", "B", "C"], "mean_rank": [1., 2., 3.]})
+    data = critical_difference_table(ranks, 10)
+    # Published asymptotic studentized-range quantile for k=3 gives ~1.048.
+    assert data.critical_difference.iloc[0] == pytest.approx(1.048, abs=.002)
+    assert len(critical_difference_figure(data, "test").data) >= 2

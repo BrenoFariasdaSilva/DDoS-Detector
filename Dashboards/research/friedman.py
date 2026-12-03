@@ -7,6 +7,7 @@ import pandas as pd
 from scipy import stats as scipy_stats
 
 from Dashboards.research.contracts import Analysis
+from Dashboards.research.critical_difference import critical_difference_table
 from Dashboards.research.identity import canonical_observations
 from Dashboards.research.statistical import holm
 from utils.stacking import statistics_analysis as stats
@@ -65,6 +66,11 @@ def friedman_analyses(frame, raw=None):
                     note="Exploratory complete-block ranks. Independent blocks and adequate sample size are required; asymptotic p-values may be unreliable with few runs.",
                 )
             )
+            output.append(Analysis(
+                f"Nemenyi critical difference — {metric}, cohort {index}",
+                critical_difference_table(ranked, len(runs)), "mean_rank", "mean_rank", "critical_difference",
+                note="Asymptotic Nemenyi comparison at alpha=0.05 across complete run blocks; small samples and dependent runs can invalidate inference. Bars indicate ranks not separated by CD, not equivalence. Distinct from Holm-Wilcoxon."
+            ))
             pairs = []
             for left, right in combinations(matrix, 2):
                 delta = matrix[right] - matrix[left]
