@@ -243,3 +243,12 @@ def test_native_wgan_quality_flags_and_recovery():
     assert views[0].frame.flag.tolist() == ["joint_correlation_mismatch"]
     assert views[1].frame.value.tolist() == [0.5, 0.3]
     assert any(view.title.endswith("attempts") for view in views)
+
+
+def test_rfe_rank_stability_collapses_duplicate_context_rows():
+    from Dashboards.research.ranking_stability import ranking_stability_analyses
+
+    frame = pd.DataFrame({"dataset": ["a"] * 3, "timestamp": ["t1", "t1", "t2"],
+                          "rfe_ranking": ['{"x":1,"y":2,"z":3}'] * 2 + ['{"x":3,"y":2,"z":1}']})
+    data = ranking_stability_analyses(frame)[0].frame
+    assert len(data) == 1 and data.spearman.iloc[0] == -1
