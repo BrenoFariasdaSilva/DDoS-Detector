@@ -1669,7 +1669,16 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
                     with open(pca_file, "wb") as f:  # Open file for binary write
                         pickle.dump(pca_obj, f, protocol=int(proto))  # Dump PCA object using validated protocol
-                    verbose_output(f"{BackgroundColors.GREEN}PCA object saved to {BackgroundColors.CYAN}{pca_file}{Style.RESET_ALL}")  # Log successful PCA save
+                    verbose_output(f"{BackgroundColors.GREEN}PCA object saved to {BackgroundColors.CYAN}{pca_file}{Style.RESET_ALL}")
+                    # Persist already fitted component ratios, without refitting or opening pickle in the dashboard.
+                    from utils.dashboard_metadata import publish_metadata
+                    if not publish_metadata(Path(pca_file).with_suffix(".variance.json"), {
+                        "schema_version": 1,
+                        "dataset": base_name,
+                        "n_components": n_comp,
+                        "explained_variance_ratio": pca_obj.explained_variance_ratio_.tolist(),
+                    }):
+                        print("[DASHBOARD] PCA variance metadata could not be written.")  # Log successful PCA save
                 except Exception as e:
                     print(f"{BackgroundColors.RED}Failed to save PCA object: {e}{Style.RESET_ALL}")  # Log PCA save failure
 
