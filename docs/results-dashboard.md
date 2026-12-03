@@ -415,3 +415,67 @@ budget). Distinct event IDs prevent accidental double counting; repeated
 attempts for the same scientific identity are deliberately not merged. The
 new metadata may increase disk usage and I/O; no wall-clock performance claim
 is made. Use the actual native result archives for final scientific validation.
+
+
+## Research completion iteration
+
+The Research Workspace now compares complete verified observation reports up to
+150,000 rows and 32 MiB per member; a bounded two-entry canonical cache accepts
+only inputs up to 8 MiB. Verification still precedes cache reuse. Exact matched
+comparison budgets remain enforced. The projected CSV explorer scans the whole
+bounded file and retains only the requested page/columns, independent of the
+50,000-row filtered preview.
+
+Use **Paired equivalence testing** for TOST with a margin declared before
+examining the results. The reported confidence interval is 1 − 2α; Holm adjusts
+across the displayed family. Equivalence requires the paired t assumptions and
+independent runs. Complete-block Friedman reports also provide an asymptotic
+Nemenyi critical-difference diagram (α=0.05); non-separated ranks are not proof
+of equivalence. HPO matched parameter contrasts require identical other
+parameters and reject duplicate comparison cells. Parallel coordinates describe
+observed numeric trial parameters. Optuna fANOVA is available for explicitly
+exported AutoML COMPLETE objectives and exact persisted distribution contexts;
+it is bounded and seeded, not causal, and historical failure fallbacks may remain.
+
+The Stacking coordinator records explicit task transitions beside the existing
+cache-persistence events. The last selected transition is **not** a current
+liveness assertion. No missing event proves failure or cache invalidation.
+GA generation evolution uses the recorded surviving population, not every
+candidate ever evaluated. RFE fold sidecars record completed fold metrics,
+rankings and support masks without extra fits; these are not intermediate
+elimination-stage scores. Extra Trees comparisons require complete matching
+feature universes and explicit selection of comparable snapshots.
+
+Accepted WGAN-GP quality and fresh Stacking augmented evaluations can be compared
+by matching observed single-source SHA-256 and byte size (≤32 MiB). Source
+snapshots bracket loading, but cannot prove the exact bytes consumed. No filename
+join, multi-source attribution, cache replay reconstruction or causal claim is
+made. The quantile-gap metric is not a full distribution distance. Descriptor
+multi-dataset coverage and class-composition divergence use native explicit
+feature sets/counts; they do not establish feature distribution transfer.
+
+Conversion events include bounded source fingerprints taken before cleaning and
+CSV/TXT/Parquet output verification. Byte ratios are not lossless compression
+claims. Large files, unsupported formats and missing historical evidence remain
+explicitly unavailable. GPU telemetry is opt-in (`memory_watcher.capture_gpu`),
+requires `nvidia-smi`, samples device-wide measurements no more frequently than
+30 seconds, and does not attribute GPU consumption to a process or classifier.
+The browser remembers dashboard and dataset choices locally per origin/profile
+when storage is permitted; choices are restored only if still available. Native
+Streamlit theme persistence is unchanged. Publication ZIPs include a
+spreadsheet-safe CSV, escaped LaTeX, optional displayed figure, and SHA-256
+member manifest. The source context identifies the view, not necessarily every
+upstream producer artifact; do not treat it as full scientific provenance.
+
+### Outstanding evidence and functionality
+
+Full cross-dataset transfer experiments require a defined evaluation protocol;
+this iteration does not train transfer models. Historical raw artifacts must be
+supplied for exhaustive semantic validation. Remaining work includes full
+multi-source consumed-byte lineage, cache invalidation/live heartbeat state,
+GA worker utilization, intermediate RFE elimination-stage metrics, conditional
+HPO grid importance and independent search runs, large ARFF/output validation,
+process-attributed GPU energy, saved filters/favorites/metric preferences,
+individual-view lazy evaluation and large matched analyses beyond current
+budgets. The local installer runs Ruff, full production tests, browser preference
+and theme checks, and static exports before publishing any commits.
