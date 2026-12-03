@@ -294,3 +294,11 @@ def test_hardware_and_transfer_require_explicit_evidence(monkeypatch):
     assert not any("transfer" in name.lower() for name in names)
     row.update(train_dataset="A", test_dataset="B", evaluation_protocol="held-out transfer")
     assert any("transfer" in item.title.lower() for item in source.source_analyses([pd.DataFrame()]))
+
+
+def test_full_summary_includes_rows_beyond_preview():
+    from Dashboards.research.full_summary import full_metric_summary
+    result = full_metric_summary(b"value\n" + b"1\n" * 50000 + b"50002\n", "D/Stacking/result.csv", "value")
+    assert result["rows"] == 50001
+    assert result["maximum"] == 50002
+    assert result["mean"] == pytest.approx(2)

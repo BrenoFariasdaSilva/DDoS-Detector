@@ -15,6 +15,7 @@ from Dashboards.provenance import verified_member
 from Dashboards.profiles import METRIC_NOTES, PROFILES
 from Dashboards.research.registry import analyze, analysis_providers
 from Dashboards.research.filtering import select_observations
+from Dashboards.research.full_summary import full_metric_summary
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
 from Dashboards.table_cache import cached_table
@@ -408,7 +409,13 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         frame = filter_frame(normalize_frame(pd.DataFrame(table.rows, columns=table.columns),
                              artifact.producer), PROFILES[artifact.producer].dimensions, artifact.path)
         if table.truncated:
-            st.warning("Scientific analyses disabled for truncated CSV artifacts.")
+            st.warning("Cohort-based scientific analyses require a complete report; the explorer below is a preview.")
+            metric = st.selectbox("Full bounded CSV metric", table.columns, key=f"full-metric-{artifact.path}")
+            if st.button("Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"):
+                content = verified_content if verified_content is not None else read_bytes(root, artifact.path)
+                st.caption("Full read-time snapshot; this summary does not apply preview filters.")
+                st.dataframe(pd.DataFrame([full_metric_summary(content, artifact.path, metric,
+                                                              producer=artifact.producer)]))
         else:
             render_provider(artifact, frame,
                             {"matrix_kind": "normalized_true"}
