@@ -1,0 +1,350 @@
+"""WGAN-GP batch-level training operations.
+
+Entry-point adapters retain public signatures and resolve live dependencies at
+call time. This module does not import the entry point or own its state.
+"""
+
+
+def execute_discriminator_training_steps(G, D, opt_D, scaler, real_x, labels, device, args, config, n_classes, epoch, step, *, _runtime):
+    """
+    Execute multiple discriminator training steps with gradient penalty.
+
+    :param G: Generator model for producing fake samples.
+    :param D: Discriminator model to train.
+    :param opt_D: Discriminator optimizer.
+    :param scaler: AMP gradient scaler (may be None).
+    :param real_x: Tensor of real features on device.
+    :param labels: Tensor of integer labels on device.
+    :param device: Torch device for tensor allocation.
+    :param args: Parsed arguments namespace with critic_steps, batch_size, latent_dim, lambda_gp.
+    :param config: Configuration dictionary for gradient penalty computation.
+    :param n_classes: Number of label classes for conditional generation.
+    :param epoch: Current zero-based epoch index.
+    :param step: Current zero-based global training step.
+    :return: Tuple of (loss_D, gp, d_real_score, d_fake_score) as tensors.
+    """
+
+    loss_D = _runtime.torch.tensor(0.0, device=device)  # Initialize discriminator loss
+    gp = _runtime.torch.tensor(0.0, device=device)  # Initialize gradient penalty
+    d_real_score = _runtime.torch.tensor(0.0, device=device)  # Initialize real score tracker
+    d_fake_score = _runtime.torch.tensor(0.0, device=device)  # Initialize fake score tracker
+    # Real input and label tensors do not change during the five critic updates.
+    # The previous critic's post-step validation already guarantees finite D parameters
+    # and optimizer state before the following critic; avoid rescanning them beforehand.
+    first_component = "discriminator[1]"
+    _runtime.require_finite_tensor_group([("real_samples", real_x), ("labels", labels)], args, epoch + 1, step + 1, first_component)
+    _runtime.require_finite_model_state(D, "parameters", args, epoch + 1, step + 1, first_component)
+    scan_optimizer = _runtime.should_scan_optimizer_state(config, step)
+    if scan_optimizer:
+        _runtime.require_finite_optimizer_state(opt_D, "discriminator_optimizer[1]", args, epoch + 1, step + 1)
+    for critic_step in range(args.critic_steps):  # Train discriminator multiple steps
+        component = f"discriminator[{critic_step + 1}]"  # Name current critic update for diagnostics
+        with _runtime.torch.no_grad(), _runtime.autocast(device.type, enabled=bool(getattr(args, "use_amp", False))):  # Avoid building generator gradient graphs during critic-only updates.
+            z = _runtime.torch.randn(args.batch_size, args.latent_dim, device=device)  # Sample noise for discriminator step
+            fake_x = G(z, labels).detach()  # Generate fake samples and detach for discriminator
+        forward_checks = [("generated_samples", fake_x)]  # No optimizer update is allowed before validating all forward intermediates.
+        with _runtime.autocast(device.type, enabled=False):  # Keep complete critic objective and backward graph in full precision
+            if config.get("training", {}).get("coalesce_critic_forwards", False):
+                d_real, d_fake = D(real_x.float(), labels, fake_x.float())
+            else:
+                d_real = D(real_x.float(), labels)
+                d_fake = D(fake_x.float(), labels)
+            forward_checks.extend([("real_scores", d_real), ("fake_scores", d_fake)])
+            gp = _runtime.gradient_penalty(D, real_x.float(), fake_x.float(), labels, device, config, args, epoch + 1, step + 1, component, finite_checks=forward_checks)  # Compute complete gradient penalty in full precision
+            loss_D = d_fake.float().mean() - d_real.float().mean() + args.lambda_gp * gp  # Calculate full-precision WGAN-GP discriminator loss
+        forward_checks.append(("loss", loss_D))
+        _runtime.require_finite_tensor_group(forward_checks, args, epoch + 1, step + 1, component)  # One synchronization before backward; all prior checks retained.
+        del forward_checks  # Release temporary tensor references before backward.
+        opt_D.zero_grad(set_to_none=True)  # Reset discriminator gradients to None for reduced memory overhead
+        loss_D.backward()  # Backpropagate complete full-precision critic objective
+        _runtime.require_finite_model_state(D, "gradients", args, epoch + 1, step + 1, component, gradients=True)  # Reject invalid discriminator gradients before optimizer execution
+        opt_D.step()  # Update discriminator parameters with unscaled full-precision gradients
+        _runtime.require_finite_model_state(D, "parameters", args, epoch + 1, step + 1, component)  # Reject invalid discriminator parameters immediately after update
+        if scan_optimizer:
+            _runtime.require_finite_optimizer_state(opt_D, f"discriminator_optimizer[{critic_step + 1}]", args, epoch + 1, step + 1)
+        if not _runtime.experiment_enabled("critic_metrics") or critic_step + 1 == args.critic_steps:
+            d_real_score = d_real.mean()  # Store average real score
+            d_fake_score = d_fake.mean()  # Store average fake score
+    return loss_D, gp, d_real_score, d_fake_score  # Return discriminator training results
+
+
+def class_conditional_moment_loss(real_x, fake_x, labels, *, _runtime):
+    """Differentiable per-class moment matching on mixed numerical/one-hot feature representations.
+
+    Compute separate moments for each class to avoid rewarding an incorrect class mixture.
+    Small batches are skipped rather than comparing unreliable moments.
+    """
+    objective = fake_x.new_zeros((), dtype=_runtime.torch.float32)
+    groups = 0
+    real = real_x.detach().float()
+    fake = fake_x.float()
+    for class_id in _runtime.torch.unique(labels):
+        selected = labels == class_id
+        if int(selected.sum()) < 8:
+            continue
+        reference = real[selected]
+        synthesized = fake[selected]
+        reference_mean = reference.mean(dim=0)
+        reference_std = _runtime.torch.sqrt(reference.var(dim=0, unbiased=False) + 1e-6)
+        synthetic_mean = synthesized.mean(dim=0)
+        synthetic_std = _runtime.torch.sqrt(synthesized.var(dim=0, unbiased=False) + 1e-6)
+        # Avoid exploding gradients for genuinely rare binary features and constant real columns.
+        scale = reference_std.clamp(min=0.5).detach()
+        objective = objective + (((synthetic_mean - reference_mean) / scale).square().mean()
+                                 + ((synthetic_std - reference_std) / scale).square().mean())
+        groups += 1
+    return objective / groups if groups else objective
+
+
+def class_conditional_correlation_loss(real_x, fake_x, labels, *, _runtime):
+    """Match off-diagonal feature correlations within each sufficiently sampled class.
+
+    Excludes constant real features; the independent moment loss handles variance collapse.
+    Uses detached real reference statistics to keep the critic's real batch out of gradients.
+    """
+    objective = fake_x.new_zeros((), dtype=_runtime.torch.float32)
+    groups = 0
+    real, fake = real_x.detach().float(), fake_x.float()
+    for class_id in _runtime.torch.unique(labels):
+        selected = labels == class_id
+        if int(selected.sum()) < 16:
+            continue
+        reference = real[selected]
+        synthesized = fake[selected]
+        reference_std = reference.std(dim=0, unbiased=False)
+        features = reference_std > 0.05
+        if int(features.sum()) < 2:
+            continue
+        reference = reference[:, features]
+        synthesized = synthesized[:, features]
+        r_centered = reference - reference.mean(0, keepdim=True)
+        f_centered = synthesized - synthesized.mean(0, keepdim=True)
+        r_normalized = r_centered / (r_centered.square().mean(0, keepdim=True) + 1e-4).sqrt()
+        f_normalized = f_centered / (f_centered.square().mean(0, keepdim=True) + 1e-4).sqrt()
+        r_corr = r_normalized.T @ r_normalized / len(reference)
+        f_corr = f_normalized.T @ f_normalized / len(synthesized)
+        upper = _runtime.torch.triu_indices(r_corr.size(0), r_corr.size(1), offset=1, device=r_corr.device)
+        objective = objective + (f_corr[upper[0], upper[1]] - r_corr[upper[0], upper[1]]).square().mean()
+        groups += 1
+    return objective / groups if groups else objective
+
+
+def execute_generator_training_step(G, D, opt_G, scaler, device, args, n_classes, epoch, step, real_labels=None, real_x=None, config=None, reference_cache=None, host_labels=None, *, _runtime):
+    """
+    Execute a single generator training step.
+
+    :param G: Generator model to train.
+    :param D: Discriminator model for scoring fake samples.
+    :param opt_G: Generator optimizer.
+    :param scaler: AMP gradient scaler (may be None).
+    :param device: Torch device for tensor allocation.
+    :param args: Parsed arguments namespace with batch_size and latent_dim.
+    :param n_classes: Number of label classes for conditional generation.
+    :param epoch: Current zero-based epoch index.
+    :param step: Current zero-based global training step.
+    :param real_labels: Real batch labels used to align conditional objectives.
+    :param real_x: Encoded real batch for fallback distribution targets.
+    :param config: Active training weights with default fallbacks.
+    :return: Generator loss tensor.
+    """
+
+    _runtime.require_finite_model_state(G, "parameters", args, epoch + 1, step + 1, "generator")  # Reject invalid generator parameters before backward execution
+    if _runtime.should_scan_optimizer_state(config, step):
+        _runtime.require_finite_optimizer_state(opt_G, "generator_optimizer", args, epoch + 1, step + 1)
+    with _runtime.autocast(device.type, enabled=bool(getattr(args, "use_amp", False))):  # Enable resolved BF16 AMP for generator training
+        z = _runtime.torch.randn(args.batch_size, args.latent_dim, device=device)  # Sample noise for generator step
+        gen_labels = real_labels if real_labels is not None else _runtime.torch.randint(0, n_classes, (args.batch_size,), device=device)  # Align conditioning with real critic classes
+        fake_x, log_probability_features = G(z, gen_labels, return_log_probabilities=True)  # Share one forward pass between hard adversarial samples and categorical frequency expectations.
+    with _runtime.autocast(device.type, enabled=False):  # Keep critic scoring in FP32 during generator training
+        fake_scores = D(fake_x.float(), gen_labels)  # Preserve differentiability through the precision conversion
+    _runtime.require_finite_tensor_group([("generated_samples", fake_x), ("fake_scores", fake_scores)], args, epoch + 1, step + 1, "generator")  # Validate before fidelity/backward in one synchronization.
+    g_loss = -fake_scores.float().mean()  # Calculate generator loss with full-precision reduction
+    class_rows = ((_runtime.prepare_fidelity_class_rows(gen_labels, host_labels) if host_labels is not None and real_labels is not None else _runtime.prepare_fidelity_class_rows(gen_labels))
+                  if _runtime.V61_REFERENCE_MOMENTS or _runtime.V6_REFERENCE_CORRELATIONS or _runtime.V64_REFERENCE_NUMERIC_QUANTILES else None)
+    moment_weight = float((config or {}).get("training", {}).get("moment_fidelity_weight", 0.10))
+    if not _runtime.np.isfinite(moment_weight) or moment_weight < 0:
+        raise ValueError("moment_fidelity_weight must be finite and nonnegative")
+    if moment_weight and real_x is not None:
+        if real_labels is None or real_x.shape != fake_x.shape:
+            raise ValueError("Moment matching requires aligned real features and labels")
+        if _runtime.V61_REFERENCE_MOMENTS:
+            g_loss = g_loss + moment_weight * _runtime.class_reference_moment_loss(fake_x, gen_labels, _runtime.V61_REFERENCE_MOMENTS, log_probability_features, getattr(args, "_mixed_categorical_groups", []), class_rows=class_rows, reference_cache=reference_cache)  # Match category probabilities without imposing one-hot minibatch variance.
+        else:
+            g_loss = g_loss + moment_weight * _runtime.class_conditional_moment_loss(real_x, fake_x, gen_labels)
+    corr_weight = float((config or {}).get("training", {}).get("correlation_fidelity_weight", 2.0))
+    if not _runtime.np.isfinite(corr_weight) or corr_weight < 0:
+        raise ValueError("correlation_fidelity_weight must be finite and nonnegative")
+    if corr_weight and real_x is not None:
+        if real_labels is None or real_x.shape != fake_x.shape:
+            raise ValueError("Correlation matching requires aligned real features and labels")
+        stable_targets = _runtime.V6_REFERENCE_CORRELATIONS
+        if stable_targets:
+            g_loss = g_loss + corr_weight * _runtime.class_reference_correlation_loss(fake_x, gen_labels, stable_targets, class_rows=class_rows, reference_cache=reference_cache)
+        else:
+            g_loss = g_loss + corr_weight * _runtime.class_conditional_correlation_loss(real_x, fake_x, gen_labels)
+    quantile_weight = float((config or {}).get("training", {}).get("quantile_fidelity_weight", 0.15))  # Resolve independently configurable numeric quantile regularization.
+    if not _runtime.np.isfinite(quantile_weight) or quantile_weight < 0:  # Reject invalid training coefficients.
+        raise ValueError("quantile_fidelity_weight must be finite and nonnegative")
+    if quantile_weight and _runtime.V64_REFERENCE_NUMERIC_QUANTILES:  # Match independent numeric distributions without modifying output CSV rows.
+        numeric_feature_count = int(getattr(args, "_mixed_numeric_feature_count", 0))  # Use the exact numeric prefix from the fitted mixed-type scaler.
+        quantile_minimum = 16 if _runtime.resolve_training_class_sampler_policy(config or {}) == "balanced_batch" else 32  # Give three- and four-class 64-row batches useful distribution feedback.
+        g_loss = g_loss + quantile_weight * _runtime.class_reference_numeric_quantile_loss(fake_x, gen_labels, _runtime.V64_REFERENCE_NUMERIC_QUANTILES, numeric_feature_count, minimum_class_rows=quantile_minimum, class_rows=class_rows, reference_cache=reference_cache)  # Preserve the old 32-row requirement for legacy training.
+    _runtime.require_finite_tensor(g_loss, "loss", args, epoch + 1, step + 1, "generator")  # Reject invalid generator loss before backward execution
+    opt_G.zero_grad(set_to_none=True)  # Reset generator gradients to None for reduced memory overhead
+    if scaler is not None:  # If using mixed precision
+        scaler.scale(g_loss).backward(inputs=tuple(G.parameters()))  # Backpropagate only into generator leaves
+        scaler.unscale_(opt_G)  # Unscale generator gradients before finite validation
+        _runtime.require_finite_model_state(G, "gradients", args, epoch + 1, step + 1, "generator", gradients=True)  # Reject invalid generator gradients before optimizer execution
+        scaler.step(opt_G)  # Update generator parameters with scaled gradients
+        scaler.update()  # Update scaler for next iteration
+    else:  # Standard precision
+        g_loss.backward(inputs=tuple(G.parameters()))  # Propagate through the critic without accumulating its unused parameter gradients
+        _runtime.require_finite_model_state(G, "gradients", args, epoch + 1, step + 1, "generator", gradients=True)  # Reject invalid generator gradients before optimizer execution
+        opt_G.step()  # Update generator parameters
+    _runtime.require_finite_model_state(G, "parameters", args, epoch + 1, step + 1, "generator")  # Reject invalid generator parameters immediately after update
+    if _runtime.should_scan_optimizer_state(config, step):
+        _runtime.require_finite_optimizer_state(opt_G, "generator_optimizer", args, epoch + 1, step + 1)
+    return g_loss  # Return generator loss tensor
+
+
+def record_training_step_metrics(step, args, metrics_history, loss_D, g_loss, gp, d_real_score, d_fake_score, *, _runtime):
+    """
+    Extract scalar metrics at log intervals and append to metrics history.
+
+    :param step: Current global step counter.
+    :param args: Parsed arguments namespace with log_interval setting.
+    :param metrics_history: Dictionary of tracked training metrics to append to in-place.
+    :param loss_D: Discriminator loss tensor.
+    :param g_loss: Generator loss tensor.
+    :param gp: Gradient penalty tensor.
+    :param d_real_score: Average real score tensor.
+    :param d_fake_score: Average fake score tensor.
+    :return: Tuple of cached scalar values (cached_loss_D, cached_g_loss, cached_gp, cached_d_real, cached_d_fake).
+    """
+
+    values = (loss_D, g_loss, gp, d_real_score, d_fake_score)
+    if all(value.device == loss_D.device and value.dtype == loss_D.dtype and value.ndim == 0 for value in values):
+        scalars = _runtime.torch.stack([value.detach() for value in values]).cpu().tolist()
+    else:
+        scalars = [value.item() for value in values]  # Preserve mixed-dtype scalar conversion.
+    cached_loss_D, cached_g_loss, cached_gp, cached_d_real, cached_d_fake = scalars
+    wasserstein_dist = cached_d_real - cached_d_fake  # Compute Wasserstein distance from cached values
+
+    metrics_history["steps"].append(step)  # Record step number
+    metrics_history["loss_D"].append(cached_loss_D)  # Record discriminator loss
+    metrics_history["loss_G"].append(cached_g_loss)  # Record generator loss
+    metrics_history["gp"].append(cached_gp)  # Record gradient penalty
+    metrics_history["D_real"].append(cached_d_real)  # Record real score
+    metrics_history["D_fake"].append(cached_d_fake)  # Record fake score
+    metrics_history["wasserstein"].append(wasserstein_dist)  # Record Wasserstein distance
+
+    return cached_loss_D, cached_g_loss, cached_gp, cached_d_real, cached_d_fake  # Return cached scalar values
+
+
+def format_training_progress_timing(args, completed_work, units_per_epoch, session_elapsed, min_eta_work=1, *, _runtime):
+    """Use one session-relative ETA for both batch and epoch progress reporting."""
+    total_work = int(args.epochs) * units_per_epoch
+    recovered_epochs = int(getattr(args, "_training_session_start_epoch", 0))
+    recovered_work = recovered_epochs * units_per_epoch
+    completed_work = min(total_work, max(recovered_work, completed_work))
+    session_done = completed_work - recovered_work
+    session_total = total_work - recovered_work
+    remaining = total_work - completed_work
+    session_pct = 100.0 * session_done / session_total if session_total else 100.0
+    unit = "epochs" if units_per_epoch == 1 else "batches"
+    cumulative = _runtime.recorded_training_elapsed(args, session_elapsed)
+    total_label = "unknown (checkpoint timing unavailable)" if cumulative is None else _runtime.calculate_execution_time(cumulative)
+    if remaining == 0:
+        eta = 0.0
+    elif session_done >= min_eta_work and session_elapsed > 0:
+        eta = _runtime.estimate_remaining_training_seconds(session_elapsed, session_done, remaining)
+    else:
+        eta = None
+    eta_label = "estimating" if eta is None else _runtime.calculate_execution_time(eta)
+    finish_suffix = (" | Estimated Finish Time: estimating" if eta is None
+                     else _runtime.format_estimated_finish_time_suffix(eta))
+    return (f" | Resumed at epoch: {recovered_epochs}/{args.epochs}"
+            f" | Session progress: {session_pct:.1f}% ({session_done}/{session_total} {unit})"
+            f" | Session elapsed: {_runtime.calculate_execution_time(session_elapsed)}"
+            f" | Recorded total training elapsed: {total_label}"
+            f" | ETA: {eta_label}{finish_suffix}")
+
+
+def run_batch_training_loop(G, D, opt_G, opt_D, scaler, device, args, config, n_classes, pbar, step, metrics_history, total_steps, epoch, training_start_time, file_progress_prefix, *, _runtime):
+    """
+    Execute one full epoch of batch training steps for generator and discriminator.
+
+    :param G: generator model
+    :param D: discriminator model
+    :param opt_G: generator optimizer
+    :param opt_D: discriminator optimizer
+    :param scaler: AMP gradient scaler (may be None)
+    :param device: torch device for tensor allocation
+    :param args: parsed arguments namespace with training hyperparameters
+    :param config: configuration dictionary for gradient penalty computation
+    :param n_classes: number of label classes for conditional generation
+    :param pbar: tqdm progress bar wrapping the dataloader
+    :param step: current global step counter
+    :param metrics_history: metrics dictionary to append to in-place
+    :param total_steps: number of batches per epoch for display
+    :param epoch: current epoch index (zero-based)
+    :param training_start_time: monotonic timestamp marking start of training loop
+    :param file_progress_prefix: colored prefix string for progress display
+    :return: Updated global step counter
+    """
+
+    _cached_loss_D = 0.0  # Cached discriminator loss scalar for progress display without CUDA sync
+    _cached_g_loss = 0.0  # Cached generator loss scalar for progress display without CUDA sync
+    _cached_gp = 0.0  # Cached gradient penalty scalar for progress display without CUDA sync
+    _cached_d_real = 0.0  # Cached real score scalar for progress display without CUDA sync
+    _cached_d_fake = 0.0  # Cached fake score scalar for progress display without CUDA sync
+
+    progress_interval = int(config.get("training", {}).get("progress_description_interval", 25))
+    if progress_interval < 1:
+        raise ValueError("training.progress_description_interval must be >= 1")
+    reference_cache = None  # Local to this epoch; never serialized or reused across source files.
+    for batch_idx, batch in enumerate(pbar):  # Enumerate batches to obtain current batch index
+        host_labels = None
+        if _runtime.experiment_enabled("host_labels") and len(batch) == 3:
+            real_x_batch, labels_batch, host_labels = batch
+        else:
+            real_x_batch, labels_batch = batch
+            if _runtime.experiment_enabled("host_labels") and labels_batch.device.type == "cpu":
+                host_labels = labels_batch
+        real_x = real_x_batch.to(device, non_blocking=True)  # Move real features to device with non_blocking when pinned
+        labels = labels_batch.to(device, dtype=_runtime.torch.long, non_blocking=True)  # Move labels to device with non_blocking when pinned
+
+        loss_D, gp, d_real_score, d_fake_score = _runtime.execute_discriminator_training_steps(G, D, opt_D, scaler, real_x, labels, device, args, config, n_classes, epoch, step)  # Execute discriminator training steps with gradient penalty
+        if reference_cache is None:
+            reference_cache = _runtime.prepare_fidelity_reference_cache(real_x.shape[1], device,
+                getattr(args, "_mixed_categorical_groups", []), _runtime.V61_REFERENCE_MOMENTS, _runtime.V6_REFERENCE_CORRELATIONS)
+        g_loss = _runtime.execute_generator_training_step(G, D, opt_G, scaler, device, args, n_classes, epoch, step, real_labels=labels, real_x=real_x, config=config, reference_cache=reference_cache, **({"host_labels": host_labels} if host_labels is not None else {}))  # Match class labels and moments to the actual real batch
+
+        if step % args.log_interval == 0:  # Extract scalar metrics only at log interval to avoid per-batch CUDA synchronization
+            _cached_loss_D, _cached_g_loss, _cached_gp, _cached_d_real, _cached_d_fake = _runtime.record_training_step_metrics(step, args, metrics_history, loss_D, g_loss, gp, d_real_score, d_fake_score)  # Record metrics and cache scalar values
+
+        if batch_idx == 0 or (batch_idx + 1) % progress_interval == 0 or batch_idx + 1 == total_steps:
+            completed_global_steps = (epoch * total_steps) + (batch_idx + 1)  # Count completed training batches across all epochs
+            elapsed_seconds = max(0.0, _runtime.training_elapsed_clock() - training_start_time)
+            timing_suffix = _runtime.format_training_progress_timing(
+                args, completed_global_steps, total_steps, elapsed_seconds,
+                min_eta_work=min(25, total_steps),  # Avoid a misleading extrapolation from the first CUDA warm-up batch.
+            )
+            pbar.set_description(  # Update tqdm description using cached scalars to avoid CUDA synchronization
+                (
+                    f"{getattr(args, 'file_progress_prefix', '')} "  # File progress prefix (may include colored index)
+                    f"{_runtime.BackgroundColors.CYAN}{(_runtime.Path(getattr(args, 'csv_path', '')).name if getattr(args, 'csv_path', None) else '')}{_runtime.Style.RESET_ALL} | "  # Current filename
+                )
+                + f"{_runtime.BackgroundColors.CYAN}Epoch {epoch+1}/{args.epochs}{_runtime.Style.RESET_ALL} | "  # Current epoch and total epochs
+                + f"{_runtime.BackgroundColors.YELLOW}step {batch_idx+1}/{total_steps}{_runtime.Style.RESET_ALL} | "  # Current batch index and total batches per epoch
+                + f"{_runtime.BackgroundColors.RED}loss_D: {_cached_loss_D:.4f}{_runtime.Style.RESET_ALL} | "  # Discriminator loss from cached value
+                + f"{_runtime.BackgroundColors.GREEN}loss_G: {_cached_g_loss:.4f}{_runtime.Style.RESET_ALL} | "  # Generator loss from cached value
+                + f"gp: {_cached_gp:.4f} | "  # Gradient penalty from cached value
+                + f"D(real): {_cached_d_real:.4f} | "  # Average critic score on real from cached value
+                + f"D(fake): {_cached_d_fake:.4f}{_runtime.get_cached_training_resource_suffix()}{timing_suffix}",  # Append cached CPU/RAM/GPU telemetry before the unchanged finish timestamp.
+                refresh=False,  # tqdm advances the observed batch count after the loop body.
+            )
+
+        step += 1  # Increment global step counter
+
+    return step  # Return updated step counter

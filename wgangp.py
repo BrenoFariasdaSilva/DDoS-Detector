@@ -65,6 +65,10 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 from utils import notification_context
+from utils import wgangp_monitoring
+from utils import wgangp_sampling
+from utils import wgangp_training_steps
+from utils import wgangp_checkpoints
 from utils import label_detection
 from utils import file_discovery
 from utils import resource_reporting
@@ -120,7 +124,7 @@ from sklearn.preprocessing import LabelEncoder, StandardScaler, QuantileTransfor
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For Telegram utilities and global exception hook
 from torch import autograd  # For gradient penalty
 from torch.utils.data import DataLoader, Dataset, Sampler  # Dataset, dataloader and bounded class-aware sampling
-from utils.runtime_progress import DurableTqdm as tqdm  # For progress bar visualization
+from utils.runtime_progress import DurableTqdm as tqdm  # noqa: F401 - live monitoring dependency
 from typing import Any, Collection, Dict, Hashable, Iterator, List, Optional, Union, cast  # For type hints, tail-statistic iterators, and cast
 from utils.wgangp_generation_resume import (GenerationJournal, adaptive_refill_limit,
     recovery_draw_budget, file_sha256, locked_generation)
@@ -3103,88 +3107,24 @@ def ceil_seconds(value: Any) -> Union[int, str]:
 
 
 def calculate_generated_count_from_ratio(original_count: int, ratio: float) -> int:
-    """
-    Calculate the synthetic sample count requested by a ratio.
-
-    :param original_count: Source dataset row count.
-    :param ratio: Requested generated-to-original ratio.
-    :return: Deterministic synthetic sample count.
-    """
-
-    original_count_int = max(0, int(original_count))  # Normalize the source row count to a non-negative integer
-    ratio_float = safe_float(ratio, 0.0)  # Normalize the requested ratio to a float
-
-    if original_count_int == 0:  # Return zero when no source rows exist
-        return 0  # Preserve the empty-source invariant
-
-    if not 0.0 <= ratio_float <= 1.0:  # Preserve percentage-mode semantics.
-        raise ValueError("Percentage generation ratios must be within [0.0, 1.0]")  # Refuse unsupported ratios.
-    return int(math.floor(original_count_int * ratio_float))  # Allocate the requested share without inventing samples for zero ratios.
+    """Calculate the synthetic sample count requested by a ratio."""
+    return wgangp_sampling.calculate_generated_count_from_ratio(
+        original_count, ratio, _runtime=sys.modules[__name__],
+    )
 
 
-def distribute_generated_counts_by_ratio(class_distribution: Dict, total_preprocessed: int, target_n: int, small_class_threshold: int, small_class_min_samples: int) -> Dict:  # Allocate exact synthetic counts by class
-    """
-    Allocate deterministic per-class synthetic counts that sum to the target.
-
-    :param class_distribution: Dictionary mapping class labels to source counts.
-    :param total_preprocessed: Total number of preprocessed source rows.
-    :param target_n: Requested total number of synthetic rows.
-    :param small_class_threshold: Source-count threshold for small-class minimums.
-    :param small_class_min_samples: Minimum synthetic rows for small classes when feasible.
-    :return: Dictionary mapping class labels to synthetic counts.
-    """
-
-    target_n_int = max(0, int(target_n))  # Normalize target count to a non-negative integer
-    total_preprocessed_int = max(1, int(total_preprocessed))  # Normalize denominator for proportional allocation
-    class_items = [(label, max(0, int(count))) for label, count in class_distribution.items()]  # Normalize class counts for deterministic allocation
-
-    if target_n_int == 0 or not class_items:  # Return zero allocation when no samples can be produced
-        return {label: 0 for label, _count in class_items}  # Preserve labels while assigning zero synthetic rows
-
-    base_counts = {label: 0 for label, _count in class_items}  # Initialize exact per-class allocation
-    small_labels = [label for label, count in class_items if count < small_class_threshold]  # Identify classes eligible for a small-class floor
-    minimum_total = len(small_labels) * max(0, int(small_class_min_samples))  # Compute total floor demand
-
-    if small_labels and 0 < minimum_total <= target_n_int:  # Apply small-class floors only when the requested target can support them
-        for label in small_labels:  # Iterate over eligible small classes
-            base_counts[label] = max(0, int(small_class_min_samples))  # Assign the configured small-class floor
-
-    remaining = target_n_int - sum(base_counts.values())  # Compute remaining rows after feasible floors
-
-    if remaining <= 0:  # Return floor allocation when it exactly consumes the target
-        return base_counts  # Preserve exact target total after feasible floors
-
-    raw_targets = {label: (count / total_preprocessed_int) * target_n_int for label, count in class_items}  # Compute proportional target shares
-    residual_weights = {label: max(0.0, raw_targets[label] - base_counts[label]) for label, _count in class_items}  # Compute allocation weights after floors
-    residual_weight_total = sum(residual_weights.values())  # Sum residual weights for proportional allocation
-
-    if residual_weight_total <= 0.0:  # Fallback when floors exceed proportional raw shares
-        residual_weights = {label: float(count) for label, count in class_items}  # Use source class counts as fallback weights
-        residual_weight_total = sum(residual_weights.values())  # Recompute fallback weight total
-
-    if residual_weight_total <= 0.0:  # Handle degenerate all-zero class counts
-        first_label = class_items[0][0]  # Select the first stable class label
-        base_counts[first_label] += remaining  # Assign all remaining rows deterministically
-        return base_counts  # Return exact allocation for degenerate input
-
-    fractional_parts = []  # Initialize fractional remainder storage
-    allocated_remaining = 0  # Track rows allocated by integer floors
-
-    for label, _count in class_items:  # Allocate integer floors for each class
-        raw_remaining = (residual_weights[label] / residual_weight_total) * remaining  # Compute raw residual allocation
-        floor_remaining = int(math.floor(raw_remaining))  # Round residual allocation down deterministically
-        base_counts[label] += floor_remaining  # Add integer residual allocation to class total
-        allocated_remaining += floor_remaining  # Accumulate allocated residual rows
-        fractional_parts.append((raw_remaining - floor_remaining, str(label), label))  # Store fractional part with stable tie-breaker
-
-    rows_left = remaining - allocated_remaining  # Compute rows left after floor allocation
-    fractional_parts.sort(key=lambda item: (-item[0], item[1]))  # Sort by largest remainder and stable label representation
-
-    for index in range(rows_left):  # Distribute remaining rows by largest fractional remainder
-        label = fractional_parts[index % len(fractional_parts)][2]  # Select class label for the remaining row
-        base_counts[label] += 1  # Add one deterministic remainder row to the selected class
-
-    return base_counts  # Return exact per-class synthetic row allocation
+def distribute_generated_counts_by_ratio(
+    class_distribution: Dict,
+    total_preprocessed: int,
+    target_n: int,
+    small_class_threshold: int,
+    small_class_min_samples: int,
+) -> Dict:
+    """Allocate deterministic per-class synthetic counts that sum to the target."""
+    return wgangp_sampling.distribute_generated_counts_by_ratio(
+        class_distribution, total_preprocessed, target_n, small_class_threshold,
+        small_class_min_samples, _runtime=sys.modules[__name__],
+    )
 
 
 def gradient_penalty(critic, real_samples, fake_samples, labels, device, config: Optional[Dict] = None, args: Optional[Any] = None, epoch: int = 0, step: int = 0, component: str = "gradient_penalty", finite_checks: Optional[List[tuple]] = None):
@@ -4005,41 +3945,10 @@ def adjust_num_workers_for_file(csv_path: str, suggested_workers: int, config: O
 
 
 def compute_epoch_milestones(total_epochs: int) -> List[int]:
-    """
-    Compute milestone epoch indices for progress-based CSV writes.
-
-    Always includes epoch 1 and epoch `total_epochs`.  Additionally includes
-    the 25%, 50% and 75% epochs computed with ceiling rounding and deduped.
-
-    :param total_epochs: Total number of training epochs
-    :return: Sorted list of unique integer epoch indices (1-based)
-    """
-
-    try:  # Preserve repository try/except pattern for robustness
-        total = int(total_epochs)  # Cast provided total to integer type
-        if total < 1:  # If no positive epochs requested
-            return []  # Return empty list when there are no valid epochs
-        
-        milestones = set()  # Create a set to deduplicate milestone indices efficiently
-        milestones.add(1)  # Ensure the first epoch is always present
-        milestones.add(total)  # Ensure the final epoch is always present
-        m25 = (total + 3) // 4  # Compute ceil(total * 1/4) using integer arithmetic
-        m50 = (total + 1) // 2  # Compute ceil(total * 1/2) using integer arithmetic
-        m75 = (3 * total + 3) // 4  # Compute ceil(total * 3/4) using integer arithmetic
-        
-        for m in (m25, m50, m75):  # Iterate candidate fractional milestones
-            if 1 <= m <= total:  # Only add candidates within valid epoch bounds
-                milestones.add(int(m))  # Add integer milestone to set to dedupe
-        
-        return sorted(milestones)  # Return a sorted list for predictable ordering
-    except Exception as e:  # Follow repo convention: report then re-raise
-        print(str(e))  # Print exception for visibility
-        
-        try:  # Attempt to notify via Telegram when available
-            send_exception_via_telegram(type(e), e, e.__traceback__)  # Send exception via Telegram
-        except Exception:
-            pass  # Ignore notification errors to avoid cascading failures
-        raise  # Re-raise exception to be handled by outer logic
+    """Compute milestone epoch indices for progress-based CSV writes."""
+    return wgangp_monitoring.compute_epoch_milestones(
+        total_epochs, _runtime=sys.modules[__name__],
+    )
 
 
 def is_checkpoint_space_available(dataset_dirs: List[str], config: Optional[Dict] = None) -> bool:
@@ -4880,87 +4789,43 @@ def unwrap_flow_model(model: nn.Module) -> nn.Module:  # Resolve parameter owner
     return getattr(model, "_orig_mod", model)  # Preserve ordinary modules while unwrapping compiled networks.
 
 
-def load_and_restore_generator_state(g_checkpoint_path: Path, device: torch.device, G, opt_G, scaler) -> tuple:
-    """
-    Load generator checkpoint and restore model weights, optimizer, and scaler state.
-
-    :param g_checkpoint_path: Path to the generator checkpoint file.
-    :param device: Torch device for checkpoint loading via map_location.
-    :param G: Generator model to restore weights into.
-    :param opt_G: Generator optimizer to restore state into.
-    :param scaler: AMP gradient scaler to restore state into (may be None).
-    :return: Tuple of (g_checkpoint_dict, start_epoch).
-    """
-
-    print(f"{BackgroundColors.GREEN}Loading generator checkpoint: {g_checkpoint_path.name}{Style.RESET_ALL}")  # Print loading message
-    g_checkpoint = torch.load(g_checkpoint_path, map_location=device, weights_only=False)  # Load generator checkpoint with sklearn objects
-    unwrap_flow_model(G).load_state_dict(g_checkpoint["state_dict"])  # Restore portable weights into plain, compiled, or parallel generators.
-    start_epoch = g_checkpoint["epoch"]  # Set starting epoch
-    if "opt_G_state" in g_checkpoint:  # If optimizer state saved
-        opt_G.load_state_dict(g_checkpoint["opt_G_state"])  # Restore generator optimizer
-        print(f"{BackgroundColors.GREEN}✓ Restored generator optimizer state{Style.RESET_ALL}")  # Confirm optimizer restoration
-    if scaler is not None and "scaler_state" in g_checkpoint:  # If using AMP and scaler state saved
-        scaler.load_state_dict(g_checkpoint["scaler_state"])  # Restore scaler state
-        if not math.isfinite(scaler.get_scale()) or scaler.get_scale() <= 0.0:  # Verify restored AMP scale is finite and positive
-            raise ValueError(f"Invalid AMP scaler state in {g_checkpoint_path}")  # Stop before using an invalid restored scale
-        print(f"{BackgroundColors.GREEN}✓ Restored AMP scaler state{Style.RESET_ALL}")  # Confirm scaler restoration
-    elif "scaler_state" in g_checkpoint:  # Preserve model and optimizer restore when migrating from scaled FP16
-        print(f"{BackgroundColors.GREEN}Legacy FP16 loss scale not restored: current training uses unscaled BF16 or FP32{Style.RESET_ALL}")  # Report precision migration without reviving scale growth
-    return g_checkpoint, start_epoch  # Return loaded checkpoint dict and starting epoch
+def load_and_restore_generator_state(
+    g_checkpoint_path: Path,
+    device: torch.device,
+    G,
+    opt_G,
+    scaler,
+) -> tuple:
+    """Load generator checkpoint and restore model weights, optimizer, and scaler state."""
+    return wgangp_checkpoints.load_and_restore_generator_state(
+        g_checkpoint_path, device, G, opt_G, scaler, _runtime=sys.modules[__name__],
+    )
 
 
-def restore_metrics_from_checkpoint_or_json(g_checkpoint: Dict, checkpoint_dir: Path, checkpoint_prefix: str, metrics_history: Dict, step: int) -> tuple:
-    """
-    Restore metrics history from checkpoint dict or fallback JSON file.
-
-    :param g_checkpoint: Loaded generator checkpoint dictionary potentially containing metrics_history.
-    :param checkpoint_dir: Directory containing checkpoint and metrics files.
-    :param checkpoint_prefix: Filename prefix used for the metrics JSON file.
-    :param metrics_history: Current metrics_history dict to potentially replace.
-    :param step: Current global step counter to potentially update.
-    :return: Tuple of (metrics_history, step, metrics_loaded).
-    """
-
-    metrics_loaded = False  # Flag to track if metrics were loaded
-    if "metrics_history" in g_checkpoint:  # If metrics history saved in checkpoint
-        metrics_history = g_checkpoint["metrics_history"]  # Restore metrics from checkpoint
-        step = metrics_history["steps"][-1] if metrics_history["steps"] else 0  # Restore step counter
-        metrics_loaded = True  # Mark as loaded
-        print(f"{BackgroundColors.GREEN}✓ Restored metrics history from checkpoint ({len(metrics_history['steps'])} steps){Style.RESET_ALL}")  # Confirm metrics restoration
-    else:  # Try loading from separate JSON file
-        metrics_json_path = checkpoint_dir / f"{checkpoint_prefix}_metrics_history.json"  # Path to metrics JSON
-        if metrics_json_path.exists():  # If JSON file exists
-            try:  # Try to load metrics
-                with open(metrics_json_path, "r") as f:  # Open file for reading
-                    metrics_history = json.load(f)  # Load metrics from JSON
-                step = metrics_history["steps"][-1] if metrics_history["steps"] else 0  # Restore step counter
-                metrics_loaded = True  # Mark as loaded
-                print(f"{BackgroundColors.GREEN}✓ Restored metrics history from JSON file ({len(metrics_history['steps'])} steps){Style.RESET_ALL}")  # Confirm JSON metrics restoration
-            except Exception as e:  # If loading fails
-                print(f"{BackgroundColors.YELLOW}⚠ Warning: Failed to load metrics from JSON: {e}{Style.RESET_ALL}")  # Warn about JSON load failure
-    return metrics_history, step, metrics_loaded  # Return updated metrics history, step counter, and loaded flag
+def restore_metrics_from_checkpoint_or_json(
+    g_checkpoint: Dict,
+    checkpoint_dir: Path,
+    checkpoint_prefix: str,
+    metrics_history: Dict,
+    step: int,
+) -> tuple:
+    """Restore metrics history from checkpoint dict or fallback JSON file."""
+    return wgangp_checkpoints.restore_metrics_from_checkpoint_or_json(
+        g_checkpoint, checkpoint_dir, checkpoint_prefix, metrics_history, step,
+        _runtime=sys.modules[__name__],
+    )
 
 
-def load_and_restore_discriminator_state(d_checkpoint_path: Path, device: torch.device, D, opt_D) -> None:
-    """
-    Load discriminator checkpoint and restore model weights and optimizer state.
-
-    :param d_checkpoint_path: Path to the discriminator checkpoint file.
-    :param device: Torch device for checkpoint loading via map_location.
-    :param D: Discriminator model to restore weights into.
-    :param opt_D: Discriminator optimizer to restore state into.
-    :return: None
-    """
-
-    if d_checkpoint_path.exists():  # If discriminator checkpoint exists
-        print(f"{BackgroundColors.GREEN}Loading discriminator checkpoint: {d_checkpoint_path.name}{Style.RESET_ALL}")  # Print loading message
-        d_checkpoint = torch.load(d_checkpoint_path, map_location=device, weights_only=False)  # Load discriminator checkpoint
-        unwrap_flow_model(D).load_state_dict(d_checkpoint["state_dict"])  # Restore portable weights into plain, compiled, or parallel critics.
-        if "opt_D_state" in d_checkpoint:  # If optimizer state saved
-            opt_D.load_state_dict(d_checkpoint["opt_D_state"])  # Restore discriminator optimizer
-            print(f"{BackgroundColors.GREEN}✓ Restored discriminator optimizer state{Style.RESET_ALL}")  # Confirm optimizer restoration
-    else:  # Discriminator checkpoint not found
-        raise FileNotFoundError(f"Discriminator checkpoint not found: {d_checkpoint_path}")  # Prevent resume with an unpaired discriminator state
+def load_and_restore_discriminator_state(
+    d_checkpoint_path: Path,
+    device: torch.device,
+    D,
+    opt_D,
+) -> None:
+    """Load discriminator checkpoint and restore model weights and optimizer state."""
+    return wgangp_checkpoints.load_and_restore_discriminator_state(
+        d_checkpoint_path, device, D, opt_D, _runtime=sys.modules[__name__],
+    )
 
 
 def regenerate_missing_training_plot(
@@ -4969,395 +4834,127 @@ def regenerate_missing_training_plot(
     metrics_history: Dict,
     config: Dict,
 ) -> None:
-    """
-    Regenerate training metrics plot from metrics history when the plot file is missing.
-
-    :param csv_path_obj: Path object for the input CSV file used to derive plot filename.
-    :param metrics_loaded: Whether metrics history was successfully loaded from checkpoint.
-    :param metrics_history: Dictionary of tracked training metrics for plot generation.
-    :param config: Configuration dictionary used to resolve the plot directory.
-    :return: None
-    """
-
-    config_paths = config.get("paths", {})  # Read paths
-    data_aug_subdir = config_paths.get("data_augmentation_dir", "Data_Augmentation")  # Read data augmentation directory
-    plot_dir = csv_path_obj.parent / data_aug_subdir  # Build plot base directory
-    plot_filename = csv_path_obj.stem + "_training_metrics.png"  # Plot filename
-    plot_path = resolve_plot_save_directory(str(plot_dir), config) / plot_filename  # Build metrics plot path
-    if not plot_path.exists():  # If plot doesn't exist
-        if metrics_loaded and len(metrics_history.get("steps", [])) > 0:  # If metrics available
-            print(f"{BackgroundColors.YELLOW}Training metrics plot not found, generating from metrics history...{Style.RESET_ALL}")  # Notify plot generation
-            os.makedirs(plot_dir, exist_ok=True)  # Ensure directory exists
-            plot_training_metrics(metrics_history, str(plot_dir), plot_filename, config)  # Generate plot
-            print(f"{BackgroundColors.GREEN}✓ Generated training metrics plot: {plot_filename}{Style.RESET_ALL}")  # Confirm plot generation
-        else:  # No metrics available
-            print(f"{BackgroundColors.YELLOW}⚠ Warning: Training metrics plot not found and no metrics history available to generate it{Style.RESET_ALL}")  # Warn about missing plot and metrics
-    else:  # Plot already exists
-        print(f"{BackgroundColors.GREEN}✓ Training metrics plot already exists{Style.RESET_ALL}")  # Confirm existing plot
+    """Regenerate training metrics plot from metrics history when the plot file is missing."""
+    return wgangp_checkpoints.regenerate_missing_training_plot(
+        csv_path_obj, metrics_loaded, metrics_history, config, _runtime=sys.modules[__name__],
+    )
 
 
-def resume_from_checkpoint(args, config: Dict, device: torch.device, G, D, opt_G, opt_D, scaler, metrics_history: Dict, start_epoch: int, step: int) -> tuple:
-    """
-    Attempt to resume training from the latest checkpoint if available.
-
-    :param args: parsed arguments namespace with csv_path and from_scratch flag
-    :param config: configuration dictionary
-    :param device: torch device for checkpoint loading
-    :param G: generator model to restore weights into
-    :param D: discriminator model to restore weights into
-    :param opt_G: generator optimizer to restore state into
-    :param opt_D: discriminator optimizer to restore state into
-    :param scaler: AMP gradient scaler to restore state into (may be None)
-    :param metrics_history: metrics dictionary to potentially replace from checkpoint
-    :param start_epoch: current starting epoch to potentially update
-    :param step: current global step counter to potentially update
-    :return: Tuple of (metrics_history, start_epoch, step)
-    """
-
-    if not args.from_scratch and args.csv_path:  # If not forcing from scratch and CSV path provided
-        csv_path_obj = Path(args.csv_path)  # Create Path object from csv_path
-        checkpoint_dir = resolve_flow_checkpoint_directory(csv_path_obj.parent / "Data_Augmentation" / "Checkpoints", csv_path_obj.stem)  # Resume only compatible class-conditional preprocessing checkpoints.
-        checkpoint_prefix = csv_path_obj.stem  # Expected filename prefix
-
-        if checkpoint_dir.exists():  # If checkpoint directory exists
-            checkpoint_files = list(checkpoint_dir.glob(f"{checkpoint_prefix}_generator_epoch*.pt"))  # Find matching checkpoints
-
-            if checkpoint_files:  # If checkpoints found for this file
-                print(f"{BackgroundColors.CYAN}Found existing checkpoints for {csv_path_obj.name}{Style.RESET_ALL}")  # Notify checkpoint discovery
-                g_checkpoint_path, d_checkpoint_path = select_finite_saved_pair(checkpoint_files, checkpoint_dir, checkpoint_prefix, csv_path_obj, args, scaler)  # Select newest usable saved pair
-                try:  # Restore the prevalidated pair into live training state
-                    g_checkpoint, start_epoch = load_and_restore_generator_state(g_checkpoint_path, device, G, opt_G, scaler)  # Load and restore generator state from saved pair
-                    old_duration = checkpoint_training_duration(g_checkpoint, g_checkpoint_path)
-                    args._last_saved_generator_path = str(g_checkpoint_path)
-                    args._last_completed_epoch = start_epoch
-                    if (g_checkpoint.get("args") or {}).get("_last_epoch_time") not in (None, ""):
-                        args._last_epoch_time = g_checkpoint["args"]["_last_epoch_time"]
-                    args._training_elapsed_before_session = normalize_recorded_training_duration(old_duration)
-                    metrics_history, step, metrics_loaded = restore_metrics_from_checkpoint_or_json(g_checkpoint, checkpoint_dir, checkpoint_prefix, metrics_history, step)  # Restore metrics from saved state or JSON fallback
-                    load_and_restore_discriminator_state(d_checkpoint_path, device, D, opt_D)  # Load and restore discriminator state from saved pair
-                    regenerate_missing_training_plot(  # Regenerate plot
-                        csv_path_obj,  # Pass source path
-                        metrics_loaded,  # Pass metrics state
-                        metrics_history,  # Pass metrics data
-                        config,  # Pass configuration
-                    )  # Finish regeneration
-                    step = int(g_checkpoint.get("training_step", step))  # Restore the actual completed step count rather than the last logging interval.
-                    rng_state = g_checkpoint["rng_state"]  # Require the versioned stochastic training state for reproducible continuation.
-                    random.setstate(rng_state["python"])  # Resume Python sampling at the saved epoch boundary.
-                    np.random.set_state(rng_state["numpy"])  # Resume NumPy sampling at the saved epoch boundary.
-                    torch.set_rng_state(rng_state["torch"].cpu())  # Restore CPU draws after constructing and loading models.
-                    if device.type == "cuda" and rng_state["cuda"]:  # Restore accelerator randomness on compatible device layouts.
-                        if len(rng_state["cuda"]) != torch.cuda.device_count():  # Require matching CUDA topology for exact continuation.
-                            raise ValueError("Saved CUDA RNG device count differs from the active hardware")  # Avoid claiming reproducibility across incompatible layouts.
-                        torch.cuda.set_rng_state_all([state.cpu() for state in rng_state["cuda"]])  # Restore each participating device's random stream.
-                    print(f"{BackgroundColors.GREEN}✓ Resuming training from epoch {start_epoch} (step {step}){Style.RESET_ALL}")  # Confirm resume point
-                except Exception as e:  # If restoration fails after validation
-                    print(f"{BackgroundColors.YELLOW}⚠ Failed to load checkpoint: {e}{Style.RESET_ALL}")  # Warn about load failure
-                    raise RuntimeError(f"Checkpoint resume failed for {csv_path_obj.name}") from e  # Stop instead of training from partially restored state
-            else:  # No checkpoints found for this file
-                print(f"{BackgroundColors.CYAN}No existing checkpoints found for {csv_path_obj.name}{Style.RESET_ALL}")  # Notify no checkpoints
-                print(f"{BackgroundColors.CYAN}Starting training from scratch{Style.RESET_ALL}")  # Notify scratch start
-        else:  # Checkpoint directory doesn't exist
-            print(f"{BackgroundColors.CYAN}No checkpoint directory found{Style.RESET_ALL}")  # Notify no directory
-            print(f"{BackgroundColors.CYAN}Starting training from scratch{Style.RESET_ALL}")  # Notify scratch start
-    elif args.from_scratch:  # If user explicitly requested from scratch
-        print(f"{BackgroundColors.CYAN}--from_scratch flag set, ignoring existing checkpoints{Style.RESET_ALL}")  # Notify from_scratch flag
-        print(f"{BackgroundColors.CYAN}Starting training from scratch{Style.RESET_ALL}")  # Notify scratch start
-
-    return metrics_history, start_epoch, step  # Return potentially updated training state
+def resume_from_checkpoint(
+    args,
+    config: Dict,
+    device: torch.device,
+    G,
+    D,
+    opt_G,
+    opt_D,
+    scaler,
+    metrics_history: Dict,
+    start_epoch: int,
+    step: int,
+) -> tuple:
+    """Attempt to resume training from the latest checkpoint if available."""
+    return wgangp_checkpoints.resume_from_checkpoint(
+        args, config, device, G, D, opt_G, opt_D, scaler, metrics_history, start_epoch, step,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def init_telegram_progress(args, config: Dict, start_epoch: int) -> tuple:
-    """
-    Initialize telegram notification progress tracking for epoch-based notifications.
-
-    :param args: parsed arguments namespace with epochs count
-    :param config: configuration dictionary with telegram settings
-    :param start_epoch: starting epoch for progress calculation when resuming
-    :return: Tuple of (telegram_enabled, next_notify, progress_pct)
-    """
-
-    telegram_cfg = config.get("telegram", {}) if isinstance(config, dict) else {}  # Retrieve telegram config dict from merged config
-    telegram_enabled = bool(telegram_cfg.get("enabled", True))  # Whether telegram notifications are enabled
-    try:  # Parse progress_pct from config, ensuring valid integer percentage between 1 and 100
-        progress_pct = int(telegram_cfg.get("progress_pct", 10) or 10)  # Percentage step for notifications (default 10)
-    except Exception:  # Catch any exception during parsing
-        progress_pct = 10  # Fallback to 10% on parse error
-    if progress_pct <= 0 or progress_pct > 100:  # If percentage is invalid
-        progress_pct = 10  # Sanitize invalid percentage values
-
-    next_notify = progress_pct  # Initialize next notification threshold
-    try:  # Calculate percent complete at resume point
-        percent_done = start_epoch * 100 // max(1, int(args.epochs))  # Percent complete at resume point
-    except Exception:  # If calculation fails
-        percent_done = 0  # Assume 0% done on failure
-    while percent_done >= next_notify and next_notify <= 100:  # Advance next_notify past already-completed thresholds
-        next_notify += progress_pct  # Skip thresholds already passed when resuming
-
-    next_notify = 101 if start_epoch >= args.epochs else min(100, next_notify)
-    return telegram_enabled, next_notify, progress_pct  # Return telegram progress state
+    """Initialize telegram notification progress tracking for epoch-based notifications."""
+    return wgangp_monitoring.init_telegram_progress(
+        args, config, start_epoch, _runtime=sys.modules[__name__],
+    )
 
 
 def create_epoch_progress_bar(dataloader, args, epoch: int) -> tuple:
-    """
-    Create a tqdm progress bar for the current training epoch.
-
-    :param dataloader: training data loader to iterate over
-    :param args: parsed arguments namespace with epochs count
-    :param epoch: current epoch index (zero-based)
-    :return: Tuple of (pbar, total_steps)
-    """
-
-    # Detached Makefile logs should not receive a progress-bar write per batch.
-    interactive = bool(getattr(sys.stdout, "isatty", lambda: False)())
-    pbar = tqdm(
-        dataloader,
-        desc=f"{BackgroundColors.CYAN}Epoch {epoch+1}/{args.epochs}{Style.RESET_ALL}",
-        unit="batch",
-        file=sys.stdout,  # Use stdout before Logger redirection
-        mininterval=0.2 if interactive else 2.0,  # Keep terminal responsive and detached logging bounded.
-        ncols=None,  # Auto-detect terminal width
-        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]"  # Custom format
-    )  # Create tqdm progress bar for epoch batches
-    total_steps = len(dataloader)  # Number of batches per epoch (explicit total for logging)
-
-    return pbar, total_steps  # Return progress bar and batch count
+    """Create a tqdm progress bar for the current training epoch."""
+    return wgangp_monitoring.create_epoch_progress_bar(
+        dataloader, args, epoch, _runtime=sys.modules[__name__],
+    )
 
 
-def execute_discriminator_training_steps(G, D, opt_D, scaler, real_x, labels, device: torch.device, args, config: Dict, n_classes: int, epoch: int, step: int) -> tuple:
-    """
-    Execute multiple discriminator training steps with gradient penalty.
-
-    :param G: Generator model for producing fake samples.
-    :param D: Discriminator model to train.
-    :param opt_D: Discriminator optimizer.
-    :param scaler: AMP gradient scaler (may be None).
-    :param real_x: Tensor of real features on device.
-    :param labels: Tensor of integer labels on device.
-    :param device: Torch device for tensor allocation.
-    :param args: Parsed arguments namespace with critic_steps, batch_size, latent_dim, lambda_gp.
-    :param config: Configuration dictionary for gradient penalty computation.
-    :param n_classes: Number of label classes for conditional generation.
-    :param epoch: Current zero-based epoch index.
-    :param step: Current zero-based global training step.
-    :return: Tuple of (loss_D, gp, d_real_score, d_fake_score) as tensors.
-    """
-
-    loss_D = torch.tensor(0.0, device=device)  # Initialize discriminator loss
-    gp = torch.tensor(0.0, device=device)  # Initialize gradient penalty
-    d_real_score = torch.tensor(0.0, device=device)  # Initialize real score tracker
-    d_fake_score = torch.tensor(0.0, device=device)  # Initialize fake score tracker
-    # Real input and label tensors do not change during the five critic updates.
-    # The previous critic's post-step validation already guarantees finite D parameters
-    # and optimizer state before the following critic; avoid rescanning them beforehand.
-    first_component = "discriminator[1]"
-    require_finite_tensor_group([("real_samples", real_x), ("labels", labels)], args, epoch + 1, step + 1, first_component)
-    require_finite_model_state(D, "parameters", args, epoch + 1, step + 1, first_component)
-    scan_optimizer = should_scan_optimizer_state(config, step)
-    if scan_optimizer:
-        require_finite_optimizer_state(opt_D, "discriminator_optimizer[1]", args, epoch + 1, step + 1)
-    for critic_step in range(args.critic_steps):  # Train discriminator multiple steps
-        component = f"discriminator[{critic_step + 1}]"  # Name current critic update for diagnostics
-        with torch.no_grad(), autocast(device.type, enabled=bool(getattr(args, "use_amp", False))):  # Avoid building generator gradient graphs during critic-only updates.
-            z = torch.randn(args.batch_size, args.latent_dim, device=device)  # Sample noise for discriminator step
-            fake_x = G(z, labels).detach()  # Generate fake samples and detach for discriminator
-        forward_checks = [("generated_samples", fake_x)]  # No optimizer update is allowed before validating all forward intermediates.
-        with autocast(device.type, enabled=False):  # Keep complete critic objective and backward graph in full precision
-            if config.get("training", {}).get("coalesce_critic_forwards", False):
-                d_real, d_fake = D(real_x.float(), labels, fake_x.float())
-            else:
-                d_real = D(real_x.float(), labels)
-                d_fake = D(fake_x.float(), labels)
-            forward_checks.extend([("real_scores", d_real), ("fake_scores", d_fake)])
-            gp = gradient_penalty(D, real_x.float(), fake_x.float(), labels, device, config, args, epoch + 1, step + 1, component, finite_checks=forward_checks)  # Compute complete gradient penalty in full precision
-            loss_D = d_fake.float().mean() - d_real.float().mean() + args.lambda_gp * gp  # Calculate full-precision WGAN-GP discriminator loss
-        forward_checks.append(("loss", loss_D))
-        require_finite_tensor_group(forward_checks, args, epoch + 1, step + 1, component)  # One synchronization before backward; all prior checks retained.
-        del forward_checks  # Release temporary tensor references before backward.
-        opt_D.zero_grad(set_to_none=True)  # Reset discriminator gradients to None for reduced memory overhead
-        loss_D.backward()  # Backpropagate complete full-precision critic objective
-        require_finite_model_state(D, "gradients", args, epoch + 1, step + 1, component, gradients=True)  # Reject invalid discriminator gradients before optimizer execution
-        opt_D.step()  # Update discriminator parameters with unscaled full-precision gradients
-        require_finite_model_state(D, "parameters", args, epoch + 1, step + 1, component)  # Reject invalid discriminator parameters immediately after update
-        if scan_optimizer:
-            require_finite_optimizer_state(opt_D, f"discriminator_optimizer[{critic_step + 1}]", args, epoch + 1, step + 1)
-        if not experiment_enabled("critic_metrics") or critic_step + 1 == args.critic_steps:
-            d_real_score = d_real.mean()  # Store average real score
-            d_fake_score = d_fake.mean()  # Store average fake score
-    return loss_D, gp, d_real_score, d_fake_score  # Return discriminator training results
+def execute_discriminator_training_steps(
+    G,
+    D,
+    opt_D,
+    scaler,
+    real_x,
+    labels,
+    device: torch.device,
+    args,
+    config: Dict,
+    n_classes: int,
+    epoch: int,
+    step: int,
+) -> tuple:
+    """Execute multiple discriminator training steps with gradient penalty."""
+    return wgangp_training_steps.execute_discriminator_training_steps(
+        G, D, opt_D, scaler, real_x, labels, device, args, config, n_classes, epoch, step,
+        _runtime=sys.modules[__name__],
+    )
 
 
-def class_conditional_moment_loss(real_x: torch.Tensor, fake_x: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
-    """Differentiable per-class moment matching on mixed numerical/one-hot feature representations.
-
-    Compute separate moments for each class to avoid rewarding an incorrect class mixture.
-    Small batches are skipped rather than comparing unreliable moments.
-    """
-    objective = fake_x.new_zeros((), dtype=torch.float32)
-    groups = 0
-    real = real_x.detach().float()
-    fake = fake_x.float()
-    for class_id in torch.unique(labels):
-        selected = labels == class_id
-        if int(selected.sum()) < 8:
-            continue
-        reference = real[selected]
-        synthesized = fake[selected]
-        reference_mean = reference.mean(dim=0)
-        reference_std = torch.sqrt(reference.var(dim=0, unbiased=False) + 1e-6)
-        synthetic_mean = synthesized.mean(dim=0)
-        synthetic_std = torch.sqrt(synthesized.var(dim=0, unbiased=False) + 1e-6)
-        # Avoid exploding gradients for genuinely rare binary features and constant real columns.
-        scale = reference_std.clamp(min=0.5).detach()
-        objective = objective + (((synthetic_mean - reference_mean) / scale).square().mean()
-                                 + ((synthetic_std - reference_std) / scale).square().mean())
-        groups += 1
-    return objective / groups if groups else objective
+def class_conditional_moment_loss(
+    real_x: torch.Tensor,
+    fake_x: torch.Tensor,
+    labels: torch.Tensor,
+) -> torch.Tensor:
+    """Differentiable per-class moment matching on mixed numerical/one-hot feature representations."""
+    return wgangp_training_steps.class_conditional_moment_loss(
+        real_x, fake_x, labels, _runtime=sys.modules[__name__],
+    )
 
 
-def class_conditional_correlation_loss(real_x: torch.Tensor, fake_x: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
-    """Match off-diagonal feature correlations within each sufficiently sampled class.
-
-    Excludes constant real features; the independent moment loss handles variance collapse.
-    Uses detached real reference statistics to keep the critic's real batch out of gradients.
-    """
-    objective = fake_x.new_zeros((), dtype=torch.float32)
-    groups = 0
-    real, fake = real_x.detach().float(), fake_x.float()
-    for class_id in torch.unique(labels):
-        selected = labels == class_id
-        if int(selected.sum()) < 16:
-            continue
-        reference = real[selected]
-        synthesized = fake[selected]
-        reference_std = reference.std(dim=0, unbiased=False)
-        features = reference_std > 0.05
-        if int(features.sum()) < 2:
-            continue
-        reference = reference[:, features]
-        synthesized = synthesized[:, features]
-        r_centered = reference - reference.mean(0, keepdim=True)
-        f_centered = synthesized - synthesized.mean(0, keepdim=True)
-        r_normalized = r_centered / (r_centered.square().mean(0, keepdim=True) + 1e-4).sqrt()
-        f_normalized = f_centered / (f_centered.square().mean(0, keepdim=True) + 1e-4).sqrt()
-        r_corr = r_normalized.T @ r_normalized / len(reference)
-        f_corr = f_normalized.T @ f_normalized / len(synthesized)
-        upper = torch.triu_indices(r_corr.size(0), r_corr.size(1), offset=1, device=r_corr.device)
-        objective = objective + (f_corr[upper[0], upper[1]] - r_corr[upper[0], upper[1]]).square().mean()
-        groups += 1
-    return objective / groups if groups else objective
+def class_conditional_correlation_loss(
+    real_x: torch.Tensor,
+    fake_x: torch.Tensor,
+    labels: torch.Tensor,
+) -> torch.Tensor:
+    """Match off-diagonal feature correlations within each sufficiently sampled class."""
+    return wgangp_training_steps.class_conditional_correlation_loss(
+        real_x, fake_x, labels, _runtime=sys.modules[__name__],
+    )
 
 
-def execute_generator_training_step(G, D, opt_G, scaler, device: torch.device, args, n_classes: int, epoch: int, step: int, real_labels: Optional[torch.Tensor] = None, real_x: Optional[torch.Tensor] = None, config: Optional[Dict] = None, reference_cache: Optional[Dict[str, Any]] = None, host_labels: Optional[torch.Tensor] = None) -> torch.Tensor:
-    """
-    Execute a single generator training step.
-
-    :param G: Generator model to train.
-    :param D: Discriminator model for scoring fake samples.
-    :param opt_G: Generator optimizer.
-    :param scaler: AMP gradient scaler (may be None).
-    :param device: Torch device for tensor allocation.
-    :param args: Parsed arguments namespace with batch_size and latent_dim.
-    :param n_classes: Number of label classes for conditional generation.
-    :param epoch: Current zero-based epoch index.
-    :param step: Current zero-based global training step.
-    :param real_labels: Real batch labels used to align conditional objectives.
-    :param real_x: Encoded real batch for fallback distribution targets.
-    :param config: Active training weights with default fallbacks.
-    :return: Generator loss tensor.
-    """
-
-    require_finite_model_state(G, "parameters", args, epoch + 1, step + 1, "generator")  # Reject invalid generator parameters before backward execution
-    if should_scan_optimizer_state(config, step):
-        require_finite_optimizer_state(opt_G, "generator_optimizer", args, epoch + 1, step + 1)
-    with autocast(device.type, enabled=bool(getattr(args, "use_amp", False))):  # Enable resolved BF16 AMP for generator training
-        z = torch.randn(args.batch_size, args.latent_dim, device=device)  # Sample noise for generator step
-        gen_labels = real_labels if real_labels is not None else torch.randint(0, n_classes, (args.batch_size,), device=device)  # Align conditioning with real critic classes
-        fake_x, log_probability_features = G(z, gen_labels, return_log_probabilities=True)  # Share one forward pass between hard adversarial samples and categorical frequency expectations.
-    with autocast(device.type, enabled=False):  # Keep critic scoring in FP32 during generator training
-        fake_scores = D(fake_x.float(), gen_labels)  # Preserve differentiability through the precision conversion
-    require_finite_tensor_group([("generated_samples", fake_x), ("fake_scores", fake_scores)], args, epoch + 1, step + 1, "generator")  # Validate before fidelity/backward in one synchronization.
-    g_loss = -fake_scores.float().mean()  # Calculate generator loss with full-precision reduction
-    class_rows = ((prepare_fidelity_class_rows(gen_labels, host_labels) if host_labels is not None and real_labels is not None else prepare_fidelity_class_rows(gen_labels))
-                  if V61_REFERENCE_MOMENTS or V6_REFERENCE_CORRELATIONS or V64_REFERENCE_NUMERIC_QUANTILES else None)
-    moment_weight = float((config or {}).get("training", {}).get("moment_fidelity_weight", 0.10))
-    if not np.isfinite(moment_weight) or moment_weight < 0:
-        raise ValueError("moment_fidelity_weight must be finite and nonnegative")
-    if moment_weight and real_x is not None:
-        if real_labels is None or real_x.shape != fake_x.shape:
-            raise ValueError("Moment matching requires aligned real features and labels")
-        if V61_REFERENCE_MOMENTS:
-            g_loss = g_loss + moment_weight * class_reference_moment_loss(fake_x, gen_labels, V61_REFERENCE_MOMENTS, log_probability_features, getattr(args, "_mixed_categorical_groups", []), class_rows=class_rows, reference_cache=reference_cache)  # Match category probabilities without imposing one-hot minibatch variance.
-        else:
-            g_loss = g_loss + moment_weight * class_conditional_moment_loss(real_x, fake_x, gen_labels)
-    corr_weight = float((config or {}).get("training", {}).get("correlation_fidelity_weight", 2.0))
-    if not np.isfinite(corr_weight) or corr_weight < 0:
-        raise ValueError("correlation_fidelity_weight must be finite and nonnegative")
-    if corr_weight and real_x is not None:
-        if real_labels is None or real_x.shape != fake_x.shape:
-            raise ValueError("Correlation matching requires aligned real features and labels")
-        stable_targets = V6_REFERENCE_CORRELATIONS
-        if stable_targets:
-            g_loss = g_loss + corr_weight * class_reference_correlation_loss(fake_x, gen_labels, stable_targets, class_rows=class_rows, reference_cache=reference_cache)
-        else:
-            g_loss = g_loss + corr_weight * class_conditional_correlation_loss(real_x, fake_x, gen_labels)
-    quantile_weight = float((config or {}).get("training", {}).get("quantile_fidelity_weight", 0.15))  # Resolve independently configurable numeric quantile regularization.
-    if not np.isfinite(quantile_weight) or quantile_weight < 0:  # Reject invalid training coefficients.
-        raise ValueError("quantile_fidelity_weight must be finite and nonnegative")
-    if quantile_weight and V64_REFERENCE_NUMERIC_QUANTILES:  # Match independent numeric distributions without modifying output CSV rows.
-        numeric_feature_count = int(getattr(args, "_mixed_numeric_feature_count", 0))  # Use the exact numeric prefix from the fitted mixed-type scaler.
-        quantile_minimum = 16 if resolve_training_class_sampler_policy(config or {}) == "balanced_batch" else 32  # Give three- and four-class 64-row batches useful distribution feedback.
-        g_loss = g_loss + quantile_weight * class_reference_numeric_quantile_loss(fake_x, gen_labels, V64_REFERENCE_NUMERIC_QUANTILES, numeric_feature_count, minimum_class_rows=quantile_minimum, class_rows=class_rows, reference_cache=reference_cache)  # Preserve the old 32-row requirement for legacy training.
-    require_finite_tensor(g_loss, "loss", args, epoch + 1, step + 1, "generator")  # Reject invalid generator loss before backward execution
-    opt_G.zero_grad(set_to_none=True)  # Reset generator gradients to None for reduced memory overhead
-    if scaler is not None:  # If using mixed precision
-        scaler.scale(g_loss).backward(inputs=tuple(G.parameters()))  # Backpropagate only into generator leaves
-        scaler.unscale_(opt_G)  # Unscale generator gradients before finite validation
-        require_finite_model_state(G, "gradients", args, epoch + 1, step + 1, "generator", gradients=True)  # Reject invalid generator gradients before optimizer execution
-        scaler.step(opt_G)  # Update generator parameters with scaled gradients
-        scaler.update()  # Update scaler for next iteration
-    else:  # Standard precision
-        g_loss.backward(inputs=tuple(G.parameters()))  # Propagate through the critic without accumulating its unused parameter gradients
-        require_finite_model_state(G, "gradients", args, epoch + 1, step + 1, "generator", gradients=True)  # Reject invalid generator gradients before optimizer execution
-        opt_G.step()  # Update generator parameters
-    require_finite_model_state(G, "parameters", args, epoch + 1, step + 1, "generator")  # Reject invalid generator parameters immediately after update
-    if should_scan_optimizer_state(config, step):
-        require_finite_optimizer_state(opt_G, "generator_optimizer", args, epoch + 1, step + 1)
-    return g_loss  # Return generator loss tensor
+def execute_generator_training_step(
+    G,
+    D,
+    opt_G,
+    scaler,
+    device: torch.device,
+    args,
+    n_classes: int,
+    epoch: int,
+    step: int,
+    real_labels: Optional[torch.Tensor]=None,
+    real_x: Optional[torch.Tensor]=None,
+    config: Optional[Dict]=None,
+    reference_cache: Optional[Dict[str, Any]]=None,
+    host_labels: Optional[torch.Tensor]=None,
+) -> torch.Tensor:
+    """Execute a single generator training step."""
+    return wgangp_training_steps.execute_generator_training_step(
+        G, D, opt_G, scaler, device, args, n_classes, epoch, step, real_labels, real_x, config,
+        reference_cache, host_labels, _runtime=sys.modules[__name__],
+    )
 
 
-def record_training_step_metrics(step: int, args, metrics_history: Dict, loss_D, g_loss, gp, d_real_score, d_fake_score) -> tuple:
-    """
-    Extract scalar metrics at log intervals and append to metrics history.
-
-    :param step: Current global step counter.
-    :param args: Parsed arguments namespace with log_interval setting.
-    :param metrics_history: Dictionary of tracked training metrics to append to in-place.
-    :param loss_D: Discriminator loss tensor.
-    :param g_loss: Generator loss tensor.
-    :param gp: Gradient penalty tensor.
-    :param d_real_score: Average real score tensor.
-    :param d_fake_score: Average fake score tensor.
-    :return: Tuple of cached scalar values (cached_loss_D, cached_g_loss, cached_gp, cached_d_real, cached_d_fake).
-    """
-
-    values = (loss_D, g_loss, gp, d_real_score, d_fake_score)
-    if all(value.device == loss_D.device and value.dtype == loss_D.dtype and value.ndim == 0 for value in values):
-        scalars = torch.stack([value.detach() for value in values]).cpu().tolist()
-    else:
-        scalars = [value.item() for value in values]  # Preserve mixed-dtype scalar conversion.
-    cached_loss_D, cached_g_loss, cached_gp, cached_d_real, cached_d_fake = scalars
-    wasserstein_dist = cached_d_real - cached_d_fake  # Compute Wasserstein distance from cached values
-    
-    metrics_history["steps"].append(step)  # Record step number
-    metrics_history["loss_D"].append(cached_loss_D)  # Record discriminator loss
-    metrics_history["loss_G"].append(cached_g_loss)  # Record generator loss
-    metrics_history["gp"].append(cached_gp)  # Record gradient penalty
-    metrics_history["D_real"].append(cached_d_real)  # Record real score
-    metrics_history["D_fake"].append(cached_d_fake)  # Record fake score
-    metrics_history["wasserstein"].append(wasserstein_dist)  # Record Wasserstein distance
-    
-    return cached_loss_D, cached_g_loss, cached_gp, cached_d_real, cached_d_fake  # Return cached scalar values
+def record_training_step_metrics(
+    step: int,
+    args,
+    metrics_history: Dict,
+    loss_D,
+    g_loss,
+    gp,
+    d_real_score,
+    d_fake_score,
+) -> tuple:
+    """Extract scalar metrics at log intervals and append to metrics history."""
+    return wgangp_training_steps.record_training_step_metrics(
+        step, args, metrics_history, loss_D, g_loss, gp, d_real_score, d_fake_score,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def training_elapsed_clock() -> float:
@@ -5387,114 +4984,44 @@ def recorded_training_elapsed(args, session_elapsed: float) -> Optional[float]:
     return None if prior is None else prior + session_elapsed
 
 
-def format_training_progress_timing(args, completed_work: int, units_per_epoch: int,
-                                    session_elapsed: float, min_eta_work: int = 1) -> str:
+def format_training_progress_timing(
+    args,
+    completed_work: int,
+    units_per_epoch: int,
+    session_elapsed: float,
+    min_eta_work: int=1,
+) -> str:
     """Use one session-relative ETA for both batch and epoch progress reporting."""
-    total_work = int(args.epochs) * units_per_epoch
-    recovered_epochs = int(getattr(args, "_training_session_start_epoch", 0))
-    recovered_work = recovered_epochs * units_per_epoch
-    completed_work = min(total_work, max(recovered_work, completed_work))
-    session_done = completed_work - recovered_work
-    session_total = total_work - recovered_work
-    remaining = total_work - completed_work
-    session_pct = 100.0 * session_done / session_total if session_total else 100.0
-    unit = "epochs" if units_per_epoch == 1 else "batches"
-    cumulative = recorded_training_elapsed(args, session_elapsed)
-    total_label = "unknown (checkpoint timing unavailable)" if cumulative is None else calculate_execution_time(cumulative)
-    if remaining == 0:
-        eta = 0.0
-    elif session_done >= min_eta_work and session_elapsed > 0:
-        eta = estimate_remaining_training_seconds(session_elapsed, session_done, remaining)
-    else:
-        eta = None
-    eta_label = "estimating" if eta is None else calculate_execution_time(eta)
-    finish_suffix = (" | Estimated Finish Time: estimating" if eta is None
-                     else format_estimated_finish_time_suffix(eta))
-    return (f" | Resumed at epoch: {recovered_epochs}/{args.epochs}"
-            f" | Session progress: {session_pct:.1f}% ({session_done}/{session_total} {unit})"
-            f" | Session elapsed: {calculate_execution_time(session_elapsed)}"
-            f" | Recorded total training elapsed: {total_label}"
-            f" | ETA: {eta_label}{finish_suffix}")
+    return wgangp_training_steps.format_training_progress_timing(
+        args, completed_work, units_per_epoch, session_elapsed, min_eta_work,
+        _runtime=sys.modules[__name__],
+    )
 
 
-def run_batch_training_loop(G, D, opt_G, opt_D, scaler, device: torch.device, args, config: Dict, n_classes: int, pbar, step: int, metrics_history: Dict, total_steps: int, epoch: int, training_start_time: float, file_progress_prefix: str) -> int:
-    """
-    Execute one full epoch of batch training steps for generator and discriminator.
-
-    :param G: generator model
-    :param D: discriminator model
-    :param opt_G: generator optimizer
-    :param opt_D: discriminator optimizer
-    :param scaler: AMP gradient scaler (may be None)
-    :param device: torch device for tensor allocation
-    :param args: parsed arguments namespace with training hyperparameters
-    :param config: configuration dictionary for gradient penalty computation
-    :param n_classes: number of label classes for conditional generation
-    :param pbar: tqdm progress bar wrapping the dataloader
-    :param step: current global step counter
-    :param metrics_history: metrics dictionary to append to in-place
-    :param total_steps: number of batches per epoch for display
-    :param epoch: current epoch index (zero-based)
-    :param training_start_time: monotonic timestamp marking start of training loop
-    :param file_progress_prefix: colored prefix string for progress display
-    :return: Updated global step counter
-    """
-
-    _cached_loss_D = 0.0  # Cached discriminator loss scalar for progress display without CUDA sync
-    _cached_g_loss = 0.0  # Cached generator loss scalar for progress display without CUDA sync
-    _cached_gp = 0.0  # Cached gradient penalty scalar for progress display without CUDA sync
-    _cached_d_real = 0.0  # Cached real score scalar for progress display without CUDA sync
-    _cached_d_fake = 0.0  # Cached fake score scalar for progress display without CUDA sync
-
-    progress_interval = int(config.get("training", {}).get("progress_description_interval", 25))
-    if progress_interval < 1:
-        raise ValueError("training.progress_description_interval must be >= 1")
-    reference_cache = None  # Local to this epoch; never serialized or reused across source files.
-    for batch_idx, batch in enumerate(pbar):  # Enumerate batches to obtain current batch index
-        host_labels = None
-        if experiment_enabled("host_labels") and len(batch) == 3:
-            real_x_batch, labels_batch, host_labels = batch
-        else:
-            real_x_batch, labels_batch = batch
-            if experiment_enabled("host_labels") and labels_batch.device.type == "cpu":
-                host_labels = labels_batch
-        real_x = real_x_batch.to(device, non_blocking=True)  # Move real features to device with non_blocking when pinned
-        labels = labels_batch.to(device, dtype=torch.long, non_blocking=True)  # Move labels to device with non_blocking when pinned
-
-        loss_D, gp, d_real_score, d_fake_score = execute_discriminator_training_steps(G, D, opt_D, scaler, real_x, labels, device, args, config, n_classes, epoch, step)  # Execute discriminator training steps with gradient penalty
-        if reference_cache is None:
-            reference_cache = prepare_fidelity_reference_cache(real_x.shape[1], device,
-                getattr(args, "_mixed_categorical_groups", []), V61_REFERENCE_MOMENTS, V6_REFERENCE_CORRELATIONS)
-        g_loss = execute_generator_training_step(G, D, opt_G, scaler, device, args, n_classes, epoch, step, real_labels=labels, real_x=real_x, config=config, reference_cache=reference_cache, **({"host_labels": host_labels} if host_labels is not None else {}))  # Match class labels and moments to the actual real batch
-
-        if step % args.log_interval == 0:  # Extract scalar metrics only at log interval to avoid per-batch CUDA synchronization
-            _cached_loss_D, _cached_g_loss, _cached_gp, _cached_d_real, _cached_d_fake = record_training_step_metrics(step, args, metrics_history, loss_D, g_loss, gp, d_real_score, d_fake_score)  # Record metrics and cache scalar values
-
-        if batch_idx == 0 or (batch_idx + 1) % progress_interval == 0 or batch_idx + 1 == total_steps:
-            completed_global_steps = (epoch * total_steps) + (batch_idx + 1)  # Count completed training batches across all epochs
-            elapsed_seconds = max(0.0, training_elapsed_clock() - training_start_time)
-            timing_suffix = format_training_progress_timing(
-                args, completed_global_steps, total_steps, elapsed_seconds,
-                min_eta_work=min(25, total_steps),  # Avoid a misleading extrapolation from the first CUDA warm-up batch.
-            )
-            pbar.set_description(  # Update tqdm description using cached scalars to avoid CUDA synchronization
-                (
-                    f"{getattr(args, 'file_progress_prefix', '')} "  # File progress prefix (may include colored index)
-                    f"{BackgroundColors.CYAN}{(Path(getattr(args, 'csv_path', '')).name if getattr(args, 'csv_path', None) else '')}{Style.RESET_ALL} | "  # Current filename
-                )
-                + f"{BackgroundColors.CYAN}Epoch {epoch+1}/{args.epochs}{Style.RESET_ALL} | "  # Current epoch and total epochs
-                + f"{BackgroundColors.YELLOW}step {batch_idx+1}/{total_steps}{Style.RESET_ALL} | "  # Current batch index and total batches per epoch
-                + f"{BackgroundColors.RED}loss_D: {_cached_loss_D:.4f}{Style.RESET_ALL} | "  # Discriminator loss from cached value
-                + f"{BackgroundColors.GREEN}loss_G: {_cached_g_loss:.4f}{Style.RESET_ALL} | "  # Generator loss from cached value
-                + f"gp: {_cached_gp:.4f} | "  # Gradient penalty from cached value
-                + f"D(real): {_cached_d_real:.4f} | "  # Average critic score on real from cached value
-                + f"D(fake): {_cached_d_fake:.4f}{get_cached_training_resource_suffix()}{timing_suffix}",  # Append cached CPU/RAM/GPU telemetry before the unchanged finish timestamp.
-                refresh=False,  # tqdm advances the observed batch count after the loop body.
-            )
-
-        step += 1  # Increment global step counter
-
-    return step  # Return updated step counter
+def run_batch_training_loop(
+    G,
+    D,
+    opt_G,
+    opt_D,
+    scaler,
+    device: torch.device,
+    args,
+    config: Dict,
+    n_classes: int,
+    pbar,
+    step: int,
+    metrics_history: Dict,
+    total_steps: int,
+    epoch: int,
+    training_start_time: float,
+    file_progress_prefix: str,
+) -> int:
+    """Execute one full epoch of batch training steps for generator and discriminator."""
+    return wgangp_training_steps.run_batch_training_loop(
+        G, D, opt_G, opt_D, scaler, device, args, config, n_classes, pbar, step, metrics_history,
+        total_steps, epoch, training_start_time, file_progress_prefix,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_ordered_csv_row_from_runtime(row_runtime: Dict, results_cols_cfg: list, config: Dict) -> list:
@@ -5856,258 +5383,100 @@ def write_epoch_csv_row(args, config: Dict, device: torch.device, dataset, epoch
 
 
 def resolve_checkpoint_dir_and_prefix(args, config: Dict, epoch: int) -> tuple:
-    """
-    Resolve checkpoint directory path, filename prefix, and verify disk space availability.
-
-    :param args: Parsed arguments namespace with csv_path, out_dir, and save_every.
-    :param config: Configuration dictionary with dataset directories for disk space verification.
-    :param epoch: Current epoch index (zero-based) for periodic save verification.
-    :return: Tuple of (checkpoint_dir, checkpoint_prefix, skip_checkpoint).
-    """
-
-    checkpoint_dir = resolve_flow_checkpoint_directory(Path(args.out_dir) / "Checkpoints", "model", fresh=bool(getattr(args, "from_scratch", False)))  # Default versioned checkpoint directory
-    checkpoint_prefix = "model"  # Default prefix for checkpoint files
-    skip_checkpoint = False  # Initialize skip flag to False
-    if (epoch + 1) % args.save_every == 0 or epoch == args.epochs - 1:  # Save checkpoints periodically
-        dataset_dir_entries = config.get("dataset", {}).get("datasets", {}) if isinstance(config, dict) else {}  # Get dataset section from config
-        dataset_dirs_list = []  # Accumulate all dataset directory paths for disk space verification
-        for ck_v in dataset_dir_entries.values():  # Iterate dataset group values from config
-            if isinstance(ck_v, list):  # If value is a list of directory paths
-                dataset_dirs_list.extend(ck_v)  # Add all paths from this group to accumulator
-        if not dataset_dirs_list and getattr(args, "csv_path", None):  # If no dirs from config, fallback to csv_path parent
-            dataset_dirs_list.append(str(Path(args.csv_path).parent))  # Use CSV file's parent directory as fallback
-        skip_checkpoint = not is_checkpoint_space_available(dataset_dirs_list, config)  # Verify sufficient disk space before creating checkpoint directories
-        if not skip_checkpoint:  # Only proceed when disk space is sufficient for checkpoint saving
-            if args.csv_path:  # If CSV path is provided
-                csv_path_obj = Path(args.csv_path)  # Create Path object from csv_path
-                checkpoint_dir = resolve_flow_checkpoint_directory(csv_path_obj.parent / "Data_Augmentation" / "Checkpoints", csv_path_obj.stem, fresh=bool(getattr(args, "from_scratch", False)))  # Persist weights separately from historical preprocessing checkpoints.
-                try:  # Guard directory creation against disk-full and other I/O errors
-                    os.makedirs(checkpoint_dir, exist_ok=True)  # Ensure directory exists
-                except OSError as _ose_dir:  # Catch filesystem errors including disk full during makedirs
-                    if _ose_dir.errno == 28:  # If error is errno 28 (ENOSPC - no space left on device)
-                        print(f"{BackgroundColors.YELLOW}[WARNING] Checkpoint could not be saved due to disk space exhaustion.{Style.RESET_ALL}")  # Warn about disk exhaustion
-                    else:  # If error is unrelated to disk space
-                        print(f"{BackgroundColors.YELLOW}Warning: Failed to create checkpoint directory: {_ose_dir}{Style.RESET_ALL}")  # Warn about directory creation failure
-                    skip_checkpoint = True  # Mark checkpoint as skipped due to directory creation failure
-                checkpoint_prefix = csv_path_obj.stem  # Use input filename as prefix
-            else:  # No CSV path, use default out_dir
-                checkpoint_dir = resolve_flow_checkpoint_directory(Path(args.out_dir) / "Checkpoints", "model", fresh=bool(getattr(args, "from_scratch", False)))  # Create a versioned checkpoint directory in out_dir
-                try:  # Guard directory creation against disk-full and other I/O errors
-                    os.makedirs(checkpoint_dir, exist_ok=True)  # Ensure directory exists
-                except OSError as _ose_dir:  # Catch filesystem errors including disk full during makedirs
-                    if _ose_dir.errno == 28:  # If error is errno 28 (ENOSPC - no space left on device)
-                        print(f"{BackgroundColors.YELLOW}[WARNING] Checkpoint could not be saved due to disk space exhaustion.{Style.RESET_ALL}")  # Warn about disk exhaustion
-                    else:  # If error is unrelated to disk space
-                        print(f"{BackgroundColors.YELLOW}Warning: Failed to create checkpoint directory: {_ose_dir}{Style.RESET_ALL}")  # Warn about directory creation failure
-                    skip_checkpoint = True  # Mark checkpoint as skipped due to directory creation failure
-                checkpoint_prefix = "model"  # Default prefix
-    else:  # Not a checkpoint epoch
-        skip_checkpoint = True  # Mark as skipped because this is not a save epoch
-    return checkpoint_dir, checkpoint_prefix, skip_checkpoint  # Return resolved directory, prefix, and skip flag
+    """Resolve checkpoint directory path, filename prefix, and verify disk space availability."""
+    return wgangp_checkpoints.resolve_checkpoint_dir_and_prefix(
+        args, config, epoch, _runtime=sys.modules[__name__],
+    )
 
 
-def build_generator_checkpoint_payload(G, opt_G, scaler, dataset, epoch: int, metrics_history: Dict, args) -> Dict:
-    """
-    Build the generator checkpoint dictionary with all training state for serialization.
-
-    :param G: Generator model to extract state_dict from.
-    :param opt_G: Generator optimizer to extract state_dict from.
-    :param scaler: AMP gradient scaler (may be None).
-    :param dataset: Loaded CSVFlowDataset instance for scaler, label_encoder, and feature_cols.
-    :param epoch: Current epoch index (zero-based).
-    :param metrics_history: Dictionary of tracked training metrics.
-    :param args: Parsed arguments namespace to serialize with checkpoint.
-    :return: Dictionary containing all generator checkpoint data.
-    """
-
-    unique_labels, label_counts = np.unique(dataset.labels, return_counts=True)  # Get class distribution
-    class_distribution = dict(zip(unique_labels.tolist(), label_counts.tolist()))  # Create label:count mapping
-    g_checkpoint = {
-        "epoch": epoch + 1,  # Save current epoch number
-        "state_dict": unwrap_flow_model(G).state_dict(),  # Save generator state dict (unwrap DataParallel.module if present)
-        "opt_G_state": cast(Any, opt_G).state_dict(),  # Save generator optimizer state
-        "scaler": dataset.scaler,  # Save scaler for inverse transform
-        "model_feature_dim": dataset.scaler.model_feature_dim,  # Verify mixed feature width at generation.
-        "categorical_groups": list(dataset.scaler.categorical_groups),  # Preserve categorical output layout.
-        "categorical_class_masks": dataset.scaler.categorical_class_masks,  # Preserve exact class-conditional categorical domains.
-        "label_encoder": dataset.label_encoder,  # Save label encoder for mapping
-        "feature_cols": dataset.feature_cols,  # Save feature column names for generation
-        "source_label_col": dataset.label_col,  # Record the detected original label separately from configured provenance.
-        "class_distribution": class_distribution,  # Save class distribution for percentage-based generation
-        "metrics_history": metrics_history,  # Save metrics history for resume
-        "args": vars(args),  # Save training arguments
-        "provenance": build_wgangp_provenance(args),  # Bind saved weights to source identity and training configuration.
-        "training_step": int(getattr(args, "_training_step", 0)),  # Store every completed batch independently of metric logging frequency.
-        "rng_state": {"python": random.getstate(), "numpy": np.random.get_state(), "torch": torch.get_rng_state(), "cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_initialized() else []},  # Preserve stochastic streams at the saved epoch boundary.
-    }  # End generator checkpoint dictionary
-    if scaler is not None:  # If using AMP
-        g_checkpoint["scaler_state"] = scaler.state_dict()  # Save scaler state
-    return g_checkpoint  # Return assembled generator checkpoint payload
+def build_generator_checkpoint_payload(
+    G,
+    opt_G,
+    scaler,
+    dataset,
+    epoch: int,
+    metrics_history: Dict,
+    args,
+) -> Dict:
+    """Build the generator checkpoint dictionary with all training state for serialization."""
+    return wgangp_checkpoints.build_generator_checkpoint_payload(
+        G, opt_G, scaler, dataset, epoch, metrics_history, args, _runtime=sys.modules[__name__],
+    )
 
 
-def save_model_checkpoints_to_disk(g_checkpoint: Dict, G, D, opt_D, checkpoint_dir: Path, checkpoint_prefix: str, epoch: int, args) -> None:
-    """
-    Save generator and discriminator checkpoint files and latest generator weights to disk.
-
-    :param g_checkpoint: Assembled generator checkpoint dictionary to save.
-    :param G: Generator model for extracting latest state_dict.
-    :param D: Discriminator model to checkpoint.
-    :param opt_D: Discriminator optimizer to checkpoint.
-    :param checkpoint_dir: Directory path for saving checkpoint files.
-    :param checkpoint_prefix: Filename prefix for checkpoint files.
-    :param epoch: Current epoch index (zero-based).
-    :param args: Parsed arguments namespace to serialize with discriminator checkpoint.
-    :return: None
-    """
-
-    g_path = checkpoint_dir / f"{checkpoint_prefix}_generator_epoch{epoch+1}.pt"  # Path for generator checkpoint
-    d_path = checkpoint_dir / f"{checkpoint_prefix}_discriminator_epoch{epoch+1}.pt"  # Path for discriminator checkpoint
-    try:  # Time model saving to measure save phase duration
-        model_save_start_time = time.time()  # Record model save start timestamp
-        torch.save(g_checkpoint, str(g_path))  # Save generator checkpoint to disk
-        args._last_saved_generator_path = str(g_path)
-        d_checkpoint = {
-            "epoch": epoch + 1,  # Save current epoch number
-            "state_dict": unwrap_flow_model(D).state_dict(),  # Save discriminator state dict (unwrap DataParallel.module if present)
-            "opt_D_state": cast(Any, opt_D).state_dict(),  # Save discriminator optimizer state
-            "provenance": g_checkpoint["provenance"],  # Bind both saved models to identical source and objective semantics.
-            "args": vars(args),  # Save training arguments
-        }  # End discriminator checkpoint dictionary
-        torch.save(d_checkpoint, str(d_path))  # Save discriminator checkpoint to disk
-        latest_path = checkpoint_dir / f"{checkpoint_prefix}_generator_latest.pt"  # Path for latest generator
-        torch.save(unwrap_flow_model(G).state_dict(), str(latest_path))  # Save latest generator weights safely handling DataParallel
-        model_save_elapsed = time.time() - model_save_start_time  # Compute model save elapsed seconds
-        args._last_model_save_time = safe_float(model_save_elapsed, 0.0)  # Store last model save elapsed on args safely
-        print(f"{BackgroundColors.GREEN}Model save elapsed: {BackgroundColors.CYAN}{model_save_elapsed:.2f}s{Style.RESET_ALL}")  # Print model save elapsed
-    except OSError as _ose_ms:  # Catch filesystem errors during model checkpoint save
-        if _ose_ms.errno == 28:  # If error is errno 28 (ENOSPC - no space left on device)
-            print(f"{BackgroundColors.YELLOW}[WARNING] Checkpoint could not be saved due to disk space exhaustion.{Style.RESET_ALL}")  # Warn about disk exhaustion
-        else:  # If error is unrelated to disk space
-            print(f"{BackgroundColors.YELLOW}Warning: model save failed: {_ose_ms}{Style.RESET_ALL}")  # Warn about save failure
-        args._last_model_save_time = ""  # Ensure attribute exists even on failure
-    except Exception as _ms:  # If saving failed for any other reason, warn but continue
-        print(f"{BackgroundColors.YELLOW}Warning: model save failed: {_ms}{Style.RESET_ALL}")  # Warn about save failure
-        args._last_model_save_time = ""  # Ensure attribute exists even on failure
-    print(f"{BackgroundColors.GREEN}Saved generator to {BackgroundColors.CYAN}{g_path}{Style.RESET_ALL}")  # Print checkpoint save message
+def save_model_checkpoints_to_disk(
+    g_checkpoint: Dict,
+    G,
+    D,
+    opt_D,
+    checkpoint_dir: Path,
+    checkpoint_prefix: str,
+    epoch: int,
+    args,
+) -> None:
+    """Save generator and discriminator checkpoint files and latest generator weights to disk."""
+    return wgangp_checkpoints.save_model_checkpoints_to_disk(
+        g_checkpoint, G, D, opt_D, checkpoint_dir, checkpoint_prefix, epoch, args,
+        _runtime=sys.modules[__name__],
+    )
 
 
-def save_metrics_history_to_json(checkpoint_dir: Path, checkpoint_prefix: str, metrics_history: Dict) -> None:
-    """
-    Save training metrics history to a JSON file in the checkpoint directory.
-
-    :param checkpoint_dir: Directory path for saving the metrics JSON file.
-    :param checkpoint_prefix: Filename prefix for the metrics JSON file.
-    :param metrics_history: Dictionary of tracked training metrics to serialize.
-    :return: None
-    """
-
-    try:  # Guard metrics JSON write against disk-full and other I/O errors
-        metrics_path = checkpoint_dir / f"{checkpoint_prefix}_metrics_history.json"  # Path for metrics JSON
-        with open(metrics_path, "w") as f:  # Open file for writing
-            json.dump(metrics_history, f, indent=2)  # Save metrics as JSON
-        print(f"{BackgroundColors.GREEN}Saved metrics history to {BackgroundColors.CYAN}{metrics_path}{Style.RESET_ALL}")  # Print metrics save message
-    except OSError as _ose_mj:  # Catch filesystem errors during metrics JSON write
-        if _ose_mj.errno == 28:  # If error is errno 28 (ENOSPC - no space left on device)
-            print(f"{BackgroundColors.YELLOW}[WARNING] Checkpoint could not be saved due to disk space exhaustion.{Style.RESET_ALL}")  # Warn about disk exhaustion
-        else:  # If error is unrelated to disk space
-            print(f"{BackgroundColors.YELLOW}Warning: failed to write metrics history: {_ose_mj}{Style.RESET_ALL}")  # Warn about metrics write failure
-    except Exception as _mj:  # If metrics write failed for any other reason
-        print(f"{BackgroundColors.YELLOW}Warning: failed to write metrics history: {_mj}{Style.RESET_ALL}")  # Warn about failure
+def save_metrics_history_to_json(
+    checkpoint_dir: Path,
+    checkpoint_prefix: str,
+    metrics_history: Dict,
+) -> None:
+    """Save training metrics history to a JSON file in the checkpoint directory."""
+    return wgangp_checkpoints.save_metrics_history_to_json(
+        checkpoint_dir, checkpoint_prefix, metrics_history, _runtime=sys.modules[__name__],
+    )
 
 
-def save_training_checkpoint(args, config: Dict, device: torch.device, G, D, opt_G, opt_D, scaler, dataset, epoch: int, metrics_history: Dict) -> None:
-    """
-    Save generator and discriminator checkpoints with metrics at periodic intervals.
-
-    :param args: parsed arguments namespace with save_every, csv_path, out_dir
-    :param config: configuration dictionary with dataset directories for disk space verification
-    :param device: torch device used for training
-    :param G: generator model to checkpoint
-    :param D: discriminator model to checkpoint
-    :param opt_G: generator optimizer to checkpoint
-    :param opt_D: discriminator optimizer to checkpoint
-    :param scaler: AMP gradient scaler to checkpoint (may be None)
-    :param dataset: loaded CSVFlowDataset instance for scaler and label encoder
-    :param epoch: current epoch index (zero-based)
-    :param metrics_history: dictionary of tracked training metrics
-    :return: None
-    """
-    require_production_path()  # Production artifacts remain inaccessible to unverified candidates.
-
-    checkpoint_dir, checkpoint_prefix, skip_checkpoint = resolve_checkpoint_dir_and_prefix(args, config, epoch)  # Resolve checkpoint directory, prefix, and disk space availability
-    if not skip_checkpoint:  # Only save files when directory creation succeeded and space is available
-        g_checkpoint = build_generator_checkpoint_payload(G, opt_G, scaler, dataset, epoch, metrics_history, args)  # Build generator checkpoint dictionary with all training state
-        save_model_checkpoints_to_disk(g_checkpoint, G, D, opt_D, checkpoint_dir, checkpoint_prefix, epoch, args)  # Save generator and discriminator checkpoint files to disk
-        save_metrics_history_to_json(checkpoint_dir, checkpoint_prefix, metrics_history)  # Save metrics history JSON to checkpoint directory
+def save_training_checkpoint(
+    args,
+    config: Dict,
+    device: torch.device,
+    G,
+    D,
+    opt_G,
+    opt_D,
+    scaler,
+    dataset,
+    epoch: int,
+    metrics_history: Dict,
+) -> None:
+    """Save generator and discriminator checkpoints with metrics at periodic intervals."""
+    return wgangp_checkpoints.save_training_checkpoint(
+        args, config, device, G, D, opt_G, opt_D, scaler, dataset, epoch, metrics_history,
+        _runtime=sys.modules[__name__],
+    )
 
 
-def send_epoch_telegram_notifications(args, telegram_enabled: bool, epoch: int, next_notify: int, progress_pct: int, training_start_time: float, file_progress_prefix: Optional[str] = None) -> int:
-    """
-    Send telegram progress notifications when epoch completion crosses percentage thresholds.
-
-    :param args: parsed arguments namespace with epochs count and csv_path.
-    :param telegram_enabled: whether telegram notifications are active.
-    :param epoch: current epoch index (zero-based).
-    :param next_notify: next percentage threshold to trigger notification.
-    :param progress_pct: percentage increment between notifications.
-    :param training_start_time: monotonic timestamp marking start of training loop.
-    :param file_progress_prefix: Optional colored prefix string like "[3/11]" to prepend to messages.
-    :return: Updated next_notify threshold.
-    """
-
-    try:  # Guard notification logic to avoid interrupting training
-        if telegram_enabled and args.epochs > 0:  # Only notify when enabled and epochs is positive
-            completed_epochs = epoch + 1
-            percent = completed_epochs * 100 // int(args.epochs)
-            if next_notify <= 100 and percent >= next_notify:
-                elapsed_seconds = max(0.0, training_elapsed_clock() - training_start_time)
-                prefix = file_progress_prefix if file_progress_prefix is not None else getattr(args, "file_progress_prefix", f"{BackgroundColors.CYAN}[1/1]{Style.RESET_ALL}")
-                msg = (
-                    f"{prefix} WGAN-GP training progress: {percent}% "
-                    f"({completed_epochs}/{args.epochs} epochs) on {Path(args.csv_path).name if args.csv_path else 'unknown file'}"
-                    + format_training_progress_timing(args, completed_epochs, 1, elapsed_seconds)
-                )
-                send_telegram_message(TELEGRAM_BOT, msg)
-                if percent == 100:
-                    next_notify = 101  # Mark the final notification as sent.
-                else:
-                    while next_notify <= percent:
-                        next_notify += progress_pct
-                    next_notify = min(100, next_notify)  # Always notify at completion.
-    except Exception as _err:  # Catch any notification errors and continue training
-        pass  # Intentionally ignore notification failures to not interrupt training
-
-    return next_notify  # Return updated notification threshold
+def send_epoch_telegram_notifications(
+    args,
+    telegram_enabled: bool,
+    epoch: int,
+    next_notify: int,
+    progress_pct: int,
+    training_start_time: float,
+    file_progress_prefix: Optional[str]=None,
+) -> int:
+    """Send telegram progress notifications when epoch completion crosses percentage thresholds."""
+    return wgangp_monitoring.send_epoch_telegram_notifications(
+        args, telegram_enabled, epoch, next_notify, progress_pct, training_start_time,
+        file_progress_prefix, _runtime=sys.modules[__name__],
+    )
 
 
-def compute_and_store_final_timing(args, training_start_time: float, file_start_time: float) -> None:
-    """
-    Compute total training and file processing elapsed times and store on args.
-
-    :param args: Parsed arguments namespace to store timing attributes on.
-    :param training_start_time: Timestamp when training session started.
-    :param file_start_time: Timestamp when file processing started.
-    :return: None
-    """
-
-    try:  # Safely compute total training and file elapsed times
-        now = training_elapsed_clock()
-        training_elapsed = max(0.0, now - training_start_time)
-        if int(getattr(args, "_training_session_start_epoch", 0)) >= int(args.epochs):
-            training_elapsed = 0.0  # A fully recovered checkpoint performed no additional training.
-        cumulative = recorded_training_elapsed(args, training_elapsed)
-        args._last_training_time = ceil_seconds(cumulative)
-        if cumulative is None:
-            print("[TIMING] Previous checkpoint has no historical duration; total training time is unknown")
-        file_elapsed = max(0.0, now - file_start_time)  # Calculate file processing elapsed seconds
-        args._last_file_time = ceil_seconds(file_elapsed)  # Store file elapsed as upward-rounded integer seconds for console reporting
-        total_label = "unknown" if cumulative is None else f"{cumulative:.2f}s"
-        print(f"{BackgroundColors.GREEN}Training finished! Session training elapsed: {BackgroundColors.CYAN}{training_elapsed:.2f}s{Style.RESET_ALL} | Recorded total training elapsed: {total_label}")
-        print(f"{BackgroundColors.GREEN}File processing elapsed: {BackgroundColors.CYAN}{file_elapsed:.2f}s{Style.RESET_ALL}")  # Print per-file elapsed message
-    except Exception as _tt:  # If timing calculation fails, warn but do not interrupt
-        print(f"{BackgroundColors.YELLOW}Warning: failed to compute final training/file elapsed times: {_tt}{Style.RESET_ALL}")  # Warn on failure
-        args._last_training_time = ""  # Ensure attribute exists even on failure
-        args._last_file_time = ""  # Ensure attribute exists even on failure
+def compute_and_store_final_timing(
+    args,
+    training_start_time: float,
+    file_start_time: float,
+) -> None:
+    """Compute total training and file processing elapsed times and store on args."""
+    return wgangp_monitoring.compute_and_store_final_timing(
+        args, training_start_time, file_start_time, _runtime=sys.modules[__name__],
+    )
 
 
 def build_final_training_runtime_row(args, config: Dict, dataset, metrics_history: Dict, opt_G, opt_D) -> Dict:
@@ -6189,33 +5558,16 @@ def write_final_timing_and_csv_row(args, config: Dict, device: torch.device, dat
     compute_and_store_final_timing(args, training_start_time, file_start_time)  # Compute and store final timing on args
 
 
-def generate_training_plots(args, config: Dict, metrics_history: Dict, file_progress_prefix: str) -> None:
-    """
-    Generate and save training metrics plots when metrics data is available.
-
-    :param args: parsed arguments namespace with csv_path and out_dir
-    :param config: configuration dictionary passed to plot_training_metrics
-    :param metrics_history: dictionary of tracked training metrics with steps list
-    :param file_progress_prefix: colored prefix string for console messages
-    :return: None
-    """
-
-    if len(metrics_history["steps"]) > 0:  # If metrics were collected
-        print(f"{file_progress_prefix} {BackgroundColors.GREEN}Generating training metrics plots...{Style.RESET_ALL}")  # Print plotting message with prefix
-        if args.csv_path:  # If CSV path is provided
-            csv_path_obj = Path(args.csv_path)  # Create Path object from csv_path
-            config_paths = config.get("paths", {})  # Read paths
-            data_aug_subdir = config_paths.get("data_augmentation_dir", "Data_Augmentation")  # Read directory
-            plot_dir = csv_path_obj.parent / data_aug_subdir  # Create data augmentation directory
-            os.makedirs(plot_dir, exist_ok=True)  # Ensure directory exists
-            plot_filename = csv_path_obj.stem + "_training_metrics.png"  # Use input filename for plot
-            original_out_dir = args.out_dir  # Save original out_dir
-            args.out_dir = str(plot_dir)  # Set out_dir to Data_Augmentation
-            temp_metrics = metrics_history.copy()  # Copy metrics
-            plot_training_metrics(temp_metrics, str(plot_dir), plot_filename, config)  # Create and save plots with config
-            args.out_dir = original_out_dir  # Restore original out_dir
-        else:  # No CSV path, use default out_dir
-            plot_training_metrics(metrics_history, args.out_dir, "training_metrics.png", config)  # Create and save plots with config
+def generate_training_plots(
+    args,
+    config: Dict,
+    metrics_history: Dict,
+    file_progress_prefix: str,
+) -> None:
+    """Generate and save training metrics plots when metrics data is available."""
+    return wgangp_monitoring.generate_training_plots(
+        args, config, metrics_history, file_progress_prefix, _runtime=sys.modules[__name__],
+    )
 
 
 def send_final_telegram_messages(args, config: Dict, file_progress_prefix: str) -> None:
@@ -6624,91 +5976,22 @@ def compose_generation_start_message(
         raise
 
 
-def compute_expected_samples_for_percentage(percent: float, args, config: Optional[Dict] = None) -> Optional[int]:
-    """
-    Compute the expected number of generated samples when n_samples is given as a percentage.
-
-    This reproduces the same small-class logic used during generation to ensure
-    consistency between verification and generation steps.
-
-    :param percent: Percentage value in decimal form (e.g., 1.0 for 100%)
-    :param args: Runtime arguments (may include checkpoint, csv_path, label_col, feature_cols)
-    :param config: Optional configuration dictionary
-    :return: Expected total number of samples or None if undeterminable
-    """
-
-    try:
-        if config is None:  # Use global config if not provided
-            config = CONFIG or get_default_config()  # Load default configuration if necessary
-
-        class_dist = None  # Initialize class distribution container
-
-        if getattr(args, "checkpoint", None):  # If checkpoint path exists in args
-            try:
-                ck = torch.load(args.checkpoint, map_location="cpu", weights_only=False)  # Load checkpoint
-                class_dist = ck.get("class_distribution", None)  # Extract class distribution
-            except Exception:
-                class_dist = None  # Fallback if checkpoint loading fails
-
-        if class_dist is None and getattr(args, "csv_path", None):  # If no checkpoint distribution available
-            try:
-                ds = CSVFlowDataset(
-                    args.csv_path,  # CSV dataset path
-                    label_col=getattr(
-                        args,
-                        "label_col",
-                        config.get("wgangp", {}).get("label_col", "Label"),
-                    ),  # Resolve label column
-                    feature_cols=getattr(args, "feature_cols", None),  # Optional feature columns
-                )
-                unique, counts = np.unique(ds.labels, return_counts=True)  # Compute label counts
-                class_dist = dict(zip([int(u) for u in unique.tolist()], counts.tolist()))  # Build distribution dict
-            except Exception:
-                class_dist = None  # Fallback if dataset loading fails
-
-        if class_dist is None:  # If still undetermined
-            return None  # Cannot compute expected value safely
-
-        if getattr(args, "label", None) is not None:  # Respect an explicitly requested class during expected-count planning.
-            requested_label = int(args.label)  # Normalize selected class identity.
-            if requested_label not in class_dist:  # Reject a missing selected class.
-                return None  # Avoid accepting an unrelated output as complete.
-            return calculate_generated_count_from_ratio(int(class_dist[requested_label]), percent)  # Use only the selected preprocessed class.
-        return sum(calculate_generated_count_from_ratio(int(count), percent) for count in class_dist.values())  # Match the production per-class allocation exactly.
-
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+def compute_expected_samples_for_percentage(
+    percent: float,
+    args,
+    config: Optional[Dict]=None,
+) -> Optional[int]:
+    """Compute the expected number of generated samples when n_samples is given as a percentage."""
+    return wgangp_sampling.compute_expected_samples_for_percentage(
+        percent, args, config, _runtime=sys.modules[__name__],
+    )
 
 
 def resolve_expected_sample_count(args, config: Dict) -> Optional[int]:
-    """
-    Resolve the expected number of generated samples from configuration and args.
-
-    :param args: Parsed arguments namespace with n_samples attribute.
-    :param config: Configuration dictionary with generation settings.
-    :return: Expected sample count as integer, or None if undeterminable.
-    """
-
-    try:  # Safely resolve requested n_samples
-        requested = safe_float(
-            getattr(args, "n_samples", None)
-            if getattr(args, "n_samples", None) is not None
-            else config.get("generation", {}).get("n_samples", 1.0),
-            config.get("generation", {}).get("n_samples", 1.0),
-        )  # Resolve requested n_samples safely
-    except Exception:  # Fallback on resolution failure
-        requested = config.get("generation", {}).get("n_samples", 1.0)  # Fallback
-    expected_n: Optional[int] = None  # Initialize expected sample count
-    if requested <= 1.0:  # Percentage mode
-        expected_n = compute_expected_samples_for_percentage(requested, args, config)  # Compute expected
-    else:  # Absolute mode
-        try:  # Attempt integer conversion
-            expected_n = int(requested)  # Absolute mode
-        except Exception:  # Fallback if conversion fails
-            expected_n = None  # Fallback if conversion fails
-    return expected_n  # Return resolved expected sample count
+    """Resolve the expected number of generated samples from configuration and args."""
+    return wgangp_sampling.resolve_expected_sample_count(
+        args, config, _runtime=sys.modules[__name__],
+    )
 
 
 def resolve_expected_output_row_count(args, config: Dict) -> Optional[int]:
@@ -7118,59 +6401,18 @@ def build_and_load_generator(args, config: Dict, ckpt: Dict, device: torch.devic
     return G  # Return generator model ready for inference
 
 
-def compute_generation_counts_and_labels(args, config: Dict, class_distribution: Optional[Dict], label_encoder: Any, n_classes: int) -> tuple:
-    """
-    Compute per-class counts and build the label array for generation.
-
-    :param args: Parsed arguments namespace with n_samples and label.
-    :param config: Configuration dictionary with generation thresholds.
-    :param class_distribution: Dictionary mapping label indices to counts.
-    :param label_encoder: Fitted LabelEncoder for inverse transforms.
-    :param n_classes: Number of label classes for uniform sampling.
-    :return: Tuple of (n_per_class, labels, n).
-    """
-
-    small_class_threshold = int(config.get("generation", {}).get("small_class_threshold", 100))  # Get small class threshold and cast to int
-    small_class_min_samples = int(config.get("generation", {}).get("small_class_min_samples", 10))  # Get min samples for small classes and cast to int
-    n_per_class = None  # Initialize per-class count dictionary
-    args._last_selected_original_preprocessed_num_samples = None  # Reset the percentage denominator before choosing the generation classes.
-    if args.n_samples <= 1.0:  # Percentage mode: generate percentage of original dataset size (1.0 == 100%)
-        if class_distribution is None:  # If class distribution not available
-            raise RuntimeError(
-                "Percentage-based generation requires class_distribution in checkpoint or --csv_path to calculate it."
-            )  # Raise error when class distribution missing
-
-        total_preprocessed = int(sum(class_distribution.values()))  # Define the actual usable source population after GAN preprocessing.
-        args._last_original_preprocessed_num_samples = total_preprocessed  # Persist the correct source denominator for generated_ratio and output metadata.
-        if args.label is not None:  # Keep percentage generation class-specific when one class is selected.
-            if args.label not in class_distribution:  # Verify the requested encoded class exists.
-                raise ValueError(f"Label {args.label} not found in training data class distribution")  # Refuse missing conditioning labels.
-            selected_counts = {args.label: class_distribution[args.label]}  # Restrict the source denominator to the chosen class.
-        else:  # Generate the requested ratio independently for every available class.
-            selected_counts = class_distribution  # Preserve the generator checkpoint's class distribution.
-        args._last_selected_original_preprocessed_num_samples = int(sum(selected_counts.values()))  # Preserve the selected usable population as the notification denominator.
-        n_per_class = {label: calculate_generated_count_from_ratio(int(count), args.n_samples) for label, count in selected_counts.items()}  # Apply the requested ratio to each preprocessed class independently.
-        target_n = sum(n_per_class.values())  # Resolve exact total after deterministic per-class rounding.
-        print(f"{BackgroundColors.CYAN}Generating {args.n_samples*100:.1f}% per original preprocessed class ({target_n} of {sum(int(count) for count in selected_counts.values())} usable source rows){Style.RESET_ALL}")  # Report per-class rather than raw-file ratio semantics.
-
-        labels = []  # List to build label array
-        for label, count in n_per_class.items():  # For each class
-            labels.extend([label] * count)  # Repeat label by count
-        labels = np.array(labels, dtype=np.int64)  # Convert to numpy int64 array
-        n = len(labels)  # Total number of samples equals target_n
-
-        print(f"{BackgroundColors.GREEN}Total samples to generate: {BackgroundColors.CYAN}{n}{Style.RESET_ALL}")  # Print total sample count
-        for label, count in n_per_class.items():  # Print per-class breakdown
-            class_name = label_encoder.inverse_transform([label])[0]  # Get human-readable class name
-            print(f"{BackgroundColors.GREEN}  - Class '{class_name}': {BackgroundColors.CYAN}{count}{BackgroundColors.GREEN} samples{Style.RESET_ALL}")  # Print per-class count
-    else:  # Absolute count mode: generate exact number of samples
-        n = int(args.n_samples)  # Convert to integer
-        print(f"{BackgroundColors.CYAN}Generating {n} samples (absolute count){Style.RESET_ALL}")
-        if args.label is not None:  # If a specific label is requested
-            labels = np.array([args.label] * n, dtype=np.int64)  # Create array of repeated label
-        else:  # No specific label, sample uniformly across all classes
-            labels = np.random.randint(0, n_classes, size=(n,), dtype=np.int64)  # Sample labels uniformly
-    return (n_per_class, labels, n)  # Return per-class counts, label array, and total count
+def compute_generation_counts_and_labels(
+    args,
+    config: Dict,
+    class_distribution: Optional[Dict],
+    label_encoder: Any,
+    n_classes: int,
+) -> tuple:
+    """Compute per-class counts and build the label array for generation."""
+    return wgangp_sampling.compute_generation_counts_and_labels(
+        args, config, class_distribution, label_encoder, n_classes,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def notify_start_of_generation(args, n: int) -> None:
