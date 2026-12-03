@@ -230,3 +230,16 @@ def test_runtime_plan_scope_must_match_observation_root():
     assert runtime_coverage(plan, frame, plan_path, "D/Stacking/Statistics/Observations.csv").status.tolist() == ["completed"]
     with pytest.raises(ValueError, match="different source roots"):
         runtime_coverage(plan, frame, plan_path, "Other/Stacking/Statistics/Observations.csv")
+
+
+def test_native_wgan_quality_flags_and_recovery():
+    from Dashboards.research.wgan_quality import quality_analyses
+
+    raw = {"classes": [{"class": "a", "quality_flags": ["joint_correlation_mismatch"],
+                        "joint_correlation_absolute_difference_mean": 0.5,
+                        "effective_correlation_difference_limit": 0.3}],
+           "generation_quality_recovery": {"attempts": [{"round": 1}], "repairs": []}}
+    views = quality_analyses(pd.DataFrame(), raw)
+    assert views[0].frame.flag.tolist() == ["joint_correlation_mismatch"]
+    assert views[1].frame.value.tolist() == [0.5, 0.3]
+    assert any(view.title.endswith("attempts") for view in views)
