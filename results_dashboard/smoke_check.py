@@ -4,13 +4,13 @@ import os
 import tempfile
 from pathlib import Path
 
-from streamlit.testing.v1 import AppTest
-
 from results_dashboard.profiles import PROFILES
 
 
 def main() -> None:
     """Verify startup and all registered producer pages."""
+    from streamlit.testing.v1 import AppTest
+
     application = Path(__file__).with_name("app.py")
 
     with tempfile.TemporaryDirectory() as temporary:

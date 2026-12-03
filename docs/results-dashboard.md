@@ -99,7 +99,7 @@ It reports recognized artifacts and bounded CSV validation coverage.
 
 With dashboard dependencies installed:
 
-    python3 -m results_dashboard.smoke_test
+    python3 -m results_dashboard.smoke_check
 
 ## Current limitations
 
@@ -176,3 +176,18 @@ unexpected unnamed columns, invalid feature-report schemas and
 inconsistent row widths remain validation errors.
 
 The filesystem reader and archive audit share the same parser.
+
+
+## Dashboard integration tests
+
+Run the normal scientific test suite from the repository root:
+
+    python -m pytest -v
+
+Run the independent Streamlit integration checks:
+
+    make dashboards-test
+
+The dashboard smoke checker intentionally does not match pytest's
+automatic test-module discovery patterns. Streamlit is imported only
+when the independent integration check is executed.

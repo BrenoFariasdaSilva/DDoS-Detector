@@ -293,4 +293,8 @@ dashboards: dashboard-dependencies
 # Backward-compatible launcher alias.
 dashboard: dashboards
 
-.PHONY: dashboard dashboards dashboard-dependencies
+dashboards-test: export PYTHONPATH := $(CURDIR)
+dashboards-test: dashboard-dependencies
+	@"$(DASHBOARD_PYTHON)" -m results_dashboard.smoke_check
+
+.PHONY: dashboard dashboards dashboard-dependencies dashboards-test
