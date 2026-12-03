@@ -153,3 +153,12 @@ def test_native_automl_configuration_discovery_and_composition():
     assert classify("D/Stacking/AutoML_best_config.json")[2] == "json"
     config = {"best_stacking_config": {"base_learners": ["RF", "LR"], "meta_learner": "RF"}}
     assert automl_analyses(pd.DataFrame(), config)[0].frame.base_learner.tolist() == ["RF", "LR"]
+
+
+def test_explainability_compares_ranks_not_raw_scales():
+    from Dashboards.research.explainability import explainability_analyses
+
+    frame = pd.DataFrame({"feature": ["a", "b", "c"], "shap_importance": [1, 2, 3],
+                          "model_importance": [30, 20, 10]})
+    result = explainability_analyses(frame)[-1].frame
+    assert result.loc[0, "model_importance"] == -1
