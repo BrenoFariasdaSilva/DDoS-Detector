@@ -141,6 +141,7 @@ def converter_view(artifacts: list[Artifact]) -> None:
 def filter_frame(
     frame: pd.DataFrame,
     dimensions: tuple[str, ...],
+    key: str = "explorer",
 ) -> pd.DataFrame:
     """Filter available dimensions without changing the source data."""
     result = frame
@@ -158,7 +159,7 @@ def filter_frame(
                 selected = st.multiselect(
                     column,
                     options,
-                    key=f"filter-{column}",
+                    key=f"filter-{key}-{column}",
                 )
 
                 if selected:
@@ -167,7 +168,7 @@ def filter_frame(
     return result
 
 
-def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
+def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> None:
     """Provide exploration without combining unrelated artifact families."""
     profile = PROFILES[producer]
 
@@ -175,7 +176,8 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
         st.info("The selected result has no observations.")
         return
 
-    frame = filter_frame(normalize_frame(frame, producer), profile.dimensions)
+    if not filtered:
+        frame = filter_frame(normalize_frame(frame, producer), profile.dimensions)
 
     st.metric("Selected observations", len(frame))
 
@@ -386,7 +388,8 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
 
-        frame = pd.DataFrame(table.rows, columns=table.columns)
+        frame = filter_frame(normalize_frame(pd.DataFrame(table.rows, columns=table.columns),
+                             artifact.producer), PROFILES[artifact.producer].dimensions, artifact.path)
         if table.truncated:
             st.warning("Scientific analyses disabled for truncated CSV artifacts.")
         elif len(frame) > 2000 and artifact.producer in {
@@ -400,12 +403,12 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             )
         else:
             render_analyses(
-                analyze(artifact.producer, normalize_frame(frame, artifact.producer),
+                analyze(artifact.producer, frame,
                         {"matrix_kind": "normalized_true"}
                         if Path(artifact.path).name.endswith("confusion_matrix_normalized_true.csv") else None),
                 artifact.path,
             )
-        table_dashboard(frame, artifact.producer)
+        table_dashboard(frame, artifact.producer, filtered=True)
 
     elif artifact.kind == "json":
         value = (
