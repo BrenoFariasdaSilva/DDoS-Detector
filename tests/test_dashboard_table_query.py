@@ -92,3 +92,22 @@ def test_empty_and_structured_values_are_safe():
     assert len(query_table(frame, search="value")) == 1
     assert len(query_table(frame, search="second")) == 1
     assert query_table(frame.iloc[:0], search="x").empty
+
+
+def test_all_streamlit_table_rendering_uses_shared_renderer():
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "Dashboards"
+    callers = []
+    for path in root.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "st"
+                and node.func.attr in {"dataframe", "table", "data_editor"}
+            ):
+                callers.append(path.relative_to(root).as_posix())
+    assert callers == ["table_view.py"]

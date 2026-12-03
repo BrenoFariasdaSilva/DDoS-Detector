@@ -16,10 +16,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements-dashboard.txt pytest ruff playwright matplotlib
-      - run: python -m ruff check --select E4,E7,E9,F,W Dashboards tests/test_dashboard_research.py tests/test_dashboard_iteration.py tests/test_dashboard_contracts.py tests/test_dashboard_completion.py utils/stacking/coordinator_journal.py utils/synthetic_dashboard.py utils/rfe_dashboard.py utils/stacking/automl_study_metadata.py utils/gpu_telemetry.py utils/ga_dashboard.py utils/hpo_dashboard.py utils/conversion_integrity.py utils/stacking/dashboard_events.py utils/stacking/dashboard_plan.py utils/dashboard_metadata.py utils/conversion_metadata.py
-      - run: python -m pytest -q tests/test_dashboards.py tests/test_dashboard_sections.py tests/test_dashboard_environment.py tests/test_dashboard_smoke_check.py tests/test_dashboard_research.py tests/test_dashboard_iteration.py tests/test_dashboard_contracts.py tests/test_dashboard_completion.py tests/test_cache_statistics_analysis.py tests/test_cache_statistics_export.py
+      - run: python -m ruff check --select E4,E7,E9,F,W Dashboards tests/test_dashboard_research.py tests/test_dashboard_iteration.py tests/test_dashboard_contracts.py tests/test_dashboard_completion.py tests/test_dashboard_table_query.py utils/stacking/coordinator_journal.py utils/synthetic_dashboard.py utils/rfe_dashboard.py utils/stacking/automl_study_metadata.py utils/gpu_telemetry.py utils/ga_dashboard.py utils/hpo_dashboard.py utils/conversion_integrity.py utils/stacking/dashboard_events.py utils/stacking/dashboard_plan.py utils/dashboard_metadata.py utils/conversion_metadata.py
+      - run: python -m pytest -q tests/test_dashboards.py tests/test_dashboard_sections.py tests/test_dashboard_environment.py tests/test_dashboard_smoke_check.py tests/test_dashboard_research.py tests/test_dashboard_iteration.py tests/test_dashboard_contracts.py tests/test_dashboard_completion.py tests/test_dashboard_table_query.py tests/test_cache_statistics_analysis.py tests/test_cache_statistics_export.py
       - run: python -m Dashboards.headless_check
       - run: python -m Dashboards.figure_check
+      - run: python -m Dashboards.table_check
       - run: python -m Dashboards.smoke_check
       - run: python -m playwright install --with-deps chromium
       - run: python -m Dashboards.browser_check --output dashboard-gallery
