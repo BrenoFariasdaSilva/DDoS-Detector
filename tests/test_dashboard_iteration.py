@@ -107,3 +107,22 @@ def test_pagination_and_sampling_preserve_endpoints():
     frame = pd.DataFrame({"step": range(50001)})
     assert page_slice(frame, 51, 1000).step.tolist() == [50000]
     assert plot_sample(frame, 5).step.tolist() == [0, 12500, 25000, 37500, 50000]
+
+
+def canonical_fixture():
+    import json
+    return pd.DataFrame([dict(cache_family="f", cache_identity=json.dumps([
+        "separate_files", "Original", "original_only", "0", "", "default", "Full Features", model]),
+        experiment_run=run, dataset="d", execution_mode="separate_files", cv_method="StratifiedKFold",
+        n_samples_test=100, model_name=model, weighted_f1_score=score, accuracy=score,
+        elapsed_time_s=cost, macro_f1_score=score - 0.01)
+        for run in (1, 2, 3) for model, score, cost in (("RF", 0.9, 10), ("LR", 0.8, 5))])
+
+
+def test_repeated_metrics_are_not_only_weighted_f1():
+    from Dashboards.research.repeated import repeated_analyses
+
+    views = repeated_analyses(canonical_fixture())
+    accuracy = next(view for view in views if view.title.endswith("— accuracy"))
+    assert accuracy.frame["Sample Count"].tolist() == [3, 3]
+    assert accuracy.frame.Mean.tolist() == pytest.approx([0.9, 0.8])
