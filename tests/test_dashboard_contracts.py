@@ -86,3 +86,9 @@ def test_boolean_confusion_counts_rejected():
     from Dashboards.research.classification import classification_analyses
     frame = pd.DataFrame({"true_label": ["a", "b"], "a": [True, False], "b": [False, True]})
     assert not classification_analyses(frame)
+
+
+def test_native_provider_priority():
+    from Dashboards.research.registry import analysis_providers
+    assert analysis_providers("stacking", pd.DataFrame({"classifier_type": ["AutoML Base"]}))[0].__name__ == "automl_analyses"
+    assert analysis_providers("stacking", pd.DataFrame({"feature": ["a"], "shap_importance": [.2]}))[0].__name__ == "explainability_analyses"

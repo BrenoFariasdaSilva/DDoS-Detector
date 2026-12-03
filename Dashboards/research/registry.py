@@ -68,6 +68,10 @@ def analysis_providers(producer, frame=None, raw=None):
                 preferred = classification_analyses
         if {"cache_family", "cache_identity", "experiment_run"}.issubset(columns):
             preferred = stacking_analyses
+        if "classifier_type" in columns and frame.classifier_type.astype(str).str.startswith("AutoML").any():
+            preferred = automl_analyses
+        if "feature" in columns and columns.intersection({"shap_importance", "permutation_importance_mean", "model_importance"}):
+            preferred = explainability_analyses
     elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
         preferred = ga_analyses
     elif (
