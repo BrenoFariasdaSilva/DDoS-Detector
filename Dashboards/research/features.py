@@ -14,6 +14,8 @@ def feature_sets(frame, raw=None):
     selections = {}
     if isinstance(raw, list) and raw and all(isinstance(item, str) for item in raw):
         selections["metadata"] = set(raw)
+    if {"feature_name", "selected"}.issubset(frame.columns):
+        return ranked_selections(frame)
     for index, row in frame.iterrows():
         for column in (
             "top_features",
@@ -25,11 +27,29 @@ def feature_sets(frame, raw=None):
             if names:
                 selections[str(index)] = names
                 break
-    if {"feature_name", "selected"}.issubset(frame.columns):
-        selected = frame[frame.selected.astype(str).str.casefold().isin({"true", "1"})]
-        if not selected.empty:
-            selections["ranked artifact"] = set(selected.feature_name.astype(str))
     return selections
+
+
+def ranked_selections(frame):
+    """One ranked selection per persisted selector context, not per feature row."""
+    keys = [key for key in ("dataset_path", "dataset", "timestamp", "run_index",
+                            "hyperparameters", "random_state") if key in frame]
+    groups = frame.groupby(keys, dropna=False, sort=False) if keys else [("artifact", frame)]
+    result = {}
+    for index, (_, group) in enumerate(groups):
+        flags = group.selected.astype(str).str.casefold()
+        if not flags.isin({"true", "false", "1", "0"}).all():
+            continue
+        if group.feature_name.duplicated().any():
+            continue
+        names = set(group.loc[flags.isin({"true", "1"}), "feature_name"].astype(str))
+        if "best_features" in group:
+            declared = [selected_names(value) for value in group.best_features]
+            if any(value != names for value in declared):
+                continue
+        if names:
+            result[f"ranked selection {index + 1}"] = names
+    return result
 
 
 def agreement(selections):
