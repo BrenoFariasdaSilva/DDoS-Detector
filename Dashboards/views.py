@@ -173,7 +173,9 @@ def filter_frame(
     return result
 
 
-def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=False) -> None:
+def table_dashboard(
+    frame: pd.DataFrame, producer: str, *, key: str, filtered=False
+) -> None:
     """Provide exploration without combining unrelated artifact families."""
     profile = PROFILES[producer]
 
@@ -363,7 +365,10 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
         key=f"explorer:{key}",
         scope="Loaded observations after cohort filters; may be a bounded preview",
     )
-    st.caption("The cohort CSV below includes all loaded observations after observation filters, independently of table controls.")
+    st.caption(
+        "The cohort CSV below includes all loaded observations after observation "
+        "filters, independently of table controls."
+    )
 
     st.download_button(
         "Download complete loaded cohort CSV",
@@ -547,7 +552,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 for record in records
             ]
 
-            table_dashboard(pd.DataFrame(normalized), artifact.producer, key=artifact.path)
+            table_dashboard(
+                pd.DataFrame(normalized), artifact.producer, key=artifact.path
+            )
 
         else:
             st.info("Metadata-only artifact; no tabular schema inferred.")
