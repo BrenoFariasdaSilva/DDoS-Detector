@@ -9,3 +9,12 @@ def test_native_observation_scope():
     assert same_plan_scope(plan, "D/Stacking/Statistics/Within_Runs/Observations.csv")
     assert not same_plan_scope(plan, "D/Stacking/Statistics/Observations.csv")
     assert not same_plan_scope(plan, "Other/Stacking/Statistics/Within_Runs/Observations.csv")
+
+
+def test_runtime_scope_rejects_unknown_family():
+    from Dashboards.research.runtime_coverage import runtime_coverage
+    identity = ["separate_files", "Original", "original_only", "0", "None", "default", "Full Features", "RF"]
+    plan = dict(schema_version=1, plan_kind="runtime_stacking_plan", cache_family="unknown", experiment_run=1, execution_mode="separate_files", records=[dict(cache_family="unknown", experiment_run=1, cache_identity=identity)])
+    frame = pd.DataFrame([dict(cache_family="known", execution_mode="separate_files")])
+    with pytest.raises(ValueError, match="scope"):
+        runtime_coverage(plan, frame, "D/Stacking/Dashboard_Plans/a.plan_meta.json", "D/Stacking/Statistics/Within_Runs/Observations.csv")

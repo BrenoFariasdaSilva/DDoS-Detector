@@ -55,6 +55,8 @@ def runtime_coverage(plan, observations, plan_path, observation_path):
     scoped = observations[
         (observations.cache_family == family) & (observations.execution_mode == mode)
     ]
+    if scoped.empty:
+        raise ValueError("No observations establish the declared runtime plan scope")
     result = coverage(records, scoped)
     # The plan is a persisted snapshot, not live process telemetry.
     result["plan_published_utc"] = plan.get("published_utc")
