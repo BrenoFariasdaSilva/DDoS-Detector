@@ -76,6 +76,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
       - [Windows](#windows-2)
     - [Dependencies/Requirements](#dependenciesrequirements)
   - [Usage](#usage)
+    - [Runtime controls and provenance](#runtime-controls-and-provenance)
     - [Completed model retention](#completed-model-retention)
   - [Results](#results)
   - [How to Cite?](#how-to-cite)
@@ -225,7 +226,7 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 
 All 16 base classifiers are shared by stacking and HPO through `classifiers/`. HPO defaults to nine classifiers; the other seven are opt-in. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration and LSTM protocol](docs/shared-classifiers.md).
 
-For execution settings, performance experiments, cache semantics, recovery procedures, migration safeguards and regression commands, see the [capabilities reference](docs/capabilities-reference.md).
+For guarded KNN inference tuning and target-workload validation, see [exact KNN inference](docs/knn-exact-inference.md).
 
 ## Setup
 
@@ -395,6 +396,13 @@ make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCH
 Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combination`, `--only-combination`, and `--disable-explainability`.
 
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
+
+### Runtime controls and provenance
+
+- **Pending order:** Use one of `--sort-pending-by-f1`, `--sort-pending-by-accuracy`, `--sort-pending-by-metrics` (F1, then accuracy), or `--sort-pending-by-elapsed-time`. Metric ordering uses comparable cached rows from the current run only, with elapsed time as a tie-breaker; unranked tasks come last. It does not change model selection, cache eligibility or experiment groups, and ensembles remain last. `--no-sort-pending-by-metrics` disables metric ordering; see `stacking.pending_sort` in `config.yaml.example`. Metric ordering is incompatible with `--rerun-cached-experiments`.
+- **Logs and ETA:** Logs use America/Sao_Paulo timestamps and durable progress snapshots for noninteractive streams. ETA uses observed completed units or compatible historical timing; unknown estimates remain unavailable. `ETA Pending Run Experiments` estimates serial work at task start, not parallel wall-clock completion. Previous-run duration excludes the active numbered run. Use `tail -F` for detached logs; do not interrupt an active fit just to update logging.
+- **Hardware provenance:** Report host labels use `CPU | Cores: N | RAM: X GB | OS: system release` (physical cores where detectable; host RAM in GiB). Experiment-row `Hardware`/`hardware` describes the execution host; report-level labels (including `Report_Hardware`) describe the report writer, not every contributing experiment. Recovered rows retain recorded hardware or remain unknown; HPO records the winning trial's host. WGAN-GP preserves structured GPU/device metadata and records generation hardware in provenance. Conversion metadata records its host separately; raw datasets, numerical confusion matrices and feature-usage matrices retain their schemas.
+- **Compatibility:** Existing entry-point signatures, serialized estimator paths, cache identities and caller-owned recovery/locking policies matter for resumed experiments. Shared helpers do not imply identical policy across producers. Validate pinned dependencies and representative CPU/GPU runs before changing performance settings or restarting a worker; use a separate checkout for validation while experiments are active.
 
 ### Completed model retention
 
