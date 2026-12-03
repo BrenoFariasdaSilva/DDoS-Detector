@@ -741,6 +741,8 @@ def build_results_dataframe(ranked: pd.DataFrame, config: dict, csv_path: str, s
     ranked["union_features_across_runs"] = json.dumps(selected_features, ensure_ascii=False)  # Store single-run selected feature union
     ranked["rfe_ranking"] = None  # Preserve GA-compatible column with no RFE ranking for Extra Trees
     configured_columns = config.get("extra_trees", {}).get("export", {}).get("results_csv_columns", list(DEFAULT_RESULTS_CSV_COLUMNS))  # Read configured result header
+    configured_columns, hardware_column = run_metadata.result_hardware_header(configured_columns, "hardware")
+    ranked = run_metadata.align_hardware_column(ranked, hardware_column)
     for column in configured_columns:  # Ensure every configured column exists before export
         if column not in ranked.columns:  # Add configured columns absent from generated metadata
             ranked[column] = None  # Store project missing-value marker through pandas

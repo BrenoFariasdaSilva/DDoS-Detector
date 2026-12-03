@@ -431,7 +431,7 @@ def get_results_csv_columns(config: Optional[Dict[str, Any]] = None) -> list:
         raise ValueError("rfe.export.results_csv_columns missing from configuration")
     if not isinstance(cols, list) or not cols:
         raise ValueError("rfe.export.results_csv_columns must be a non-empty list")
-    return cols
+    return run_metadata.result_hardware_header(cols, "hardware")[0]
 
 
 def is_verbose() -> bool:
@@ -1476,6 +1476,8 @@ def load_and_merge_results_csv(run_csv_path: str, df_new: pd.DataFrame, cols: li
         if verify_filepath_exists(run_csv_path):  # Verify if an existing results file is present
             try:  # Attempt to load and merge with existing data
                 df_existing = pd.read_csv(run_csv_path, dtype=str)  # Load existing CSV with all columns as strings
+                _, hardware_column = run_metadata.result_hardware_header(cols, "hardware")
+                df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
                 if "timestamp" not in df_existing.columns:  # Verify if timestamp column is missing
                     mtime = os.path.getmtime(run_csv_path)  # Get file modification time as fallback
                     back_ts = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d_%H_%M_%S")  # Format modification time as timestamp
@@ -1533,8 +1535,11 @@ def save_rfe_results(csv_path, run_results):
         resolved_dir, run_csv_path = resolve_results_export_path(csv_path)  # Resolve destination directory and full CSV path
 
         # The configured frame has an empty placeholder before new-row annotation.
-        df_new = df_new.drop(columns="hardware", errors="ignore")
-        df_new = populate_hardware_column_and_order(df_new, CONFIG if CONFIG else None, column_name="hardware")
+        _, hardware_column = run_metadata.result_hardware_header(cols, "hardware")
+        df_new = df_new.drop(columns=hardware_column, errors="ignore")
+        df_new = populate_hardware_column_and_order(
+            df_new, CONFIG if CONFIG else None, column_name=hardware_column,
+        )
         df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)  # Preserve historical hardware
 
         try:

@@ -91,3 +91,31 @@ def annotate_hardware(frame: Any, *, column: str = "Hardware",
                 if "elapsed_time_s" in output.columns else len(output.columns))
     output.insert(position, column, current_hardware(specifications_provider))
     return output
+
+
+def result_hardware_header(columns: list[str], preferred: str = "Hardware") -> tuple[list[str], str]:
+    """Retain the native schema or add its missing hardware field.
+
+    Reject ambiguous duplicate aliases rather than silently losing provenance.
+    The configured list is never mutated.
+    """
+    header = list(columns)
+    aliases = [column for column in header if column.casefold() == "hardware"]
+    if len(aliases) > 1:
+        raise ValueError("Result header has multiple hardware columns")
+    if aliases:
+        return header, aliases[0]
+    position = header.index("elapsed_time_s") + 1 if "elapsed_time_s" in header else len(header)
+    header.insert(position, preferred)
+    return header, preferred
+
+
+def align_hardware_column(frame: Any, column: str) -> Any:
+    """Match historical hardware capitalization to the configured result header."""
+    aliases = [name for name in frame.columns
+               if isinstance(name, str) and name.casefold() == "hardware"]
+    if len(aliases) > 1:
+        raise ValueError("Result data has multiple hardware columns")
+    if aliases and aliases[0] != column:
+        return frame.rename(columns={aliases[0]: column})
+    return frame

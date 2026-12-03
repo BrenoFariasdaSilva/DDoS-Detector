@@ -7973,6 +7973,9 @@ def postprocess_generated_arrays_to_dataframe(args, config: Dict, all_fake: List
         if stale_file.exists():  # Leave unrelated user data untouched.
             stale_file.unlink()  # Remove stale recovery and quarantine evidence from an earlier failed execution.
     output_provenance = build_wgangp_provenance(args)  # Keep the original training/checkpoint fingerprint unchanged.
+    output_provenance["generation_hardware"] = run_metadata.current_hardware(
+        lambda: get_hardware_specifications(device_used=device),
+    )  # Describe the generation host without changing checkpoint identity or output predictors.
     output_provenance["generation_output_label_col"] = source_label  # Document the actual published label without changing the training fingerprint.
     output_provenance["generation_uniqueness"] = getattr(args, "_last_generation_uniqueness", None)  # Record the post-decoding deduplication policy separately from model identity.
     output_provenance["generation_selection"] = getattr(args, "_last_generation_selection", None)  # Record the candidate selection policy and per-class evidence separately from model identity.

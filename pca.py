@@ -1593,6 +1593,8 @@ def merge_or_create_results_df(csv_output: str, comparison_df: pd.DataFrame, hea
         if verify_filepath_exists(csv_output):  # Verify if a pre-existing CSV file was found
             try:
                 df_existing = pd.read_csv(csv_output, dtype=str)  # Read existing CSV with all columns as strings
+                _, hardware_column = run_metadata.result_hardware_header(header, "hardware")
+                df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
                 if "timestamp" not in df_existing.columns:  # Verify if timestamp column is missing
                     mtime = os.path.getmtime(csv_output)  # Get file modification time as fallback timestamp
                     back_ts = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d_%H_%M_%S")  # Format modification time
@@ -1746,7 +1748,8 @@ def save_pca_results(csv_path, all_results, cfg=None):
         if not header:  # Verify if header was found
             raise ValueError("PCA results CSV header is missing from configuration: pca.export.results_csv_columns")  # Raise on missing header
 
-        comparison_df = populate_hardware_column(comparison_df, column_name="hardware")
+        header, hardware_column = run_metadata.result_hardware_header(header, "hardware")
+        comparison_df = populate_hardware_column(comparison_df, column_name=hardware_column)
         df_out = merge_or_create_results_df(csv_output, comparison_df, header)  # Preserve historical hardware
 
         try:

@@ -6156,6 +6156,8 @@ def merge_and_sort_with_existing_csv(df_new, csv_out, results_cols):
     try:
         if verify_filepath_exists(csv_out):  # If the consolidated CSV already exists, we need to merge with existing data
             df_existing = pd.read_csv(csv_out, dtype=str)  # Read existing CSV as strings to avoid type issues
+            _, hardware_column = run_metadata.result_hardware_header(results_cols, "hardware")
+            df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
             if "timestamp" not in df_existing.columns:  # If the existing CSV is missing the "timestamp" column, add it with a default value based on file modification time
                 print(
                     f"{BackgroundColors.YELLOW}Warning: Existing CSV missing 'timestamp' column. Adding default timestamps.{Style.RESET_ALL}"
@@ -6211,7 +6213,11 @@ def write_consolidated_csv(rows, output_dir):
                     raise ValueError("genetic_algorithm.export.results_filename must end with .csv")
                 csv_out = os.path.join(output_dir, results_filename)  # Build path for consolidated CSV
 
-                df_new = populate_hardware_column(df_new, column_name="hardware")
+                results_cols, hardware_column = run_metadata.result_hardware_header(
+                    results_cols or list(df_new.columns), "hardware",
+                )
+                df_new = run_metadata.align_hardware_column(df_new, hardware_column)
+                df_new = populate_hardware_column(df_new, column_name=hardware_column)
                 df_out = merge_and_sort_with_existing_csv(df_new, csv_out, results_cols)  # Preserve historical hardware
 
                 df_out = ensure_expected_columns(df_out, results_cols or [])  # Add any missing expected columns with None values
