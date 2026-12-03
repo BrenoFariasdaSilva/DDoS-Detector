@@ -72,7 +72,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent  # Resolve repository root
 if str(PROJECT_ROOT) not in sys.path:  # Ensure root modules are importable when launched from Scripts
     sys.path.insert(0, str(PROJECT_ROOT))  # Add repository root before importing project utilities
 
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 
 
 # Macros:
@@ -90,7 +90,7 @@ class BackgroundColors:  # Colors for the terminal
 VERBOSE = False  # Set to True to output verbose messages
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
+logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 

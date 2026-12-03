@@ -72,7 +72,7 @@ from typing import Any, Dict, List  # For type hints
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Add project root to sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning of sys.path
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 
 
 # Macros:
@@ -102,7 +102,7 @@ IGNORE_DIRS = {  # Directories to ignore
 }
 
 # Logger Setup:
-logger = Logger(f"../Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
+logger = Logger(f"../Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 

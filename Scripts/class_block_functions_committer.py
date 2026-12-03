@@ -80,7 +80,7 @@ from pathlib import Path  # For handling file paths
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 
 # Macros:
 class BackgroundColors:  # Colors for the terminal
@@ -103,7 +103,7 @@ COMMIT_PREFIX = "FEAT: Adding the"  # Prefix for Git commit messages
 FUNCTION_SEPARATOR = "\n\n\n"  # Standardized separator between methods (3 newlines -> 2 empty lines)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True)  # Create a Logger instance
+logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
