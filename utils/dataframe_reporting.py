@@ -65,3 +65,31 @@ def maybe_render(frame: Any, visualizable: Any, render: Callable[[], Any],
             render()
         except Exception as error:
             warn(error)
+
+
+def write_csv_with_optional_image(
+    frame: Any,
+    output: str | Path,
+    visualizable: bool,
+    render: Callable[[Any, Path], Any],
+    warn: Callable[[Path, Exception], Any],
+    *,
+    filesystem: Any = os,
+    **csv_options: Any,
+) -> None:
+    """Write an index-free CSV, then optionally render its sibling PNG.
+
+    Retain the original path checks, string-valued CSV path, caller-specific
+    encoding/quoting, small-table limit, and warning-only image failure policy.
+    This is not an atomic writer: transactional callers must keep their own
+    durability and publication mechanisms.
+    """
+    path = prepare_output_path(
+        output, check_writable=True, always_mkdir=True, filesystem=filesystem,
+    )
+    frame.to_csv(str(path), index=False, **csv_options)
+    maybe_render(
+        frame, visualizable,
+        lambda: render(frame, path.with_suffix(".png")),
+        lambda error: warn(path, error),
+    )

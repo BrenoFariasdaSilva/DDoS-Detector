@@ -1210,12 +1210,13 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
     :raises: Propagates IO and export errors (no silent failures)
     """
     try:
-        csv_p = dataframe_reporting.prepare_output_path(csv_path, check_writable=True, always_mkdir=True, filesystem=os)
-        df.to_csv(str(csv_p), index=False, encoding="utf-8", quoting=csv.QUOTE_ALL)  # Persist DataFrame to CSV preserving column order and content
-        dataframe_reporting.maybe_render(
-            df, is_visualizable,
-            lambda: generate_table_image_from_dataframe(df, csv_p.with_suffix(".png")),
-            lambda error: print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {csv_p.name}: {error}{Style.RESET_ALL}"),
+        dataframe_reporting.write_csv_with_optional_image(
+            df, csv_path, is_visualizable, generate_table_image_from_dataframe,
+            lambda path, error: print(
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for "
+                f"{path.name}: {error}{Style.RESET_ALL}"
+            ),
+            filesystem=os, encoding="utf-8", quoting=csv.QUOTE_ALL,
         )
     except Exception:
         raise  # Propagate exceptions to caller

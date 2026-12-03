@@ -47,3 +47,32 @@ def test_optional_render(rows, enabled, count):
     assert render.call_count == warn.call_count == count
     if count:
         warn.assert_called_once_with(failure)
+
+
+@pytest.mark.parametrize('options', [{}, {'encoding': 'utf-8', 'quoting': 1}])
+@pytest.mark.parametrize('rows', [0, 2, 100, 101])
+def test_shared_csv_and_image_preserve_exact_serialization(tmp_path, options, rows):
+    frame = pd.DataFrame({'a': ['a,b'] * rows, 'b': list(range(rows))})
+    path = tmp_path / 'nested' / 'actual.csv'
+    reference = tmp_path / 'expected.csv'
+    frame.to_csv(str(reference), index=False, **options)
+    render = Mock(side_effect=RuntimeError('renderer unavailable'))
+    warn = Mock()
+    report.write_csv_with_optional_image(frame, path, True, render, warn, **options)
+    assert path.read_bytes() == reference.read_bytes()
+    assert render.call_count == warn.call_count == int(rows <= 100)
+    if rows <= 100:
+        assert render.call_args.args[0] is frame
+        assert render.call_args.args[1] == path.with_suffix('.png')
+        assert warn.call_args.args[0] == path
+        assert str(warn.call_args.args[1]) == 'renderer unavailable'
+
+
+def test_shared_csv_failure_never_invokes_renderer(tmp_path):
+    frame = Mock()
+    frame.to_csv.side_effect = OSError('write failure')
+    render, warn = Mock(), Mock()
+    with pytest.raises(OSError, match='write failure'):
+        report.write_csv_with_optional_image(frame, tmp_path / 'x.csv', True, render, warn)
+    render.assert_not_called()
+    warn.assert_not_called()
