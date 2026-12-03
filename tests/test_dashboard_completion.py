@@ -122,3 +122,16 @@ def test_explicit_ranking_variability_and_size():
         importance_stability({"a": a, "b": b.assign(feature_name=["a", "c"])})
     subset = pd.DataFrame([{"top_features": '["a", "b"]', "test_f1_score": .9}])
     assert selection_size_analyses(subset)[0].frame.selected_count.tolist() == [2]
+
+
+def test_paired_equivalence_with_predeclared_margin():
+    from Dashboards.research.equivalence import tost
+    import pytest
+
+    result = tost([-.001, .001, -.002, .002, 0], .01)
+    assert result["p_tost"] < .05
+    assert result["ci_lower"] > -.01 and result["ci_upper"] < .01
+    assert tost([.02, .03, .04, .05], .01)["p_tost"] > .05
+    assert tost([0, 0, 0], .01) is None
+    with pytest.raises(ValueError):
+        tost([0, 1, 2], 0)

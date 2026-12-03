@@ -45,6 +45,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             "Experimental completeness",
             "Cross-dataset and hardware observations",
             "Metric correlations and confidence intervals",
+            "Paired equivalence testing",
             "Recorded producer telemetry",
         ],
     )
@@ -181,7 +182,22 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 )
                 for item in chosen
             ]
-            if mode == "Metric correlations and confidence intervals":
+            if mode == "Paired equivalence testing":
+                from Dashboards.research.equivalence import equivalence_analyses
+                from Dashboards.views import filter_frame
+                from Dashboards.profiles import PROFILES
+                from utils.stacking import statistics_analysis as stats
+
+                if len(frames) != 1:
+                    raise ValueError("Choose one verified observation report")
+                cohort = filter_frame(frames[0], PROFILES["stacking"].dimensions, "equivalence")
+                dimension = st.selectbox("Matched dimension", stats.DIMENSIONS)
+                metric = st.selectbox("Equivalence metric", stats.METRICS)
+                margin = st.number_input("Predeclared symmetric margin (metric units)", min_value=0.0, value=0.0, format="%.6f")
+                alpha = st.selectbox("Significance level", [0.01, 0.05, 0.10], index=1)
+                if margin > 0 and st.checkbox("I have specified the margin independently of the observed results"):
+                    render_analyses(equivalence_analyses(cohort, dimension, metric, margin, alpha), "equivalence")
+            elif mode == "Metric correlations and confidence intervals":
                 if len(frames) != 1:
                     raise ValueError("Choose exactly one verified observation report")
                 from Dashboards.normalization import numeric_series
