@@ -78,3 +78,11 @@ def test_raw_generated_csv_is_not_a_result_table():
     from Dashboards.catalog import classify
 
     assert classify("D/Data_Augmentation/generated.csv") is None
+
+
+def test_filtering_preserves_source_and_applies_all_dimensions():
+    from Dashboards.research.filtering import select_observations
+
+    frame = pd.DataFrame({"model": ["RF", "RF", "LR"], "run": [1, 2, 1]})
+    assert len(select_observations(frame, {"model": ["RF"], "run": ["2"]})) == 1
+    assert len(frame) == 3

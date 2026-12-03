@@ -14,6 +14,7 @@ from Dashboards.producer_charts import render_producer_charts
 from Dashboards.provenance import verified_member
 from Dashboards.profiles import METRIC_NOTES, PROFILES
 from Dashboards.research.registry import analyze
+from Dashboards.research.filtering import select_observations
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
 from Dashboards.table_cache import cached_table
@@ -163,7 +164,7 @@ def filter_frame(
                 )
 
                 if selected:
-                    result = result[result[column].astype(str).isin(selected)]
+                    result = select_observations(result, {column: selected})
 
     return result
 
