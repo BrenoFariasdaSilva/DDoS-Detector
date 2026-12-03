@@ -5,6 +5,9 @@ call time. This module does not import the entry point or own its state.
 """
 
 
+from utils.run_metadata import current_hardware
+
+
 def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name, cfg_dataset_path, *, _runtime):
     """Resolve all requested representations before searching any model for this CSV."""
     dataset = _runtime.prepare_dataset(csv_path, _runtime.HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, _runtime.LOW_MEMORY,
@@ -30,8 +33,7 @@ def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name, cfg_da
           f"classifiers={len(models)} | trials={total} | folds=10 | results={results_path}")
     for representation in representations:
         print(f"  {representation.strategy}: {len(representation.outputs)} features; provenance={representation.provenance}")
-    hardware = _runtime.get_hardware_specifications()
-    hardware_label = f"{hardware['cpu_model']} | Cores: {hardware['cores']} | RAM: {hardware['ram_gb']} GB | OS: {hardware['os']}"
+    hardware_label = current_hardware(_runtime.get_hardware_specifications)
     settings = _runtime.TelegramSettings.from_config(_runtime.HPO_RUNTIME_CONFIG)
     for representation in representations:
         started = _runtime.time.monotonic()

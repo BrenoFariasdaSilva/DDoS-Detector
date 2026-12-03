@@ -31,6 +31,7 @@ from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
 from utils.runtime_progress import format_count_progress
+from utils.run_metadata import current_hardware
 
 VERSION = 1
 
@@ -222,6 +223,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                parallel_trials=False, skip_existing=False, progress=print, hardware=None,
                performance_config=None, metric_uses_config=False,
                progress_callback: ProgressCallback | None = None):
+    if hardware is None:
+        hardware = current_hardware()
     sequence_mode = model_name == 'LSTM'
     if sequence_mode and type(model).__module__ != 'lstm':
         raise ValueError('LSTM HPO requires the canonical shared LSTM estimator')
@@ -296,7 +299,8 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                                       performance_config=execution_config, metric_uses_config=metric_uses_config,
                                       sequence_metadata=sequence_metadata, sequence_classes=sequence_classes)
             def persist(i, record):
-                record.update(experiment=experiment, index=i, params=jsonable(combinations[i]))
+                record.update(experiment=experiment, index=i, params=jsonable(combinations[i]),
+                              Hardware=hardware)
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
                 elapsed = time.monotonic() - start
@@ -374,7 +378,7 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                'experiment_id': experiment, 'identity_version': VERSION, 'experiment_identity': canonical(identity),
                'dataset_scope': dataset.identity['scope'], 'source_sha256': dataset.identity['source_sha256'],
                'cv_protocol': identity['sequence']['protocol'] if sequence_mode else PROTOCOL, 'n_trials': len(trials), 'n_samples_train': len(dataset.train),
-               'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample), 'Hardware': hardware}
+               'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample), 'Hardware': best.get('Hardware')}
         for output, key in [('accuracy','accuracy'),('precision','precision'),('recall','recall'),('fpr','false_positive_rate'),
                             ('fnr','false_negative_rate'),('tpr','true_positive_rate'),('tnr','true_negative_rate'),
                             ('matthews_corrcoef','matthews_corrcoef'),('roc_auc_score','roc_auc_score'),('cohen_kappa','cohen_kappa')]:
