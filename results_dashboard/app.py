@@ -84,7 +84,9 @@ def main() -> None:
         return
     page = st.sidebar.selectbox("Dashboard", pages)
     theme_options = ["auto", "light", "dark"]
-    st.session_state["research_theme"] = st.sidebar.selectbox("Research chart theme", theme_options, index=theme_options.index(settings.theme))
+    st.session_state["research_theme"] = st.sidebar.selectbox(
+        "Research chart theme", theme_options, index=theme_options.index(settings.theme)
+    )
     st.session_state["research_plot_rows"] = settings.max_plot_rows
 
     datasets = sorted({item.dataset for item in inventory.artifacts})

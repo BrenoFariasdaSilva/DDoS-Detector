@@ -8,7 +8,9 @@ from pathlib import Path, PurePosixPath
 from results_dashboard.readers import ArtifactError, read_bytes
 
 
-def verify_snapshot(root: Path, manifest: str, *, byte_budget: int = 128 * 1024**2) -> list[dict]:
+def verify_snapshot(
+    root: Path, manifest: str, *, byte_budget: int = 128 * 1024**2
+) -> list[dict]:
     """Verify each manifest member and ensure the manifest remained unchanged."""
     content = read_bytes(root, manifest)
     rows = list(csv.DictReader(io.StringIO(content.decode("utf-8-sig"))))
@@ -22,7 +24,12 @@ def verify_snapshot(root: Path, manifest: str, *, byte_budget: int = 128 * 1024*
     report = []
     for row in rows:
         member = PurePosixPath(row.get("file") or "")
-        if not member.name or member.is_absolute() or ".." in member.parts or member in seen:
+        if (
+            not member.name
+            or member.is_absolute()
+            or ".." in member.parts
+            or member in seen
+        ):
             raise ArtifactError("Invalid or duplicate manifest member")
         seen.add(member)
         relative = (parent / member).as_posix()
@@ -44,7 +51,9 @@ def verify_snapshot(root: Path, manifest: str, *, byte_budget: int = 128 * 1024*
                 count += 1
             if str(count) != row.get("rows"):
                 raise ArtifactError(f"Snapshot row-count mismatch: {relative}")
-        report.append({"file": relative, "rows": row.get("rows"), "sha256": row["sha256"]})
+        report.append(
+            {"file": relative, "rows": row.get("rows"), "sha256": row["sha256"]}
+        )
     if read_bytes(root, manifest) != content:
         raise ArtifactError("Manifest changed during verification; refresh")
     return report

@@ -4,7 +4,9 @@ import re
 
 import pandas as pd
 
-DESCRIPTOR_COUNTS = frozenset({"Number of Samples", "Number of Features", "Number of Labels"})
+DESCRIPTOR_COUNTS = frozenset(
+    {"Number of Samples", "Number of Features", "Number of Labels"}
+)
 
 
 def normalize_frame(frame: pd.DataFrame, producer: str) -> pd.DataFrame:
@@ -13,9 +15,12 @@ def normalize_frame(frame: pd.DataFrame, producer: str) -> pd.DataFrame:
     if producer == "descriptor":
         for column in DESCRIPTOR_COUNTS.intersection(result.columns):
             result[column] = result[column].map(
-                lambda value: value.replace(",", "")
-                if isinstance(value, str) and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
-                else value
+                lambda value: (
+                    value.replace(",", "")
+                    if isinstance(value, str)
+                    and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
+                    else value
+                )
             )
     return result
 

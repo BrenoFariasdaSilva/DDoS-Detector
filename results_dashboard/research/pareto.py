@@ -11,7 +11,11 @@ from utils.stacking import statistics_analysis as stats
 
 def nondominated(cost, quality):
     """Mark finite points minimizing cost and maximizing quality, retaining ties."""
-    points = [(i, float(x), float(y)) for i, (x, y) in enumerate(zip(cost, quality)) if math.isfinite(float(x)) and math.isfinite(float(y))]
+    points = [
+        (i, float(x), float(y))
+        for i, (x, y) in enumerate(zip(cost, quality))
+        if math.isfinite(float(x)) and math.isfinite(float(y))
+    ]
     result = [False] * len(cost)
     best = -math.inf
     for x in sorted({item[1] for item in points}):
@@ -42,7 +46,20 @@ def pareto_analyses(frame, raw=None):
             selected = data.copy()
             for column in ("elapsed_time_s", metric):
                 selected[column] = pd.to_numeric(selected[column], errors="coerce")
-            selected = selected[selected[metric].between(0, 1) & (selected.elapsed_time_s >= 0)].dropna(subset=["elapsed_time_s"])
-            selected["pareto_optimal"] = nondominated(selected.elapsed_time_s.tolist(), selected[metric].tolist())
-            result.append(Analysis(f"Runtime versus {metric} Pareto frontier — cohort {index+1}", selected, "elapsed_time_s", metric, "scatter", "pareto_optimal"))
+            selected = selected[
+                selected[metric].between(0, 1) & (selected.elapsed_time_s >= 0)
+            ].dropna(subset=["elapsed_time_s"])
+            selected["pareto_optimal"] = nondominated(
+                selected.elapsed_time_s.tolist(), selected[metric].tolist()
+            )
+            result.append(
+                Analysis(
+                    f"Runtime versus {metric} Pareto frontier — cohort {index + 1}",
+                    selected,
+                    "elapsed_time_s",
+                    metric,
+                    "scatter",
+                    "pareto_optimal",
+                )
+            )
     return result

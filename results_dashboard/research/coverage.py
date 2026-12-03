@@ -16,7 +16,11 @@ def coverage(plan, observations):
         raise ValueError("Plan must contain 1–50,000 explicit experiment records")
     if not canonical_observations(observations) and not observations.empty:
         raise ValueError("Observation identities are missing, duplicate or invalid")
-    complete = {tuple(row[key] for key in KEYS) for row in canonical_observations(observations) if metric_value(row, "weighted_f1_score") is not None}
+    complete = {
+        tuple(row[key] for key in KEYS)
+        for row in canonical_observations(observations)
+        if metric_value(row, "weighted_f1_score") is not None
+    }
     seen = set()
     result = []
     for row in plan:
@@ -26,12 +30,27 @@ def coverage(plan, observations):
         if isinstance(identity, str):
             identity = json.loads(identity)
         run = row["experiment_run"]
-        if not isinstance(identity, list) or len(identity) != 8 or not all(isinstance(value, str) for value in identity) or not isinstance(run, int) or isinstance(run, bool) or run < 1 or not isinstance(row["cache_family"], str) or not row["cache_family"]:
+        if (
+            not isinstance(identity, list)
+            or len(identity) != 8
+            or not all(isinstance(value, str) for value in identity)
+            or not isinstance(run, int)
+            or isinstance(run, bool)
+            or run < 1
+            or not isinstance(row["cache_family"], str)
+            or not row["cache_family"]
+        ):
             raise ValueError("Invalid planned experiment identity")
         key = (row["cache_family"], json.dumps(identity), run)
         if key in seen:
             raise ValueError("Duplicate planned experiment identity")
         seen.add(key)
-        status = "completed" if key in complete else "skipped" if row.get("skip") is True else "pending"
+        status = (
+            "completed"
+            if key in complete
+            else "skipped"
+            if row.get("skip") is True
+            else "pending"
+        )
         result.append(dict(zip(KEYS, key), status=status))
     return pd.DataFrame(result)

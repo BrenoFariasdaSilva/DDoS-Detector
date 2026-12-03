@@ -364,14 +364,24 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
     st.caption(artifact.path)
     parts = Path(artifact.path).parts
     verified_content = None
-    if artifact.producer == "stacking" and "statistics" in [part.casefold() for part in parts]:
-        index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
-        manifest = Path(*parts[:index + 1], "Manifest.csv").as_posix()
+    if artifact.producer == "stacking" and "statistics" in [
+        part.casefold() for part in parts
+    ]:
+        index = next(
+            i for i, part in enumerate(parts) if part.casefold() == "statistics"
+        )
+        manifest = Path(*parts[: index + 1], "Manifest.csv").as_posix()
         verified_content = verified_member(root, manifest, artifact.path)
-        st.caption("Statistics member checked against the completed manifest at read time.")
+        st.caption(
+            "Statistics member checked against the completed manifest at read time."
+        )
 
     if artifact.kind == "csv":
-        table = parse_artifact_table(verified_content, artifact.path) if verified_content is not None else cached_table(root, artifact.path)
+        table = (
+            parse_artifact_table(verified_content, artifact.path)
+            if verified_content is not None
+            else cached_table(root, artifact.path)
+        )
 
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
@@ -379,18 +389,36 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         frame = pd.DataFrame(table.rows, columns=table.columns)
         if table.truncated:
             st.warning("Scientific analyses disabled for truncated CSV artifacts.")
-        elif len(frame) > 2000 and artifact.producer in {"stacking", "ga", "rfe", "hpo"}:
-            st.warning("Scientific analysis exceeds the 2,000-record interactive computation budget; use a smaller complete report.")
+        elif len(frame) > 2000 and artifact.producer in {
+            "stacking",
+            "ga",
+            "rfe",
+            "hpo",
+        }:
+            st.warning(
+                "Scientific analysis exceeds the 2,000-record interactive computation budget; use a smaller complete report."
+            )
         else:
-            render_analyses(analyze(artifact.producer, normalize_frame(frame, artifact.producer)), artifact.path)
+            render_analyses(
+                analyze(artifact.producer, normalize_frame(frame, artifact.producer)),
+                artifact.path,
+            )
         table_dashboard(frame, artifact.producer)
 
     elif artifact.kind == "json":
-        value = json.loads(verified_content.decode("utf-8-sig")) if verified_content is not None else read_json(root, artifact.path)
-        render_analyses(analyze(artifact.producer, pd.DataFrame(), value), artifact.path)
+        value = (
+            json.loads(verified_content.decode("utf-8-sig"))
+            if verified_content is not None
+            else read_json(root, artifact.path)
+        )
+        render_analyses(
+            analyze(artifact.producer, pd.DataFrame(), value), artifact.path
+        )
         records = json_records(value)
         if len(records) == 50_000:
-            st.warning("JSON history reached the 50,000-record display limit; additional observations may exist.")
+            st.warning(
+                "JSON history reached the 50,000-record display limit; additional observations may exist."
+            )
 
         if records:
             normalized = [
@@ -426,7 +454,11 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         st.dataframe(frame, width="stretch")
 
     elif artifact.kind == "image":
-        st.image(verified_content if verified_content is not None else read_bytes(root, artifact.path))
+        st.image(
+            verified_content
+            if verified_content is not None
+            else read_bytes(root, artifact.path)
+        )
 
     else:
         st.info("Raw dataset contents are intentionally not loaded.")

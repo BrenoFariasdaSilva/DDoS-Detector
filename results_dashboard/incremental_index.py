@@ -20,7 +20,9 @@ def _load(path):
         if len(data) > MAX_INDEX_BYTES:
             return {}
         value = json.loads(data)
-        if value.get("version") == VERSION and isinstance(value.get("directories"), dict):
+        if value.get("version") == VERSION and isinstance(
+            value.get("directories"), dict
+        ):
             return value["directories"]
     except (OSError, ValueError, AttributeError):
         pass
@@ -28,7 +30,13 @@ def _load(path):
 
 
 def _valid_names(names):
-    return isinstance(names, list) and all(isinstance(name, str) and name not in {"", ".", ".."} and "/" not in name and "\\" not in name for name in names)
+    return isinstance(names, list) and all(
+        isinstance(name, str)
+        and name not in {"", ".", ".."}
+        and "/" not in name
+        and "\\" not in name
+        for name in names
+    )
 
 
 def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
@@ -36,7 +44,9 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
     root = Path(root).resolve(strict=True)
     if not root.is_dir() or max_files < 1:
         raise ValueError("Invalid results root or scan limit")
-    cache_dir = Path(cache_dir or Path.home() / ".cache" / "ddos-detector" / "dashboard-index").resolve()
+    cache_dir = Path(
+        cache_dir or Path.home() / ".cache" / "ddos-detector" / "dashboard-index"
+    ).resolve()
     if cache_dir.is_relative_to(root):
         raise ValueError("Dashboard index must be outside the results tree")
     index_file = cache_dir / (hashlib.sha256(str(root).encode()).hexdigest() + ".json")
@@ -58,20 +68,32 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
                 continue
             fingerprint = [info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns]
             previous = old.get(relative, {})
-            if isinstance(previous, dict) and previous.get("fingerprint") == fingerprint and _valid_names(previous.get("files")) and _valid_names(previous.get("dirs")):
+            if (
+                isinstance(previous, dict)
+                and previous.get("fingerprint") == fingerprint
+                and _valid_names(previous.get("files"))
+                and _valid_names(previous.get("dirs"))
+            ):
                 files, dirs = previous["files"], previous["dirs"]
             else:
                 files, dirs = [], []
                 for entry in directory.iterdir():
                     metadata = entry.lstat()
                     if stat.S_ISDIR(metadata.st_mode):
-                        if not entry.name.startswith(".") and entry.name not in {"__pycache__", "venv"}:
+                        if not entry.name.startswith(".") and entry.name not in {
+                            "__pycache__",
+                            "venv",
+                        }:
                             dirs.append(entry.name)
                     else:
                         files.append(entry.name)
                 files.sort()
                 dirs.sort()
-            updated[relative] = {"fingerprint": fingerprint, "files": files, "dirs": dirs}
+            updated[relative] = {
+                "fingerprint": fingerprint,
+                "files": files,
+                "dirs": dirs,
+            }
             for name in files:
                 if examined >= max_files:
                     truncated = True
@@ -85,7 +107,14 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
                     path = child.relative_to(root).as_posix()
                     classification = classify(path)
                     if classification:
-                        found.append(Artifact(path, *classification, metadata.st_size, metadata.st_mtime_ns))
+                        found.append(
+                            Artifact(
+                                path,
+                                *classification,
+                                metadata.st_size,
+                                metadata.st_mtime_ns,
+                            )
+                        )
                 except OSError as error:
                     if len(errors) < 100:
                         errors.append(str(error))

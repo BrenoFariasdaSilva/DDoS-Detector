@@ -10,4 +10,9 @@ def figure_bytes(figure, format_name):
     """Generate static figure bytes without writing to experiment directories."""
     if format_name not in {"png", "svg", "pdf"}:
         raise ValueError("Unsupported figure format")
-    return figure.to_image(format=format_name, width=1400, height=900, scale=2 if format_name == "png" else 1)
+    return figure.to_image(
+        format=format_name,
+        width=1400,
+        height=900,
+        scale=2 if format_name == "png" else 1,
+    )

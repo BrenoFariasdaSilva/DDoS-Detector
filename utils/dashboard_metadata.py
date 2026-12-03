@@ -11,7 +11,13 @@ def publish_metadata(path, value):
     target = Path(path)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent, prefix=f".{target.name}.", delete=False) as stream:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            delete=False,
+        ) as stream:
             temporary = Path(stream.name)
             json.dump(value, stream, allow_nan=False, ensure_ascii=False)
         os.replace(temporary, target)

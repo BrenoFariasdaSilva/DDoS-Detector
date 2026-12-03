@@ -23,9 +23,14 @@ def observed_conversion(converter, frame, destination):
                 "elapsed_time_s": time.perf_counter() - start,
                 "input_rows_after_cleaning": int(frame.shape[0]),
                 "input_columns_after_cleaning": int(frame.shape[1]),
-                "output_size_bytes": path.stat().st_size if status == "success" else None,
+                "output_size_bytes": path.stat().st_size
+                if status == "success"
+                else None,
             }
-            if not publish_metadata(path.with_name(path.name + ".conversion_meta.json"), {"schema_version": 1, "conversion_events": [event]}):
+            if not publish_metadata(
+                path.with_name(path.name + ".conversion_meta.json"),
+                {"schema_version": 1, "conversion_events": [event]},
+            ):
                 print("[DASHBOARD] Conversion metadata could not be written.")
         except (OSError, ValueError, TypeError, AttributeError):
             print("[DASHBOARD] Conversion metadata unavailable.")

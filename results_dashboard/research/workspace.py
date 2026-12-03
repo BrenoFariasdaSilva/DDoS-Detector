@@ -28,8 +28,10 @@ def observation_frame(root, artifact):
     """Require the production exporter manifest and canonical observation schema."""
     parts = Path(artifact.path).parts
     index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
-    manifest = Path(*parts[:index+1], "Manifest.csv").as_posix()
-    table = parse_artifact_table(verified_member(root, manifest, artifact.path), artifact.path)
+    manifest = Path(*parts[: index + 1], "Manifest.csv").as_posix()
+    table = parse_artifact_table(
+        verified_member(root, manifest, artifact.path), artifact.path
+    )
     if table.truncated:
         raise ValueError("Observation report is truncated")
     frame = pd.DataFrame(table.rows, columns=table.columns)
@@ -41,44 +43,132 @@ def observation_frame(root, artifact):
 def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
     """Compare only user-selected artifacts; avoid implicitly combining cache families."""
     st.header("Research workspace")
-    mode = st.selectbox("Research analysis", ["Feature selection agreement", "Experimental completeness", "Cross-dataset and hardware observations"])
+    mode = st.selectbox(
+        "Research analysis",
+        [
+            "Feature selection agreement",
+            "Experimental completeness",
+            "Cross-dataset and hardware observations",
+        ],
+    )
     try:
         if mode == "Feature selection agreement":
-            options = [item for item in artifacts if item.producer in {"ga", "rfe", "extra_trees"} and item.kind in {"csv", "json"}]
-            chosen = st.multiselect("Selection artifacts (same feature universe)", options, format_func=lambda item: item.path, max_selections=8)
+            options = [
+                item
+                for item in artifacts
+                if item.producer in {"ga", "rfe", "extra_trees"}
+                and item.kind in {"csv", "json"}
+            ]
+            chosen = st.multiselect(
+                "Selection artifacts (same feature universe)",
+                options,
+                format_func=lambda item: item.path,
+                max_selections=8,
+            )
             if not chosen:
                 return
             if len({item.dataset for item in chosen}) != 1:
                 raise ValueError("Choose artifacts from the same dataset scope")
             selections = {}
             for artifact in chosen:
-                frame = load_complete_table(root, artifact) if artifact.kind == "csv" else pd.DataFrame()
-                raw = read_json(root, artifact.path) if artifact.kind == "json" else None
+                frame = (
+                    load_complete_table(root, artifact)
+                    if artifact.kind == "csv"
+                    else pd.DataFrame()
+                )
+                raw = (
+                    read_json(root, artifact.path) if artifact.kind == "json" else None
+                )
                 for key, names in feature_sets(frame, raw).items():
                     if len(selections) >= 200:
-                        raise ValueError("Select fewer artifacts: 200 selection record budget")
+                        raise ValueError(
+                            "Select fewer artifacts: 200 selection record budget"
+                        )
                     selections[f"{artifact.producer}: {artifact.path} [{key}]"] = names
-            render_analyses([Analysis("Pairwise feature selection agreement", agreement(selections), note="Jaccard overlap of explicitly persisted feature names. Verify identical source feature universe; PCA is excluded.")], "agreement")
+            render_analyses(
+                [
+                    Analysis(
+                        "Pairwise feature selection agreement",
+                        agreement(selections),
+                        note="Jaccard overlap of explicitly persisted feature names. Verify identical source feature universe; PCA is excluded.",
+                    )
+                ],
+                "agreement",
+            )
         else:
-            options = [item for item in artifacts if item.producer == "stacking" and item.kind == "csv" and Path(item.path).name == "Observations.csv" and "statistics" in item.path.casefold().split("/")]
-            chosen = st.multiselect("Verified observation reports", options, format_func=lambda item: item.path, max_selections=4)
+            options = [
+                item
+                for item in artifacts
+                if item.producer == "stacking"
+                and item.kind == "csv"
+                and Path(item.path).name == "Observations.csv"
+                and "statistics" in item.path.casefold().split("/")
+            ]
+            chosen = st.multiselect(
+                "Verified observation reports",
+                options,
+                format_func=lambda item: item.path,
+                max_selections=4,
+            )
             if not chosen:
                 return
-            frames = [observation_frame(root, item).assign(source_artifact=item.path, dataset_scope=item.dataset) for item in chosen]
+            frames = [
+                observation_frame(root, item).assign(
+                    source_artifact=item.path, dataset_scope=item.dataset
+                )
+                for item in chosen
+            ]
             if mode == "Experimental completeness":
                 if len(frames) != 1:
-                    raise ValueError("Coverage requires one observation report and one explicit matching plan")
+                    raise ValueError(
+                        "Coverage requires one observation report and one explicit matching plan"
+                    )
                 plan = st.file_uploader("Expected experiment plan (JSON)", type="json")
-                st.caption("Expected records: cache_family, cache_identity (8 fields), experiment_run, optional skip. Absence is pending, not failure.")
+                st.caption(
+                    "Expected records: cache_family, cache_identity (8 fields), experiment_run, optional skip. Absence is pending, not failure."
+                )
                 if plan is not None:
                     if plan.size > 8 * 1024**2:
                         raise ValueError("Plan exceeds 8 MiB")
                     result = coverage(json.loads(plan.getvalue()), frames[0])
-                    render_analyses([Analysis("Expected experiment matrix", result)], "coverage")
+                    render_analyses(
+                        [Analysis("Expected experiment matrix", result)], "coverage"
+                    )
             else:
                 data = pd.concat(frames, ignore_index=True)
-                st.caption("Source-separated observations only. Independently evaluated datasets do not demonstrate transfer generalization. Hardware differences are not causal speedups.")
-                columns = [name for name in ("dataset_scope", "source_artifact", "dataset", "cache_family", "cache_identity", "experiment_run", "model_name", "feature_set", "cv_method", "n_samples_test", "Hardware", "hardware", "weighted_f1_score", "accuracy", "elapsed_time_s", "training_time_s", "inference_time_s") if name in data]
-                render_analyses([Analysis("Cross-dataset and hardware observations", data[columns])], "cross-dataset")
+                st.caption(
+                    "Source-separated observations only. Independently evaluated datasets do not demonstrate transfer generalization. Hardware differences are not causal speedups."
+                )
+                columns = [
+                    name
+                    for name in (
+                        "dataset_scope",
+                        "source_artifact",
+                        "dataset",
+                        "cache_family",
+                        "cache_identity",
+                        "experiment_run",
+                        "model_name",
+                        "feature_set",
+                        "cv_method",
+                        "n_samples_test",
+                        "Hardware",
+                        "hardware",
+                        "weighted_f1_score",
+                        "accuracy",
+                        "elapsed_time_s",
+                        "training_time_s",
+                        "inference_time_s",
+                    )
+                    if name in data
+                ]
+                render_analyses(
+                    [
+                        Analysis(
+                            "Cross-dataset and hardware observations", data[columns]
+                        )
+                    ],
+                    "cross-dataset",
+                )
     except (OSError, ValueError, KeyError) as error:
         st.error(str(error))

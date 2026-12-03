@@ -15,9 +15,21 @@ def cached_table(root, relative):
     """Invalidate cached reads on identity, size or timestamp changes."""
     path = safe_path(root, relative)
     before = path.stat()
-    fingerprint = (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+    fingerprint = (
+        before.st_dev,
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+        before.st_ctime_ns,
+    )
     result = _load(str(root), relative, fingerprint)
     after = path.stat()
-    if fingerprint != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+    if fingerprint != (
+        after.st_dev,
+        after.st_ino,
+        after.st_size,
+        after.st_mtime_ns,
+        after.st_ctime_ns,
+    ):
         raise ArtifactError("Artifact changed during cached read; refresh")
     return result

@@ -23,9 +23,19 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "hpo": (hpo_analyses,),
     "pca": (pca_analyses,),
     "wgangp": (wgangp_analyses,),
-    "stacking": (stacking_analyses, classification_analyses, pareto_analyses, statistical_analyses),
+    "stacking": (
+        stacking_analyses,
+        classification_analyses,
+        pareto_analyses,
+        statistical_analyses,
+    ),
 }
+
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""
-    return [result for analyzer in ANALYZERS.get(producer, ()) for result in analyzer(frame, raw)]
+    return [
+        result
+        for analyzer in ANALYZERS.get(producer, ())
+        for result in analyzer(frame, raw)
+    ]

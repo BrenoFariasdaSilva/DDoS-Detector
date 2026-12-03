@@ -45,7 +45,9 @@ def main() -> None:
                             # AppTest uses actual option values when the widget supplies objects.
                             # The default selection already exercises the producer data.
                             if not option:
-                                raise AssertionError(f"Empty artifact option for {page}")
+                                raise AssertionError(
+                                    f"Empty artifact option for {page}"
+                                )
 
         print("All dashboard navigation smoke checks passed.")
 

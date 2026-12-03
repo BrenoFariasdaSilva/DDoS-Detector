@@ -14,9 +14,18 @@ def feature_sets(frame, raw=None):
     if isinstance(raw, list) and raw and all(isinstance(item, str) for item in raw):
         selections["metadata"] = set(raw)
     for index, row in frame.iterrows():
-        for column in ("top_features", "best_features", "features_list", "selected_features"):
+        for column in (
+            "top_features",
+            "best_features",
+            "features_list",
+            "selected_features",
+        ):
             value = payload(row.get(column))
-            if isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+            if (
+                isinstance(value, list)
+                and value
+                and all(isinstance(item, str) for item in value)
+            ):
                 selections[str(index)] = set(value)
                 break
     if {"feature_name", "selected"}.issubset(frame.columns):
@@ -28,10 +37,19 @@ def feature_sets(frame, raw=None):
 
 def agreement(selections):
     """Return pairwise Jaccard similarity with intersection and union sizes."""
-    return pd.DataFrame([
-        {"left": left, "right": right, "intersection": len(a & b), "union": len(a | b), "jaccard": len(a & b) / len(a | b)}
-        for (left, a), (right, b) in combinations(selections.items(), 2) if a | b
-    ])
+    return pd.DataFrame(
+        [
+            {
+                "left": left,
+                "right": right,
+                "intersection": len(a & b),
+                "union": len(a | b),
+                "jaccard": len(a & b) / len(a | b),
+            }
+            for (left, a), (right, b) in combinations(selections.items(), 2)
+            if a | b
+        ]
+    )
 
 
 def feature_analyses(frame, raw=None):
@@ -39,19 +57,46 @@ def feature_analyses(frame, raw=None):
     selections = feature_sets(frame, raw)
     result = []
     if selections:
-        counts = pd.Series([feature for names in selections.values() for feature in sorted(names)]).value_counts()
+        counts = pd.Series(
+            [feature for names in selections.values() for feature in sorted(names)]
+        ).value_counts()
         frequency = counts.rename_axis("feature").reset_index(name="selections")
         frequency["frequency"] = frequency.selections / len(selections)
-        result.append(Analysis("Feature selection frequency", frequency, "feature", "frequency", note="Denominator: explicit selection records in this artifact, not necessarily independent runs."))
+        result.append(
+            Analysis(
+                "Feature selection frequency",
+                frequency,
+                "feature",
+                "frequency",
+                note="Denominator: explicit selection records in this artifact, not necessarily independent runs.",
+            )
+        )
         if len(selections) <= 200:
-            result.append(Analysis("Feature selection agreement", agreement(selections)))
+            result.append(
+                Analysis("Feature selection agreement", agreement(selections))
+            )
     rankings = []
     for index, row in frame.iterrows():
         ranks = payload(row.get("rfe_ranking"))
         if isinstance(ranks, dict):
             for feature, rank in ranks.items():
                 if isinstance(rank, int) and not isinstance(rank, bool) and rank >= 1:
-                    rankings.append({"observation": str(index), "feature": feature, "rank": rank, "selected": rank == 1})
+                    rankings.append(
+                        {
+                            "observation": str(index),
+                            "feature": feature,
+                            "rank": rank,
+                            "selected": rank == 1,
+                        }
+                    )
     if rankings:
-        result.append(Analysis("RFE feature rankings", pd.DataFrame(rankings), "feature", "rank", color="observation"))
+        result.append(
+            Analysis(
+                "RFE feature rankings",
+                pd.DataFrame(rankings),
+                "feature",
+                "rank",
+                color="observation",
+            )
+        )
     return result
