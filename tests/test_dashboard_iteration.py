@@ -252,3 +252,11 @@ def test_rfe_rank_stability_collapses_duplicate_context_rows():
                           "rfe_ranking": ['{"x":1,"y":2,"z":3}'] * 2 + ['{"x":3,"y":2,"z":1}']})
     data = ranking_stability_analyses(frame)[0].frame
     assert len(data) == 1 and data.spearman.iloc[0] == -1
+
+
+def test_pair_budget_counts_cohorts(monkeypatch):
+    from Dashboards.research import pair_budget
+    monkeypatch.setattr(pair_budget.stats, "factor_key", lambda row, dimension: row)
+    monkeypatch.setattr(pair_budget.stats, "matched_pairs", lambda rows, dimension: ["exact"])
+    assert pair_budget.bounded_pairs(list(range(2400)), "Classifiers", limit=1) == ["exact"]
+    assert pair_budget.bounded_pairs([1] * 2400, "Classifiers") is None

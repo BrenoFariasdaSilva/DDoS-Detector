@@ -4,6 +4,7 @@ import pandas as pd
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.identity import canonical_observations
+from Dashboards.research.pair_budget import bounded_pairs
 from utils.stacking import statistics_analysis as stats
 from utils.stacking.run_metrics import calculate_metric_statistics
 
@@ -57,7 +58,10 @@ def stacking_analyses(frame, raw=None):
             )
         )
         for dimension in stats.DIMENSIONS:
-            pairs = stats.matched_pairs(rows, dimension)
+            pairs = bounded_pairs(rows, dimension)
+            if pairs is None:
+                result.append(Analysis(f"Comparison budget — {dimension}",
+                    pd.DataFrame({"status": ["Narrow cohort filters; exact candidate-pair budget exceeded"]})))
             if pairs:
                 result.append(
                     Analysis(

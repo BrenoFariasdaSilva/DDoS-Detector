@@ -375,10 +375,6 @@ def render_provider(artifact, frame, raw=None):
     ):
         st.caption("Large reports are analyzed only on request; narrow filters for costly comparisons.")
         return
-    # Pairwise analyses can grow quadratically. Never silently sample the cohort.
-    if len(frame) > 10000 and provider.__name__ in {"stacking_analyses", "statistical_analyses"}:
-        st.warning("Narrow the report to 10,000 or fewer rows for pairwise calculations.")
-        return
     render_analyses(provider(frame, raw), artifact.path)
 
 

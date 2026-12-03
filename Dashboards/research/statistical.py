@@ -9,6 +9,7 @@ from scipy import stats as scipy_stats
 
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.identity import canonical_observations
+from Dashboards.research.pair_budget import bounded_pairs
 from utils.stacking import statistics_analysis as stats
 
 
@@ -80,7 +81,12 @@ def statistical_analyses(frame, raw=None):
     result = []
     if rows:
         for dimension in stats.DIMENSIONS:
-            table = paired_tests(stats.matched_pairs(rows, dimension))
+            pairs = bounded_pairs(rows, dimension)
+            if pairs is None:
+                result.append(Analysis(f"Test budget — {dimension}",
+                    pd.DataFrame({"status": ["Narrow cohort filters; exact candidate-pair budget exceeded"]})))
+                continue
+            table = paired_tests(pairs)
             if not table.empty:
                 result.append(
                     Analysis(
