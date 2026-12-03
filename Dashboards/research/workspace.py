@@ -10,6 +10,7 @@ from Dashboards.catalog import Artifact
 from Dashboards.provenance import verified_member
 from Dashboards.readers import parse_artifact_table, read_json, read_table
 from Dashboards.research.contracts import Analysis
+from Dashboards.research.pca_stability import stability_analyses
 from Dashboards.research.coverage import coverage
 from Dashboards.research.runtime_coverage import runtime_coverage, same_plan_scope
 from Dashboards.research.features import agreement, feature_sets
@@ -49,12 +50,20 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
         "Research analysis",
         [
             "Feature selection agreement",
+            "PCA principal subspace stability",
             "Experimental completeness",
             "Cross-dataset and hardware observations",
         ],
     )
     try:
-        if mode == "Feature selection agreement":
+        if mode == "PCA principal subspace stability":
+            chosen = st.multiselect("PCA coefficient sidecars (same preprocessing)", [item for item in artifacts if item.producer == "pca" and item.kind == "json" and item.path.endswith(".variance.json")], format_func=lambda item: item.path, max_selections=8)
+            if len(chosen) < 2:
+                return
+            if len({item.dataset for item in chosen}) != 1:
+                raise ValueError("Choose PCA artifacts from the same dataset scope")
+            render_analyses(stability_analyses({item.path: read_json(root, item.path) for item in chosen}), "pca-stability")
+        elif mode == "Feature selection agreement":
             options = [
                 item
                 for item in artifacts

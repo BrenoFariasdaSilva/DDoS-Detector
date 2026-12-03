@@ -119,3 +119,12 @@ def test_full_cohort_summary_exceeds_preview():
     assert result[1]["mean"] == 0.5 and result[1]["missing_or_invalid"] == 1
     with pytest.raises(ValueError, match="budget"):
         grouped_full_summary(content, "report.csv", "weighted_f1_score", group_by=["model"], max_groups=1)
+
+
+
+def test_pca_subspace_rotation_and_feature_reordering():
+    from Dashboards.research.pca_stability import stability_analyses
+    a = {"feature_names": ["a", "b", "c"], "component_coefficients": [[1,0,0],[0,1,0]]}
+    b = {"feature_names": ["b", "c", "a"], "component_coefficients": [[-1,0,0],[0,0,1]]}
+    result = stability_analyses({"a": a, "b": b})[0].frame
+    assert result.principal_angle_degrees.max() < 1e-5
