@@ -5263,19 +5263,8 @@ def add_hardware_column(df, columns_order, column_name="Hardware"):
     """
     
     try:
-        try:  # Try to get hardware specifications
-            hardware_specs = get_hardware_specifications()  # Get system specs
-            df[column_name] = (
-                hardware_specs["cpu_model"]
-                + " | Cores: "
-                + str(hardware_specs["cores"])
-                + " | RAM: "
-                + str(hardware_specs["ram_gb"])
-                + " GB | OS: "
-                + hardware_specs["os"]
-            )  # Add hardware specs column
-        except Exception:  # If fetching specs fails
-            df[column_name] = None  # Add column with None values
+        if column_name not in df.columns:
+            df[column_name] = run_metadata.current_hardware(get_hardware_specifications)
 
         if column_name not in columns_order:  # If the hardware column is not already in the order list
             insert_idx = (
@@ -6579,7 +6568,7 @@ def build_classifier_result_entry(model_class, file, execution_mode_str, attack_
     """
 
     try:
-        return result_serialization.build_classifier_result_entry(
+        result = result_serialization.build_classifier_result_entry(
             model_class,
             file,
             execution_mode_str,
@@ -6610,6 +6599,8 @@ def build_classifier_result_entry(model_class, file, execution_mode_str, attack_
             serialize_result_hyperparameters=serialize_result_hyperparameters,
             validate_experiment_runs=validate_experiment_runs,
         )
+        result["Hardware"] = run_metadata.current_hardware(get_hardware_specifications)
+        return result
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)

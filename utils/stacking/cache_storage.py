@@ -668,6 +668,10 @@ def save_cache_result_entry(
             return  # Exit without writing anything
 
         row_dict = flat_rows[0]  # Extract the single flattened row dictionary
+        if "Hardware" not in row_dict:
+            from utils.run_metadata import current_hardware
+
+            row_dict["Hardware"] = current_hardware()
         row_df = _runtime.prepare_cache_dataframe(_runtime.pd.DataFrame([row_dict]), config=config, expected_experiment_run=run_index, source_path=cache_path)  # Normalize the new row to the canonical cache schema
 
         try:  # Merge and persist under one lock spanning the complete read-modify-write transaction.

@@ -465,10 +465,9 @@ def normalize_cache_dataframe(
     if "data_augmentation_enabled" not in normalized_df.columns:  # Add DA flag when absent.
         normalized_df["data_augmentation_enabled"] = False  # Initialize DA flag before row-level resolution.
 
-    # Add cache hardware metadata using final-result semantics.
+    # Missing legacy hardware is unknown, not the host reading the cache.
     if "Hardware" not in normalized_df.columns and "Hardware" in cache_columns:
-        # Populate current hardware metadata for legacy cache rows.
-        normalized_df = add_hardware_column(normalized_df, cache_columns)
+        normalized_df["Hardware"] = None
 
     # Resolve filename-aware run metadata.
     run_index = get_current_experiment_run(config) if expected_experiment_run is None else validate_experiment_runs(expected_experiment_run, "filename experiment_run")

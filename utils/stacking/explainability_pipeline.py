@@ -651,6 +651,9 @@ def generate_combined_importance_report(
                 report_df = report_df.sort_values("average_rank")  # Sort by average rank
 
             report_path = _runtime.os.path.join(output_dir, f"{dataset_name}_{model_name}_combined_importance.csv")  # Build report path
+            from utils.run_metadata import annotate_hardware
+
+            report_df = annotate_hardware(report_df)
             _runtime.generate_csv_and_image(report_df, report_path, is_visualizable=True, index=False)  # Save report CSV and generate PNG image
 
             _runtime.verbose_output(

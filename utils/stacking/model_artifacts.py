@@ -865,6 +865,7 @@ def persist_best_result_artifacts(
     try:  # Publish only a complete and internally consistent bundle.
         _runtime.write_confusion_matrix_artifact_files(temporary_directory, "", raw_matrix, normalized_matrix, class_names, normalized_float_format="%.12g")  # Reuse matrix rendering while preserving established new-best filenames and CSV precision.
         report_frame = _runtime.pd.DataFrame(_runtime.cast(dict, report)).transpose()  # Convert sklearn report mapping into tabular machine-readable form.
+        report_frame["Hardware"] = result_entry.get("Hardware")
         report_frame.to_csv(temporary_directory / "classification_report.csv", index_label="label")  # Persist per-class and aggregate report rows.
         with open(temporary_directory / "classification_report.json", "w", encoding="utf-8") as report_file:  # Open staged JSON report destination.
             _runtime.json.dump(_runtime.normalize_metadata_for_json(report), report_file, indent=2, sort_keys=True, allow_nan=False)  # Persist deterministic JSON report content.

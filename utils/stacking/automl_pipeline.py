@@ -771,6 +771,9 @@ def export_automl_search_history(
             trials_data.append(trial_entry)  # Append to trials data list
 
         df = _runtime.pd.DataFrame(trials_data)  # Convert trials data to DataFrame
+        from utils.run_metadata import annotate_hardware
+
+        df = annotate_hardware(df, column="Report_Hardware")
         output_path = _runtime.os.path.join(output_dir, f"{study_name}_search_history.csv")  # Build output file path
         _runtime.generate_csv_and_image(df, output_path, is_visualizable=True, index=False)  # Save to CSV and generate PNG image
         from utils.stacking.automl_study_metadata import publish_study_trials
