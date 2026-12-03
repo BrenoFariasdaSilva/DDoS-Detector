@@ -187,3 +187,15 @@ def test_wgan_correlation_matrices_preserve_collapse_convention():
     raw = {"classes": [{"class": "A", "correlation_matrices": {"features": ["a", "b"], "reference": [[1,.5],[.5,1]], "generated_diagnostic": [[1,0],[0,0]]}}]}
     result = correlation_analyses(pd.DataFrame(), raw)
     assert len(result) == 3 and result[-1].frame.b.tolist() == [.5, 1.]
+
+
+
+def test_hpo_trial_observation_preserves_legacy_mapping(tmp_path):
+    import json
+    import pickle
+    from utils.hpo_dashboard import ObservedMetrics, publish_trial_observation
+    metrics = pickle.loads(pickle.dumps(ObservedMetrics({"f1_score": 0.0}, "memory_failure")))
+    assert dict(metrics) == {"f1_score": 0.0} and metrics.evaluation_state == "memory_failure"
+    assert publish_trial_observation(tmp_path / "partial.csv", {"trial_hash": "trial", "f1_score": 0.0}, metrics)
+    event = json.loads(next((tmp_path / "Dashboard_Trials").glob("*.json")).read_text())
+    assert event["evaluation_state"] == "memory_failure" and event["f1_score"] == 0.0

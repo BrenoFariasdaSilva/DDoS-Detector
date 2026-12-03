@@ -44,6 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
+from utils.hpo_dashboard import ObservedMetrics, publish_trial_observation
 from utils import notification_context
 from utils import dataset_preprocessing
 from utils import dataset_readers
@@ -1874,7 +1875,7 @@ def evaluate_single_combination(model, model_name, keys, combination, X_train, y
                 verbose_output(f"{BackgroundColors.GREEN}[DEBUG] {BackgroundColors.CYAN}{current_index}/{total_combinations} Combination: Fold [{fold_idx}/{total_folds}] — F1: {BackgroundColors.CYAN}{f1_display}{BackgroundColors.GREEN} Fit: {BackgroundColors.CYAN}{elapsed_fit:.3f}s{BackgroundColors.GREEN} | Predict: {BackgroundColors.CYAN}{elapsed_predict:.3f}s{BackgroundColors.GREEN} | Total: {BackgroundColors.CYAN}{elapsed_fold:.3f}s{Style.RESET_ALL}")  # Log per-fold timing and f1 with fold index for diagnosis of slow combinations
                 
             if len(fold_metrics_list) == 0:  # Verify if all folds failed to produce valid metrics
-                metrics = {"f1_score": 0.0}  # Set fallback metrics with zero F1 when no folds succeeded
+                metrics = ObservedMetrics({"f1_score": 0.0}, "no_valid_folds", 0, total_folds)  # Preserve fallback score
             else:
                 aggregated = {}  # Initialize aggregated metrics dictionary across all valid folds
                 keys_all = set().union(*(d.keys() for d in fold_metrics_list))  # Collect the union of all metric keys present across folds
@@ -1890,19 +1891,19 @@ def evaluate_single_combination(model, model_name, keys, combination, X_train, y
                         except Exception:  # Fall back to first value when mean computation fails
                             aggregated[k] = vals[0]  # Use first available fold value as fallback aggregate
 
-                metrics = aggregated  # Assign aggregated cross-fold metrics as the final metrics for this combination
+                metrics = ObservedMetrics(aggregated, "completed" if len(fold_metrics_list) == total_folds else "partial_folds", len(fold_metrics_list), total_folds)
                 if "f1_score" in metrics:  # Verify if f1_score is present in the aggregated metrics
                     metrics["f1_score"] = metrics.get("f1_score", 0.0) if metrics.get("f1_score") is not None else 0.0  # Ensure f1_score is always a float value and never None
 
         except MemoryError:
             print(f"{BackgroundColors.RED}MemoryError with params {current_params}. Consider reducing dataset size or n_jobs.{Style.RESET_ALL}")  # Log MemoryError with reduction hint
-            metrics = {"f1_score": 0.0}  # Set fallback metrics with zero F1 score on memory failure
+            metrics = ObservedMetrics({"f1_score": 0.0}, "memory_failure")
         except KeyboardInterrupt:
             raise  # Propagate keyboard interrupt without suppression
         except Exception as e:
             print(f"{BackgroundColors.RED}[ERROR] evaluate_single_combination: evaluation failure for {model_name} params {current_params}: {type(e).__name__}: {e}{Style.RESET_ALL}")  # Log the real exception unconditionally regardless of VERBOSE so failures are always visible in logs
             traceback.print_exc()  # Print full traceback to stdout so the exact failing line is recorded in the log file
-            metrics = {"f1_score": 0.0}  # Set fallback metrics with zero F1 score on evaluation failure
+            metrics = ObservedMetrics({"f1_score": 0.0}, "evaluation_failure")
 
         elapsed = time.time() - start_time
         
@@ -2245,7 +2246,7 @@ def run_parallel_evaluation(
             all_results.append(result_entry)  # Append to list
             if csv_path:  # Persist trial to partial cache when a dataset path is available
                 trial_row = build_partial_trial_row(csv_path, model_name, current_params, metrics, elapsed, dataset_name_cfg, feature_set, X_train.shape[0], n_samples_test, X_train.shape[1])  # Build the per-trial cache row with all identification, pipeline config, and metric fields
-                persist_partial_trial_result(csv_path, trial_row)  # Persist the trial result immediately after metrics computation to guarantee recovery on interruption
+                persist_partial_trial_result(csv_path, trial_row, metrics=metrics)  # Preserve cache and publish explicit outcome
 
             best_score, best_params, best_elapsed = update_best_if_improved(metrics, elapsed, current_params, best_score, best_params, best_elapsed, all_results)  # Update best score, params, and elapsed time when the current combination improves on the best seen so far
 
@@ -2487,7 +2488,7 @@ def build_partial_trial_row(csv_path, model_name, current_params, metrics, elaps
         raise
 
 
-def persist_partial_trial_result(csv_path, row_dict):
+def persist_partial_trial_result(csv_path, row_dict, *, metrics=None):
     """
     Append a single trial result row to the per-trial partial cache file.
 
@@ -2506,6 +2507,7 @@ def persist_partial_trial_result(csv_path, row_dict):
                 row_df.to_csv(cache_path, mode="a", header=False, index=False)  # Append row without header to preserve all existing trial rows
             else:  # Create a new partial trial cache file with header when none exists
                 row_df.to_csv(cache_path, mode="w", header=True, index=False)  # Write header and first trial row to the new partial cache file
+            publish_trial_observation(cache_path, row_dict, metrics)
             verbose_output(f"{BackgroundColors.GREEN}[DEBUG] Persisted trial result to partial cache: {BackgroundColors.CYAN}{cache_path}{Style.RESET_ALL}")  # Log persistence confirmation when verbose is active
         except Exception as write_err:  # Handle write failures without aborting the pipeline execution
             print(f"{BackgroundColors.YELLOW}[WARNING] Failed to persist trial to partial cache: {write_err}{Style.RESET_ALL}")  # Warn about persistence failure without propagating the exception
@@ -2844,7 +2846,7 @@ def execute_single_combination(task_tuple):
                     fold_elapsed.append(elapsed_fold)  # Accumulate fold elapsed time alongside metrics
 
             if len(fold_metrics_list) == 0:  # Verify if all folds failed to produce valid metrics
-                metrics = {"f1_score": 0.0}  # Set zero-F1 fallback when no fold succeeded
+                metrics = ObservedMetrics({"f1_score": 0.0}, "no_valid_folds", 0, cv.get_n_splits())  # Preserve fallback score
             else:
                 aggregated = {}  # Initialize aggregated metrics container for cross-fold results
                 keys_all = set().union(*(d.keys() for d in fold_metrics_list))  # Collect the union of all metric keys across all fold results
@@ -2860,19 +2862,19 @@ def execute_single_combination(task_tuple):
                         except Exception:  # Fall back to first value when mean computation fails
                             aggregated[k] = vals[0]  # Use first available fold value as the fallback aggregate
 
-                metrics = aggregated  # Assign aggregated cross-fold metrics as the final evaluation result
+                metrics = ObservedMetrics(aggregated, "completed" if len(fold_metrics_list) == cv.get_n_splits() else "partial_folds", len(fold_metrics_list), cv.get_n_splits())
 
                 if "f1_score" in metrics:  # Verify if f1_score is present in the aggregated metrics dict
                     metrics["f1_score"] = metrics.get("f1_score", 0.0) if metrics.get("f1_score") is not None else 0.0  # Ensure f1_score is always a non-None float value
 
         except MemoryError:
-            metrics = {"f1_score": 0.0}  # Set zero-F1 fallback on memory exhaustion during evaluation
+            metrics = ObservedMetrics({"f1_score": 0.0}, "memory_failure")
         except KeyboardInterrupt:
             raise  # Propagate keyboard interrupt without suppression to allow graceful shutdown
         except Exception as _cv_err:  # Catch any evaluation exception and log it unconditionally before setting the fallback
             print(f"{BackgroundColors.RED}[ERROR] execute_single_combination: evaluation failure for {model_name} params {current_params}: {type(_cv_err).__name__}: {_cv_err}{Style.RESET_ALL}")  # Log the real exception with model name and params so the root cause is always visible
             traceback.print_exc()  # Print full traceback to stdout so the exact failing line is recorded in the log file
-            metrics = {"f1_score": 0.0}  # Set zero-F1 fallback after logging so the pipeline can continue
+            metrics = ObservedMetrics({"f1_score": 0.0}, "evaluation_failure")
 
         elapsed = time.time() - start_time  # Compute total elapsed wall-clock time for this combination
 
@@ -3009,7 +3011,7 @@ def run_parallel_grid_search(
                     all_results.append(result_entry)  # Append result entry to accumulated results list
                     if csv_path:  # Persist trial to partial cache when a dataset path is available
                         trial_row = build_partial_trial_row(csv_path, model_name, current_params, metrics, elapsed, dataset_name_cfg, feature_set, X_train.shape[0], n_samples_test, X_train.shape[1])  # Build the per-trial cache row with all identification, pipeline config, and metric fields
-                        persist_partial_trial_result(csv_path, trial_row)  # Persist the trial result immediately after metrics computation to guarantee recovery on interruption
+                        persist_partial_trial_result(csv_path, trial_row, metrics=metrics)  # Preserve cache and publish explicit outcome
 
                     best_score, best_params, best_elapsed = update_best_if_improved(
                         metrics, elapsed, current_params, best_score, best_params, best_elapsed, all_results
