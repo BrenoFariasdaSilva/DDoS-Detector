@@ -182,3 +182,25 @@ def test_coordinator_last_observed_state_is_grid_scoped():
     views = lifecycle_analyses(pd.DataFrame(rows))
     assert set(views[1].frame.state) == {"computed", "training_started"}
     assert "not current liveness" in views[1].note
+
+
+def test_conversion_source_and_tabular_integrity(tmp_path):
+    import hashlib
+    import json
+    import pandas as pd
+    from utils.conversion_integrity import inspect_source, inspect_output
+    from utils.conversion_metadata import observed_conversion
+
+    source = tmp_path / "input.csv"
+    source.write_bytes(b"a,b\n1,2\n")
+    target = tmp_path / "output.txt"
+    metadata = inspect_source(source)
+    assert metadata["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    observed_conversion(lambda frame, path: frame.to_csv(path, sep="\t", index=False), pd.DataFrame({"a": [1], "b": [2]}), target, source_metadata=metadata)
+    event = json.loads((tmp_path / "output.txt.conversion_meta.json").read_text())["conversion_events"][0]
+    assert event["output_verification"] == "txt_verified"
+    assert event["source_size_bytes"] == source.stat().st_size
+    assert event["rows_preserved_after_cleaning"]
+    link = tmp_path / "link.csv"
+    link.symlink_to(source)
+    assert inspect_output(link)["output_verification"] == "not_regular"

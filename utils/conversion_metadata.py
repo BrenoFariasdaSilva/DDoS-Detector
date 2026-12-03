@@ -9,7 +9,7 @@ from utils.dashboard_metadata import publish_metadata
 from utils.conversion_integrity import inspect_output
 
 
-def observed_conversion(converter, frame, destination):
+def observed_conversion(converter, frame, destination, *, source_metadata=None):
     """Record success/failure and input shape; never suppress a conversion error."""
     path = Path(destination)
     start = time.perf_counter()
@@ -33,6 +33,8 @@ def observed_conversion(converter, frame, destination):
                 if status == "success"
                 else None,
             }
+            if source_metadata is not None:
+                event.update(source_metadata)
             if status == "success":
                 try:
                     event.update(inspect_output(path))

@@ -76,6 +76,7 @@ from colorama import Style  # For coloring the terminal output
 from fastparquet import ParquetFile  # For handling Parquet file format
 from Logger import Logger  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
+from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
 from scipy.io import arff as scipy_arff  # Used to read ARFF files
@@ -1848,17 +1849,18 @@ def process_dataset_file(idx: int, len_dataset_files: int, input_path: str, effe
 
         dir_created = create_destination_if_missing(dest_dir, verify_filepath_exists(dest_dir))  # Verify and create destination directory lazily then update flag using normalized path
         cleaned_path = os.path.join(dest_dir, f"{name}{ext}")  # Path for saving the cleaned file prior to conversion using normalized dest_dir
+        source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
         clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
 
         df = load_dataset(cleaned_path)  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
         if "arff" in needed_targets:  # If ARFF format is required for output after verifies
-            observed_conversion(convert_to_arff, df, os.path.join(str(dest_dir), f"{name}.arff"))  # Convert and save as ARFF format
+            observed_conversion(convert_to_arff, df, os.path.join(str(dest_dir), f"{name}.arff"), source_metadata=source_metadata)  # Convert and save as ARFF format
         if "csv" in needed_targets:  # If CSV format is required for output after verifies
-            observed_conversion(convert_to_csv, df, os.path.join(str(dest_dir), f"{name}.csv"))  # Convert and save as CSV format
+            observed_conversion(convert_to_csv, df, os.path.join(str(dest_dir), f"{name}.csv"), source_metadata=source_metadata)  # Convert and save as CSV format
         if "parquet" in needed_targets:  # If Parquet format is required for output after verifies
-            observed_conversion(convert_to_parquet, df, os.path.join(str(dest_dir), f"{name}.parquet"))  # Convert and save as Parquet format
+            observed_conversion(convert_to_parquet, df, os.path.join(str(dest_dir), f"{name}.parquet"), source_metadata=source_metadata)  # Convert and save as Parquet format
         if "txt" in needed_targets:  # If TXT format is required for output after verifies
-            observed_conversion(convert_to_txt, df, os.path.join(str(dest_dir), f"{name}.txt"))  # Convert and save as TXT format
+            observed_conversion(convert_to_txt, df, os.path.join(str(dest_dir), f"{name}.txt"), source_metadata=source_metadata)  # Convert and save as TXT format
 
         output_paths_str = ", ".join(os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets)  # Build comma-separated relative output paths string for Telegram success notification
         send_telegram_message(TELEGRAM_BOT, f"Converted: {file} | Output formats: {', '.join(needed_targets)} | Output paths: {output_paths_str}")  # Notify successful conversion via Telegram with original filename, output formats, and output paths
@@ -2086,11 +2088,12 @@ def process_single_input_file(idx: int, params: dict) -> None:
 
         dir_created = create_destination_if_missing(dest_dir, verify_filepath_exists(dest_dir))  # Verify and create destination directory lazily then update flag using normalized path
         cleaned_path = os.path.join(dest_dir, f"{name}{ext}")  # Path for saving the cleaned file prior to conversion using normalized dest_dir
+        source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
         clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
 
         df = load_dataset(cleaned_path)  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
 
-        perform_conversions(df, needed_targets, dest_dir, name)  # Perform only the conversions that were detected as necessary
+        perform_conversions(df, needed_targets, dest_dir, name, source_metadata=source_metadata)  # Perform only the conversions that were detected as necessary
         output_paths_str = ", ".join(os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets)  # Build comma-separated relative output paths string for Telegram success notification
         send_telegram_message(TELEGRAM_BOT, f"Converted: {file} | Output formats: {', '.join(needed_targets)} | Output paths: {output_paths_str}")  # Notify successful conversion via Telegram with original filename, output formats, and output paths
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert for per-file failures
@@ -2179,7 +2182,7 @@ def create_destination_if_missing(dest_dir: str, dir_created: bool) -> bool:
         raise  # Re-raise to preserve original failure semantics
 
 
-def perform_conversions(df, formats_list: Optional[list], dest_dir: Optional[str], name: Optional[str]) -> None:
+def perform_conversions(df, formats_list: Optional[list], dest_dir: Optional[str], name: Optional[str], *, source_metadata=None) -> None:
     """
     Convert a DataFrame into the requested output formats and save to destination directory.
 
@@ -2200,16 +2203,16 @@ def perform_conversions(df, formats_list: Optional[list], dest_dir: Optional[str
 
     if "arff" in formats:  # If ARFF format is requested for output
         dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_arff, df, os.path.join(dest_dir_str, f"{name_str}.arff"))  # Convert and save as ARFF format
+        observed_conversion(convert_to_arff, df, os.path.join(dest_dir_str, f"{name_str}.arff"), source_metadata=source_metadata)  # Convert and save as ARFF format
     if "csv" in formats:  # If CSV format is requested for output
         dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_csv, df, os.path.join(dest_dir_str, f"{name_str}.csv"))  # Convert and save as CSV format
+        observed_conversion(convert_to_csv, df, os.path.join(dest_dir_str, f"{name_str}.csv"), source_metadata=source_metadata)  # Convert and save as CSV format
     if "parquet" in formats:  # If Parquet format is requested for output
         dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_parquet, df, os.path.join(dest_dir_str, f"{name_str}.parquet"))  # Convert and save as Parquet format
+        observed_conversion(convert_to_parquet, df, os.path.join(dest_dir_str, f"{name_str}.parquet"), source_metadata=source_metadata)  # Convert and save as Parquet format
     if "txt" in formats:  # If TXT format is requested for output
         dir_created = create_destination_if_missing(dest_dir_str, dir_created)  # Verify and create destination directory lazily then update flag
-        observed_conversion(convert_to_txt, df, os.path.join(dest_dir_str, f"{name_str}.txt"))  # Convert and save as TXT format
+        observed_conversion(convert_to_txt, df, os.path.join(dest_dir_str, f"{name_str}.txt"), source_metadata=source_metadata)  # Convert and save as TXT format
 
 
 def batch_convert(input_directory=None, output_directory=None, formats=None):
