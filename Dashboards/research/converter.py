@@ -3,6 +3,7 @@
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
+from Dashboards.research.metric_validation import valid_metric
 
 
 def conversion_analyses(frame, raw=None):
@@ -41,7 +42,7 @@ def conversion_analyses(frame, raw=None):
         data.columns
     ):
         checked = data[
-            data.output_verification.isin(["csv_verified", "parquet_metadata_verified"])
+            data.output_verification.isin(["csv_verified", "txt_verified", "parquet_metadata_verified"])
         ].copy()
         if not checked.empty:
             checked["row_delta_after_cleaning"] = pd.to_numeric(
@@ -69,4 +70,14 @@ def conversion_analyses(frame, raw=None):
                 "events",
             )
         )
+    if {"source_size_bytes", "output_size_bytes"}.issubset(data.columns):
+        size = data.copy()
+        for column in ("source_size_bytes", "output_size_bytes"):
+            size[column] = size[column].map(lambda value: valid_metric(column, value))
+        size = size[(size.source_size_bytes > 0) & (size.output_size_bytes >= 0)].copy()
+        if not size.empty:
+            size["output_to_source_byte_ratio"] = size.output_size_bytes / size.source_size_bytes
+            result.append(Analysis("Output to pre-cleaning source byte ratio", size, "format", "output_to_source_byte_ratio", "box", note="Observed byte-size ratio, not lossless compression or proof that source bytes were unchanged during cleaning."))
+    if "source_fingerprint_state" in data:
+        result.append(Analysis("Source fingerprint coverage", data.groupby("source_fingerprint_state").size().rename("events").reset_index(), "source_fingerprint_state", "events"))
     return result
