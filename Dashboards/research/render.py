@@ -6,6 +6,7 @@ import streamlit as st
 from Dashboards.analytics import export_csv
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.exports import figure_bytes, latex_table
+from Dashboards.research.pagination import page_slice, plot_sample
 
 
 def render_analyses(analyses: list[Analysis], key: str) -> None:
@@ -20,12 +21,20 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
     if analysis.note:
         st.caption(analysis.note)
     frame = analysis.frame
-    st.dataframe(frame, width="stretch")
+    page_size = 1000
+    if len(frame) > page_size:
+        pages = (len(frame) + page_size - 1) // page_size
+        page = st.number_input("Analytical table page", 1, pages, key=f"page-{key}-{selected}")
+        st.caption(f"Page {page} of {pages}; exports contain the full analytical table.")
+        st.dataframe(page_slice(frame, page, page_size), width="stretch")
+    else:
+        st.dataframe(frame, width="stretch")
     if analysis.x and analysis.y and {analysis.x, analysis.y}.issubset(frame.columns):
-        data = frame.head(st.session_state.get("research_plot_rows", 5000))
+        data = frame if analysis.chart == "heatmap" else plot_sample(
+            frame, st.session_state.get("research_plot_rows", 5000))
         if len(frame) > len(data):
             st.warning(
-                f"Chart shows the first {len(data):,} analytical rows; table is not sampled further."
+                f"Chart shows {len(data):,} evenly spaced analytical rows; exports remain complete."
             )
         builder = {
             "bar": px.bar,

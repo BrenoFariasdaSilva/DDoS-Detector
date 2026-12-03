@@ -99,3 +99,11 @@ def test_pareto_matches_brute_force():
         expected = [not any(x <= a and y >= b and (x < a or y > b)
                             for x, y in zip(cost, quality)) for a, b in zip(cost, quality)]
         assert nondominated(cost, quality) == expected
+
+
+def test_pagination_and_sampling_preserve_endpoints():
+    from Dashboards.research.pagination import page_slice, plot_sample
+
+    frame = pd.DataFrame({"step": range(50001)})
+    assert page_slice(frame, 51, 1000).step.tolist() == [50000]
+    assert plot_sample(frame, 5).step.tolist() == [0, 12500, 25000, 37500, 50000]
