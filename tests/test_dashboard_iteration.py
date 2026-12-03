@@ -444,8 +444,9 @@ def test_friedman_requires_identical_complete_runs(monkeypatch):
         friedman.stats, "level", lambda row, dimension: row["classifier"]
     )
     output = friedman.friedman_analyses(pd.DataFrame())
-    assert len(output) == 2
+    assert len(output) == 3
     assert output[0].frame.mean_rank.tolist() == [3, 2, 1]
+    assert output[1].chart == "critical_difference"
     rows.pop()
     assert friedman.friedman_analyses(pd.DataFrame()) == []
 
