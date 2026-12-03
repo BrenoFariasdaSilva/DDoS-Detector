@@ -24,7 +24,7 @@ def cache_row(run, ratio, score, model='RF'):
     identity = ['separate_files', source, mode, str(ratio), 'None', 'default', 'Full Features', model]
     return dict(experiment_run=run, identity=json.dumps(identity), dataset='dataset', execution_mode='separate_files',
                 cv_method='split', n_samples_test=100, model_name=model, model=model, classifier_type='Individual',
-                feature_set='Full Features', experiment_mode=mode, augmentation_ratio=ratio,
+                feature_set='Full Features', experiment_mode=mode, augmentation_ratio=ratio, hyperparameter_mode='Default Hyperparameters', Hardware='CPU | Cores: 12 | RAM: 62 GB | OS: Linux',
                 weighted_f1_score=score, accuracy=score, elapsed_time_s=10)
 
 
@@ -61,6 +61,23 @@ def test_reports_use_all_cached_runs_and_do_not_touch_cache(tmp_path):
     assert result["files"] == 35
     assert {p.name: p.read_bytes() for p in cache.iterdir()} == before
     rows = read_csv(root / 'Within_Runs' / 'Observations.csv')
+    from Dashboards.catalog import discover
+    from Dashboards.provenance import verified_member
+    from Dashboards.readers import parse_artifact_table
+    from Dashboards.research.identity import canonical_observations
+    from Dashboards.research.runtime_coverage import runtime_coverage
+    from Dashboards.research.hardware import normalize_hardware
+    observations = next(item for item in discover(tmp_path).artifacts if item.path.endswith("/Within_Runs/Observations.csv"))
+    manifest = "Stacking/Statistics/Manifest.csv"
+    table = parse_artifact_table(verified_member(tmp_path, manifest, observations.path), observations.path)
+    frame = pd.DataFrame(table.rows, columns=table.columns)
+    assert len(canonical_observations(frame)) == 5
+    record = rows[0]
+    identity = json.loads(record["cache_identity"])
+    plan_record = dict(cache_family=record["cache_family"], experiment_run=int(record["experiment_run"]), cache_identity=identity)
+    plan = dict(schema_version=1, plan_kind="runtime_stacking_plan", cache_family=record["cache_family"], experiment_run=int(record["experiment_run"]), execution_mode=identity[0], records=[plan_record])
+    assert runtime_coverage(plan, frame, "Stacking/Dashboard_Plans/p.plan_meta.json", observations.path).status.tolist() == ["completed"]
+    assert normalize_hardware("CPU | Cores: 12 | RAM: 62 GB | OS: Linux")["cores"] == 12
     assert {row['experiment_run'] for row in rows} == {'1', '2', '7'}
     assert len(read_csv(root / 'Across_Runs' / 'Run_Metrics.csv')) == 3
     assert len(read_csv(root / 'Across_Runs' / 'Run_Deltas.csv')) == 2
