@@ -109,3 +109,13 @@ def test_unknown_stacking_csv_is_not_scientific(tmp_path):
     assert discover(tmp_path).artifacts[0].kind == "unrecognized_csv"
     path.write_text("accuracy\n0.9\n")
     assert discover(tmp_path).artifacts[0].kind == "csv"
+
+
+def test_full_cohort_summary_exceeds_preview():
+    from Dashboards.research.full_summary import grouped_full_summary
+    content = b"model,weighted_f1_score\n" + b"RF,0.8\n" * 50001 + b"LR,0.5\nLR,1.5\n"
+    result = grouped_full_summary(content, "report.csv", "weighted_f1_score", group_by=["model"])
+    assert result[0]["valid"] == 50001
+    assert result[1]["mean"] == 0.5 and result[1]["missing_or_invalid"] == 1
+    with pytest.raises(ValueError, match="budget"):
+        grouped_full_summary(content, "report.csv", "weighted_f1_score", group_by=["model"], max_groups=1)

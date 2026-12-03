@@ -15,7 +15,7 @@ from Dashboards.provenance import verified_member
 from Dashboards.profiles import METRIC_NOTES, PROFILES
 from Dashboards.research.registry import analyze, analysis_providers
 from Dashboards.research.filtering import select_observations, scientific_frame
-from Dashboards.research.full_summary import full_metric_summary
+from Dashboards.research.full_summary import grouped_full_summary
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
 from Dashboards.table_cache import cached_table
@@ -429,6 +429,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 table.columns,
                 key=f"full-metric-{artifact.path}",
             )
+            group_by = st.multiselect("Group complete report by", [name for name in table.columns if name != metric], max_selections=4, key=f"full-group-{artifact.path}")
             if st.button(
                 "Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"
             ):
@@ -442,14 +443,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 )
                 st.dataframe(
                     pd.DataFrame(
-                        [
-                            full_metric_summary(
-                                content,
-                                artifact.path,
-                                metric,
-                                producer=artifact.producer,
-                            )
-                        ]
+                        grouped_full_summary(content, artifact.path, metric, producer=artifact.producer, group_by=group_by)
                     )
                 )
         else:
