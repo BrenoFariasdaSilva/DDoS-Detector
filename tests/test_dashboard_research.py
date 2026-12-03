@@ -115,3 +115,11 @@ def test_pareto_retains_ties_and_excludes_dominated():
     from results_dashboard.research.pareto import nondominated
 
     assert nondominated([1, 1, 1, 2, 3], [0.8, 0.8, 0.7, 0.8, 0.9]) == [True, True, False, False, True]
+
+
+def test_ga_history_preserves_unequal_lengths():
+    import pandas as pd
+    from results_dashboard.research.ga import ga_analyses
+
+    charts = ga_analyses(pd.DataFrame(), {"history_data": {"best_f1": [0.8, 0.9], "diversity": [0.5]}})
+    assert [len(chart.frame) for chart in charts] == [2, 1]

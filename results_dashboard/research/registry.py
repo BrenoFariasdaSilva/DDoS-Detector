@@ -5,6 +5,7 @@ from results_dashboard.research.contracts import Analyzer
 from results_dashboard.research.descriptor import descriptor_analyses
 from results_dashboard.research.extra_trees import extra_trees_analyses
 from results_dashboard.research.features import feature_analyses
+from results_dashboard.research.ga import ga_analyses
 from results_dashboard.research.hpo import hpo_analyses
 from results_dashboard.research.pareto import pareto_analyses
 from results_dashboard.research.pca import pca_analyses
@@ -13,7 +14,7 @@ from results_dashboard.research.stacking import stacking_analyses
 
 ANALYZERS: dict[str, tuple[Analyzer, ...]] = {}
 ANALYZERS["descriptor"] = (*ANALYZERS.get("descriptor", ()), descriptor_analyses)
-ANALYZERS["ga"] = (*ANALYZERS.get("ga", ()), feature_analyses)
+ANALYZERS["ga"] = (feature_analyses, ga_analyses)
 ANALYZERS["rfe"] = (*ANALYZERS.get("rfe", ()), feature_analyses)
 ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), feature_analyses)
 ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), extra_trees_analyses)
