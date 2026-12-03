@@ -30,6 +30,7 @@ OUTPUT_ROOTS = {
 
 PRODUCER_MARKERS = (
     ("stacking", "stacking"),
+    ("automl", "stacking"),
     ("hyperparameter_optimization", "hpo"),
     ("classifiers_hyperparameters", "hpo"),
     ("genetic_algorithm", "ga"),
@@ -58,6 +59,7 @@ JSON_MARKERS = (
     "class_label_mapping",
     "experiment_metrics_metadata",
     "summary",
+    "best_config",
     "_meta",
 )
 

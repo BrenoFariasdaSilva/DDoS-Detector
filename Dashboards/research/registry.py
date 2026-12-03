@@ -1,6 +1,7 @@
 """Register research transformations independently of navigation."""
 
 from Dashboards.research.classification import classification_analyses
+from Dashboards.research.automl import automl_analyses
 from Dashboards.research.contracts import Analyzer
 from Dashboards.research.converter import conversion_analyses
 from Dashboards.research.descriptor import descriptor_analyses
@@ -30,6 +31,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
         repeated_analyses,
         repeated_pareto_analyses,
         classification_analyses,
+        automl_analyses,
         pareto_analyses,
         statistical_analyses,
     ),

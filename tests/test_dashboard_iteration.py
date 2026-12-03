@@ -143,3 +143,13 @@ def test_raw_matrix_class_failure_counts():
     report = classification_analyses(frame)[1].frame
     assert report.false_negatives.tolist() == [2, 3]
     assert report.false_positives.tolist() == [3, 2]
+
+
+def test_native_automl_configuration_discovery_and_composition():
+    from Dashboards.catalog import classify
+    from Dashboards.research.automl import automl_analyses
+
+    assert classify("D/Feature_Analysis/AutoML/AutoML_Results.csv") == ("stacking", "D", "csv")
+    assert classify("D/Stacking/AutoML_best_config.json")[2] == "json"
+    config = {"best_stacking_config": {"base_learners": ["RF", "LR"], "meta_learner": "RF"}}
+    assert automl_analyses(pd.DataFrame(), config)[0].frame.base_learner.tolist() == ["RF", "LR"]
