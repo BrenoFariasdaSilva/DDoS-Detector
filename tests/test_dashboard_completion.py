@@ -153,9 +153,8 @@ def test_coordinator_journal_uses_native_task_and_cache_identity(tmp_path):
     from types import SimpleNamespace
     import json
     from utils.stacking.coordinator_journal import CoordinatorJournal
-    from utils.stacking.run_metrics import build_experiment_run_filename
 
-    cache = tmp_path / "Stacking/Cache_Results" / build_experiment_run_filename("D-Stacking_Classifiers_Results.csv", 1)
+    cache = tmp_path / "Stacking/Cache_Results" / "D-Stacking_Classifiers_Results_Run_1.csv"
     cache.parent.mkdir(parents=True)
     identity = ["combined_files", "Original Combined Files", "original_only", "None", "None", "default", "full", "RF"]
     runtime = SimpleNamespace(get_cache_file_path=lambda *args, **kwargs: cache, build_resume_cache_key=lambda *args: tuple(identity))

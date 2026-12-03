@@ -42,7 +42,7 @@ class CoordinatorJournal:
                     return False
                 directory.mkdir(exist_ok=True)
                 self._scope = (scope, directory)
-            (family, run), directory = self._scope
+            (family, run, _primary), directory = self._scope
             if task["experiment_run"] != run:
                 return False
             identity = runtime.build_resume_cache_key(
