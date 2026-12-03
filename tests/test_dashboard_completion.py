@@ -332,3 +332,17 @@ def test_rfe_native_fold_export(tmp_path):
     raw = json.loads(next(tmp_path.glob("*.rfe_folds_meta.json")).read_text())
     assert raw["folds"][1]["weighted_f1_score"] == .9
     assert raw["random_state"] == 42
+
+
+def test_rfe_fold_analytics_preserve_support(tmp_path):
+    import json
+    import pandas as pd
+    from utils.rfe_dashboard import publish_fold_observations
+    from Dashboards.research.rfe_folds import fold_analyses
+
+    metrics = [[.8, .8, .8, .8, .2, .2, 5, 1], [.9, .9, .9, .9, .1, .1, 4, 1]]
+    assert publish_fold_observations(tmp_path / "rfe.csv", ["a", "b"], metrics, [[1, 2], [2, 1]], [[1, 0], [0, 1]], 42, 1, 5)
+    raw = json.loads(next(tmp_path.glob("*.rfe_folds_meta.json")).read_text())
+    result = fold_analyses(pd.DataFrame(), raw)
+    assert result[-1].frame.selected_fraction.tolist() == [.5, .5]
+    assert result[1].frame.weighted_f1_score.tolist() == [.8, .9]

@@ -12,6 +12,7 @@ from Dashboards.research.extra_trees import extra_trees_analyses
 from Dashboards.research.features import feature_analyses
 from Dashboards.research.ranking_stability import ranking_stability_analyses
 from Dashboards.research.rank_comparisons import selection_size_analyses
+from Dashboards.research.rfe_folds import fold_analyses
 from Dashboards.research.ga import ga_analyses
 from Dashboards.research.ga_population import population_analyses
 from Dashboards.research.hpo import hpo_analyses
@@ -34,7 +35,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "converter": (conversion_analyses,),
     "descriptor": (descriptor_analyses, compatibility_analyses, feature_universe_analyses, class_drift_analyses),
     "ga": (feature_analyses, ga_analyses, population_analyses),
-    "rfe": (feature_analyses, ranking_stability_analyses, selection_size_analyses),
+    "rfe": (feature_analyses, ranking_stability_analyses, selection_size_analyses, fold_analyses),
     "extra_trees": (feature_analyses, extra_trees_analyses),
     "hpo": (hpo_analyses, trial_state_analyses),
     "pca": (pca_analyses, loading_analyses),
@@ -95,6 +96,8 @@ def analysis_providers(producer, frame=None, raw=None):
         and ("evaluation_state" in raw or raw.get("search_method") == "grid")
     ):
         preferred = trial_state_analyses
+    elif producer == "rfe" and isinstance(raw, dict) and "folds" in raw:
+        preferred = fold_analyses
     elif producer == "ga" and isinstance(raw, dict) and "population_count" in raw:
         preferred = population_analyses
     elif producer == "ga" and (isinstance(raw, dict) or "mask" in columns):
