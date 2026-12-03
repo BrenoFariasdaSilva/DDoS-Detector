@@ -312,3 +312,12 @@ def test_synthetic_utility_joins_digest_not_filename():
     assert utility_analyses({"quality.json": quality}, {"same-name.json": {**result, "source": {**key, "sha256": "b" * 64}}}) == []
     with pytest.raises(ValueError, match="ambiguous"):
         utility_analyses({"a": quality, "b": {**quality, "event_id": "q2"}}, {"e": result})
+
+
+def test_ga_evolution_preserves_generation_events():
+    from Dashboards.research.ga_evolution import generation_evolution
+
+    raw = {"state_id": "s", "event_id": "e", "generation": 1, "population_count": 2, "members": [{"mask": "10", "selected_count": 1, "f1_score": .7, "pareto_optimal": True}, {"mask": "11", "selected_count": 2, "f1_score": .6, "pareto_optimal": False}]}
+    result = generation_evolution({"one": raw, "two": {**raw, "generation": 2, "event_id": "e2"}})
+    assert result[0].frame.generation.tolist() == [1, 2]
+    assert result[1].frame.selected_fraction.tolist() == [1., .5, 1., .5]

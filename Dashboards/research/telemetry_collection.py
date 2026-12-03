@@ -5,6 +5,7 @@ import pandas as pd
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.hpo_states import trial_state_analyses
 from Dashboards.research.lifecycle import lifecycle_analyses
+from Dashboards.research.ga_evolution import generation_evolution
 
 
 def telemetry_collection(documents, kind):
@@ -69,4 +70,4 @@ def telemetry_collection(documents, kind):
                     "state_id",
                 )
             )
-    return output
+    return output + generation_evolution(documents)
