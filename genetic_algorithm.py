@@ -110,7 +110,7 @@ from deap import algorithms, base, creator, tools  # For the genetic algorithm
 from dotenv import dotenv_values  # Import dotenv parser
 from functools import lru_cache, partial  # For creating partial functions
 from joblib import dump, load  # For exporting and importing models
-from Logger import Logger  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
 from sklearn.ensemble import RandomForestClassifier  # For the machine learning model
 from sklearn.metrics import (  # For model evaluation
@@ -123,7 +123,7 @@ from sklearn.metrics import (  # For model evaluation
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For splitting the dataset and cross-validation
 from sklearn.preprocessing import StandardScaler  # For feature scaling
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For Telegram notifications
-from tqdm import tqdm  # For progress bars
+from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import Any, Callable, Union, cast  # For type hints
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -690,7 +690,7 @@ def initialize_logger(config):
         logs_dir = config["paths"]["logs_dir"]  # Get logs directory from config
         log_file = f"{logs_dir}/{Path(__file__).stem}.log"  # Construct log file path
 
-        logger_instance = Logger(log_file, clean=True)  # Create logger instance
+        logger_instance = Logger(log_file, clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create logger instance
         runtime_logging.redirect_streams(logger_instance, sys)
 
         return logger_instance  # Return logger instance
