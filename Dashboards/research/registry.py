@@ -23,6 +23,7 @@ from Dashboards.research.wgan_correlations import correlation_analyses
 from Dashboards.research.statistical import statistical_analyses
 from Dashboards.research.friedman import friedman_analyses
 from Dashboards.research.stacking import stacking_analyses
+from Dashboards.research.lifecycle import lifecycle_analyses
 from Dashboards.research.repeated import repeated_analyses
 from Dashboards.research.repeated_pareto import repeated_pareto_analyses
 
@@ -45,6 +46,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
         pareto_analyses,
         statistical_analyses,
         friedman_analyses,
+        lifecycle_analyses,
     ),
 }
 
@@ -62,7 +64,9 @@ def analysis_providers(producer, frame=None, raw=None):
         ):
             preferred = classification_analyses
         if isinstance(raw, dict):
-            if "best_stacking_config" in raw:
+            if raw.get("event_kind") == "stacking_cache_persistence":
+                preferred = lifecycle_analyses
+            elif "best_stacking_config" in raw:
                 preferred = automl_analyses
             elif "per_class" in raw or any(
                 isinstance(value, dict) and "f1-score" in value

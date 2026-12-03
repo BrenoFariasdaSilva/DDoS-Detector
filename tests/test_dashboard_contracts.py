@@ -209,3 +209,22 @@ def test_metric_relationships_respects_domain_and_confidence():
     assert result[0].frame.observations.tolist() == [3,4]
     assert result[1].frame.iloc[0].pair_count == 3
     assert result[1].frame.iloc[0].spearman == 1
+
+
+
+
+def test_cache_event_native_scope(tmp_path):
+    from types import SimpleNamespace
+    from utils.stacking.dashboard_events import publish_cache_event
+    from Dashboards.catalog import discover
+    from Dashboards.research.lifecycle import lifecycle_analyses
+    import json
+    cache = tmp_path / "D" / "Stacking" / "Cache_Results"
+    cache.mkdir(parents=True)
+    runtime = SimpleNamespace(get_current_experiment_run=lambda config: 1, get_cache_file_path=lambda reference, config: str(cache / "data_Run_1.csv"))
+    identity = ["separate_files", "Original", "original_only", "0", "None", "default", "full", "RF"]
+    assert publish_cache_event(runtime, "data.csv", {}, identity, "persistence_verified")
+    artifact = discover(tmp_path).artifacts[0]
+    assert artifact.path.endswith(".lifecycle_meta.json")
+    event = json.loads((tmp_path / artifact.path).read_text())
+    assert lifecycle_analyses(pd.DataFrame(), event)[0].frame.state.tolist() == ["persistence_verified"]
