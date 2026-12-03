@@ -9,7 +9,9 @@ def create_fixtures(root: Path) -> None:
     """Create deterministic, explicitly synthetic observations outside production data."""
     csv_files = {
         "Explainability/combined_files/Example/Run_1/Full/RF/data_RF_combined_importance.csv": [
-            ["feature", "shap_importance", "permutation_importance_mean"], ["a", 0.5, 0.2], ["b", 0.3, 0.1],
+            ["feature", "shap_importance", "permutation_importance_mean"],
+            ["a", 0.5, 0.2],
+            ["b", 0.3, 0.1],
         ],
         "Example/Converted/data.csv": [["feature", "label"], [1, "Benign"]],
         "Example/Dataset_Description/data_description.csv": [
@@ -71,7 +73,14 @@ def create_fixtures(root: Path) -> None:
         with path.open("w", encoding="utf-8", newline="") as stream:
             csv.writer(stream).writerows(rows)
     json_files = {
-        "Example/Classifiers_Hyperparameters/Dashboard_Trials/example.trial_meta.json": {"schema_version": 1, "event_id": "example", "trial_hash": "hash", "evaluation_state": "completed", "expected_folds": 10, "valid_folds": 10},
+        "Example/Classifiers_Hyperparameters/Dashboard_Trials/example.trial_meta.json": {
+            "schema_version": 1,
+            "event_id": "example",
+            "trial_hash": "hash",
+            "evaluation_state": "completed",
+            "expected_folds": 10,
+            "valid_folds": 10,
+        },
         "Example/Data_Augmentation/Checkpoints/model_metrics_history.json": {
             "steps": [1, 2],
             "loss_D": [2, 1],

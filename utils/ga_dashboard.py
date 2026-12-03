@@ -16,7 +16,11 @@ def population_snapshot(population, batch):
         return None
     members = []
     for individual in population:
-        if len(individual) != width or not individual.fitness.valid or len(individual.fitness.values) < 2:
+        if (
+            len(individual) != width
+            or not individual.fitness.valid
+            or len(individual.fitness.values) < 2
+        ):
             return None
         mask = list(individual)
         if any(value not in (0, 1) for value in mask):
@@ -25,7 +29,13 @@ def population_snapshot(population, batch):
         count = sum(int(value) for value in mask)
         if not math.isfinite(f1) or not 0 <= f1 <= 1 or cost != -count:
             return None
-        members.append({"mask": "".join(str(int(value)) for value in mask), "f1_score": f1, "selected_count": count})
+        members.append(
+            {
+                "mask": "".join(str(int(value)) for value in mask),
+                "f1_score": f1,
+                "selected_count": count,
+            }
+        )
     best_by_cost = {}
     for member in members:
         cost = member["selected_count"]
@@ -37,12 +47,22 @@ def population_snapshot(population, batch):
             frontier.add((cost, score))
             best = score
     for member in members:
-        member["pareto_optimal"] = (member["selected_count"], member["f1_score"]) in frontier
+        member["pareto_optimal"] = (
+            member["selected_count"],
+            member["f1_score"],
+        ) in frontier
     counts = [sum(member["mask"][i] == "1" for member in members) for i in range(width)]
-    return {"population_count": len(members), "members": members, "feature_selection_counts": counts, "evaluation_batch": batch}
+    return {
+        "population_count": len(members),
+        "members": members,
+        "feature_selection_counts": counts,
+        "evaluation_batch": batch,
+    }
 
 
-def publish_generation(output_dir, state_id, generation, expected, run, population, batch):
+def publish_generation(
+    output_dir, state_id, generation, expected, run, population, batch
+):
     """Never interrupt GA for metadata. Each publication has a distinct event ID."""
     try:
         snapshot = population_snapshot(population, batch)
@@ -51,6 +71,17 @@ def publish_generation(output_dir, state_id, generation, expected, run, populati
         directory = Path(output_dir) / "ga_dashboard" / str(state_id)
         directory.mkdir(parents=True, exist_ok=True)
         event_id = uuid4().hex
-        return publish_metadata(directory / f"{generation}-{event_id}.population_meta.json", {"schema_version": 1, "state_id": str(state_id), "event_id": event_id, "generation": int(generation), "configured_generations": int(expected), "run": run, **snapshot})
+        return publish_metadata(
+            directory / f"{generation}-{event_id}.population_meta.json",
+            {
+                "schema_version": 1,
+                "state_id": str(state_id),
+                "event_id": event_id,
+                "generation": int(generation),
+                "configured_generations": int(expected),
+                "run": run,
+                **snapshot,
+            },
+        )
     except Exception:
         return False

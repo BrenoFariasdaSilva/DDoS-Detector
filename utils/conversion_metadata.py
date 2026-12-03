@@ -37,8 +37,12 @@ def observed_conversion(converter, frame, destination):
                 try:
                     event.update(inspect_output(path))
                     if "output_rows" in event:
-                        event["rows_preserved_after_cleaning"] = event["output_rows"] == event["input_rows_after_cleaning"]
-                        event["column_names_preserved"] = event["output_columns"] == event["input_columns"]
+                        event["rows_preserved_after_cleaning"] = (
+                            event["output_rows"] == event["input_rows_after_cleaning"]
+                        )
+                        event["column_names_preserved"] = (
+                            event["output_columns"] == event["input_columns"]
+                        )
                 except Exception:
                     event["output_verification"] = "unavailable_or_invalid"
             # Unique event files avoid read-modify-write races between converters.

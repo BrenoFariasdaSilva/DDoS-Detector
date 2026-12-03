@@ -30,7 +30,10 @@ def numeric_series(frame: pd.DataFrame) -> dict[str, pd.Series]:
     """Discover finite numeric observations without imputing blanks."""
     output = {}
     for column in frame.columns:
-        values = pd.to_numeric(frame[column].map(lambda value: metric_number(str(column), value)), errors="coerce")
+        values = pd.to_numeric(
+            frame[column].map(lambda value: metric_number(str(column), value)),
+            errors="coerce",
+        )
         if values.notna().any():
             output[str(column)] = values
     return output

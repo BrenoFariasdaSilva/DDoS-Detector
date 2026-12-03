@@ -351,13 +351,24 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
 
     st.subheader("Data explorer")
 
-    display_columns = st.multiselect("Explorer columns", list(frame.columns), default=list(frame.columns))
+    display_columns = st.multiselect(
+        "Explorer columns", list(frame.columns), default=list(frame.columns)
+    )
     if display_columns:
         size = 1000
         pages = max(1, (len(frame) + size - 1) // size)
-        page = st.number_input("Explorer page", min_value=1, max_value=pages, value=1) if pages > 1 else 1
-        st.dataframe(frame.loc[:, display_columns].iloc[(page - 1) * size:page * size], width="stretch")
-    st.caption("Column selection and pagination affect display only; download includes the entire filtered loaded table.")
+        page = (
+            st.number_input("Explorer page", min_value=1, max_value=pages, value=1)
+            if pages > 1
+            else 1
+        )
+        st.dataframe(
+            frame.loc[:, display_columns].iloc[(page - 1) * size : page * size],
+            width="stretch",
+        )
+    st.caption(
+        "Column selection and pagination affect display only; download includes the entire filtered loaded table."
+    )
 
     st.download_button(
         "Download filtered CSV",
@@ -420,7 +431,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
 
-        full = normalize_frame(pd.DataFrame(table.rows, columns=table.columns), artifact.producer)
+        full = normalize_frame(
+            pd.DataFrame(table.rows, columns=table.columns), artifact.producer
+        )
         frame = filter_frame(
             full,
             PROFILES[artifact.producer].dimensions,
@@ -435,7 +448,12 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 table.columns,
                 key=f"full-metric-{artifact.path}",
             )
-            group_by = st.multiselect("Group complete report by", [name for name in table.columns if name != metric], max_selections=4, key=f"full-group-{artifact.path}")
+            group_by = st.multiselect(
+                "Group complete report by",
+                [name for name in table.columns if name != metric],
+                max_selections=4,
+                key=f"full-group-{artifact.path}",
+            )
             if st.button(
                 "Summarize entire bounded artifact", key=f"full-summary-{artifact.path}"
             ):
@@ -449,13 +467,21 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 )
                 st.dataframe(
                     pd.DataFrame(
-                        grouped_full_summary(content, artifact.path, metric, producer=artifact.producer, group_by=group_by)
+                        grouped_full_summary(
+                            content,
+                            artifact.path,
+                            metric,
+                            producer=artifact.producer,
+                            group_by=group_by,
+                        )
                     )
                 )
         else:
             scientific = scientific_frame(full, frame)
             if scientific is full and len(frame) != len(full):
-                st.caption("Ranking/matrix scientific analysis retains complete artifact context; filters affect the explorer only.")
+                st.caption(
+                    "Ranking/matrix scientific analysis retains complete artifact context; filters affect the explorer only."
+                )
             render_provider(
                 artifact,
                 scientific,
@@ -508,7 +534,10 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
     elif artifact.kind == "jsonl":
         from Dashboards.research.watcher import watcher_analyses
 
-        render_analyses(watcher_analyses(read_bytes(root, artifact.path), Path(artifact.path).name), artifact.path)
+        render_analyses(
+            watcher_analyses(read_bytes(root, artifact.path), Path(artifact.path).name),
+            artifact.path,
+        )
 
     elif artifact.kind == "sqlite":
         records, truncated = read_fitness(root, artifact.path)
@@ -526,7 +555,9 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         )
 
     elif artifact.kind == "unrecognized_csv":
-        st.warning("Unrecognized Stacking CSV schema; scientific analytics withheld. Inspect producer schema before use.")
+        st.warning(
+            "Unrecognized Stacking CSV schema; scientific analytics withheld. Inspect producer schema before use."
+        )
     else:
         st.info("Raw dataset contents are intentionally not loaded.")
 

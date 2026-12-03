@@ -8,10 +8,20 @@ from Dashboards.analytics import finite_number
 
 def consistent_identity(row, identity):
     """Reject contradictions while allowing unavailable historical metadata."""
-    for index, name in ((0, "execution_mode"), (1, "data_source"), (2, "experiment_mode"), (5, "hyperparameter_mode"), (6, "feature_set"), (7, "model_name")):
+    for index, name in (
+        (0, "execution_mode"),
+        (1, "data_source"),
+        (2, "experiment_mode"),
+        (5, "hyperparameter_mode"),
+        (6, "feature_set"),
+        (7, "model_name"),
+    ):
         value = text(row.get(name))
         if name == "hyperparameter_mode":
-            value = {"Default Hyperparameters": "default", "Optimized Hyperparameters": "optimized"}.get(value, value)
+            value = {
+                "Default Hyperparameters": "default",
+                "Optimized Hyperparameters": "optimized",
+            }.get(value, value)
         if value and value != identity[index]:
             return False
     ratio = text(row.get("augmentation_ratio"))
@@ -26,7 +36,11 @@ def consistent_identity(row, identity):
             if actual == [] and identity[4] in {"None", "", "null"}:
                 return True
             expected = json.loads(identity[4])
-            if not isinstance(actual, list) or not isinstance(expected, list) or sorted(map(str, actual)) != sorted(map(str, expected)):
+            if (
+                not isinstance(actual, list)
+                or not isinstance(expected, list)
+                or sorted(map(str, actual)) != sorted(map(str, expected))
+            ):
                 return False
         except (ValueError, TypeError):
             return False

@@ -40,18 +40,35 @@ class Moments:
 
     def summary(self):
         if not math.isfinite(self.mean) or not math.isfinite(self.m2):
-            raise ArtifactError("Numerical range exceeds floating-point aggregation capacity")
-        return {"rows": self.rows, "valid": self.valid,
-                "missing_or_invalid": self.rows - self.valid,
-                "mean": self.mean if self.valid else None,
-                "sample_sd": math.sqrt(max(0, self.m2) / (self.valid - 1)) if self.valid > 1 else None,
-                "minimum": self.minimum, "maximum": self.maximum}
+            raise ArtifactError(
+                "Numerical range exceeds floating-point aggregation capacity"
+            )
+        return {
+            "rows": self.rows,
+            "valid": self.valid,
+            "missing_or_invalid": self.rows - self.valid,
+            "mean": self.mean if self.valid else None,
+            "sample_sd": math.sqrt(max(0, self.m2) / (self.valid - 1))
+            if self.valid > 1
+            else None,
+            "minimum": self.minimum,
+            "maximum": self.maximum,
+        }
 
 
-def grouped_full_summary(content, relative, metric, *, producer="", group_by=(), max_groups=1000):
+def grouped_full_summary(
+    content, relative, metric, *, producer="", group_by=(), max_groups=1000
+):
     """Scan all bounded CSV rows; refuse excessive groups rather than sample them."""
-    columns = parse_table(content, max_rows=1, allow_feature_index=is_top_features_report(relative)).columns
-    if metric not in columns or not set(group_by).issubset(columns) or metric in group_by or len(set(group_by)) != len(group_by):
+    columns = parse_table(
+        content, max_rows=1, allow_feature_index=is_top_features_report(relative)
+    ).columns
+    if (
+        metric not in columns
+        or not set(group_by).issubset(columns)
+        or metric in group_by
+        or len(set(group_by)) != len(group_by)
+    ):
         raise ArtifactError("Unknown or conflicting summary columns")
     reader = csv.reader(io.StringIO(content.decode("utf-8-sig")), strict=True)
     header = next(reader)
@@ -70,14 +87,22 @@ def grouped_full_summary(content, relative, metric, *, producer="", group_by=(),
         key = tuple(row[i] for i in indices)
         if key not in groups:
             if len(groups) >= max_groups:
-                raise ArtifactError("Cohort budget exceeded; select fewer grouping columns")
+                raise ArtifactError(
+                    "Cohort budget exceeded; select fewer grouping columns"
+                )
             groups[key] = Moments()
         value = row[index]
-        if (producer == "descriptor" and metric in DESCRIPTOR_COUNTS
-                and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)):
+        if (
+            producer == "descriptor"
+            and metric in DESCRIPTOR_COUNTS
+            and re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", value)
+        ):
             value = value.replace(",", "")
         groups[key].add(metric_number(metric, value))
-    return [{**dict(zip(group_by, key)), **moments.summary()} for key, moments in groups.items()]
+    return [
+        {**dict(zip(group_by, key)), **moments.summary()}
+        for key, moments in groups.items()
+    ]
 
 
 def full_metric_summary(content, relative, metric, *, producer=""):

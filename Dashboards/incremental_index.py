@@ -109,7 +109,11 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
                     classification = classify(path)
                     if classification:
                         producer, dataset, kind = classification
-                        classification = (producer, dataset, screened_kind(child, producer, kind))
+                        classification = (
+                            producer,
+                            dataset,
+                            screened_kind(child, producer, kind),
+                        )
                         found.append(
                             Artifact(
                                 path,

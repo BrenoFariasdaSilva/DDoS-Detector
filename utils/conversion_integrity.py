@@ -25,12 +25,20 @@ def inspect_output(path):
                 return {"output_verification": "oversized_or_not_regular"}
             data = stream.read(MAX_VERIFY_BYTES + 1)
             after = os.fstat(stream.fileno())
-        if len(data) > MAX_VERIFY_BYTES or (before.st_size, before.st_mtime_ns, before.st_ino) != (after.st_size, after.st_mtime_ns, after.st_ino):
+        if len(data) > MAX_VERIFY_BYTES or (
+            before.st_size,
+            before.st_mtime_ns,
+            before.st_ino,
+        ) != (after.st_size, after.st_mtime_ns, after.st_ino):
             return {"output_verification": "changed"}
         digest.update(data)
-        result = {"output_sha256": digest.hexdigest(), "output_verification": "digest_only"}
+        result = {
+            "output_sha256": digest.hexdigest(),
+            "output_verification": "digest_only",
+        }
         if path.suffix.casefold() == ".csv":
             import io
+
             reader = csv.reader(io.StringIO(data.decode("utf-8-sig")), strict=True)
             header = next(reader, None)
             if not header or len(set(header)) != len(header):
@@ -40,13 +48,22 @@ def inspect_output(path):
                 if len(row) != len(header):
                     return {**result, "output_verification": "invalid_csv"}
                 rows += 1
-            result.update(output_verification="csv_verified", output_rows=rows, output_columns=header)
+            result.update(
+                output_verification="csv_verified",
+                output_rows=rows,
+                output_columns=header,
+            )
         elif path.suffix.casefold() == ".parquet":
             try:
                 import pyarrow.parquet as pq
                 import pyarrow as pa
+
                 parquet = pq.ParquetFile(pa.BufferReader(data))
-                result.update(output_verification="parquet_metadata_verified", output_rows=parquet.metadata.num_rows, output_columns=parquet.schema_arrow.names)
+                result.update(
+                    output_verification="parquet_metadata_verified",
+                    output_rows=parquet.metadata.num_rows,
+                    output_columns=parquet.schema_arrow.names,
+                )
             except ImportError:
                 pass
         return result

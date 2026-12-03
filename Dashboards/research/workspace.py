@@ -62,23 +62,57 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
     try:
         if mode == "Recorded producer telemetry":
             kind = st.selectbox("Telemetry producer", ["ga", "hpo", "stacking"])
-            suffix = {"ga": ".population_meta.json", "hpo": ".trial_meta.json", "stacking": ".lifecycle_meta.json"}[kind]
-            options = [item for item in artifacts if item.producer == kind and item.path.endswith(suffix)]
-            chosen = st.multiselect("Recorded events", options, format_func=lambda item: item.path, max_selections=200)
+            suffix = {
+                "ga": ".population_meta.json",
+                "hpo": ".trial_meta.json",
+                "stacking": ".lifecycle_meta.json",
+            }[kind]
+            options = [
+                item
+                for item in artifacts
+                if item.producer == kind and item.path.endswith(suffix)
+            ]
+            chosen = st.multiselect(
+                "Recorded events",
+                options,
+                format_func=lambda item: item.path,
+                max_selections=200,
+            )
             if not chosen:
                 return
             if sum(item.size_bytes for item in chosen) > 32 * 1024**2:
                 raise ValueError("Selected telemetry exceeds 32 MiB")
             if len({item.dataset for item in chosen}) != 1:
                 raise ValueError("Choose telemetry from one dataset scope")
-            render_analyses(telemetry_collection({item.path: read_json(root, item.path) for item in chosen}, kind), "telemetry-collection")
+            render_analyses(
+                telemetry_collection(
+                    {item.path: read_json(root, item.path) for item in chosen}, kind
+                ),
+                "telemetry-collection",
+            )
         elif mode == "PCA principal subspace stability":
-            chosen = st.multiselect("PCA coefficient sidecars (same preprocessing)", [item for item in artifacts if item.producer == "pca" and item.kind == "json" and item.path.endswith(".variance.json")], format_func=lambda item: item.path, max_selections=8)
+            chosen = st.multiselect(
+                "PCA coefficient sidecars (same preprocessing)",
+                [
+                    item
+                    for item in artifacts
+                    if item.producer == "pca"
+                    and item.kind == "json"
+                    and item.path.endswith(".variance.json")
+                ],
+                format_func=lambda item: item.path,
+                max_selections=8,
+            )
             if len(chosen) < 2:
                 return
             if len({item.dataset for item in chosen}) != 1:
                 raise ValueError("Choose PCA artifacts from the same dataset scope")
-            render_analyses(stability_analyses({item.path: read_json(root, item.path) for item in chosen}), "pca-stability")
+            render_analyses(
+                stability_analyses(
+                    {item.path: read_json(root, item.path) for item in chosen}
+                ),
+                "pca-stability",
+            )
         elif mode == "Feature selection agreement":
             options = [
                 item
@@ -152,12 +186,19 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 from Dashboards.views import filter_frame
                 from Dashboards.profiles import PROFILES
 
-                cohort = filter_frame(frames[0], PROFILES["stacking"].dimensions, "metric-relationships")
+                cohort = filter_frame(
+                    frames[0], PROFILES["stacking"].dimensions, "metric-relationships"
+                )
                 available = list(numeric_series(cohort))
                 metrics = st.multiselect("Metrics", available, max_selections=12)
-                confidence = st.selectbox("Confidence level", [0.90, 0.95, 0.99], index=1)
+                confidence = st.selectbox(
+                    "Confidence level", [0.90, 0.95, 0.99], index=1
+                )
                 if metrics:
-                    render_analyses(metric_relationships(cohort, metrics, confidence), "metric-relationships")
+                    render_analyses(
+                        metric_relationships(cohort, metrics, confidence),
+                        "metric-relationships",
+                    )
             elif mode == "Experimental completeness":
                 if len(frames) != 1:
                     raise ValueError(

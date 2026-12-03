@@ -143,7 +143,9 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
         index = directories.index("explainability")
         if len(parts) > index + 3:
             dataset = parts[index + 2]
-        if suffix == ".csv" and not name.endswith(("_importance.csv", "_combined_importance.csv")):
+        if suffix == ".csv" and not name.endswith(
+            ("_importance.csv", "_combined_importance.csv")
+        ):
             return None
 
     if producer == "converter":

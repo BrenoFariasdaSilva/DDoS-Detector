@@ -120,7 +120,9 @@ def classification_analyses(frame, raw=None):
         columns = [column for column in frame if column != "true_label"]
         if len(set(labels)) == len(labels) and set(labels) == set(columns):
             typed = frame[labels]
-            if any(isinstance(value, (bool, np.bool_)) for value in typed.to_numpy().flat):
+            if any(
+                isinstance(value, (bool, np.bool_)) for value in typed.to_numpy().flat
+            ):
                 return result
             values = typed.apply(pd.to_numeric, errors="coerce")
             # Raw matrices have integral counts. Normalized matrices require an

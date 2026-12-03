@@ -360,7 +360,10 @@ def test_runtime_plan_scope_must_match_observation_root():
     ).status.tolist() == ["completed"]
     with pytest.raises(ValueError, match="different source roots"):
         runtime_coverage(
-            plan, frame, plan_path, "Other/Stacking/Statistics/Within_Runs/Observations.csv"
+            plan,
+            frame,
+            plan_path,
+            "Other/Stacking/Statistics/Within_Runs/Observations.csv",
         )
 
 

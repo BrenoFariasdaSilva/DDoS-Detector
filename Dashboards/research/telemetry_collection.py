@@ -19,10 +19,21 @@ def telemetry_collection(documents, kind):
             raise ValueError("Missing or duplicate event identity")
         ids.add(event)
         if kind == "ga":
-            if not {"generation", "state_id", "population_count", "members"}.issubset(raw):
+            if not {"generation", "state_id", "population_count", "members"}.issubset(
+                raw
+            ):
                 raise ValueError("Not a GA population event")
             batch = raw.get("evaluation_batch") or {}
-            records.append({"source_artifact": source, "event_id": event, "generation": raw["generation"], "state_id": raw["state_id"], "population_count": raw["population_count"], **batch})
+            records.append(
+                {
+                    "source_artifact": source,
+                    "event_id": event,
+                    "generation": raw["generation"],
+                    "state_id": raw["state_id"],
+                    "population_count": raw["population_count"],
+                    **batch,
+                }
+            )
         else:
             records.append({**raw, "source_artifact": source})
     frame = pd.DataFrame(records)
@@ -32,8 +43,30 @@ def telemetry_collection(documents, kind):
         return lifecycle_analyses(frame)
     if kind != "ga" or frame.empty:
         return []
-    output = [Analysis("Selected GA population events", frame, note="Multiple events for one generation remain separate; do not assume independent runs.")]
-    for metric in ("population_count", "computed_unique_masks", "recovered_mask_requests", "requested_masks", "completed_mask_requests", "batch_seconds"):
+    output = [
+        Analysis(
+            "Selected GA population events",
+            frame,
+            note="Multiple events for one generation remain separate; do not assume independent runs.",
+        )
+    ]
+    for metric in (
+        "population_count",
+        "computed_unique_masks",
+        "recovered_mask_requests",
+        "requested_masks",
+        "completed_mask_requests",
+        "batch_seconds",
+    ):
         if metric in frame:
-            output.append(Analysis(f"GA recorded generation — {metric}", frame.dropna(subset=[metric]), "generation", metric, "scatter", "state_id"))
+            output.append(
+                Analysis(
+                    f"GA recorded generation — {metric}",
+                    frame.dropna(subset=[metric]),
+                    "generation",
+                    metric,
+                    "scatter",
+                    "state_id",
+                )
+            )
     return output
