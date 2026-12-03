@@ -334,3 +334,84 @@ The native browser-local appearance mechanism is unchanged. Other persistent
 browser preferences, authoritative lifecycle/heartbeat states, broader schema
 registries, full large-report cohort computations, complete real-result
 validation and exhaustive browser gallery coverage remain open work.
+
+
+## Native contracts and recorded telemetry
+
+The dashboard matches runtime plans against the native
+`Statistics/Within_Runs/Observations.csv` report. Unknown cache families are
+rejected. A known family with no observations at all cannot be proven from the
+report and is deliberately shown as unavailable instead of pending. Statistics
+members remain subject to the completed snapshot manifest. The native formatted
+hardware description (`CPU | Cores: ... | RAM: ... GB | OS: ...`) and structured
+hardware dictionaries are supported; capacity is not utilization.
+
+The independent explainability root defaults to `./Explainability`; set
+`DDOS_EXPLAINABILITY_ROOT` to the configured producer output directory if it
+is different. The memory watcher root defaults to `./Logs/Memory_Watch`; set
+`DDOS_MEMORY_WATCH_ROOT` to the configured watcher directory if it is different.
+These are server launch settings, not personal browser preferences. The existing
+native browser-local appearance setting is unchanged. No arbitrary extra roots
+are traversed outside the explicitly selected results and supplemental roots.
+
+The inventory screens recognized Stacking CSV headers. Unknown CSV schemas
+remain visible as unrecognized inventory, not scientific results. This is
+bounded header screening, not complete schema certification of every producer.
+Ranking and confusion-matrix scientific calculations preserve the complete
+artifact when explorer rows are filtered. Scores are validated for known metric
+domains; unrecognized metric names have only finite-number validation. Cached
+per-class F1 points are not additive bars. Contradictions between persisted
+canonical identity and corresponding populated observation columns are rejected.
+
+Large bounded CSV reports can calculate exact descriptive statistics for an
+explicit grouping (at most four dimensions in the UI, 1,000 groups). The
+32 MiB artifact limit remains. The complete report grouping is independent of
+preview filters; it is not a paired or matched-cohort inferential test. The raw
+explorer can paginate and choose visible columns; downloads contain all loaded
+filtered rows, not only the displayed page. Full matched analyses above the
+50,000-row preview limit remain unavailable. PCA principal angles require
+orthonormal bases and identical feature universes; verify preprocessing and
+scaling independently. Selectable Student t confidence and descriptive Pearson
+and Spearman correlations are in the Research Workspace. They do not establish
+independent runs, causality, or equivalence.
+
+New telemetry is observational, best-effort and distinct from scientific caches:
+
+- Stacking: cache persistence events are written outside the cache tree to
+  `Dashboard_Events/*.lifecycle_meta.json`. Verified and failed refer to actual
+  cache persistence/verification attempts, not classifier training or a currently
+  running process. Existing optional watcher `phase_events.jsonl` and
+  `memory_samples.jsonl` supply recorded phases and CPU/RAM/swap measurements.
+  The watcher must be enabled in the producer configuration; historical absence
+  cannot prove a failure or completion. GPU utilization is not recorded here.
+- GA: `ga_dashboard/<state_id>/*.population_meta.json` records bounded surviving
+  population members and existing evaluation callback counters after each
+  generation. No masks are reevaluated; recovered request counts include
+  multiplicities. Feature identities are mask positions, not inferred names.
+  An absent batch is unknown/no recorded batch, not zero new evaluations.
+  Population snapshots have a 10,000-member and 1,000,000-mask-cell budget.
+- HPO: `Classifiers_Hyperparameters/Dashboard_Trials/` contains per-attempt
+  `*.trial_meta.json` and grid scheduling `*.search_meta.json` sidecars. The
+  scientific metric dictionary contents and cache CSV schema are unchanged.
+  Legitimate zero, fallback zero, missing objective and partial-fold results
+  are distinguished for newly observed attempts. The scheduling counts describe
+  the moment after resume filtering, not final search completion. No Optuna
+  fANOVA, pruned state, or historical failure is inferred from a grid CSV.
+- WGAN-GP: persisted final quality audits can include correlation matrices for
+  at most 128 reference-variable features per class. They reuse already
+  computed diagnostics. Collapsed generated dimensions follow the original
+  zero-association convention, not defined Pearson correlation. The quality
+  acceptance policy is unchanged. No synthetic-to-Stacking lineage is inferred.
+- Converter: small completed regular outputs (up to 32 MiB) may receive an
+  output SHA-256; CSV row counts/column names and Parquet metadata are checked
+  where supported. Oversized, unsupported, malformed or changing outputs are
+  disclosed. These are historical observations at write time, not guarantees
+  of current integrity. Row preservation is relative to the cleaned input.
+  Source checksums and unbounded large-file verification are not implemented.
+
+Use Research Workspace → Recorded producer telemetry to compare explicitly
+selected same-dataset sidecars (up to 200 files and a 32 MiB aggregate inventory
+budget). Distinct event IDs prevent accidental double counting; repeated
+attempts for the same scientific identity are deliberately not merged. The
+new metadata may increase disk usage and I/O; no wall-clock performance claim
+is made. Use the actual native result archives for final scientific validation.
