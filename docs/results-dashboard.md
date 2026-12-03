@@ -56,8 +56,8 @@ Raw converted datasets are inventoried but not opened.
 - Pickle, joblib and model checkpoint contents are not deserialized.
 - Symbolic-link traversal is rejected.
 - Result files have a 32 MiB read limit.
-- CSV tables are limited to 50,000 rows.
-- Plot rendering is limited to the first 5,000 filtered observations.
+- CSV previews are limited to 50,000 rows. Full size-bounded single-metric summaries are available for truncated CSV files; cohort comparisons still require complete observations.
+- Research charts use the configured plot budget (default 5,000) with endpoint-preserving display sampling; analytical exports retain complete computed tables.
 - Inventory discovery is limited to 150,000 examined file entries.
 - The dashboard binds to loopback by default.
 - CSV exports neutralize spreadsheet formula prefixes.
@@ -88,14 +88,14 @@ performed by the dashboard.
 
 Run:
 
-    python3 -m pytest tests/test_dashboards.py -q -rs
+    python3 -m pytest tests/test_dashboard*.py -q -rs
 
 For an actual result archive:
 
     python3 -m Dashboards.audit /path/to/CICDDoS2019.zip
 
 The archive audit does not extract samples or checkpoints.
-It reports recognized artifacts and bounded CSV validation coverage.
+It reports recognized artifacts, CSV/JSON syntax coverage, preview-only reads, oversized and budget-excluded artifacts. Syntax checks are not semantic certification.
 
 With dashboard dependencies installed:
 
@@ -104,12 +104,12 @@ With dashboard dependencies installed:
 ## Current limitations
 
 - Configured nonstandard output paths may need new discovery rules.
-- In-place conversion cannot be reliably distinguished from raw input.
-- Very large tables require a future paginated reader.
+- In-place conversion is recognized when the explicit conversion sidecar is available. Historical data without such metadata remains inventory only.
+- Research tables are paginated after computation; true paginated raw CSV loading and full multiway cohort analysis beyond the preview limit remain future work.
 - Nested JSON schemas may require producer-specific adapters.
 - Separate source snapshots are not a global experiment transaction.
 - Interactive charts do not replace formal matched statistical analysis.
-- No automatic model or experiment completeness inference is performed.
+- Stacking emits scope-bound runtime plans for eligible nonempty runs. The workspace can compare them with manifest-verified observations. Pending is not failure or live execution; lifecycle evidence is not inferred.
 
 ## Native Makefile commands
 
@@ -289,3 +289,48 @@ true transfer evaluation, hardware utilization telemetry, complete resource and
 scientific provenance, loadings export, GA historical individual Pareto members,
 Friedman tests, richer filter persistence, and comprehensive actual-data and
 performance validation. No result is invented to fill these gaps.
+
+
+## Scientific correctness and research expansion
+
+The scientific analysis family selector computes the requested family only.
+CSV filters are applied before both specialized and generic analytics.
+For large filtered reports, explicit opt-in prevents surprise computation.
+Matched pair enumeration uses a conservative cohort-specific candidate-pair
+budget; oversized cohorts are reported, not sampled or silently substituted.
+
+Native GA unquoted bracket lists, ranked Extra Trees selections, explicitly
+identified selector contexts, nested WGAN-GP histories and cached per-class
+F1 are supported. Selection frequency counts persisted records; distinct
+recorded contexts are not proof of independent random seeds. Invalid or
+ambiguous class metrics are excluded. Raw confusion matrices use integer
+counts; normalized matrices require explicit row-normalized artifact evidence.
+
+Repeated-run summaries reuse the existing Stacking metric statistics and
+cohort identities. Pareto views compare observed costs and scores within
+comparable cohorts; repeated-run Pareto views require identical valid run
+coverage. The matched statistical family supports persisted metrics, paired
+t-tests, Wilcoxon tests, Cohen's dz, rank-biserial effects and Holm corrections.
+Friedman ranks and post-hoc tests require at least three classifiers and three
+identical complete run blocks. These tests are exploratory; independent
+replicates and appropriate statistical assumptions remain the user's
+responsibility. Confidence intervals are displayed where persisted or
+computed by the existing repeated-run statistics function.
+
+PCA coefficient sidecars, Stacking runtime plans and unique conversion event
+sidecars are emitted by future producer invocations. No historical values
+are reconstructed from absent metadata. PCA coefficients are fitted unit
+vectors, not supervised feature importance. HPO eta squared is unadjusted
+observational association among replicated parameter levels, not a causal
+importance estimate or Optuna fANOVA. Conversion histories deduplicate
+explicit event IDs; they do not certify output row counts or byte integrity.
+
+The workspace keeps dataset/hardware comparisons source-labelled. Transfer
+views require explicit training dataset, testing dataset and protocol fields;
+ordinary independently evaluated datasets are never inferred to be transfer
+experiments. Hardware specifications and elapsed times are not utilization.
+
+The native browser-local appearance mechanism is unchanged. Other persistent
+browser preferences, authoritative lifecycle/heartbeat states, broader schema
+registries, full large-report cohort computations, complete real-result
+validation and exhaustive browser gallery coverage remain open work.
