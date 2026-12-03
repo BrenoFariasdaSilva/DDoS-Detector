@@ -53,7 +53,7 @@ else \
 		ACTIVE_LOG_FILE="$(LOG_DIR)/$$(basename "$$SCRIPT_NAME" .py).log"; \
 	fi; \
 	: > "$$ACTIVE_LOG_FILE"; \
-	nohup setsid -f $(PYTHON) -u $(1) </dev/null >"$$ACTIVE_LOG_FILE" 2>&1; \
+	nohup setsid -f $(PYTHON) -u $(1) </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1; \
 	sleep 2; \
 	echo "Detached process started | Log: $$ACTIVE_LOG_FILE"; \
 fi

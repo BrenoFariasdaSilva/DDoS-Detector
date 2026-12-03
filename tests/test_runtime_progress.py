@@ -96,3 +96,17 @@ def test_failed_iteration_does_not_report_full_completion():
                 if item == 2:
                     raise RuntimeError("fixture")
     assert "2/4" in stream.getvalue() and "4/4" not in stream.getvalue()
+
+
+def test_detached_log_redirection_is_append_only(tmp_path):
+    from pathlib import Path
+
+    makefile = Path(__file__).resolve().parents[1] / "Makefile"
+    assert '</dev/null >>"$$ACTIVE_LOG_FILE" 2>&1' in makefile.read_text()
+    path = tmp_path / "detached.log"
+    with path.open("ab") as writer:
+        writer.write(b"old log content\n")
+        writer.flush()
+        path.write_bytes(b"")
+        writer.write(b"new record\n")
+    assert path.read_bytes() == b"new record\n"
