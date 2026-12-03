@@ -443,16 +443,16 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                     step=1,
                     key=f"raw-page-{artifact.path}",
                 )
-                show_raw = st.checkbox(
-                    "Read raw page", key=f"raw-read-{artifact.path}"
-                )
+                show_raw = st.checkbox("Read raw page", key=f"raw-read-{artifact.path}")
             if columns and show_raw:
                 content = (
                     verified_content
                     if verified_content is not None
                     else read_bytes(root, artifact.path)
                 )
-                total, rows = prepared_page(content, artifact.path, tuple(columns), page)
+                total, rows = prepared_page(
+                    content, artifact.path, tuple(columns), page
+                )
                 st.caption(
                     f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied."
                 )

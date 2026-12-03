@@ -30,8 +30,10 @@ def test_literal_search_hidden_columns_and_duplicate_indices():
 
 def test_combined_filters_sort_before_page_and_preserve_source():
     frame = pd.DataFrame(
-        {"model": ["RF", "rf", "LR", "RF", "RF"],
-         "score": ["10", "2", "20", "bad", None]}
+        {
+            "model": ["RF", "rf", "LR", "RF", "RF"],
+            "score": ["10", "2", "20", "bad", None],
+        }
     )
     original = frame.copy(deep=True)
     rows = query_table(
@@ -59,7 +61,12 @@ def test_sort_numeric_text_stability_and_missing_last():
 
 @pytest.mark.parametrize(
     "operator,expected",
-    [("blank", [1, 2]), ("not blank", [0, 3]), ("does not contain", [3]), ("contains", [0])],
+    [
+        ("blank", [1, 2]),
+        ("not blank", [0, 3]),
+        ("does not contain", [3]),
+        ("contains", [0]),
+    ],
 )
 def test_missing_and_literal_filters(operator, expected):
     frame = pd.DataFrame({"v": ["ABC", "  ", None, "xyz"], "row": list(range(4))})
@@ -96,7 +103,12 @@ def test_widget_namespace_and_reset_isolation():
     a = table_prefix("first", ["a", "b"])
     b = table_prefix("second", ["a", "b"])
     assert a != b != table_prefix("second", ["b", "a"])
-    state = {a + "search": "test", a + "page": 2, b + "search": "other", "theme": "dark"}
+    state = {
+        a + "search": "test",
+        a + "page": 2,
+        b + "search": "other",
+        "theme": "dark",
+    }
     reset_table_state(state, a)
     assert state == {b + "search": "other", "theme": "dark"}
 
@@ -117,8 +129,12 @@ def test_export_all_matches_in_server_order_with_visible_columns():
 
 def test_sort_typed_numeric_and_timestamp():
     frame = pd.DataFrame(
-        {"num": [10, 2, 1],
-         "date": pd.to_datetime(["2024-01-03", "2024-01-01", "2024-01-02"], utc=True)}
+        {
+            "num": [10, 2, 1],
+            "date": pd.to_datetime(
+                ["2024-01-03", "2024-01-01", "2024-01-02"], utc=True
+            ),
+        }
     )
     assert query_table(frame, sort_column="num").num.tolist() == [1, 2, 10]
     assert query_table(frame, sort_column="date").num.tolist() == [2, 1, 10]
@@ -132,7 +148,9 @@ def test_empty_and_structured_values_are_safe():
 
 
 def test_large_supplied_table_queries_beyond_first_page():
-    frame = pd.DataFrame({"row": range(50003), "label": ["ordinary"] * 50000 + ["target"] * 3})
+    frame = pd.DataFrame(
+        {"row": range(50003), "label": ["ordinary"] * 50000 + ["target"] * 3}
+    )
     result = query_table(frame, search="target", sort_column="row", descending=True)
     assert result.row.tolist() == [50002, 50001, 50000]
     assert page_bounds(len(frame), 1000, 51) == (51, 51)

@@ -87,7 +87,8 @@ def interactive_table(
         return
     prefix = table_prefix(key, columns)
     st.caption(
-        scope + ". Table controls affect presentation only, not charts or scientific analyses."
+        scope
+        + ". Table controls affect presentation only, not charts or scientific analyses."
     )
     with st.expander("Table controls"):
         st.button(

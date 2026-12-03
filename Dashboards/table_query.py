@@ -122,9 +122,9 @@ def query_table(
         values = result[sort_column]
         if numeric_sort:
             order = _numbers(values)
-        elif pd.api.types.is_numeric_dtype(values) or pd.api.types.is_datetime64_any_dtype(
+        elif pd.api.types.is_numeric_dtype(
             values
-        ):
+        ) or pd.api.types.is_datetime64_any_dtype(values):
             order = values
         else:
             order = _text(values)
