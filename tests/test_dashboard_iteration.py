@@ -329,3 +329,9 @@ def test_native_cached_report_defaults_to_classification():
     from Dashboards.research.registry import analysis_providers
     providers = analysis_providers("stacking", pd.DataFrame({"per_class_f1_scores": []}))
     assert providers[0].__name__ == "classification_analyses"
+
+
+def test_boolean_is_not_a_classification_metric():
+    from Dashboards.research.metric_validation import valid_metric
+    _, mask = valid_metric(pd.Series([True, False, .5]))
+    assert mask.tolist() == [False, False, True]
