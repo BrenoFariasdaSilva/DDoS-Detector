@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from utils.dashboard_metadata import publish_metadata
+from utils.conversion_integrity import inspect_output
 
 
 def observed_conversion(converter, frame, destination):
@@ -32,6 +33,14 @@ def observed_conversion(converter, frame, destination):
                 if status == "success"
                 else None,
             }
+            if status == "success":
+                try:
+                    event.update(inspect_output(path))
+                    if "output_rows" in event:
+                        event["rows_preserved_after_cleaning"] = event["output_rows"] == event["input_rows_after_cleaning"]
+                        event["column_names_preserved"] = event["output_columns"] == event["input_columns"]
+                except Exception:
+                    event["output_verification"] = "unavailable_or_invalid"
             # Unique event files avoid read-modify-write races between converters.
             if not publish_metadata(
                 path.with_name(

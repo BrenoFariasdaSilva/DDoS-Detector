@@ -149,3 +149,16 @@ def test_native_memory_watcher_discovery_and_telemetry(tmp_path):
     assert common == tmp_path and inventory.artifacts[0].kind == "jsonl"
     result = watcher_analyses(file.read_bytes(), file.name)
     assert next(a for a in result if a.title.endswith("target_cpu_percent")).frame.target_cpu_percent.tolist() == [250.0]
+
+
+
+def test_conversion_integrity_native_csv(tmp_path):
+    from utils.conversion_metadata import observed_conversion
+    import json
+    frame = pd.DataFrame({"feature": [1, 2], "label": ["a", "b"]})
+    output = tmp_path / "sample.csv"
+    observed_conversion(lambda data, path: data.to_csv(path, index=False), frame, output)
+    event = json.loads((tmp_path / "sample.csv.conversion_meta.json").read_text())["conversion_events"][0]
+    assert event["output_verification"] == "csv_verified" and event["output_rows"] == 2
+    assert event["rows_preserved_after_cleaning"] and event["column_names_preserved"]
+    assert len(event["output_sha256"]) == 64
