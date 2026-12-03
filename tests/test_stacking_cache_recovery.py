@@ -71,7 +71,8 @@ def run_process_cache_writer(cache_path: str, index: int, start_event: Any) -> N
     """
 
     try:  # Convert child failures into a nonzero process exit status.
-        start_event.wait(10.0)  # Wait until every process has been started by the parent.
+        if not start_event.wait(60.0):
+            raise TimeoutError("Cache writer barrier timed out")
         with mock.patch.object(stacking, "get_cache_file_path", return_value=cache_path):  # Route the production writer to the shared test cache.
             with mock.patch.object(stacking, "send_exception_via_telegram"):  # Prevent external notifications during deterministic tests.
                 stacking.save_cache_result_entry("dataset.csv", make_cache_result(index), config={})  # Execute the complete locked production write path.
@@ -487,16 +488,16 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {"Model 0"})
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify recovered result reached backup too.
 
-    @unittest.skipUnless("fork" in mp.get_all_start_methods(), "POSIX fork context is required by the production fcntl backend")  # Limit independent-process coverage to the supported production platform.
+    @unittest.skipUnless(os.name == "posix" and "spawn" in mp.get_all_start_methods(), "POSIX multiprocessing and fcntl are required")  # Limit independent-process coverage to the supported production platform.
     def test_independent_process_updates_preserve_all_entries(self) -> None:
-        process_context = mp.get_context("fork")  # Use independent processes sharing only the filesystem cache state.
+        process_context = mp.get_context("spawn")  # Use independent processes sharing only the filesystem cache state.
         start_event = process_context.Event()  # Coordinate simultaneous writer starts deterministically.
         processes = [process_context.Process(target=run_process_cache_writer, args=(self.cache_path, index, start_event)) for index in range(6)]  # Create distinct cache writers.
         for process in processes:  # Start every writer before releasing the synchronization event.
             process.start()  # Launch one independent cache writer.
         start_event.set()  # Release every writer into the locked read-modify-write path.
         for process in processes:  # Await deterministic completion of every writer.
-            process.join(30.0)  # Bound child completion time.
+            process.join(120.0)  # Bound child completion time.
             self.assertEqual(process.exitcode, 0)  # Require every independent writer to succeed.
         primary_cache = self.read_cache(self.cache_path)  # Validate and deserialize the final primary.
         backup_cache = self.read_cache(self.backup_path)  # Validate and deserialize the final backup.
