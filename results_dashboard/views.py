@@ -370,6 +370,8 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
     elif artifact.kind == "json":
         value = read_json(root, artifact.path)
         records = json_records(value)
+        if len(records) == 50_000:
+            st.warning("JSON history reached the 50,000-record display limit; additional observations may exist.")
 
         if records:
             normalized = [
