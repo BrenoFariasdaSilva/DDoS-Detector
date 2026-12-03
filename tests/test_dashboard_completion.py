@@ -415,3 +415,10 @@ def test_publication_bundle_neutralizes_spreadsheet_formulas():
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         rows = list(csv.reader(io.StringIO(archive.read("analysis.csv").decode("utf-8-sig"))))
         assert rows == [["text"], ["'=2+2"], ["normal"]]
+
+
+def test_browser_workspace_choices_are_scoped_to_available_options():
+    from Dashboards.preferences import valid_preferences
+
+    assert valid_preferences({"workspace_page": "Data Sources", "workspace_dataset": "D", "path": "/secret"}, ["Overview", "Data Sources"], ["All datasets", "D"]) == {"workspace_page": "Data Sources", "workspace_dataset": "D"}
+    assert valid_preferences({"workspace_page": "Hidden", "workspace_dataset": ["D"]}, ["Overview"], ["All datasets"]) == {}

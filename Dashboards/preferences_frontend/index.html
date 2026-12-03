@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Workspace preferences</title></head>
+<body>
+<script>
+(() => {
+    "use strict";
+    const key = "ddos-detector:workspace:v1";
+    const origin = window.location.origin;
+    const send = (type, fields) => window.parent.postMessage(
+        {isStreamlitMessage: true, type, ...fields}, origin);
+    let restored = false;
+    window.addEventListener("message", event => {
+        if (event.source !== window.parent || event.origin !== origin ||
+                event.data?.type !== "streamlit:render") return;
+        const args = event.data.args || {};
+        if (args.mode === "read" && !restored) {
+            restored = true;
+            let preferences = {};
+            try { preferences = JSON.parse(localStorage.getItem(key) || "{}"); }
+            catch (_) { /* Storage is optional. */ }
+            send("streamlit:setComponentValue", {value: {kind: "restore", preferences}, dataType: "json"});
+        } else if (args.mode === "write") {
+            const {workspace_page, workspace_dataset} = args.preferences || {};
+            if (typeof workspace_page === "string" && typeof workspace_dataset === "string") {
+                try { localStorage.setItem(key, JSON.stringify({workspace_page, workspace_dataset})); }
+                catch (_) { /* Storage is optional. */ }
+            }
+        }
+    });
+    send("streamlit:componentReady", {apiVersion: 1});
+    send("streamlit:setFrameHeight", {height: 0});
+})();
+</script>
+</body>
+</html>

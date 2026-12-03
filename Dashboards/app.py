@@ -11,6 +11,7 @@ from Dashboards.discovery_roots import combined_inventory
 from Dashboards.configuration import load_config
 from Dashboards.incremental_index import discover_incremental
 from Dashboards.profiles import PROFILES
+from Dashboards.preferences import (PAGE_KEY, DATASET_KEY, workspace_preferences, mark_workspace_changed)
 from Dashboards.sections import artifact_section
 from Dashboards.research.workspace import research_workspace
 from Dashboards.views import (
@@ -88,17 +89,17 @@ def main() -> None:
     if not pages:
         st.error("No dashboard pages enabled.")
         return
-    page = st.sidebar.selectbox("Dashboard", pages)
+    datasets = ["All datasets", *sorted({item.dataset for item in inventory.artifacts})]
+    with st.sidebar:
+        workspace_preferences(pages, datasets)
+    page = st.sidebar.selectbox("Dashboard", pages, key=PAGE_KEY, on_change=mark_workspace_changed)
     st.sidebar.caption(
         "Appearance: choose System, Light, or Dark in the top-right menu."
     )
     st.session_state["research_plot_rows"] = settings.max_plot_rows
 
-    datasets = sorted({item.dataset for item in inventory.artifacts})
-
     dataset = st.sidebar.selectbox(
-        "Dataset scope",
-        ["All datasets", *datasets],
+        "Dataset scope", datasets, key=DATASET_KEY, on_change=mark_workspace_changed
     )
 
     selected = [
