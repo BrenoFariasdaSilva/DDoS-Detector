@@ -184,3 +184,13 @@ def test_dashboard_configuration_validation(tmp_path):
     config.write_text('{"max_plot_rows":0}')
     with pytest.raises(ValueError):
         load_config(config)
+
+
+def test_conversion_reports_are_not_raw_data(tmp_path):
+    import pandas as pd
+    from results_dashboard.catalog import classify
+    from results_dashboard.research.converter import conversion_analyses
+
+    assert classify("D/Converted/a.conversion_meta.json") == ("converter", "D", "json")
+    raw = {"schema_version": 1, "conversion_events": [{"format": "csv", "status": "success", "elapsed_time_s": 2}]}
+    assert conversion_analyses(pd.DataFrame(), raw)[0].frame.recorded_events.iloc[0] == 1

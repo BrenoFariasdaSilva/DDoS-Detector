@@ -2,6 +2,7 @@
 
 from results_dashboard.research.classification import classification_analyses
 from results_dashboard.research.contracts import Analyzer
+from results_dashboard.research.converter import conversion_analyses
 from results_dashboard.research.descriptor import descriptor_analyses
 from results_dashboard.research.extra_trees import extra_trees_analyses
 from results_dashboard.research.features import feature_analyses
@@ -14,6 +15,7 @@ from results_dashboard.research.statistical import statistical_analyses
 from results_dashboard.research.stacking import stacking_analyses
 
 ANALYZERS: dict[str, tuple[Analyzer, ...]] = {}
+ANALYZERS["converter"] = (conversion_analyses,)
 ANALYZERS["descriptor"] = (*ANALYZERS.get("descriptor", ()), descriptor_analyses)
 ANALYZERS["ga"] = (feature_analyses, ga_analyses)
 ANALYZERS["rfe"] = (*ANALYZERS.get("rfe", ()), feature_analyses)

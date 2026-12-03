@@ -135,7 +135,9 @@ def main() -> None:
 
         if producer == "converter":
             converter_view(selected)
-            return
+            selected = [item for item in selected if item.kind == "json"]
+            if not selected:
+                return
 
     selected = [item for item in selected if item.kind != "inventory"]
 

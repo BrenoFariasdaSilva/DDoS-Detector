@@ -121,6 +121,8 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     dataset = "/".join(parts[:scope_end]) or "Root dataset"
 
     if producer == "converter":
+        if suffix == ".json" and name.endswith(".conversion_meta.json"):
+            return producer, dataset, "json"
         if suffix not in CONVERSION_SUFFIXES:
             return None
         return producer, dataset, "inventory"
