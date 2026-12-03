@@ -48,3 +48,17 @@ def verify_snapshot(root: Path, manifest: str, *, byte_budget: int = 128 * 1024*
     if read_bytes(root, manifest) != content:
         raise ArtifactError("Manifest changed during verification; refresh")
     return report
+
+
+def verified_member(root: Path, manifest: str, relative: str) -> bytes:
+    """Return the exact checked member bytes, not a second unchecked read."""
+    report = verify_snapshot(root, manifest)
+    if relative == manifest:
+        return read_bytes(root, manifest)
+    match = next((row for row in report if row["file"] == relative), None)
+    if match is None:
+        raise ArtifactError("Artifact is not in the verified statistics snapshot")
+    content = read_bytes(root, relative)
+    if hashlib.sha256(content).hexdigest() != match["sha256"]:
+        raise ArtifactError("Artifact changed after manifest verification")
+    return content

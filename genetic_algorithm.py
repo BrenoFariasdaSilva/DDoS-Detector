@@ -4060,16 +4060,19 @@ def generate_convergence_plots(
 
             generations = list(range(1, n_gens + 1))  # Generate list of generation numbers starting from 1
 
-            from utils.dashboard_metadata import publish_metadata
-            history_payload = {
-                key: [float(value) for value in history_data.get(key, [])]
-                for key in ("best_f1", "best_features", "avg_f1", "avg_features", "pareto_size", "hypervolume", "diversity")
-            }
-            if not publish_metadata(os.path.join(plot_output_dir, "generation_history.json"), {
-                "schema_version": 1, "run": run, "population_size": pop_size,
-                "dataset": base_dataset_name, "history_data": history_payload,
-            }):
-                print("[DASHBOARD] GA generation metadata could not be written.")
+            try:
+                from utils.dashboard_metadata import publish_metadata
+                history_payload = {
+                    key: [float(value) for value in history_data.get(key, [])]
+                    for key in ("best_f1", "best_features", "avg_f1", "avg_features", "pareto_size", "hypervolume", "diversity")
+                }
+                if not publish_metadata(os.path.join(plot_output_dir, "generation_history.json"), {
+                    "schema_version": 1, "run": run, "population_size": pop_size,
+                    "dataset": base_dataset_name, "history_data": history_payload,
+                }):
+                    print("[DASHBOARD] GA generation metadata could not be written.")
+            except (TypeError, ValueError, OverflowError, OSError):
+                print("[DASHBOARD] GA generation metadata could not be serialized.")
 
             saved_plots = generate_individual_convergence_plots(
                 history_data, generations, base_dataset_name, run, pop_size, plot_output_dir

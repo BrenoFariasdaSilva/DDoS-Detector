@@ -43,7 +43,8 @@ def feature_analyses(frame, raw=None):
         frequency = counts.rename_axis("feature").reset_index(name="selections")
         frequency["frequency"] = frequency.selections / len(selections)
         result.append(Analysis("Feature selection frequency", frequency, "feature", "frequency", note="Denominator: explicit selection records in this artifact, not necessarily independent runs."))
-        result.append(Analysis("Feature selection agreement", agreement(selections)))
+        if len(selections) <= 200:
+            result.append(Analysis("Feature selection agreement", agreement(selections)))
     rankings = []
     for index, row in frame.iterrows():
         ranks = payload(row.get("rfe_ranking"))

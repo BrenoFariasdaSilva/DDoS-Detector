@@ -21,7 +21,7 @@ def stacking_analyses(frame, raw=None):
             observations = [(run, stats.metric_value(value, "weighted_f1_score")) for run, value in group["run_rows"].items()]
             values = [(run, score) for run, score in observations if score is not None]
             summary = calculate_metric_statistics(values, "higher")
-            summaries.append({**{key: row.get(key) for key in ("cache_family", "cache_identity", "model_name", "feature_set", "dataset", "hyperparameter_mode", "augmentation_ratio")}, **summary, "median": pd.Series([score for _, score in values]).median()})
+            summaries.append({**{key: row.get(key) for key in ("cache_family", "cache_identity", "model_name", "feature_set", "dataset", "hyperparameter_mode", "augmentation_ratio")}, **summary, "median": pd.Series([score for _, score in values], dtype=float).median()})
         result.append(Analysis("Across-run reproducibility and 95% confidence intervals", pd.DataFrame(summaries)))
         for dimension in stats.DIMENSIONS:
             pairs = stats.matched_pairs(rows, dimension)

@@ -2,7 +2,7 @@
 
 import json
 
-from utils.stacking.statistics_analysis import context, metric_value
+from utils.stacking.statistics_analysis import context
 
 
 def canonical_observations(frame):
@@ -15,7 +15,7 @@ def canonical_observations(frame):
     for row in frame.to_dict("records"):
         try:
             identity = json.loads(row["cache_identity"])
-            run = int(row["experiment_run"])
+            run = int(str(row["experiment_run"]))
             if not isinstance(identity, list) or len(identity) != 8 or not all(isinstance(x, str) for x in identity) or run < 1:
                 return []
             row["experiment_run"] = run
@@ -24,8 +24,7 @@ def canonical_observations(frame):
             if key in seen or context(row) is None:
                 return []
             seen.add(key)
-            if metric_value(row, "weighted_f1_score") is not None:
-                rows.append(row)
+            rows.append(row)
         except (ValueError, TypeError, KeyError, OverflowError):
             return []
     return rows

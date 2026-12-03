@@ -11,7 +11,7 @@ from results_dashboard.analytics import export_csv, summarize
 from results_dashboard.catalog import Artifact
 from results_dashboard.normalization import normalize_frame, numeric_series
 from results_dashboard.producer_charts import render_producer_charts
-from results_dashboard.provenance import verify_snapshot
+from results_dashboard.provenance import verified_member
 from results_dashboard.profiles import METRIC_NOTES, PROFILES
 from results_dashboard.research.registry import analyze
 from results_dashboard.research.render import render_analyses
@@ -21,7 +21,7 @@ from results_dashboard.readers import (
     json_records,
     read_bytes,
     read_json,
-    read_table,
+    parse_artifact_table,
 )
 
 MAX_PLOT_ROWS = 5_000
@@ -363,26 +363,30 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
     """Present a single explicitly selected result artifact."""
     st.caption(artifact.path)
     parts = Path(artifact.path).parts
+    verified_content = None
     if artifact.producer == "stacking" and "statistics" in [part.casefold() for part in parts]:
         index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
         manifest = Path(*parts[:index + 1], "Manifest.csv").as_posix()
-        report = verify_snapshot(root, manifest)
-        if artifact.path != manifest and artifact.path not in {row["file"] for row in report}:
-            raise ValueError("Artifact is not in the verified statistics snapshot")
-        st.caption(f"Statistics manifest verified: {len(report)} files at read time.")
+        verified_content = verified_member(root, manifest, artifact.path)
+        st.caption("Statistics member checked against the completed manifest at read time.")
 
     if artifact.kind == "csv":
-        table = cached_table(root, artifact.path) if "statistics" not in [part.casefold() for part in parts] else read_table(root, artifact.path)
+        table = parse_artifact_table(verified_content, artifact.path) if verified_content is not None else cached_table(root, artifact.path)
 
         if table.truncated:
             st.warning("Only the first 50,000 data rows were loaded.")
 
         frame = pd.DataFrame(table.rows, columns=table.columns)
-        render_analyses(analyze(artifact.producer, normalize_frame(frame, artifact.producer)), artifact.path)
+        if table.truncated:
+            st.warning("Scientific analyses disabled for truncated CSV artifacts.")
+        elif len(frame) > 2000 and artifact.producer in {"stacking", "ga", "rfe", "hpo"}:
+            st.warning("Scientific analysis exceeds the 2,000-record interactive computation budget; use a smaller complete report.")
+        else:
+            render_analyses(analyze(artifact.producer, normalize_frame(frame, artifact.producer)), artifact.path)
         table_dashboard(frame, artifact.producer)
 
     elif artifact.kind == "json":
-        value = read_json(root, artifact.path)
+        value = json.loads(verified_content.decode("utf-8-sig")) if verified_content is not None else read_json(root, artifact.path)
         render_analyses(analyze(artifact.producer, pd.DataFrame(), value), artifact.path)
         records = json_records(value)
         if len(records) == 50_000:
@@ -422,7 +426,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
         st.dataframe(frame, width="stretch")
 
     elif artifact.kind == "image":
-        st.image(read_bytes(root, artifact.path))
+        st.image(verified_content if verified_content is not None else read_bytes(root, artifact.path))
 
     else:
         st.info("Raw dataset contents are intentionally not loaded.")

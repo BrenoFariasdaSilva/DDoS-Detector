@@ -14,18 +14,17 @@ from results_dashboard.research.wgangp import wgangp_analyses
 from results_dashboard.research.statistical import statistical_analyses
 from results_dashboard.research.stacking import stacking_analyses
 
-ANALYZERS: dict[str, tuple[Analyzer, ...]] = {}
-ANALYZERS["converter"] = (conversion_analyses,)
-ANALYZERS["descriptor"] = (*ANALYZERS.get("descriptor", ()), descriptor_analyses)
-ANALYZERS["ga"] = (feature_analyses, ga_analyses)
-ANALYZERS["rfe"] = (*ANALYZERS.get("rfe", ()), feature_analyses)
-ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), feature_analyses)
-ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), extra_trees_analyses)
-ANALYZERS["hpo"] = (*ANALYZERS.get("hpo", ()), hpo_analyses)
-ANALYZERS["pca"] = (*ANALYZERS.get("pca", ()), pca_analyses)
-ANALYZERS["wgangp"] = (*ANALYZERS.get("wgangp", ()), wgangp_analyses)
-ANALYZERS["stacking"] = (stacking_analyses, classification_analyses, pareto_analyses, statistical_analyses)
-
+ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
+    "converter": (conversion_analyses,),
+    "descriptor": (descriptor_analyses,),
+    "ga": (feature_analyses, ga_analyses),
+    "rfe": (feature_analyses,),
+    "extra_trees": (feature_analyses, extra_trees_analyses),
+    "hpo": (hpo_analyses,),
+    "pca": (pca_analyses,),
+    "wgangp": (wgangp_analyses,),
+    "stacking": (stacking_analyses, classification_analyses, pareto_analyses, statistical_analyses),
+}
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""

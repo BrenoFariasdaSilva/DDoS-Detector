@@ -7,8 +7,8 @@ import pandas as pd
 import streamlit as st
 
 from results_dashboard.catalog import Artifact
-from results_dashboard.provenance import verify_snapshot
-from results_dashboard.readers import read_json, read_table
+from results_dashboard.provenance import verified_member
+from results_dashboard.readers import parse_artifact_table, read_json, read_table
 from results_dashboard.research.contracts import Analysis
 from results_dashboard.research.coverage import coverage
 from results_dashboard.research.features import agreement, feature_sets
@@ -29,10 +29,10 @@ def observation_frame(root, artifact):
     parts = Path(artifact.path).parts
     index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
     manifest = Path(*parts[:index+1], "Manifest.csv").as_posix()
-    verified = verify_snapshot(root, manifest)
-    if artifact.path not in {row["file"] for row in verified}:
-        raise ValueError("Observation file is not covered by the manifest")
-    frame = load_complete_table(root, artifact)
+    table = parse_artifact_table(verified_member(root, manifest, artifact.path), artifact.path)
+    if table.truncated:
+        raise ValueError("Observation report is truncated")
+    frame = pd.DataFrame(table.rows, columns=table.columns)
     if not canonical_observations(frame) and not frame.empty:
         raise ValueError("No unambiguous canonical observation set")
     return frame

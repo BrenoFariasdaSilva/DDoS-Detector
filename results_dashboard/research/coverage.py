@@ -5,6 +5,7 @@ import json
 import pandas as pd
 
 from results_dashboard.research.identity import canonical_observations
+from utils.stacking.statistics_analysis import metric_value
 
 KEYS = ("cache_family", "cache_identity", "experiment_run")
 
@@ -15,7 +16,7 @@ def coverage(plan, observations):
         raise ValueError("Plan must contain 1–50,000 explicit experiment records")
     if not canonical_observations(observations) and not observations.empty:
         raise ValueError("Observation identities are missing, duplicate or invalid")
-    complete = {tuple(row[key] for key in KEYS) for row in canonical_observations(observations)}
+    complete = {tuple(row[key] for key in KEYS) for row in canonical_observations(observations) if metric_value(row, "weighted_f1_score") is not None}
     seen = set()
     result = []
     for row in plan:
