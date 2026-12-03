@@ -134,6 +134,16 @@ DDOS_DASHBOARD_VENV.
 The dashboard does not depend on the scientific framework's existing
 dependencies target.
 
+The launcher checks installed requirements and installs packages only
+when the independent environment needs repair or initialization.
+
+The default file watcher uses polling without requiring Watchdog.
+Use `DASHBOARD_FILE_WATCHER=none` to disable source watching, or
+`DASHBOARD_FILE_WATCHER=auto` to use Streamlit's automatic selection.
+
+Streamlit's welcome and agent-skills advertisements are disabled.
+Application errors and genuine runtime warnings remain visible.
+
 Producer-specific research visualizations are available whenever
 the selected artifact contains the necessary persisted columns.
 Unsupported historical schemas remain visible in the generic explorer.

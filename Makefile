@@ -272,6 +272,7 @@ DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-
 DASHBOARD_RESULTS_ROOT ?= $(CURDIR)/Datasets
 DASHBOARD_PORT ?= 8501
 DASHBOARD_HEADLESS ?= false
+DASHBOARD_FILE_WATCHER ?= poll
 
 ifeq ($(OS), Windows)
 DASHBOARD_PYTHON := $(DDOS_DASHBOARD_VENV)/Scripts/python.exe
@@ -287,7 +288,7 @@ dashboards: export PYTHONPATH := $(CURDIR)
 dashboards: dashboard-dependencies
 	@echo "Starting DDoS-Detector Results Dashboard..."
 	@echo "URL: http://127.0.0.1:$(DASHBOARD_PORT)"
-	@"$(DASHBOARD_PYTHON)" -m streamlit run results_dashboard/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=$(DASHBOARD_HEADLESS) --server.showEmailPrompt=false --browser.serverAddress=127.0.0.1 --browser.serverPort=$(DASHBOARD_PORT) --browser.gatherUsageStats=false
+	@"$(DASHBOARD_PYTHON)" -m streamlit run results_dashboard/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=$(DASHBOARD_HEADLESS) --server.showEmailPrompt=false --browser.serverAddress=127.0.0.1 --browser.serverPort=$(DASHBOARD_PORT) --browser.gatherUsageStats=false --logger.hideWelcomeMessage=true --server.fileWatcherType=$(DASHBOARD_FILE_WATCHER)
 
 # Backward-compatible launcher alias.
 dashboard: dashboards
