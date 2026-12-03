@@ -120,7 +120,7 @@ from sklearn.preprocessing import LabelEncoder, StandardScaler, QuantileTransfor
 from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For Telegram utilities and global exception hook
 from torch import autograd  # For gradient penalty
 from torch.utils.data import DataLoader, Dataset, Sampler  # Dataset, dataloader and bounded class-aware sampling
-from tqdm import tqdm  # For progress bar visualization
+from utils.runtime_progress import DurableTqdm as tqdm  # For progress bar visualization
 from typing import Any, Collection, Dict, Hashable, Iterator, List, Optional, Union, cast  # For type hints, tail-statistic iterators, and cast
 from utils.wgangp_generation_resume import (GenerationJournal, adaptive_refill_limit,
     recovery_draw_budget, file_sha256, locked_generation)
@@ -2438,7 +2438,7 @@ def initialize_logger(config: Dict):
         log_file = f"{logs_dir}/{Path(__file__).stem}.log"  # Construct log file path
         clean = config.get("logging", {}).get("clean", True)  # Get clean flag
         
-        logger = Logger(log_file, clean=clean)  # Create a Logger instance
+        logger = Logger(log_file, clean=clean, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
         runtime_logging.redirect_streams(logger, sys)
         
         globals()["safe_debug"] = safe_debug  # Make available globally
@@ -5489,7 +5489,7 @@ def run_batch_training_loop(G, D, opt_G, opt_D, scaler, device: torch.device, ar
                 + f"gp: {_cached_gp:.4f} | "  # Gradient penalty from cached value
                 + f"D(real): {_cached_d_real:.4f} | "  # Average critic score on real from cached value
                 + f"D(fake): {_cached_d_fake:.4f}{get_cached_training_resource_suffix()}{timing_suffix}",  # Append cached CPU/RAM/GPU telemetry before the unchanged finish timestamp.
-                refresh=(batch_idx == 0 or batch_idx + 1 == total_steps),
+                refresh=False,  # tqdm advances the observed batch count after the loop body.
             )
 
         step += 1  # Increment global step counter
