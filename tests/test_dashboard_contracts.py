@@ -257,3 +257,29 @@ def test_hpo_grid_scheduling_counts(tmp_path):
     assert publish_search_plan(tmp_path / "partial.csv", "RF", "full", "D", {"depth": [1,2,3]}, 3, 1, 1, 1)
     raw = json.loads(next((tmp_path / "Dashboard_Trials").glob("*.json")).read_text())
     assert trial_state_analyses(pd.DataFrame(), raw)[0].frame.combinations.tolist() == [1,1,1]
+
+
+
+def test_real_explainability_report_export_and_discovery(tmp_path):
+    import os
+    from types import SimpleNamespace
+    import numpy as np
+    from utils.stacking.explainability_pipeline import generate_combined_importance_report
+    from Dashboards.catalog import discover
+    from Dashboards.discovery_roots import combined_inventory
+    from Dashboards.readers import read_table
+    from Dashboards.research.registry import analysis_providers
+    from Dashboards.research.explainability import explainability_analyses
+    results = tmp_path / "Datasets"
+    results.mkdir()
+    explain = tmp_path / "Explainability"
+    output = explain / "combined_files/D/Run_1/Full/RF"
+    runtime = SimpleNamespace(CONFIG={}, verbose_output=lambda *args, **kwargs: None, BackgroundColors=SimpleNamespace(GREEN="", CYAN="", YELLOW=""), Style=SimpleNamespace(RESET_ALL=""), os=os, np=np, pd=pd, generate_csv_and_image=lambda frame, path, **kwargs: frame.to_csv(path, index=False))
+    path = generate_combined_importance_report({"shap_importance": {"a": .8, "b": .2}}, None, None, None, ["a", "b"], str(output), "RF", "D", _runtime=runtime)
+    assert Path(path).is_file()
+    root, inventory = combined_inventory(results, explain, lambda value: discover(Path(value)))
+    artifact = next(item for item in inventory.artifacts if item.path.endswith("_combined_importance.csv"))
+    table = read_table(root, artifact.path)
+    frame = pd.DataFrame(table.rows, columns=table.columns)
+    assert analysis_providers("stacking", frame)[0] == explainability_analyses
+    assert explainability_analyses(frame)
