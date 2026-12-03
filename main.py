@@ -77,6 +77,7 @@ import arff as liac_arff  # For loading ARFF files
 import argparse  # For parsing runtime process-name overrides
 import atexit  # For registering a function to run at exit
 from utils import runtime_timing
+from utils import run_metadata
 from utils import dataset_paths
 from utils import numeric_formatting
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
@@ -1057,6 +1058,7 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, **to_csv_kwargs):
     :return: Path to saved CSV file
     """
     try:
+        df = run_metadata.annotate_hardware(df)
         df.to_csv(csv_path, **to_csv_kwargs)  # Save DataFrame to CSV with original kwargs
         dataframe_reporting.maybe_render(
             df, is_visualizable,

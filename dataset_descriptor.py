@@ -69,6 +69,7 @@ from utils import configuration
 import argparse  # For parsing CLI arguments
 import atexit  # For playing a sound when the program finishes
 from utils import runtime_timing
+from utils import run_metadata
 from utils import dataset_paths
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
@@ -3118,6 +3119,7 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
     try:  # Wrap to preserve module's error handling conventions
         if not isinstance(csv_path, str) or not csv_path:  # Verify csv_path is a non-empty string
             raise ValueError("csv_path must be a non-empty string")  # Raise when csv_path is missing or invalid
+        df = run_metadata.annotate_hardware(df)
         df.to_csv(csv_path, index=False)  # Persist DataFrame to CSV without index
         img_ext = (config or {}).get("dataset_descriptor", {}).get("table_image_format", "png")  # Resolve table image format from config with png fallback
         image_path = os.path.splitext(csv_path)[0] + f".{img_ext}"  # Build image path using configured format
