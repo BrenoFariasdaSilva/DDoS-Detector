@@ -1,7 +1,5 @@
 """Analyze actual Optuna history exports without re-running an optimizer."""
 
-import pandas as pd
-
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.metric_validation import metric_number, valid_metric
 
