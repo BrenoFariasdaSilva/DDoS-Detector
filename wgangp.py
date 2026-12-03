@@ -8703,7 +8703,7 @@ def postprocess_generated_arrays_to_dataframe(args, config: Dict, all_fake: List
     if df_generated.duplicated(subset=list(feature_cols) + [args.label_col]).any():
         raise RuntimeError("Exact decoded flow duplicates remain; refusing to publish a non-unique CSV")
     try:  # Release transient statistical source references on both successful and rejected final audits.
-        assess_generated_flow_quality(args, config, df_generated, scaler=scaler, label_encoder=label_encoder)  # Enforce unchanged strict quality acceptance before saving.
+        dashboard_quality = assess_generated_flow_quality(args, config, df_generated, scaler=scaler, label_encoder=label_encoder)  # Enforce unchanged strict quality acceptance before saving.
     finally:  # Never retain source reservoirs from deleted temporary candidate reports across file runs.
         if hasattr(args, "_generation_quality_reference_cache"):  # The final full-quality audit has now consumed its source references.
             delattr(args, "_generation_quality_reference_cache")  # Discard transient source statistics after the final report has been written.
@@ -8724,6 +8724,8 @@ def postprocess_generated_arrays_to_dataframe(args, config: Dict, all_fake: List
 
     safe_log("info", f"Saving {len(output_df)} generated rows to {args.out_file}")  # Log saving
     generate_csv_and_image(output_df, args.out_file, is_visualizable=True)  # Save CSV
+    from utils.synthetic_dashboard import publish_quality
+    publish_quality(args.out_file, dashboard_quality)  # Bounded best-effort evidence; does not change generation decisions.
     for stale_suffix in (".recovery.json", ".rejected.csv"):  # Clean up obsolete failed-run artifacts only AFTER successful accepted CSV publication.
         stale_file = Path(args.out_file).with_suffix(stale_suffix)  # Resolve only the two known generated sidecars.
         if stale_file.exists():  # Leave unrelated user data untouched.

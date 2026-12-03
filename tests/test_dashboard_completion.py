@@ -271,3 +271,29 @@ def test_publication_bundle_hashes_exact_analytical_rows():
         assert manifest["analytical_rows"] == 2
         assert manifest["source_context"] == "source.csv"
         assert all(hashlib.sha256(archive.read(name)).hexdigest() == digest for name, digest in manifest["files"].items())
+
+
+def test_bounded_synthetic_output_and_fresh_evaluation_observations(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from utils.synthetic_dashboard import publish_quality, single_source_snapshot, stable_source_observation, publish_utility
+
+    source = tmp_path / "D/Data_Augmentation/generated.csv"
+    source.parent.mkdir(parents=True)
+    source.write_text("a,label\n1,A\n")
+    quality = {"accepted": True, "classes": [{"class": "A", "mean_shift_standardized": .2}]}
+    assert publish_quality(source, quality)
+    snapshot = single_source_snapshot([source])
+    assert stable_source_observation(snapshot, [source]) == snapshot
+    assert single_source_snapshot([source, source]) is None
+    cache = tmp_path / "D/Stacking/Cache_Results/D_Run_1.csv"
+    cache.parent.mkdir(parents=True)
+    identity = ["separate_files", "TrainingAugmented@25%", "original_training_augmented_training", "0.25", "None", "default", "full", "RF"]
+    runtime = SimpleNamespace(get_cache_file_path=lambda *args, **kwargs: cache, build_resume_cache_key=lambda *args: tuple(identity))
+    task = {"experiment_run": 1, "data_source_label": identity[1], "experiment_mode": identity[2], "augmentation_ratio": .25, "feature_set": "full", "classifier_name": "RF", "hyperparameters_enabled": False}
+    payload = {"cache_ref_file": "D.csv", "config": {}, "execution_mode": "separate_files", "attack_types_combined": None}
+    assert publish_utility(runtime, payload, task, {"dashboard_source_observation": snapshot}, {"synthetic_rows": 5}, {"weighted_f1_score": .9, "dataset": "D", "n_samples_train": 25, "n_samples_test": 10})
+    records = [json.loads(path.read_text()) for path in tmp_path.rglob("*.synthetic_*_meta.json")]
+    assert len(records) == 2 and records[0]["source"] == records[1]["source"]
+    source.write_text("changed")
+    assert stable_source_observation(snapshot, [source]) is None

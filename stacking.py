@@ -10379,6 +10379,8 @@ def load_feature_process_ratio_frame_data(process_payload: dict, ratio: float) -
     :return: Raw feature, raw label, and encoded label views plus owning DataFrame.
     """
 
+    from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
+    source_before = single_source_snapshot(process_payload["augmentation_file_paths"])
     if process_payload["execution_mode"] == "combined_files":  # Preserve combined-files augmented source assembly semantics
         sampled_df, source_codes, row_orders = sample_combined_files_by_ratio(process_payload["augmentation_file_paths"], process_payload["original_sample_count"], ratio, config=process_payload["config"], return_provenance=True, full_population=True)  # Load every cleaned synthetic row with source-local chronology for class-proportional selection.
     else:  # Preserve separate-file augmented source loading semantics
@@ -10400,6 +10402,7 @@ def load_feature_process_ratio_frame_data(process_payload: dict, ratio: float) -
     frame_data = {"ratio": ratio, "sampled_df": sampled_df, "augmented_features": augmented_features, "X_raw": X_raw, "y_raw": y_raw, "source_codes": source_codes, "row_orders": row_orders}  # Retain aligned features, labels, and source-local row provenance
     if process_payload.get("label_classes") is not None:  # Encode only when the original-training class identity is available.
         frame_data["y_encoded"] = encode_known_synthetic_labels(y_raw, process_payload["label_classes"])  # Encode candidates with original-training classes and mark unusable labels.
+    frame_data["dashboard_source_observation"] = stable_source_observation(source_before, process_payload["augmentation_file_paths"])
     return frame_data  # Return the complete aligned synthetic candidate frame
 
 

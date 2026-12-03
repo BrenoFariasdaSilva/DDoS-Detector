@@ -654,12 +654,13 @@ def load_shared_feature_process_ratio_data(
             source_descriptor = _runtime.persist_feature_process_array(frame_data["source_codes"], shared_directory, f"ratio_{ratio_identity}_source_codes")  # Persist per-row file IDs.
             order_descriptor = _runtime.persist_feature_process_array(frame_data["row_orders"], shared_directory, f"ratio_{ratio_identity}_row_orders")  # Persist per-row original chronology.
             descriptor = {"population": "complete", "input_feature_names": list(process_payload["input_feature_names"]), "X_raw": X_descriptor, "y_encoded": y_descriptor, "source_codes": source_descriptor, "row_orders": order_descriptor}  # Publish the complete synthetic population and provenance descriptor
+            descriptor["dashboard_source_observation"] = frame_data.get("dashboard_source_observation")
             _runtime.write_stacking_pca_artifact_atomically(descriptor, descriptor_path, "json")  # Publish metadata only after both complete backing files are durable
             X_shared = _runtime.open_feature_process_array(X_descriptor)  # Reopen the published sampled feature matrix read-only
             y_shared = _runtime.open_feature_process_array(y_descriptor)  # Reopen the published encoded labels read-only
             source_shared = _runtime.open_feature_process_array(source_descriptor)  # Reopen source codes without full source frames.
             order_shared = _runtime.open_feature_process_array(order_descriptor)  # Reopen sampled row chronology.
-        return {"ratio": ratio, "X_raw": X_shared, "y_encoded": y_shared, "source_codes": source_shared, "row_orders": order_shared, "shared": True}  # Return only the current ratio's shared mappings
+        return {"ratio": ratio, "X_raw": X_shared, "y_encoded": y_shared, "source_codes": source_shared, "row_orders": order_shared, "shared": True, "dashboard_source_observation": descriptor.get("dashboard_source_observation")}  # Return only the current ratio's shared mappings
     except BaseException:  # Release opened shared mappings when publication or reopening fails
         _runtime.close_feature_source_memmap(X_shared, "augmentation_X_raw")  # Close the failed feature mapping without deleting coordinator backing
         _runtime.close_feature_source_memmap(y_shared, "augmentation_y_encoded")  # Close the failed label mapping without deleting coordinator backing
