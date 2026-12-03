@@ -214,3 +214,15 @@ def test_conversion_source_ratio():
     views = conversion_analyses(frame)
     ratio = next(view for view in views if view.title.startswith("Output to"))
     assert ratio.frame.output_to_source_byte_ratio.tolist() == [.8]
+
+
+def test_wgan_quantile_and_generation_evidence():
+    import pandas as pd
+    from Dashboards.research.wgan_distribution import distribution_analyses
+
+    report = {"classes": [{"class": "A", "feature_quantiles": [{"feature": "x", "levels": [0.1, 0.5, 0.9], "reference": [0, 1, 2], "generated": [1, 2, 3]}]}], "generation_uniqueness": {"verified": True, "requested_rows": 5, "accepted_unique_rows": 5}}
+    result = distribution_analyses(pd.DataFrame(), report)
+    assert result[0].frame.observed_quantile_gap.tolist() == [1.0]
+    assert result[1].frame.fulfillment_fraction.tolist() == [1.0]
+    report["classes"][0]["feature_quantiles"][0]["generated"] = [2, 1, 3]
+    assert len(distribution_analyses(pd.DataFrame(), report)) == 1
