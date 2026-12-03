@@ -11,6 +11,7 @@ from Dashboards.provenance import verified_member
 from Dashboards.readers import parse_artifact_table, read_json, read_table
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.pca_stability import stability_analyses
+from Dashboards.research.metric_relationships import metric_relationships
 from Dashboards.research.coverage import coverage
 from Dashboards.research.runtime_coverage import runtime_coverage, same_plan_scope
 from Dashboards.research.features import agreement, feature_sets
@@ -53,6 +54,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             "PCA principal subspace stability",
             "Experimental completeness",
             "Cross-dataset and hardware observations",
+            "Metric correlations and confidence intervals",
         ],
     )
     try:
@@ -129,7 +131,20 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 )
                 for item in chosen
             ]
-            if mode == "Experimental completeness":
+            if mode == "Metric correlations and confidence intervals":
+                if len(frames) != 1:
+                    raise ValueError("Choose exactly one verified observation report")
+                from Dashboards.normalization import numeric_series
+                from Dashboards.views import filter_frame
+                from Dashboards.profiles import PROFILES
+
+                cohort = filter_frame(frames[0], PROFILES["stacking"].dimensions, "metric-relationships")
+                available = list(numeric_series(cohort))
+                metrics = st.multiselect("Metrics", available, max_selections=12)
+                confidence = st.selectbox("Confidence level", [0.90, 0.95, 0.99], index=1)
+                if metrics:
+                    render_analyses(metric_relationships(cohort, metrics, confidence), "metric-relationships")
+            elif mode == "Experimental completeness":
                 if len(frames) != 1:
                     raise ValueError(
                         "Coverage requires one observation report and one explicit matching plan"

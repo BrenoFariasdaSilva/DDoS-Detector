@@ -199,3 +199,13 @@ def test_hpo_trial_observation_preserves_legacy_mapping(tmp_path):
     assert publish_trial_observation(tmp_path / "partial.csv", {"trial_hash": "trial", "f1_score": 0.0}, metrics)
     event = json.loads(next((tmp_path / "Dashboard_Trials").glob("*.json")).read_text())
     assert event["evaluation_state"] == "memory_failure" and event["f1_score"] == 0.0
+
+
+
+def test_metric_relationships_respects_domain_and_confidence():
+    from Dashboards.research.metric_relationships import metric_relationships
+    frame = pd.DataFrame({"accuracy": [.2,.4,.6,1.5], "weighted_f1_score": [.1,.3,.5,.7]})
+    result = metric_relationships(frame, ["accuracy", "weighted_f1_score"], 0.90)
+    assert result[0].frame.observations.tolist() == [3,4]
+    assert result[1].frame.iloc[0].pair_count == 3
+    assert result[1].frame.iloc[0].spearman == 1

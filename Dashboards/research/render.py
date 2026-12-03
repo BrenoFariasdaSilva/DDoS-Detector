@@ -64,6 +64,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             interval_columns = {
                 "Mean": ("95% CI Lower", "95% CI Upper"),
                 "mean_quality": ("quality_ci_lower", "quality_ci_upper"),
+                "mean": ("ci_lower", "ci_upper"),
             }
             bounds = interval_columns.get(analysis.y)
             if (
@@ -86,6 +87,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 y=analysis.y,
                 color=analysis.color,
                 title=analysis.title,
+                **({"barmode": "group"} if analysis.chart == "bar" else {}),
                 **errors,
             )
         st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
