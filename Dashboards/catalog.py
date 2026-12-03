@@ -148,11 +148,7 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
 
     # Never treat generated samples or checkpoints as result tables.
     if producer == "wgangp":
-        if name != "data_augmentation_results.csv" and (
-            "samples" in directories
-            or "checkpoints" in directories
-            or "data_augmented" in name
-        ):
+        if name != "data_augmentation_results.csv":
             return None
 
     if any(marker in directories for marker in ("samples", "checkpoints")):

@@ -72,3 +72,9 @@ def test_in_place_conversion_metadata():
     from Dashboards.catalog import classify
 
     assert classify("D/data.csv.conversion_meta.json") == ("converter", "D", "json")
+
+
+def test_raw_generated_csv_is_not_a_result_table():
+    from Dashboards.catalog import classify
+
+    assert classify("D/Data_Augmentation/generated.csv") is None
