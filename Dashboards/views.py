@@ -15,7 +15,7 @@ from Dashboards.provenance import verified_member
 from Dashboards.profiles import METRIC_NOTES, PROFILES
 from Dashboards.research.registry import analyze, analysis_providers
 from Dashboards.research.filtering import select_observations, scientific_frame
-from Dashboards.research.full_summary import grouped_full_summary
+from Dashboards.prepared_tables import prepared_page, prepared_summary
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
 from Dashboards.table_cache import cached_table
@@ -442,14 +442,12 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                     "Read raw page", key=f"raw-read-{artifact.path}"
                 )
             if columns and show_raw:
-                from Dashboards.research.projected_page import projected_page
-
                 content = (
                     verified_content
                     if verified_content is not None
                     else read_bytes(root, artifact.path)
                 )
-                total, rows = projected_page(content, artifact.path, columns, page)
+                total, rows = prepared_page(content, artifact.path, tuple(columns), page)
                 st.caption(
                     f"Raw page {page} of {max(1, (total + 999) // 1000)}; no preview filters applied."
                 )
@@ -495,12 +493,12 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                 )
                 interactive_table(
                     pd.DataFrame(
-                        grouped_full_summary(
+                        prepared_summary(
                             content,
                             artifact.path,
                             metric,
                             producer=artifact.producer,
-                            group_by=group_by,
+                            group_by=tuple(group_by),
                         )
                     ),
                     key=f"full-summary:{artifact.path}:{metric}:{tuple(group_by)}",
