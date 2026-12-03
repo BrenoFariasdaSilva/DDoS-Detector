@@ -29,8 +29,14 @@ def classification_analyses(frame, raw=None):
     if cached:
         data = pd.DataFrame(cached)
         data["f1-score"], valid = valid_metric(data["f1-score"])
-        result.append(Analysis("Cached per-class F1", data[valid], "label", "f1-score",
+        clean = data[valid].copy()
+        result.append(Analysis("Cached per-class F1", clean, "label", "f1-score",
                                note=f"Only F1 is persisted; {int((~valid).sum())} invalid observations excluded."))
+        for dimension in ("model_name", "feature_set", "augmentation_ratio", "experiment_run"):
+            if dimension in clean and clean[dimension].notna().any():
+                result.append(Analysis(f"Per-class F1 by {dimension}", clean,
+                                       "label", "f1-score", "scatter", dimension,
+                                       "Individual observations; different evaluation cohorts are not pooled."))
     if isinstance(raw, dict):
         raw = raw.get("per_class", raw)
         rows = (
@@ -71,7 +77,15 @@ def classification_analyses(frame, raw=None):
                 valid = valid and (values % 1 == 0).all().all()
             if valid:
                 values.insert(0, "true_label", labels)
-                result.append(
+                if not normalized:
+                    matrix = values[labels].to_numpy()
+                    diagonal = np.diag(matrix)
+                    failures = pd.DataFrame({"label": labels,
+                        "false_negatives": matrix.sum(axis=1) - diagonal,
+                        "false_positives": matrix.sum(axis=0) - diagonal})
+                    result.append(Analysis("Detection failures by class", failures,
+                                           "label", "false_negatives"))
+                result.insert(0,
                     Analysis(
                         "Confusion matrix (row-normalized)" if normalized else "Confusion matrix (raw counts)",
                         values,

@@ -134,3 +134,12 @@ def test_repeated_pareto_requires_matched_runs():
     frame = canonical_fixture()
     assert repeated_pareto_analyses(frame)[0].frame.pareto_optimal.tolist() == [True, True]
     assert not repeated_pareto_analyses(frame.iloc[:-1])
+
+
+def test_raw_matrix_class_failure_counts():
+    from Dashboards.research.classification import classification_analyses
+
+    frame = pd.DataFrame({"true_label": ["a", "b"], "a": [8, 3], "b": [2, 7]})
+    report = classification_analyses(frame)[1].frame
+    assert report.false_negatives.tolist() == [2, 3]
+    assert report.false_positives.tolist() == [3, 2]
