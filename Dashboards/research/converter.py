@@ -26,7 +26,7 @@ def conversion_analyses(frame, raw=None):
     counts = (
         data.groupby(["format", "status"]).size().reset_index(name="recorded_events")
     )
-    return [
+    result = [
         Analysis(
             "Conversion event outcomes",
             counts,
@@ -37,3 +37,11 @@ def conversion_analyses(frame, raw=None):
         Analysis("Conversion durations", data, "format", "elapsed_time_s", "box"),
         Analysis("Recorded conversion metadata", data),
     ]
+    if {"output_rows", "input_rows_after_cleaning", "output_verification"}.issubset(data.columns):
+        checked = data[data.output_verification.isin(["csv_verified", "parquet_metadata_verified"])].copy()
+        if not checked.empty:
+            checked["row_delta_after_cleaning"] = pd.to_numeric(checked.output_rows) - pd.to_numeric(checked.input_rows_after_cleaning)
+            result.append(Analysis("Verified conversion row preservation", checked, "format", "row_delta_after_cleaning", "scatter", note="Compares output rows to cleaned input, not raw source rows. Parquet row counts come from file metadata."))
+    if "output_verification" in data:
+        result.append(Analysis("Conversion output verification coverage", data.groupby("output_verification").size().rename("events").reset_index(), "output_verification", "events"))
+    return result
