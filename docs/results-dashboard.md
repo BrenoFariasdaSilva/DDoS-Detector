@@ -247,10 +247,18 @@ Example plan (replace all identity fields with your actual producer values):
 ### Configuration and exports
 
 Copy `dashboard-config.example.json` to a user-owned path and set
-`DDOS_DASHBOARD_CONFIG` to that path. `hidden_pages` controls navigation,
-`theme` controls new research charts, and `max_plot_rows` controls their plot
-row budget. The Streamlit application and legacy charts retain their own theme
-behavior. The incremental directory-listing index is stored under
+`DDOS_DASHBOARD_CONFIG` to that path. `hidden_pages` controls navigation
+and `max_plot_rows` controls the research chart row budget. A legacy JSON
+`theme` field is ignored for compatibility, without modifying the file.
+
+Choose **System**, **Light**, or **Dark** in Streamlit's top-right app menu.
+The choice is stored in browser-local storage, scoped to the browser profile
+and origin (scheme, hostname, port). First visits follow the device setting.
+Reloading or reopening on the same origin retains the last selection. Other
+profiles and origins have independent settings. Clearing site data or private
+browsing can reset it. Interactive charts follow native Streamlit appearance;
+static publication exports retain their own template. Do not force a server
+Streamlit theme if visitors should be able to choose their own. The incremental directory-listing index is stored under
 `~/.cache/ddos-detector/dashboard-index`; producer directories are never written
 by dashboard indexing. Files are still re-statted each refresh. If this cache
 cannot be used, discovery falls back to the original scan.

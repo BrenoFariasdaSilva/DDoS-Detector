@@ -274,7 +274,10 @@ def test_dashboard_configuration_validation(tmp_path):
     config.write_text(
         '{"theme":"dark","max_plot_rows":123,"hidden_pages":["Overview"]}'
     )
-    assert load_config(config).max_plot_rows == 123
+    settings = load_config(config)
+    assert settings.max_plot_rows == 123
+    assert settings.hidden_pages == ("Overview",)
+    assert not hasattr(settings, "theme")
     config.write_text('{"max_plot_rows":0}')
     with pytest.raises(ValueError):
         load_config(config)
@@ -375,3 +378,15 @@ def test_representative_producer_fixtures_are_discoverable(tmp_path):
             analyze(item.producer, pd.DataFrame(table.rows, columns=table.columns))
         elif item.kind == "json":
             analyze(item.producer, pd.DataFrame(), read_json(tmp_path, item.path))
+
+
+def test_legacy_theme_is_ignored_without_writing_preferences(tmp_path):
+    from Dashboards.configuration import DashboardConfig, load_config
+
+    config = tmp_path / "dashboard.json"
+    for theme in ("dark", "light", "auto"):
+        original = '{"theme":"' + theme + '"}'
+        config.write_text(original)
+        assert load_config(config) == DashboardConfig()
+        assert config.read_text() == original
+    assert list(tmp_path.iterdir()) == [config]

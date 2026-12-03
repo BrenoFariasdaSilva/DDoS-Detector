@@ -83,9 +83,8 @@ def main() -> None:
         st.error("No dashboard pages enabled.")
         return
     page = st.sidebar.selectbox("Dashboard", pages)
-    theme_options = ["auto", "light", "dark"]
-    st.session_state["research_theme"] = st.sidebar.selectbox(
-        "Research chart theme", theme_options, index=theme_options.index(settings.theme)
+    st.sidebar.caption(
+        "Appearance: choose System, Light, or Dark in the top-right menu."
     )
     st.session_state["research_plot_rows"] = settings.max_plot_rows
 

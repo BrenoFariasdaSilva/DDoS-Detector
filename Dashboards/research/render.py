@@ -48,17 +48,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 color=analysis.color,
                 title=analysis.title,
             )
-        theme = st.session_state.get("research_theme", "auto")
-        if theme != "auto":
-            figure.update_layout(
-                template="plotly_dark" if theme == "dark" else "plotly_white"
-            )
-        st.plotly_chart(
-            figure,
-            theme="streamlit" if theme == "auto" else None,
-            width="stretch",
-            key=f"plot-{key}",
-        )
+        st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
         with st.expander("Publication figure export"):
             format_name = st.selectbox(
                 "Figure format", ["png", "svg", "pdf"], key=f"format-{key}"

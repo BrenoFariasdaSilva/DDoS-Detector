@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from Dashboards.fixtures import create_fixtures
+from Dashboards.theme_check import check_theme_persistence
 from Dashboards.profiles import PROFILES
 
 
@@ -67,6 +68,7 @@ def main():
                     raise RuntimeError("Streamlit health endpoint did not become ready")
                 with sync_playwright() as playwright:
                     browser = playwright.chromium.launch(headless=True)
+                    check_theme_persistence(browser, url)
                     page = browser.new_page(viewport={"width": 1500, "height": 1000})
                     page.goto(url)
                     page.get_by_text(
