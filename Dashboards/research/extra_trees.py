@@ -1,6 +1,5 @@
 """Extra Trees ranked-feature diagnostics."""
 
-import pandas as pd
 import numpy as np
 from Dashboards.research.metric_validation import valid_metric
 
