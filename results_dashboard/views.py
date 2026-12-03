@@ -73,7 +73,7 @@ def overview(artifacts: list[Artifact]) -> None:
                 y="artifacts",
                 title="Available artifacts by producer",
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
     with right:
@@ -84,13 +84,13 @@ def overview(artifacts: list[Artifact]) -> None:
                 y="size_mib",
                 title="Storage by producer (MiB)",
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
     st.subheader("Recently modified artifacts")
     st.dataframe(
         frame.sort_values("modified_utc", ascending=False).head(100),
-        use_container_width=True,
+        width="stretch",
     )
 
 
@@ -111,7 +111,7 @@ def converter_view(artifacts: list[Artifact]) -> None:
     with left:
         st.plotly_chart(
             px.bar(summary, x="format", y="files", title="File formats"),
-            use_container_width=True,
+            width="stretch",
         )
 
     with right:
@@ -122,10 +122,10 @@ def converter_view(artifacts: list[Artifact]) -> None:
                 y="size_mib",
                 title="Converted storage (MiB)",
             ),
-            use_container_width=True,
+            width="stretch",
         )
 
-    st.dataframe(frame, use_container_width=True)
+    st.dataframe(frame, width="stretch")
 
     st.caption(
         "Conversion success rates and row-level integrity require "
@@ -238,7 +238,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
                     x=metric,
                     title=f"{metric} distribution",
                 ),
-                use_container_width=True,
+                width="stretch",
             )
 
         with right:
@@ -248,7 +248,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
                     y=metric,
                     title=f"{metric} variability",
                 ),
-                use_container_width=True,
+                width="stretch",
             )
 
         st.subheader("Grouped comparison")
@@ -282,10 +282,10 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
                     hover_data=["median", "valid"],
                     title=f"Observed mean {metric} by {group}",
                 ),
-                use_container_width=True,
+                width="stretch",
             )
 
-            st.dataframe(grouped, use_container_width=True)
+            st.dataframe(grouped, width="stretch")
 
             st.caption(
                 "Grouping is descriptive. Differing run coverage, "
@@ -307,7 +307,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
                     y=metric,
                     title=f"{metric} versus {second}",
                 ),
-                use_container_width=True,
+                width="stretch",
             )
 
             st.plotly_chart(
@@ -319,7 +319,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
                     marginal_y="histogram",
                     title="Joint distribution",
                 ),
-                use_container_width=True,
+                width="stretch",
             )
 
         ordering = [
@@ -346,7 +346,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
                     y=metric,
                     title=f"{metric} by {x_axis}",
                 ),
-                use_container_width=True,
+                width="stretch",
             )
 
             st.caption(
@@ -356,7 +356,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str) -> None:
 
     st.subheader("Data explorer")
 
-    st.dataframe(frame, use_container_width=True)
+    st.dataframe(frame, width="stretch")
 
     st.download_button(
         "Download filtered CSV",
@@ -426,7 +426,7 @@ def definitions() -> None:
                 for name, definition in METRIC_NOTES.items()
             ]
         ),
-        use_container_width=True,
+        width="stretch",
     )
 
     st.warning(

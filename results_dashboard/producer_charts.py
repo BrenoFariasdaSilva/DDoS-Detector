@@ -397,7 +397,7 @@ def render_producer_charts(
 
     st.plotly_chart(
         figure,
-        use_container_width=True,
+        width="stretch",
         key="producer-specific-plot",
     )
 

@@ -96,7 +96,7 @@ def main() -> None:
         st.metric("Filesystem entries examined", inventory.examined)
         st.dataframe(
             inventory_frame(selected),
-            use_container_width=True,
+            width="stretch",
         )
 
         if inventory.errors:
