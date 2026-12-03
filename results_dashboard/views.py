@@ -13,6 +13,8 @@ from results_dashboard.normalization import normalize_frame, numeric_series
 from results_dashboard.producer_charts import render_producer_charts
 from results_dashboard.provenance import verify_snapshot
 from results_dashboard.profiles import METRIC_NOTES, PROFILES
+from results_dashboard.research.registry import analyze
+from results_dashboard.research.render import render_analyses
 from results_dashboard.readers import (
     json_records,
     read_bytes,
@@ -374,10 +376,12 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             st.warning("Only the first 50,000 data rows were loaded.")
 
         frame = pd.DataFrame(table.rows, columns=table.columns)
+        render_analyses(analyze(artifact.producer, normalize_frame(frame, artifact.producer)), artifact.path)
         table_dashboard(frame, artifact.producer)
 
     elif artifact.kind == "json":
         value = read_json(root, artifact.path)
+        render_analyses(analyze(artifact.producer, pd.DataFrame(), value), artifact.path)
         records = json_records(value)
         if len(records) == 50_000:
             st.warning("JSON history reached the 50,000-record display limit; additional observations may exist.")
