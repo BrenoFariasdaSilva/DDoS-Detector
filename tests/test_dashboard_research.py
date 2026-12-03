@@ -164,3 +164,11 @@ def test_explicit_coverage_marks_pending_not_failed():
     identity = ["separate_files", "Original", "original_only", "0", "None", "default", "Full Features", "RF"]
     plan = [{"cache_family": "a", "cache_identity": identity, "experiment_run": run, "skip": run == 2} for run in (1, 2)]
     assert coverage(plan, pd.DataFrame()).status.tolist() == ["pending", "skipped"]
+
+
+def test_latex_escapes_control_characters():
+    import pandas as pd
+    from results_dashboard.research.exports import latex_table
+
+    data = latex_table(pd.DataFrame({"metric_name": ["a&b"]})).decode()
+    assert r"metric\_name" in data and r"a\&b" in data

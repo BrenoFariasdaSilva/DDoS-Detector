@@ -5,6 +5,7 @@ import streamlit as st
 
 from results_dashboard.analytics import export_csv
 from results_dashboard.research.contracts import Analysis
+from results_dashboard.research.exports import figure_bytes, latex_table
 
 
 def render_analyses(analyses: list[Analysis], key: str) -> None:
@@ -31,4 +32,14 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
         else:
             figure = builder(data, x=analysis.x, y=analysis.y, color=analysis.color, title=analysis.title)
         st.plotly_chart(figure, width="stretch", key=f"plot-{key}")
+        with st.expander("Publication figure export"):
+            format_name = st.selectbox("Figure format", ["png", "svg", "pdf"], key=f"format-{key}")
+            if st.button("Prepare static figure", key=f"prepare-{key}"):
+                try:
+                    content = figure_bytes(figure, format_name)
+                    st.download_button("Download figure", content, f"figure.{format_name}", key=f"figure-{key}")
+                except (ValueError, RuntimeError, OSError, ImportError) as error:
+                    st.error(f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard environment.")
+    if st.button("Prepare LaTeX table", key=f"latex-{key}"):
+        st.download_button("Download LaTeX table", latex_table(frame), "analysis.tex", key=f"tex-download-{key}")
     st.download_button("Download analytical CSV", export_csv(frame.columns, frame.itertuples(index=False, name=None)), file_name="analysis.csv", key=f"download-{key}")
