@@ -349,3 +349,12 @@ def test_archive_audit_reports_json_and_more_than_three_csv(tmp_path):
     assert result["validated_csv_samples"] == {"stacking": 4}
     assert result["coverage"]["stacking/csv/syntax-validated"] == 4
     assert result["coverage"]["stacking/json/syntax-validated"] == 1
+
+
+def test_explicit_selector_context_is_not_classifier_evaluation_count():
+    from Dashboards.research.features import feature_sets
+    data = pd.DataFrame([{"dataset":"d", "timestamp":"t", "top_features": '["a"]', "model": model}
+                         for model in ("RF", "LR")])
+    assert len(feature_sets(data)) == 1
+    data.loc[1, "top_features"] = '["b"]'
+    assert feature_sets(data) == {}

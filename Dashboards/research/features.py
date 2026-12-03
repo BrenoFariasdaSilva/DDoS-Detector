@@ -16,6 +16,8 @@ def feature_sets(frame, raw=None):
         selections["metadata"] = set(raw)
     if {"feature_name", "selected"}.issubset(frame.columns):
         return ranked_selections(frame)
+    explicit = {}
+    conflicts = set()
     for index, row in frame.iterrows():
         for column in (
             "top_features",
@@ -25,8 +27,22 @@ def feature_sets(frame, raw=None):
         ):
             names = selected_names(row.get(column), legacy=column == "features_list")
             if names:
-                selections[str(index)] = names
+                fields = ("dataset", "timestamp") if column == "top_features" else (
+                    "run_id", "pop_size") if column == "features_list" else ()
+                if fields and all(key in row and pd.notna(row[key]) and str(row[key]).strip() for key in fields):
+                    context = tuple((key, str(row[key])) for key in fields)
+                    # Extra identity evidence is retained when present.
+                    context += tuple((key, str(row[key])) for key in ("dataset", "timestamp", "random_state")
+                                     if key not in fields and key in row and pd.notna(row[key]))
+                    if context in explicit and explicit[context] != names:
+                        conflicts.add(context)
+                    explicit[context] = names
+                else:
+                    selections[str(index)] = names
                 break
+    for index, (context, names) in enumerate(explicit.items()):
+        if context not in conflicts:
+            selections[f"selector context {index + 1}"] = names
     return selections
 
 
