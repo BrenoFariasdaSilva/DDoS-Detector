@@ -7,6 +7,15 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {}
 from results_dashboard.research.descriptor import descriptor_analyses
 
 ANALYZERS["descriptor"] = (*ANALYZERS.get("descriptor", ()), descriptor_analyses)
+from results_dashboard.research.features import feature_analyses
+
+ANALYZERS["ga"] = (*ANALYZERS.get("ga", ()), feature_analyses)
+from results_dashboard.research.features import feature_analyses
+
+ANALYZERS["rfe"] = (*ANALYZERS.get("rfe", ()), feature_analyses)
+from results_dashboard.research.features import feature_analyses
+
+ANALYZERS["extra_trees"] = (*ANALYZERS.get("extra_trees", ()), feature_analyses)
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""

@@ -44,3 +44,13 @@ def test_descriptor_distributions():
     output = descriptor_analyses(frame)[0].frame
     assert output["count"].tolist() == [100, 25]
     assert output["percent"].tolist() == [80, 20]
+
+
+def test_feature_selection_frequency_and_agreement():
+    import pandas as pd
+    from results_dashboard.research.features import feature_analyses
+
+    frame = pd.DataFrame({"top_features": ['["a", "b"]', '["b", "c"]']})
+    frequency, overlap = feature_analyses(frame)
+    assert frequency.frame.set_index("feature").loc["b", "frequency"] == 1
+    assert overlap.frame.iloc[0].jaccard == 1 / 3
