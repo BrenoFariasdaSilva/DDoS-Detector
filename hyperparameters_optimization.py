@@ -44,7 +44,7 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
-from utils.hpo_dashboard import UNOBSERVED, ObservedMetrics, evaluated_metrics, publish_trial_observation
+from utils.hpo_dashboard import UNOBSERVED, ObservedMetrics, evaluated_metrics, publish_trial_observation, publish_search_plan
 from utils import notification_context
 from utils import dataset_preprocessing
 from utils import dataset_readers
@@ -3125,6 +3125,11 @@ def manual_grid_search(
         report_combination_search_progress(cached_count, combinations_to_test, model_name)  # Print cached count and remaining combinations to test
 
         combinations_to_test, partial_skipped = filter_combinations_by_partial_cache(combinations_to_test, keys, model_name, csv_path or "", dataset_name_cfg, feature_set, partial_cache_lookup)  # Filter combinations already present in the per-trial partial cache to enable true resume
+        if csv_path:
+            try:
+                publish_search_plan(get_partial_trial_cache_path(csv_path), model_name, feature_set, dataset_name_cfg, param_grid, total_combinations, cached_count, partial_skipped, len(combinations_to_test))
+            except Exception:
+                pass  # Observational metadata must not affect search scheduling.
         if partial_skipped > 0:  # Log skipped count only when at least one combination was filtered by the partial trial cache
             print(f"{BackgroundColors.GREEN}Skipped {BackgroundColors.CYAN}{partial_skipped}{BackgroundColors.GREEN} combinations already in partial trial cache for {BackgroundColors.CYAN}{model_name}{Style.RESET_ALL}")  # Report the number of combinations skipped due to partial cache resume
 

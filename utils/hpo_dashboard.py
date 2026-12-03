@@ -45,3 +45,16 @@ def publish_trial_observation(cache_path, row, metrics):
         return publish_metadata(directory / f"{event_id}.trial_meta.json", {"schema_version": 1, "event_id": event_id, "recorded_utc": datetime.now(timezone.utc).isoformat(), "evaluation_state": state, "valid_folds": getattr(metrics, "valid_folds", None), "expected_folds": getattr(metrics, "expected_folds", None), **event})
     except Exception:
         return False
+
+
+def publish_search_plan(cache_path, model, feature_set, dataset, grid, total, recovered, partial, pending):
+    """Record the actual expanded grid and resume decisions at scheduling time."""
+    try:
+        if min(total, recovered, partial, pending) < 0 or total != recovered + partial + pending:
+            return False
+        directory = Path(cache_path).parent / "Dashboard_Trials"
+        directory.mkdir(parents=True, exist_ok=True)
+        event_id = uuid4().hex
+        return publish_metadata(directory / f"{event_id}.search_meta.json", {"schema_version": 1, "event_id": event_id, "recorded_utc": datetime.now(timezone.utc).isoformat(), "search_method": "grid", "model_name": model, "feature_set": feature_set, "dataset_name": dataset, "parameter_grid": grid, "total_grid_combinations": total, "recovered_result_cache": recovered, "recovered_partial_cache": partial, "scheduled_evaluations": pending})
+    except Exception:
+        return False
