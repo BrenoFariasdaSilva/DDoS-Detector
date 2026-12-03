@@ -25,6 +25,9 @@ ANALYZERS["hpo"] = (*ANALYZERS.get("hpo", ()), hpo_analyses)
 from results_dashboard.research.pca import pca_analyses
 
 ANALYZERS["pca"] = (*ANALYZERS.get("pca", ()), pca_analyses)
+from results_dashboard.research.wgangp import wgangp_analyses
+
+ANALYZERS["wgangp"] = (*ANALYZERS.get("wgangp", ()), wgangp_analyses)
 
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""

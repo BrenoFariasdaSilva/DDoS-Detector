@@ -79,3 +79,13 @@ def test_pca_component_variance_is_not_inferred():
     data = pd.DataFrame({"n_components": [2], "explained_variance": [0.9]})
     assert len(pca_analyses(data)) == 1
     assert pca_analyses(pd.DataFrame(), {"explained_variance_ratio": [0.6, 0.3]})[1].frame.cumulative_variance.iloc[-1] == 0.8999999999999999
+
+
+def test_wgangp_native_history_and_nested_quality():
+    import pandas as pd
+    from results_dashboard.research.wgangp import wgangp_analyses
+
+    history = {"steps": [1, 2], "loss_D": [2, 1], "loss_G": [3, 4], "gp": [1, 1], "D_real": [0, 0], "D_fake": [0, 0], "wasserstein": [0, 0]}
+    assert sum(item.chart == "line" for item in wgangp_analyses(pd.DataFrame(), history)) == 6
+    quality = {"classes": [{"class": "Benign", "generated_rows": 12, "accepted": True}]}
+    assert wgangp_analyses(pd.DataFrame(), quality)[0].frame.generated_rows.iloc[0] == 12
