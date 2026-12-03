@@ -228,3 +228,14 @@ def test_cache_event_native_scope(tmp_path):
     assert artifact.path.endswith(".lifecycle_meta.json")
     event = json.loads((tmp_path / artifact.path).read_text())
     assert lifecycle_analyses(pd.DataFrame(), event)[0].frame.state.tolist() == ["persistence_verified"]
+
+
+
+
+def test_telemetry_collection_keeps_repeated_generation_events():
+    from Dashboards.research.telemetry_collection import telemetry_collection
+    a = {"schema_version":1, "event_id":"a", "generation":1, "state_id":"s", "population_count":2, "members":[]}
+    b = {**a, "event_id":"b"}
+    assert len(telemetry_collection({"a":a,"b":b}, "ga")[0].frame) == 2
+    with pytest.raises(ValueError, match="duplicate"):
+        telemetry_collection({"a":a,"b":a}, "ga")

@@ -12,6 +12,7 @@ from Dashboards.readers import parse_artifact_table, read_json, read_table
 from Dashboards.research.contracts import Analysis
 from Dashboards.research.pca_stability import stability_analyses
 from Dashboards.research.metric_relationships import metric_relationships
+from Dashboards.research.telemetry_collection import telemetry_collection
 from Dashboards.research.coverage import coverage
 from Dashboards.research.runtime_coverage import runtime_coverage, same_plan_scope
 from Dashboards.research.features import agreement, feature_sets
@@ -55,10 +56,23 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
             "Experimental completeness",
             "Cross-dataset and hardware observations",
             "Metric correlations and confidence intervals",
+            "Recorded producer telemetry",
         ],
     )
     try:
-        if mode == "PCA principal subspace stability":
+        if mode == "Recorded producer telemetry":
+            kind = st.selectbox("Telemetry producer", ["ga", "hpo", "stacking"])
+            suffix = {"ga": ".population_meta.json", "hpo": ".trial_meta.json", "stacking": ".lifecycle_meta.json"}[kind]
+            options = [item for item in artifacts if item.producer == kind and item.path.endswith(suffix)]
+            chosen = st.multiselect("Recorded events", options, format_func=lambda item: item.path, max_selections=200)
+            if not chosen:
+                return
+            if sum(item.size_bytes for item in chosen) > 32 * 1024**2:
+                raise ValueError("Selected telemetry exceeds 32 MiB")
+            if len({item.dataset for item in chosen}) != 1:
+                raise ValueError("Choose telemetry from one dataset scope")
+            render_analyses(telemetry_collection({item.path: read_json(root, item.path) for item in chosen}, kind), "telemetry-collection")
+        elif mode == "PCA principal subspace stability":
             chosen = st.multiselect("PCA coefficient sidecars (same preprocessing)", [item for item in artifacts if item.producer == "pca" and item.kind == "json" and item.path.endswith(".variance.json")], format_func=lambda item: item.path, max_selections=8)
             if len(chosen) < 2:
                 return
