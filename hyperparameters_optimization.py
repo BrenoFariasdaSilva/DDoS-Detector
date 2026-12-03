@@ -44,8 +44,11 @@ Assumptions & Notes:
     - Selected feature artifacts require independently audited provenance
     - Outputs are written next to each processed dataset directory
 """
-from utils.hpo_dashboard import UNOBSERVED, ObservedMetrics, evaluated_metrics, publish_trial_observation, publish_search_plan
+from utils.hpo_dashboard import UNOBSERVED, ObservedMetrics, evaluated_metrics, publish_trial_observation, publish_search_plan  # noqa: F401 - live cache dependency
 from utils import notification_context
+from utils import hpo_orchestration
+from utils import hpo_evaluation
+from utils import hpo_trial_cache
 from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import file_discovery
@@ -97,7 +100,7 @@ if __name__ in {"__main__", "__mp_main__"} and not any(arg in {"--help", "-h"} f
 
 
 
-import atexit  # For playing a sound when the program finishes
+import atexit  # noqa: F401 - live orchestration dependency
 import copy  # For deep copying configuration dictionaries
 from utils import runtime_timing
 from utils import dataset_paths
@@ -105,8 +108,8 @@ from utils import numeric_formatting
 from utils import run_metadata
 from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
 import gc  # For explicit garbage collection during parallel memory management
-import datetime  # For getting the current date and time
-import hashlib  # For computing deterministic SHA-256 trial hashes
+import datetime  # noqa: F401 - live domain dependency
+import hashlib  # noqa: F401 - live domain dependency
 import json  # For handling JSON strings
 import lightgbm as lgb  # For LightGBM model  # noqa: F401
 import math  # For mathematical operations
@@ -134,7 +137,7 @@ from pathlib import Path  # For handling file paths
 from sklearn.base import clone  # Import necessary modules for cloning
 from sklearn.ensemble import GradientBoostingClassifier as GradientBoostingClassifier, RandomForestClassifier as RandomForestClassifier  # For ensemble models
 from sklearn.linear_model import LogisticRegression as LogisticRegression  # For logistic regression model
-from sklearn.metrics import (  # For custom scoring metrics
+from sklearn.metrics import (  # noqa: F401 - live evaluation dependencies
     accuracy_score,
     cohen_kappa_score,
     confusion_matrix,
@@ -151,10 +154,10 @@ from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label enco
 from sklearn.svm import LinearSVC, SVC as SVC  # For Support Vector Machine models
 from telegram_bot import TelegramBot, send_telegram_message  # Shared outbound queue and formatting
 from utils.execution_identity import ensure_execution_id  # noqa: E402
-from utils.hpo_notifications import SearchNotifier, TelegramSettings, notify  # noqa: E402
+from utils.hpo_notifications import SearchNotifier, TelegramSettings, notify  # noqa: E402, F401 - live orchestration dependency
 from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import Any, cast, Dict, Union  # For type hints
-from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation
+from utils.hpo_features import normalize_strategies, normalize_explicit, prepare_dataset, resolve_representation  # noqa: F401 - live orchestration dependencies
 # Keep these imports after the lightweight CLI bootstrap so --help needs no ML dependencies.
 from classifiers import random_forest as random_forest_classifier  # noqa: E402
 from classifiers import svm as svm_classifier  # noqa: E402
@@ -167,7 +170,7 @@ from classifiers import lightgbm as lightgbm_classifier  # noqa: E402
 from classifiers import mlp as mlp_classifier  # noqa: E402
 from classifiers.execution import fit_estimator, hpo_owner_config, predict_estimator  # noqa: E402
 from classifiers.hpo_catalog import grid_override, optional_models, validate_configuration  # noqa: E402
-from utils.hpo_search import run_search
+from utils.hpo_search import run_search  # noqa: F401 - live orchestration dependency
 from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier as XGBClassifier  # For XGBoost classifier
 
@@ -1197,210 +1200,45 @@ def is_valid_combination(model_name_local, params_local):
 
 
 def get_cache_file_path(csv_path):
-    """
-    Generate cache file path for a specific dataset.
-
-    :param csv_path: Path to the CSV dataset file.
-    :return: Absolute path to the cache CSV file.
-    """
-
-    try:
-        file_dir = os.path.dirname(csv_path)  # Directory containing the dataset file
-        cache_filename = f"{CACHE_PREFIX}{RESULTS_FILENAME}"  # Cache filename with prefix
-        cache_dir = os.path.join(file_dir, "Classifiers_Hyperparameters")  # Cache directory
-        cache_file = os.path.join(cache_dir, cache_filename)  # Full cache path
-
-        return cache_file  # Return cache file path
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Generate cache file path for a specific dataset."""
+    return hpo_trial_cache.get_cache_file_path(
+        csv_path, _runtime=sys.modules[__name__],
+    )
 
 
 def get_results_file_path(csv_path):
-    """
-    Generate results file path for a specific dataset.
-    
-    :param csv_path: Path to the CSV dataset file
-    :return: Absolute path to the results CSV file
-    """
-    
-    try:
-        file_dir = os.path.dirname(csv_path)  # Directory containing the dataset file
-        results_dir = os.path.join(file_dir, "Classifiers_Hyperparameters")  # Results directory
-        results_file = os.path.join(results_dir, RESULTS_FILENAME)  # Full results path
-        
-        return results_file  # Return results file path
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Generate results file path for a specific dataset."""
+    return hpo_trial_cache.get_results_file_path(
+        csv_path, _runtime=sys.modules[__name__],
+    )
 
 
 def load_cache_results(csv_path):
-    """
-    Load cached optimization results from CSV file.
-    
-    :param csv_path: Path to the CSV dataset file being processed
-    :return: Dictionary mapping (model_name, params_json) to result dict
-    """
-    
-    try:
-        cache_file = get_cache_file_path(csv_path)  # Get cache file path
-        
-        if not verify_filepath_exists(cache_file):  # If cache file doesn't exist
-            verbose_output(
-                f"{BackgroundColors.YELLOW}No cache file found at: {BackgroundColors.CYAN}{cache_file}{Style.RESET_ALL}"
-            )
-            return {}  # Return empty dict
-        
-        try:  # Try to load cache
-            cache_df = pd.read_csv(cache_file)  # Load cache CSV
-            cache_df.columns = cache_df.columns.str.strip()  # Remove leading/trailing whitespace from column names
-            cache_dict = {}  # Dictionary to store cache
-            
-            for _, row in cache_df.iterrows():  # Iterate over cached rows
-                model_name = row.get("model")  # Get model name
-                params_json = row.get("params")  # Get params as JSON string (FIXED: was "best_params")
-                
-                if model_name and params_json:  # If both are present
-                    key = (model_name, params_json)  # Create composite key
-                    cache_dict[key] = row.to_dict()  # Store entire row as dict
-            
-            verbose_output(
-                f"{BackgroundColors.GREEN}Loaded {BackgroundColors.CYAN}{len(cache_dict)}{BackgroundColors.GREEN} cached results from: {BackgroundColors.CYAN}{cache_file}{Style.RESET_ALL}"
-            )
-            return cache_dict  # Return cached results
-        
-        except Exception as e:  # If loading fails
-            print(
-                f"{BackgroundColors.YELLOW}Warning: Failed to load cache file: {e}{Style.RESET_ALL}"
-            )
-            return {}  # Return empty dict
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Load cached optimization results from CSV file."""
+    return hpo_trial_cache.load_cache_results(
+        csv_path, _runtime=sys.modules[__name__],
+    )
 
 
 def is_fully_processed(csv_path, models):
-    """
-    Verify if the dataset has already been fully processed in the results file.
-
-    :param csv_path: Path to the CSV dataset file.
-    :param models: Dictionary of models being processed.
-    :return: True if all models have been processed, False otherwise.
-    """
-    
-    try:
-        results_file = get_results_file_path(csv_path)  # Get results file path
-        base_filename = os.path.basename(csv_path)  # Get base filename
-        
-        if not verify_filepath_exists(results_file):  # If results file doesn't exist
-            return False  # Not fully processed
-        
-        try:  # Try to verify results file
-            results_df = pd.read_csv(results_file)  # Load results CSV
-            
-            file_results = results_df[results_df["base_csv"] == base_filename]  # Filter by filename
-            
-            if file_results.empty:  # If no results for this file
-                return False  # Not processed
-            
-            processed_models = set(cast(pd.Series, file_results["model"]).unique())  # Get processed models
-            required_models = set(models.keys())  # Get required models
-            
-            if required_models.issubset(processed_models):  # If all models processed
-                print(
-                    f"{BackgroundColors.GREEN}File {BackgroundColors.CYAN}{base_filename}{BackgroundColors.GREEN} already fully processed. Skipping.{Style.RESET_ALL}"
-                )
-                return True  # Fully processed
-            
-            return False  # Not fully processed
-        
-        except Exception as e:  # If checking fails
-            verbose_output(
-                f"{BackgroundColors.YELLOW}Warning: Failed to verify results file: {e}{Style.RESET_ALL}"
-            )
-            return False  # Assume not processed
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Verify if the dataset has already been fully processed in the results file."""
+    return hpo_trial_cache.is_fully_processed(
+        csv_path, models, _runtime=sys.modules[__name__],
+    )
 
 
 def save_to_cache(csv_path, result_entry):
-    """
-    Append a single result entry to the cache CSV file.
-    
-    :param csv_path: Path to the CSV dataset file
-    :param result_entry: OrderedDict containing the result to cache
-    :return: None
-    """
-    
-    try:
-        cache_file = get_cache_file_path(csv_path)  # Get cache file path
-        cache_dir = os.path.dirname(cache_file)  # Get cache directory
-        
-        os.makedirs(cache_dir, exist_ok=True)  # Ensure cache directory exists
-        
-        try:  # Try to save to cache
-            save_entry = dict(result_entry)  # Create a copy of the entry to modify
-            for k, v in list(save_entry.items()):  # Iterate over key-value pairs
-                if v is None:  # Skip None values
-                    continue  # Continue to next item
-                key_l = k.lower()  # Lowercase key for verification
-                if "time" in key_l or "execution" in key_l or k in ("params", "hyperparameters", "hardware"):  # Skip time/execution/hardware/params fields
-                    continue  # Continue to next item
-                if any(m in key_l for m in ("accuracy", "precision", "recall", "f1", "fpr", "fnr", "auc", "roc")):  # Verify if key holds a classification metric that must preserve full precision
-                    continue  # Preserve full-precision classification metric without truncation
-
-            result_df = pd.DataFrame([save_entry])  # Create DataFrame from entry
-
-            if verify_filepath_exists(cache_file):  # If cache file exists
-                result_df.to_csv(cache_file, mode="a", header=False, index=False)  # Append without header
-            else:  # If cache file doesn't exist
-                result_df.to_csv(cache_file, mode="w", header=True, index=False)  # Write with header
-            
-            verbose_output(
-                f"{BackgroundColors.GREEN}Saved result to cache: {BackgroundColors.CYAN}{cache_file}{Style.RESET_ALL}"
-            )
-        
-        except Exception as e:  # If saving fails
-            verbose_output(
-                f"{BackgroundColors.YELLOW}Warning: Failed to save to cache: {e}{Style.RESET_ALL}"
-            )
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Append a single result entry to the cache CSV file."""
+    return hpo_trial_cache.save_to_cache(
+        csv_path, result_entry, _runtime=sys.modules[__name__],
+    )
 
 
 def remove_cache_file(csv_path):
-    """
-    Remove the cache file after successful completion.
-    
-    :param csv_path: Path to the CSV dataset file
-    :return: None
-    """
-    
-    try:
-        cache_file = get_cache_file_path(csv_path)  # Get cache file path
-        
-        if verify_filepath_exists(cache_file):  # If cache file exists
-            try:  # Try to remove cache file
-                os.remove(cache_file)  # Delete cache file
-                print(
-                    f"{BackgroundColors.GREEN}Removed cache file: {BackgroundColors.CYAN}{cache_file}{Style.RESET_ALL}"
-                )
-            except Exception as e:  # If removal fails
-                print(
-                    f"{BackgroundColors.YELLOW}Warning: Failed to remove cache file: {e}{Style.RESET_ALL}"
-                )
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Remove the cache file after successful completion."""
+    return hpo_trial_cache.remove_cache_file(
+        csv_path, _runtime=sys.modules[__name__],
+    )
 
 
 def detect_gpu_info():
@@ -1691,229 +1529,35 @@ def compute_total_param_combinations(models):
 
 
 def compute_confusion_rates(cm):
-    """
-    Compute average FPR, FNR, TPR, TNR from a confusion matrix.
-
-    :param cm: confusion matrix (numpy array)
-    :return: tuple(mean_fpr, mean_fnr, mean_tpr, mean_tnr)
-    """
-    
-    try:
-        n_classes = cm.shape[0]  # Number Of classes from confusion matrix shape
-        fpr_list, fnr_list, tpr_list, tnr_list = [], [], [], []  # Initialize lists to collect rates
-
-        for i in range(n_classes):  # Iterate each class index
-            tp = cm[i, i]  # True positives for class i
-            fn = cm[i, :].sum() - tp  # False negatives for class i
-            fp = cm[:, i].sum() - tp  # False positives for class i
-            tn = cm.sum() - tp - fn - fp  # True negatives for class i
-
-            fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0  # False positive rate computation
-            fnr = fn / (fn + tp) if (fn + tp) > 0 else 0.0  # False negative rate computation
-            tpr = tp / (tp + fn) if (tp + fn) > 0 else 0.0  # True positive rate (recall) computation
-            tnr = tn / (tn + fp) if (tn + fp) > 0 else 0.0  # True negative rate computation
-
-            fpr_list.append(fpr)  # Collect FPR
-            fnr_list.append(fnr)  # Collect FNR
-            tpr_list.append(tpr)  # Collect TPR
-            tnr_list.append(tnr)  # Collect TNR
-
-        return float(np.mean(fpr_list)), float(np.mean(fnr_list)), float(np.mean(tpr_list)), float(
-            np.mean(tnr_list)
-        )  # Return mean rates as floats
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Compute average FPR, FNR, TPR, TNR from a confusion matrix."""
+    return hpo_evaluation.compute_confusion_rates(
+        cm, _runtime=sys.modules[__name__],
+    )
 
 
 def compute_metrics_from_predictions(model, y_true, y_pred, X=None, *, performance_config=None):
-    """
-    Compute a standard metrics dict from true/predicted labels and model.
-
-    :param model: trained estimator (may provide predict_proba)
-    :param y_true: true labels (array-like)
-    :param y_pred: predicted labels (array-like)
-    :param X: feature matrix (optional, used for predict_proba)
-    :return: dict with metrics
-    """
-    
-    try:
-        metrics = {}  # Container for computed metrics
-
-        f1 = f1_score(y_true, y_pred, average="weighted", zero_division=cast(Any, 0))  # Weighted F1 score with zero_division guard for single-class folds
-        accuracy = accuracy_score(y_true, y_pred)  # Accuracy score
-        precision = precision_score(y_true, y_pred, average="weighted", zero_division=cast(Any, 0))  # Precision with zero_division guard
-        recall = recall_score(y_true, y_pred, average="weighted", zero_division=cast(Any, 0))  # Recall with zero_division guard
-        mcc = matthews_corrcoef(y_true, y_pred)  # Matthews correlation coefficient
-        try:  # Attempt Cohen's kappa safely to handle single-class fold edge cases
-            kappa = cohen_kappa_score(y_true, y_pred)  # Cohen's kappa
-        except Exception:  # If kappa computation fails on single-class fold, fall back to zero
-            kappa = 0.0  # Default kappa to zero when computation is undefined
-
-        metrics.update({
-            "f1_score": float(f1),  # Store F1 as float
-            "accuracy": float(accuracy),  # Store accuracy
-            "precision": float(precision),  # Store precision
-            "recall": float(recall),  # Store recall
-            "matthews_corrcoef": float(mcc),  # Store MCC
-            "cohen_kappa": float(kappa),  # Store Cohen's kappa
-        })
-
-        try:  # Compute confusion matrix-based metrics
-            cm = confusion_matrix(y_true, y_pred)  # Compute confusion matrix
-            fpr, fnr, tpr, tnr = compute_confusion_rates(cm)  # Compute averaged rates
-            metrics["false_positive_rate"] = fpr  # Add FPR to metrics
-            metrics["false_negative_rate"] = fnr  # Add FNR
-            metrics["true_positive_rate"] = tpr  # Add TPR
-            metrics["true_negative_rate"] = tnr  # Add TNR
-        except Exception:  # If confusion matrix computation fails
-            pass  # Ignore if confusion-based metrics fail
-
-        try:  # Attempt to compute ROC-AUC if possible
-            if X is not None and hasattr(model, "predict_proba"):  # Verifies if model supports predict_proba
-                y_pred_proba = predict_estimator(model, X, performance_config if performance_config is not None else hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True), "predict_proba")  # Preserve native probability semantics.
-                roc_auc = roc_auc_score(y_true, y_pred_proba, multi_class="ovr", average="weighted")  # Compute ROC-AUC
-                metrics["roc_auc_score"] = float(roc_auc)  # Store ROC-AUC
-        except Exception:  # If ROC-AUC computation fails
-            pass  # Ignore ROC-AUC computation errors
-
-        return metrics  # Return assembled metrics dict
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Compute a standard metrics dict from true/predicted labels and model."""
+    return hpo_evaluation.compute_metrics_from_predictions(
+        model, y_true, y_pred, X, performance_config=performance_config,
+        _runtime=sys.modules[__name__],
+    )
 
 
-def evaluate_single_combination(model, model_name, keys, combination, X_train, y_train, current_index, total_combinations):
-    """
-    Function to evaluate a single parameter combination.
-    Designed to be called in parallel via ThreadPoolExecutor with memory safety.
-
-    :param model: Clone of the model instance
-    :param model_name: Name of the model being tested
-    :param keys: Parameter names
-    :param combination: Parameter values for this combination
-    :param X_train: Training features
-    :param y_train: Training labels
-    :param current_index: Current combination index (1-based)
-    :param total_combinations: Total number of combinations to test
-    :return: Tuple (current_params, metrics_dict, elapsed)
-    """
-
-    try:
-        current_params = dict(zip(keys, combination))  # Build dict of current params
-        
-        if hasattr(model, "__class__") and model.__class__.__name__ == "LogisticRegression":  # Special handling for Logistic Regression
-            penalty = current_params.get("penalty")  # Get penalty parameter
-            if penalty != "elasticnet" and "l1_ratio" in current_params:  # If penalty is not elasticnet, remove l1_ratio
-                current_params = {k: v for k, v in current_params.items() if k != "l1_ratio"}  # Remove l1_ratio if not needed
-
-        send_telegram_message(TELEGRAM_BOT, [f"Testing {model_name} combination {current_index}/{total_combinations}: {current_params}"])
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}[DEBUG] Evaluating combination {BackgroundColors.CYAN}{current_index}/{total_combinations}"
-            f"{BackgroundColors.GREEN} for {BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}: "
-            f"{BackgroundColors.CYAN}{current_params}{Style.RESET_ALL}"
-        )  # Log the current parameters being evaluated so each combination is individually identifiable
-
-        svm_linear_substitution = (  # Determine once per combination whether LinearSVC substitution applies
-            USE_LINEAR_SVC_FOR_LINEAR_KERNEL and current_params.get("kernel") == "linear"
-        )  # True when substitution is enabled and the current combination uses a linear kernel
-
-        if svm_linear_substitution:  # Verify if LinearSVC substitution is active for this combination
-            print(
-                f"{BackgroundColors.GREEN}[INFO] LinearSVC substitution active: replacing SVC(kernel='linear', C={current_params.get('C', 1.0)}) "
-                f"with LinearSVC for faster equivalent linear training.{Style.RESET_ALL}"
-            )  # Log LinearSVC substitution activation so the operator knows the estimator swap is in effect
-
-        start_time = time.time()  # Start timing
-        metrics = None  # Initialize metrics as None
-        try:
-            y_train_arr = np.asarray(y_train)  # Convert y_train to numpy array to prevent pandas label-indexing KeyError on non-sequential Series index
-            cv = StratifiedKFold(n_splits=10, shuffle=True, random_state=42)  # Initialize stratified 10-fold cross-validator for robust evaluation
-            total_folds = cv.get_n_splits()  # Determine total number of folds for per-fold reporting
-            fold_metrics_list = []  # Accumulate per-fold metric dicts for aggregation
-            fold_elapsed = []  # Accumulate per-fold elapsed times for diagnostics
-
-            for fold_idx, (train_idx, val_idx) in enumerate(cv.split(X_train, y_train_arr), start=1):  # Generate stratified fold indices with index for reporting
-                X_tr, X_val = X_train[train_idx], X_train[val_idx]  # Slice training and validation features using positional indices
-                y_tr, y_val = y_train_arr[train_idx], y_train_arr[val_idx]  # Slice training and validation labels using safe positional numpy indexing
-
-                if svm_linear_substitution:  # Verify if LinearSVC should replace SVC for this fold
-                    linear_c = float(current_params.get("C", 1.0))  # Extract C regularization parameter for LinearSVC construction
-                    linear_max_iter = SVM_MAX_ITER if SVM_MAX_ITER >= 0 else 10000  # Translate SVC's unlimited sentinel (-1) to a large finite limit because LinearSVC requires max_iter >= 0
-                    clf = LinearSVC(C=linear_c, max_iter=linear_max_iter, random_state=42)  # LinearSVC does not accept -1; use translated finite limit
-                    verbose_output(f"{BackgroundColors.GREEN}[DEBUG] LinearSVC fold instance: C={BackgroundColors.CYAN}{linear_c}{BackgroundColors.GREEN}, max_iter={BackgroundColors.CYAN}{linear_max_iter}{Style.RESET_ALL}")  # Log the fresh LinearSVC instance parameters for this fold
-                else:  # Use the standard clone-and-set-params path for all other models and kernels
-                    clf = clone(model)  # Create a fresh model instance for this fold to prevent state leakage across folds and combinations
-                    clf.set_params(**current_params)  # Apply the exact current hyperparameter combination to the fresh clone
-
-                t0 = time.time()  # Record fold fit start time for timing breakdown
-                fit_estimator(clf, X_tr, y_tr, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True))  # Preserve fold fit semantics.
-                elapsed_fit = time.time() - t0  # Measure fold fit elapsed time for the timing breakdown
-
-                t1 = time.time()  # Record fold predict start time for timing breakdown
-                y_pred = predict_estimator(clf, X_val, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=True))  # Shared exact inference.
-                elapsed_predict = time.time() - t1  # Measure fold predict elapsed time for the timing breakdown
-
-                elapsed_fold = elapsed_fit + elapsed_predict  # Compute total fold elapsed as the sum of fit and predict time
-
-                m = compute_metrics_from_predictions(clf, y_val, y_pred, X_val)  # Compute evaluation metrics for this fold
-
-                if m is not None:  # Verify if metrics were successfully computed for this fold
-                    fold_metrics_list.append(m)  # Accumulate valid fold metrics for aggregation
-                    fold_elapsed.append(elapsed_fold)  # Accumulate fold elapsed time alongside its metrics
-
-                try:  # Try to extract per-fold f1 score for reporting
-                    fold_f1 = m.get("f1_score") if (m is not None and isinstance(m, dict)) else None  # Extract f1_score when available in metrics dict
-                except Exception:  # On any extraction error
-                    fold_f1 = None  # Fallback to None when extraction fails
-
-                f1_display = f"{fold_f1:.6f}" if (fold_f1 is not None and isinstance(fold_f1, (int, float))) else (str(fold_f1) if fold_f1 is not None else "N/A")  # Format f1 with 6 decimals when numeric, otherwise N/A
-
-                verbose_output(f"{BackgroundColors.GREEN}[DEBUG] {BackgroundColors.CYAN}{current_index}/{total_combinations} Combination: Fold [{fold_idx}/{total_folds}] — F1: {BackgroundColors.CYAN}{f1_display}{BackgroundColors.GREEN} Fit: {BackgroundColors.CYAN}{elapsed_fit:.3f}s{BackgroundColors.GREEN} | Predict: {BackgroundColors.CYAN}{elapsed_predict:.3f}s{BackgroundColors.GREEN} | Total: {BackgroundColors.CYAN}{elapsed_fold:.3f}s{Style.RESET_ALL}")  # Log per-fold timing and f1 with fold index for diagnosis of slow combinations
-                
-            if len(fold_metrics_list) == 0:  # Verify if all folds failed to produce valid metrics
-                metrics = ObservedMetrics({"f1_score": 0.0}, "no_valid_folds", 0, total_folds)  # Preserve fallback score
-            else:
-                aggregated = {}  # Initialize aggregated metrics dictionary across all valid folds
-                keys_all = set().union(*(d.keys() for d in fold_metrics_list))  # Collect the union of all metric keys present across folds
-
-                for k in keys_all:  # Iterate over each metric key to aggregate across folds
-                    vals = [d.get(k) for d in fold_metrics_list if d.get(k) is not None]  # Collect non-None values for this metric across folds
-
-                    if len(vals) == 0:  # Verify if no folds produced a value for this metric
-                        aggregated[k] = None  # Assign None when no valid values are present
-                    else:
-                        try:  # Attempt numeric mean aggregation for the metric
-                            aggregated[k] = float(np.mean(vals))  # Compute the mean of all valid fold values as the aggregated metric
-                        except Exception:  # Fall back to first value when mean computation fails
-                            aggregated[k] = vals[0]  # Use first available fold value as fallback aggregate
-
-                metrics = evaluated_metrics(aggregated, len(fold_metrics_list), total_folds)
-                if "f1_score" in metrics:  # Verify if f1_score is present in the aggregated metrics
-                    metrics["f1_score"] = metrics.get("f1_score", 0.0) if metrics.get("f1_score") is not None else 0.0  # Ensure f1_score is always a float value and never None
-
-        except MemoryError:
-            print(f"{BackgroundColors.RED}MemoryError with params {current_params}. Consider reducing dataset size or n_jobs.{Style.RESET_ALL}")  # Log MemoryError with reduction hint
-            metrics = ObservedMetrics({"f1_score": 0.0}, "memory_failure")
-        except KeyboardInterrupt:
-            raise  # Propagate keyboard interrupt without suppression
-        except Exception as e:
-            print(f"{BackgroundColors.RED}[ERROR] evaluate_single_combination: evaluation failure for {model_name} params {current_params}: {type(e).__name__}: {e}{Style.RESET_ALL}")  # Log the real exception unconditionally regardless of VERBOSE so failures are always visible in logs
-            traceback.print_exc()  # Print full traceback to stdout so the exact failing line is recorded in the log file
-            metrics = ObservedMetrics({"f1_score": 0.0}, "evaluation_failure")
-
-        elapsed = time.time() - start_time
-        
-        send_telegram_message(TELEGRAM_BOT, [f"Completed {model_name} combination {current_index}/{total_combinations} with F1: {metrics.get('f1_score') if metrics is not None and metrics.get('f1_score') is not None else 'N/A'} in {calculate_execution_time(start_time, time.time())}"])  # Log completion reporting N/A only when F1 is genuinely unavailable
-        
-        return current_params, metrics, elapsed
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+def evaluate_single_combination(
+    model,
+    model_name,
+    keys,
+    combination,
+    X_train,
+    y_train,
+    current_index,
+    total_combinations,
+):
+    """Function to evaluate a single parameter combination."""
+    return hpo_evaluation.evaluate_single_combination(
+        model, model_name, keys, combination, X_train, y_train, current_index, total_combinations,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def update_optimization_progress_bar(
@@ -2066,76 +1710,44 @@ def truncate_value(value):
         raise
 
 
-def update_best_if_improved(metrics, elapsed, current_params, best_score, best_params, best_elapsed, all_results):
-    """
-    Update and return the best score, params, and elapsed time when the current combination improves on the best seen so far.
-
-    :param metrics: Optional dict of metric names to values; when None or missing "f1_score" the best is left unchanged.
-    :param elapsed: Execution time in seconds for the current combination.
-    :param current_params: Dictionary of hyperparameter names to values for the current combination.
-    :param best_score: Current best F1 score across all combinations evaluated so far.
-    :param best_params: Current best hyperparameter dictionary corresponding to best_score.
-    :param best_elapsed: Execution time of the current best combination.
-    :param all_results: Accumulated list of result entries used to look up the best combination's execution time.
-    :return: Tuple of (best_score, best_params, best_elapsed) updated when the current combination is better.
-    """
-
-    if metrics is None or "f1_score" not in metrics:  # Skip update when metrics are unavailable or incomplete
-        return best_score, best_params, best_elapsed  # Return unchanged best values when no valid F1 score exists
-    f1 = metrics["f1_score"]  # Extract F1 score from the evaluated metrics
-    current_best_elapsed = (
-        next((r["execution_time"] for r in all_results if r.get("f1_score") == best_score), float("inf"))
-        if best_score != -float("inf")
-        else float("inf")
-    )  # Look up execution time of the current best combination for tie-breaking by speed
-    if (f1 > best_score) or (f1 == best_score and elapsed < current_best_elapsed):  # Accept when F1 improves or ties with lower elapsed
-        best_score = f1  # Update the best F1 score
-        best_params = current_params  # Record the params that achieved the best score
-        best_elapsed = elapsed  # Record the execution time of the new best combination
-        verbose_output(f"{BackgroundColors.GREEN}New best F1 score: {BackgroundColors.CYAN}{best_score}{BackgroundColors.GREEN} with params: {BackgroundColors.CYAN}{best_params}{Style.RESET_ALL}")  # Log the new best for observability
-    return best_score, best_params, best_elapsed  # Return the possibly updated best values to the caller
+def update_best_if_improved(
+    metrics,
+    elapsed,
+    current_params,
+    best_score,
+    best_params,
+    best_elapsed,
+    all_results,
+):
+    """Update and return the best score, params, and elapsed time when the current combination improves on the best seen so far."""
+    return hpo_evaluation.update_best_if_improved(
+        metrics, elapsed, current_params, best_score, best_params, best_elapsed, all_results,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def build_result_entry_with_metrics(current_params, elapsed, metrics):
-    """
-    Build an OrderedDict result entry from a hyperparameter combination, execution time, and evaluation metrics.
-
-    :param current_params: Dictionary of hyperparameter names to values for this combination.
-    :param elapsed: Execution time in seconds for this combination, rounded to the nearest integer.
-    :param metrics: Optional dict of metric names to values; when None only params and time are included.
-    :return: OrderedDict with "params" (JSON string), "execution_time", and any available metric fields.
-    """
-
-    result_entry = OrderedDict([("params", json.dumps(current_params)), ("execution_time", int(round(float(elapsed))))])  # Build base result entry with serialized params and rounded execution time
-    if metrics is not None:  # Append formatted metric values when evaluation succeeded
-        formatted_metrics = dict(metrics)  # Preserve full-precision metric values without truncation
-        result_entry.update(formatted_metrics)  # Merge full-precision metrics into the result entry
-    return result_entry  # Return the fully built result entry to the caller
+    """Build an OrderedDict result entry from a hyperparameter combination, execution time, and evaluation metrics."""
+    return hpo_evaluation.build_result_entry_with_metrics(
+        current_params, elapsed, metrics, _runtime=sys.modules[__name__],
+    )
 
 
-def evaluate_combination_and_handle_failure(model, model_name, keys, combo, X_train, y_train, local_counter, total_combinations):
-    """
-    Evaluate a single hyperparameter combination and return a safe result tuple even when evaluation fails.
-
-    :param model: Cloned model instance to evaluate with the given hyperparameter combination.
-    :param model_name: Name of the model used in warning messages on failure.
-    :param keys: List of hyperparameter names corresponding to values in combo.
-    :param combo: Tuple of hyperparameter values to apply to the model for this evaluation.
-    :param X_train: Training feature matrix.
-    :param y_train: Training target vector.
-    :param local_counter: 1-based local index of this combination within the current model's grid.
-    :param total_combinations: Total number of combinations for the current model for progress display.
-    :return: Tuple of (current_params, metrics, elapsed) where metrics is None and elapsed is 0.0 on failure.
-    """
-
-    try:  # Attempt to evaluate this hyperparameter combination on the cloned model
-        current_params, metrics, elapsed = evaluate_single_combination(clone(model), model_name, keys, combo, X_train, y_train, local_counter, total_combinations)  # Run evaluation and return params, metrics, elapsed
-    except Exception as worker_err:  # Recover from per-combination failures without aborting the outer loop
-        current_params = dict(zip(keys, combo))  # Reconstruct the param dict from keys and combo for the result entry
-        metrics = None  # Mark metrics as unavailable when evaluation failed
-        elapsed = 0.0  # Report zero elapsed time for failed evaluations
-        print(f"{BackgroundColors.YELLOW}Warning: Combination {current_params} failed: {worker_err}{Style.RESET_ALL}")  # Warn about the failed combination
-    return current_params, metrics, elapsed  # Return the safe result tuple to the caller
+def evaluate_combination_and_handle_failure(
+    model,
+    model_name,
+    keys,
+    combo,
+    X_train,
+    y_train,
+    local_counter,
+    total_combinations,
+):
+    """Evaluate a single hyperparameter combination and return a safe result tuple even when evaluation fails."""
+    return hpo_evaluation.evaluate_combination_and_handle_failure(
+        model, model_name, keys, combo, X_train, y_train, local_counter, total_combinations,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def run_parallel_evaluation(
@@ -2346,215 +1958,67 @@ def process_cached_combinations(
 
 
 def get_partial_trial_cache_path(csv_path):
-    """
-    Generate the per-trial partial cache file path for a specific dataset.
-
-    :param csv_path: Path to the CSV dataset file.
-    :return: Absolute path to the per-trial partial cache CSV file.
-    """
-
-    try:
-        file_dir = os.path.dirname(csv_path)  # Directory containing the dataset file
-        dataset_stem = os.path.splitext(os.path.basename(csv_path))[0]  # Dataset filename without extension
-        cache_filename = f"{PARTIAL_TRIAL_CACHE_PREFIX}{dataset_stem}.csv"  # Partial trial cache filename built from prefix and dataset stem
-        cache_dir = os.path.join(file_dir, "Classifiers_Hyperparameters")  # Shared cache directory alongside the main results
-        return os.path.join(cache_dir, cache_filename)  # Return the full partial trial cache file path
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Generate the per-trial partial cache file path for a specific dataset."""
+    return hpo_trial_cache.get_partial_trial_cache_path(
+        csv_path, _runtime=sys.modules[__name__],
+    )
 
 
 def compute_trial_hash(classifier_name, params_json, dataset_name, file_name, feature_set):
-    """
-    Compute a deterministic SHA-256 hash for a hyperparameter trial.
-
-    :param classifier_name: Name of the classifier model for this trial.
-    :param params_json: JSON string of hyperparameter values with sorted keys.
-    :param dataset_name: Config-level dataset name key for identification.
-    :param file_name: Base filename of the dataset CSV being processed.
-    :param feature_set: Feature selection strategy label used in this trial.
-    :return: Deterministic 16-character hexadecimal hash string for this trial.
-    """
-
-    try:
-        raw = f"{classifier_name}|{params_json}|{dataset_name}|{file_name}|{feature_set}"  # Concatenate all identity fields with a pipe separator to ensure global uniqueness
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]  # Return the first 16 hex characters of the SHA-256 digest as the trial hash
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Compute a deterministic SHA-256 hash for a hyperparameter trial."""
+    return hpo_trial_cache.compute_trial_hash(
+        classifier_name, params_json, dataset_name, file_name, feature_set,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def load_partial_trial_cache(csv_path):
-    """
-    Load the per-trial partial cache for a dataset into a lookup dictionary.
-
-    :param csv_path: Path to the CSV dataset file being processed.
-    :return: Dictionary keyed by (dataset_name, file_name, classifier_name, feature_set, params_json) tuples mapping to cached row dicts.
-    """
-
-    try:
-        cache_path = get_partial_trial_cache_path(csv_path)  # Resolve the partial trial cache file path for this dataset
-        if not verify_filepath_exists(cache_path):  # Return empty lookup when no partial cache file exists yet
-            verbose_output(f"{BackgroundColors.YELLOW}[DEBUG] No partial trial cache found at: {BackgroundColors.CYAN}{cache_path}{Style.RESET_ALL}")  # Log absence of the partial cache file
-            return {}  # Return empty dict indicating no prior trial results were persisted
-
-        try:  # Attempt to load and parse the partial trial cache CSV
-            cache_df = pd.read_csv(cache_path)  # Load the partial trial cache CSV into a DataFrame
-            cache_df.columns = cache_df.columns.str.strip()  # Remove leading/trailing whitespace from all column names
-            lookup = {}  # Initialize the lookup dictionary for O(1) resume queries
-            for _, row in cache_df.iterrows():  # Iterate over each persisted trial row to populate the lookup
-                key = (
-                    str(row.get("dataset_name", "")),  # Dataset name component of the composite lookup key
-                    str(row.get("file_name", "")),  # File name component of the composite lookup key
-                    str(row.get("classifier_name", "")),  # Classifier name component of the composite lookup key
-                    str(row.get("feature_set", "")),  # Feature set component of the composite lookup key
-                    str(row.get("params", "")),  # Serialized params component of the composite lookup key
-                )  # Five-field composite tuple matching the key structure used in filter_combinations_by_partial_cache
-                lookup[key] = row.to_dict()  # Map the composite key to the full cached row dict for metric retrieval
-
-            print(f"{BackgroundColors.GREEN}[DEBUG] Loaded partial cache with {BackgroundColors.CYAN}{len(lookup)}{BackgroundColors.GREEN} entries from: {BackgroundColors.CYAN}{cache_path}{Style.RESET_ALL}")  # Log the number of loaded partial cache entries
-            return lookup  # Return the populated lookup dictionary to the caller
-
-        except Exception as load_err:  # Handle corrupted or malformed partial cache files gracefully without aborting
-            print(f"{BackgroundColors.YELLOW}[WARNING] Partial trial cache corrupted or unreadable at {cache_path}: {load_err}. Continuing without resume.{Style.RESET_ALL}")  # Warn about corruption and announce safe continuation
-            return {}  # Return empty dict to allow full re-evaluation without crashing
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Load the per-trial partial cache for a dataset into a lookup dictionary."""
+    return hpo_trial_cache.load_partial_trial_cache(
+        csv_path, _runtime=sys.modules[__name__],
+    )
 
 
-def build_partial_trial_row(csv_path, model_name, current_params, metrics, elapsed, dataset_name_cfg, feature_set, n_samples_train, n_samples_test, n_features):
-    """
-    Build an OrderedDict row for a single trial to persist in the per-trial partial cache.
-
-    :param csv_path: Path to the CSV dataset file being processed.
-    :param model_name: Name of the classifier model being evaluated.
-    :param current_params: Dictionary of hyperparameter names and values for this trial.
-    :param metrics: Dictionary of evaluation metrics, or None if evaluation failed.
-    :param elapsed: Elapsed wall-clock time in seconds for this trial.
-    :param dataset_name_cfg: Config-level dataset name key for identification.
-    :param feature_set: Feature selection strategy label used in this trial.
-    :param n_samples_train: Number of training samples used in this trial.
-    :param n_samples_test: Number of test samples available for this trial.
-    :param n_features: Number of features used in this trial.
-    :return: OrderedDict with all required trial fields for per-trial partial cache persistence.
-    """
-
-    try:
-        params_json = json.dumps(current_params, sort_keys=True)  # Serialize params with sorted keys for deterministic composite key matching
-        file_name = os.path.basename(csv_path)  # Extract the base filename from the dataset path
-        dataset_path = os.path.dirname(csv_path)  # Extract the dataset directory from the dataset path
-        trial_hash = compute_trial_hash(model_name, params_json, dataset_name_cfg, file_name, feature_set)  # Compute deterministic hash for deduplication and resume matching
-        now = datetime.datetime.now()  # Capture the current timestamp for trial metadata fields
-        row = OrderedDict([  # Build the ordered trial row with all required identification, model, config, metric, and timestamp fields
-            ("dataset_name", dataset_name_cfg),  # Config-level dataset name for identification
-            ("dataset_path", dataset_path),  # Dataset directory path for context
-            ("file_name", file_name),  # Base CSV filename for composite key matching
-            ("base_csv", file_name),  # Alias matching the main results schema column name
-            ("execution_mode", "separate_files"),  # Execution mode is always separate_files for this script
-            ("attack_types_combined", None),  # Not applicable for separate_files execution mode
-            ("classifier_name", model_name),  # Classifier name for identification and lookup
-            ("classifier_type", model_name),  # Classifier type matching classifier_name
-            ("model_name", model_name),  # Model name for identification
-            ("params", params_json),  # Serialized hyperparameter combination with sorted keys
-            ("feature_set", feature_set),  # Feature selection strategy label for composite key matching
-            ("feature_selection_enabled", True),  # Feature selection is always enabled in this pipeline
-            ("hyperparameters_enabled", True),  # Hyperparameter optimization is always enabled in this pipeline
-            ("data_augmentation_enabled", False),  # Data augmentation is not applicable for this script
-            ("cv_method", "StratifiedKFold"),  # Cross-validation method used for all evaluations in this script
-            ("train_test_split_ratio", "80/20"),  # Train/test split ratio used during dataset preparation
-            ("n_features", n_features),  # Number of features used for this trial
-            ("n_samples_train", n_samples_train),  # Number of training samples used for this trial
-            ("n_samples_test", n_samples_test),  # Number of test samples available for this trial
-            ("accuracy", metrics.get("accuracy") if metrics else None),  # Accuracy metric value or None on evaluation failure
-            ("precision", metrics.get("precision") if metrics else None),  # Precision metric value or None on evaluation failure
-            ("recall", metrics.get("recall") if metrics else None),  # Recall metric value or None on evaluation failure
-            ("f1_score", metrics.get("f1_score") if metrics else None),  # F1 score metric value or None on evaluation failure
-            ("fpr", metrics.get("false_positive_rate") if metrics else None),  # False positive rate or None on evaluation failure
-            ("fnr", metrics.get("false_negative_rate") if metrics else None),  # False negative rate or None on evaluation failure
-            ("elapsed_time_s", int(round(float(elapsed or 0.0)))),  # Elapsed time rounded to the nearest second
-            ("timestamp_full", now.strftime("%Y-%m-%d %H:%M:%S")),  # Full ISO-format timestamp of trial completion
-            ("timestamp_date", now.strftime("%Y-%m-%d")),  # Date component of the trial completion timestamp
-            ("timestamp_time", now.strftime("%H:%M:%S")),  # Time component of the trial completion timestamp
-            ("trial_hash", trial_hash),  # Deterministic hash for deduplication and exact resume matching
-        ])  # Return the fully assembled trial row OrderedDict
-        return row  # Return assembled trial row to the caller
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+def build_partial_trial_row(
+    csv_path,
+    model_name,
+    current_params,
+    metrics,
+    elapsed,
+    dataset_name_cfg,
+    feature_set,
+    n_samples_train,
+    n_samples_test,
+    n_features,
+):
+    """Build an OrderedDict row for a single trial to persist in the per-trial partial cache."""
+    return hpo_trial_cache.build_partial_trial_row(
+        csv_path, model_name, current_params, metrics, elapsed, dataset_name_cfg, feature_set,
+        n_samples_train, n_samples_test, n_features, _runtime=sys.modules[__name__],
+    )
 
 
 def persist_partial_trial_result(csv_path, row_dict, *, metrics=UNOBSERVED):
-    """
-    Append a single trial result row to the per-trial partial cache file.
-
-    :param csv_path: Path to the CSV dataset file being processed.
-    :param row_dict: OrderedDict containing the trial row fields to persist.
-    :return: None.
-    """
-
-    try:
-        cache_path = get_partial_trial_cache_path(csv_path)  # Resolve the target partial trial cache file path
-        cache_dir = os.path.dirname(cache_path)  # Extract the cache directory from the resolved path
-        try:  # Guard all file operations against I/O errors to prevent pipeline interruption on write failure
-            os.makedirs(cache_dir, exist_ok=True)  # Ensure the cache directory exists before attempting to write
-            row_df = pd.DataFrame([row_dict])  # Wrap the row dict in a single-row DataFrame for CSV export
-            if verify_filepath_exists(cache_path):  # Verify if the partial trial cache file already exists
-                row_df.to_csv(cache_path, mode="a", header=False, index=False)  # Append row without header to preserve all existing trial rows
-            else:  # Create a new partial trial cache file with header when none exists
-                row_df.to_csv(cache_path, mode="w", header=True, index=False)  # Write header and first trial row to the new partial cache file
-            publish_trial_observation(cache_path, row_dict, metrics)
-            verbose_output(f"{BackgroundColors.GREEN}[DEBUG] Persisted trial result to partial cache: {BackgroundColors.CYAN}{cache_path}{Style.RESET_ALL}")  # Log persistence confirmation when verbose is active
-        except Exception as write_err:  # Handle write failures without aborting the pipeline execution
-            print(f"{BackgroundColors.YELLOW}[WARNING] Failed to persist trial to partial cache: {write_err}{Style.RESET_ALL}")  # Warn about persistence failure without propagating the exception
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+    """Append a single trial result row to the per-trial partial cache file."""
+    return hpo_trial_cache.persist_partial_trial_result(
+        csv_path, row_dict, metrics=metrics, _runtime=sys.modules[__name__],
+    )
 
 
-def filter_combinations_by_partial_cache(combinations_to_test, keys, model_name, csv_path, dataset_name_cfg, feature_set, partial_cache_lookup):
-    """
-    Filter hyperparameter combinations already present in the per-trial partial cache.
-
-    :param combinations_to_test: List of hyperparameter value tuples to evaluate.
-    :param keys: List of hyperparameter parameter names corresponding to combination values.
-    :param model_name: Name of the classifier model being evaluated.
-    :param csv_path: Path to the CSV dataset file being processed.
-    :param dataset_name_cfg: Config-level dataset name key for composite key matching.
-    :param feature_set: Feature selection strategy label for composite key matching.
-    :param partial_cache_lookup: Dictionary keyed by composite tuples from load_partial_trial_cache.
-    :return: Tuple (filtered_combinations, skipped_count) with uncached combinations and the skip count.
-    """
-
-    try:
-        if not partial_cache_lookup:  # Return all combinations unchanged when the partial trial cache is empty
-            return combinations_to_test, 0  # No filtering to apply when no cached entries exist
-
-        file_name = os.path.basename(csv_path)  # Extract base filename from the dataset path for lookup key construction
-        filtered = []  # Accumulate combinations not found in the partial trial cache for evaluation
-        skipped = 0  # Count combinations skipped due to a partial trial cache hit
-
-        for combo in combinations_to_test:  # Iterate each combination to test against the partial trial cache
-            params_dict = dict(zip(keys, combo))  # Build hyperparameter dict from parameter names and combination values
-            params_json = json.dumps(params_dict, sort_keys=True)  # Serialize params with sorted keys for deterministic lookup matching
-            lookup_key = (dataset_name_cfg, file_name, model_name, feature_set, params_json)  # Build composite key matching the five-field structure stored by build_partial_trial_row
-
-            if lookup_key in partial_cache_lookup:  # Verify if this combination was already evaluated and persisted in the partial cache
-                verbose_output(f"{BackgroundColors.GREEN}[DEBUG] Skipping cached combination for {BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}: {BackgroundColors.CYAN}{params_json}{Style.RESET_ALL}")  # Log the skipped combination for traceability when verbose is active
-                skipped += 1  # Increment the skip counter for this model
-            else:  # Combination not found in the partial cache; schedule it for evaluation
-                filtered.append(combo)  # Add the uncached combination to the evaluation list
-
-        return filtered, skipped  # Return the filtered combination list and the total skip count to the caller
-    except Exception as e:
-        print(str(e))
-        log_hpo_exception(type(e), e, e.__traceback__)
-        raise
+def filter_combinations_by_partial_cache(
+    combinations_to_test,
+    keys,
+    model_name,
+    csv_path,
+    dataset_name_cfg,
+    feature_set,
+    partial_cache_lookup,
+):
+    """Filter hyperparameter combinations already present in the per-trial partial cache."""
+    return hpo_trial_cache.filter_combinations_by_partial_cache(
+        combinations_to_test, keys, model_name, csv_path, dataset_name_cfg, feature_set,
+        partial_cache_lookup, _runtime=sys.modules[__name__],
+    )
 
 
 def log_resource_information(X_train, y_train):
@@ -3406,55 +2870,17 @@ def run_model_optimizations(models, csv_path, X_train_ga, y_train, dir_results_l
         raise
 
 
-def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name: str = "", cfg_dataset_path: str = ""):
+def process_single_csv_file(
+    csv_path,
+    dir_results_list,
+    cfg_dataset_name: str='',
+    cfg_dataset_path: str='',
+):
     """Resolve all requested representations before searching any model for this CSV."""
-    dataset = prepare_dataset(csv_path, HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, LOW_MEMORY,
-                              include_sequence_metadata="LSTM" in ENABLED_MODELS)
-    representations = [resolve_representation(dataset, strategy, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS)
-                       for strategy in HPO_FEATURE_SETS]
-    models = get_models_and_param_grids()
-    unknown = set(ENABLED_MODELS) - set(models)
-    if unknown:
-        raise ValueError(f"Unknown or unavailable classifiers: {sorted(unknown)}")
-    parent = Path(csv_path).resolve().parent
-    # The configured path is authoritative. Legacy Classifiers_Hyperparameters is untouched.
-    results_path = parent / HPO_RESULTS_DIR / RESULTS_FILENAME
-    cache_root = results_path.parent / (CACHE_PREFIX + "HPO_v1")
-    export_root = parent / MODEL_EXPORT_BASE / "HPO_v1"
-    plans = {}
-    for name, (model, grid) in models.items():
-        keys, combinations, _ = expand_parameter_grid(grid)
-        plans[name] = [dict(zip(keys, combo)) for combo in combinations
-                       if is_valid_combination(name, dict(zip(keys, combo)))]
-    total = sum(map(len, plans.values())) * len(representations)
-    print(f"HPO preflight: {csv_path} | scope=separate_files | strategies={HPO_FEATURE_SETS} | "
-          f"classifiers={len(models)} | trials={total} | folds=10 | results={results_path}")
-    for representation in representations:
-        print(f"  {representation.strategy}: {len(representation.outputs)} features; provenance={representation.provenance}")
-    hardware = get_hardware_specifications()
-    hardware_label = f"{hardware['cpu_model']} | Cores: {hardware['cores']} | RAM: {hardware['ram_gb']} GB | OS: {hardware['os']}"
-    settings = TelegramSettings.from_config(HPO_RUNTIME_CONFIG)
-    for representation in representations:
-        started = time.monotonic()
-        notify_hpo(f"HPO | {cfg_dataset_name} | {Path(csv_path).name} | {representation.strategy} | "
-                   f"{len(models)} classifiers | {len(representation.outputs)} features")
-        for model_index, (name, (model, _)) in enumerate(models.items(), 1):
-            context = (f"{cfg_dataset_name} | {Path(csv_path).name} | {representation.strategy} | "
-                       f"{name} ({model_index}/{len(models)})")
-            observer = SearchNotifier(notify_hpo, context, settings.progress_pct)
-            model_started = time.monotonic()
-            row = run_search(dataset, representation, name, model, plans[name], compute_metrics_from_predictions,
-                             cache_root, export_root, results_path, cfg_dataset_name,
-                             linear_substitution=USE_LINEAR_SVC_FOR_LINEAR_KERNEL and name == "SVM",
-                             svm_max_iter=SVM_MAX_ITER, n_jobs=N_JOBS,
-                             parallel_trials=ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS and name in NON_N_JOBS_CLASSIFIERS and not type(model).__module__.startswith("thundersvm"),
-                             skip_existing=SKIP_TRAIN_IF_MODEL_EXISTS, hardware=hardware_label,
-                             performance_config=HPO_RUNTIME_CONFIG, metric_uses_config=True,
-                             progress_callback=observer if TELEGRAM_BOT is not None else None)
-            dir_results_list.append(row)
-            notify_hpo(f"HPO complete | {context} | CV F1={row['best_cv_f1_score']:.6f} | "
-                       f"Results saved | Trials: {row['n_trials']} | Elapsed: {time.monotonic() - model_started:.0f}s")
-        print(f"HPO {representation.strategy} completed in {time.monotonic() - started:.1f}s")
+    return hpo_orchestration.process_single_csv_file(
+        csv_path, dir_results_list, cfg_dataset_name, cfg_dataset_path,
+        _runtime=sys.modules[__name__],
+    )
 
 
 def get_hardware_specifications():
@@ -3477,125 +2903,17 @@ def get_hardware_specifications():
 
 
 def migrate_results_csv_schema(filepath: str) -> None:
-    """
-    Migrates an existing results CSV from the old schema to the new schema.
-
-    :param filepath: Absolute or relative path to the results CSV file to migrate.
-    :return: None
-    """
-
-    if not verify_filepath_exists(filepath):  # Return early when the results CSV does not yet exist on disk
-        return  # Nothing to migrate
-
-    try:  # Guard the entire migration against unexpected read or write failures
-        df = pd.read_csv(filepath)  # Load the existing results CSV into a DataFrame for inspection
-
-        missing_cols = [c for c in ("dataset_name", "dataset_path") if c not in df.columns]  # Identify columns absent from the existing schema
-
-        if not missing_cols:  # Return immediately when the schema is already current
-            return  # No migration required
-
-        print(f"{BackgroundColors.YELLOW}[WARNING] Migrating old CSV schema to include dataset_name and dataset_path{Style.RESET_ALL}")  # Log migration warning before modifying the file
-
-        inferred_base = os.path.normpath(os.path.dirname(os.path.dirname(filepath)))  # Derive the dataset directory by ascending two levels above the results file
-        rel_dataset_path = "./" + os.path.relpath(inferred_base).replace(os.sep, "/")  # Convert to forward-slash relative path anchored at the working directory
-
-        if not rel_dataset_path.endswith("/"):  # Ensure a trailing slash is present on the dataset path
-            rel_dataset_path += "/"  # Append trailing slash to conform to the DATASETS path format
-
-        inferred_dataset_name = ""  # Initialize dataset name to empty string before attempting lookup
-
-        for cfg_name, cfg_paths in DATASETS.items():  # Iterate configured dataset entries to find a matching path
-            cfg_name = str(cfg_name).strip()  # Normalize dataset name by removing leading/trailing spaces
-            for cfg_path in cfg_paths:  # Iterate each path listed under the current dataset name
-                cfg_path = str(cfg_path).strip()  # Normalize configured path by removing leading/trailing spaces
-                norm_cfg = os.path.normpath(cfg_path).replace(os.sep, "/").rstrip("/") + "/"  # Normalize the configured path for comparison
-                norm_inf = os.path.normpath(str(rel_dataset_path).strip()).replace(os.sep, "/").rstrip("/") + "/"  # Normalize the inferred path for comparison
-                if norm_cfg == norm_inf:  # Compare normalized paths to resolve the matching dataset name
-                    inferred_dataset_name = cfg_name  # Assign the matched dataset name from the configuration
-                    break  # Stop searching once a match is found
-            if inferred_dataset_name:  # Exit the outer loop once the dataset name has been resolved
-                break  # Match found; no need to iterate further
-
-        if "dataset_name" not in df.columns:  # Add dataset_name column only when absent from the existing schema
-            df.insert(0, "dataset_name", inferred_dataset_name)  # Insert dataset_name as the first column with the inferred value
-
-        if "dataset_path" not in df.columns:  # Add dataset_path column only when absent from the existing schema
-            df.insert(1, "dataset_path", rel_dataset_path)  # Insert dataset_path as the second column with the inferred value
-
-        tmp_path = filepath + ".tmp"  # Define a temporary file path for atomic write safety
-        df.to_csv(tmp_path, index=False)  # Write the migrated DataFrame to the temporary file before replacing the original
-        os.replace(tmp_path, filepath)  # Atomically replace the original file with the migrated version
-
-        print(f"{BackgroundColors.GREEN}Migration complete: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Confirm successful schema migration to the terminal
-
-    except Exception as e:  # Catch any error during migration to prevent aborting the main execution flow
-        print(f"{BackgroundColors.RED}[ERROR] CSV schema migration failed for {filepath}: {e}{Style.RESET_ALL}")  # Log the migration failure with file context for diagnostics
+    """Migrates an existing results CSV from the old schema to the new schema."""
+    return hpo_trial_cache.migrate_results_csv_schema(
+        filepath, _runtime=sys.modules[__name__],
+    )
 
 
 def save_optimization_results(csv_path, results_list):
-    """
-    Saves hyperparameter optimization results to a CSV file.
-
-    :param csv_path: Path to the original dataset CSV file.
-    :param results_list: List of dictionaries containing optimization results.
-    :return: None
-    """
-
-    verbose_output(
-        f"{BackgroundColors.GREEN}Saving optimization results...{Style.RESET_ALL}"
-    )  # Output the verbose message
-
-    if not results_list:  # If the results list is empty
-        print(f"{BackgroundColors.YELLOW}No results to save.{Style.RESET_ALL}")  # Print warning
-        return  # Exit the function
-
-    output_dir = f"{os.path.dirname(csv_path)}/Classifiers_Hyperparameters/"  # Directory to save outputs
-    os.makedirs(output_dir, exist_ok=True)  # Create the output directory if it doesn't exist
-    dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Get the base name of the dataset
-    output_path = os.path.join(output_dir, f"{RESULTS_FILENAME}")  # Full path to save the results CSV
-
-    try:  # Try to save the results
-        df_results = pd.DataFrame(results_list)  # Convert results list to DataFrame
-        hardware_specs = get_hardware_specifications()  # Get system specs
-        df_results["Hardware"] = (
-            hardware_specs["cpu_model"]
-            + " | Cores: "
-            + str(hardware_specs["cores"]) 
-            + " | RAM: "
-            + str(hardware_specs["ram_gb"]) 
-            + " GB | OS: "
-            + hardware_specs["os"]
-        )  # Add hardware specs column
-
-        desired = [c for c in HYPERPARAMETERS_RESULTS_CSV_COLUMNS if c in df_results.columns]
-        df_results = df_results.loc[:, desired + [c for c in df_results.columns if c not in desired]]
-
-        for col in df_results.columns:  # Truncate long values for readability
-            col_l = col.lower()  # Lowercase column name
-            if "time" in col_l or "execution" in col_l or col in ("params", "hyperparameters", "hardware"):  # Skip time and params columns
-                continue  # Skip time and params columns
-            if any(m in col_l for m in ("accuracy", "precision", "recall", "f1", "fpr", "fnr", "auc", "roc")):  # Verify if column holds a classification metric that must preserve full precision
-                continue  # Preserve full-precision classification metric column without truncation
-
-        migrate_results_csv_schema(output_path)  # Migrate existing results CSV to the new schema before appending new rows
-
-        if verify_filepath_exists(output_path):  # Verify if the results CSV file already exists to determine write mode
-            df_results.to_csv(output_path, mode="a", header=False, index=False)  # Append new rows to existing CSV without duplicating the header
-            try:  # Try to regenerate the PNG visualization using combined results from the full file
-                combined_df = pd.read_csv(output_path)  # Load all rows including previously saved results for combined image
-                png_path = Path(output_path).with_suffix(".png")  # Construct the PNG file path by replacing the CSV extension
-                generate_table_image_from_dataframe(combined_df, png_path)  # Regenerate the table image from all accumulated results
-            except Exception:  # If combined image regeneration fails, skip it without aborting the save
-                pass  # Continue without image on failure to preserve CSV integrity
-        else:  # If the results CSV file does not yet exist, create it normally with header included
-            generate_csv_and_image(df_results, output_path, is_visualizable=True)  # Save results CSV and generate PNG image
-        print(f"{BackgroundColors.GREEN}Results saved to: {BackgroundColors.CYAN}{output_path}{Style.RESET_ALL}")  # Print success message
-
-        remove_cache_file(csv_path)  # Clean up cache
-
-    except Exception as e:  # Catch any errors during saving
-        print(f"{BackgroundColors.RED}Error saving results: {e}{Style.RESET_ALL}")  # Print error message
+    """Saves hyperparameter optimization results to a CSV file."""
+    return hpo_trial_cache.save_optimization_results(
+        csv_path, results_list, _runtime=sys.modules[__name__],
+    )
 
 
 def to_seconds(obj):
@@ -3701,73 +3019,10 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
 
 
 def run_optimization():
-    """
-    Run the optimization loop. Separated from CLI/config parsing so `main()`
-    handles configuration and `run_optimization()` performs the processing.
-    """
-    try:
-
-        print(
-            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Classifiers Hyperparameters Optimization{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
-            end="\n",
-        )  # Output the welcome message
-        start_time = datetime.datetime.now()  # Get the start time of the program
-        
-        
-        notify_hpo(
-            f"Starting Classifiers Hyperparameters Optimization at {start_time:%Y-%m-%d %H:%M:%S} | "
-            f"Process: {CURRENT_RUNTIME_PROCESS_NAME} | Features: {', '.join(HPO_FEATURE_SETS)} | "
-            f"Classifiers: {len(ENABLED_MODELS)}"
-        )
-
-        processed_files = 0
-        for dataset_name, dirpath in iterate_dataset_directories():  # Iterate valid dataset directories
-            notify_hpo(f"Processing dataset: {dataset_name}")
-            
-            csv_files = get_files_to_process(
-                dirpath, file_extension=".csv"
-            )  # Discover CSV files in this directory (non-recursive)
-            if not csv_files:  # If no CSV files were discovered in this dirpath
-                verbose_output(
-                    f"{BackgroundColors.YELLOW}No CSV files found in: {BackgroundColors.CYAN}{dirpath}{Style.RESET_ALL}"
-                )  # Verbose notice
-                continue  # Move to the next dirpath
-
-            dir_results_list = []  # Aggregate results for all CSVs in this dirpath
-
-            for csv_path in csv_files:  # Process each CSV file found in the current dirpath
-                notify_hpo(f"Processing CSV file: {os.path.basename(csv_path)}")
-                process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name=dataset_name, cfg_dataset_path=dirpath)
-                processed_files += 1
-
-
-        if not processed_files:
-            raise ValueError("No input CSV files matched the configured datasets")
-        finish_time = datetime.datetime.now()  # Get the finish time of the program
-        print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
-        )  # Output the start and finish times
-
-        notify_hpo(
-            f"Finished Classifiers Hyperparameters Optimization | Files: {processed_files} | "
-            f"Start: {start_time:%Y-%m-%d %H:%M:%S} | Finish: {finish_time:%Y-%m-%d %H:%M:%S} | "
-            f"Execution time: {calculate_execution_time(start_time, finish_time)}"
-        )
-
-        (
-            atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None
-        )  # Register the play_sound function to be called when the program finishes
-    except Exception as e:
-        print(str(e))  # Print exception message to terminal for logs
-        log_hpo_exception(type(e), e, e.__traceback__)  # Preserve local diagnostics
-        raise  # Propagate exception to preserve exit semantics
-    finally:
-        try:  # Guarantee final completion message always executes regardless of exceptions
-            print(
-                f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program Finished.{Style.RESET_ALL}"
-            )  # Output program completion message as final safety guarantee
-        except Exception:
-            pass  # Ignore any output error during completion message
+    """Run the optimization loop. Separated from CLI/config parsing so `main()`"""
+    return hpo_orchestration.run_optimization(
+        _runtime=sys.modules[__name__],
+    )
 
 
 def play_sound():
