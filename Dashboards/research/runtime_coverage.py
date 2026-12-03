@@ -11,8 +11,10 @@ def same_plan_scope(plan_path, observation_path):
     observation = PurePosixPath(observation_path)
     return (
         plan.parent.name == "Dashboard_Plans"
-        and observation.parent.name == "Statistics"
-        and plan.parent.parent == observation.parent.parent
+        and observation.name == "Observations.csv"
+        and observation.parent.name == "Within_Runs"
+        and observation.parent.parent.name == "Statistics"
+        and plan.parent.parent == observation.parent.parent.parent
     )
 
 
