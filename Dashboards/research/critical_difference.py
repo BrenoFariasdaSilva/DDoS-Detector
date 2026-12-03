@@ -1,7 +1,6 @@
 """Nemenyi critical-difference diagrams for complete-block rank comparisons."""
 
 import math
-import plotly.graph_objects as go
 from scipy.stats import studentized_range
 
 
@@ -19,6 +18,8 @@ def critical_difference_table(ranks, blocks, alpha=0.05):
 
 def critical_difference_figure(frame, title):
     """Draw the rank axis, CD ruler and maximal contiguous non-separated groups."""
+    import plotly.graph_objects as go
+
     data = frame.sort_values("mean_rank").reset_index(drop=True)
     ranks = data.mean_rank.to_numpy()
     cd = float(data.critical_difference.iloc[0])

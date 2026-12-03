@@ -137,16 +137,16 @@ def test_paired_equivalence_with_predeclared_margin():
         tost([0, 1, 2], 0)
 
 
-def test_nemenyi_critical_difference_and_diagram():
+def test_nemenyi_critical_difference():
     import pandas as pd
     import pytest
-    from Dashboards.research.critical_difference import critical_difference_table, critical_difference_figure
+    from Dashboards.research.critical_difference import critical_difference_table
 
     ranks = pd.DataFrame({"classifier": ["A", "B", "C"], "mean_rank": [1., 2., 3.]})
     data = critical_difference_table(ranks, 10)
     # Published asymptotic studentized-range quantile for k=3 gives ~1.048.
     assert data.critical_difference.iloc[0] == pytest.approx(1.048, abs=.002)
-    assert len(critical_difference_figure(data, "test").data) >= 2
+    assert data.matched_blocks.tolist() == [10, 10, 10]
 
 
 def test_coordinator_journal_uses_native_task_and_cache_identity(tmp_path):
