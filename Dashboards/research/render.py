@@ -6,7 +6,7 @@ import streamlit as st
 
 from Dashboards.analytics import export_csv
 from Dashboards.research.contracts import Analysis
-from Dashboards.research.exports import figure_bytes, latex_table
+from Dashboards.research.exports import figure_bytes, latex_table, publication_bundle
 from Dashboards.research.pagination import page_slice, plot_sample
 
 
@@ -22,6 +22,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
     if analysis.note:
         st.caption(analysis.note)
     frame = analysis.frame
+    figure = None
     page_size = 1000
     if len(frame) > page_size:
         pages = (len(frame) + page_size - 1) // page_size
@@ -116,6 +117,14 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                     st.error(
                         f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard environment."
                     )
+    with st.expander("Publication bundle (table, metadata and displayed figure)"):
+        include_static = st.checkbox("Include a static PNG", key=f"bundle-static-{key}", disabled=figure is None)
+        if st.button("Prepare publication ZIP", key=f"bundle-prepare-{key}"):
+            try:
+                content = publication_bundle(analysis, key, figure, "png" if include_static and figure is not None else None)
+                st.download_button("Download publication ZIP", content, "publication.zip", key=f"bundle-download-{key}", on_click="ignore")
+            except (ValueError, RuntimeError, OSError, ImportError) as error:
+                st.error(str(error))
     if st.button("Prepare LaTeX table", key=f"latex-{key}"):
         st.download_button(
             "Download LaTeX table",

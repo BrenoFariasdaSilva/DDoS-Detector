@@ -254,3 +254,20 @@ def test_projected_page_validates_tail_and_selects_beyond_preview():
     assert total == 50002 and rows == [("50000",), ("50001",)]
     with pytest.raises(ArtifactError, match="width"):
         projected_page(content + b"bad\n", "x.csv", ["a"])
+
+
+def test_publication_bundle_hashes_exact_analytical_rows():
+    import hashlib
+    import io
+    import json
+    import zipfile
+    import pandas as pd
+    from Dashboards.research.exports import publication_bundle
+    from Dashboards.research.contracts import Analysis
+
+    payload = publication_bundle(Analysis("Test", pd.DataFrame({"x": [1, 2]})), "source.csv")
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["analytical_rows"] == 2
+        assert manifest["source_context"] == "source.csv"
+        assert all(hashlib.sha256(archive.read(name)).hexdigest() == digest for name, digest in manifest["files"].items())
