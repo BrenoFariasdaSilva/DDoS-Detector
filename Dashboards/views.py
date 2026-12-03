@@ -13,7 +13,7 @@ from Dashboards.normalization import normalize_frame, numeric_series
 from Dashboards.producer_charts import render_producer_charts
 from Dashboards.provenance import verified_member
 from Dashboards.profiles import METRIC_NOTES, PROFILES
-from Dashboards.research.registry import analyze
+from Dashboards.research.registry import analyze, analysis_providers
 from Dashboards.research.filtering import select_observations
 from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
@@ -362,6 +362,26 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, filtered=False) -> No
     st.caption("Downloads neutralize spreadsheet formula prefixes.")
 
 
+def render_provider(artifact, frame, raw=None):
+    """Compute only the chosen analytical family, with explicit large-report opt-in."""
+    providers = analysis_providers(artifact.producer)
+    if not providers:
+        return
+    provider = st.selectbox("Scientific analysis family", providers,
+                            format_func=lambda item: item.__name__.replace("_analyses", "").replace("_", " ").title(),
+                            key=f"provider-{artifact.path}")
+    if len(frame) > 2000 and not st.checkbox(
+        "Compute scientific analyses for this filtered report", key=f"large-{artifact.path}"
+    ):
+        st.caption("Large reports are analyzed only on request; narrow filters for costly comparisons.")
+        return
+    # Pairwise analyses can grow quadratically. Never silently sample the cohort.
+    if len(frame) > 10000 and provider.__name__ in {"stacking_analyses", "statistical_analyses"}:
+        st.warning("Narrow the report to 10,000 or fewer rows for pairwise calculations.")
+        return
+    render_analyses(provider(frame, raw), artifact.path)
+
+
 def artifact_view(root: Path, artifact: Artifact) -> None:
     """Present a single explicitly selected result artifact."""
     st.caption(artifact.path)
@@ -393,22 +413,10 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
                              artifact.producer), PROFILES[artifact.producer].dimensions, artifact.path)
         if table.truncated:
             st.warning("Scientific analyses disabled for truncated CSV artifacts.")
-        elif len(frame) > 2000 and artifact.producer in {
-            "stacking",
-            "ga",
-            "rfe",
-            "hpo",
-        }:
-            st.warning(
-                "Scientific analysis exceeds the 2,000-record interactive computation budget; use a smaller complete report."
-            )
         else:
-            render_analyses(
-                analyze(artifact.producer, frame,
-                        {"matrix_kind": "normalized_true"}
-                        if Path(artifact.path).name.endswith("confusion_matrix_normalized_true.csv") else None),
-                artifact.path,
-            )
+            render_provider(artifact, frame,
+                            {"matrix_kind": "normalized_true"}
+                            if Path(artifact.path).name.endswith("confusion_matrix_normalized_true.csv") else None)
         table_dashboard(frame, artifact.producer, filtered=True)
 
     elif artifact.kind == "json":
@@ -417,9 +425,7 @@ def artifact_view(root: Path, artifact: Artifact) -> None:
             if verified_content is not None
             else read_json(root, artifact.path)
         )
-        render_analyses(
-            analyze(artifact.producer, pd.DataFrame(), value), artifact.path
-        )
+        render_provider(artifact, pd.DataFrame(), value)
         records = json_records(value)
         if len(records) == 50_000:
             st.warning(

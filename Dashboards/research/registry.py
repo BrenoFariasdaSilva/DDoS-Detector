@@ -32,6 +32,11 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
 }
 
 
+def analysis_providers(producer):
+    """Return registered analytical providers without executing transformations."""
+    return ANALYZERS.get(producer, ())
+
+
 def analyze(producer, frame, raw=None):
     """Dispatch registered analyses for the selected artifact only."""
     return [
