@@ -7,6 +7,7 @@ from Dashboards.research.contracts import Analyzer
 from Dashboards.research.converter import conversion_analyses
 from Dashboards.research.descriptor import descriptor_analyses
 from Dashboards.research.dataset_compatibility import compatibility_analyses
+from Dashboards.research.descriptor_sets import feature_universe_analyses, class_drift_analyses
 from Dashboards.research.extra_trees import extra_trees_analyses
 from Dashboards.research.features import feature_analyses
 from Dashboards.research.ranking_stability import ranking_stability_analyses
@@ -31,7 +32,7 @@ from Dashboards.research.repeated_pareto import repeated_pareto_analyses
 
 ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
     "converter": (conversion_analyses,),
-    "descriptor": (descriptor_analyses, compatibility_analyses),
+    "descriptor": (descriptor_analyses, compatibility_analyses, feature_universe_analyses, class_drift_analyses),
     "ga": (feature_analyses, ga_analyses, population_analyses),
     "rfe": (feature_analyses, ranking_stability_analyses, selection_size_analyses),
     "extra_trees": (feature_analyses, extra_trees_analyses),

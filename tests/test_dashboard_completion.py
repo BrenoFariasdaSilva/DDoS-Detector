@@ -226,3 +226,19 @@ def test_wgan_quantile_and_generation_evidence():
     assert result[1].frame.fulfillment_fraction.tolist() == [1.0]
     report["classes"][0]["feature_quantiles"][0]["generated"] = [2, 1, 3]
     assert len(distribution_analyses(pd.DataFrame(), report)) == 1
+
+
+def test_native_pairwise_feature_universe_and_class_drift():
+    import pandas as pd
+    import pytest
+    from Dashboards.research.descriptor_sets import FIELDS, feature_universe_analyses, class_drift_analyses
+
+    values = [{"Dataset A": "A", "Dataset B": "B", FIELDS[0][0]: 1, FIELDS[0][1]: "x", FIELDS[1][0]: 1, FIELDS[1][1]: "y", FIELDS[2][0]: 1, FIELDS[2][1]: "z"}, {"Dataset A": "A", "Dataset B": "C", FIELDS[0][0]: 1, FIELDS[0][1]: "x", FIELDS[1][0]: 1, FIELDS[1][1]: "y", FIELDS[2][0]: 0, FIELDS[2][1]: "None"}]
+    views = feature_universe_analyses(pd.DataFrame(values))
+    assert views[0].frame.feature.tolist() == ["x"]
+    assert views[1].frame.set_index("feature").loc["x", "datasets_present"] == 3
+    values[1][FIELDS[1][1]] = "w"
+    with pytest.raises(ValueError, match="Conflicting"):
+        feature_universe_analyses(pd.DataFrame(values))
+    drift = class_drift_analyses(pd.DataFrame([{"Dataset Name": "A", "Class Distribution": "X: 10 (100.0%)", "Number of Samples": "10"}, {"Dataset Name": "B", "Class Distribution": "Y: 10 (100.0%)", "Number of Samples": "10"}]))
+    assert drift[0].frame.class_js_divergence_bits.tolist() == pytest.approx([1.0])
