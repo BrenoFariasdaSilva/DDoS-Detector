@@ -1,5 +1,6 @@
 """Render the selected registered analysis, independently of producer loading."""
 
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -51,12 +52,23 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 title=analysis.title,
             )
         else:
+            errors = {}
+            interval_columns = {"Mean": ("95% CI Lower", "95% CI Upper"),
+                                "mean_quality": ("quality_ci_lower", "quality_ci_upper")}
+            bounds = interval_columns.get(analysis.y)
+            if analysis.chart == "scatter" and bounds and set(bounds).issubset(data.columns):
+                data = data.copy()
+                center = pd.to_numeric(data[analysis.y], errors="coerce")
+                data["__ci_minus"] = (center - pd.to_numeric(data[bounds[0]], errors="coerce")).clip(lower=0)
+                data["__ci_plus"] = (pd.to_numeric(data[bounds[1]], errors="coerce") - center).clip(lower=0)
+                errors = {"error_y": "__ci_plus", "error_y_minus": "__ci_minus"}
             figure = builder(
                 data,
                 x=analysis.x,
                 y=analysis.y,
                 color=analysis.color,
                 title=analysis.title,
+                **errors,
             )
         st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
         with st.expander("Publication figure export"):
