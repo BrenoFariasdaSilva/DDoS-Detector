@@ -31,7 +31,33 @@ class GAComputeTests(unittest.TestCase):
                     actual = ordered_tree_probabilities(model, X[400:], full, jobs, memory)
                     np.testing.assert_array_equal(actual, expected)
                     np.testing.assert_array_equal(full[actual.argmax(1)], full[expected.argmax(1)])
-                    np.testing.assert_array_equal(confusion_matrix(y[400:], full[actual.argmax(1)]), confusion_matrix(y[400:], full[expected.argmax(1)]))
+                    # sklearn warns for a 1x1 confusion matrix, even when
+                    # labels are explicitly supplied. Include one absent
+                    # class while preserving every observed prediction.
+                    matrix_labels = (
+                        full
+                        if len(full) > 1
+                        else np.append(full, 99)
+                    )
+                    actual_matrix = confusion_matrix(
+                        y[400:],
+                        full[actual.argmax(1)],
+                        labels=matrix_labels,
+                    )
+                    expected_matrix = confusion_matrix(
+                        y[400:],
+                        full[expected.argmax(1)],
+                        labels=matrix_labels,
+                    )
+                    np.testing.assert_array_equal(
+                        actual_matrix,
+                        expected_matrix,
+                    )
+                    if len(full) == 1:
+                        np.testing.assert_array_equal(
+                            actual_matrix,
+                            np.array([[len(y[400:]), 0], [0, 0]]),
+                        )
 
     def test_ties(self):
         X = np.zeros((20, 2)); y = np.arange(20) % 2
