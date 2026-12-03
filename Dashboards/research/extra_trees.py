@@ -1,6 +1,8 @@
 """Extra Trees ranked-feature diagnostics."""
 
 import pandas as pd
+import numpy as np
+from Dashboards.research.metric_validation import valid_metric
 
 from Dashboards.research.contracts import Analysis
 
@@ -11,12 +13,14 @@ def extra_trees_analyses(frame, raw=None):
     if not required.issubset(frame.columns):
         return []
     data = frame[list(sorted(required))].copy()
-    for column in ("extra_trees_importance", "importance_rank"):
-        data[column] = pd.to_numeric(data[column], errors="coerce")
-    data = data.dropna(
-        subset=["extra_trees_importance", "importance_rank"]
-    ).sort_values("importance_rank")
-    if data.feature_name.duplicated().any() or (data.extra_trees_importance < 0).any():
+    data["extra_trees_importance"], importance_valid = valid_metric(data["extra_trees_importance"])
+    data["importance_rank"], rank_valid = valid_metric(data["importance_rank"], counts=True)
+    if not (importance_valid & rank_valid).all() or data.empty:
+        return []
+    data = data.sort_values("importance_rank")
+    if (data.feature_name.duplicated().any() or data.importance_rank.duplicated().any()
+        or data.importance_rank.min() < 1 or data.extra_trees_importance.sum() > 1 + 1e-6
+        or not np.isfinite(data.extra_trees_importance.sum())):
         return []
     data["cumulative_importance"] = data.extra_trees_importance.cumsum()
     return [

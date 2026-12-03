@@ -70,3 +70,13 @@ def test_canonical_identity_consistency():
     assert consistent_identity({"execution_mode": "separate_files", "augmentation_ratio": "0"}, key)
     assert not consistent_identity({"execution_mode": "combined_files"}, key)
     assert not consistent_identity({"model_name": "LR"}, key)
+
+
+def test_importance_rejects_invalid_domains():
+    from Dashboards.research.extra_trees import extra_trees_analyses
+    frame = pd.DataFrame({"feature_name": ["a", "b"], "importance_rank": [1, 2], "selected": [True, False], "extra_trees_importance": [.5, float("inf")]})
+    assert not extra_trees_analyses(frame)
+    frame.loc[1, "extra_trees_importance"] = .5
+    assert extra_trees_analyses(frame)
+    frame.loc[1, "importance_rank"] = 1
+    assert not extra_trees_analyses(frame)
