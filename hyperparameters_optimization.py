@@ -265,7 +265,6 @@ import time  # For measuring execution time  # noqa: E402 - preserve the lightwe
 
 # For formatting and printing exception tracebacks; preserve the lightweight CLI bootstrap
 import traceback  # noqa: E402
-import warnings  # For suppressing warnings  # noqa: E402 - preserve the lightweight CLI bootstrap
 import yaml  # For loading YAML configuration files  # noqa: E402 - preserve the lightweight CLI bootstrap
 from collections import (  # noqa: E402 - CLI/path bootstrap
     OrderedDict,
@@ -391,9 +390,6 @@ except (ImportError, OSError) as _th_err:  # Catch missing package or missing CU
 ORIGINAL_STDOUT = (
     sys.stdout
 )  # Capture original stdout at module load time to prevent Logger isatty crash on re-initialization
-
-# Warnings:
-warnings.filterwarnings("ignore", category=pd.errors.DtypeWarning)  # Ignore pandas dtype warnings
 
 
 # Macros:

@@ -10,6 +10,149 @@ import pytest
 from utils import runtime_timing
 
 
+def descriptor_csv_helpers(read_csv=None):
+    """Exercise the production readers without starting descriptor logging or jobs."""
+    import ast
+    import gc
+    import os
+    import warnings
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    path = Path(__file__).resolve().parents[1] / 'dataset_descriptor.py'
+    names = {'load_dataset', 'load_dataset_in_batches', 'count_csv_rows'}
+    tree = ast.parse(path.read_text(encoding='utf-8'))
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    namespace = {
+        'pd': SimpleNamespace(read_csv=read_csv or pd.read_csv, errors=pd.errors),
+        'gc': gc,
+        'math': math,
+        'os': os,
+        'warnings': warnings,
+        'verbose_output': Mock(),
+        'send_exception_via_telegram': Mock(),
+        'BackgroundColors': SimpleNamespace(GREEN='', CYAN='', YELLOW='', RED=''),
+        'Style': SimpleNamespace(RESET_ALL=''),
+        'tqdm': lambda rows, **kwargs: rows,
+    }
+    exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), 'exec'), namespace)
+    return namespace
+
+
+@pytest.fixture
+def mixed_type_csv(tmp_path):
+    path = tmp_path / 'mixed.csv'
+    path.write_text('value,label\n' + '1,A\n' * 524288 + 'text,B\n' + '1,A\n' * 524288, encoding='utf-8')
+    return path
+
+
+def test_hpo_import_preserves_caller_warning_errors(mixed_type_csv, tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repository = Path(__file__).resolve().parents[1]
+    script = """import sys, warnings
+import pandas as pd
+sys.path.insert(0, sys.argv[2])
+warnings.simplefilter('error', pd.errors.DtypeWarning)
+import hyperparameters_optimization
+try:
+    pd.read_csv(sys.argv[1], low_memory=True)
+except pd.errors.DtypeWarning:
+    print('CALLER_WARNING_ERROR_PRESERVED')
+else:
+    raise AssertionError('HPO import concealed the real mixed-column diagnostic')
+"""
+    result = subprocess.run(
+        [sys.executable, '-W', 'error', '-c', script, str(mixed_type_csv), str(repository)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'CALLER_WARNING_ERROR_PRESERVED' in result.stdout
+
+
+@pytest.mark.parametrize('batched', [False, True])
+def test_descriptor_preserves_mixed_csv_values_and_reports_warning(mixed_type_csv, batched):
+    import pandas as pd
+
+    readers = descriptor_csv_helpers()
+    with pytest.warns(pd.errors.DtypeWarning):
+        expected = pd.read_csv(mixed_type_csv, low_memory=True, encoding='utf-8')
+    with pytest.warns(pd.errors.DtypeWarning):
+        actual = (
+            next(readers['load_dataset_in_batches'](str(mixed_type_csv), 1))
+            if batched
+            else readers['load_dataset'](str(mixed_type_csv))
+        )
+    pd.testing.assert_frame_equal(actual, expected)
+
+
+@pytest.mark.parametrize('batched', [False, True])
+def test_descriptor_honors_escalated_csv_warnings(mixed_type_csv, batched):
+    import warnings
+    import pandas as pd
+
+    readers = descriptor_csv_helpers()
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', pd.errors.DtypeWarning)
+        with pytest.raises(pd.errors.DtypeWarning):
+            if batched:
+                next(readers['load_dataset_in_batches'](str(mixed_type_csv), 1))
+            else:
+                readers['load_dataset'](str(mixed_type_csv))
+
+
+def test_descriptor_batch_generator_closes_reader_on_early_exit(tmp_path):
+    import pandas as pd
+
+    path = tmp_path / 'data.csv'
+    path.write_text('value,label\n1,A\n2,B\n3,C\n4,D\n', encoding='utf-8')
+    opened = []
+
+    def tracked(*args, **kwargs):
+        reader = pd.read_csv(*args, **kwargs)
+        opened.append(reader)
+        return reader
+
+    readers = descriptor_csv_helpers(tracked)
+    stream = readers['load_dataset_in_batches'](str(path), 2)
+    try:
+        assert next(stream).value.tolist() == [1, 2]
+        stream.close()
+        assert opened and all(reader.handles.handle.closed for reader in opened)
+    finally:
+        stream.close()
+        for reader in opened:
+            reader.close()
+
+
+def test_descriptor_count_closes_reader_before_encoding_retry(tmp_path):
+    import pandas as pd
+
+    path = tmp_path / 'late.csv'
+    path.write_bytes(b'value,label\n' + b'1,A\n' * 200000 + b'2,\xe9\n')
+    opened = []
+
+    def tracked(*args, **kwargs):
+        reader = pd.read_csv(*args, **kwargs)
+        opened.append(reader)
+        return reader
+
+    readers = descriptor_csv_helpers(tracked)
+    try:
+        assert readers['count_csv_rows'](str(path)) == 200001
+        assert opened and all(reader.handles.handle.closed for reader in opened)
+    finally:
+        for reader in opened:
+            reader.close()
+
+
 @pytest.mark.parametrize('failure', [None, 'connect', 'getsockname'])
 def test_local_ip_lookup_always_closes_socket(monkeypatch, failure):
     import socket

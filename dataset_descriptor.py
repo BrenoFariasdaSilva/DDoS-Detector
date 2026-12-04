@@ -90,10 +90,7 @@ import re as re  # For regex operations  # noqa: F401 - shared runtime namespace
 import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
 
-# Import time locally to perform retry timing and ensure dependency is available at runtime; shared runtime
-# namespace dependency
 import traceback  # For printing full exception tracebacks
-import warnings  # For suppressing pandas warnings when requested
 import yaml  # For optional config.yaml loading when locating WGANGP outputs
 from colorama import Style  # For coloring the terminal
 from inspect import isgenerator, signature  # For inspecting function signatures and verifying generator objects
@@ -774,30 +771,23 @@ def count_csv_rows(filepath: str) -> int:
         total = 0  # Initialize row counter for incremental accumulation
 
         try:  # Attempt chunked UTF-8 read for accurate row counting
-            with warnings.catch_warnings():  # Suppress DtypeWarning during counting
-                warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-                for chunk in pd.read_csv(
-                    filepath, encoding="utf-8", chunksize=10000, low_memory=True
-                ):  # Read fixed-size chunks using UTF-8 encoding
+            with pd.read_csv(
+                filepath, encoding="utf-8", chunksize=10000, low_memory=True
+            ) as reader:  # Close the parser even when decoding fails before exhaustion.
+                for chunk in reader:
                     total += len(chunk)  # Accumulate row count from each chunk
                     del chunk  # Release each chunk immediately after counting to free memory
         except UnicodeDecodeError:  # Handle UTF-8 decode failures
             total = 0  # Reset counter before retrying with Latin-1 encoding
             try:  # Attempt chunked Latin-1 read as first fallback encoding
-                with warnings.catch_warnings():  # Suppress DtypeWarning during Latin-1 counting
-                    warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-                    for chunk in pd.read_csv(
-                        filepath, encoding="latin1", chunksize=10000, low_memory=True
-                    ):  # Read chunks using Latin-1 encoding
+                with pd.read_csv(filepath, encoding="latin1", chunksize=10000, low_memory=True) as reader:
+                    for chunk in reader:
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
             except UnicodeDecodeError:  # Handle Latin-1 decode failures
                 total = 0  # Reset counter before final encoding attempt
-                with warnings.catch_warnings():  # Suppress DtypeWarning during CP1252 counting
-                    warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-                    for chunk in pd.read_csv(
-                        filepath, encoding="cp1252", chunksize=10000, low_memory=True
-                    ):  # Read chunks using CP1252 encoding as final fallback
+                with pd.read_csv(filepath, encoding="cp1252", chunksize=10000, low_memory=True) as reader:
+                    for chunk in reader:
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
 
@@ -884,21 +874,23 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
             f" ~{BackgroundColors.CYAN}{chunksize}{BackgroundColors.GREEN} rows each.{Style.RESET_ALL}"
         )  # Log batch streaming parameters with file and chunk details
 
-        with warnings.catch_warnings():  # Suppress DtypeWarning during chunk reading
-            warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore dtype mismatch warnings
-            try:  # Attempt chunked UTF-8 read as primary encoding
+        try:  # Attempt chunked UTF-8 read as primary encoding
+            with pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="utf-8") as reader:
                 for chunk in tqdm(
-                    pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="utf-8"),
+                    reader,
                     total=num_batches,
                     desc=f"[BATCH] {os.path.basename(filepath)}",
                     unit="batch",
                 ):  # Iterate over CSV chunks with progress bar using UTF-8 encoding
                     chunk.columns = chunk.columns.str.strip()  # Remove leading/trailing whitespace from column names
                     yield chunk  # Yield each batch DataFrame immediately without accumulation
-            except UnicodeDecodeError:  # Handle UTF-8 decode failures
-                try:  # Retry with Latin-1 encoding if UTF-8 fails
+        except UnicodeDecodeError:  # Handle UTF-8 decode failures
+            try:  # Retry with Latin-1 encoding if UTF-8 fails
+                with pd.read_csv(
+                    filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="latin-1"
+                ) as reader:
                     for chunk in tqdm(
-                        pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="latin-1"),
+                        reader,
                         total=num_batches,
                         desc=f"[BATCH] {os.path.basename(filepath)}",
                         unit="batch",
@@ -907,11 +899,11 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
                             chunk.columns.str.strip()
                         )  # Remove leading/trailing whitespace from column names
                         yield chunk  # Yield each batch DataFrame immediately without accumulation
-                except Exception as e_inner:  # Handle all other errors during batch streaming
-                    print(
-                        f"{BackgroundColors.RED}Error streaming {filepath} in batches: {e_inner}{Style.RESET_ALL}"
-                    )  # Log error to terminal
-                    raise  # Re-raise to preserve original failure semantics
+            except Exception as e_inner:  # Handle all other errors during batch streaming
+                print(
+                    f"{BackgroundColors.RED}Error streaming {filepath} in batches: {e_inner}{Style.RESET_ALL}"
+                )  # Log error to terminal
+                raise  # Re-raise to preserve original failure semantics
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -1220,24 +1212,22 @@ def load_dataset(filepath, low_memory=None):
         low_memory = True if low_memory is None else bool(low_memory)  # Default to True if low_memory is not provided
 
         try:  # Try to load the dataset
-            with warnings.catch_warnings():  # Suppress DtypeWarning warnings
-                warnings.simplefilter("ignore", pd.errors.DtypeWarning)  # Ignore DtypeWarning warnings
-                try:  # Attempt to read file using UTF-8 as primary encoding
+            try:  # Attempt to read file using UTF-8 as primary encoding
+                df = pd.read_csv(filepath, low_memory=low_memory, encoding="utf-8")  # Read dataset using UTF-8 encoding
+            except UnicodeDecodeError:  # If UTF-8 decoding fails, try legacy encodings
+                try:  # Attempt to read file using Latin-1 as fallback encoding
                     df = pd.read_csv(
-                        filepath, low_memory=low_memory, encoding="utf-8"
-                    )  # Read dataset using UTF-8 encoding
-                except UnicodeDecodeError:  # If UTF-8 decoding fails, try legacy encodings
-                    try:  # Attempt to read file using Latin-1 as fallback encoding
-                        df = pd.read_csv(
-                            filepath, low_memory=low_memory, encoding="latin1"
-                        )  # Read dataset using Latin-1 encoding
-                    except UnicodeDecodeError:  # If Latin-1 decoding also fails, try CP1252 as final fallback
-                        df = pd.read_csv(
-                            filepath, low_memory=low_memory, encoding="cp1252"
-                        )  # Read dataset using CP1252 encoding
-                df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
+                        filepath, low_memory=low_memory, encoding="latin1"
+                    )  # Read dataset using Latin-1 encoding
+                except UnicodeDecodeError:  # If Latin-1 decoding also fails, try CP1252 as final fallback
+                    df = pd.read_csv(
+                        filepath, low_memory=low_memory, encoding="cp1252"
+                    )  # Read dataset using CP1252 encoding
+            df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
             return df  # Return the DataFrame
+        except Warning:  # Respect callers that explicitly escalate parser diagnostics to errors.
+            raise
         except Exception as e:  # If an error occurs
             print(f"{BackgroundColors.RED}Error loading {BackgroundColors.GREEN}{filepath}: {e}{Style.RESET_ALL}")
             return None  # Return None if an error occurs
