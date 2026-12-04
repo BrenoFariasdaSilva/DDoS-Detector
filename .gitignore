@@ -40,6 +40,7 @@ Icon? # match Icon<CR>
 *.xls
 *.xlsx
 *.txt
+!requirements-dev.txt
 *.parquet
 *.arff
 *.png

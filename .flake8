@@ -1,0 +1,5 @@
+[flake8]
+max-line-length = 120
+# Black uses symmetric spacing in complex slices (PEP 8 treats ':' as an operator).
+# pycodestyle E203 rejects that spacing; all other existing rules stay enabled.
+extend-ignore = E203
