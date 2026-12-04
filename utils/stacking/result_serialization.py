@@ -149,9 +149,9 @@ def normalize_metadata_for_json(value, depth, *, Path, datetime, json, math, nor
 
     if callable(value):  # Normalize callable objects without memory addresses.
         # Return callable identity text.
-        return (
-            f"{getattr(value, '__module__', value.__class__.__module__)}.{getattr(value, '__qualname__', value.__class__.__name__)}"
-        )
+        return f"{getattr(value, '__module__', value.__class__.__module__)}.{
+                getattr(value, '__qualname__', value.__class__.__name__)
+            }"
 
     if hasattr(value, "get_params"):  # Normalize estimator-like objects through their exposed parameters.
         try:  # Read shallow parameters to avoid recursive estimator expansion loops.
@@ -888,7 +888,8 @@ def build_classifier_result_entry(
     :param n_features: Number of features used
     :param n_samples_train: Number of training samples
     :param n_samples_test: Number of test samples
-    :param metrics_tuple: Tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed, predictions) with macro and per-class F1 appended.
+    :param metrics_tuple: Tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR,
+        elapsed, predictions) with macro and per-class F1 appended.
     :param subset_feature_names: List of feature names used
     :param hyperparams_map: Dictionary mapping model names to hyperparameters
     :param effective_hyperparameters: Effective parameters read from the estimator evaluated for this row

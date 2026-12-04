@@ -11,7 +11,8 @@ AFFECTED = ('pca', 'rfe', 'genetic_algorithm', 'hyperparameters_optimization', '
 
 # Execute actual source definitions with relevant imports in a fresh process,
 # without unrelated ML dependencies that might accidentally preload Styler.
-PROBE = r'''
+PROBE = (
+    r'''
 import ast
 from pathlib import Path
 import sys
@@ -32,7 +33,9 @@ for node in tree.body:
         if any(alias.name == 'pandas' or alias.name.startswith('pandas.') for alias in node.names):
             imports.append(node)
     elif isinstance(node, ast.ImportFrom):
-        if (node.module == 'utils' and any(a.name == 'dataframe_reporting' for a in node.names)) or node.module in ('__future__', 'typing', 'pathlib', 'utils.table_images') or (node.module or '').startswith('pandas.'):
+        if (node.module == 'utils' and any(a.name == 'dataframe_reporting' for a in node.names)) or'''
+    r''' node.module in ('__future__', 'typing', 'pathlib', 'utils.table_images') or (node.module'''
+    r''' or '').startswith('pandas.'):
             imports.append(node)
 functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in
              ('row_style_for_zebra', 'apply_zebra_style', 'export_dataframe_image')]
@@ -52,6 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
         namespace['export_dataframe_image'](styled, output)
     table_images._verify_png(output)
 '''
+)
 
 
 class StylerImportTests(unittest.TestCase):

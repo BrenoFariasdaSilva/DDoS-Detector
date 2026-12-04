@@ -245,10 +245,12 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             process_context, FEATURE_NAMES
         )  # Build four-worker matrix-free coordinator metadata
         baseline_children = {child.pid for child in mp.active_children()}  # Snapshot unrelated live children
-        with mock.patch.object(stacking, "send_telegram_message") as telegram_send, mock.patch.object(
-            stacking, "notify_new_best_result_if_applicable"
-        ), mock.patch.object(
-            stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
+        with (
+            mock.patch.object(stacking, "send_telegram_message") as telegram_send,
+            mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
+            mock.patch.object(
+                stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
+            ),
         ):  # Isolate external delivery and process-tree probing
             final_status = stacking.execute_feature_set_processes(
                 pending,
@@ -296,10 +298,14 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         payload = make_notification_payload(
             process_context, ["Full Features"], duplicate=True
         )  # Request one duplicate completion event
-        with mock.patch.object(
-            stacking, "send_telegram_message", side_effect=RuntimeError("Telegram unavailable")
-        ) as telegram_send, mock.patch.object(stacking, "notify_new_best_result_if_applicable"), mock.patch.object(
-            stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
+        with (
+            mock.patch.object(
+                stacking, "send_telegram_message", side_effect=RuntimeError("Telegram unavailable")
+            ) as telegram_send,
+            mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
+            mock.patch.object(
+                stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
+            ),
         ):  # Inject external delivery failure only
             final_status = stacking.execute_feature_set_processes(
                 {"Full Features": [task]},
@@ -328,8 +334,9 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             task, f1_score=0.769859173861937, elapsed_time_s=1563
         )  # Preserve authoritative persisted result values
         notified = set()  # Create one coordinator-local de-duplication set
-        with mock.patch.object(stacking, "send_telegram_message") as telegram_send, mock.patch.object(
-            stacking, "notify_new_best_result_if_applicable"
+        with (
+            mock.patch.object(stacking, "send_telegram_message") as telegram_send,
+            mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
         ):  # Capture message before established host and script prefixing
             sent = stacking.send_feature_process_result_notification(
                 task, result_entry, "computed", 240, notified
@@ -452,12 +459,10 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         status_queue = queue.Queue()  # Capture lifecycle events locally
         cached_result = make_notification_result(task)  # Build one compatible cached result
         combination_lock = mock.Mock()  # Observe reservation cleanup
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=combination_lock
-        ), mock.patch.object(
-            stacking, "reload_feature_process_task_cache", return_value=(cached_result, {})
-        ), mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=combination_lock),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(cached_result, {})),
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Force final cache recovery path
             stacking.process_feature_process_task(
                 task,
@@ -499,12 +504,13 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             "cache_dict": {},
         }  # Provide original split and active ratio data to skip unrelated loading
         combination_lock = mock.Mock()  # Observe reservation cleanup
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=combination_lock
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "evaluate_feature_process_augmented_training_task", return_value=result_entry
-        ) as training_mock, mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=combination_lock),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(
+                stacking, "evaluate_feature_process_augmented_training_task", return_value=result_entry
+            ) as training_mock,
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate the train-time augmented fit
             stacking.process_feature_process_task(
                 task,
@@ -565,12 +571,11 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             if message.startswith("Combination cleanup"):  # Ignore unrelated lifecycle text
                 order.append(message)  # Preserve cleanup order around notification handoff
 
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=combination_lock
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "evaluate_feature_process_original_task", side_effect=persisted_evaluation
-        ), mock.patch.object(
-            stacking, "log_feature_process_combination", side_effect=lifecycle_log
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=combination_lock),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(stacking, "evaluate_feature_process_original_task", side_effect=persisted_evaluation),
+            mock.patch.object(stacking, "log_feature_process_combination", side_effect=lifecycle_log),
         ):  # Isolate scientific work while retaining production task lifecycle
             stacking.process_feature_process_task(
                 task,
@@ -623,14 +628,15 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
                     "cache_dict": {},
                 }  # Avoid unrelated data loading
                 combination_lock = mock.Mock()  # Observe reservation cleanup after failure
-                with mock.patch.object(
-                    stacking, "acquire_feature_process_combination_lock", return_value=combination_lock
-                ), mock.patch.object(
-                    stacking, "reload_feature_process_task_cache", return_value=(None, {})
-                ), mock.patch.object(
-                    stacking, "evaluate_feature_process_original_task", side_effect=RuntimeError(failure_stage)
-                ), mock.patch.object(
-                    stacking, "log_feature_process_combination"
+                with (
+                    mock.patch.object(
+                        stacking, "acquire_feature_process_combination_lock", return_value=combination_lock
+                    ),
+                    mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+                    mock.patch.object(
+                        stacking, "evaluate_feature_process_original_task", side_effect=RuntimeError(failure_stage)
+                    ),
+                    mock.patch.object(stacking, "log_feature_process_combination"),
                 ):  # Inject one scientific-stage failure before persisted result return
                     with self.assertRaisesRegex(RuntimeError, failure_stage):  # Preserve exact scientific exception
                         stacking.process_feature_process_task(
@@ -717,10 +723,12 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             process_context.Event()
         )  # Coordinate failure only after completion publication
         baseline_children = {child.pid for child in mp.active_children()}  # Snapshot unrelated live children
-        with mock.patch.object(stacking, "send_telegram_message") as telegram_send, mock.patch.object(
-            stacking, "notify_new_best_result_if_applicable"
-        ), mock.patch.object(
-            stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
+        with (
+            mock.patch.object(stacking, "send_telegram_message") as telegram_send,
+            mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
+            mock.patch.object(
+                stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
+            ),
         ):  # Capture coordinator send and isolate process inspection
             with self.assertRaisesRegex(
                 RuntimeError, "Injected notification shutdown failure"

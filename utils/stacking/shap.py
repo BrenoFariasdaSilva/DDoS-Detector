@@ -180,7 +180,9 @@ def normalize_shap_output(shap_values, n_samples, n_features, n_model_outputs=No
                 ]  # Find candidates whose output axis matches model classes.
                 if (
                     class_matched_candidates
-                ):  # Prefer class-consistent candidates but allow one-output model APIs when no class-sized axis exists.
+                    # Prefer class-consistent candidates but allow one-output model APIs when no class-sized
+                    # axis exists.
+                ):
                     axis_candidates = class_matched_candidates  # Narrow candidates using estimator evidence.
             if (
                 len(axis_candidates) != 1

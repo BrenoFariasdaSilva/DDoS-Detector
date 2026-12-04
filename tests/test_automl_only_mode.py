@@ -35,17 +35,14 @@ class AutoMLOnlyModeTests(unittest.TestCase):
         combined_df = pd.DataFrame(
             {"feature": [0.0, 1.0], "attack_type": ["a", "b"]}
         )  # Provide one numeric feature and a two-class target.
-        with mock.patch.object(
-            stacking, "resolve_combined_files_dataset_identity", return_value="/tmp/dataset"
-        ), mock.patch.object(stacking, "compute_class_distribution", return_value=[]), mock.patch.object(
-            stacking, "send_telegram_message"
-        ), mock.patch.object(
-            stacking, "run_automl_pipeline"
-        ) as automl_run, mock.patch.object(
-            stacking, "load_feature_selection_results"
-        ) as artifact_load, mock.patch.object(
-            stacking, "get_models"
-        ) as model_load:  # Isolate routing from filesystem, notifications, and training.
+        with (
+            mock.patch.object(stacking, "resolve_combined_files_dataset_identity", return_value="/tmp/dataset"),
+            mock.patch.object(stacking, "compute_class_distribution", return_value=[]),
+            mock.patch.object(stacking, "send_telegram_message"),
+            mock.patch.object(stacking, "run_automl_pipeline") as automl_run,
+            mock.patch.object(stacking, "load_feature_selection_results") as artifact_load,
+            mock.patch.object(stacking, "get_models") as model_load,
+        ):  # Isolate routing from filesystem, notifications, and training.
             stacking.process_combined_files_evaluation(
                 ["/tmp/dataset/input.csv"], combined_df, ["a", "b"], "dataset", config=config
             )  # Execute the production combined-mode boundary.

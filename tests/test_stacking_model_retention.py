@@ -108,8 +108,9 @@ class RetentionPolicyTests(unittest.TestCase):
                 self.assertIs(config['stacking']['keep_trained_models'], expected)
 
     def test_session_lock_blocks_cleanup_with_live_reader(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
-            stacking, '__file__', str(Path(tmp) / 'stacking.py')
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(stacking, '__file__', str(Path(tmp) / 'stacking.py')),
         ):
             with stacking.acquire_model_retention_session_lock(exclusive=False):
                 with self.assertRaises(BlockingIOError):
@@ -280,8 +281,9 @@ class HistoricalPruningTests(unittest.TestCase):
         self.config['stacking']['memory_management']['spill_min_array_nbytes'] = 0
         train = pd.DataFrame(self.scaler.transform(self.X_train), columns=self.feature_names)
         test = pd.DataFrame(self.scaler.transform(self.X_test), columns=self.feature_names)
-        with mock.patch.object(stacking, 'notify_new_best_result_if_applicable'), mock.patch.object(
-            stacking, 'CONFIG', self.config
+        with (
+            mock.patch.object(stacking, 'notify_new_best_result_if_applicable'),
+            mock.patch.object(stacking, 'CONFIG', self.config),
         ):
             return stacking.run_individual_classifiers_for_feature_set(
                 'Full Features',

@@ -140,8 +140,11 @@ class StackingLogTimestampTests(
             logged_text, expected_text
         )  # Require exact prefix placement and readable blank traceback separation
         self.assertEqual(
-            observed_zones, [SAO_PAULO_TIMEZONE_NAME] * 7
-        )  # Use America/Sao_Paulo independently for every emitted physical line, including the traceback lines and its blank separator
+            observed_zones,
+            [SAO_PAULO_TIMEZONE_NAME] * 7,
+            # Use America/Sao_Paulo independently for every emitted physical line, including the traceback lines and its
+            # blank separator
+        )
         self.assertEqual(
             logged_text.count(f"{EXPECTED_PREFIX}Already timestamped"), 1
         )  # Preserve exactly one prefix on preformatted input
@@ -168,7 +171,9 @@ class StackingLogTimestampTests(
     def test_coordinator_and_all_feature_workers_share_atomic_timestamped_output(
         self,
     ):  # Verify parent and four spawned worker coverage
-        with tempfile.TemporaryDirectory() as temporary_directory:  # Share one isolated stacking.log across parent and children
+        with (
+            tempfile.TemporaryDirectory() as temporary_directory
+        ):  # Share one isolated stacking.log across parent and children
             config = {
                 "paths": {"logs_dir": temporary_directory},
                 "logging": {"clean": True},

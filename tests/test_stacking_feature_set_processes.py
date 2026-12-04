@@ -687,9 +687,10 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         :return: None.
         """
 
-        with mock.patch.object(stacking, "load_augmented_dataset") as augmented_open_mock, mock.patch.object(
-            stacking, "load_feature_process_ratio_data"
-        ) as ratio_open_mock:  # Instrument every production augmentation row-opening boundary
+        with (
+            mock.patch.object(stacking, "load_augmented_dataset") as augmented_open_mock,
+            mock.patch.object(stacking, "load_feature_process_ratio_data") as ratio_open_mock,
+        ):  # Instrument every production augmentation row-opening boundary
             _, _, tasks = self.build_server_plan()  # Build tasks using only located-path-independent plan metadata
             cache_dict = {}  # Build compatible cached results for every original and augmented combination
             for task in tasks:  # Populate the unchanged production identity mapping
@@ -725,7 +726,8 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             sorted(task["global_id"] for queue_tasks in pending.values() for task in queue_tasks), augmented_ids
         )  # Enqueue only augmented combinations whose cache rows lack synthetic provenance
         augmented_open_mock.assert_not_called()  # Never parse augmentation CSV rows during planning or cache recovery
-        ratio_open_mock.assert_not_called()  # Never build augmentation arrays or memmaps during planning or cache recovery
+        # Never build augmentation arrays or memmaps during planning or cache recovery
+        ratio_open_mock.assert_not_called()
 
     def test_cached_augmented_and_pending_original_tasks_do_not_load_augmentation(
         self,
@@ -759,14 +761,11 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         }  # Start without any loaded data
         augmented_queue = queue.Queue()  # Capture only small lifecycle messages
         augmented_lock = mock.Mock()  # Observe exact reservation release
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=augmented_lock
-        ), mock.patch.object(
-            stacking, "reload_feature_process_task_cache", return_value=({"cached": True}, {})
-        ), mock.patch.object(
-            stacking, "load_feature_process_ratio_data"
-        ) as ratio_open_mock, mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=augmented_lock),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=({"cached": True}, {})),
+            mock.patch.object(stacking, "load_feature_process_ratio_data") as ratio_open_mock,
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate the final-cache-hit execution path
             stacking.process_feature_process_task(
                 augmented_task,
@@ -805,16 +804,13 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         prepared_original = {
             "X_train": np.ones((2, 1), dtype=np.float64)
         }  # Provide minimal matrix metadata at the patched preparation boundary
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=original_lock
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "prepare_feature_process_original_resources", return_value=prepared_original
-        ), mock.patch.object(
-            stacking, "evaluate_feature_process_original_task", return_value={"persisted": True}
-        ), mock.patch.object(
-            stacking, "load_feature_process_ratio_data"
-        ) as original_ratio_open_mock, mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=original_lock),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(stacking, "prepare_feature_process_original_resources", return_value=prepared_original),
+            mock.patch.object(stacking, "evaluate_feature_process_original_task", return_value={"persisted": True}),
+            mock.patch.object(stacking, "load_feature_process_ratio_data") as original_ratio_open_mock,
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate the original-data computation path
             stacking.process_feature_process_task(
                 original_task, original_payload, original_models, original_resources, original_queue, original_status
@@ -851,20 +847,14 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             "active_ratio": None,
             "cache_dict": {},
         }  # Start with no data loaded
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()
-        ), mock.patch.object(
-            stacking, "reload_feature_process_task_cache", return_value=({"cached": True}, {})
-        ), mock.patch.object(
-            stacking, "prepare_feature_process_original_resources"
-        ) as original_load_mock, mock.patch.object(
-            stacking, "load_feature_process_ratio_data"
-        ) as ratio_load_mock, mock.patch.object(
-            stacking, "evaluate_feature_process_original_task"
-        ) as original_fit_mock, mock.patch.object(
-            stacking, "evaluate_feature_process_augmented_training_task"
-        ) as augmented_fit_mock, mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=({"cached": True}, {})),
+            mock.patch.object(stacking, "prepare_feature_process_original_resources") as original_load_mock,
+            mock.patch.object(stacking, "load_feature_process_ratio_data") as ratio_load_mock,
+            mock.patch.object(stacking, "evaluate_feature_process_original_task") as original_fit_mock,
+            mock.patch.object(stacking, "evaluate_feature_process_augmented_training_task") as augmented_fit_mock,
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Exercise a concurrent final cache hit
             stacking.process_feature_process_task(
                 original_task,
@@ -893,16 +883,13 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         prepared_full = {
             "X_train": np.ones((8, 2), dtype=np.float64)
         }  # Provide minimal prepared Full matrix metadata behind the patched scientific boundary
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "prepare_feature_process_original_resources", return_value=prepared_full
-        ), mock.patch.object(
-            stacking, "load_feature_process_ratio_data"
-        ) as original_ratio_load_mock, mock.patch.object(
-            stacking, "evaluate_feature_process_original_task", return_value={"persisted": True}
-        ), mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(stacking, "prepare_feature_process_original_resources", return_value=prepared_full),
+            mock.patch.object(stacking, "load_feature_process_ratio_data") as original_ratio_load_mock,
+            mock.patch.object(stacking, "evaluate_feature_process_original_task", return_value={"persisted": True}),
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Exercise original Full through the generic computation path
             stacking.process_feature_process_task(
                 original_task,
@@ -933,16 +920,19 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         prepared_split = {
             "y_test": np.zeros(2, dtype=np.int64)
         }  # Provide minimal original split metadata behind the patched preparation boundary
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "prepare_feature_process_original_resources", return_value=prepared_split
-        ) as augmented_original_load_mock, mock.patch.object(
-            stacking, "load_feature_process_ratio_data", return_value=ratio_data
-        ) as augmented_ratio_load_mock, mock.patch.object(
-            stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
-        ) as augmented_training_mock, mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(
+                stacking, "prepare_feature_process_original_resources", return_value=prepared_split
+            ) as augmented_original_load_mock,
+            mock.patch.object(
+                stacking, "load_feature_process_ratio_data", return_value=ratio_data
+            ) as augmented_ratio_load_mock,
+            mock.patch.object(
+                stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
+            ) as augmented_training_mock,
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Exercise lazy augmented Full loading
             stacking.process_feature_process_task(
                 augmented_task,
@@ -952,9 +942,12 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
                 queue.Queue(),
                 augmented_state,
             )  # Load exactly the pending Full ratio
-        augmented_original_load_mock.assert_called_once()  # Open the original split once because augmented training uses original training rows and the fixed original test partition
+        # Open the original split once because augmented training uses original training rows and the fixed original
+        # test partition
+        augmented_original_load_mock.assert_called_once()
         augmented_ratio_load_mock.assert_called_once_with(mock.ANY, 0.5)  # Load only the required augmentation ratio
-        augmented_training_mock.assert_called_once()  # Fit one ratio-specific model from the original split and the loaded ratio
+        # Fit one ratio-specific model from the original split and the loaded ratio
+        augmented_training_mock.assert_called_once()
         self.assertIs(
             augmented_training_mock.call_args.args[2], prepared_split
         )  # Pass the original split resources to augmented training
@@ -1025,18 +1018,24 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             )  # Preserve the ratio identity before the mapping is cleared
             cleanup_implementation(ratio_data)  # Perform the real memmap and mapping release
 
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", side_effect=[mock.Mock(), mock.Mock()]
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "prepare_feature_process_original_resources", return_value={"y_test": np.zeros(2, dtype=np.int64)}
-        ) as original_open_mock, mock.patch.object(
-            stacking, "load_feature_process_ratio_data", side_effect=[first_ratio, second_ratio]
-        ) as ratio_open_mock, mock.patch.object(
-            stacking, "cleanup_feature_process_ratio_data", side_effect=record_cleanup
-        ), mock.patch.object(
-            stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
-        ), mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(
+                stacking, "acquire_feature_process_combination_lock", side_effect=[mock.Mock(), mock.Mock()]
+            ),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(
+                stacking,
+                "prepare_feature_process_original_resources",
+                return_value={"y_test": np.zeros(2, dtype=np.int64)},
+            ) as original_open_mock,
+            mock.patch.object(
+                stacking, "load_feature_process_ratio_data", side_effect=[first_ratio, second_ratio]
+            ) as ratio_open_mock,
+            mock.patch.object(stacking, "cleanup_feature_process_ratio_data", side_effect=record_cleanup),
+            mock.patch.object(
+                stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
+            ),
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Instrument exact ratio open and close ordering
             for task in ratio_tasks:  # Process both ratios sequentially in one persistent worker state
                 stacking.process_feature_process_task(
@@ -1118,17 +1117,15 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             merged["stacking"]["methods"]["stacking"]
         )  # Preserve individual-classifier-only execution for the stated command
         watcher_stub = mock.Mock(pid=9876)  # Represent the independently monitored watcher sidecar
-        with tempfile.TemporaryDirectory() as temporary_directory, mock.patch.object(
-            stacking, "MEMORY_WATCHER_PROCESS", None
-        ), mock.patch.object(stacking, "MEMORY_WATCHER_RUN_DIR", None), mock.patch.object(
-            stacking, "MEMORY_WATCHER_PHASE_STATE_PATH", None
-        ), mock.patch.object(
-            stacking, "create_memory_watcher_run_directory", return_value=temporary_directory
-        ), mock.patch.object(
-            stacking, "write_memory_phase_event"
-        ), mock.patch.object(
-            stacking.subprocess, "Popen", return_value=watcher_stub
-        ) as watcher_process_mock:  # Observe watcher preservation without starting a real diagnostics process
+        with (
+            tempfile.TemporaryDirectory() as temporary_directory,
+            mock.patch.object(stacking, "MEMORY_WATCHER_PROCESS", None),
+            mock.patch.object(stacking, "MEMORY_WATCHER_RUN_DIR", None),
+            mock.patch.object(stacking, "MEMORY_WATCHER_PHASE_STATE_PATH", None),
+            mock.patch.object(stacking, "create_memory_watcher_run_directory", return_value=temporary_directory),
+            mock.patch.object(stacking, "write_memory_phase_event"),
+            mock.patch.object(stacking.subprocess, "Popen", return_value=watcher_stub) as watcher_process_mock,
+        ):  # Observe watcher preservation without starting a real diagnostics process
             self.assertIs(
                 stacking.start_memory_watcher(config=merged), watcher_stub
             )  # Preserve enabled memory monitoring alongside feature workers
@@ -1582,13 +1579,11 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
                 "source_files": [],
                 "pca_cache_context": {},
             }  # Pass only small descriptors to Full resource preparation
-            with mock.patch.object(
-                stacking, "create_feature_process_temp_directory"
-            ) as temp_directory_mock, mock.patch.object(
-                stacking, "materialize_feature_process_subset"
-            ) as subset_mock, mock.patch.object(
-                stacking, "load_feature_process_ratio_data"
-            ) as ratio_load_mock:  # Reject any Full copy or augmentation access
+            with (
+                mock.patch.object(stacking, "create_feature_process_temp_directory") as temp_directory_mock,
+                mock.patch.object(stacking, "materialize_feature_process_subset") as subset_mock,
+                mock.patch.object(stacking, "load_feature_process_ratio_data") as ratio_load_mock,
+            ):  # Reject any Full copy or augmentation access
                 resources = stacking.prepare_feature_process_original_resources(
                     payload
                 )  # Reopen coordinator backing read-only
@@ -1628,7 +1623,9 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         ]  # Return one exact scaled matrix per bounded input batch
         loaded_model = mock.Mock(
             spec=["predict"]
-        )  # Represent the persisted classifier exposing only its prediction interface for observable bounded predictions
+            # Represent the persisted classifier exposing only its prediction interface for observable
+            # bounded predictions
+        )
         loaded_model.predict.side_effect = (
             lambda values: np.arange(len(values), dtype=np.int64) % 2
         )  # Produce deterministic predictions for each bounded batch
@@ -1640,7 +1637,9 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             "model_feature_names": ["a", "b"],
             "label_encoder": mock.Mock(),
             "exported_model_filename": "dataset_full_features_random_forest.joblib",
-        }  # Build complete Full artifact metadata including the validated artifact basename every successful load exposes
+            # Build complete Full artifact metadata including the validated artifact basename every
+            # successful load exposes
+        }
         task = {
             "feature_set": "Full Features",
             "hyperparameters_enabled": False,
@@ -1666,18 +1665,16 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             "X_raw": np.ones((6, 2), dtype=np.float64),
             "y_encoded": np.array([0, 1, 0, 1, 0, 1], dtype=np.int64),
         }  # Provide one required ratio resource
-        with mock.patch.object(stacking, "build_feature_process_artifact_context", return_value={}), mock.patch.object(
-            stacking, "build_filename_safe_dataset_identity", return_value="dataset"
-        ), mock.patch.object(
-            stacking, "load_existing_model_if_available", return_value=(artifact_bundle, None)
-        ), mock.patch.object(
-            stacking, "evaluate_individual_classifier", return_value={"Accuracy": 1.0}
-        ) as evaluate_mock, mock.patch.object(
-            stacking, "build_classifier_result_entry", return_value={"persisted": True}
-        ), mock.patch.object(
-            stacking, "persist_cache_result_entry"
-        ), mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "build_feature_process_artifact_context", return_value={}),
+            mock.patch.object(stacking, "build_filename_safe_dataset_identity", return_value="dataset"),
+            mock.patch.object(stacking, "load_existing_model_if_available", return_value=(artifact_bundle, None)),
+            mock.patch.object(
+                stacking, "evaluate_individual_classifier", return_value={"Accuracy": 1.0}
+            ) as evaluate_mock,
+            mock.patch.object(stacking, "build_classifier_result_entry", return_value={"persisted": True}),
+            mock.patch.object(stacking, "persist_cache_result_entry"),
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate scientific evaluator input identity
             stacking.evaluate_feature_process_augmented_task(
                 task, payload, ratio_data, object(), {}, {}
@@ -1784,10 +1781,11 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             ("separate_files", (None, 0.5, 1.0)),
             ("combined_files", (1.0, 0.5, None)),
         ):  # Cover both execution modes and both PCA cache population orders
-            with tempfile.TemporaryDirectory() as temporary_directory, mock.patch.object(
-                stacking, "CONFIG", config
-            ), mock.patch.object(stacking, "send_telegram_message"), mock.patch.object(
-                stacking, "send_exception_via_telegram"
+            with (
+                tempfile.TemporaryDirectory() as temporary_directory,
+                mock.patch.object(stacking, "CONFIG", config),
+                mock.patch.object(stacking, "send_telegram_message"),
+                mock.patch.object(stacking, "send_exception_via_telegram"),
             ):  # Isolate PCA cache artifacts and external notifications per mode
                 dataset_path = str(
                     Path(temporary_directory) / "ds" / "flows.csv"
@@ -2015,16 +2013,19 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             "y_encoded": np.array([0, 1], dtype=np.int64),
             "shared": True,
         }  # Provide shared ratio resources without a y_raw frame view
-        with mock.patch.object(
-            stacking, "acquire_feature_process_combination_lock", return_value=combination_lock
-        ), mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})), mock.patch.object(
-            stacking, "load_feature_process_ratio_data", return_value=shared_ratio
-        ), mock.patch.object(
-            stacking, "prepare_feature_process_original_resources", return_value={"y_test": np.zeros(2, dtype=np.int64)}
-        ), mock.patch.object(
-            stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
-        ) as evaluation_mock, mock.patch.object(
-            stacking, "log_feature_process_combination"
+        with (
+            mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=combination_lock),
+            mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+            mock.patch.object(stacking, "load_feature_process_ratio_data", return_value=shared_ratio),
+            mock.patch.object(
+                stacking,
+                "prepare_feature_process_original_resources",
+                return_value={"y_test": np.zeros(2, dtype=np.int64)},
+            ),
+            mock.patch.object(
+                stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
+            ) as evaluation_mock,
+            mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate scheduling while retaining the generic augmented task flow
             stacking.process_feature_process_task(
                 task, process_payload, model_maps, resource_state, status_queue, status_state
@@ -2140,7 +2141,9 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             "PCA Components": 1.4,
             "RFE Features": 0.0,
         }  # Make Full slower than GA/RFE but faster than PCA
-        with tempfile.TemporaryDirectory() as temporary_directory:  # Isolate four-worker completion and logging evidence
+        with (
+            tempfile.TemporaryDirectory() as temporary_directory
+        ):  # Isolate four-worker completion and logging evidence
             payload = make_probe_payload(
                 temporary_directory, delays=delays, feature_names=FOUR_FEATURE_SET_NAMES
             )  # Configure exactly four feature-worker roles
@@ -2310,10 +2313,10 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             direct_children  # Return exact direct children without recursive descendants
         )
         watcher_process = mock.Mock(pid=watcher_child.pid)  # Represent the globally owned watcher handle
-        with mock.patch.object(stacking.psutil, "Process", return_value=parent_process), mock.patch.object(
-            stacking, "MEMORY_WATCHER_PROCESS", watcher_process
-        ), mock.patch(
-            "builtins.print"
+        with (
+            mock.patch.object(stacking.psutil, "Process", return_value=parent_process),
+            mock.patch.object(stacking, "MEMORY_WATCHER_PROCESS", watcher_process),
+            mock.patch("builtins.print"),
         ):  # Isolate deterministic role classification output
             process_tree = stacking.log_feature_process_tree(
                 process_records
@@ -2347,9 +2350,12 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             )  # Complete GA before failing PCA while RFE remains active
             tasks, pending = make_probe_tasks()  # Assign one matrix-free task per feature process
             baseline_children = {child.pid for child in mp.active_children()}  # Snapshot unrelated active children
-            with self.assertRaisesRegex(RuntimeError, "Injected PCA Components failure") as raised, mock.patch.object(
-                stacking, "report_stacking_execution_failure", wraps=stacking.report_stacking_execution_failure
-            ) as failure_report:  # Require the exact child exception and observe the coordinator failure context
+            with (
+                self.assertRaisesRegex(RuntimeError, "Injected PCA Components failure") as raised,
+                mock.patch.object(
+                    stacking, "report_stacking_execution_failure", wraps=stacking.report_stacking_execution_failure
+                ) as failure_report,
+            ):  # Require the exact child exception and observe the coordinator failure context
                 stacking.execute_feature_set_processes(
                     pending,
                     payload,

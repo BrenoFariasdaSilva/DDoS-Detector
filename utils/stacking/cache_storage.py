@@ -439,7 +439,9 @@ def load_cache_results(
                 ):
                     print(
                         f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Merged"
-                        f" {_runtime.BackgroundColors.CYAN}{len(merged_df) - len(primary_df)}{_runtime.BackgroundColors.GREEN}"
+                        f" {_runtime.BackgroundColors.CYAN}{len(merged_df) - len(primary_df)}{
+                            _runtime.BackgroundColors.GREEN
+                        }"
                         " backup-only cached result(s) from:"
                         f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
                     )  # Report union recovery.
@@ -1026,7 +1028,9 @@ def save_cache_result_entry(
                     ):  # Report backup-only rows merged under the write lock.
                         print(
                             f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Merging new result with"
-                            f" {_runtime.BackgroundColors.CYAN}{len(existing_df) - len(primary_df)}{_runtime.BackgroundColors.GREEN}"
+                            f" {_runtime.BackgroundColors.CYAN}{len(existing_df) - len(primary_df)}{
+                                _runtime.BackgroundColors.GREEN
+                            }"
                             " backup-only cached result(s):"
                             f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
                         )  # Report writer-side union recovery clearly.

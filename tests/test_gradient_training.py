@@ -68,8 +68,9 @@ class GradientTrainingTests(unittest.TestCase):
         if not gt._supported():
             self.skipTest('private contract not supported')
         params = dict(random_state=18, n_estimators=2, subsample=0.8)
-        with patch.object(gt, '_resources', return_value=(4, 16 * 1024**3)), patch.object(
-            gt, '_rng_equal', return_value=False
+        with (
+            patch.object(gt, '_resources', return_value=(4, 16 * 1024**3)),
+            patch.object(gt, '_rng_equal', return_value=False),
         ):
             base, bs, _ = run_fit(self.X, self.y, None, params, 1, evidence=True)
             candidate, cs, audit = run_fit(self.X, self.y, None, params, 3, evidence=True)

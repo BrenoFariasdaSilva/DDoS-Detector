@@ -278,7 +278,9 @@ def build_feature_process_training_start_message(
         task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable"
     )  # Read pending-run historical duration label.
     resource_suffix = (  # Format start-time worker and resource suffix.
-        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{_runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=False)}"
+        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{
+            _runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=False)
+        }"
     )
     return (  # Return compact start notification.
         f"[TRAINING START] Started {task['classifier_name']} classifier training | {combination_header} | Local"
@@ -329,7 +331,9 @@ def build_feature_process_training_eta_message(
         task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable"
     )  # Read pending-run historical duration label.
     resource_suffix = (  # Format active worker, ETA resource suffix, and finish timestamp from already-collected data.
-        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{_runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=True)}{str(task.get('estimated_finish_time') or '')}"
+        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{
+            _runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=True)
+        }{str(task.get('estimated_finish_time') or '')}"
     )
     # Return compact ETA notification.
     return (

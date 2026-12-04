@@ -197,9 +197,9 @@ def write_memory_tracemalloc_report(
             else snapshot.statistics("lineno")[:20]
         )  # Build concise allocation stats
         with open(report_path, "w", encoding="utf-8") as file_obj:  # Write report file
-            file_obj.write(
-                f"phase={phase}\nevent_id={event_id}\ntimestamp={_runtime.datetime.datetime.now(_runtime.datetime.timezone.utc).isoformat()}\n"
-            )  # Write report header
+            file_obj.write(f"phase={phase}\nevent_id={event_id}\ntimestamp={
+                    _runtime.datetime.datetime.now(_runtime.datetime.timezone.utc).isoformat()
+                }\n")  # Write report header
             file_obj.write(
                 "Limitation: tracemalloc primarily explains Python-level allocations and may not explain native NumPy"
                 " or scikit-learn allocations.\n"
@@ -240,7 +240,10 @@ def create_memory_watcher_run_directory(
         )  # Resolve project-relative output directory
         base_dir.mkdir(parents=True, exist_ok=True)  # Ensure base output directory exists
         for _ in range(100):  # Try bounded collision-resistant names
-            run_id = f"{_runtime.datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{_runtime.os.getpid()}_{_runtime.uuid.uuid4().hex[:8]}"  # Build unique run identifier
+            # Build unique run identifier
+            run_id = f"{_runtime.datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{
+                _runtime.os.getpid()
+            }_{_runtime.uuid.uuid4().hex[:8]}"
             run_dir = base_dir / run_id  # Resolve run directory
             try:  # Attempt exclusive directory creation
                 run_dir.mkdir(parents=False, exist_ok=False)  # Create run directory without overwrite

@@ -201,9 +201,12 @@ def test_legacy_fit_still_uses_internal_validation():
 def test_memory_guard_fails_without_subsampling():
     pytest.importorskip('torch')
     model = catalog.module_for('LSTM').from_stacking_config(config())
-    with patch('classifiers.lstm_hpo.psutil.virtual_memory') as memory, patch(
-        'classifiers._knn_prediction._resources',
-        return_value=None,
+    with (
+        patch('classifiers.lstm_hpo.psutil.virtual_memory') as memory,
+        patch(
+            'classifiers._knn_prediction._resources',
+            return_value=None,
+        ),
     ):
         memory.return_value.available = 512 * 1024**2
         with pytest.raises(MemoryError, match='safe available RAM'):

@@ -34,9 +34,10 @@ def migrate_legacy_final_results_file_for_run(csv_path, config=None, *, _runtime
         temporary_fd, temporary_path = _runtime.tempfile.mkstemp(
             dir=str(run_path.parent), prefix=f".{run_path.name}.legacy.", suffix=".tmp"
         )  # Allocate a same-directory migration file.
-        with _runtime.os.fdopen(temporary_fd, "wb") as temporary_file, open(
-            legacy_path, "rb"
-        ) as legacy_file:  # Open source and target streams.
+        with (
+            _runtime.os.fdopen(temporary_fd, "wb") as temporary_file,
+            open(legacy_path, "rb") as legacy_file,
+        ):  # Open source and target streams.
             _runtime.shutil.copyfileobj(
                 legacy_file, temporary_file
             )  # Copy the exact legacy bytes into the staged file.

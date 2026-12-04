@@ -207,8 +207,12 @@ def evaluate_single_combination(
                         current_params.get("C", 1.0)
                     )  # Extract C regularization parameter for LinearSVC construction
                     linear_max_iter = (
-                        _runtime.SVM_MAX_ITER if _runtime.SVM_MAX_ITER >= 0 else 10000
-                    )  # Translate SVC's unlimited sentinel (-1) to a large finite limit because LinearSVC requires max_iter >= 0
+                        _runtime.SVM_MAX_ITER
+                        if _runtime.SVM_MAX_ITER >= 0
+                        else 10000
+                        # Translate SVC's unlimited sentinel (-1) to a large finite limit because LinearSVC requires
+                        # max_iter >= 0
+                    )
                     clf = _runtime.LinearSVC(
                         C=linear_c, max_iter=linear_max_iter, random_state=42
                     )  # LinearSVC does not accept -1; use translated finite limit
@@ -220,7 +224,9 @@ def evaluate_single_combination(
                 else:  # Use the standard clone-and-set-params path for all other models and kernels
                     clf = _runtime.clone(
                         model
-                    )  # Create a fresh model instance for this fold to prevent state leakage across folds and combinations
+                        # Create a fresh model instance for this fold to prevent state leakage across folds
+                        # and combinations
+                    )
                     clf.set_params(
                         **current_params
                     )  # Apply the exact current hyperparameter combination to the fresh clone
@@ -318,7 +324,8 @@ def evaluate_single_combination(
                 f"{_runtime.BackgroundColors.RED}[ERROR] evaluate_single_combination: evaluation failure for"
                 f" {model_name} params {current_params}: {type(e).__name__}: {e}{_runtime.Style.RESET_ALL}"
             )  # Log the real exception unconditionally regardless of VERBOSE so failures are always visible in logs
-            _runtime.traceback.print_exc()  # Print full traceback to stdout so the exact failing line is recorded in the log file
+            # Print full traceback to stdout so the exact failing line is recorded in the log file
+            _runtime.traceback.print_exc()
             metrics = _runtime.ObservedMetrics({"f1_score": 0.0}, "evaluation_failure")
 
         elapsed = _runtime.time.time() - start_time
@@ -343,7 +350,8 @@ def update_best_if_improved(
     metrics, elapsed, current_params, best_score, best_params, best_elapsed, all_results, *, _runtime
 ):
     """
-    Update and return the best score, params, and elapsed time when the current combination improves on the best seen so far.
+    Update and return the best score, params, and elapsed time when the current combination improves on the best seen so
+    far.
 
     :param metrics: Optional dict of metric names to values; when None or missing "f1_score" the best is left unchanged.
     :param elapsed: Execution time in seconds for the current combination.

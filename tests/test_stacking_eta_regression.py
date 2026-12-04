@@ -62,8 +62,9 @@ class StackingETARegressionTests(unittest.TestCase):
             "knn2": row(task(10, "KNN", 0.75), 300),
             "invalid": row(task(11, "KNN"), float("nan")),
         }
-        with patch.object(stacking, "get_current_experiment_run", return_value=1), patch.object(
-            stacking, "discover_cache_artifact_run_numbers", return_value=[1]
+        with (
+            patch.object(stacking, "get_current_experiment_run", return_value=1),
+            patch.object(stacking, "discover_cache_artifact_run_numbers", return_value=[1]),
         ):
             stacking.annotate_previous_run_durations(tasks, FILE, {}, PAYLOAD["attack_types_combined"], cache)
         self.assertEqual([t["previous_run_duration_label"] for t in tasks], ["unavailable"] * 2)
@@ -86,10 +87,11 @@ class StackingETARegressionTests(unittest.TestCase):
     def test_earlier_run_timing_is_available_even_without_current_cache(self):
         item = task(1, "Gradient Boosting")
         prior = {"gb": row(item, 120)}
-        with patch.object(stacking, "get_current_experiment_run", return_value=2), patch.object(
-            stacking, "discover_cache_artifact_run_numbers", return_value=[1, 2]
-        ), patch.object(stacking, "build_experiment_run_config", return_value={}), patch.object(
-            stacking, "load_cache_results", return_value=prior
+        with (
+            patch.object(stacking, "get_current_experiment_run", return_value=2),
+            patch.object(stacking, "discover_cache_artifact_run_numbers", return_value=[1, 2]),
+            patch.object(stacking, "build_experiment_run_config", return_value={}),
+            patch.object(stacking, "load_cache_results", return_value=prior),
         ):
             stacking.annotate_previous_run_durations([item], FILE, {}, PAYLOAD["attack_types_combined"], {})
         self.assertEqual(stacking.resolve_pending_task_duration(item), 120)

@@ -100,7 +100,9 @@ def run_optimization(*, _runtime):
     try:
 
         print(
-            f"{_runtime.BackgroundColors.CLEAR_TERMINAL}{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}Welcome"
+            f"{_runtime.BackgroundColors.CLEAR_TERMINAL}{_runtime.BackgroundColors.BOLD}{
+                _runtime.BackgroundColors.GREEN
+            }Welcome"
             f" to the {_runtime.BackgroundColors.CYAN}Classifiers Hyperparameters"
             f" Optimization{_runtime.BackgroundColors.GREEN} program!{_runtime.Style.RESET_ALL}",
             end="\n",
@@ -141,11 +143,17 @@ def run_optimization(*, _runtime):
         finish_time = _runtime.datetime.datetime.now()  # Get the finish time of the program
         print(
             f"{_runtime.BackgroundColors.GREEN}Start time:"
-            f" {_runtime.BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{_runtime.BackgroundColors.GREEN}Finish"
+            f" {_runtime.BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{
+                _runtime.BackgroundColors.GREEN
+            }Finish"
             " time:"
-            f" {_runtime.BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{_runtime.BackgroundColors.GREEN}Execution"
+            f" {_runtime.BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{
+                _runtime.BackgroundColors.GREEN
+            }Execution"
             " time:"
-            f" {_runtime.BackgroundColors.CYAN}{_runtime.calculate_execution_time(start_time, finish_time)}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{_runtime.calculate_execution_time(start_time, finish_time)}{
+                _runtime.Style.RESET_ALL
+            }"
         )  # Output the start and finish times
 
         _runtime.notify_hpo(

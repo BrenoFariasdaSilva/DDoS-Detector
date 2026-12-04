@@ -441,7 +441,9 @@ def extract_genetic_algorithm_features(
                 f"{_runtime.BackgroundColors.GREEN}Successfully extracted"
                 f" {_runtime.BackgroundColors.CYAN}{len(ga_features)}{_runtime.BackgroundColors.GREEN} GA features"
                 " using"
-                f" {_runtime.BackgroundColors.CYAN}{selected_source}{_runtime.BackgroundColors.GREEN}.{_runtime.Style.RESET_ALL}",
+                f" {_runtime.BackgroundColors.CYAN}{selected_source}{
+                    _runtime.BackgroundColors.GREEN
+                }.{_runtime.Style.RESET_ALL}",
                 config=config,
             )  # Output the verbose message
 
@@ -482,7 +484,8 @@ def extract_principal_component_analysis_features(
 
     :param file_path: Full path to the current CSV file being processed (e.g., "./Datasets/.../DrDoS_DNS.csv").
     :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Integer representing the optimal number of components (n_components), or None if the file is not found or fails to load/parse.
+    :return: Integer representing the optimal number of components (n_components), or None if the file is not found or
+        fails to load/parse.
     """
 
     try:
@@ -622,7 +625,8 @@ def extract_recursive_feature_elimination_features(
 
     :param file_path: Full path to the current CSV file being processed (e.g., "./Datasets/.../DrDoS_DNS.csv").
     :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: List of top features selected by RFE from the first run, or None if the file is not found or fails to load/parse.
+    :return: List of top features selected by RFE from the first run, or None if the file is not found or fails to
+        load/parse.
     """
 
     try:
@@ -932,7 +936,9 @@ def extract_extra_trees_features(
 
         _runtime.verbose_output(
             f"{_runtime.BackgroundColors.GREEN}Extra Trees Features successfully loaded for"
-            f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(str(file_path))}{_runtime.BackgroundColors.GREEN}."
+            f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(str(file_path))}{
+                _runtime.BackgroundColors.GREEN
+            }."
             f" Total features: {_runtime.BackgroundColors.CYAN}{len(selected_features)}{_runtime.Style.RESET_ALL}",
             config=config,
         )  # Log successful Extra Trees load
@@ -975,7 +981,9 @@ def load_feature_selection_results(
         if ga_selected_features:  # If GA features were successfully extracted
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.GREEN}Genetic Algorithm Features successfully loaded for"
-                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(file_path)}{_runtime.BackgroundColors.GREEN}."
+                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(file_path)}{
+                    _runtime.BackgroundColors.GREEN
+                }."
                 " Total features:"
                 f" {_runtime.BackgroundColors.CYAN}{len(ga_selected_features)}{_runtime.Style.RESET_ALL}",
                 config=config,
@@ -997,7 +1005,9 @@ def load_feature_selection_results(
         if pca_n_components:  # If PCA components were successfully extracted
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.GREEN}PCA optimal components successfully loaded for"
-                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(file_path)}{_runtime.BackgroundColors.GREEN}:"
+                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(file_path)}{
+                    _runtime.BackgroundColors.GREEN
+                }:"
                 f" {_runtime.BackgroundColors.CYAN}{pca_n_components}{_runtime.Style.RESET_ALL}",
                 config=config,
             )
@@ -1018,7 +1028,9 @@ def load_feature_selection_results(
         if rfe_selected_features:  # If RFE features were successfully extracted
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.GREEN}RFE Features successfully loaded for"
-                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(file_path)}{_runtime.BackgroundColors.GREEN}."
+                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(file_path)}{
+                    _runtime.BackgroundColors.GREEN
+                }."
                 " Total features:"
                 f" {_runtime.BackgroundColors.CYAN}{len(rfe_selected_features)}{_runtime.Style.RESET_ALL}",
                 config=config,
@@ -1046,7 +1058,9 @@ def load_feature_selection_results(
         else:  # Report disabled or absent Extra Trees feature mode
             print(
                 f"{_runtime.BackgroundColors.YELLOW}Proceeding without Extra Trees features for"
-                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(str(file_path))}{_runtime.Style.RESET_ALL}"
+                f" {_runtime.BackgroundColors.CYAN}{_runtime.os.path.basename(str(file_path))}{
+                    _runtime.Style.RESET_ALL
+                }"
             )  # Log Extra Trees absence
 
         return (

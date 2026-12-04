@@ -96,17 +96,20 @@ def evaluate_individual_classifier(
     :param training_ram_stats: Mutable holder receiving classifier training RAM statistics
     :param fit_model: Whether to fit on original training data before prediction
     :param notification_context: Exact evaluation combination label for remote notifications
-    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+        combination.
     :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
     :param precomputed_predictions: Optional predictions produced through bounded augmented-data batches.
     :param precomputed_prediction_seconds: Time already spent producing bounded predictions.
     :param training_eta_callback: Optional callback receiving the first emitted nonfinal training ETA.
     :param estimated_training_seconds: Optional historical total training duration for heartbeat-only ETA.
-    :param cancellation_checker: Optional callable returning True when this active evaluation should abort before persistence.
+    :param cancellation_checker: Optional callable returning True when this active evaluation should abort before
+        persistence.
     :param previous_run_duration_label: Persisted earlier run duration label.
     :param eta_pending_run_experiments_label: Historical duration sum for pending run experiments.
     :param class_labels: Original labels in fitted LabelEncoder order, or None when unavailable.
-    :return: Metrics tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed time, predictions) before appended macro and per-class F1 values.
+    :return: Metrics tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed
+        time, predictions) before appended macro and per-class F1 values.
     """
     model = _owned_model.pop()
 
@@ -150,7 +153,8 @@ def evaluate_individual_classifier(
         _runtime.verbose_output(  # Output the verbose message including a compact classifier parameter snapshot
             f"{_runtime.BackgroundColors.GREEN}{'Training' if fit_model else 'Evaluating loaded'}"
             f" {_runtime.BackgroundColors.CYAN}{model_name}{_runtime.BackgroundColors.GREEN}"
-            f" Params:{_runtime.BackgroundColors.CYAN}{params_snapshot}{_runtime.Style.RESET_ALL}",  # Message with compact params snapshot
+            # Message with compact params snapshot
+            f" Params:{_runtime.BackgroundColors.CYAN}{params_snapshot}{_runtime.Style.RESET_ALL}",
             config=config,  # Configuration used for verbose output routing
         )
 
@@ -331,11 +335,13 @@ def evaluate_individual_classifier(
             f" {_runtime.BackgroundColors.CYAN}{int(train_seconds)}s{_runtime.BackgroundColors.GREEN} | Execution Time:"
             f" {_runtime.BackgroundColors.CYAN}{int(exec_seconds)}s{_runtime.BackgroundColors.GREEN} | Total Time:"
             f" {_runtime.BackgroundColors.CYAN}{human_time}{_runtime.BackgroundColors.GREEN}"
-            f" ({_runtime.BackgroundColors.CYAN}{int(total_seconds)}s{_runtime.BackgroundColors.GREEN}){_runtime.Style.RESET_ALL}"
+            f" ({_runtime.BackgroundColors.CYAN}{int(total_seconds)}s{
+                _runtime.BackgroundColors.GREEN
+            }){_runtime.Style.RESET_ALL}"
         )
-        msg = (  # Show like-for-like historical comparisons when cached baselines exist.
-            f"{msg}{_runtime.format_metric_comparison_suffix(f1, elapsed_time, _runtime.ACTIVE_METRIC_COMPARISON_BASELINES)}"
-        )
+        msg = f"{msg}{
+                _runtime.format_metric_comparison_suffix(f1, elapsed_time, _runtime.ACTIVE_METRIC_COMPARISON_BASELINES)
+            }"  # Show like-for-like historical comparisons when cached baselines exist.
         print(msg)  # Print the summary message to console
         notification_origin = (
             "[COMPUTED] Model fitted and evaluated in this run"

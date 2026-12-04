@@ -152,7 +152,8 @@ def export_model_and_scaler(
     :param artifact_context: Deterministic original-training compatibility context
     :param label_encoder: Fitted original-training label encoder
     :param transformer: Optional fitted original-training PCA transformer
-    :param force_replace_incompatible: Replace a metadata-valid artifact that failed full model loading during reconstruction.
+    :param force_replace_incompatible: Replace a metadata-valid artifact that failed full model loading during
+        reconstruction.
     :return: Persisted classifier artifact path
     """
 
@@ -482,7 +483,9 @@ def load_stacking_pca_cache(
         print(
             f"{_runtime.BackgroundColors.YELLOW}[INFO] Compatible fitted PCA cache not found because metadata is"
             " missing at:"
-            f" {_runtime.BackgroundColors.CYAN}{metadata_path}{_runtime.BackgroundColors.YELLOW}.{orphan_text}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{metadata_path}{_runtime.BackgroundColors.YELLOW}.{
+                orphan_text
+            }{_runtime.Style.RESET_ALL}"
         )  # Report the exact cache miss reason.
         return None  # Fit a new transformer when metadata is unavailable.
     try:  # Parse metadata before loading executable joblib content.
@@ -1076,7 +1079,8 @@ def recover_metrics_from_stacking_model(
         print(  # Identify missing metrics before canonical calculation.
             f"{_runtime.BackgroundColors.GREEN}[MODEL METRICS RECOVERY {progress}] "  # Include the current position.
             f"{_runtime.format_historical_model_recovery_identity(result_entry)} | "  # Include the exact experiment.
-            f"Computing missing fields: {', '.join(missing_metric_fields)}{_runtime.Style.RESET_ALL}"  # Name absent fields.
+            # Name absent fields.
+            f"Computing missing fields: {', '.join(missing_metric_fields)}{_runtime.Style.RESET_ALL}"
         )  # Emit the metric-calculation event.
         with _runtime.report_historical_recovery_stage(  # Trace canonical metrics.
             result_entry,
@@ -1243,7 +1247,8 @@ def backfill_saved_model_metrics(
             skip_reason = cached_outcome.get("reason", outcome_name)  # Reuse the stored rejection detail.
             _runtime.verbose_output(  # Report the memoized skip at its current position.
                 f"{_runtime.BackgroundColors.YELLOW}[MODEL RECOVERY SKIPPED] {identity} | "  # Name the skip event.
-                f"Progress: {progress} | Reason: {skip_reason}{_runtime.Style.RESET_ALL}",  # Include position and reason.
+                # Include position and reason.
+                f"Progress: {progress} | Reason: {skip_reason}{_runtime.Style.RESET_ALL}",
                 config=config,  # Preserve configured verbosity.
             )  # Emit the memoized skip.
             continue  # Leave the historical row unchanged.
@@ -1375,7 +1380,8 @@ def backfill_saved_model_metrics(
         print(  # Confirm this row's primary and backup write.
             f"{_runtime.BackgroundColors.GREEN}[MODEL RECOVERY CACHE PERSISTED] "  # Name the durable event.
             f"Progress: {progress} | "  # Include the current position.
-            f"{_runtime.format_historical_model_recovery_identity(row_entry)}{_runtime.Style.RESET_ALL}"  # Identify the experiment.
+            # Identify the experiment.
+            f"{_runtime.format_historical_model_recovery_identity(row_entry)}{_runtime.Style.RESET_ALL}"
         )  # Emit the durable event.
         with _runtime.report_historical_recovery_stage(  # Trace optional final CSV publication.
             row_entry,
@@ -1396,7 +1402,8 @@ def backfill_saved_model_metrics(
         )  # Emit the recovery event.
         _runtime.verbose_output(  # Emit exact successful association with its position when verbose.
             f"{_runtime.BackgroundColors.GREEN}[MODEL RECOVERY SUCCEEDED] {identity} | "  # Name the completion event.
-            f"Progress: {progress} | Artifact: {model_filename}{_runtime.Style.RESET_ALL}",  # Include position and artifact.
+            # Include position and artifact.
+            f"Progress: {progress} | Artifact: {model_filename}{_runtime.Style.RESET_ALL}",
             config=config,  # Preserve configured verbosity.
         )  # Finish the completion event.
     return recovered_df, outcomes  # Return existing atomic-persistence input and factual counts.

@@ -100,8 +100,9 @@ class ResNet18ExactTests(unittest.TestCase):
                 old, new = clone(model), clone(model)
                 old_progress, new_progress = [], []
                 old.progress_callback, new.progress_callback = old_progress.append, new_progress.append
-                with patch.object(resnet18, 'encode_training_labels', reference_encode), patch.object(
-                    resnet18, 'gather_feature_rows', reference_gather
+                with (
+                    patch.object(resnet18, 'encode_training_labels', reference_encode),
+                    patch.object(resnet18, 'gather_feature_rows', reference_gather),
                 ):
                     old.fit(x, y)
                     old_rng = torch.get_rng_state().clone()
@@ -165,8 +166,9 @@ class ResNet18ExactTests(unittest.TestCase):
         )
         old, new = TracedClassifier(**params), TracedClassifier(**params)
         old.trace, new.trace = [], []
-        with patch.object(resnet18, 'encode_training_labels', reference_encode), patch.object(
-            resnet18, 'gather_feature_rows', reference_gather
+        with (
+            patch.object(resnet18, 'encode_training_labels', reference_encode),
+            patch.object(resnet18, 'gather_feature_rows', reference_gather),
         ):
             old.fit(x, y)
         new.fit(x, y)

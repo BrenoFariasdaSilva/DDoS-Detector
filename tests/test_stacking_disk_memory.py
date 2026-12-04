@@ -164,9 +164,14 @@ class ProductionIntegrationTests(unittest.TestCase):
         params = dict(n_estimators=7, n_jobs=1, random_state=42)
         config = {'stacking': {'memory_management': {'disk_forest_min_train_nbytes': 0}}}
         reference = RandomForestClassifier(**params).fit(X, y)
-        with tempfile.TemporaryDirectory() as root, mock.patch.object(
-            s, 'create_feature_process_temp_directory', side_effect=lambda *a, **k: tempfile.mkdtemp(dir=root)
-        ), mock.patch.object(s, 'write_memory_phase_event'), mock.patch.object(s, 'build_training_progress'):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            mock.patch.object(
+                s, 'create_feature_process_temp_directory', side_effect=lambda *a, **k: tempfile.mkdtemp(dir=root)
+            ),
+            mock.patch.object(s, 'write_memory_phase_event'),
+            mock.patch.object(s, 'build_training_progress'),
+        ):
             actual = RandomForestClassifier(**params)
             s.fit_classifier_with_progress(
                 actual,
@@ -215,10 +220,11 @@ class ProductionIntegrationTests(unittest.TestCase):
             RandomForestClassifier(n_estimators=3, n_jobs=1, random_state=42, warm_start=True),
         )
         for model in incompatible:
-            with self.subTest(params=model.get_params()), mock.patch.object(
-                s, 'create_feature_process_temp_directory'
-            ) as create_directory, mock.patch.object(s, 'write_memory_phase_event'), mock.patch.object(
-                s, 'build_training_progress'
+            with (
+                self.subTest(params=model.get_params()),
+                mock.patch.object(s, 'create_feature_process_temp_directory') as create_directory,
+                mock.patch.object(s, 'write_memory_phase_event'),
+                mock.patch.object(s, 'build_training_progress'),
             ):
                 s.fit_classifier_with_progress(
                     model,

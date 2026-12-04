@@ -160,7 +160,9 @@ def run_feature_set_process_worker(
                     if worker_process_name is not None:
                         _runtime.set_runtime_process_name(
                             worker_process_name
-                        )  # Restore the persistent worker identity between combinations and before any failure handling.
+                            # Restore the persistent worker identity between combinations and before any
+                            # failure handling.
+                        )
                     if capacity_acquired:  # Release current combination admission before next task.
                         if isinstance(acquired_capacity_gate, dict):
                             _runtime.release_dynamic_feature_capacity(
@@ -279,7 +281,8 @@ def run_feature_set_process_worker(
                     acquired_capacity_gate
                 )  # Wake waiters so they recheck current RAM.
             else:
-                acquired_capacity_gate.release()  # Admit the next configured feature worker after complete matrix cleanup
+                # Admit the next configured feature worker after complete matrix cleanup
+                acquired_capacity_gate.release()
             acquired_capacity_gate = None  # Clear released phase gate ownership
             capacity_acquired = False  # Clear local ownership before logger shutdown
         try:  # Flush and close only this child process's logger handle
@@ -492,7 +495,8 @@ def execute_feature_set_processes(
             )
             child_payload["phase_order"] = phase_order  # Give every worker identical canonical global phase order.
             child_payload["phase_barrier"] = (
-                phase_barrier  # Prevent any worker from entering next ratio before all current-ratio work and cleanup finish.
+                # Prevent any worker from entering next ratio before all current-ratio work and cleanup finish.
+                phase_barrier
             )
             child_payload["coordinator_pid"] = (
                 _runtime.os.getpid()
@@ -1776,8 +1780,11 @@ def resolve_feature_process_worker_capacity(
     if hard_worker_cap is not None:
         admitted_worker_count = min(admitted_worker_count, hard_worker_cap)
     augmented_admitted_worker_count = min(
-        1, pending_augmented_worker_count
-    )  # Serialize unbounded persisted-model deserialization and prediction memory while preserving original-data concurrency
+        1,
+        pending_augmented_worker_count,
+        # Serialize unbounded persisted-model deserialization and prediction memory while preserving original-data
+        # concurrency
+    )
     return {
         "pending_worker_count": pending_worker_count,
         "pending_augmented_worker_count": pending_augmented_worker_count,

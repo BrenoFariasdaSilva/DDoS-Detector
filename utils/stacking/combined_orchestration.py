@@ -294,7 +294,9 @@ def process_combined_files_evaluation(
 
         _runtime.verbose_output(
             f"{_runtime.BackgroundColors.GREEN}Combined files evaluation classifier feature list:"
-            f" {_runtime.BackgroundColors.CYAN}{_runtime.json.dumps(feature_names, ensure_ascii=False)}{_runtime.Style.RESET_ALL}",
+            f" {_runtime.BackgroundColors.CYAN}{_runtime.json.dumps(feature_names, ensure_ascii=False)}{
+                _runtime.Style.RESET_ALL
+            }",
             config=config,
         )  # Output all classifier features excluding reserved LSTM metadata
         original_sample_count = _data_session.sample_count if _data_session is not None else int(len(combined_files_df))
@@ -776,7 +778,8 @@ def process_combined_files_evaluation(
                                 print(f"[MEMORY] Disk-backed synthetic candidate pool: {source_directory}")
                             else:
                                 df_sampled = combined_augmented_df
-                            del combined_augmented_df  # Drop the duplicate reference while the selection source remains available.
+                            # Drop the duplicate reference while the selection source remains available.
+                            del combined_augmented_df
                             active_ratio = augmentation_ratio  # Record reusable current ratio identity.
                     if df_sampled is None or df_sampled.empty:  # Skip unusable current-ratio samples.
                         continue  # Advance to next canonical slice.
@@ -795,7 +798,8 @@ def process_combined_files_evaluation(
                     ):  # Skip ratio when original reconstruction fails.
                         if _data_session is None and isinstance(df_sampled, _runtime.DiskSyntheticSource):
                             df_sampled.close()
-                        df_sampled = None  # Release current ratio sample while keeping the lifecycle variable defined for later groups.
+                        # Release current ratio sample while keeping the lifecycle variable defined for later groups.
+                        df_sampled = None
                         _runtime.gc.collect()  # Reclaim skipped ratio data.
                         continue  # Advance to next canonical slice.
                     ratio_original_holder = [ratio_original_df]
@@ -883,14 +887,18 @@ def process_combined_files_evaluation(
                     config=config,
                     hyperparameters_enabled=hyperparameters_enabled,
                     grid_progress=grid_progress,
-                    source_files=original_files_list,  # Preserve the ordered original CSV provenance used to build this combined dataset.
+                    # Preserve the ordered original CSV provenance used to build this combined dataset.
+                    source_files=original_files_list,
                     feature_mode_name=feature_mode_name,  # Evaluate only current canonical original feature group.
-                    extra_trees_selected_features=extra_trees_selected_features,  # Preserve Extra Trees feature order for this combined slice.
-                    planned_classifier_names=planned_classifier_names,  # Evaluate only eligible classifiers in this group.
+                    # Preserve Extra Trees feature order for this combined slice.
+                    extra_trees_selected_features=extra_trees_selected_features,
+                    # Evaluate only eligible classifiers in this group.
+                    planned_classifier_names=planned_classifier_names,
                     prepared_original_splits=prepared_original_splits,
                 )  # Evaluate the no-augmentation feature/classifier slice
                 del original_df_for_run_holder  # Release the empty HP slice transfer holder after evaluation returns.
-                _runtime.gc.collect()  # Reclaim any released original-only dataframe references before augmentation handling.
+                # Reclaim any released original-only dataframe references before augmentation handling.
+                _runtime.gc.collect()
                 original_results_list = list(
                     results_original.values()
                 )  # Convert baseline results for annotation and export
@@ -1200,7 +1208,8 @@ def orchestrate_all_combinations(
                 rerun_total = config.get("stacking", {}).get(
                     "cached_rerun_total", rerun_cached_experiment_count
                 )  # Read requested rerun total for logs.
-                telegram_message = (  # Finish rerun mode notification text.  # Build cache-driven rerun mode notification.
+                # Finish rerun mode notification text.  # Build cache-driven rerun mode notification.
+                telegram_message = (
                     f"[SEPARATE_FILES][RERUN CACHE {rerun_iteration}/{rerun_total}] Source runs {source_runs} ->"
                     f" destination run {destination_run} | file: {_runtime.os.path.basename(file)}"
                 )
@@ -1556,7 +1565,8 @@ def orchestrate_all_combinations(
                     and config.get("stacking", {}).get("hpo_sources_by_feature")
                     and "StackingClassifier" in planned_classifier_names
                 ):
-                    group_models = base_models  # The evaluator filters individual tasks itself; preserve all validated ensemble members.
+                    # The evaluator filters individual tasks itself; preserve all validated ensemble members.
+                    group_models = base_models
                 hp_label = (
                     "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
                 )  # Build explicit active HP label
@@ -1659,7 +1669,8 @@ def orchestrate_all_combinations(
                     if df_augmented is None:  # Skip current ratio when augmented loading or validation fails.
                         active_ratio = augmentation_ratio  # Prevent repeated failed reloads within same ratio group.
                         continue  # Advance without retaining augmented data.
-                    df_sampled = df_augmented  # Retain every cleaned synthetic row for class-proportional selection after the original split.
+                    # Retain every cleaned synthetic row for class-proportional selection after the original split.
+                    df_sampled = df_augmented
                     del df_augmented  # Drop the duplicate reference while the selection source remains available.
                     active_ratio = augmentation_ratio  # Record reusable current ratio identity.
                 if df_sampled is None or df_sampled.empty:  # Skip ratios producing no augmented test rows.
@@ -1995,7 +2006,8 @@ def execute_original_combined_files_evaluation(
     _runtime,
 ):
     """
-    Combine files for combined files evaluation, evaluate the original-only dataset, annotate results, and persist them to disk.
+    Combine files for combined files evaluation, evaluate the original-only dataset, annotate results, and persist them
+    to disk.
 
     :param files_to_process: List of dataset CSV file paths to combine.
     :param ga_sel: GA-selected feature list or None when feature selection is disabled.
@@ -2007,7 +2019,8 @@ def execute_original_combined_files_evaluation(
     :param feature_selection_enabled: Whether feature selection is active for this combination.
     :param suffix: Combination suffix string appended to result filenames.
     :param config: Configuration dictionary used throughout evaluation helpers.
-    :return: Tuple of ("ok", (combined_df, attack_types, feature_names)) on success, or ("break", None)/("continue", None) on failure.
+    :return: Tuple of ("ok", (combined_df, attack_types, feature_names)) on success, or ("break", None)/("continue",
+        None) on failure.
     """
 
     try:  # Protect combined files evaluation combine step
@@ -2062,8 +2075,11 @@ def execute_original_combined_files_evaluation(
             config=config,
             hyperparameters_enabled=hyperparameters_enabled,  # Use directory identity for cache resume.
             source_files=files_to_process,  # Preserve ordered original CSV provenance for legacy combined evaluation.
-            extra_trees_selected_features=extra_trees_sel,  # Preserve Extra Trees feature order for legacy combined evaluation.
-        )  # Evaluate combined files evaluation original dataset with directory cache reference and explicit config propagation
+            # Preserve Extra Trees feature order for legacy combined evaluation.
+            extra_trees_selected_features=extra_trees_sel,
+            # Evaluate combined files evaluation original dataset with directory cache reference and explicit config
+            # propagation
+        )
     except Exception as e:  # If evaluation fails
         print(
             f"{_runtime.BackgroundColors.RED}Combined files evaluation failed for combo {suffix}:"
@@ -2185,7 +2201,8 @@ def execute_combined_files_augmentation(
                             config=config,
                             hyperparameters_enabled=hyperparameters_enabled,  # Use directory identity for cache resume.
                             source_files=list(files_to_process),  # Preserve only original training-source provenance.
-                            extra_trees_selected_features=extra_trees_sel,  # Preserve Extra Trees feature order for legacy augmented evaluation.
+                            # Preserve Extra Trees feature order for legacy augmented evaluation.
+                            extra_trees_selected_features=extra_trees_sel,
                         )  # Train fresh models with synthetic rows and fixed original test data.
                     except Exception as e:  # If evaluation failed
                         print(
@@ -2274,7 +2291,9 @@ def execute_both_mode_pipeline(
                 file, dataset_name=local_dataset_name, config=config
             )  # Orchestrate all combinations for separate files evaluation mode
 
-        _runtime.gc.collect()  # Force garbage collection to reclaim memory from separate files evaluation phase before combined files evaluation loading
+        # Force garbage collection to reclaim memory from separate files evaluation phase before combined files
+        # evaluation loading
+        _runtime.gc.collect()
 
         print(
             f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ Separate files evaluation pipeline"
@@ -2544,7 +2563,8 @@ def orchestrate_binary_combination(
                 df_augmented_for_testing=None,
                 config=config,
                 hyperparameters_enabled=hyperparameters_enabled,
-                extra_trees_selected_features=extra_trees_sel,  # Preserve Extra Trees feature order for legacy separate-files evaluation.
+                # Preserve Extra Trees feature order for legacy separate-files evaluation.
+                extra_trees_selected_features=extra_trees_sel,
             )  # Evaluate original-only separate files evaluation with explicit config propagation
         except Exception as e:  # If evaluation fails
             print(

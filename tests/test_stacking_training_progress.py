@@ -324,8 +324,9 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
                 with mock.patch.object(
                     stacking.sys, "argv", ["stacking.py", "--training-progress-interval-minutes", invalid_text]
                 ):  # Supply the invalid public option.
-                    with contextlib.redirect_stderr(stderr), self.assertRaises(
-                        SystemExit
+                    with (
+                        contextlib.redirect_stderr(stderr),
+                        self.assertRaises(SystemExit),
                     ):  # Require normal argparse rejection.
                         stacking.parse_cli_args()  # Exercise production CLI parsing.
                 self.assertIn(
@@ -454,8 +455,9 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
             self.y_train,
         )  # Reuse deterministic training and testing arrays.
         success_output = io.StringIO()  # Capture production lifecycle records for a short successful fit.
-        with mock.patch.object(stacking, "send_telegram_message"), mock.patch.object(
-            stacking, "write_memory_phase_event"
+        with (
+            mock.patch.object(stacking, "send_telegram_message"),
+            mock.patch.object(stacking, "write_memory_phase_event"),
         ):  # Isolate external notifications and watcher artifacts.
             with contextlib.redirect_stdout(success_output):  # Capture immediate lifecycle output.
                 stacking.evaluate_individual_classifier(
@@ -482,8 +484,9 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
             "Immediate fixture failure"
         )  # Create the exact failure expected from the production fit path.
         failure_output = io.StringIO()  # Capture the production failure output.
-        with mock.patch.object(stacking, "send_exception_via_telegram"), mock.patch.object(
-            stacking, "write_memory_phase_event"
+        with (
+            mock.patch.object(stacking, "send_exception_via_telegram"),
+            mock.patch.object(stacking, "write_memory_phase_event"),
         ):  # Isolate external failure reporting and watcher artifacts.
             with self.assertRaises(RuntimeError) as raised:  # Require immediate original failure propagation.
                 with contextlib.redirect_stdout(failure_output):  # Capture the existing immediate failure record.

@@ -31,9 +31,11 @@ class StackingMemoryLifecycleTests(unittest.TestCase):
             encoder = LabelEncoder().fit(labels.to_numpy()[train])
 
             for row_metadata in (None, metadata):
-                with self.subTest(dtype=dtype, metadata=row_metadata is not None), mock.patch.object(
-                    stacking, "write_memory_phase_event"
-                ), mock.patch.object(stacking, "verbose_output"):
+                with (
+                    self.subTest(dtype=dtype, metadata=row_metadata is not None),
+                    mock.patch.object(stacking, "write_memory_phase_event"),
+                    mock.patch.object(stacking, "verbose_output"),
+                ):
                     result = stacking.scale_and_split(
                         pd.DataFrame(values),
                         labels,

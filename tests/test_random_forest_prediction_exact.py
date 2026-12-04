@@ -191,8 +191,9 @@ class RandomForestPredictionTests(unittest.TestCase):
         cases.append((CONFIG, (64, 32 * 1024 * mib), 2))
         for config, resource, expected in cases:
             for method, reference in [('predict', native), ('predict_proba', probabilities)]:
-                with self.subTest(resource=resource, expected=expected, method=method), patch(
-                    MODULE + '._resources', return_value=resource
+                with (
+                    self.subTest(resource=resource, expected=expected, method=method),
+                    patch(MODULE + '._resources', return_value=resource),
                 ):
                     audit = {}
                     exact(reference, predict_random_forest(self.model, self.q, config, method, _audit=audit))
@@ -221,8 +222,9 @@ class RandomForestPredictionTests(unittest.TestCase):
         for value in (None, 'false', 1):
             with self.assertRaises(ValueError):
                 resolve_rf_prediction_settings({'stacking': {'random_forest_performance': {'profile': value}}})
-        with patch.dict(os.environ, {'DDOS_RF_PREDICTION_WORKERS': '0', 'DDOS_RF_PROFILE': '1'}), patch(
-            MODULE + '._resources', return_value=(64, 32 * 1024**3)
+        with (
+            patch.dict(os.environ, {'DDOS_RF_PREDICTION_WORKERS': '0', 'DDOS_RF_PROFILE': '1'}),
+            patch(MODULE + '._resources', return_value=(64, 32 * 1024**3)),
         ):
             audit = {}
             exact(self.model.predict(self.q), predict_random_forest(self.model, self.q, _audit=audit))

@@ -43,8 +43,9 @@ def execute_discriminator_training_steps(
         _runtime.require_finite_optimizer_state(opt_D, "discriminator_optimizer[1]", args, epoch + 1, step + 1)
     for critic_step in range(args.critic_steps):  # Train discriminator multiple steps
         component = f"discriminator[{critic_step + 1}]"  # Name current critic update for diagnostics
-        with _runtime.torch.no_grad(), _runtime.autocast(
-            device.type, enabled=bool(getattr(args, "use_amp", False))
+        with (
+            _runtime.torch.no_grad(),
+            _runtime.autocast(device.type, enabled=bool(getattr(args, "use_amp", False))),
         ):  # Avoid building generator gradient graphs during critic-only updates.
             z = _runtime.torch.randn(
                 args.batch_size, args.latent_dim, device=device
@@ -512,15 +513,23 @@ def run_batch_training_loop(
             pbar.set_description(  # Update tqdm description using cached scalars to avoid CUDA synchronization
                 (
                     f"{getattr(args, 'file_progress_prefix', '')} "  # File progress prefix (may include colored index)
-                    f"{_runtime.BackgroundColors.CYAN}{(_runtime.Path(getattr(args, 'csv_path', '')).name if getattr(args, 'csv_path', None) else '')}{_runtime.Style.RESET_ALL} | "  # Current filename
+                    # Current filename
+                    f"{_runtime.BackgroundColors.CYAN}{
+                        (_runtime.Path(getattr(args, 'csv_path', '')).name if getattr(args, 'csv_path', None) else '')
+                    }{_runtime.Style.RESET_ALL} | "
                 )
-                + f"{_runtime.BackgroundColors.CYAN}Epoch {epoch+1}/{args.epochs}{_runtime.Style.RESET_ALL} | "  # Current epoch and total epochs
-                + f"{_runtime.BackgroundColors.YELLOW}step {batch_idx+1}/{total_steps}{_runtime.Style.RESET_ALL} | "  # Current batch index and total batches per epoch
-                + f"{_runtime.BackgroundColors.RED}loss_D: {_cached_loss_D:.4f}{_runtime.Style.RESET_ALL} | "  # Discriminator loss from cached value
-                + f"{_runtime.BackgroundColors.GREEN}loss_G: {_cached_g_loss:.4f}{_runtime.Style.RESET_ALL} | "  # Generator loss from cached value
+                # Current epoch and total epochs
+                + f"{_runtime.BackgroundColors.CYAN}Epoch {epoch+1}/{args.epochs}{_runtime.Style.RESET_ALL} | "
+                # Current batch index and total batches per epoch
+                + f"{_runtime.BackgroundColors.YELLOW}step {batch_idx+1}/{total_steps}{_runtime.Style.RESET_ALL} | "
+                # Discriminator loss from cached value
+                + f"{_runtime.BackgroundColors.RED}loss_D: {_cached_loss_D:.4f}{_runtime.Style.RESET_ALL} | "
+                # Generator loss from cached value
+                + f"{_runtime.BackgroundColors.GREEN}loss_G: {_cached_g_loss:.4f}{_runtime.Style.RESET_ALL} | "
                 + f"gp: {_cached_gp:.4f} | "  # Gradient penalty from cached value
                 + f"D(real): {_cached_d_real:.4f} | "  # Average critic score on real from cached value
-                + f"D(fake): {_cached_d_fake:.4f}{_runtime.get_cached_training_resource_suffix()}{timing_suffix}",  # Append cached CPU/RAM/GPU telemetry before the unchanged finish timestamp.
+                # Append cached CPU/RAM/GPU telemetry before the unchanged finish timestamp.
+                + f"D(fake): {_cached_d_fake:.4f}{_runtime.get_cached_training_resource_suffix()}{timing_suffix}",
                 refresh=False,  # tqdm advances the observed batch count after the loop body.
             )
 

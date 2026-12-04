@@ -105,7 +105,8 @@ def scale_and_split(
     :param test_size: Fraction of the data to reserve for the test set.
     :param random_state: Seed for the random split for reproducibility.
     :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Tuple (X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder) plus metadata partitions when row_metadata is supplied
+    :return: Tuple (X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder) plus metadata partitions when
+        row_metadata is supplied
     """
 
     X = _owned_X.pop()
@@ -116,7 +117,9 @@ def scale_and_split(
 
         _runtime.verbose_output(
             f"{_runtime.BackgroundColors.GREEN}Scaling features and splitting data (train/test ratio:"
-            f" {_runtime.BackgroundColors.CYAN}{1-test_size}/{test_size}{_runtime.BackgroundColors.GREEN})...{_runtime.Style.RESET_ALL}",
+            f" {_runtime.BackgroundColors.CYAN}{1-test_size}/{test_size}{
+                _runtime.BackgroundColors.GREEN
+            })...{_runtime.Style.RESET_ALL}",
             config=config,
         )  # Output the verbose message
 
@@ -278,7 +281,8 @@ def prepare_evaluation_data_splits(
 
     :param df: DataFrame with the original dataset
     :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Tuple of (X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder) plus metadata partitions when requested, or None if single-class target
+    :return: Tuple of (X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder) plus metadata partitions
+        when requested, or None if single-class target
     """
 
     df = _owned_df.pop()
@@ -353,7 +357,8 @@ def apply_pca_transformation(
     :param scaler: Fitted scaler that produced the scaled matrices.
     :param source_files: Ordered source files used to construct the evaluated data.
     :param cache_context: Split and experiment identity metadata for compatibility validation.
-    :param fit_row_count: Number of leading original training rows used to fit PCA, or None to fit on every training row.
+    :param fit_row_count: Number of leading original training rows used to fit PCA, or None to fit on every training
+        row.
     :return: Tuple (X_train_pca, X_test_pca, pca) - Transformed features and fitted transformer, or null values.
     """
 
@@ -461,8 +466,12 @@ def apply_pca_transformation(
             ):  # Report any CPU or RAM safety reduction once at the PCA stage.
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}[WARNING] Feature extraction n_jobs reduced from"
-                    f" {_runtime.BackgroundColors.CYAN}{requested_feature_extraction_n_jobs}{_runtime.BackgroundColors.YELLOW}"
-                    f" to {_runtime.BackgroundColors.CYAN}{effective_feature_extraction_n_jobs}{_runtime.BackgroundColors.YELLOW}"
+                    f" {_runtime.BackgroundColors.CYAN}{requested_feature_extraction_n_jobs}{
+                        _runtime.BackgroundColors.YELLOW
+                    }"
+                    f" to {_runtime.BackgroundColors.CYAN}{effective_feature_extraction_n_jobs}{
+                        _runtime.BackgroundColors.YELLOW
+                    }"
                     f" because {feature_extraction_adjustment_reason}.{_runtime.Style.RESET_ALL}"
                 )  # Explain why the effective feature extraction value differs.
             print(
@@ -526,7 +535,9 @@ def apply_pca_transformation(
                     print(
                         f"{_runtime.BackgroundColors.GREEN}[INFO] Saving provenance-bearing fitted PCA transformer"
                         " under:"
-                        f" {_runtime.BackgroundColors.CYAN}{pca_artifact_paths['models_directory']}{_runtime.Style.RESET_ALL}"
+                        f" {_runtime.BackgroundColors.CYAN}{pca_artifact_paths['models_directory']}{
+                            _runtime.Style.RESET_ALL
+                        }"
                     )  # Announce the existing Stacking model artifact directory.
                     _runtime.save_stacking_pca_cache(
                         pca, pca_cache_context, pca_artifact_paths, config=config

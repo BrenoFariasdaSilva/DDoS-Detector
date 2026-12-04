@@ -42,7 +42,8 @@ def format_training_combination_fields(
     """
     Format hyperparameter and data-augmentation fields for one evaluation combination.
 
-    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+        combination.
     :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
     :return: Delimiter-prefixed fields, or an empty string outside an evaluation combination.
     """
@@ -146,7 +147,8 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         :param unit_label: Public training-unit label when available.
         :param heartbeat: Whether to emit low-frequency active heartbeats.
         :param report_interval_seconds: Configured recurring progress interval in seconds.
-        :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+        :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+            combination.
         :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
         :param eta_callback: Optional callback receiving the first emitted nonfinal ETA label.
         :param resource_suffix_callback: Optional callback returning already-collected resource text.
