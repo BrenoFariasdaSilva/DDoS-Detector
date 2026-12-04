@@ -15,15 +15,16 @@ from pathlib import Path  # Read isolated detached log artifacts.
 import tempfile  # Create isolated detached log destinations.
 import threading  # Verify heartbeat threads stop after every fit outcome.
 import time  # Simulate blocking estimators for heartbeat coverage.
+from contextlib import nullcontext
 import unittest  # Provide the repository-standard focused test runner.
 from unittest import mock  # Inject deterministic clocks and lightweight AutoML objectives.
-import warnings  # Suppress expected convergence warnings in tiny deterministic fixtures.
 
 import lightgbm as lgb  # Exercise the exact installed LightGBM estimator callback.
 import numpy as np  # Compare predictions, probabilities, metrics, and feature importance exactly.
 import pandas as pd
 from sklearn.base import clone  # Create independent baseline and progress-enabled estimators.
 from sklearn.datasets import make_classification  # Build small deterministic classification data.
+from sklearn.exceptions import ConvergenceWarning
 from sklearn.ensemble import (
     GradientBoostingClassifier,
     RandomForestClassifier,
@@ -792,36 +793,35 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
                 ),
             ),  # Exercise unchanged sklearn stacking CV behavior.
         ]  # Complete the heartbeat-only estimator list.
-        with warnings.catch_warnings():  # Suppress expected tiny-fixture convergence warnings.
-            warnings.simplefilter("ignore")  # Keep focused output limited to progress assertions.
-            for (
-                classifier_name,
-                prototype,
-            ) in estimators:  # Compare every heartbeat-only estimator against a direct-fit baseline.
-                with self.subTest(classifier=classifier_name):  # Isolate failures by classifier identity.
-                    baseline = clone(prototype)  # Build the direct-fit baseline estimator.
-                    observed = clone(prototype)  # Build the progress-enabled estimator.
+        for (
+            classifier_name,
+            prototype,
+        ) in estimators:  # Compare every heartbeat-only estimator against a direct-fit baseline.
+            with self.subTest(classifier=classifier_name):  # Isolate failures by classifier identity.
+                baseline = clone(prototype)  # Build the direct-fit baseline estimator.
+                observed = clone(prototype)  # Build the progress-enabled estimator.
+                expected_convergence = classifier_name == "MLP (Neural Net)"
+                with self.assertWarns(ConvergenceWarning) if expected_convergence else nullcontext():
                     baseline.fit(self.X_train, self.y_train)  # Execute one baseline blocking fit.
+                with self.assertWarns(ConvergenceWarning) if expected_convergence else nullcontext():
                     output = self.fit_with_output(
                         observed, classifier_name
                     )  # Execute one progress-enabled blocking fit.
-                    self.assertNotIn("Progress:", output)  # Forbid fabricated percentages for unsupported estimators.
-                    self.assert_results_identical(
-                        baseline, observed
-                    )  # Require unchanged predictions, metrics, probabilities, and serialization.
-                    if classifier_name == "Random Forest":  # Compare Random Forest importance separately.
-                        np.testing.assert_array_equal(
-                            baseline.feature_importances_, observed.feature_importances_
-                        )  # Require unchanged forest feature importance.
-                        self.assertFalse(
-                            observed.warm_start
-                        )  # Require the original single-fit forest behavior without batching.
-                    if (
-                        classifier_name == "MLP (Neural Net)"
-                    ):  # Inspect the neural-network continuation setting separately.
-                        self.assertFalse(
-                            observed.warm_start
-                        )  # Require the original single-fit MLP behavior without epoch batching.
+                self.assertNotIn("Progress:", output)  # Forbid fabricated percentages for unsupported estimators.
+                self.assert_results_identical(
+                    baseline, observed
+                )  # Require unchanged predictions, metrics, probabilities, and serialization.
+                if classifier_name == "Random Forest":  # Compare Random Forest importance separately.
+                    np.testing.assert_array_equal(
+                        baseline.feature_importances_, observed.feature_importances_
+                    )  # Require unchanged forest feature importance.
+                    self.assertFalse(
+                        observed.warm_start
+                    )  # Require the original single-fit forest behavior without batching.
+                if classifier_name == "MLP (Neural Net)":  # Inspect the neural-network continuation setting separately.
+                    self.assertFalse(
+                        observed.warm_start
+                    )  # Require the original single-fit MLP behavior without epoch batching.
 
     def test_heartbeat_stops_after_success_and_preserves_failure(self):  # Verify heartbeat lifecycle and exceptions
         """
