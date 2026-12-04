@@ -759,16 +759,17 @@ def compute_common_features(headers_map):
         raise  # Re-raise to preserve original failure semantics
 
 
-def count_csv_rows(filepath: str) -> int:
+def _count_csv_rows_and_encoding(filepath: str) -> tuple[int, str]:
     """
-    Count the total number of data rows in a CSV file using chunked reading.
+    Count all CSV rows and establish the encoding before streaming any batches.
 
     :param filepath: Path to the CSV file to count rows in.
-    :return: Total number of data rows excluding the header, or 0 on failure.
+    :return: Total data rows excluding the header and the successfully decoded encoding.
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         total = 0  # Initialize row counter for incremental accumulation
+        encoding = "utf-8"
 
         try:  # Attempt chunked UTF-8 read for accurate row counting
             with pd.read_csv(
@@ -779,6 +780,7 @@ def count_csv_rows(filepath: str) -> int:
                     del chunk  # Release each chunk immediately after counting to free memory
         except UnicodeDecodeError:  # Handle UTF-8 decode failures
             total = 0  # Reset counter before retrying with Latin-1 encoding
+            encoding = "latin1"
             try:  # Attempt chunked Latin-1 read as first fallback encoding
                 with pd.read_csv(filepath, encoding="latin1", chunksize=10000, low_memory=True) as reader:
                     for chunk in reader:
@@ -786,17 +788,27 @@ def count_csv_rows(filepath: str) -> int:
                         del chunk  # Release each chunk immediately after counting to free memory
             except UnicodeDecodeError:  # Handle Latin-1 decode failures
                 total = 0  # Reset counter before final encoding attempt
+                encoding = "cp1252"
                 with pd.read_csv(filepath, encoding="cp1252", chunksize=10000, low_memory=True) as reader:
                     for chunk in reader:
                         total += len(chunk)  # Accumulate row count from each chunk
                         del chunk  # Release each chunk immediately after counting to free memory
 
         gc.collect()  # Trigger garbage collection after counting loop to reclaim chunk memory
-        return max(0, int(total))  # Return non-negative integer row count
+        return max(0, int(total)), encoding  # Publish a count only after the entire file decodes.
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
+
+
+def count_csv_rows(filepath: str) -> int:
+    """Count CSV data rows using bounded chunks, propagating read failures.
+
+    :param filepath: Path to the CSV file to count.
+    :return: Total data rows excluding the header.
+    """
+    return _count_csv_rows_and_encoding(filepath)[0]
 
 
 def get_file_size_gb(filepath: str) -> float:
@@ -854,7 +866,7 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
             True if low_memory is None else bool(low_memory)
         )  # Normalize low_memory to boolean with default True
 
-        total_rows = count_csv_rows(filepath)  # Count total data rows for chunksize computation
+        total_rows, encoding = _count_csv_rows_and_encoding(filepath)  # Validate the entire encoding before yielding.
 
         if total_rows <= 0:  # Verify there are rows to process before computing chunk size
             verbose_output(
@@ -874,36 +886,17 @@ def load_dataset_in_batches(filepath: str, num_batches: int, low_memory=None) ->
             f" ~{BackgroundColors.CYAN}{chunksize}{BackgroundColors.GREEN} rows each.{Style.RESET_ALL}"
         )  # Log batch streaming parameters with file and chunk details
 
-        try:  # Attempt chunked UTF-8 read as primary encoding
-            with pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="utf-8") as reader:
-                for chunk in tqdm(
-                    reader,
-                    total=num_batches,
-                    desc=f"[BATCH] {os.path.basename(filepath)}",
-                    unit="batch",
-                ):  # Iterate over CSV chunks with progress bar using UTF-8 encoding
-                    chunk.columns = chunk.columns.str.strip()  # Remove leading/trailing whitespace from column names
-                    yield chunk  # Yield each batch DataFrame immediately without accumulation
-        except UnicodeDecodeError:  # Handle UTF-8 decode failures
-            try:  # Retry with Latin-1 encoding if UTF-8 fails
-                with pd.read_csv(
-                    filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding="latin-1"
-                ) as reader:
-                    for chunk in tqdm(
-                        reader,
-                        total=num_batches,
-                        desc=f"[BATCH] {os.path.basename(filepath)}",
-                        unit="batch",
-                    ):  # Iterate over CSV chunks with progress bar using Latin-1 encoding
-                        chunk.columns = (
-                            chunk.columns.str.strip()
-                        )  # Remove leading/trailing whitespace from column names
-                        yield chunk  # Yield each batch DataFrame immediately without accumulation
-            except Exception as e_inner:  # Handle all other errors during batch streaming
-                print(
-                    f"{BackgroundColors.RED}Error streaming {filepath} in batches: {e_inner}{Style.RESET_ALL}"
-                )  # Log error to terminal
-                raise  # Re-raise to preserve original failure semantics
+        if encoding == "latin1":
+            encoding = "latin-1"  # Preserve the batch reader's existing spelling of the validated codec.
+        with pd.read_csv(filepath, chunksize=chunksize, low_memory=low_memory_resolved, encoding=encoding) as reader:
+            for chunk in tqdm(
+                reader,
+                total=num_batches,
+                desc=f"[BATCH] {os.path.basename(filepath)}",
+                unit="batch",
+            ):  # Iterate over CSV chunks with the fully validated source encoding
+                chunk.columns = chunk.columns.str.strip()  # Remove leading/trailing whitespace from column names
+                yield chunk  # Yield each batch DataFrame immediately without accumulation
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

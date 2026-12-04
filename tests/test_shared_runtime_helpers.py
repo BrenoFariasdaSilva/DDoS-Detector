@@ -22,7 +22,7 @@ def descriptor_csv_helpers(read_csv=None):
     import pandas as pd
 
     path = Path(__file__).resolve().parents[1] / 'dataset_descriptor.py'
-    names = {'load_dataset', 'load_dataset_in_batches', 'count_csv_rows'}
+    names = {'load_dataset', 'load_dataset_in_batches', 'count_csv_rows', '_count_csv_rows_and_encoding'}
     tree = ast.parse(path.read_text(encoding='utf-8'))
     functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     namespace = {
@@ -151,6 +151,56 @@ def test_descriptor_count_closes_reader_before_encoding_retry(tmp_path):
     finally:
         for reader in opened:
             reader.close()
+
+
+def test_descriptor_late_encoding_failure_never_replays_yielded_rows(tmp_path):
+    import pandas as pd
+
+    path = tmp_path / 'late.csv'
+    path.write_bytes(b'value,label\n' + b'1,A\n' * 200000 + b'2,\xe9\n')
+    readers = descriptor_csv_helpers()
+    chunks = list(readers['load_dataset_in_batches'](str(path), 10))
+    expected = pd.read_csv(path, encoding='latin-1', low_memory=True)
+    assert sum(map(len, chunks)) == 200001
+    assert [len(chunk) for chunk in chunks] == [20001] * 9 + [19992]
+    pd.testing.assert_frame_equal(pd.concat(chunks, ignore_index=True), expected)
+    assert readers['_count_csv_rows_and_encoding'](str(path)) == (200001, 'latin1')
+
+
+@pytest.mark.parametrize('encoding', ['utf-8', 'latin1'])
+@pytest.mark.parametrize('low_memory', [None, False, True])
+def test_descriptor_batches_preserve_reference_values_dtypes_and_boundaries(tmp_path, encoding, low_memory):
+    import pandas as pd
+
+    path = tmp_path / 'data.csv'
+    path.write_text(
+        ' id , value , note , label \n0,1,"café, quoted",A\n1,2,"two\nlines",B\n'
+        '2,3.5,normal,A\n3,text,"escaped ""quote""",B\n\n4,5,last,A\n',
+        encoding=encoding,
+    )
+    with pd.read_csv(
+        path, encoding=encoding, chunksize=2, low_memory=True if low_memory is None else low_memory
+    ) as reader:
+        expected = list(reader)
+    readers = descriptor_csv_helpers()
+    actual = list(readers['load_dataset_in_batches'](str(path), 3, low_memory))
+    assert len(actual) == len(expected) == 3
+    for observed, reference in zip(actual, expected):
+        reference.columns = reference.columns.str.strip()
+        pd.testing.assert_frame_equal(observed, reference)
+    assert readers['count_csv_rows'](str(path)) == 5
+
+
+def test_descriptor_row_count_keeps_integer_api_and_read_failures(tmp_path):
+    path = tmp_path / 'header.csv'
+    path.write_text('value,label\n', encoding='utf-8')
+    readers = descriptor_csv_helpers()
+    count = readers['count_csv_rows'](str(path))
+    assert type(count) is int and count == 0
+    assert list(readers['load_dataset_in_batches'](str(path), 3)) == []
+    with pytest.raises(FileNotFoundError):
+        readers['count_csv_rows'](str(tmp_path / 'missing.csv'))
+    readers['send_exception_via_telegram'].assert_called_once()
 
 
 @pytest.mark.parametrize('failure', [None, 'connect', 'getsockname'])
