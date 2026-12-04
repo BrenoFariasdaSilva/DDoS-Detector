@@ -86,7 +86,8 @@ from threadpoolctl import threadpool_limits
 from utils.ga_dashboard import publish_generation
 from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit, fit_with_reserved_jobs
 from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
-                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources, read_hybrid_manifest, verify_snapshot_file)
+                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources, read_hybrid_manifest, verify_snapshot_file,
+                                semantic_sources, legacy_raw_v3_sources, RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS)
 import multiprocessing  # For parallel fitness evaluation
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
@@ -1900,9 +1901,9 @@ def ga_identity_for_sources(sources):
 
 @lru_cache(maxsize=1)
 def ga_software_identity():
-    return ga_identity_for_sources((Path(__file__).read_text(encoding="utf-8"),
+    return ga_identity_for_sources(semantic_sources((Path(__file__).read_text(encoding="utf-8"),
                     Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
-                    Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8")))
+                    Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8"))))
 
 
 def ga_v2_software_identity(backup):
@@ -1918,6 +1919,12 @@ def ga_recovery_source():
         return hybrid, ga_identity_for_sources(verified_hybrid_sources(hybrid)), "hybrid"
     if v2:
         return v2, ga_v2_software_identity(v2), "v2"
+    current = tuple(Path(name).read_text(encoding="utf-8") for name in (
+        __file__, Path(__file__).with_name("utils") / "ga_execution.py",
+        Path(__file__).with_name("utils") / "ga_performance.py",
+    ))
+    if semantic_sources(current) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS:
+        return Path("."), ga_identity_for_sources(legacy_raw_v3_sources()), "raw-v3"
     return None, None, None
 
 
@@ -7367,10 +7374,31 @@ def run_population_sweep(
         try:
             with FileLock(str(state_dir / "ga-sweep.lock"), timeout=0):
                 migration, old_software, migration_kind = ga_recovery_source()
+                if migration_kind == "raw-v3":
+                    old_fitness, old_run_base = ga_sweep_identity(data, csv_path, old_software)
+                    if CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate"):
+                        old_fitness = identity(old_fitness, "performance-candidate-v1")
+                        old_run_base = identity(old_fitness, array_digest(data[1]), array_digest(data[3]),
+                                                CONFIG["genetic_algorithm"]["early_stop"]["generations"])
+                    old_run_id = identity(old_run_base, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
+                    old_states = (state_dir / (run_state_id(old_run_id, csv_path, pop, n_generations,
+                                                           cxpb, mutpb, run, folds) + suffix)
+                                  for pop in range(min_pop, max_pop + 1) for run in range(1, runs + 1)
+                                  for suffix in ("_gen.pkl", "_run.pkl"))
+                    if (state_dir / f"fitness-{old_fitness}.sqlite3").exists() or any(path.is_file() for path in old_states):
+                        migration = state_dir.parent
+                    else:
+                        migration = None
                 if migration:
-                    if not (CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]):
+                    if not CONFIG["execution"]["resume_progress"] or (
+                        migration_kind != "raw-v3" and not CONFIG["genetic_algorithm"]["caching"]["enabled"]
+                    ):
                         raise RuntimeError("GA migration requires resume and caching to be enabled")
                     old_fitness, old_run = ga_sweep_identity(data, csv_path, old_software)
+                    if migration_kind == "raw-v3" and CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate"):
+                        old_fitness = identity(old_fitness, "performance-candidate-v1")
+                        old_run = identity(old_fitness, array_digest(data[1]), array_digest(data[3]),
+                                              CONFIG["genetic_algorithm"]["early_stop"]["generations"])
                     old_run = identity(old_run, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
                     migrate_v2_recovery(migration, state_dir, old_fitness, GA_FITNESS_ID, old_run, GA_RUN_ID,
                                         csv_path, min_pop, max_pop, n_generations, cxpb, mutpb, runs, folds, len(feature_names),

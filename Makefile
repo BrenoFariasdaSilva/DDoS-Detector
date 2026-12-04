@@ -201,12 +201,10 @@ check-types: $(VENV)
 check-dependencies: $(VENV)
 	"$(PYTHON)" -m pip check
 
-# GA source bytes participate in cache identities; preflight them before any mutation.
-# Black preserves executable semantics; restrict Ruff fixes to import splitting/whitespace.
+# AST-scoped GA identities tolerate formatting and whitespace fixes.
 fix-style: $(VENV)
-	@"$(PYTHON)" -W error -c "import subprocess, sys; protected = ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py']; commands = [['black', '--check'], ['ruff', 'check', '--diff', '--fixable', 'E401,W291,W292,W293']]; results = [subprocess.call([sys.executable, '-W', 'error', '-m', *command, *protected]) for command in commands]; sys.exit('Refusing fix-style: GA source bytes define cache/checkpoint identities. A cache migration is required before formatting these files.') if any(results) else None"
 	$(call CHECK_PYTHON,black)
-	$(call CHECK_PYTHON,ruff,$(COMMA) 'check'$(COMMA) '--fix'$(COMMA) '--fixable'$(COMMA) 'E401$(COMMA)W291$(COMMA)W292$(COMMA)W293')
+	$(call CHECK_PYTHON,ruff,$(COMMA) 'check'$(COMMA) '--fix'$(COMMA) '--fixable'$(COMMA) 'W291$(COMMA)W292$(COMMA)W293')
 
 # Generate requirements.txt from current venv
 generate_requirements: $(VENV)

@@ -196,8 +196,7 @@ def test_detached_launcher_returns_while_fixture_is_running(tmp_path: Path) -> N
 
 
 @pytest.mark.skipif(MAKE is None, reason="GNU Make is required for Makefile integration checks")
-@pytest.mark.parametrize("protected_source", ["value=1\n", "import os, sys\n", "value = 1\n"])
-def test_fix_style_preserves_ga_identity_bytes_before_mutation(tmp_path: Path, protected_source: str) -> None:
+def test_fix_style_formats_ga_sources(tmp_path: Path) -> None:
     """Exercise real formatters only in an isolated, staged Git fixture."""
     assert MAKE is not None
     (tmp_path / "Makefile").write_bytes((REPOSITORY / "Makefile").read_bytes())
@@ -209,10 +208,9 @@ def test_fix_style_preserves_ga_identity_bytes_before_mutation(tmp_path: Path, p
     ]
     for path in protected_paths:
         path.parent.mkdir(exist_ok=True)
-        path.write_text(protected_source, encoding="utf-8")
+        path.write_text("value=1\n", encoding="utf-8")
     other_source = tmp_path / "other.py"
     other_source.write_text("other=2\n", encoding="utf-8")
-    initial_bytes = {path: path.read_bytes() for path in [*protected_paths, other_source]}
     subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True, capture_output=True)
     subprocess.run(
         ["git", "add", "--", "genetic_algorithm.py", "utils/ga_execution.py", "utils/ga_performance.py", "other.py"],
@@ -228,11 +226,6 @@ def test_fix_style_preserves_ga_identity_bytes_before_mutation(tmp_path: Path, p
         check=False,
         timeout=30,
     )
-    assert all(path.read_bytes() == initial_bytes[path] for path in protected_paths)
-    if protected_source == "value = 1\n":
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert other_source.read_text(encoding="utf-8") == "other = 2\n"
-    else:
-        assert result.returncode != 0
-        assert "cache migration is required" in result.stderr
-        assert other_source.read_bytes() == initial_bytes[other_source]
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert all(path.read_text(encoding="utf-8") == "value = 1\n" for path in protected_paths)
+    assert other_source.read_text(encoding="utf-8") == "other = 2\n"

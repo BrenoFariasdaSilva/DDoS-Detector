@@ -11,6 +11,7 @@ Icon? # match Icon<CR>
 *.zip
 *.rar
 *.gz
+!utils/ga_legacy_raw_v3.json.gz
 *.7z
 .tar.gz
 
