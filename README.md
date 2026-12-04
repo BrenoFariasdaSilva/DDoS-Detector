@@ -205,16 +205,16 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 
 - **Dataset engineering:** Convert ARFF, CSV, Parquet, TXT, PCAP and stats inputs; generate dataset profiles, class distributions, feature statistics, t-SNE plots and compatibility reports.
 - **Feature selection:** Full features, PCA, RFE, Genetic Algorithm (GA), Extra Trees and explicit feature lists.
-- **Hyperparameter optimization (HPO):** Feature-set-aware grid search and default-versus-optimized classifier evaluation. See [HPO configuration](docs/HPO_FEATURE_SETS.md).
+- **Hyperparameter optimization (HPO):** Feature-set-aware grid search and default-versus-optimized classifier evaluation. See [HPO configuration](config.yaml.example).
 - **AutoML and stacking:** Optuna-based model and ensemble search; out-of-fold stacking with a default Random Forest meta-estimator and SVM excluded from base estimators.
-- **Data augmentation:** Conditional WGAN-GP generation, checkpoint recovery and optional augmented-test evaluation. [Experimental performance modes](docs/WGANGP-performance-experiments.md) are isolated from production.
+- **Data augmentation:** Conditional WGAN-GP generation, checkpoint recovery and optional augmented-test evaluation. [Experimental performance modes](utils/wgangp_experimental.py) are isolated from production.
 - **Experiment execution:** `separate_files`, `combined_files` and `both` execution modes; repeated runs, configurable experiment filters, historical runtime sorting and parallel worker controls.
 - **Performance and memory:** CPU/GPU resource management, disk-backed arrays, execution-local dataset reuse, low-memory mode and automatic OOM recovery.
 - **Caching and recovery:** Persistent experiment results, checkpoint-based GA recovery, parallel feature-mask evaluation and opt-in hybrid CPU scheduling; the remainder-aware GA candidate requires validation before production use.
 - **Explainable AI (XAI):** SHAP, LIME, permutation and feature importance, PDP, ICE and surrogate models.
-- **Monitoring and notifications:** Progress tracking, ETA estimation, sound alerts, Telegram notifications and validated stacking runtime controls. See [HPO Telegram notifications](docs/hpo-telegram.md).
-- **Statistical reporting:** Cache-wide experiment comparisons, across-run statistics and a report-only CLI. See [stacking cache statistics](docs/stacking-cache-statistics.md).
-- **Dashboards:** Independent, read-only Streamlit interface for exploring experiment artifacts without starting training or inference. See [dashboard documentation](docs/results-dashboard.md).
+- **Monitoring and notifications:** Progress tracking, ETA estimation, sound alerts, Telegram notifications and validated stacking runtime controls. See [HPO Telegram notification implementation](utils/hpo_notifications.py).
+- **Statistical reporting:** Cache-wide experiment comparisons, across-run statistics and a report-only CLI. See [stacking cache statistics](utils/stacking/statistics_analysis.py).
+- **Dashboards:** Independent, read-only Streamlit interface for exploring experiment artifacts without starting training or inference. See [dashboard entry point](Dashboards/app.py).
 
 ### Supported Classifiers
 
@@ -224,9 +224,9 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 | Neural/deep learning (6) | MLP, FT-Transformer, Tabular ResNet, ResNet18, AutoEncoder, LSTM |
 | Ensemble | scikit-learn `StackingClassifier` |
 
-All 16 base classifiers are shared by stacking and HPO through `classifiers/`. HPO defaults to nine classifiers; the other seven are opt-in. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration and LSTM protocol](docs/shared-classifiers.md).
+All 16 base classifiers are shared by stacking and HPO through `classifiers/`. HPO defaults to nine classifiers; the other seven are opt-in. Extra Trees and Decision Tree are also opt-in for individual stacking evaluation. See [shared classifier configuration](config.yaml.example) and [LSTM sequence protocol](utils/lstm_sequences.py).
 
-For guarded KNN inference tuning and target-workload validation, see [exact KNN inference](docs/knn-exact-inference.md).
+For guarded KNN inference tuning and target-workload validation, see [exact KNN inference implementation](classifiers/_knn_prediction.py) and [benchmark](Scripts/benchmark_knn_exact.py).
 
 ## Setup
 
@@ -286,7 +286,7 @@ git submodule update
 
 ### Python, Pip and Venv
 
-You must have Python 3, Pip, and the `venv` module installed.
+Use Python 3.12, the version used by the validation workflows, with Pip and the `venv` module. If `python3` selects another version, create the environment with `make dependencies PYTHON_CMD=python3.12`. The pinned scientific dependencies are not a claim of compatibility with every Python 3 release.
 
 #### Linux
 
@@ -314,7 +314,7 @@ Once Chocolatey is installed, you can install Python using:
 choco install python3
 ```
 
-Or download the installer from the official website [here](https://www.python.org/downloads/windows/) and follow the installation instructions provided there. Make sure to check the option "Add Python to PATH" during installation ans restart your terminal/computer.
+Or download the installer from the official website [here](https://www.python.org/downloads/windows/) and follow the installation instructions provided there. Make sure to check the option "Add Python to PATH" during installation and restart your terminal/computer.
 
 ### Make 
 
@@ -345,7 +345,7 @@ Available via Cygwin, MSYS2, or WSL.
    make dependencies
    ```
 
-   This command creates the project virtual environment in `venv/`, installs the pinned Python dependencies in that environment, and automatically provisions and checks Chromium for table-image exports. Every existing Make execution target uses this dependency setup; no separate `playwright install chromium` command is required.
+   This command creates the project virtual environment in `venv/`, installs the pinned Python dependencies in that environment, and automatically provisions and checks Chromium for table-image exports. Core experiment Make targets use this dependency setup; no separate `playwright install chromium` command is required.
 
    **Automatic table-image setup (Linux, macOS and Windows):** the shared renderer uses the active virtual environment's interpreter and stores Playwright-managed browser binaries in `venv/playwright-browsers/`. A real headless screenshot verifies the installed revision before an experiment starts. If it is missing or incompatible, the setup installs the matching Chromium version. Concurrent experiments serialize browser installation with a file lock. On Linux, missing system libraries are installed when the process has root or non-interactive sudo access. No password prompt is attempted by detached jobs.
 
@@ -354,6 +354,18 @@ Available via Cygwin, MSYS2, or WSL.
    Direct invocations such as `venv/bin/python pca.py` (Windows: `venv\Scripts\python.exe pca.py`) also check rendering before computation; imported exporters check lazily. For supported operating systems and browser networking requirements, see [Playwright's browser documentation](https://playwright.dev/python/docs/browsers). Browser setup cannot bypass network restrictions, administrator policy, insufficient disk space or unsupported operating systems. Other project dependencies retain their existing platform requirements.
 
    The rendering setup can be independently verified using `venv/bin/python -m utils.table_images` (Windows: `venv\Scripts\python.exe -m utils.table_images`). Regression tests run with `venv/bin/python -m unittest discover -s tests -p test_table_images.py -v`. The portability workflow checks managed Chromium installation and PNG exports in clean Linux, macOS and Windows virtual environments.
+
+Development checks use the existing core environment without reinstalling scientific dependencies or provisioning a browser:
+
+```bash
+make dev-dependencies
+make check-build
+venv/bin/python -m pytest -ra -W error
+```
+
+`check-build` compiles every Git-tracked Python file, then runs Ruff, Flake8, Black, Mypy and `pip check`. Before changing any file, `make fix-style` checks whether formatting would modify `genetic_algorithm.py`, `utils/ga_execution.py` or `utils/ga_performance.py`; their source bytes participate in GA cache/checkpoint identities, so such changes require a cache migration and the target refuses to proceed. When that preflight passes, it formats the same tracked files and applies only import splitting and whitespace fixes; other diagnostics require review. It propagates failures and does not expand tabs inside strings. On Windows, use `venv\Scripts\python.exe` for direct Python commands.
+
+The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`; `make dashboards` prepares its runtime requirements and launches Streamlit. For dashboard validation, install `requirements-dev.txt` and Playwright in that environment, then install Chromium with that interpreter (`python -m playwright install chromium`). Run headless, figure, table, smoke and browser checks as `python -W error -m Dashboards.headless_check`, `Dashboards.figure_check`, `Dashboards.table_check`, `Dashboards.smoke_check` and `Dashboards.browser_check --output <temporary-directory>` respectively. These checks use temporary fixtures rather than training workloads.
 
 Download supported benchmark datasets:
 

@@ -6,7 +6,7 @@ Please follow these guidelines to make your contributions smooth and effective:
 
 ### Step 1: Set Up Your Environment
 
-Before you can contribute, you need to set up your development environment. This steps are already explained in the [Setup](#setup) section.
+Before you can contribute, you need to set up your development environment. This steps are already explained in the [Setup](README.md#setup) section.
 
 ### Step 2: Make Your Changes
 
