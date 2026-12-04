@@ -99,7 +99,7 @@ class LSTMClassifierNetwork(nn.Module):  # Implement supervised LSTM sequence cl
             batch_first=True,
         )  # Build recurrent encoder
         head_input = int(hidden_size) * (2 if bool(bidirectional) else 1)  # Resolve classifier input width
-        head_layers = []  # Accumulate classification-head layers
+        head_layers: list[nn.Module] = []  # Accumulate classification-head layers
         for hidden_dim in tuple(classifier_hidden_dims):  # Build configured head hidden stack
             head_layers.append(nn.Linear(head_input, int(hidden_dim)))  # Add hidden projection
             head_layers.append(self.build_normalization(int(hidden_dim), normalization))  # Add configured normalization

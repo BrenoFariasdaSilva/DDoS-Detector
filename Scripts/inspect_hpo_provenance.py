@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from utils.hpo_features import ARTIFACTS, file_digest, prepare_dataset
+from utils.hpo_features import ARTIFACTS, file_digest, prepare_dataset  # noqa: E402 - direct-script path bootstrap
 
 
 def main():

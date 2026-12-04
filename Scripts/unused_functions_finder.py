@@ -63,7 +63,7 @@ from typing import Dict, List  # For type hinting
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Add project root to sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning of sys.path
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # noqa: E402 - direct script needs the project root first.
 
 
 # Macros:
@@ -315,13 +315,13 @@ def detect_unused_functions(root_dir: str) -> Dict[str, List[str]]:
 
     py_files = collect_python_files(root_dir)  # Collect all Python files
     for f in py_files:  # Process each Python file
-        funcs = extract_functions_and_calls(f)  # Extract defined and called functions
+        function_calls = extract_functions_and_calls(f)  # Extract defined and called functions
         rel_path = os.path.relpath(f, root_dir).replace("\\", "/")  # Compute relative path
-        all_defined[rel_path] = funcs["defined"]  # Store defined functions
-        all_called.update(funcs["called"])  # Add called functions to global set
+        all_defined[rel_path] = function_calls["defined"]  # Store defined functions
+        all_called.update(function_calls["called"])  # Add called functions to global set
 
-    for rel_path, funcs in all_defined.items():  # Verify each file's defined functions
-        unused = [fn for fn in funcs if fn not in all_called]  # Functions never called
+    for rel_path, defined_functions in all_defined.items():  # Verify each file's defined functions
+        unused = [fn for fn in defined_functions if fn not in all_called]  # Functions never called
         if unused:  # Only include files with unused functions
             unused_map[rel_path] = unused
 

@@ -29,7 +29,7 @@ def plot_per_class_metric(
 
     try:
         labels = sorted(metric_dict.keys(), key=lambda x: str(x))
-        values = [float(metric_dict[l].get(metric_name, 0.0)) for l in labels]
+        values = [float(metric_dict[label].get(metric_name, 0.0)) for label in labels]
 
         fig, ax = _runtime.plt.subplots(figsize=(max(6, len(labels) * 0.4), 6))
         bars = ax.bar(labels, values, color="tab:blue", alpha=0.8)
@@ -45,7 +45,7 @@ def plot_per_class_metric(
         _runtime.plt.tight_layout()
         _runtime.ensure_figure_min_4k_and_save(fig=fig, path=output_path, dpi=dpi, format=fmt, bbox_inches="tight")
         _runtime.plt.close(fig)
-    except Exception as e:
+    except Exception:
         try:
             _runtime.plt.close()
         except Exception:
@@ -90,7 +90,7 @@ def plot_global_metrics(
         _runtime.plt.tight_layout()
         _runtime.ensure_figure_min_4k_and_save(fig=fig, path=output_path, dpi=dpi, format=fmt, bbox_inches="tight")
         _runtime.plt.close(fig)
-    except Exception as e:
+    except Exception:
         try:
             _runtime.plt.close()
         except Exception:
@@ -735,7 +735,7 @@ def generate_ratio_comparison_report(
                 f1_improvement = improvements.get(
                     "weighted_f1_score", 0.0
                 )  # Extract authoritative weighted F1 improvement for display.
-                improvement_color = (
+                (
                     _runtime.BackgroundColors.GREEN if f1_improvement >= 0 else _runtime.BackgroundColors.RED
                 )  # Choose color based on improvement direction
                 total_seconds_ratio = int(round(ratio_metrics[6]))  # Total seconds from ratio experiment metrics
@@ -1153,12 +1153,13 @@ def log_resolved_configuration(
         ]  # Resolve classifiers excluded from the model factory
         print(
             f"{_runtime.BackgroundColors.GREEN}[INFO] Enabled classifiers:"
-            f" {_runtime.BackgroundColors.CYAN}{', '.join(enabled_classifiers) if enabled_classifiers else 'None'}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{', '.join(enabled_classifiers) if enabled_classifiers else 'None'}{
+                _runtime.Style.RESET_ALL
+            }"
         )  # Log classifiers selected for startup execution
-        print(
-            f"{_runtime.BackgroundColors.GREEN}[INFO] Disabled classifiers:"
-            f" {_runtime.BackgroundColors.CYAN}{', '.join(disabled_classifiers) if disabled_classifiers else 'None'}{_runtime.Style.RESET_ALL}"
-        )  # Log classifiers excluded from startup execution
+        print(f"{_runtime.BackgroundColors.GREEN}[INFO] Disabled classifiers: {_runtime.BackgroundColors.CYAN}{
+                ', '.join(disabled_classifiers) if disabled_classifiers else 'None'
+            }{_runtime.Style.RESET_ALL}")  # Log classifiers excluded from startup execution
 
         print(
             f"{_runtime.BackgroundColors.GREEN}[INFO] Method toggle — Feature Selection:"
@@ -1187,9 +1188,13 @@ def log_resolved_configuration(
         )  # Log process counts and explicit clean-interpreter start method
         print(
             f"{_runtime.BackgroundColors.GREEN}[INFO] Estimator n_jobs:"
-            f" {_runtime.BackgroundColors.CYAN}{config.get('evaluation', {}).get('n_jobs', 1)}{_runtime.BackgroundColors.GREEN}"
+            f" {_runtime.BackgroundColors.CYAN}{config.get('evaluation', {}).get('n_jobs', 1)}{
+                _runtime.BackgroundColors.GREEN
+            }"
             " | Feature extraction n_jobs:"
-            f" {_runtime.BackgroundColors.CYAN}{config.get('evaluation', {}).get('feature_extraction_n_jobs', 1)}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{config.get('evaluation', {}).get('feature_extraction_n_jobs', 1)}{
+                _runtime.Style.RESET_ALL
+            }"
         )  # Log independent estimator and feature-extraction parallelism
         training_progress_minutes = _runtime.validate_training_progress_interval_minutes(
             config.get("evaluation", {}).get(
@@ -1202,7 +1207,9 @@ def log_resolved_configuration(
         )  # Log the resolved recurring progress interval once.
         print(
             f"{_runtime.BackgroundColors.GREEN}[INFO] Auto-restart on OOM:"
-            f" {_runtime.BackgroundColors.CYAN}{bool(config.get('stacking', {}).get('auto_restart_on_oom', True))}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{bool(config.get('stacking', {}).get('auto_restart_on_oom', True))}{
+                _runtime.Style.RESET_ALL
+            }"
         )  # Log OOM restart toggle state.
         model_recovery_state = (  # Resolve exact historical recovery state.
             "Enabled" if config.get("stacking", {}).get("model_recovery", False) else "Disabled"
@@ -1211,10 +1218,13 @@ def log_resolved_configuration(
             f"{_runtime.BackgroundColors.GREEN}[INFO] Historical model recovery: "
             f"{_runtime.BackgroundColors.CYAN}{model_recovery_state}{_runtime.Style.RESET_ALL}"
         )
-        print(
-            "[INFO] Completed model retention:"
-            f" {'Keep all' if config.get('stacking', {}).get('keep_trained_models', False) else 'Automatic (retain only for configured consumers or incomplete evidence)'}"
-        )
+        print(f"[INFO] Completed model retention: {
+                (
+                    'Keep all'
+                    if config.get('stacking', {}).get('keep_trained_models', False)
+                    else 'Automatic (retain only for configured consumers or incomplete evidence)'
+                )
+            }")
         skip_rules = tuple(
             config.get("stacking", {}).get("compiled_skip_combinations", ())
         )  # Read compiled skip rules for display.

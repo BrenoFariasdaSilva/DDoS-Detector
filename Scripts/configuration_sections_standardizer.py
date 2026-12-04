@@ -68,7 +68,10 @@ from typing import Dict, Tuple  # Type hints for function signatures
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - direct-script path bootstrap
 
 
 # Macros:
@@ -794,7 +797,8 @@ def insert_comments_in_yaml_block(block_text: str, comments_map: dict, quoted_it
 
     :param block_text: YAML text produced by safe_dump for a single top-level section.
     :param comments_map: Mapping from tuple key-path (e.g., ("execution","verbose")) to comment string.
-    :param quoted_items_map: Mapping from tuple key-path to list of booleans indicating whether each list item was originally quoted.
+    :param quoted_items_map: Mapping from tuple key-path to list of booleans indicating whether each list item was
+        originally quoted.
     :return: Annotated YAML block with inline comments inserted and standardized spacing.
     """
 
@@ -860,8 +864,6 @@ def write_configs(config_path: str, example_path: str) -> bool:
     """
 
     general, python = load_and_prepare_sections(config_path)  # Load, sort, and separate configuration sections
-    header_top = build_header_top()  # Build top-level header block
-    general_header = build_general_header()  # Build general sections header block
 
     try:  # Attempt to write configuration files
         final_text = build_final_text(general, python)  # Build final configuration text
@@ -1011,7 +1013,7 @@ def main():
         if success:  # Verify writer returned success
             print(f"Config files updated: {config_path} and {example_path}")  # Inform user that files were updated
         else:  # Writer indicated failure
-            print(f"Failed to update config files")  # Inform user that update failed
+            print("Failed to update config files")  # Inform user that update failed
     except Exception as err:  # Catch unexpected exceptions during processing
         print(f"Error while processing config files: {err}")  # Print the raised exception message
 

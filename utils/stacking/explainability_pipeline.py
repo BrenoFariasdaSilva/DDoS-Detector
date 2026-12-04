@@ -290,8 +290,13 @@ def generate_shap_explanations(
             )  # Notify Telegram that SHAP computation is starting with available execution context.
 
             shap_values = _runtime.compute_shap_values_with_context(
-                explainer, X_test_for_shap, progress_desc, progress_phase
-            )  # Compute SHAP values using the prepared numpy input while preserving SHAP math and improving progress context.
+                explainer,
+                X_test_for_shap,
+                progress_desc,
+                progress_phase,
+                # Compute SHAP values using the prepared numpy input while preserving SHAP math and improving progress
+                # context.
+            )
 
             model_class_count = _runtime.resolve_model_class_count(
                 model
@@ -442,7 +447,7 @@ def generate_lime_explanations(
                 )  # Generate LIME explanation using resolved prediction function
 
                 try:  # Try to save explanation figure
-                    fig = explanation.as_pyplot_figure()  # Get matplotlib figure
+                    explanation.as_pyplot_figure()  # Get matplotlib figure
                     explanation_plot_path = _runtime.os.path.join(
                         output_dir, f"{dataset_name}_{model_name}_lime_instance_{idx}.png"
                     )  # Build plot path
@@ -539,7 +544,8 @@ def generate_permutation_importance(
                 y_test_perm,  # Use labels aligned to sampled subset
                 n_repeats=10,
                 random_state=random_state,
-                n_jobs=1,  # Force single-threaded execution to prevent nested parallelism explosion with tree ensemble models
+                # Force single-threaded execution to prevent nested parallelism explosion with tree ensemble models
+                n_jobs=1,
             )  # Compute permutation importance
 
             importances_mean = perm_importance['importances_mean']  # Extract mean importances from Bunch
@@ -787,7 +793,7 @@ def extract_model_feature_importance(
             config = _runtime.CONFIG  # Use global CONFIG
 
         try:  # Attempt to extract feature importance
-            model_type = model.__class__.__name__  # Get model class name
+            model.__class__.__name__  # Get model class name
 
             if hasattr(model, 'feature_importances_'):  # If model has built-in feature importance
                 return _runtime.extract_tree_based_importance(

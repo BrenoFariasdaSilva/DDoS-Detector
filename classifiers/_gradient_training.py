@@ -17,11 +17,16 @@ import threading
 import numpy as np
 import sklearn
 from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.ensemble._gb import BaseGradientBoosting, _update_terminal_regions
+from sklearn.ensemble._gb import BaseGradientBoosting
+from sklearn.ensemble import _gb
+
 from sklearn._loss.loss import HalfMultinomialLoss
 from sklearn.tree import DecisionTreeRegressor
 
 from classifiers._knn_prediction import _resources
+
+# The version/source guard below validates this private sklearn entry point.
+_update_terminal_regions = getattr(_gb, "_update_terminal_regions")
 
 # Reviewed sklearn 1.7.0 / 1.8.0 stage and update algorithms. The AST hashes
 # are from the executable 1.8.0 installation; 1.7.0 must match at runtime.

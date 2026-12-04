@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from typing import Any
+from typing import Any, cast
 
 from filelock import FileLock
 
@@ -205,7 +205,7 @@ def _native_render(html: Path, output: Path) -> None:
     Use the Styler HTML (not reconstructed numeric values), including its headers,
     index, formatting, and spans. CSS-specific decoration is not guaranteed.
     """
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup, Tag
     from PIL import Image, ImageDraw, ImageFont
 
     table = BeautifulSoup(html.read_text(encoding="utf-8"), "html.parser").find("table")
@@ -219,11 +219,12 @@ def _native_render(html: Path, output: Path) -> None:
         if row.find_parent("thead") is not None:
             headers.add(r)
         col = 0
-        for cell in row.find_all(["th", "td"], recursive=False):
+        for cell_node in row.find_all(["th", "td"], recursive=False):
+            cell = cast(Tag, cell_node)
             while (r, col) in occupied:
                 col += 1
-            rowspan = int(cell.get("rowspan", 1))
-            colspan = int(cell.get("colspan", 1))
+            rowspan = int(cast(str, cell.get("rowspan", "1")))
+            colspan = int(cast(str, cell.get("colspan", "1")))
             for rr in range(r, r + rowspan):
                 for cc in range(col, col + colspan):
                     occupied[rr, cc] = ""
@@ -269,10 +270,10 @@ def _native_render(html: Path, output: Path) -> None:
     image = Image.new("RGB", (sum(widths) + 1, sum(heights) + 1), "white")
     draw = ImageDraw.Draw(image)
     y = 0
-    for r, row in enumerate(cells):
+    for r, rendered_row in enumerate(cells):
         x = 0
         fill = "#dbe3ed" if r in headers else ("#f1f1f1" if r % 2 else "white")
-        for c, lines in enumerate(row):
+        for c, lines in enumerate(rendered_row):
             draw.rectangle((x, y, x + widths[c], y + heights[r]), fill=fill, outline="#d0d0d0")
             for i, line in enumerate(lines):
                 draw.text((x + pad, y + pad + i * line_height), line, fill="#202020", font=font)

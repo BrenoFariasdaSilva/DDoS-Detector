@@ -9,7 +9,7 @@ from classifiers.catalog import MODULES, module_for
 # New families are never added to the existing default nine-model HPO schedule.
 NEURAL_NAMES = ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
 OPTIONAL_NAMES = (*NEURAL_NAMES, "Extra Trees", "Decision Tree")
-DEFAULT_OPTIONAL_GRIDS = {
+DEFAULT_OPTIONAL_GRIDS: dict[str, dict[str, list[int | float | None]]] = {
     **{name: {"learning_rate": [0.0001, 0.001]} for name in NEURAL_NAMES},
     "Extra Trees": {"n_estimators": [50, 100, 200], "max_depth": [None, 10, 20]},
     "Decision Tree": {"max_depth": [None, 10, 20], "min_samples_leaf": [1, 2, 4]},

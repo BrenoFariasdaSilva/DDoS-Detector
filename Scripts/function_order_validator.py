@@ -66,7 +66,10 @@ from typing import Any, Dict, List  # For type hinting
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - direct-script path bootstrap
 
 
 # Macros:
@@ -320,8 +323,10 @@ def write_order_report(violations: Dict[str, Dict[str, List[str]]]):
     :return: None
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Writing function order report to file: {BackgroundColors.CYAN
-        }{OUTPUT_FILE}{Style.RESET_ALL}")  # Output the verbose message
+    verbose_output(
+        f"{BackgroundColors.GREEN}Writing function order report to file: "
+        f"{BackgroundColors.CYAN}{OUTPUT_FILE}{Style.RESET_ALL}"
+    )  # Output the verbose message
 
     if not violations:  # If no issues found
         print("{BackgroundColors.GREEN}No function order violations or multiple definitions detected.{Style.RESET_ALL}")

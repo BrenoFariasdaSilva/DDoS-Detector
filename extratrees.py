@@ -35,7 +35,9 @@ import platform  # Record hardware platform metadata
 import re  # Sanitize feature names consistently
 import sys  # Provide process exit behavior
 import time  # Measure feature extraction duration
-from typing import Any, Optional  # Provide type hints
+from collections.abc import Callable
+from types import ModuleType
+from typing import Any, Literal, Optional, cast  # Provide type hints
 
 import numpy as np  # Handle numeric arrays
 import pandas as pd  # Load datasets and persist CSV results
@@ -58,13 +60,22 @@ from utils.runtime_progress import DurableTqdm as tqdm  # Show progress bars wit
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # Reuse project logger for terminal and file output
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 
+telegram_module: ModuleType | None
+TelegramBot: "type[_TelegramBot] | None"
+send_exception_via_telegram: Callable[..., Any] | None
+send_telegram_message: Callable[..., Any] | None
 try:  # Import optional Telegram utilities
-    import telegram_bot as telegram_module  # Configure Telegram message prefixes consistently with stacking.py
+    import telegram_bot as _telegram_module
     from telegram_bot import (
-        TelegramBot,
-        send_exception_via_telegram,
-        send_telegram_message,
-    )  # Reuse existing Telegram delivery path
+        TelegramBot as _TelegramBot,
+        send_exception_via_telegram as _send_exception_via_telegram,
+        send_telegram_message as _send_telegram_message,
+    )
+
+    telegram_module = _telegram_module
+    TelegramBot = _TelegramBot
+    send_exception_via_telegram = _send_exception_via_telegram
+    send_telegram_message = _send_telegram_message
 except Exception:  # Keep Extra Trees usable when Telegram dependencies are unavailable
     telegram_module = None  # Disable Telegram module integration
     TelegramBot = None  # Disable Telegram bot construction
@@ -842,7 +853,7 @@ def build_extra_trees_selector(config: dict) -> ExtraTreesClassifier:
         n_estimators=int(model_cfg.get("n_estimators", 200)),
         random_state=int(model_cfg.get("random_state", 42)),
         n_jobs=int(model_cfg.get("n_jobs", 1)),
-        criterion=str(model_cfg.get("criterion", "gini")),
+        criterion=cast(Literal["gini", "entropy", "log_loss"], str(model_cfg.get("criterion", "gini"))),
         max_features=model_cfg.get("max_features", "sqrt"),
     )  # Return configured selector
 
@@ -865,7 +876,8 @@ def fit_extra_trees_rankings(
         f"{BackgroundColors.GREEN}[TRAIN] Fitting final Extra Trees selector on"
         f" {BackgroundColors.CYAN}{X_train.shape[0]}{BackgroundColors.GREEN} rows x"
         f" {BackgroundColors.CYAN}{X_train.shape[1]}{BackgroundColors.GREEN} features with"
-        f" {BackgroundColors.CYAN}{selector.n_estimators}{BackgroundColors.GREEN} trees.{Style.RESET_ALL}"
+        f" {BackgroundColors.CYAN}{selector.get_params(deep=False)['n_estimators']}{BackgroundColors.GREEN}"
+        f" trees.{Style.RESET_ALL}"
     )  # Log final selector fit start
     start = time.perf_counter()  # Start selector timing
     selector.fit(X_train.to_numpy(copy=False), y_train)  # Fit selector on training rows only
@@ -1407,7 +1419,9 @@ def format_extra_trees_config_notice(config: dict, dataset_path: str) -> str:
         f" {model_cfg.get('n_jobs', 1)} | Random state: {model_cfg.get('random_state', 42)} | CV:"
         f" {'Enabled' if bool(cv_cfg.get('enabled', True)) else 'Disabled'} | CV folds: {cv_cfg.get('n_folds', 10)} |"
         " Results:"
-        f" {export_cfg.get('results_dir', 'Feature_Analysis/Extra_Trees')}/{export_cfg.get('results_filename', 'Extra_Trees_Results.csv')}"
+        f" {export_cfg.get('results_dir', 'Feature_Analysis/Extra_Trees')}/{
+            export_cfg.get('results_filename', 'Extra_Trees_Results.csv')
+        }"
     )
 
 
@@ -1455,7 +1469,7 @@ def setup_telegram_bot(config: dict) -> Any:
     notification_context.publish_device_context(
         telegram_module, __file__, system_name=platform.system, basename=os.path.basename
     )
-    telegram_module.TELEGRAM_BOT = bot  # Share bot with Telegram exception handler
+    setattr(telegram_module, "TELEGRAM_BOT", bot)  # Share bot with Telegram exception handler
     return bot  # Return configured Telegram bot
 
 

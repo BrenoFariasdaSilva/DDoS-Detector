@@ -91,7 +91,7 @@ class DurableTqdm(NativeTqdm):
             kwargs["mininterval"] = max(DETACHED_INTERVAL_SECONDS, kwargs.get("mininterval", 0.1))
         super().__init__(*args, **kwargs)
 
-    def display(self, msg: str | None = None, pos: int | None = None) -> bool:
+    def display(self, msg: str | None = None, pos: int | None = None) -> bool | None:
         """Replace cursor operations with complete, throttled progress lines."""
         if not self._durable:
             return super().display(msg, pos)

@@ -25,8 +25,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from utils.wgangp_benchmark_resources import bounded_cpu_budget
-from utils.wgangp_experimental import CANDIDATES, experiments
+from utils.wgangp_benchmark_resources import bounded_cpu_budget  # noqa: E402 - direct-script path bootstrap
+from utils.wgangp_experimental import CANDIDATES, experiments  # noqa: E402 - direct-script path bootstrap
 
 TRAIN = {'host_labels', 'critic_metrics', 'finite_singleton', 'reference_cache', 'batch_indices'}
 GEN = {
@@ -550,7 +550,11 @@ def main():
     ):
         os.environ[key] = '1'
     global torch, np, pd, yaml, psutil
-    import torch, numpy as np, pandas as pd, yaml, psutil
+    import torch
+    import numpy as np
+    import pandas as pd
+    import yaml
+    import psutil
     from threadpoolctl import threadpool_limits
 
     torch.set_num_threads(1)

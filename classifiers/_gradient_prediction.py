@@ -106,7 +106,7 @@ def predict_gradient_bounded(model, X, block_rows='auto', method='predict', *, c
         try:
             block = original(X[start:stop])
         except ValueError:
-            del result  # Do not retain the partial output during native validation.
+            result = None  # Do not retain the partial output during native validation.
             return original(X)
         if result is None:
             result = np.empty((len(X), *block.shape[1:]), dtype=block.dtype)

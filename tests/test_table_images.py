@@ -4,7 +4,6 @@ import ast
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -50,43 +49,51 @@ class TableImagesTests(unittest.TestCase):
                 self.assertEqual(images._environment()['PIP_USER'], '0')
 
     def test_healthy_browser_skips_install(self):
-        with patch.object(images, '_ensure_package'), patch.object(images, '_probe') as probe, patch.object(
-            images, '_install_chromium'
-        ) as install:
+        with (
+            patch.object(images, '_ensure_package'),
+            patch.object(images, '_probe') as probe,
+            patch.object(images, '_install_chromium') as install,
+        ):
             self.assertEqual(images._prepare_browser(), 'managed')
             probe.assert_called_once_with('managed')
             install.assert_not_called()
 
     def test_missing_browser_downloaded_then_verified(self):
-        with patch.object(images, '_ensure_package'), patch.object(
-            images, '_probe', side_effect=[RuntimeError('missing'), None]
-        ) as probe, patch.object(images, '_install_chromium') as install:
+        with (
+            patch.object(images, '_ensure_package'),
+            patch.object(images, '_probe', side_effect=[RuntimeError('missing'), None]) as probe,
+            patch.object(images, '_install_chromium') as install,
+        ):
             self.assertEqual(images._prepare_browser(), 'managed')
             install.assert_called_once()
             self.assertEqual(probe.call_count, 2)
 
     def test_linux_libraries_repaired_then_verified(self):
-        with patch.object(sys, 'platform', 'linux'), patch.object(images, '_ensure_package'), patch.object(
-            images, '_probe', side_effect=[RuntimeError('missing'), RuntimeError('libraries'), None]
-        ), patch.object(images, '_install_chromium') as install, patch.object(
-            images, '_install_linux_dependencies'
-        ) as deps:
+        with (
+            patch.object(sys, 'platform', 'linux'),
+            patch.object(images, '_ensure_package'),
+            patch.object(images, '_probe', side_effect=[RuntimeError('missing'), RuntimeError('libraries'), None]),
+            patch.object(images, '_install_chromium') as install,
+            patch.object(images, '_install_linux_dependencies') as deps,
+        ):
             self.assertEqual(images._prepare_browser(), 'managed')
             install.assert_called_once()
             deps.assert_called_once()
 
     def test_no_download_access_uses_installed_browser(self):
-        with patch.object(images, '_ensure_package'), patch.object(
-            images, '_probe', side_effect=[RuntimeError('missing'), None]
-        ), patch.object(images, '_install_chromium', side_effect=RuntimeError('network denied')), patch.object(
-            images, '_system_backends', return_value=iter(['channel:chrome'])
+        with (
+            patch.object(images, '_ensure_package'),
+            patch.object(images, '_probe', side_effect=[RuntimeError('missing'), None]),
+            patch.object(images, '_install_chromium', side_effect=RuntimeError('network denied')),
+            patch.object(images, '_system_backends', return_value=iter(['channel:chrome'])),
         ):
             self.assertEqual(images._prepare_browser(), 'channel:chrome')
 
     def test_no_browser_uses_verified_native_backend(self):
-        with patch.object(images, 'browser_directory', return_value=self.directory), patch.object(
-            images, '_prepare_browser', side_effect=RuntimeError('no privileges')
-        ) as setup:
+        with (
+            patch.object(images, 'browser_directory', return_value=self.directory),
+            patch.object(images, '_prepare_browser', side_effect=RuntimeError('no privileges')) as setup,
+        ):
             self.assertEqual(images.ensure_table_images(), 'native')
             self.assertEqual(images.ensure_table_images(), 'native')
             setup.assert_called_once()
@@ -97,8 +104,9 @@ class TableImagesTests(unittest.TestCase):
             self.assertGreater(img.height, 50)
 
     def test_runtime_browser_failure_falls_back_atomically(self):
-        with patch.object(images, 'ensure_table_images', return_value='managed'), patch.object(
-            images, '_browser_subprocess', side_effect=RuntimeError('browser removed')
+        with (
+            patch.object(images, 'ensure_table_images', return_value='managed'),
+            patch.object(images, '_browser_subprocess', side_effect=RuntimeError('browser removed')),
         ):
             self.assertEqual(images.render_table_image(self.styled, self.output), 'native')
         images._verify_png(self.output)
@@ -107,8 +115,9 @@ class TableImagesTests(unittest.TestCase):
     def test_genuine_failure_preserves_previous_output(self):
         self.output.parent.mkdir(parents=True)
         self.output.write_bytes(b'previous result')
-        with patch.object(images, 'ensure_table_images', return_value='native'), patch.object(
-            images, '_native_render', side_effect=OSError('disk full')
+        with (
+            patch.object(images, 'ensure_table_images', return_value='native'),
+            patch.object(images, '_native_render', side_effect=OSError('disk full')),
         ):
             with self.assertRaisesRegex(OSError, 'disk full'):
                 images.render_table_image(self.styled, self.output)
@@ -123,9 +132,11 @@ class TableImagesTests(unittest.TestCase):
             captured.append(html.read_text(encoding='utf-8'))
             real_native(html, png)
 
-        with patch.object(images, 'ensure_table_images', return_value='native'), patch.object(
-            images, '_native_render', side_effect=record
-        ), pd.option_context('styler.render.max_elements', 1):
+        with (
+            patch.object(images, 'ensure_table_images', return_value='native'),
+            patch.object(images, '_native_render', side_effect=record),
+            pd.option_context('styler.render.max_elements', 1),
+        ):
             images.render_table_image(self.styled, self.output)
         for value in ('0.9961', '0.9877', 'Rate', 'Dur', 'x' * 200):
             self.assertIn(value, captured[0])
@@ -140,9 +151,11 @@ class TableImagesTests(unittest.TestCase):
         with patch.object(images, '_run') as run:
             images._install_chromium()
             self.assertEqual(run.call_args.args[0], [sys.executable, '-m', 'playwright', 'install', 'chromium'])
-        with patch.object(images, '_run', side_effect=[RuntimeError('missing module'), None]) as run, patch.object(
-            sys, 'prefix', str(self.directory)
-        ), patch.object(sys, 'base_prefix', 'system'):
+        with (
+            patch.object(images, '_run', side_effect=[RuntimeError('missing module'), None]) as run,
+            patch.object(sys, 'prefix', str(self.directory)),
+            patch.object(sys, 'base_prefix', 'system'),
+        ):
             images._ensure_package()
             self.assertEqual(run.call_args.args[0][:5], [sys.executable, '-m', 'pip', 'install', '--no-user'])
             self.assertIn(images._package_requirement(), run.call_args.args[0])
@@ -191,14 +204,15 @@ class TableImagesTests(unittest.TestCase):
                 raise RuntimeError('Managed Chromium is unavailable')
             real_probe(candidate)
 
-        with patch.object(images, 'browser_directory', return_value=self.directory / 'browsers'), patch.object(
-            images, '_probe', side_effect=probe
-        ), patch.object(
-            images,
-            '_install_chromium',
-            side_effect=RuntimeError('Playwright does not support chromium on ubuntu26.04-x64'),
-        ) as install, patch.object(
-            images, '_system_backends', return_value=iter([backend])
+        with (
+            patch.object(images, 'browser_directory', return_value=self.directory / 'browsers'),
+            patch.object(images, '_probe', side_effect=probe),
+            patch.object(
+                images,
+                '_install_chromium',
+                side_effect=RuntimeError('Playwright does not support chromium on ubuntu26.04-x64'),
+            ) as install,
+            patch.object(images, '_system_backends', return_value=iter([backend])),
         ):
             self.assertEqual(images.ensure_table_images(), backend)
             install.assert_called_once()

@@ -175,7 +175,10 @@ class CombinedReuseTests(unittest.TestCase):
         source = session.get_synthetic([self.synthetic], self.frame, ['b', 'a'], 0, 7)
         cache = CombinedRunSplits(session, 1, 42, ['b', 'a'], False)
         X, T, y, yt, scaler, encoder = cache.get(self.prepare(self.config), False)
-        choose = lambda: stacking.select_disk_synthetic_training_rows(source, y, encoder, 0.25, self.config)
+
+        def choose():
+            return stacking.select_disk_synthetic_training_rows(source, y, encoder, 0.25, self.config)
+
         with mock.patch('utils.stacking.combined_data.copy_matrix', side_effect=OSError('injected')):
             with self.assertRaisesRegex(OSError, 'injected'):
                 cache.get_disk_augmented(0.25, X, T, source, scaler, choose, 7)
@@ -276,7 +279,10 @@ class CombinedReuseTests(unittest.TestCase):
             config['stacking']['results_dir'] = name
             outputs = []
             with ExitStack() as mocks:
-                patch = lambda name, **kw: mocks.enter_context(mock.patch.object(stacking, name, **kw))
+
+                def patch(name, **kw):
+                    return mocks.enter_context(mock.patch.object(stacking, name, **kw))
+
                 patch('CONFIG', new=config)
                 patch('load_feature_selection_results', return_value=(['a'], None, None, None))
                 patch('get_models', side_effect=lambda **kw: {'Nearest Centroid': NearestCentroid(metric='euclidean')})

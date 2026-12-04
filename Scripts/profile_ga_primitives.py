@@ -12,13 +12,18 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import numpy as np
-import psutil
-from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score, f1_score
-from sklearn.model_selection import StratifiedKFold
-from threadpoolctl import threadpool_limits
-from utils.ga_performance import ordered_tree_probabilities, write_shared_splits, load_shared_splits, cpu_quota_limit
+import numpy as np  # noqa: E402 - direct-script path bootstrap
+import psutil  # noqa: E402 - direct-script path bootstrap
+from sklearn.ensemble import RandomForestClassifier  # noqa: E402 - direct-script path bootstrap
+from sklearn.metrics import accuracy_score, f1_score  # noqa: E402 - direct-script path bootstrap
+from sklearn.model_selection import StratifiedKFold  # noqa: E402 - direct-script path bootstrap
+from threadpoolctl import threadpool_limits  # noqa: E402 - direct-script path bootstrap
+from utils.ga_performance import (  # noqa: E402 - CLI/path bootstrap
+    ordered_tree_probabilities,
+    write_shared_splits,
+    load_shared_splits,
+    cpu_quota_limit,
+)  # noqa: E402 - direct-script path bootstrap
 
 
 def memory_worker(mode, folder, rows, connection):

@@ -86,17 +86,18 @@ import os  # For running a command in the terminal
 import pandas as pd  # For data manipulation
 import platform  # For getting the operating system name
 import psutil  # Local import to avoid global dependency if not needed
-import re as re  # For regex operations
+import re as re  # For regex operations  # noqa: F401 - shared runtime namespace dependency
 import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
-import time  # Import time locally to perform retry timing and ensure dependency is available at runtime
+
+# Import time locally to perform retry timing and ensure dependency is available at runtime; shared runtime
+# namespace dependency
 import traceback  # For printing full exception tracebacks
 import warnings  # For suppressing pandas warnings when requested
 import yaml  # For optional config.yaml loading when locating WGANGP outputs
 from colorama import Style  # For coloring the terminal
 from inspect import isgenerator, signature  # For inspecting function signatures and verifying generator objects
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
-from mpl_toolkits.mplot3d import Axes3D  # For 3D plotting
 from pathlib import Path  # For handling file paths
 from PIL import Image  # For verifying image dimensions and upscaling if necessary
 from sklearn.manifold import TSNE  # For t-SNE dimensionality reduction
@@ -126,6 +127,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants will be sourced from configuration (CLI > config.yaml > defaults)
+TELEGRAM_BOT: TelegramBot | None = None  # Optional until setup_telegram_bot runs.
 
 
 SOUND_COMMANDS = {
@@ -923,7 +925,8 @@ def resolve_dataset_loader(
     Decide whether to load a dataset fully or stream it in batches based on the configured threshold.
 
     :param filepath: Path to the CSV file to load.
-    :param batch_threshold_gb: Threshold in gigabytes above which batch streaming is used, or None to always load normally.
+    :param batch_threshold_gb: Threshold in gigabytes above which batch streaming is used, or None to always load
+        normally.
     :param low_memory: Whether to use low memory mode during reading (default: True).
     :return: Full pandas DataFrame for small files, batch generator for large files, or None on failure.
     """
@@ -956,7 +959,8 @@ def aggregate_batch_dataset_info(batch_info_list: list, filepath: str) -> "dict 
 
     :param batch_info_list: List of info dicts produced by get_dataset_file_info for each batch.
     :param filepath: Path to the original CSV file used for context in error reporting.
-    :return: Aggregated info dict with summed row counts, merged class distributions, and combined label lists, or None when batch_info_list is empty.
+    :return: Aggregated info dict with summed row counts, merged class distributions, and combined label lists, or None
+        when batch_info_list is empty.
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
@@ -1031,7 +1035,9 @@ def aggregate_batch_dataset_info(batch_info_list: list, filepath: str) -> "dict 
             "features_encoded_categorical", 0
         )  # Use first batch encoded categorical feature count
 
-        merged_raw_class_counts = {}  # Initialize accumulator for raw per-class counts across all batches
+        merged_raw_class_counts: dict[Any, int] = (
+            {}
+        )  # Initialize accumulator for raw per-class counts across all batches
         for batch_info in batch_info_list:  # Iterate over all per-batch info dicts to accumulate class counts
             for cls, cnt in batch_info.get(
                 "_raw_class_counts", {}
@@ -1063,7 +1069,9 @@ def aggregate_batch_dataset_info(batch_info_list: list, filepath: str) -> "dict 
             build_class_distribution_string(merged_class_series) if not merged_class_series.empty else ""
         )  # Build formatted class distribution string from aggregated counts
 
-        merged_missing = {}  # Initialize accumulator for per-column missing value counts across all batches
+        merged_missing: dict[str, int] = (
+            {}
+        )  # Initialize accumulator for per-column missing value counts across all batches
         for batch_info in batch_info_list:  # Iterate over all per-batch info dicts to accumulate missing counts
             for col, cnt in batch_info.get(
                 "_raw_missing_count_by_col", {}
@@ -1385,7 +1393,9 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         else:  # When no numeric columns exist
             inf_mask = pd.Series([False] * len(df_no_nan), index=df_no_nan.index)  # Create false mask to avoid errors
         df_no_inf = df_no_nan.loc[~inf_mask]  # Remove rows that contain infinite values in numeric columns
-        del df_no_nan  # Release NaN-filtered intermediate DataFrame to reduce memory footprint after infinite-value filtering is applied
+        # Release NaN-filtered intermediate DataFrame to reduce memory footprint after infinite-value filtering is
+        # applied
+        del df_no_nan
         rows_after_inf_removal = int(len(df_no_inf))  # Capture row count after infinite-value filtering step
         removed_rows_inf = int(
             rows_before_inf_removal - rows_after_inf_removal
@@ -1420,7 +1430,8 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         }  # Store aggregated NaN+infinite step metrics
 
         df_clean = df_no_inf.replace([np.nan], np.nan)  # Ensure canonical NaN representation after removal steps
-        del df_no_inf  # Release infinite-filtered intermediate DataFrame to reduce memory footprint after NaN normalization is applied
+        # Release infinite-filtered intermediate DataFrame to reduce memory footprint after NaN normalization is applied
+        del df_no_inf
         features_before_zero_variance = (
             int(df_clean.shape[1]) if hasattr(df_clean, "shape") else 0
         )  # Capture feature count before zero-variance removal
@@ -1669,7 +1680,9 @@ def coerce_numeric_columns(df):
 
         numeric_df = df.select_dtypes(
             include=["number"]
-        )  # Select numeric columns from the DataFrame; select_dtypes returns a new object so an explicit copy is not needed
+            # Select numeric columns from the DataFrame; select_dtypes returns a new object so an explicit copy is not
+            # needed
+        )
         if numeric_df.empty:  # If there are no numeric columns found
             obj_cols = df.select_dtypes(
                 include=["object", "string"]
@@ -2343,7 +2356,7 @@ def save_tsne_plot(X_emb, labels, output_path, title):
                 fig.savefig(output_path, dpi=300)  # Save figure to disk
             finally:  # Ensure the figure is closed to free memory
                 plt.close(fig)  # Close the figure to free memory
-        except Exception as e:  # Catch any exception during plotting or saving to ensure the figure is closed
+        except Exception:  # Catch any exception during plotting or saving to ensure the figure is closed
             try:  # Attempt to close the figure if an error occurs during plotting/saving
                 plt.close(fig)  # Close the figure to free memory
             except Exception:  # Ignore any exceptions that occur while trying to close the figure
@@ -2457,7 +2470,8 @@ def resolve_tsne_output_directory(filepath, output_dir, config):
 
     :param filepath: Path to the source CSV file used to derive the default output directory location.
     :param output_dir: Explicit output directory path when already known; None triggers config-based resolution.
-    :param config: Configuration dictionary used to read the data separability subdirectory name; None loads the default.
+    :param config: Configuration dictionary used to read the data separability subdirectory name; None loads the
+        default.
     :return: Resolved absolute output directory path that is guaranteed to exist on disk.
     """
 
@@ -2754,7 +2768,7 @@ def get_process_cpu_usage(process: psutil.Process) -> tuple[int, int, float]:
     :return: Tuple containing (used_cpu_cores, total_cpu_cores, cpu_percent)
     """
 
-    cpu_times = process.cpu_times()  # Retrieve CPU time statistics for process
+    process.cpu_times()  # Retrieve CPU time statistics for process
 
     cpu_percent = process.cpu_percent(interval=0.1)  # Compute CPU usage over short sampling interval
 
@@ -2864,7 +2878,7 @@ def get_dataset_file_info(
         )  # Send Telegram notification indicating start with batch context
 
         mem_before, total_mem, percent_before, used_cores_before, total_cores_before, cpu_percent_before = (
-            report_resources_usage(f"Before Loading Dataset File", filepath)
+            report_resources_usage("Before Loading Dataset File", filepath)
         )  # Capture full resource state before dataset load
 
         if df is None:
@@ -2874,7 +2888,7 @@ def get_dataset_file_info(
             return None  # Return None
 
         mem_after, total_mem_after, percent_after, used_cores_after, total_cores_after, cpu_percent_after = (
-            report_resources_usage(f"After Loading Dataset File", filepath)
+            report_resources_usage("After Loading Dataset File", filepath)
         )  # Capture full resource state after dataset load
 
         original_num_rows = len(df)  # Capture original number of rows immediately after read
@@ -2946,7 +2960,8 @@ def get_dataset_file_info(
                 variances_after_nan_inf == 0
             ].index.tolist()  # Collect numeric features with zero variance
             del df_after_nan_inf_numeric  # Release filtered numeric frame immediately after variance computation
-            del variances_after_nan_inf  # Release variance series immediately after extracting zero-variance column names
+            # Release variance series immediately after extracting zero-variance column names
+            del variances_after_nan_inf
         removed_zero_variance_features = len(
             zero_var_cols
         )  # Capture number of removed zero-variance numerical features
@@ -2959,7 +2974,8 @@ def get_dataset_file_info(
                 0.0  # Set removed-feature proportion to zero when no features are present
             )
 
-        dropped_non_informative_features = 0  # Preserve current behavior because non-informative identifier/metadata dropping is not applied in this module
+        # Preserve current behavior because non-informative identifier/metadata dropping is not applied in this module
+        dropped_non_informative_features = 0
         if original_num_features > 0:  # Verify original feature count is non-zero before percentage division
             dropped_non_informative_features_proportion = round(
                 dropped_non_informative_features / float(original_num_features), 6
@@ -2977,7 +2993,9 @@ def get_dataset_file_info(
         )  # Clamp negative values to zero for safety
 
         cleaned_df = preprocess_dataframe(df)  # Preprocess the DataFrame
-        del df  # Release original DataFrame local reference to reduce memory footprint after preprocessing produces the cleaned copy
+        # Release original DataFrame local reference to reduce memory footprint after preprocessing produces the cleaned
+        # copy
+        del df
 
         rows_after_preprocessing = len(cleaned_df)  # Capture rows after preprocessing
         features_after_preprocessing = (
@@ -3151,7 +3169,8 @@ def get_dataset_file_info(
 
 def get_file_common_and_extras(headers_map, filepath, common_features):
     """
-    Return the sorted common features list and extra columns for a specific file, using normalized feature names (lowercase + strip).
+    Return the sorted common features list and extra columns for a specific file, using normalized feature names
+    (lowercase + strip).
 
     :param headers_map: dict mapping filepath -> list of column names
     :param filepath: path for which to compute extras
@@ -3328,9 +3347,11 @@ def collect_preprocessing_metrics(
     :param removed_zero_variance_features: Number of zero-variance numerical features removed.
     :param removed_zero_variance_features_proportion: Proportion of zero-variance numerical features removed.
     :param dropped_non_informative_features: Number of non-informative identifier/metadata features dropped.
-    :param dropped_non_informative_features_proportion: Proportion of non-informative identifier/metadata features dropped.
+    :param dropped_non_informative_features_proportion: Proportion of non-informative identifier/metadata features
+        dropped.
     :param features_transformed_for_experiment: Number of features transformed for experiment encoding/casting.
-    :param features_transformed_for_experiment_proportion: Proportion of features transformed for experiment encoding/casting.
+    :param features_transformed_for_experiment_proportion: Proportion of features transformed for experiment
+        encoding/casting.
     :param features_cast_to_float64_int64: Number of numeric features that require casting to float64/int64.
     :param features_encoded_categorical: Number of categorical features that require ordinal/one-hot encoding.
     :return: Dict with keys matching preprocessing_summary.csv columns.
@@ -3690,10 +3711,12 @@ def apply_zebra_style(df):
 
 def upscale_image_if_needed(path, fallback=False):
     """
-    This function verifies the dimensions of the image at the given path and upscales it if either dimension is below 4k (3840x2160).
+    This function verifies the dimensions of the image at the given path and upscales it if either dimension is below 4k
+    (3840x2160).
 
     :param path: Absolute path to the image file to verify and potentially upscale
-    :param fallback: Boolean indicating if this upscale is being attempted after a fallback export (for logging purposes)
+    :param fallback: Boolean indicating if this upscale is being attempted after a fallback export (for logging
+        purposes)
     :return: None
     """
 
@@ -3901,7 +3924,8 @@ def collect_report_input_files(input_path, file_extension, config):
     :param input_path: Directory or single file path to scan for matching dataset files.
     :param file_extension: File extension used to filter files when scanning a directory.
     :param config: Optional configuration dictionary passed through to collect_matching_files.
-    :return: Tuple of (sorted_matching_files, base_dir) where sorted_matching_files is a list of absolute file paths and base_dir is the absolute base directory used for relative path computations.
+    :return: Tuple of (sorted_matching_files, base_dir) where sorted_matching_files is a list of absolute file paths and
+        base_dir is the absolute base directory used for relative path computations.
     """
 
     if os.path.isdir(input_path):  # Scan the directory for all matching files
@@ -3931,7 +3955,8 @@ def enrich_file_info_with_metadata(
     info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, df_current
 ):
     """
-    Populate a file info dictionary with relative path, header uniformity, common/extra feature lists, and t-SNE plot path.
+    Populate a file info dictionary with relative path, header uniformity, common/extra feature lists, and t-SNE plot
+    path.
 
     :param info: Mutable dictionary of dataset metadata fields populated in place by this function.
     :param filepath: Absolute path of the dataset file being processed.
@@ -3941,8 +3966,10 @@ def enrich_file_info_with_metadata(
     :param headers_match_all: Boolean flag indicating whether all files share identical header sets.
     :param cfg: Configuration dictionary used to look up the t-SNE output subdirectory key.
     :param low_memory: Boolean flag passed to the t-SNE generator to control memory usage during plot generation.
-    :param df_current: Already-loaded pandas DataFrame for the current file passed to the t-SNE generator to avoid a second disk read.
-    :return: None (modifies info in place with Dataset Name, Headers Match All Files, Common Features, Extra Features, and t-SNE Plot fields).
+    :param df_current: Already-loaded pandas DataFrame for the current file passed to the t-SNE generator to avoid a
+        second disk read.
+    :return: None (modifies info in place with Dataset Name, Headers Match All Files, Common Features, Extra Features,
+        and t-SNE Plot fields).
     """
 
     relative_path = os.path.relpath(filepath, base_dir)  # Get path relative to base_dir
@@ -4048,7 +4075,7 @@ def generate_dataset_report(
     try:  # Wrap full function logic to ensure production-safe monitoring
         report_rows = []  # List to store report rows
         sorted_matching_files = []  # List to store matching files
-        preprocessing_metrics = []  # List to collect per-file preprocessing metric dicts
+        preprocessing_metrics: list[dict] = []  # Collect per-file preprocessing metric dictionaries.
 
         sorted_matching_files, base_dir = collect_report_input_files(
             input_path, file_extension, config
@@ -4071,15 +4098,19 @@ def generate_dataset_report(
         )  # Resolve the output filename, applying config defaults and ensuring a .csv extension
 
         headers_map = build_headers_map(
-            sorted_matching_files, low_memory=low_memory
-        )  # Build headers map using lightweight header-only reads to avoid loading all datasets into memory simultaneously
+            sorted_matching_files,
+            low_memory=low_memory,
+            # Build headers map using lightweight header-only reads to avoid loading all datasets into
+            # memory simultaneously
+        )
         common_features, headers_match_all = compute_common_features(
             headers_map
         )  # Compute shared features and header uniformity flag from the headers-only map
 
         progress = tqdm(
             sorted_matching_files,  # Iterate over sorted matching files list
-            desc=f"{BackgroundColors.GREEN}Processing files{Style.RESET_ALL}",  # Description text remains green and reset styles
+            # Description text remains green and reset styles
+            desc=f"{BackgroundColors.GREEN}Processing files{Style.RESET_ALL}",
             unit="file",  # Use file as unit for progress
             ncols=100,  # Fixed progress bar width in characters
             colour="cyan",  # Set progress bar visualization color to cyan
@@ -4110,7 +4141,10 @@ def generate_dataset_report(
                     compute_batch_count(get_file_size_gb(filepath), batch_threshold_gb)
                     if batch_threshold_gb is not None
                     else None
-                )  # Compute total batch count for progress display using the same size and threshold values used by the batch generator
+                    # Compute total batch count for progress display using the same size and threshold
+                    # values used by the
+                    # batch generator
+                )
                 info, df_for_enrich = process_batches_and_aggregate(
                     dataset_result, filepath, low_memory, total_batches=file_total_batches
                 )  # Process batches, aggregate metadata, and clean up
@@ -4132,16 +4166,31 @@ def generate_dataset_report(
                     "_raw_missing_count_by_col",
                 ):  # Iterate over internal batch aggregation keys
                     info.pop(_key, None)  # Remove internal batch aggregation field from report row before storing
-                try:  # Release full DataFrame before t-SNE enrichment to eliminate unnecessary N-GB baseline during t-SNE preprocessing
+                # Release full DataFrame before t-SNE enrichment to eliminate unnecessary N-GB baseline during t-SNE
+                # preprocessing
+                try:
                     if df_for_enrich is not None:  # Release only when a full DataFrame was loaded in the non-batch path
-                        del df_for_enrich  # Release the full DataFrame reference before t-SNE creates a second full preprocessed copy
+                        # Release the full DataFrame reference before t-SNE creates a second full preprocessed copy
+                        del df_for_enrich
                         df_for_enrich = None  # Assign None so the end-of-loop cleanup block remains a safe no-op
-                        gc.collect()  # Trigger garbage collection to allow the OS to reclaim pages before t-SNE reloads from disk
+                        # Trigger garbage collection to allow the OS to reclaim pages before t-SNE reloads from disk
+                        gc.collect()
                 except Exception:  # Ignore cleanup exceptions to preserve metadata results already extracted
                     pass  # Continue with enrichment even when early release fails
                 enrich_file_info_with_metadata(
-                    info, filepath, base_dir, headers_map, common_features, headers_match_all, cfg, low_memory, None
-                )  # Populate Dataset Name, Headers Match, Common/Extra Features, and t-SNE Plot fields in place; pass None for df_current so t-SNE reloads from disk after the full DataFrame is released
+                    info,
+                    filepath,
+                    base_dir,
+                    headers_map,
+                    common_features,
+                    headers_match_all,
+                    cfg,
+                    low_memory,
+                    None,
+                    # Populate Dataset Name, Headers Match, Common/Extra Features, and t-SNE Plot fields in
+                    # place; pass None
+                    # for df_current so t-SNE reloads from disk after the full DataFrame is released
+                )
 
                 report_rows.append(info)  # Add the info to the report rows
 
@@ -4625,7 +4674,8 @@ def main():
         except Exception:  # Ignore any errors during atexit registration to avoid crashing at exit
             pass  # Continue silently when atexit registration fails
 
-        finalize_multiprocessing_resources()  # Finalize child processes and tracked shared resources before interpreter shutdown
+        # Finalize child processes and tracked shared resources before interpreter shutdown
+        finalize_multiprocessing_resources()
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

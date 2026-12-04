@@ -21,7 +21,8 @@ Description :
         - Ignores standalone functions and methods from other classes
 
 Usage:
-    1. Configure the constants in the CONFIG section (FILE_PATH, CLASSNAME, START_FUNCTION, END_FUNCTION, COMMIT_PREFIX).
+    1. Configure the constants in the CONFIG section (FILE_PATH, CLASSNAME, START_FUNCTION, END_FUNCTION,
+    COMMIT_PREFIX).
     2. IMPORTANT: Make a backup or work on a test branch first.
     3. Execute the script via Makefile or Python:
         $ make run   or   $ python class_block_functions_committer.py
@@ -82,7 +83,10 @@ from pathlib import Path  # For handling file paths
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - direct-script path bootstrap
 
 
 # Macros:
@@ -838,7 +842,9 @@ def main():
         write_file(FILE_PATH, normalized_content)  # Write the updated content to the file
 
         verbose_output(
-            f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{index}{BackgroundColors.CYAN}/{BackgroundColors.YELLOW}{total_methods}{BackgroundColors.BOLD}]{Style.RESET_ALL}"
+            f"{BackgroundColors.BOLD}[{BackgroundColors.YELLOW}{index}{BackgroundColors.CYAN}/{
+                BackgroundColors.YELLOW
+            }{total_methods}{BackgroundColors.BOLD}]{Style.RESET_ALL}"
             f" {BackgroundColors.GREEN}Committing method: {BackgroundColors.CYAN}{name}{Style.RESET_ALL}"
         )  # Output commit message with progress indicator
 

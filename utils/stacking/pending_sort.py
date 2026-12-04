@@ -48,7 +48,7 @@ def resolve_policy(config: Mapping) -> PendingSortPolicy:
     criteria = raw.get("criteria", [{name: direction} for name, direction in DEFAULT_CRITERIA])
     if not isinstance(criteria, list) or not criteria:
         raise ValueError(f"{prefix}.criteria must be a nonempty list of single-key mappings")
-    parsed = []
+    parsed: list[tuple[str, str]] = []
     for entry in criteria:
         if not isinstance(entry, Mapping) or len(entry) != 1:
             raise ValueError(f"{prefix}.criteria entries must be single-key mappings")

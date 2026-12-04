@@ -283,7 +283,8 @@ def load_partial_trial_cache(csv_path, *, _runtime):
     Load the per-trial partial cache for a dataset into a lookup dictionary.
 
     :param csv_path: Path to the CSV dataset file being processed.
-    :return: Dictionary keyed by (dataset_name, file_name, classifier_name, feature_set, params_json) tuples mapping to cached row dicts.
+    :return: Dictionary keyed by (dataset_name, file_name, classifier_name, feature_set, params_json) tuples mapping to
+        cached row dicts.
     """
 
     try:
@@ -371,7 +372,8 @@ def build_partial_trial_row(
         )  # Compute deterministic hash for deduplication and resume matching
         now = _runtime.datetime.datetime.now()  # Capture the current timestamp for trial metadata fields
         row = _runtime.OrderedDict(
-            [  # Build the ordered trial row with all required identification, model, config, metric, and timestamp fields
+            # Build the ordered trial row with all required identification, model, config, metric, and timestamp fields
+            [
                 ("dataset_name", dataset_name_cfg),  # Config-level dataset name for identification
                 ("dataset_path", dataset_path),  # Dataset directory path for context
                 ("file_name", file_name),  # Base CSV filename for composite key matching
@@ -635,9 +637,7 @@ def save_optimization_results(csv_path, results_list, *, _runtime):
 
     output_dir = f"{_runtime.os.path.dirname(csv_path)}/Classifiers_Hyperparameters/"  # Directory to save outputs
     _runtime.os.makedirs(output_dir, exist_ok=True)  # Create the output directory if it doesn't exist
-    dataset_name = _runtime.os.path.splitext(_runtime.os.path.basename(csv_path))[
-        0
-    ]  # noqa: F841 - preserve legacy path evaluation
+    _runtime.os.path.splitext(_runtime.os.path.basename(csv_path))[0]  # noqa: F841 - preserve legacy path evaluation
     output_path = _runtime.os.path.join(output_dir, f"{_runtime.RESULTS_FILENAME}")  # Full path to save the results CSV
 
     try:  # Try to save the results

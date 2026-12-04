@@ -636,9 +636,10 @@ def ensure_feature_process_original_model_artifact(
                     resources.get("train_row_metadata"),
                     resources.get("test_row_metadata"),
                 )
-            cancellation_checker = lambda: _runtime.feature_process_runtime_skip_requested(
-                task, process_payload
-            )  # Reuse the existing safe training cancellation boundaries.
+
+            def cancellation_checker():
+                return _runtime.feature_process_runtime_skip_requested(task, process_payload)
+
             _runtime.log_training_phase(
                 artifact_feature_set,
                 task["classifier_name"],
@@ -1017,7 +1018,7 @@ def collect_feature_process_results(
         process_payload["cache_ref_file"], config=process_payload["config"], notify_discovery=False
     )  # Reload the authoritative cache after all child transactions
     results_by_global_id = {}  # Accumulate exact final rows under original global identities
-    results_by_mode = {}  # Group rows by HP and testing mode for existing comparison generation
+    results_by_mode: dict[tuple[bool, float | None], dict[tuple[str, str], dict]] = {}  # Group result rows by mode.
     for task in tasks:  # Verify every dynamic plan combination exactly once
         if int(task["global_id"]) in skipped_global_ids:  # Runtime skip intentionally produces no successful row
             continue  # Preserve current-execution-only skip semantics without poisoning cache

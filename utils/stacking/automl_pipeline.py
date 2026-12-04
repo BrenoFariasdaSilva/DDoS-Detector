@@ -320,9 +320,11 @@ def run_automl_model_search(
             direction="maximize", sampler=sampler, pruner=pruner, study_name="automl_model_search"
         )  # Create Optuna study to maximize F1 score
 
-        objective_fn = lambda trial: _runtime.automl_objective(
-            trial, X_train, y_train, automl_cv_folds, config=config
-        )  # Create objective wrapper
+        def objective_fn(trial):
+            return _runtime.automl_objective(
+                trial, X_train, y_train, automl_cv_folds, config=config
+            )  # Create objective wrapper
+
         progress = _runtime.build_training_progress(
             "AutoML", "AutoML Model Search", automl_n_trials, "Trial", heartbeat=True, config=config
         )  # Track genuine completed Optuna trials with between-trial heartbeats.
@@ -561,7 +563,9 @@ def run_automl_stacking_search(
 
         print(
             f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}Starting AutoML stacking search with"
-            f" {_runtime.BackgroundColors.CYAN}{config.get('automl', {}).get('stacking_trials', 20)}{_runtime.BackgroundColors.GREEN}"
+            f" {_runtime.BackgroundColors.CYAN}{config.get('automl', {}).get('stacking_trials', 20)}{
+                _runtime.BackgroundColors.GREEN
+            }"
             f" trials...{_runtime.Style.RESET_ALL}"
         )  # Output search start message
 
@@ -592,9 +596,11 @@ def run_automl_stacking_search(
             direction="maximize", sampler=sampler, pruner=pruner, study_name="automl_stacking_search"
         )  # Create Optuna study for stacking optimization
 
-        objective_fn = lambda trial: _runtime.automl_stacking_objective(
-            trial, X_train, y_train, config.get("automl", {}).get("cv_folds", 5), candidate_models
-        )  # Create stacking objective wrapper
+        def objective_fn(trial):
+            return _runtime.automl_stacking_objective(
+                trial, X_train, y_train, config.get("automl", {}).get("cv_folds", 5), candidate_models
+            )  # Create stacking objective wrapper
+
         stacking_trials = int(
             config.get("automl", {}).get("stacking_trials", 20)
         )  # Resolve the exact configured Optuna stacking-trial budget.
@@ -798,8 +804,12 @@ def evaluate_automl_model_on_test(
             "AutoML", model_name, "Metrics", "Started"
         )  # Mark held-out AutoML metric computation separately.
         acc, prec, rec, f1, fpr, fnr, macro_f1, per_class_f1 = _runtime.compute_classification_metrics(
-            y_test, y_pred
-        )  # Compute canonical metrics and preserve exact encoded labels because AutoML retains no fitted original-label mapping.
+            y_test,
+            y_pred,
+            # Compute canonical metrics and preserve exact encoded labels because AutoML retains no fitted
+            # original-label
+            # mapping.
+        )
 
         roc_auc = None  # Initialize ROC-AUC as None
         try:  # Try to compute ROC-AUC
@@ -1492,7 +1502,8 @@ def run_automl_model_search_and_eval(
     :param X_test_scaled: Scaled test feature matrix
     :param y_test_arr: Test target labels as numpy array
     :param file: Path to the dataset file for logging context
-    :return: Tuple (best_model_name, best_params, model_study, best_individual_model, individual_metrics) or None if search fails
+    :return: Tuple (best_model_name, best_params, model_study, best_individual_model, individual_metrics) or None if
+        search fails
     """
 
     try:
@@ -1544,7 +1555,8 @@ def prepare_automl_training_data(
 
     :param df: Preprocessed DataFrame with numeric features and a target in the last column
     :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Tuple (X_train_scaled, X_test_scaled, y_train_arr, y_test_arr, scaler) or None if target has fewer than 2 classes
+    :return: Tuple (X_train_scaled, X_test_scaled, y_train_arr, y_test_arr, scaler) or None if target has fewer than 2
+        classes
     """
 
     try:
@@ -1720,7 +1732,9 @@ def run_automl_pipeline(
 
         print(
             f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}AutoML pipeline completed in"
-            f" {_runtime.BackgroundColors.CYAN}{_runtime.calculate_execution_time(0, automl_elapsed)}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{_runtime.calculate_execution_time(0, automl_elapsed)}{
+                _runtime.Style.RESET_ALL
+            }"
         )  # Output completion message
 
         _runtime.send_telegram_message(

@@ -3,7 +3,7 @@
 from collections import defaultdict
 from itertools import combinations
 import json
-from typing import Any
+from typing import Any, TypedDict
 
 from utils.stacking.run_metrics import AGGREGATED_METRICS, calculate_metric_statistics, finite_number
 
@@ -65,9 +65,17 @@ def factors(row: dict) -> dict[str, tuple[str, ...]]:
     }
 
 
+class _RepeatedGroup(TypedDict):
+    """Preserve observations under their exact persisted run numbers."""
+
+    representative: dict
+    runs: set[int]
+    run_rows: dict[int, dict]
+
+
 def repeated_groups(rows: list[dict]) -> dict:
     """Partition resume identities by persisted evaluation context before cross-run aggregation."""
-    grouped = {}
+    grouped: dict[tuple, _RepeatedGroup] = {}
     for row in rows:
         run = row["experiment_run"]
         scope = context(row)
@@ -224,8 +232,8 @@ def matched_pairs(rows: list[dict], dimension: str) -> list[dict]:
                 output[f"baseline_{name}"] = left.get(name)
                 output[f"candidate_{name}"] = right.get(name)
             for field in ("features_list", "hyperparameters", "n_samples_train", "Hardware"):
-                before, after = text(left.get(field)), text(right.get(field))
-                output[f"same_{field}"] = before == after if before and after else None
+                before_text, after_text = text(left.get(field)), text(right.get(field))
+                output[f"same_{field}"] = before_text == after_text if before_text and after_text else None
             for metric in METRICS:
                 before, after = metric_value(left, metric), metric_value(right, metric)
                 output[f"baseline_{metric}"] = before

@@ -430,7 +430,7 @@ def schedule_oom_restart_if_needed(
     enabled = (
         bool(config.get("stacking", {}).get("auto_restart_on_oom", True)) if isinstance(config, dict) else True
     )  # Resolve config toggle.
-    decision = {
+    decision: dict[str, object] = {
         "confirmed_oom": "No",
         "generated_skip_rule": "unavailable",
         "auto_restart_enabled": "Yes" if enabled else "No",

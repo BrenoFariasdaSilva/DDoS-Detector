@@ -19,7 +19,8 @@ Description :
         - Standardizes section separators for consistent documentation formatting
 
 Usage:
-    1. Configure the constants in the Configuration Constants section (FILE_PATH, START_SECTION, END_SECTION, COMMIT_PREFIX).
+    1. Configure the constants in the Configuration Constants section (FILE_PATH, START_SECTION, END_SECTION,
+    COMMIT_PREFIX).
     2. IMPORTANT: Make a backup or work on a test branch first.
     3. Execute the script via Makefile or Python:
             $ make run   or   $ python readme_sections_committer
@@ -78,7 +79,10 @@ from pathlib import Path  # For handling file paths
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - direct-script path bootstrap
 
 
 # Macros:

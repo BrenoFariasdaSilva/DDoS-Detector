@@ -15,14 +15,13 @@ from sklearn.tree import DecisionTreeClassifier
 from utils.hpo_features import (
     ARTIFACTS,
     PROTOCOL,
-    digest,
     file_digest,
     normalize_explicit,
     normalize_strategies,
     prepare_dataset,
     resolve_representation,
 )
-from utils.hpo_search import experiment_identity, predict_raw, run_search
+from utils.hpo_search import predict_raw, run_search
 from utils.hpo_stacking import (
     select_scoped_rows,
     read_rows,

@@ -221,7 +221,8 @@ def load_config_file(path: Optional[str]) -> Dict[str, Any]:
     """
     Load YAML config file. Returns empty dict if none found.
 
-    :param path: Optional path to the config file. If None, will look for config.yaml or config.yaml.example in the script directory.
+    :param path: Optional path to the config file. If None, will look for config.yaml or config.yaml.example in the
+        script directory.
     :return: Dict with the loaded configuration, or empty dict if no file found
     """
 
@@ -318,7 +319,8 @@ def deep_merge_dicts(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str
 
 def validate_config_structure(config: Dict[str, Any]) -> None:
     """
-    Validates the structure and types of the configuration dictionary. Raises ValueError if any required section or key is missing or has an invalid type.
+    Validates the structure and types of the configuration dictionary. Raises ValueError if any required section or key
+    is missing or has an invalid type.
 
     :param config: The configuration dictionary to validate
     :return: None
@@ -386,7 +388,8 @@ def get_config(cli_args: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any
     Returns the merged configuration dictionary and a dictionary of sources for each key in the merged config.
 
     :param cli_args: Optional dictionary of command-line arguments to override config values
-    :return: Tuple of (merged_config, sources_dict) where merged_config is the final configuration dictionary and sources_dict maps config sections to their source ('default', 'file', 'cli')
+    :return: Tuple of (merged_config, sources_dict) where merged_config is the final configuration dictionary and
+        sources_dict maps config sections to their source ('default', 'file', 'cli')
     """
 
     defaults = get_default_config()
@@ -468,7 +471,8 @@ def get_results_csv_columns(config: Optional[Dict[str, Any]] = None) -> list:
     """
     Get the list of columns to be used in the results CSV export from the configuration.
 
-    :param config: Optional configuration dictionary to read the columns from. If None, will use the global CONFIG variable.
+    :param config: Optional configuration dictionary to read the columns from. If None, will use the global CONFIG
+        variable.
     :return: List of column names to be used in the results CSV export
     """
 
@@ -2201,7 +2205,8 @@ def split_and_scale_for_cv(
     :param X_numeric: Numeric features DataFrame.
     :param y_array: Target label array.
     :param random_state: Random seed for reproducibility.
-    :return: Tuple of (X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled, scaling_time_s).
+    :return: Tuple of (X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled,
+        scaling_time_s).
     """
 
     try:
@@ -2527,15 +2532,15 @@ def resolve_rfe_run_params(
         rfe_cfg = CONFIG["rfe"]  # Access the validated RFE configuration block
 
         multi_cfg = rfe_cfg.get("multiprocessing", {})  # Extract multiprocessing config
-        n_jobs = int(multi_cfg.get("n_jobs", -1))  # Read configured n_jobs value
-        cpu_procs = int(multi_cfg.get("cpu_processes", 1))  # Read configured CPU process count
+        int(multi_cfg.get("n_jobs", -1))  # Read configured n_jobs value
+        int(multi_cfg.get("cpu_processes", 1))  # Read configured CPU process count
 
         cv_cfg = rfe_cfg.get("cross_validation", {})  # Extract cross-validation config
-        n_folds = int(cv_cfg.get("n_folds", 10))  # Read configured fold count
+        int(cv_cfg.get("n_folds", 10))  # Read configured fold count
 
         cache_cfg = rfe_cfg.get("caching", {})  # Extract caching config
-        caching_enabled = bool(cache_cfg.get("enabled", True))  # Read caching enabled flag
-        pickle_protocol = int(cache_cfg.get("pickle_protocol", 4))  # Read pickle protocol version
+        bool(cache_cfg.get("enabled", True))  # Read caching enabled flag
+        int(cache_cfg.get("pickle_protocol", 4))  # Read pickle protocol version
 
         sel_cfg = rfe_cfg.get("selection", {})  # Extract feature selection config
         cfg_n_select = sel_cfg.get("n_features_to_select")  # Read configured feature count

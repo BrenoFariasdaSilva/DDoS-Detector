@@ -1,5 +1,6 @@
 """Runtime registry for active stacking combinations."""
 
+from collections.abc import Iterable
 from copy import deepcopy
 from threading import RLock
 from typing import Any, Optional
@@ -86,7 +87,7 @@ class RuntimeCombinationRegistry:
         """Return a defensive copy of registered combinations."""
 
         with self._lock:
-            items = self._combinations.items()
+            items: Iterable[tuple[tuple[str, int], dict[str, Any]]] = self._combinations.items()
             if execution_id:
                 items = ((key, value) for key, value in items if key[0] == execution_id)
             return {key: deepcopy(value) for key, value in items}

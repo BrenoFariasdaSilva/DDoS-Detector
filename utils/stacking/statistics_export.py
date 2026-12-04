@@ -197,7 +197,7 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
     run_metrics.write_rows_atomically(
         manifest, manifest_header, [{"status": "incomplete", "snapshot_started_utc": started}]
     )
-    files = []
+    files: list[tuple[Path, int | str]] = []
 
     def csv_output(directory: Path, name: str, header: list[str], rows: list[dict]) -> None:
         path = directory / name
@@ -344,7 +344,7 @@ def refresh_cache_statistics(
     if (root / "Manifest.csv.lock").is_symlink():
         raise ValueError("Unsafe statistics manifest lock")
     with lock(str(root / "Manifest.csv"), exclusive=True):
-        sources = []
+        sources: list[dict] = []
         groups = run_metrics.group_logical_cache_runs(
             directory, config, identity_builder, reader, merger, lock, on_source=sources.append
         )

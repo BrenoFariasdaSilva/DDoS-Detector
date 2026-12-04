@@ -68,12 +68,31 @@ import platform  # For getting the operating system name
 import sys  # For system-specific parameters and functions
 from colorama import Style  # For coloring the terminal
 from pathlib import Path  # For handling file paths
-from typing import Optional  # For optional type hints in function signatures
+from typing import Optional, TypedDict, cast  # For optional type hints in function signatures
 
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # noqa: E402 - direct script needs the project root first.
+
+
+class FunctionMetadata(TypedDict):
+    """JSON fields describing a method or module-level function."""
+
+    function_name: str
+    function_size: int
+    start_line: int
+    end_line: int
+
+
+class NestedFunctionMetadata(TypedDict):
+    """JSON fields describing a function nested inside another function."""
+
+    nested_function_name: str
+    parent_function_name: str
+    function_size: int
+    start_line: int
+    end_line: int
 
 
 # Macros:
@@ -453,10 +472,10 @@ def get_node_end_lineno(node: ast.AST) -> int:
             if child_ln is not None and child_ln > max_lineno:  # Verify and compare child's lineno
                 max_lineno = child_ln  # Update maximum when child's lineno is larger
 
-    return int(max_lineno)  # Return the computed maximum as an integer
+    return int(cast(int, max_lineno))  # Return the computed maximum as an integer
 
 
-def collect_class_methods(tree: ast.Module, parent_map: dict) -> dict:
+def collect_class_methods(tree: ast.Module, parent_map: dict) -> dict[str, list[FunctionMetadata]]:
     """
     Collects all method definitions inside class blocks from the AST.
 
@@ -469,7 +488,7 @@ def collect_class_methods(tree: ast.Module, parent_map: dict) -> dict:
         f"{BackgroundColors.GREEN}Collecting class methods from AST...{Style.RESET_ALL}"
     )  # Log the class method collection operation
 
-    classes = {}  # Initialize empty dictionary to store class method data
+    classes: dict[str, list[FunctionMetadata]] = {}  # Initialize empty dictionary to store class method data
 
     for node in ast.walk(tree):  # Walk every node in the AST tree
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the node is a function definition
@@ -477,7 +496,7 @@ def collect_class_methods(tree: ast.Module, parent_map: dict) -> dict:
             if isinstance(parent_node, ast.ClassDef):  # Verify if the parent is a class definition
                 end_ln = get_node_end_lineno(node)  # Get best-effort end line for the function node
                 size = end_ln - node.lineno + 1  # Compute function size as the line span using best-effort end
-                entry = {  # Build the method metadata dictionary
+                entry: FunctionMetadata = {  # Build the method metadata dictionary
                     "function_name": node.name,  # Store the method name
                     "function_size": size,  # Store the computed size in lines
                     "start_line": node.lineno,  # Store the starting line number
@@ -492,7 +511,7 @@ def collect_class_methods(tree: ast.Module, parent_map: dict) -> dict:
     return classes  # Return the completed class methods dictionary
 
 
-def collect_top_level_functions(tree: ast.Module, parent_map: dict) -> list:
+def collect_top_level_functions(tree: ast.Module, parent_map: dict) -> list[FunctionMetadata]:
     """
     Collects all function definitions that are direct children of the module node.
 
@@ -505,7 +524,7 @@ def collect_top_level_functions(tree: ast.Module, parent_map: dict) -> list:
         f"{BackgroundColors.GREEN}Collecting top-level functions from AST...{Style.RESET_ALL}"
     )  # Log the top-level function collection operation
 
-    top_level = []  # Initialize empty list to store top-level function data
+    top_level: list[FunctionMetadata] = []  # Initialize empty list to store top-level function data
 
     for node in ast.walk(tree):  # Walk every node in the AST tree
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the node is a function definition
@@ -513,7 +532,7 @@ def collect_top_level_functions(tree: ast.Module, parent_map: dict) -> list:
             if isinstance(parent_node, ast.Module):  # Verify if the parent is the module root
                 end_ln = get_node_end_lineno(node)  # Get best-effort end line for the function node
                 size = end_ln - node.lineno + 1  # Compute function size as the line span using best-effort end
-                entry = {  # Build the function metadata dictionary
+                entry: FunctionMetadata = {  # Build the function metadata dictionary
                     "function_name": node.name,  # Store the function name
                     "function_size": size,  # Store the computed size in lines
                     "start_line": node.lineno,  # Store the starting line number
@@ -526,7 +545,7 @@ def collect_top_level_functions(tree: ast.Module, parent_map: dict) -> list:
     return top_level  # Return the sorted list of top-level functions
 
 
-def collect_nested_functions(tree: ast.Module, parent_map: dict) -> list:
+def collect_nested_functions(tree: ast.Module, parent_map: dict) -> list[NestedFunctionMetadata]:
     """
     Collects all function definitions that are direct children of another function definition.
 
@@ -539,7 +558,7 @@ def collect_nested_functions(tree: ast.Module, parent_map: dict) -> list:
         f"{BackgroundColors.GREEN}Collecting nested functions from AST...{Style.RESET_ALL}"
     )  # Log the nested function collection operation
 
-    nested = []  # Initialize empty list to store nested function data
+    nested: list[NestedFunctionMetadata] = []  # Initialize empty list to store nested function data
 
     for node in ast.walk(tree):  # Walk every node in the AST tree
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):  # Verify if the node is a function definition
@@ -549,7 +568,7 @@ def collect_nested_functions(tree: ast.Module, parent_map: dict) -> list:
             ):  # Verify if the parent is also a function definition
                 end_ln = get_node_end_lineno(node)  # Get best-effort end line for the nested function node
                 size = end_ln - node.lineno + 1  # Compute function size as the line span using best-effort end
-                entry = {  # Build the nested function metadata dictionary
+                entry: NestedFunctionMetadata = {  # Build the nested function metadata dictionary
                     "nested_function_name": node.name,  # Store the nested function name
                     "parent_function_name": parent_node.name,  # Store the parent function name
                     "function_size": size,  # Store the computed size in lines

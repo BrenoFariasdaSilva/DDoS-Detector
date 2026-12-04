@@ -69,7 +69,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 from utils import notification_context
-from utils import dataset_preprocessing as dataset_preprocessing
+from utils import dataset_preprocessing as dataset_preprocessing  # noqa: F401 - shared runtime namespace dependency
 from utils import dataset_readers
 from utils import label_detection
 from utils import file_discovery
@@ -98,7 +98,7 @@ from utils.table_images import (
 import datetime  # For getting the current date and time
 import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
 import gc  # For explicit garbage collection to reclaim memory from deleted objects
-import glob as glob  # For file pattern matching
+import glob as glob  # For file pattern matching  # noqa: F401 - shared runtime namespace dependency
 from utils.artifact_integrity import sha256_stream
 import hashlib  # Build stable digests for compact classifier metadata
 import json  # Import json for handling JSON strings within the CSV
@@ -107,281 +107,449 @@ import math  # For mathematical operations
 import matplotlib  # For plotting configuration
 
 matplotlib.use('Agg')  # Use non-interactive backend for server environments
-import matplotlib.pyplot as plt  # For creating t-SNE visualization plots
-import multiprocessing as mp  # For process-isolated explainability execution  # noqa: F401 (runtime dependency)
-import numpy as np  # Import numpy for numerical operations
-import optuna as optuna  # For Bayesian hyperparameter optimization (AutoML)
-import os  # For running a command in the terminal
-import pandas as pd  # Import pandas for data manipulation
-import pickle  # For loading PCA objects
-import platform  # For getting the operating system name
-import psutil  # For verifying system RAM
-import queue as queue_module  # For queue timeout exceptions from explainability status channels
-import re  # For regular expressions
-import seaborn as sns  # For generating feature usage heatmaps
-import shutil  # For removing temporary feature-source spill directories
-import signal  # For selecting the feature-worker parent-death signal
-import shap as shap  # For SHAP explainability analysis
-import subprocess  # For running small system commands (sysctl/wmic)
-import sys  # For system-specific parameters and functions
-import telegram_bot as telegram_module  # For setting Telegram prefix and device info
-import threading  # For low-overhead training RAM sampling
-import time  # For measuring execution time
-import tempfile  # For atomic cache file writes using temp-file and rename strategy
-import traceback  # For formatting and printing exception tracebacks
-import tracemalloc  # Capture optional Python allocation snapshots at phase boundaries
-import uuid  # Generate collision-resistant watcher run identifiers
-import yaml  # Import YAML library
-from colorama import Style  # For terminal text styling
-from fractions import Fraction  # For exact class-proportional synthetic quota arithmetic
-from joblib import dump, load as load  # For exporting and loading trained models and scalers
-from classifiers import catalog as classifier_catalog
-from classifiers import random_forest as random_forest_classifier
-from utils.stacking.gradient_profile import fit_gradient_profiled as fit_gradient_profiled
-from classifiers.gradient_boosting import fit_exact as fit_gradient_training  # noqa: F401 (runtime dependency)
-from utils.stacking.gradient_training import validate_gradient_training_workers
-from classifiers.gradient_boosting import (
-    gradient_prediction_rows as gradient_prediction_rows,
-    predict_gradient_bounded as predict_gradient_bounded,
+# For creating t-SNE visualization plots; preserve the lightweight CLI bootstrap
+import matplotlib.pyplot as plt  # noqa: E402
+
+# For process-isolated explainability execution; preserve the lightweight CLI bootstrap
+import multiprocessing as mp  # noqa: E402, F401
+import numpy as np  # Import numpy for numerical operations  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For Bayesian hyperparameter optimization (AutoML); preserve the lightweight CLI bootstrap; shared runtime
+# namespace dependency
+import optuna as optuna  # noqa: E402, F401
+import os  # For running a command in the terminal  # noqa: E402 - preserve the lightweight CLI bootstrap
+import pandas as pd  # Import pandas for data manipulation  # noqa: E402 - preserve the lightweight CLI bootstrap
+import pickle  # For loading PCA objects  # noqa: E402 - preserve the lightweight CLI bootstrap
+import platform  # For getting the operating system name  # noqa: E402 - preserve the lightweight CLI bootstrap
+import psutil  # For verifying system RAM  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For queue timeout exceptions from explainability status channels; preserve the lightweight CLI bootstrap
+import queue as queue_module  # noqa: E402
+import re  # For regular expressions  # noqa: E402 - preserve the lightweight CLI bootstrap
+import seaborn as sns  # For generating feature usage heatmaps  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For removing temporary feature-source spill directories; preserve the lightweight CLI bootstrap
+import shutil  # noqa: E402
+
+# For selecting the feature-worker parent-death signal; preserve the lightweight CLI bootstrap
+import signal  # noqa: E402
+
+# For SHAP explainability analysis; preserve the lightweight CLI bootstrap; shared runtime namespace
+# dependency
+import shap as shap  # noqa: E402, F401
+
+# For running small system commands (sysctl/wmic); preserve the lightweight CLI bootstrap
+import subprocess  # noqa: E402
+import sys  # For system-specific parameters and functions  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For setting Telegram prefix and device info; preserve the lightweight CLI bootstrap
+import telegram_bot as telegram_module  # noqa: E402
+import threading  # For low-overhead training RAM sampling  # noqa: E402 - preserve the lightweight CLI bootstrap
+import time  # For measuring execution time  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For atomic cache file writes using temp-file and rename strategy; preserve the lightweight CLI bootstrap
+import tempfile  # noqa: E402
+
+# For formatting and printing exception tracebacks; preserve the lightweight CLI bootstrap
+import traceback  # noqa: E402
+
+# Capture optional Python allocation snapshots at phase boundaries; preserve the lightweight CLI bootstrap
+import tracemalloc  # noqa: E402
+
+# Generate collision-resistant watcher run identifiers; preserve the lightweight CLI bootstrap
+import uuid  # noqa: E402
+import yaml  # Import YAML library  # noqa: E402 - preserve the lightweight CLI bootstrap
+from colorama import Style  # For terminal text styling  # noqa: E402 - preserve the lightweight CLI bootstrap
+from fractions import (  # noqa: E402 - CLI/path bootstrap
+    Fraction,
+)  # For exact class-proportional synthetic quota arithmetic  # noqa: E402 - preserve the lightweight CLI bootstrap
+from joblib import (  # noqa: E402, F401 - shared runtime namespace
+    dump,  # shared runtime namespace
+    load as load,  # noqa: F401 - shared runtime namespace
+    # For exporting and loading trained models and scalers; preserve the lightweight CLI bootstrap; shared
+    # runtime namespace dependency
+)  # noqa: E402, F401
+from classifiers import catalog as classifier_catalog  # noqa: E402 - preserve the lightweight CLI bootstrap
+from classifiers import random_forest as random_forest_classifier  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking.gradient_profile import (  # noqa: E402, F401 - shared runtime namespace
+    fit_gradient_profiled as fit_gradient_profiled,  # noqa: F401 - shared runtime namespace
+)  # noqa: E402, F401 - preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from classifiers.gradient_boosting import (  # noqa: E402, F401 - shared runtime namespace
+    fit_exact as fit_gradient_training,  # noqa: F401 - shared runtime namespace
+)  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+from utils.stacking.gradient_training import (  # noqa: E402 - CLI/path bootstrap
+    validate_gradient_training_workers,
+)  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from classifiers.gradient_boosting import (  # noqa: E402, F401
+    gradient_prediction_rows as gradient_prediction_rows,  # noqa: F401 - shared runtime namespace dependency
+    predict_gradient_bounded as predict_gradient_bounded,  # noqa: F401 - shared runtime namespace dependency
 )
-from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
-from classifiers.knn import predict_exact as predict_knn  # noqa: F401 (live domain collaborators)
-from classifiers.random_forest import predict_exact as predict_random_forest  # noqa: F401 (live domain collaborators)
-from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings, validate_rf_prediction_workers
-from utils.stacking.gradient_capacity import gradient_feature_fit_cap as gradient_feature_fit_cap
-from utils.stacking.worker_resources import WorkerResourceSampler, worker_instant_snapshot
-from utils.stacking.disk_arrays import (
-    DiskSyntheticSource as DiskSyntheticSource,
-    allocate_matrix as allocate_matrix,
-    copy_matrix as copy_matrix,
-    merge_scaled_training as merge_scaled_training,
+from utils.stacking.gradient_prediction import (  # noqa: E402 - CLI/path bootstrap
+    validate_gradient_prediction_rows,
+)  # noqa: E402 - preserve the lightweight CLI bootstrap
+from classifiers.knn import predict_exact as predict_knn  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+from classifiers.random_forest import (  # noqa: E402, F401 - shared runtime namespace
+    predict_exact as predict_random_forest,  # noqa: F401 - shared runtime namespace
+)  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+from utils.stacking.random_forest_prediction import (  # noqa: E402 - CLI/path bootstrap
+    resolve_rf_prediction_settings,
+    validate_rf_prediction_workers,
+)  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking.gradient_capacity import (  # noqa: E402, F401 - shared runtime namespace
+    gradient_feature_fit_cap as gradient_feature_fit_cap,  # noqa: F401 - shared runtime namespace
+)  # noqa: E402, F401 - preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.worker_resources import (  # noqa: E402 - CLI/path bootstrap
+    WorkerResourceSampler,
+    worker_instant_snapshot,
+)  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.disk_arrays import (  # noqa: E402, F401
+    DiskSyntheticSource as DiskSyntheticSource,  # noqa: F401 - shared runtime namespace dependency
+    allocate_matrix as allocate_matrix,  # noqa: F401 - shared runtime namespace dependency
+    copy_matrix as copy_matrix,  # noqa: F401 - shared runtime namespace dependency
+    merge_scaled_training as merge_scaled_training,  # noqa: F401 - shared runtime namespace dependency
 )
-from utils.stacking.combined_data import (
-    CombinedDatasetSession as CombinedDatasetSession,
-    CombinedRunSplits as CombinedRunSplits,
-    source_signatures as source_signatures,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.combined_data import (  # noqa: E402, F401
+    CombinedDatasetSession as CombinedDatasetSession,  # noqa: F401 - shared runtime namespace dependency
+    CombinedRunSplits as CombinedRunSplits,  # noqa: F401 - shared runtime namespace dependency
+    source_signatures as source_signatures,  # noqa: F401 - shared runtime namespace dependency
 )
-from utils.stacking.disk_forest import (
-    DiskForestTrees as DiskForestTrees,
-    append_tree as append_tree,
-    is_disk_forest,
-    load_classifier_bundle as load_classifier_bundle,
-    write_disk_forest_bundle,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.disk_forest import (  # noqa: E402, F401
+    DiskForestTrees as DiskForestTrees,  # noqa: F401 - shared runtime namespace dependency
+    append_tree as append_tree,  # noqa: F401 - shared runtime namespace dependency
+    is_disk_forest,  # shared runtime namespace dependency
+    load_classifier_bundle as load_classifier_bundle,  # noqa: F401 - shared runtime namespace dependency
+    write_disk_forest_bundle,  # shared runtime namespace dependency
 )
-from lime.lime_tabular import LimeTabularExplainer as LimeTabularExplainer  # Import LIME library
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For process-safe São Paulo timestamped runtime logging
-from pathlib import Path  # For handling file paths
-from scipy.io import arff as scipy_arff  # Used to read ARFF files
-from sklearn.base import clone  # Clone estimator prototypes before each atomic fit
-from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
-from sklearn.decomposition import PCA  # For Principal Component Analysis
-from sklearn.ensemble import (  # For ensemble models
-    ExtraTreesClassifier as ExtraTreesClassifier,
-    GradientBoostingClassifier as GradientBoostingClassifier,
-    RandomForestClassifier as RandomForestClassifier,
-    StackingClassifier,
+from lime.lime_tabular import (  # noqa: E402, F401 - shared runtime namespace
+    LimeTabularExplainer as LimeTabularExplainer,  # noqa: F401 - shared runtime namespace
+    # Import LIME library; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For process-safe São Paulo timestamped runtime logging  # noqa: E402 - preserve the lightweight CLI bootstrap
+from pathlib import Path  # For handling file paths  # noqa: E402 - preserve the lightweight CLI bootstrap
+from scipy.io import (  # noqa: E402 - CLI/path bootstrap
+    arff as scipy_arff,
+)  # Used to read ARFF files  # noqa: E402 - preserve the lightweight CLI bootstrap
+from sklearn.base import (  # noqa: E402 - CLI/path bootstrap
+    clone,
+)  # Clone estimator prototypes before each atomic fit  # noqa: E402 - preserve the lightweight CLI bootstrap
+from zoneinfo import (  # noqa: E402 - CLI/path bootstrap
+    ZoneInfo,
+)  # Format ETA finish timestamps in Sao Paulo local time  # noqa: E402 - preserve the lightweight CLI bootstrap
+from sklearn.decomposition import (  # noqa: E402 - CLI/path bootstrap
+    PCA,
+)  # For Principal Component Analysis  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For ensemble models; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from sklearn.ensemble import (  # noqa: E402, F401
+    ExtraTreesClassifier as ExtraTreesClassifier,  # noqa: F401 - shared runtime namespace dependency
+    GradientBoostingClassifier as GradientBoostingClassifier,  # noqa: F401 - shared runtime namespace dependency
+    RandomForestClassifier as RandomForestClassifier,  # noqa: F401 - shared runtime namespace dependency
+    StackingClassifier,  # shared runtime namespace dependency
 )
-from sklearn.inspection import permutation_importance as permutation_importance  # Import permutation importance
-from sklearn.linear_model import LogisticRegression as LogisticRegression  # For logistic regression model
-from sklearn.manifold import TSNE as TSNE  # For t-SNE dimensionality reduction
-from sklearn.metrics import (  # For performance metrics
-    accuracy_score,
-    classification_report,
-    confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score as roc_auc_score,
+from sklearn.inspection import (  # noqa: E402, F401 - shared runtime namespace
+    permutation_importance as permutation_importance,  # noqa: F401 - shared runtime namespace
+    # Import permutation importance; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+from sklearn.linear_model import (  # noqa: E402, F401 - shared runtime namespace
+    LogisticRegression as LogisticRegression,  # noqa: F401 - shared runtime namespace
+    # For logistic regression model; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+from sklearn.manifold import (  # noqa: E402, F401 - shared runtime namespace
+    TSNE as TSNE,  # noqa: F401 - shared runtime namespace
+    # For t-SNE dimensionality reduction; preserve the lightweight CLI bootstrap; shared runtime namespace
+    # dependency
+)  # noqa: E402, F401
+
+# For performance metrics; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from sklearn.metrics import (  # noqa: E402, F401
+    accuracy_score,  # shared runtime namespace dependency
+    classification_report,  # shared runtime namespace dependency
+    confusion_matrix,  # shared runtime namespace dependency
+    f1_score,  # shared runtime namespace dependency
+    precision_score,  # shared runtime namespace dependency
+    recall_score,  # shared runtime namespace dependency
+    roc_auc_score as roc_auc_score,  # noqa: F401 - shared runtime namespace dependency
 )
-from sklearn.model_selection import StratifiedKFold, train_test_split  # For splitting the dataset and CV
-from sklearn.neighbors import (
-    KNeighborsClassifier as KNeighborsClassifier,
-    NearestCentroid as NearestCentroid,
+from sklearn.model_selection import (  # noqa: E402 - CLI/path bootstrap
+    StratifiedKFold,
+    train_test_split,
+)  # For splitting the dataset and CV  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from sklearn.neighbors import (  # noqa: E402, F401
+    KNeighborsClassifier as KNeighborsClassifier,  # noqa: F401 - shared runtime namespace dependency
+    NearestCentroid as NearestCentroid,  # noqa: F401 - shared runtime namespace dependency
 )  # For k-nearest neighbors model
-from sklearn.neural_network import MLPClassifier as MLPClassifier  # For neural network model
-from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label encoding and feature scaling
-from sklearn.svm import SVC as SVC  # For Support Vector Machine model
-from sklearn.tree import DecisionTreeClassifier as DecisionTreeClassifier  # For Decision Tree classifier model
-from telegram_bot import (
-    TelegramBot,
-    send_exception_via_telegram,
-    send_telegram_message,
-    setup_global_exception_hook,
+from sklearn.neural_network import (  # noqa: E402, F401 - shared runtime namespace
+    MLPClassifier as MLPClassifier,  # noqa: F401 - shared runtime namespace
+    # For neural network model; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+from sklearn.preprocessing import (  # noqa: E402 - CLI/path bootstrap
+    LabelEncoder,
+    StandardScaler,
+)  # For label encoding and feature scaling  # noqa: E402 - preserve the lightweight CLI bootstrap
+from sklearn.svm import (  # noqa: E402, F401 - shared runtime namespace
+    SVC as SVC,  # noqa: F401 - shared runtime namespace
+    # For Support Vector Machine model; preserve the lightweight CLI bootstrap; shared runtime namespace
+    # dependency
+)  # noqa: E402, F401
+from sklearn.tree import (  # noqa: E402, F401 - shared runtime namespace
+    DecisionTreeClassifier as DecisionTreeClassifier,  # noqa: F401 - shared runtime namespace
+    # For Decision Tree classifier model; preserve the lightweight CLI bootstrap; shared runtime namespace
+    # dependency
+)  # noqa: E402, F401
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from telegram_bot import (  # noqa: E402, F401
+    TelegramBot,  # shared runtime namespace dependency
+    send_exception_via_telegram,  # shared runtime namespace dependency
+    send_telegram_message,  # shared runtime namespace dependency
+    setup_global_exception_hook,  # noqa: F401 - shared runtime namespace dependency
 )  # For sending progress messages to Telegram
-from threadpoolctl import (
-    threadpool_limits as threadpool_limits,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from threadpoolctl import (  # noqa: E402, F401
+    threadpool_limits as threadpool_limits,  # noqa: F401 - shared runtime namespace dependency
 )  # For narrowly limiting BLAS and OpenMP threads during feature extraction
-from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
-from typing import (  # For optional and collection typing hints.
-    Any,
-    Callable,
-    Dict,
-    Iterator,
-    Optional,
-    List,
-    Set as Set,
-    Tuple,
-    cast,  # Preserve existing annotations.
+from collections.abc import Mapping  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.runtime_progress import (  # noqa: E402 - CLI/path bootstrap
+    DurableTqdm as tqdm,
+)  # For progress bars  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For optional and collection typing hints.; preserve the lightweight CLI bootstrap; shared runtime
+# namespace dependency
+from typing import (  # noqa: E402, F401
+    Any,  # shared runtime namespace dependency
+    Callable,  # shared runtime namespace dependency
+    Dict,  # shared runtime namespace dependency
+    Iterator,  # shared runtime namespace dependency
+    Optional,  # shared runtime namespace dependency
+    List,  # shared runtime namespace dependency
+    Set as Set,  # noqa: F401 - shared runtime namespace dependency
+    Tuple,  # shared runtime namespace dependency
+    cast,  # Preserve existing annotations.   - shared runtime namespace dependency
 )
-from xgboost import XGBClassifier as XGBClassifier  # For XGBoost classifier
-from ft_transformer import (
-    FTTransformerClassifier as FTTransformerClassifier,
+from xgboost import (  # noqa: E402, F401 - shared runtime namespace
+    XGBClassifier as XGBClassifier,  # noqa: F401 - shared runtime namespace
+    # For XGBoost classifier; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from ft_transformer import (  # noqa: E402, F401
+    FTTransformerClassifier as FTTransformerClassifier,  # noqa: F401 - shared runtime namespace dependency
 )  # Import the standalone sklearn-compatible FT-Transformer classifier
-from tabular_resnet import (
-    TabularResNetClassifier as TabularResNetClassifier,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from tabular_resnet import (  # noqa: E402, F401
+    TabularResNetClassifier as TabularResNetClassifier,  # noqa: F401 - shared runtime namespace dependency
 )  # Import the standalone sklearn-compatible Tabular ResNet classifier
-from resnet18 import (
-    ResNet18Classifier as ResNet18Classifier,
+from resnet18 import (  # noqa: E402, F401 - preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+    ResNet18Classifier as ResNet18Classifier,  # noqa: F401 - shared runtime namespace dependency
 )  # Import the standalone sklearn-compatible one-dimensional ResNet18 classifier
-from autoencoder import (
-    AutoencoderClassifier as AutoencoderClassifier,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from autoencoder import (  # noqa: E402, F401
+    AutoencoderClassifier as AutoencoderClassifier,  # noqa: F401 - shared runtime namespace dependency
 )  # Import the standalone sklearn-compatible supervised Autoencoder classifier
-from lstm import (
-    LSTMClassifier as LSTMClassifier,
+from lstm import (  # noqa: E402, F401 - preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+    LSTMClassifier as LSTMClassifier,  # noqa: F401 - shared runtime namespace dependency
 )  # Import the standalone sklearn-compatible supervised LSTM sequence classifier
-from training_progress import (
-    DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES,
-    TrainingProgress,
-    XGBoostProgressCallback as XGBoostProgressCallback,
-    format_training_combination_fields,
-    format_training_combination_prefix as format_training_combination_prefix,
-    format_training_feature_set,
-    interactive_terminal_attached,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from training_progress import (  # noqa: E402, F401
+    DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES,  # shared runtime namespace dependency
+    TrainingProgress,  # shared runtime namespace dependency
+    XGBoostProgressCallback as XGBoostProgressCallback,  # noqa: F401 - shared runtime namespace dependency
+    format_training_combination_fields,  # shared runtime namespace dependency
+    # shared runtime namespace dependency
+    format_training_combination_prefix as format_training_combination_prefix,  # noqa: F401
+    format_training_feature_set,  # shared runtime namespace dependency
+    interactive_terminal_attached,  # shared runtime namespace dependency
 )  # Import reusable training progress infrastructure.
-from utils.stacking.shap import (
-    aggregate_mean_shap_importance as aggregate_mean_shap_importance,
-    build_kernel_explainer,
-    build_shap_progress_description as build_shap_progress_description,
-    compute_shap_values_with_context as compute_shap_values_with_context,
-    create_shap_progress_wrapper,
-    describe_raw_shap_result,
-    get_shap_prediction_function as get_shap_prediction_function,
-    normalize_shap_output as normalize_shap_output,
-    resolve_model_class_count as resolve_model_class_count,
-    resolve_shap_progress_target,
-    sample_shap_test_data as sample_shap_test_data,
-    select_shap_explainer as select_shap_explainer,
-    supports_predict_proba,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.shap import (  # noqa: E402, F401
+    # shared runtime namespace dependency
+    aggregate_mean_shap_importance as aggregate_mean_shap_importance,  # noqa: F401
+    build_kernel_explainer,  # noqa: F401 - shared runtime namespace dependency
+    # shared runtime namespace dependency
+    build_shap_progress_description as build_shap_progress_description,  # noqa: F401
+    # shared runtime namespace dependency
+    compute_shap_values_with_context as compute_shap_values_with_context,  # noqa: F401
+    create_shap_progress_wrapper,  # noqa: F401 - shared runtime namespace dependency
+    describe_raw_shap_result,  # noqa: F401 - shared runtime namespace dependency
+    get_shap_prediction_function as get_shap_prediction_function,  # noqa: F401 - shared runtime namespace dependency
+    normalize_shap_output as normalize_shap_output,  # noqa: F401 - shared runtime namespace dependency
+    resolve_model_class_count as resolve_model_class_count,  # noqa: F401 - shared runtime namespace dependency
+    resolve_shap_progress_target,  # noqa: F401 - shared runtime namespace dependency
+    sample_shap_test_data as sample_shap_test_data,  # noqa: F401 - shared runtime namespace dependency
+    select_shap_explainer as select_shap_explainer,  # noqa: F401 - shared runtime namespace dependency
+    supports_predict_proba,  # noqa: F401 - shared runtime namespace dependency
 )  # Re-export stateless SHAP utilities.
-from utils.hpo_stacking import (
-    SCOPED as HPO_SCOPED,
-    DEFAULT_POLICY as HPO_DEFAULT_POLICY,  # noqa: F401 (runtime dependency)
-    SCOPED_POLICIES as HPO_SCOPED_POLICIES,
-    POLICIES as HPO_POLICIES,
-    active_context as hpo_active_context,
-    read_rows as read_hpo_rows,  # noqa: F401 (runtime dependency)
-    select_scoped_rows as select_scoped_rows,
-    audited_pca_count as audited_pca_count,
-    parameter_sources as parameter_sources,
-    result_sources,
-    read_legacy_rows,
-    legacy_context as legacy_context,
-    scope_legacy_models as scope_legacy_models,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.hpo_stacking import (  # noqa: E402, F401
+    SCOPED as HPO_SCOPED,  # noqa: F401 - shared runtime namespace dependency
+    DEFAULT_POLICY as HPO_DEFAULT_POLICY,  # shared runtime namespace dependency
+    SCOPED_POLICIES as HPO_SCOPED_POLICIES,  # shared runtime namespace dependency
+    POLICIES as HPO_POLICIES,  # shared runtime namespace dependency
+    active_context as hpo_active_context,  # noqa: F401 - shared runtime namespace dependency
+    read_rows as read_hpo_rows,  # shared runtime namespace dependency
+    select_scoped_rows as select_scoped_rows,  # noqa: F401 - shared runtime namespace dependency
+    audited_pca_count as audited_pca_count,  # noqa: F401 - shared runtime namespace dependency
+    parameter_sources as parameter_sources,  # noqa: F401 - shared runtime namespace dependency
+    result_sources,  # shared runtime namespace dependency
+    read_legacy_rows,  # shared runtime namespace dependency
+    legacy_context as legacy_context,  # noqa: F401 - shared runtime namespace dependency
+    scope_legacy_models as scope_legacy_models,  # noqa: F401 - shared runtime namespace dependency
 )
-from utils.stacking import individual_evaluation
-from utils.stacking import feature_artifact_loading
-from utils.stacking import automl_pipeline
-from utils.stacking import memory_lifecycle
-from utils.stacking import model_retention
-from utils.stacking.model_retention import (
+from utils.stacking import individual_evaluation  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import feature_artifact_loading  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import automl_pipeline  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import memory_lifecycle  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import model_retention  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking.model_retention import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     completed_classifier_requires_retention as completed_classifier_requires_retention,
 )
-from utils.stacking import notification_coordinator
-from utils.stacking import runtime_recovery
-from utils.stacking.runtime_recovery import (
-    create_feature_process_runtime_skip_state as create_feature_process_runtime_skip_state,
+from utils.stacking import notification_coordinator  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import runtime_recovery  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.runtime_recovery import (  # noqa: E402, F401
+    # shared runtime namespace dependency
+    create_feature_process_runtime_skip_state as create_feature_process_runtime_skip_state,  # noqa: F401
 )
-from utils.stacking.runtime_recovery import mark_feature_process_runtime_skip as mark_feature_process_runtime_skip
-from utils.stacking.runtime_recovery import (
-    feature_process_runtime_skip_requested as feature_process_runtime_skip_requested,
+from utils.stacking.runtime_recovery import (  # noqa: E402, F401 - shared runtime namespace
+    mark_feature_process_runtime_skip as mark_feature_process_runtime_skip,  # noqa: F401 - shared runtime namespace
+)  # noqa: E402, F401 - preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.runtime_recovery import (  # noqa: E402, F401
+    # shared runtime namespace dependency
+    feature_process_runtime_skip_requested as feature_process_runtime_skip_requested,  # noqa: F401
 )
-from utils.stacking import experiment_transaction
-from utils.stacking import combined_orchestration
-from utils.stacking import dataset_evaluation
-from utils.stacking import worker_lifecycle
-from utils.stacking import classifier_execution
-from utils.stacking import reporting_pipeline
-from utils.stacking import explainability_pipeline
-from utils.stacking import model_artifacts
-from utils.stacking import cache_storage
-from utils.stacking import path_orchestration
-from utils.stacking import run_storage
-from utils.stacking import preprocessing_pipeline
-from utils.stacking import defaults
-from utils.stacking import cli_config
-from utils.stacking import pending_sort
-from utils.stacking import pending_metric_order
-from utils.stacking import dataset_metadata
-from utils.stacking import notifications
-from utils.stacking import feature_sets
-from utils.stacking import augmentation_selection
-from utils.stacking import evaluation_metrics
-from utils.stacking import result_serialization
-from utils.stacking import worker_status
-from utils.stacking import runtime_planning
-from utils.stacking import artifact_context
-from utils.stacking.planning import (
-    models_for_feature as models_for_feature,
-    FEATURE_SET_WORKER_KEYS,
-    build_evaluation_plan as build_evaluation_plan,
-    build_feature_process_metadata as build_feature_process_metadata,
-    resolve_feature_set_worker_key,
-    retain_stacking_classifier_plan as retain_stacking_classifier_plan,
+from utils.stacking import experiment_transaction  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import combined_orchestration  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import dataset_evaluation  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import worker_lifecycle  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import classifier_execution  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import reporting_pipeline  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import explainability_pipeline  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import model_artifacts  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import cache_storage  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import path_orchestration  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import run_storage  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import preprocessing_pipeline  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import defaults  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import cli_config  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import pending_sort  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import pending_metric_order  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import dataset_metadata  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import notifications  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import feature_sets  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import augmentation_selection  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import evaluation_metrics  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import result_serialization  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import worker_status  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import runtime_planning  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import artifact_context  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.planning import (  # noqa: E402, F401
+    models_for_feature as models_for_feature,  # noqa: F401 - shared runtime namespace dependency
+    FEATURE_SET_WORKER_KEYS,  # shared runtime namespace dependency
+    build_evaluation_plan as build_evaluation_plan,  # noqa: F401 - shared runtime namespace dependency
+    # shared runtime namespace dependency
+    build_feature_process_metadata as build_feature_process_metadata,  # noqa: F401
+    resolve_feature_set_worker_key,  # shared runtime namespace dependency
+    # shared runtime namespace dependency
+    retain_stacking_classifier_plan as retain_stacking_classifier_plan,  # noqa: F401
 )  # Re-export pure evaluation planning utilities.
-from utils.stacking.run_metrics import (  # Generate derived cross-run cache statistics outside stacking.py.
-    write_run_metrics_summary as write_run_metrics_summary,  # Import the utility-owned summary writer.
+
+# Generate derived cross-run cache statistics outside stacking.py.; preserve the lightweight CLI bootstrap;
+# shared runtime namespace dependency
+from utils.stacking.run_metrics import (  # noqa: E402, F401
+    # Import the utility-owned summary writer.; shared runtime namespace dependency
+    write_run_metrics_summary as write_run_metrics_summary,  # noqa: F401
 )
-from utils.execution_identity import (
+from utils.execution_identity import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     assign_execution_id,
     ensure_execution_id,
 )  # For one top-level execution identity shared with workers
-from classifiers.lstm import (
-    extract_lstm_row_metadata as extract_lstm_row_metadata,
-    prepare_lstm_sequence_evaluation_inputs as prepare_lstm_sequence_evaluation_inputs,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from classifiers.lstm import (  # noqa: E402, F401
+    extract_lstm_row_metadata as extract_lstm_row_metadata,  # noqa: F401 - shared runtime namespace dependency
+    # shared runtime namespace dependency
+    prepare_lstm_sequence_evaluation_inputs as prepare_lstm_sequence_evaluation_inputs,  # noqa: F401
 )  # noqa: E402
-from utils.lstm_sequences import (
-    LSTMSequenceMetadataError as LSTMSequenceMetadataError,
-    build_lstm_sequence_windows as build_lstm_sequence_windows,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.lstm_sequences import (  # noqa: E402, F401
+    LSTMSequenceMetadataError as LSTMSequenceMetadataError,  # noqa: F401 - shared runtime namespace dependency
+    build_lstm_sequence_windows as build_lstm_sequence_windows,  # noqa: F401 - shared runtime namespace dependency
 )  # Build verified partition-local LSTM windows.
-from utils.oom_restart import (
-    AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV,
-    build_exact_oom_skip_rule as build_exact_oom_skip_rule,
-    capture_oom_baseline as capture_oom_baseline,
-    oom_kill_delta as oom_kill_delta,
-    recover_launch_command as recover_launch_command,
-    schedule_detached_restart as schedule_detached_restart,
-    transform_command_with_skip_rule as transform_command_with_skip_rule,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.oom_restart import (  # noqa: E402, F401
+    AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV,  # noqa: F401 - shared runtime namespace dependency
+    build_exact_oom_skip_rule as build_exact_oom_skip_rule,  # noqa: F401 - shared runtime namespace dependency
+    capture_oom_baseline as capture_oom_baseline,  # noqa: F401 - shared runtime namespace dependency
+    oom_kill_delta as oom_kill_delta,  # noqa: F401 - shared runtime namespace dependency
+    recover_launch_command as recover_launch_command,  # noqa: F401 - shared runtime namespace dependency
+    schedule_detached_restart as schedule_detached_restart,  # noqa: F401 - shared runtime namespace dependency
+    # shared runtime namespace dependency
+    transform_command_with_skip_rule as transform_command_with_skip_rule,  # noqa: F401
 )  # Import focused OOM restart planning utilities.
-from utils.process_name import (
+from utils.process_name import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     resolve_runtime_process_name,
     set_runtime_process_name,
 )  # Apply optional htop-visible process identities.
-from utils.runtime_registry import (
-    ACTIVE as REGISTRY_ACTIVE,
-    COMPLETED as REGISTRY_COMPLETED,
-    FAILED as REGISTRY_FAILED,
-    RUNTIME_COMBINATION_REGISTRY,
-    SKIPPED as REGISTRY_SKIPPED,
-    STARTING as REGISTRY_STARTING,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.runtime_registry import (  # noqa: E402, F401
+    ACTIVE as REGISTRY_ACTIVE,  # noqa: F401 - shared runtime namespace dependency
+    COMPLETED as REGISTRY_COMPLETED,  # noqa: F401 - shared runtime namespace dependency
+    FAILED as REGISTRY_FAILED,  # noqa: F401 - shared runtime namespace dependency
+    RUNTIME_COMBINATION_REGISTRY,  # shared runtime namespace dependency
+    SKIPPED as REGISTRY_SKIPPED,  # noqa: F401 - shared runtime namespace dependency
+    STARTING as REGISTRY_STARTING,  # noqa: F401 - shared runtime namespace dependency
 )  # Track runtime combination lifecycle in the coordinator.  # noqa: F401 (live domain collaborators)
-from utils.skip_combinations import (
-    apply_only_combination_rules as apply_only_combination_rules,
-    apply_skip_combination_rules as apply_skip_combination_rules,
-    build_alias_lookup,
-    compile_only_combination_rules,
-    compile_skip_combination_rules,
-    filter_models_for_plan_group as filter_models_for_plan_group,
-    format_only_rules_for_info as format_only_rules_for_info,
-    format_only_summary_line as format_only_summary_line,
-    format_skip_rule_match_lines as format_skip_rule_match_lines,
-    format_skip_rules_for_info as format_skip_rules_for_info,
-    format_skip_rules_for_telegram as format_skip_rules_for_telegram,
-    format_skip_summary_line as format_skip_summary_line,
-    normalize_plan_augmentation_ratio as normalize_plan_augmentation_ratio,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.skip_combinations import (  # noqa: E402, F401
+    apply_only_combination_rules as apply_only_combination_rules,  # noqa: F401 - shared runtime namespace dependency
+    apply_skip_combination_rules as apply_skip_combination_rules,  # noqa: F401 - shared runtime namespace dependency
+    build_alias_lookup,  # shared runtime namespace dependency
+    compile_only_combination_rules,  # shared runtime namespace dependency
+    compile_skip_combination_rules,  # shared runtime namespace dependency
+    filter_models_for_plan_group as filter_models_for_plan_group,  # noqa: F401 - shared runtime namespace dependency
+    format_only_rules_for_info as format_only_rules_for_info,  # noqa: F401 - shared runtime namespace dependency
+    format_only_summary_line as format_only_summary_line,  # noqa: F401 - shared runtime namespace dependency
+    format_skip_rule_match_lines as format_skip_rule_match_lines,  # noqa: F401 - shared runtime namespace dependency
+    format_skip_rules_for_info as format_skip_rules_for_info,  # noqa: F401 - shared runtime namespace dependency
+    # shared runtime namespace dependency
+    format_skip_rules_for_telegram as format_skip_rules_for_telegram,  # noqa: F401
+    format_skip_summary_line as format_skip_summary_line,  # noqa: F401 - shared runtime namespace dependency
+    # shared runtime namespace dependency
+    normalize_plan_augmentation_ratio as normalize_plan_augmentation_ratio,  # noqa: F401
 )  # Import reusable combination-rule parsing and plan filtering.
-from utils.telegram_control import (
-    format_skip_ack as format_skip_ack,
-    parse_skip_command as parse_skip_command,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.telegram_control import (  # noqa: E402, F401
+    format_skip_ack as format_skip_ack,  # noqa: F401 - shared runtime namespace dependency
+    parse_skip_command as parse_skip_command,  # noqa: F401 - shared runtime namespace dependency
 )  # Parse strict Telegram runtime control commands.
 
 
@@ -397,7 +565,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Global Configuration Container:
-CONFIG = {}  # Will be initialized by initialize_config() - holds all runtime settings
+CONFIG: dict[str, Any] = {}  # Will be initialized by initialize_config() - holds all runtime settings
 
 # Telegram Bot Setup:
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
@@ -523,7 +691,7 @@ def normalize_result_feature_metadata(row: dict) -> dict:
         features = feature_columns_without_lstm_metadata(parsed)  # Exclude only the two reserved LSTM metadata names.
         if len(features) == len(parsed):  # Avoid rewriting unaffected historical feature fields.
             continue  # Preserve original field representation.
-        reported_count = normalized.get("n_features")  # Read the historical measured feature count.
+        reported_count: Any = normalized.get("n_features")  # Read the historical measured feature count.
         try:  # Require a trustworthy count before rewriting an existing completed result.
             numeric_count = int(reported_count)  # Interpret the count without changing it.
         except (ValueError, TypeError, OverflowError):  # Leave ambiguous historical rows unchanged.
@@ -689,7 +857,8 @@ def log_training_phase(
     :param classifier_name: Classifier identity shown in progress output.
     :param phase: Lifecycle phase name.
     :param status: Current phase status.
-    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+        combination.
     :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
     :return: None.
     """
@@ -741,7 +910,8 @@ def build_training_progress(
     :param unit_label: Public training-unit label when available.
     :param heartbeat: Whether to emit low-frequency active heartbeats.
     :param config: Configuration dictionary using global CONFIG when None.
-    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+        combination.
     :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
     :param eta_callback: Optional callback receiving the first emitted nonfinal ETA label.
     :param estimated_total_seconds: Optional historical total duration for heartbeat-only ETA.
@@ -767,9 +937,12 @@ def build_training_progress(
         interval_minutes * 60.0
     )  # Convert minutes to seconds once before entering the seconds-based timing implementation.
     resource_sampler = WorkerResourceSampler()
-    resource_suffix_callback = lambda: (
-        f"{active_workers_callback() if active_workers_callback is not None else ''}{format_training_resource_suffix(resource_sampler.sample(), allow_worker_cpu=True)}"
-    )  # Read active worker count and already-collected resource data for progress rows.
+
+    def resource_suffix_callback():
+        return f"{active_workers_callback() if active_workers_callback is not None else ''}{
+                format_training_resource_suffix(resource_sampler.sample(), allow_worker_cpu=True)
+            }"  # Read active worker count and already-collected resource data for progress rows.
+
     return TrainingProgress(
         feature_set,
         classifier_name,
@@ -2098,9 +2271,8 @@ def migrate_experiment_result_files_for_startup(
     )
 
 
-FEATURE_PROCESS_START_METHOD = (  # Select clean-interpreter feature workers without inheriting initialized native thread pools
-    "spawn"
-)
+# Select clean-interpreter feature workers without inheriting initialized native thread pools
+FEATURE_PROCESS_START_METHOD = "spawn"
 FEATURE_PROCESS_STATUS_FIELDS = (
     "total",
     "cached",
@@ -2569,7 +2741,8 @@ def set_threads_limit_based_on_ram(config=None):
         )  # Force n_jobs to 1 when RAM-constrained or low_memory is active to prevent OOM during parallel model fitting
         config.setdefault("evaluation", {})[
             "n_jobs"
-        ] = effective_n_jobs  # Write effective n_jobs back into config so all downstream model instantiation respects the safe value
+            # Write effective n_jobs back into config so all downstream model instantiation respects the safe value
+        ] = effective_n_jobs
 
         if effective_n_jobs != current_n_jobs:  # Verify if n_jobs was actually changed to issue a visible diagnostic
             reason = (
@@ -3238,7 +3411,8 @@ def extract_attack_label_from_path(file_path):
 
 def concat_files_into_combined_files_df(processed_files_with_labels, common_features_list, attack_types_set, config):
     """
-    Align each processed file to the common feature set, assign attack type labels, concatenate into a single DataFrame, and clean infinite/NaN values.
+    Align each processed file to the common feature set, assign attack type labels, concatenate into a single DataFrame,
+    and clean infinite/NaN values.
 
     :param processed_files_with_labels: List of tuples (file_path, df_clean, target_col, feat_cols, attack_label).
     :param common_features_list: Sorted list of feature column names shared across all files.
@@ -3258,7 +3432,9 @@ def concat_files_into_combined_files_df(processed_files_with_labels, common_feat
     ):  # Iterate over processed files with index
         df_subset = df_clean[common_features_list].copy(
             deep=False
-        )  # Own the column container without duplicating numeric buffers; only metadata/target columns are assigned below.
+            # Own the column container without duplicating numeric buffers; only metadata/target columns are
+            # assigned below.
+        )
         df_subset[LSTM_SOURCE_FILE_COLUMN] = str(f)  # Preserve source-file grouping for later verified LSTM windows.
         df_subset[LSTM_ROW_ORDER_COLUMN] = (
             df_clean.index.to_numpy(copy=False)
@@ -3389,11 +3565,13 @@ def compute_common_features_across_files(processed_files_with_labels, config):
 
 def process_files_and_extract_labels(files_list, config):
     """
-    Process each dataset file, extract its attack type label, and accumulate results into a list suitable for combined files evaluation.
+    Process each dataset file, extract its attack type label, and accumulate results into a list suitable for combined
+    files evaluation.
 
     :param files_list: List of dataset CSV file paths to process.
     :param config: Configuration dictionary passed through to processing helpers.
-    :return: Tuple of (processed_files_with_labels, attack_types_set) on success, or None when no files could be processed.
+    :return: Tuple of (processed_files_with_labels, attack_types_set) on success, or None when no files could be
+        processed.
     """
 
     processed_files_with_labels = []  # Initialize list for processed file data with attack labels
@@ -4439,7 +4617,7 @@ def apply_zebra_style(df):
     try:
 
         return dataframe_reporting.style_frame(df, zebra)
-    except Exception as e:  # If styling fails
+    except Exception:  # If styling fails
         raise  # Propagate exception without swallowing
 
 
@@ -4682,7 +4860,9 @@ def find_parent_feature_file(file_dir, filename, config=None):
 
 
 def find_dataset_level_feature_file(file_path, filename, config=None):
-    """Delegate to :func:`feature_artifact_loading.find_dataset_level_feature_file` using the active domain dependencies."""
+    """
+    Delegate to :func:`feature_artifact_loading.find_dataset_level_feature_file` using the active domain dependencies.
+    """
     return feature_artifact_loading.find_dataset_level_feature_file(
         file_path,
         filename,
@@ -4702,7 +4882,10 @@ def find_feature_file(file_path, filename, config=None):
 
 
 def extract_genetic_algorithm_features(file_path, config=None):
-    """Delegate to :func:`feature_artifact_loading.extract_genetic_algorithm_features` using the active domain dependencies."""
+    """
+    Delegate to :func:`feature_artifact_loading.extract_genetic_algorithm_features` using the active domain
+    dependencies.
+    """
     return feature_artifact_loading.extract_genetic_algorithm_features(
         file_path,
         config,
@@ -4711,7 +4894,10 @@ def extract_genetic_algorithm_features(file_path, config=None):
 
 
 def extract_principal_component_analysis_features(file_path, config=None):
-    """Delegate to :func:`feature_artifact_loading.extract_principal_component_analysis_features` using the active domain dependencies."""
+    """
+    Delegate to :func:`feature_artifact_loading.extract_principal_component_analysis_features` using the active domain
+    dependencies.
+    """
     return feature_artifact_loading.extract_principal_component_analysis_features(
         file_path,
         config,
@@ -4720,7 +4906,10 @@ def extract_principal_component_analysis_features(file_path, config=None):
 
 
 def extract_recursive_feature_elimination_features(file_path, config=None):
-    """Delegate to :func:`feature_artifact_loading.extract_recursive_feature_elimination_features` using the active domain dependencies."""
+    """
+    Delegate to :func:`feature_artifact_loading.extract_recursive_feature_elimination_features` using the active domain
+    dependencies.
+    """
     return feature_artifact_loading.extract_recursive_feature_elimination_features(
         file_path,
         config,
@@ -4729,7 +4918,9 @@ def extract_recursive_feature_elimination_features(file_path, config=None):
 
 
 def extract_extra_trees_features(file_path: str, config: Optional[dict] = None) -> Optional[List[str]]:
-    """Delegate to :func:`feature_artifact_loading.extract_extra_trees_features` using the active domain dependencies."""
+    """
+    Delegate to :func:`feature_artifact_loading.extract_extra_trees_features` using the active domain dependencies.
+    """
     return feature_artifact_loading.extract_extra_trees_features(
         file_path,
         config,
@@ -4738,7 +4929,9 @@ def extract_extra_trees_features(file_path: str, config: Optional[dict] = None) 
 
 
 def load_feature_selection_results(file_path, config=None):
-    """Delegate to :func:`feature_artifact_loading.load_feature_selection_results` using the active domain dependencies."""
+    """
+    Delegate to :func:`feature_artifact_loading.load_feature_selection_results` using the active domain dependencies.
+    """
     return feature_artifact_loading.load_feature_selection_results(
         file_path,
         config,
@@ -5155,12 +5348,8 @@ def get_models(config=None):
             k: v for k, v in models.items() if k in unique_classifiers
         }  # Retain only classifiers whose names appear in the filter list
 
-        enabled_names = list(filtered_models.keys())  # Collect names of enabled classifiers for logging
-        disabled_names = [
-            k for k in models if k not in filtered_models
-        ]  # Collect names of disabled classifiers for logging
-
-        return filtered_models  # Return filtered models dictionary, may be empty if all names were invalid or list was empty
+        # Return filtered models dictionary, may be empty if all names were invalid or list was empty
+        return filtered_models
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -5195,7 +5384,7 @@ def filter_matching_hyperparams(df: pd.DataFrame, csv_path: str, config: dict) -
             str(resolve_dataset_root_path(str(runtime_path)))
         )  # Normalize the representative file to its complete dataset-directory path.
 
-        normalized_artifact_paths = (
+        normalized_artifact_paths: list[str | None] = (
             []
         )  # Store comparison-only paths without modifying the dataframe's raw dataset_path values.
         for raw_dataset_path in df["dataset_path"]:  # Normalize each artifact dataset directory deterministically.
@@ -5517,9 +5706,9 @@ def build_optimized_hyperparameter_models(file_path: str, config: Optional[dict]
     if config is None:  # Use global configuration when no configuration is provided.
         config = CONFIG  # Assign the global configuration reference.
 
-    optimized_models = {}  # Accumulate classifiers with valid optimized parameters.
+    optimized_models: dict[str, Any] = {}  # Accumulate classifiers with valid optimized parameters.
     config.setdefault("stacking", {})["legacy_hpo_sources"] = {}
-    optimized_params = {}  # Accumulate applied parameter dictionaries by classifier.
+    optimized_params: dict[str, dict] = {}  # Accumulate applied parameter dictionaries by classifier.
     active_models = get_models(config=config)  # Resolve enabled classifiers through the existing filtering logic.
     hp_results_raw = extract_hyperparameter_optimization_results(
         file_path, config=config
@@ -6112,7 +6301,10 @@ def get_array_nbytes(array: Any) -> int:
 
 
 def resolve_feature_source_spill_base_directory(file: str, config: Optional[dict] = None) -> Path:
-    """Delegate to :func:`memory_lifecycle.resolve_feature_source_spill_base_directory` using the active domain dependencies."""
+    """
+    Delegate to :func:`memory_lifecycle.resolve_feature_source_spill_base_directory` using the active domain
+    dependencies.
+    """
     return memory_lifecycle.resolve_feature_source_spill_base_directory(
         file,
         config,
@@ -6121,7 +6313,9 @@ def resolve_feature_source_spill_base_directory(file: str, config: Optional[dict
 
 
 def cleanup_stale_feature_source_directories(base_directory: Path, config: Optional[dict] = None) -> None:
-    """Delegate to :func:`memory_lifecycle.cleanup_stale_feature_source_directories` using the active domain dependencies."""
+    """
+    Delegate to :func:`memory_lifecycle.cleanup_stale_feature_source_directories` using the active domain dependencies.
+    """
     return memory_lifecycle.cleanup_stale_feature_source_directories(
         base_directory,
         config,
@@ -6168,7 +6362,10 @@ def maybe_spill_feature_source_arrays(feature_source_arrays: dict, file: str, co
 
 
 def cleanup_tracked_feature_source_directories(config: Optional[dict] = None) -> None:
-    """Delegate to :func:`memory_lifecycle.cleanup_tracked_feature_source_directories` using the active domain dependencies."""
+    """
+    Delegate to :func:`memory_lifecycle.cleanup_tracked_feature_source_directories` using the active domain
+    dependencies.
+    """
     return memory_lifecycle.cleanup_tracked_feature_source_directories(
         config,
         _runtime=sys.modules[__name__],
@@ -6534,7 +6731,9 @@ def evaluate_individual_classifier(
     previous_run_duration_label: str = "unavailable",
     eta_pending_run_experiments_label: str = "unavailable",
     class_labels: Optional[Any] = None,
-):  # Evaluate one classifier with watcher metadata, RAM statistics, optional bounded predictions, and cooperative cancellation
+    # Evaluate one classifier with watcher metadata, RAM statistics, optional bounded predictions, and cooperative
+    # cancellation
+):
     """Delegate to :func:`individual_evaluation.evaluate_individual_classifier` using the active domain dependencies."""
     _owned_model = [model]
     del model
@@ -6808,7 +7007,7 @@ def get_explainability_dataset_label(input_path: str, execution_mode: str, confi
         else:
             label = p.stem  # Single-file mode: use filename stem as label.
         return label  # Return assembled label.
-    except Exception as e:
+    except Exception:
         return Path(input_path).stem  # Fallback to stem on unexpected errors.
 
 
@@ -6979,7 +7178,6 @@ def run_explainability_process(
     """
 
     global CONFIG  # Allow the child process to reuse the standard CONFIG fallback.
-    global logger  # Allow child logger initialization to update the module logger.
     retention_lock = None
     try:  # Initialize child-side runtime state before reporting startup.
         retention_lock = acquire_model_retention_session_lock(exclusive=False)
@@ -7551,8 +7749,8 @@ def result_file_schema_is_current(
     """
 
     try:  # Read only the header row without touching persisted values.
-        columns = pd.read_csv(file_path, nrows=0).columns  # Read persisted header names.
-        columns = columns.str.strip().tolist()  # Normalize header names.
+        header = pd.read_csv(file_path, nrows=0).columns  # Read persisted header names.
+        columns = header.str.strip().tolist()  # Normalize header names.
         legacy_columns = {"precision", "recall", "f1_score"}  # Identify obsolete aggregate metric columns.
         if legacy_columns.intersection(columns):  # Reject persisted legacy metric names.
             return False  # Require persisted canonical names only.
@@ -8042,7 +8240,9 @@ def build_resume_cache_key(
     :return: Hashable tuple uniquely identifying the evaluation unit across all dimensions
     """
 
-    try:  # Build a deterministic cache key tuple from all relevant dimensions, using JSON serialization for complex fields to ensure hashability and uniqueness
+    # Build a deterministic cache key tuple from all relevant dimensions, using JSON serialization for complex fields to
+    # ensure hashability and uniqueness
+    try:
         attack_key = (
             json.dumps(sorted(str(a) for a in attack_types_combined), sort_keys=True)
             if attack_types_combined
@@ -8977,7 +9177,8 @@ def build_classifier_result_entry(
     :param n_features: Number of features used
     :param n_samples_train: Number of training samples
     :param n_samples_test: Number of test samples
-    :param metrics_tuple: Tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed, predictions) with macro and per-class F1 appended.
+    :param metrics_tuple: Tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR,
+        elapsed, predictions) with macro and per-class F1 appended.
     :param subset_feature_names: List of feature names used
     :param hyperparams_map: Dictionary mapping model names to hyperparameters
     :param effective_hyperparameters: Effective parameters read from the estimator evaluated for this row
@@ -9123,7 +9324,8 @@ def find_metric_comparison_baselines(task: dict, cache_dict: dict) -> list:
                 continue
             f1 = resolve_result_metric_float(entry, "weighted_f1_score")
             try:
-                seconds = float(entry.get("elapsed_time_s"))
+                raw_seconds: Any = entry.get("elapsed_time_s")
+                seconds = float(raw_seconds)
             except (TypeError, ValueError):
                 seconds = float("nan")
             if f1 is None or not math.isfinite(seconds) or seconds < 0:
@@ -9152,7 +9354,7 @@ def format_metric_comparison_suffix(f1: Any, seconds: Any, baselines: Any) -> st
     return f" ({'; '.join(comparisons)})" if comparisons else ""
 
 
-def resolve_result_metric_float(result_entry: dict, metric_name: str) -> Optional[float]:
+def resolve_result_metric_float(result_entry: Mapping | pd.Series, metric_name: str) -> Optional[float]:
     """
     Resolve one finite numeric metric from a result entry.
 
@@ -9952,6 +10154,7 @@ def load_classification_report_recovery(report_path: Path, class_order: List[str
     :return: Macro F1, deterministic per-class JSON, and comparable aggregate fingerprint.
     """
 
+    report: dict[str, Any]
     if report_path.suffix.lower() == ".json":  # Parse preferred lossless JSON report.
         report = load_exact_artifact_json(report_path)  # Load strict report object.
         if not isinstance(report, dict):  # Require sklearn report mapping.
@@ -9961,7 +10164,7 @@ def load_classification_report_recovery(report_path: Path, class_order: List[str
         report_frame.index = report_frame.index.map(str)  # Normalize class label text.
         if report_frame.index.has_duplicates:  # Reject ambiguous class or aggregate rows.
             raise ValueError("classification_report.csv contains duplicate labels")  # Prevent silent row selection.
-        report = report_frame.to_dict(orient="index")  # Convert CSV rows to report mapping.
+        report = cast(dict[str, Any], report_frame.to_dict(orient="index"))  # Index labels were normalized to str.
         if "accuracy" in report:  # Restore sklearn JSON scalar shape from tabular expansion.
             report["accuracy"] = report["accuracy"].get("f1-score")  # Use persisted accuracy scalar.
 
@@ -11050,7 +11253,9 @@ def register_known_best_result(result_entry: dict) -> None:
 def initialize_new_best_result_state(
     reference_path: str, cache_dict: Optional[dict], config: Optional[dict] = None
 ) -> None:
-    """Delegate to :func:`notification_coordinator.initialize_new_best_result_state` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.initialize_new_best_result_state` using the active domain dependencies.
+    """
     return notification_coordinator.initialize_new_best_result_state(
         reference_path,
         cache_dict,
@@ -11067,7 +11272,10 @@ def notify_new_best_result_if_applicable(
     cache_ref_file: Optional[str] = None,
     config: Optional[dict] = None,
 ) -> bool:  # Compare through existing semantics and optionally persist exact evaluation evidence.
-    """Delegate to :func:`notification_coordinator.notify_new_best_result_if_applicable` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.notify_new_best_result_if_applicable` using the active domain
+    dependencies.
+    """
     return notification_coordinator.notify_new_best_result_if_applicable(
         result_entry,
         y_true,
@@ -11082,7 +11290,10 @@ def notify_new_best_result_if_applicable(
 def build_feature_process_notification_result(
     result_entry: dict,
 ) -> dict:  # Reduce one persisted result to small Telegram fields
-    """Delegate to :func:`notification_coordinator.build_feature_process_notification_result` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.build_feature_process_notification_result` using the active domain
+    dependencies.
+    """
     return notification_coordinator.build_feature_process_notification_result(
         result_entry,
         _runtime=sys.modules[__name__],
@@ -11102,7 +11313,9 @@ def describe_process_exit_signal(
 def capture_stacking_resource_diagnostics(
     context: Optional[dict] = None,
 ) -> dict:  # Capture failure-time memory, swap, process, and cgroup facts
-    """Delegate to :func:`runtime_recovery.capture_stacking_resource_diagnostics` using the active domain dependencies."""
+    """
+    Delegate to :func:`runtime_recovery.capture_stacking_resource_diagnostics` using the active domain dependencies.
+    """
     return runtime_recovery.capture_stacking_resource_diagnostics(
         context,
         _runtime=sys.modules[__name__],
@@ -11175,7 +11388,10 @@ def report_stacking_execution_failure(
 def build_feature_process_training_start_message(
     task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None
 ) -> str:  # Build one classifier training-start Telegram message.
-    """Delegate to :func:`notification_coordinator.build_feature_process_training_start_message` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.build_feature_process_training_start_message` using the active domain
+    dependencies.
+    """
     return notification_coordinator.build_feature_process_training_start_message(
         task,
         dynamic_total,
@@ -11188,7 +11404,10 @@ def build_feature_process_training_start_message(
 def build_feature_process_training_eta_message(
     task: dict, dynamic_total: int, eta_label: str, resource_snapshot: Optional[dict] = None
 ) -> str:  # Build one classifier training-ETA Telegram message
-    """Delegate to :func:`notification_coordinator.build_feature_process_training_eta_message` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.build_feature_process_training_eta_message` using the active domain
+    dependencies.
+    """
     return notification_coordinator.build_feature_process_training_eta_message(
         task,
         dynamic_total,
@@ -11206,7 +11425,10 @@ def send_feature_process_training_start_notification(
     training_start_unavailable_global_ids: set,
     notification_acknowledgements: dict,
 ) -> bool:  # Send one coordinator-owned classifier training-start notification
-    """Delegate to :func:`notification_coordinator.send_feature_process_training_start_notification` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.send_feature_process_training_start_notification` using the active
+    domain dependencies.
+    """
     return notification_coordinator.send_feature_process_training_start_notification(
         status,
         tasks_by_global_id,
@@ -11225,7 +11447,10 @@ def send_feature_process_training_eta_notification(
     notified_training_eta_global_ids: set,
     training_start_unavailable_global_ids: set,
 ) -> bool:  # Send one coordinator-owned classifier training-ETA notification
-    """Delegate to :func:`notification_coordinator.send_feature_process_training_eta_notification` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.send_feature_process_training_eta_notification` using the active domain
+    dependencies.
+    """
     return notification_coordinator.send_feature_process_training_eta_notification(
         status,
         tasks_by_global_id,
@@ -11244,7 +11469,10 @@ def send_feature_process_result_notification(
     notified_global_ids: set,
     new_best_decision: Any = None,
 ) -> bool:  # Send one coordinator-owned result notification and publish its best-result decision.
-    """Delegate to :func:`notification_coordinator.send_feature_process_result_notification` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.send_feature_process_result_notification` using the active domain
+    dependencies.
+    """
     return notification_coordinator.send_feature_process_result_notification(
         task,
         result_entry,
@@ -11264,7 +11492,10 @@ def handle_feature_process_result_notification(
     notification_acknowledgements: dict,
     new_best_decisions: Optional[dict] = None,
 ) -> bool:  # Handle one small worker result event and return authoritative best state.
-    """Delegate to :func:`notification_coordinator.handle_feature_process_result_notification` using the active domain dependencies."""
+    """
+    Delegate to :func:`notification_coordinator.handle_feature_process_result_notification` using the active domain
+    dependencies.
+    """
     return notification_coordinator.handle_feature_process_result_notification(
         status,
         tasks_by_global_id,
@@ -11293,7 +11524,8 @@ def submit_classifier_evaluations_to_pool(
     hyperparameters_enabled=False,
 ):
     """
-    Submit each individual classifier to the thread pool executor and return the futures map alongside the updated combination counter.
+    Submit each individual classifier to the thread pool executor and return the futures map alongside the updated
+    combination counter.
 
     :param executor: Active ThreadPoolExecutor instance to submit evaluation tasks to.
     :param individual_models: Dictionary mapping model names to model instances.
@@ -11307,7 +11539,8 @@ def submit_classifier_evaluations_to_pool(
     :param scaler: Fitted scaler for dataset preprocessing.
     :param subset_feature_names: List of feature names for the current subset.
     :param total_steps: Total number of evaluation steps for Telegram progress messages.
-    :return: Tuple of (future_to_model, current_combination) where future_to_model maps each submitted future to its (model_name, model_class, combination_index) metadata.
+    :return: Tuple of (future_to_model, current_combination) where future_to_model maps each submitted future to its
+        (model_name, model_class, combination_index) metadata.
     """
 
     future_to_model = {}  # Map futures to (model_name, model_class, combination_index)
@@ -11359,7 +11592,8 @@ def collect_classifier_results_from_futures(
     config,
 ):
     """
-    Collect results from completed classifier futures, build standardized result entries, and optionally run explainability for each model.
+    Collect results from completed classifier futures, build standardized result entries, and optionally run
+    explainability for each model.
 
     :param future_to_model: Dictionary mapping futures to (model_name, model_class, combination_index) metadata.
     :param individual_models: Dictionary mapping model names to model instances, used for explainability retrieval.
@@ -11368,7 +11602,8 @@ def collect_classifier_results_from_futures(
     :param X_train_n_cols: Number of training columns used for result entry metadata.
     :param file: Path to the dataset file for result metadata and explainability output.
     :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files').
-    :param attack_types_combined: List of attack types for combined files evaluation, or None for separate files evaluation.
+    :param attack_types_combined: List of attack types for combined files evaluation, or None for separate files
+        evaluation.
     :param data_source_label: Label identifying the data source for result traceability.
     :param experiment_id: Unique experiment identifier for traceability.
     :param experiment_mode: Experiment mode string ('original_only' or 'original_training_augmented_testing').
@@ -11771,12 +12006,15 @@ def convert_subset_to_dataframes(X_train_subset, X_test_subset, subset_feature_n
 
 def initialize_evaluation_run_state(base_models, feature_sets, data_source_label, stacking_enabled=True):
     """
-    Build the individual model map, compute total evaluation steps, create the progress bar, and initialize result containers.
+    Build the individual model map, compute total evaluation steps, create the progress bar, and initialize result
+    containers.
 
     :param base_models: Dictionary of base model name to model instance pairs used for individual evaluation.
-    :param feature_sets: Ordered dictionary of feature set name to (X_train_subset, X_test_subset, feature_names) tuples.
+    :param feature_sets: Ordered dictionary of feature set name to (X_train_subset, X_test_subset, feature_names)
+        tuples.
     :param data_source_label: String label for the current data source displayed in the progress bar description.
-    :return: Tuple of (individual_models, total_steps, progress_bar, all_results, current_combination) ready for the evaluation loop.
+    :return: Tuple of (individual_models, total_steps, progress_bar, all_results, current_combination) ready for the
+        evaluation loop.
     """
 
     individual_models = {
@@ -11919,7 +12157,8 @@ def evaluate_on_dataset(
     source_files=None,  # Preserve ordered dataset provenance for PCA cache validation.
     artifact_recovery_target=None,
     feature_mode_name=None,
-    extra_trees_selected_features=None,  # Preserve optional Extra Trees feature selection artifact without breaking legacy positional calls.
+    # Preserve optional Extra Trees feature selection artifact without breaking legacy positional calls.
+    extra_trees_selected_features=None,
     planned_classifier_names=None,  # Restrict sequential skip-filtered groups to exact eligible classifiers.
     prepared_original_splits=None,  # Private run-local split owner for normal sequential combined evaluation only.
 ):
@@ -12191,7 +12430,8 @@ def extract_metrics_from_result(result):
     Extracts metrics from a result dictionary into a list.
 
     :param result: Result dictionary containing metric keys
-    :return: List preserving accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, and elapsed time before appended macro and per-class F1.
+    :return: List preserving accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, and elapsed time
+        before appended macro and per-class F1.
     """
 
     try:
@@ -12620,7 +12860,9 @@ def run_combined_files_augmentation_ratio_experiment(
     dataset_name,
     config=None,
 ):  # Run one combined-files augmented ratio
-    """Delegate to :func:`combined_orchestration.run_combined_files_augmentation_ratio_experiment` with the active runtime."""
+    """
+    Delegate to :func:`combined_orchestration.run_combined_files_augmentation_ratio_experiment` with the active runtime.
+    """
     return combined_orchestration.run_combined_files_augmentation_ratio_experiment(
         reference_file,
         combined_files_df,
@@ -12644,7 +12886,8 @@ def run_combined_files_augmentation_ratio_experiment(
 
 def print_combined_files_augmentation_header(augmentation_ratios):
     """
-    Prints the formatted header block announcing ratio-based data augmentation experiments for combined files evaluation mode.
+    Prints the formatted header block announcing ratio-based data augmentation experiments for combined files evaluation
+    mode.
 
     :param augmentation_ratios: List of augmentation ratio floats to be evaluated
     :return: None
@@ -12732,7 +12975,9 @@ def process_combined_files_augmentation_testing(
     config=None,
     extra_trees_selected_features=None,
 ):  # Process combined-files augmentation with every selected-feature artifact available.
-    """Delegate to :func:`combined_orchestration.process_combined_files_augmentation_testing` with the active runtime."""
+    """
+    Delegate to :func:`combined_orchestration.process_combined_files_augmentation_testing` with the active runtime.
+    """
     return combined_orchestration.process_combined_files_augmentation_testing(
         reference_file,
         original_files_list,
@@ -12774,7 +13019,7 @@ def compute_class_distribution(combined_df: pd.DataFrame, target_col: str) -> Li
             (str(label), int(count), (int(count) / total_samples) * 100) for label, count in counts_sorted.items()
         ]  # Build list of (label, count, percentage) tuples
         return distribution  # Return the structured distribution result
-    except Exception as e:  # On exception, propagate for outer handlers to log and notify
+    except Exception:  # On exception, propagate for outer handlers to log and notify
         raise
 
 
@@ -12783,7 +13028,7 @@ def order_sequential_combined_tasks_by_runtime(
 ) -> List[tuple]:
     """Reorder classifiers inside canonical feature/HP/ratio groups only."""
 
-    sort_groups = {}
+    sort_groups: dict[tuple[str, bool, float | None], list[dict]] = {}
     for task in sort_tasks:
         group_key = (task["feature_set"], task["hyperparameters_enabled"], task["augmentation_ratio"])
         sort_groups.setdefault(group_key, []).append(task)
@@ -13300,8 +13545,9 @@ def build_previous_run_duration_seconds_by_task(
             if duration_seconds is None:  # Ignore missing or invalid historical timings.
                 continue  # Move to next task.
             global_id = task["global_id"]  # Reuse existing task identity for label storage.
-            if duration_seconds_by_task[global_id] is None or duration_seconds > float(
-                duration_seconds_by_task[global_id]
+            previous_duration = duration_seconds_by_task[global_id]
+            if previous_duration is None or duration_seconds > float(
+                previous_duration
             ):  # Keep longest valid historical duration.
                 duration_seconds_by_task[global_id] = (
                     duration_seconds  # Store conservative historical duration reference.
@@ -13628,9 +13874,9 @@ def build_feature_process_result_runtime_identity(
         if not isinstance(features_list, list):  # Require ordered feature metadata for exact comparable history.
             return None  # Skip exact-shape identity without ordered features.
         return runtime_identity + (
-            int(result_entry.get("n_features")),
-            int(result_entry.get("n_samples_train")),
-            int(result_entry.get("n_samples_test")),
+            int(result_entry["n_features"]),
+            int(result_entry["n_samples_train"]),
+            int(result_entry["n_samples_test"]),
             tuple(str(name) for name in features_list),
         )  # Add shape and feature order for exact comparable history.
     except Exception:  # Treat incomplete cache metadata as unusable for runtime ordering.
@@ -14126,7 +14372,8 @@ def load_feature_process_ratio_frame_data(
             raise RuntimeError(
                 f"Failed to load augmented data for ratio {ratio}"
             )  # Surface ratio-specific loading failure
-        sampled_df = augmented_df  # Retain every cleaned synthetic row for class-proportional selection after the original split.
+        # Retain every cleaned synthetic row for class-proportional selection after the original split.
+        sampled_df = augmented_df
         source_codes = np.zeros(len(sampled_df), dtype=np.int64)  # Encode the single augmented file as source zero.
         row_orders = sampled_df.index.to_numpy(
             dtype=np.int64, copy=True
@@ -14218,7 +14465,10 @@ def cleanup_feature_process_ratio_data(
 def build_feature_process_augmented_training_data(
     task: dict, process_payload: dict, resources: dict, ratio_data: dict
 ) -> dict:
-    """Delegate to :func:`experiment_transaction.build_feature_process_augmented_training_data` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.build_feature_process_augmented_training_data` using the active domain
+    dependencies.
+    """
     return experiment_transaction.build_feature_process_augmented_training_data(
         task,
         process_payload,
@@ -14229,7 +14479,10 @@ def build_feature_process_augmented_training_data(
 
 
 def cleanup_feature_process_augmented_training_data(training_data: Optional[dict]) -> None:
-    """Delegate to :func:`experiment_transaction.cleanup_feature_process_augmented_training_data` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.cleanup_feature_process_augmented_training_data` using the active domain
+    dependencies.
+    """
     return experiment_transaction.cleanup_feature_process_augmented_training_data(
         training_data,
         _runtime=sys.modules[__name__],
@@ -14450,7 +14703,9 @@ def evaluate_feature_process_augmented_training_task(
     status_state: dict,
     status_queue: Any,
 ) -> Tuple[dict, Any, Any, Any]:
-    """Delegate to :func:`classifier_execution.evaluate_feature_process_augmented_training_task` with the active runtime."""
+    """
+    Delegate to :func:`classifier_execution.evaluate_feature_process_augmented_training_task` with the active runtime.
+    """
     return classifier_execution.evaluate_feature_process_augmented_training_task(
         task,
         process_payload,
@@ -14467,7 +14722,10 @@ def evaluate_feature_process_augmented_training_task(
 def ensure_feature_process_original_model_artifact(
     task: dict, process_payload: dict, model_prototype: Any, status_state: dict, status_queue: Any
 ) -> None:
-    """Delegate to :func:`experiment_transaction.ensure_feature_process_original_model_artifact` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.ensure_feature_process_original_model_artifact` using the active domain
+    dependencies.
+    """
     return experiment_transaction.ensure_feature_process_original_model_artifact(
         task,
         process_payload,
@@ -14487,7 +14745,10 @@ def predict_feature_process_augmented_lstm(
     prediction_rows: int,
     model_feature_indices: Optional[List[int]],
 ) -> Tuple[np.ndarray, np.ndarray, float, float]:
-    """Delegate to :func:`experiment_transaction.predict_feature_process_augmented_lstm` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.predict_feature_process_augmented_lstm` using the active domain
+    dependencies.
+    """
     return experiment_transaction.predict_feature_process_augmented_lstm(
         task,
         process_payload,
@@ -14518,7 +14779,9 @@ def evaluate_feature_process_augmented_task(
 def reload_feature_process_task_cache(
     task: dict, process_payload: dict, model_prototype: Any
 ) -> Tuple[Optional[dict], dict]:  # Perform final cache validation immediately before data loading or fitting
-    """Delegate to :func:`experiment_transaction.reload_feature_process_task_cache` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.reload_feature_process_task_cache` using the active domain dependencies.
+    """
     return experiment_transaction.reload_feature_process_task_cache(
         task,
         process_payload,
@@ -14530,7 +14793,10 @@ def reload_feature_process_task_cache(
 def acquire_feature_process_combination_lock(
     task: dict, process_payload: dict
 ) -> Any:  # Serialize one complete combination across independent coordinators
-    """Delegate to :func:`experiment_transaction.acquire_feature_process_combination_lock` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.acquire_feature_process_combination_lock` using the active domain
+    dependencies.
+    """
     return experiment_transaction.acquire_feature_process_combination_lock(
         task,
         process_payload,
@@ -14541,7 +14807,10 @@ def acquire_feature_process_combination_lock(
 def publish_feature_process_result_event(
     task: dict, process_payload: dict, result_entry: dict, event: str, status_queue: Any
 ) -> None:  # Publish one persisted result without blocking feature-queue progress
-    """Delegate to :func:`experiment_transaction.publish_feature_process_result_event` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.publish_feature_process_result_event` using the active domain
+    dependencies.
+    """
     return experiment_transaction.publish_feature_process_result_event(
         task,
         process_payload,
@@ -14750,7 +15019,9 @@ def await_feature_process_new_best_decision(
 
 
 def feature_process_active_cancel_supported(task: dict) -> bool:
-    """Delegate to :func:`runtime_recovery.feature_process_active_cancel_supported` using the active domain dependencies."""
+    """
+    Delegate to :func:`runtime_recovery.feature_process_active_cancel_supported` using the active domain dependencies.
+    """
     return runtime_recovery.feature_process_active_cancel_supported(
         task,
         _runtime=sys.modules[__name__],
@@ -14769,7 +15040,10 @@ def resolve_runtime_skip_command_target(command: Any, execution_id: str) -> Tupl
 def handle_feature_process_runtime_skip_message(
     message: dict, execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None
 ) -> None:
-    """Delegate to :func:`runtime_recovery.handle_feature_process_runtime_skip_message` using the active domain dependencies."""
+    """
+    Delegate to :func:`runtime_recovery.handle_feature_process_runtime_skip_message` using the active domain
+    dependencies.
+    """
     return runtime_recovery.handle_feature_process_runtime_skip_message(
         message,
         execution_id,
@@ -14782,7 +15056,10 @@ def handle_feature_process_runtime_skip_message(
 def drain_feature_process_runtime_skip_messages(
     execution_id: str, skip_state: dict, active_cancel_global_ids: Optional[set] = None
 ) -> None:
-    """Delegate to :func:`runtime_recovery.drain_feature_process_runtime_skip_messages` using the active domain dependencies."""
+    """
+    Delegate to :func:`runtime_recovery.drain_feature_process_runtime_skip_messages` using the active domain
+    dependencies.
+    """
     return runtime_recovery.drain_feature_process_runtime_skip_messages(
         execution_id,
         skip_state,
@@ -14968,7 +15245,9 @@ def execute_feature_set_processes(
 def collect_feature_process_results(
     tasks: List[dict], process_payload: dict
 ) -> Tuple[List[dict], List[dict]]:  # Reload every final result in original global order and build comparisons
-    """Delegate to :func:`experiment_transaction.collect_feature_process_results` using the active domain dependencies."""
+    """
+    Delegate to :func:`experiment_transaction.collect_feature_process_results` using the active domain dependencies.
+    """
     return experiment_transaction.collect_feature_process_results(
         tasks,
         process_payload,
@@ -15241,9 +15520,8 @@ def orchestrate_combined_files_combination(
             print(
                 f"{BackgroundColors.RED}Combined files evaluation returned no data for combo {suffix}.{Style.RESET_ALL}"
             )
-            return (  # Signal to break out of combination loop since we cannot proceed without the combined dataset and metadata
-                "break"
-            )
+            # Signal to break out of combination loop since we cannot proceed without the combined dataset and metadata
+            return "break"
 
         combined_df, attack_types, feature_names = data  # Unpack evaluation results payload
 
@@ -15682,7 +15960,7 @@ def main(config=None):
         send_telegram_message(
             TELEGRAM_BOT, configuration_message
         )  # Send all startup configuration as exactly one Telegram message
-        threads_limit = set_threads_limit_based_on_ram(
+        set_threads_limit_based_on_ram(
             config=config
         )  # Apply resource limits only after both consolidated startup notifications
 

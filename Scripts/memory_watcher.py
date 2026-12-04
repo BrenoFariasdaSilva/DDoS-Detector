@@ -1,49 +1,13 @@
-"""
-================================================================================
-<PROJECT OR SCRIPT TITLE>
-================================================================================
-Author      : Breno Farias da Silva
-Created     : <YYYY-MM-DD>
-Description :
-    <Provide a concise and complete overview of what this script does.>
-    <Mention its purpose, scope, and relevance to the larger project.>
+"""Sample memory and optional process/GPU telemetry for an existing target PID.
 
-    Key features include:
-        - <Feature 1 — e.g., automatic data loading and preprocessing>
-        - <Feature 2 — e.g., model training and evaluation>
-        - <Feature 3 — e.g., visualization or report generation>
-        - <Feature 4 — e.g., logging or notification system>
-        - <Feature 5 — e.g., integration with other modules or datasets>
-
-Usage:
-    1. <Explain any configuration steps before running, such as editing variables or paths.>
-    2. <Describe how to execute the script — typically via Makefile or Python.>
-        $ make <target>   or   $ python <script_name>.py
-    3. <List what outputs are expected or where results are saved.>
-
-Outputs:
-    - <Output file or directory 1 — e.g., results.csv>
-    - <Output file or directory 2 — e.g., Feature_Analysis/plots/>
-    - <Output file or directory 3 — e.g., logs/output.txt>
-
-TODOs:
-    - <Add a task or improvement — e.g., implement CLI argument parsing.>
-    - <Add another improvement — e.g., extend support to Parquet files.>
-    - <Add optimization — e.g., parallelize evaluation loop.>
-    - <Add robustness — e.g., error handling or data validation.>
-
-Dependencies:
-    - Python >= <version>
-    - <Library 1 — e.g., pandas>
-    - <Library 2 — e.g., numpy>
-    - <Library 3 — e.g., scikit-learn>
-    - <Library 4 — e.g., matplotlib, seaborn, tqdm, colorama>
-
-Assumptions & Notes:
-    - <List any key assumptions — e.g., last column is the target variable.>
-    - <Mention data format — e.g., CSV files only.>
-    - <Mention platform or OS-specific notes — e.g., sound disabled on Windows.>
-    - <Note on output structure or reusability.>
+The stacking runtime normally launches this watcher with --target-pid, --run-dir,
+and --phase-state-path. Optional --target-create-time protects against PID reuse.
+The watcher reads the target without changing its training or inference state.
+It writes memory_samples.jsonl, optional process_tree.jsonl and gpu_samples.jsonl,
+phase_events.jsonl, and summary.json beneath the supplied run directory.
+Missing or inaccessible platform metrics remain null, and sampling errors are
+recorded explicitly. Sampling ends after target disappearance and the configured
+grace period. No datasets or fitted models are changed by the watcher.
 """
 
 if __name__ in {"__main__", "__mp_main__"}:
@@ -74,7 +38,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent  # Resolve repository root
 if str(PROJECT_ROOT) not in sys.path:  # Ensure root modules are importable when launched from Scripts
     sys.path.insert(0, str(PROJECT_ROOT))  # Add repository root before importing project utilities
 
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # noqa: E402 - direct script needs the project root first.
 
 
 # Macros:
@@ -706,12 +670,12 @@ def read_process_memory(
         pass  # Preserve null metrics
     try:  # Read extended memory metrics when supported
         full_info = process.memory_full_info()  # Read USS and swap metrics when available
-        uss_bytes = (
-            int(getattr(full_info, "uss", uss_bytes)) if getattr(full_info, "uss", None) is not None else uss_bytes
-        )  # Store USS bytes when available
-        swap_bytes = (
-            int(getattr(full_info, "swap", swap_bytes)) if getattr(full_info, "swap", None) is not None else swap_bytes
-        )  # Store swap bytes when available
+        uss_value = getattr(full_info, "uss", None)
+        if uss_value is not None:
+            uss_bytes = int(uss_value)  # Store USS bytes when available
+        swap_value = getattr(full_info, "swap", None)
+        if swap_value is not None:
+            swap_bytes = int(swap_value)  # Store swap bytes when available
     except Exception:  # Keep extended metrics unavailable on this platform
         pass  # Preserve null extended metrics
     return {
@@ -772,7 +736,7 @@ def collect_child_process_rows(
             memory = read_process_memory(child)  # Read child memory metrics
             nondedup_rss += int(memory.get("rss_bytes") or 0)  # Accumulate non-deduplicated RSS
             try:  # Read child status
-                child_status = child.status()  # Get child process status
+                child_status: str = child.status()  # Get child process status
             except Exception as exc:  # Handle disappearing child
                 child_status = f"unavailable:{exc}"  # Store explicit unavailable status
             try:  # Read child name
@@ -828,14 +792,14 @@ def build_sample_record(
 
     timestamp = utc_timestamp()  # Capture sample timestamp
     sample_error = None  # Initialize sample error
-    child_rows = []  # Initialize child process rows
+    child_rows: List[Dict[str, Any]] = []  # Initialize child process rows
     direct_count = None  # Initialize direct child count
     recursive_count = None  # Initialize recursive child count
     nondedup_child_rss = None  # Initialize child RSS aggregate
     process_tree_error = None  # Initialize process-tree error
     memory = read_process_memory(process)  # Read target memory metrics
     try:  # Read target status
-        status = process.status()  # Get target status
+        status: str = process.status()  # Get target status
     except Exception as exc:  # Capture status failure
         status = f"unavailable:{exc}"  # Store explicit unavailable status
         sample_error = str(exc)  # Store sampling error
@@ -1109,7 +1073,7 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
     gpu_samples_path = os.path.join(run_dir, "gpu_samples.jsonl")
     memory_samples_path = os.path.join(run_dir, "memory_samples.jsonl")  # Resolve sample output path
     process_tree_path = os.path.join(run_dir, "process_tree.jsonl")  # Resolve process-tree output path
-    phase_state = {}  # Initialize latest phase state
+    phase_state: Dict[str, Any] = {}  # Initialize latest phase state
     last_phase_event_id = None  # Track emitted phase-state event IDs
     threshold_state = {"system_memory": False, "process_rss": False}  # Track active threshold states
     summary = build_initial_summary(args)  # Build mutable summary state

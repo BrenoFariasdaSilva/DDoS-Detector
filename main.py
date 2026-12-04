@@ -138,7 +138,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants
-OUTPUT_DIR = f"./Results"  # Directory to save results
+OUTPUT_DIR = "./Results"  # Directory to save results
 VERBOSE = False  # Set to True for verbose output
 SAMPLE_SIZE = None  # Set to an integer (e.g., 100000) to sample data for faster testing, None to use full dataset
 N_JOBS = -1  # Number of parallel jobs for GridSearchCV (-1 uses all processors)
@@ -303,8 +303,8 @@ def get_features_from_file(file_path, start_line_keyword="Best Feature Subset us
 
     :param file_path: Path to the feature results file
     :param start_line_keyword: String that indicates where to start collecting features
-                                                                            e.g., "Best Feature Subset using Genetic Algorithm"
-                                                                                            "Best Feature Subset using Recursive Feature Elimination"
+            e.g., "Best Feature Subset using Genetic Algorithm"
+            "Best Feature Subset using Recursive Feature Elimination"
     :return: List of feature names
     """
 
@@ -380,7 +380,8 @@ def detect_label_column(columns, common_names=None):
 
 def load_arff_file_safely(path):
     """
-    Loads an ARFF file with preprocessing to sanitize nominal attribute definitions by removing extra spaces inside curly braces (e.g., { 'A', 'B' } → {'A','B'}).
+    Loads an ARFF file with preprocessing to sanitize nominal attribute definitions by removing extra spaces inside
+    curly braces (e.g., { 'A', 'B' } → {'A','B'}).
 
     :param path: Path to the ARFF file
     :return: Dictionary parsed from ARFF content
@@ -723,8 +724,9 @@ def preprocess_features(df, label_col=None, ref_columns=None, scaler=None, label
             f" {BackgroundColors.CYAN}{df.shape}{BackgroundColors.GREEN}{Style.RESET_ALL}"
         )  # Log DataFrame shape
         verbose_output(
-            "\tSelected Features"
-            f" {BackgroundColors.CYAN}{len(selected_features) if selected_features else 'All'}{BackgroundColors.GREEN}{Style.RESET_ALL}"
+            f"\tSelected Features {BackgroundColors.CYAN}{len(selected_features) if selected_features else 'All'}{
+                BackgroundColors.GREEN
+            }{Style.RESET_ALL}"
         )  # Log selected features count
 
         label_col = resolve_and_validate_label_column(df, label_col)  # Resolve and validate the label column name
@@ -1602,7 +1604,7 @@ def train_and_evaluate_models(
             )  # Notify Telegram about the current model being trained
             if use_cv:  # If cross-validation is to be used
                 mean_score, std_score = cross_validate_model(model, X_train, y_train)  # Perform cross-validation
-                duration = [0, "CV"]  # CV is not timed here
+                # CV is not timed here.
                 tqdm.write(
                     f"{BackgroundColors.GREEN}✓ {name} - F1: {mean_score} ± {std_score}{Style.RESET_ALL}"
                 )  # Output cross-validation results
@@ -1879,7 +1881,8 @@ def load_and_merge_feature_files(feature_files, extract_features):
 
     :param feature_files: List of file paths to feature selection result files.
     :param extract_features: Boolean flag indicating whether feature extraction is active.
-    :return: Tuple (features_to_use, features_file_used) where features_to_use is a deduplicated list or None, and features_file_used is the last successfully loaded file path or None.
+    :return: Tuple (features_to_use, features_file_used) where features_to_use is a deduplicated list or None, and
+        features_file_used is the last successfully loaded file path or None.
     """
 
     try:
@@ -2105,9 +2108,11 @@ def process_single_dataset_entry(
     :param dataset_info: Dictionary with 'train', 'test', and optionally 'features' paths for the dataset.
     :param sorted_datasets: Full sorted list of dataset entries used to display the total dataset count.
     :param extract_features: Boolean flag indicating whether feature files should be loaded and applied.
-    :param compare_feature_selection: Boolean flag indicating whether a baseline without feature selection should be run.
+    :param compare_feature_selection: Boolean flag indicating whether a baseline without feature selection should be
+        run.
     :param use_cv: Boolean flag indicating whether cross-validation should be used instead of a fixed split.
-    :return: Tuple of (dataset_model_scores, baseline_scores, features_to_use, features_file_used) or None when the dataset must be skipped.
+    :return: Tuple of (dataset_model_scores, baseline_scores, features_to_use, features_file_used) or None when the
+        dataset must be skipped.
     """
 
     training_file_path, testing_file_path, feature_files, dataset_dir, dataset_name = resolve_dataset_entry_paths(
@@ -2192,9 +2197,11 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
     """
     Main function to run the machine learning pipeline on multiple datasets.
 
-    :param use_cv: Boolean flag to indicate whether to use cross-validation instead of train/test split (default is False)
+    :param use_cv: Boolean flag to indicate whether to use cross-validation instead of train/test split (default is
+        False)
     :param extract_features: Boolean flag to indicate whether to extract features from FEATURES_FILE (default is True)
-    :param compare_feature_selection: Boolean flag to compare performance with/without feature selection (default is True if extract_features is True)
+    :param compare_feature_selection: Boolean flag to compare performance with/without feature selection (default is
+        True if extract_features is True)
     :return: None
     """
     if __name__ == "__main__":

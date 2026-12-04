@@ -24,8 +24,12 @@ from sklearn.ensemble import RandomForestClassifier
 from threadpoolctl import threadpool_info, threadpool_limits
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from utils.stacking.disk_forest import load_classifier_bundle
-from utils.stacking.random_forest_prediction import predict_random_forest, _resources, validate_rf_prediction_workers
+from utils.stacking.disk_forest import load_classifier_bundle  # noqa: E402 - direct-script path bootstrap
+from utils.stacking.random_forest_prediction import (  # noqa: E402 - CLI/path bootstrap
+    predict_random_forest,
+    _resources,
+    validate_rf_prediction_workers,
+)  # noqa: E402 - direct-script path bootstrap
 
 CONFIG = {
     'evaluation': {'n_jobs': 1, 'feature_extraction_n_jobs': 1, 'feature_set_workers': {}},

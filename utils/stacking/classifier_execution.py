@@ -40,7 +40,8 @@ def fit_classifier_with_progress(
     :param classifier_name: Classifier identity shown in progress output.
     :param config: Configuration dictionary using global CONFIG when None.
     :param fit_kwargs: Optional public fit keyword arguments to preserve and extend.
-    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+        combination.
     :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
     :param eta_callback: Optional callback receiving the first emitted nonfinal ETA label.
     :param estimated_total_seconds: Optional historical total duration for heartbeat-only ETA.
@@ -375,14 +376,16 @@ def evaluate_stacking_classifier(
     :param fit_model: Whether to fit on original training data before prediction.
     :param notification_context: Exact evaluation combination label for remote notifications.
     :param feature_set: Feature-set name used for training progress output.
-    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation combination.
+    :param hyperparameters_enabled: Whether optimized hyperparameters are active, or None outside an evaluation
+        combination.
     :param augmentation_ratio: Authoritative augmentation ratio, or None for original data.
     :param training_eta_callback: Optional callback receiving the first emitted nonfinal training ETA.
     :param previous_run_duration_label: Persisted earlier run duration label.
     :param eta_pending_run_experiments_label: Historical duration sum for pending run experiments.
     :param estimated_training_seconds: Optional historical fit-to-metrics estimate.
     :param class_labels: Original labels in fitted LabelEncoder order, or None when unavailable.
-    :return: Metrics tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed time, predictions) before appended macro and per-class F1 values.
+    :return: Metrics tuple preserving (accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, elapsed
+        time, predictions) before appended macro and per-class F1 values.
     """
 
     try:
@@ -512,7 +515,9 @@ def evaluate_stacking_classifier(
             f" {_runtime.BackgroundColors.CYAN}{int(train_seconds)}s{_runtime.BackgroundColors.GREEN} | Execution Time:"
             f" {_runtime.BackgroundColors.CYAN}{int(exec_seconds)}s{_runtime.BackgroundColors.GREEN} | Total Time:"
             f" {_runtime.BackgroundColors.CYAN}{human_time}{_runtime.BackgroundColors.GREEN}"
-            f" ({_runtime.BackgroundColors.CYAN}{int(total_seconds)}s{_runtime.BackgroundColors.GREEN}){_runtime.Style.RESET_ALL}"
+            f" ({_runtime.BackgroundColors.CYAN}{int(total_seconds)}s{
+                _runtime.BackgroundColors.GREEN
+            }){_runtime.Style.RESET_ALL}"
         )
         print(msg)  # Print the summary message to console
         notification_origin = (
@@ -788,7 +793,9 @@ def schedule_cached_classifier_explainability(
             warning_message,
             warning_message,
             config=config,
-        )  # Report the exact optional-artifact failure regardless of verbosity without retraining or changing cache identity.
+            # Report the exact optional-artifact failure regardless of verbosity without retraining or changing cache
+            # identity.
+        )
         return {
             "mode": "skipped",
             "reason": f"classifier artifact validation failed: {artifact_error}",
@@ -871,7 +878,8 @@ def run_individual_classifiers_for_feature_set(
     :param X_train_n_cols: Number of training columns (features) used for result entry metadata
     :param file: Path to the dataset file for export and result metadata
     :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files')
-    :param attack_types_combined: List of attack types for combined files evaluation or None for separate files evaluation
+    :param attack_types_combined: List of attack types for combined files evaluation or None for separate files
+        evaluation
     :param data_source_label: Label identifying the data source for result traceability
     :param experiment_id: Unique experiment identifier for traceability
     :param experiment_mode: Experiment mode string ('original_only' or 'original_training_augmented_testing')
@@ -1164,7 +1172,7 @@ def run_individual_classifiers_for_feature_set(
                 )  # Send through the existing training-start sender.
 
                 def send_rerun_training_eta(
-                    eta_label: str, eta_seconds: _runtime.Optional[float], task_global_id: int = current_combination
+                    eta_label: str, eta_seconds: float | None, task_global_id: int = current_combination
                 ) -> None:  # Route factual ETA through the existing training-ETA sender.
                     _runtime.send_feature_process_training_eta_notification(
                         {
@@ -1255,20 +1263,27 @@ def run_individual_classifiers_for_feature_set(
                 artifact_feature_set,  # Use the HP-specific artifact label.
                 config=config,
                 phase_metadata=phase_metadata,  # Pass compact watcher context into fit completion and error events
-                training_ram_stats=training_ram_stats,  # Capture per-classifier RAM statistics for explainability scheduling.
+                # Capture per-classifier RAM statistics for explainability scheduling.
+                training_ram_stats=training_ram_stats,
                 notification_context=combination_header,  # Include the exact active combination in Telegram output
-                hyperparameters_enabled=hyperparameters_enabled,  # Pass authoritative hyperparameter mode into every training record.
-                augmentation_ratio=augmentation_ratio,  # Pass authoritative augmentation mode into every training record.
-                training_eta_callback=training_eta_callback,  # Provide cached-rerun sequential ETA routing only when start was sent.
+                # Pass authoritative hyperparameter mode into every training record.
+                hyperparameters_enabled=hyperparameters_enabled,
+                # Pass authoritative augmentation mode into every training record.
+                augmentation_ratio=augmentation_ratio,
+                # Provide cached-rerun sequential ETA routing only when start was sent.
+                training_eta_callback=training_eta_callback,
                 estimated_training_seconds=sequential_estimates_by_model.get(
                     model_name
                 ),  # Historical fit-to-metrics proxy; live units take precedence.
-                local_combination_index=current_combination,  # Prefix recurring training logs with feature-local combination identity.
-                local_combination_total=total_steps,  # Use the active feature-set combination count as the local denominator.
+                # Prefix recurring training logs with feature-local combination identity.
+                local_combination_index=current_combination,
+                # Use the active feature-set combination count as the local denominator.
+                local_combination_total=total_steps,
                 previous_run_duration_label=sequential_duration_by_model.get(
                     model_name, "unavailable"
                 ),  # Pass resolved historical duration to progress output.
-                eta_pending_run_experiments_label=eta_pending_run_experiments_label,  # Pass pending-run historical duration sum to progress output.
+                # Pass pending-run historical duration sum to progress output.
+                eta_pending_run_experiments_label=eta_pending_run_experiments_label,
                 class_labels=label_encoder.classes_,  # Use fitted encoder order for per-class F1 persistence.
             )  # Evaluate individual classifier sequentially using HP-isolated model artifact names
             _runtime.write_memory_phase_event(
@@ -1313,7 +1328,8 @@ def run_individual_classifiers_for_feature_set(
                 experiment_run=_runtime.get_current_experiment_run(
                     config
                 ),  # Persist the active run on individual result rows.
-                phase_runtime_fields=phase_runtime_fields,  # Persist phase-separated runtime fields in the same atomic row.
+                # Persist phase-separated runtime fields in the same atomic row.
+                phase_runtime_fields=phase_runtime_fields,
             )  # Build standardized result entry for this individual classifier
             _runtime.write_memory_phase_event(
                 "before_cache_persist", config=config, **phase_metadata, event_outcome="starting"
@@ -1431,20 +1447,15 @@ def run_individual_classifiers_for_feature_set(
             if rf_array_dir is not None:
                 _runtime.cleanup_feature_process_directory(rf_array_dir, rf_owned_arrays)
                 rf_array_dir = None
-            del (
-                active_model,
-                artifact_context,
-                metrics,
-                training_ram_stats,
-                model_X_train,
-                model_X_test,
-            )  # Release fitted estimator, RF float32 inputs, metadata, metrics, and RAM stats.
+            active_model = artifact_context = metrics = training_ram_stats = model_X_train = model_X_test = (
+                None  # Release fitted estimator and per-classifier inputs before the next fit.
+            )
             _runtime.gc.collect()  # Reclaim estimator-owned memory before the next atomic classifier
             _runtime.write_memory_phase_event(
                 "after_memory_cleanup", config=config, **phase_metadata, event_outcome="completed"
             )  # Publish per-classifier cleanup completion
 
-        del X_train_values, X_test_values  # Drop local array views before returning feature-set results
+        X_train_values = X_test_values = None  # Drop local array views before returning feature-set results
         return (results_dict, current_combination)  # Return accumulated results and updated combination counter
     except Exception as e:
         try:
@@ -1453,19 +1464,19 @@ def run_individual_classifiers_for_feature_set(
             if "active_model" in locals():  # Release any partially fitted estimator before re-raising
                 if _runtime.is_disk_forest(active_model):
                     active_model.estimators_.close()
-                del active_model
+                active_model = None
             if "metrics" in locals():  # Release metric tuple if the failure happened after evaluation
-                del metrics
+                metrics = None
             if "training_ram_stats" in locals():  # Release classifier RAM statistics if allocated before failure
-                del training_ram_stats
+                training_ram_stats = None
             if "X_train_values" in locals():  # Release train array view held by this function frame
-                del X_train_values
+                X_train_values = None
             if "X_test_values" in locals():  # Release test array view held by this function frame
-                del X_test_values
+                X_test_values = None
             if "model_X_train" in locals():  # Release classifier-specific training input after a failure.
-                del model_X_train
+                model_X_train = None
             if "model_X_test" in locals():  # Release classifier-specific test input after a failure.
-                del model_X_test
+                model_X_test = None
             _runtime.gc.collect()  # Reclaim any released estimator-owned memory before error reporting
         except Exception:
             pass  # Do not mask the primary failure
@@ -1509,7 +1520,8 @@ def run_stacking_evaluation_for_feature_set(
     _runtime,
 ):
     """
-    Evaluates the stacking classifier for one feature set, exports the model, generates metric plots, and returns the result entry.
+    Evaluates the stacking classifier for one feature set, exports the model, generates metric plots, and returns the
+    result entry.
 
     :param name: Name of the current feature set being evaluated
     :param stacking_model: Unfitted stacking classifier prototype
@@ -1521,7 +1533,8 @@ def run_stacking_evaluation_for_feature_set(
     :param X_train_n_cols: Number of training columns used for result entry metadata
     :param file: Path to the dataset file for export and result metadata
     :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files')
-    :param attack_types_combined: List of attack types for combined files evaluation or None for separate files evaluation
+    :param attack_types_combined: List of attack types for combined files evaluation or None for separate files
+        evaluation
     :param data_source_label: Label identifying the data source for result traceability
     :param experiment_id: Unique experiment identifier for traceability
     :param experiment_mode: Experiment mode string ('original_only' or 'original_training_augmented_testing')
@@ -1541,7 +1554,8 @@ def run_stacking_evaluation_for_feature_set(
     :param cache_ref_file: File path used when deriving the cache file location for atomic cache writes.
     :param preprocessing_time_s: Measured preprocessing seconds for this evaluation context.
     :param pending_run_duration_tasks: Mutable current-run pending task descriptors with resolved previous durations.
-    :return: Tuple (stacking_result_entry, next_current_combination) where stacking_result_entry is the standardized result dict
+    :return: Tuple (stacking_result_entry, next_current_combination) where stacking_result_entry is the standardized
+        result dict
     """
 
     try:
@@ -1787,7 +1801,7 @@ def run_stacking_evaluation_for_feature_set(
             )  # Send through the existing training-start sender.
 
             def send_rerun_stacking_training_eta(
-                eta_label: str, eta_seconds: _runtime.Optional[float], task_global_id: int = current_combination
+                eta_label: str, eta_seconds: float | None, task_global_id: int = current_combination
             ) -> None:  # Route factual ETA through the existing training-ETA sender.
                 _runtime.send_feature_process_training_eta_notification(
                     {
@@ -2026,11 +2040,9 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.write_memory_phase_event(
             "before_memory_cleanup", config=config, **phase_metadata, event_outcome="starting"
         )  # Publish stacking cleanup start
-        del (
-            active_stacking_model,
-            artifact_context,
-            stacking_ram_stats,
-        )  # Release fitted stacking, artifact metadata, and RAM statistics before returning.
+        active_stacking_model = artifact_context = stacking_ram_stats = (
+            None  # Release fitted stacking, artifact metadata, and RAM statistics before returning.
+        )
         _runtime.gc.collect()  # Reclaim any released stacking temporaries before returning
         _runtime.write_memory_phase_event(
             "after_memory_cleanup", config=config, **phase_metadata, event_outcome="completed"
@@ -2039,10 +2051,10 @@ def run_stacking_evaluation_for_feature_set(
         return (stacking_result_entry, current_combination)  # Return result entry and updated combination counter
     except MemoryError as e:  # Handle stacking memory errors with diagnostic phase
         if "active_stacking_model" in locals():  # Release fitted stacking state after a memory failure.
-            del active_stacking_model  # Drop the fitted model reference before error reporting.
+            active_stacking_model = None  # Drop the fitted model reference before error reporting.
             _runtime.gc.collect()  # Reclaim released stacking state.
         if "stacking_ram_stats" in locals():  # Release stacking RAM statistics if allocated before memory failure.
-            del stacking_ram_stats  # Drop RAM statistics reference before error reporting.
+            stacking_ram_stats = None  # Drop RAM statistics reference before error reporting.
         _runtime.write_memory_phase_event(
             "memory_error",
             config=config,
@@ -2058,10 +2070,10 @@ def run_stacking_evaluation_for_feature_set(
         raise  # Preserve original MemoryError behavior
     except Exception as e:
         if "active_stacking_model" in locals():  # Release fitted stacking state after an evaluation failure.
-            del active_stacking_model  # Drop the fitted model reference before error reporting.
+            active_stacking_model = None  # Drop the fitted model reference before error reporting.
             _runtime.gc.collect()  # Reclaim released stacking state.
         if "stacking_ram_stats" in locals():  # Release stacking RAM statistics if allocated before failure.
-            del stacking_ram_stats  # Drop RAM statistics reference before error reporting.
+            stacking_ram_stats = None  # Drop RAM statistics reference before error reporting.
         _runtime.write_memory_phase_event(
             "model_error",
             config=config,
@@ -2129,8 +2141,10 @@ def evaluate_single_feature_set(
     :param y_train: Training target vector used for fitting all classifiers.
     :param y_test: Test target vector used for evaluating all classifiers.
     :param file: Dataset file path used for model artifact export and result labeling.
-    :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files') selecting the evaluation strategy.
-    :param attack_types_combined: List of attack type strings for combined files evaluation mode or None for separate files evaluation mode.
+    :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files') selecting the evaluation
+        strategy.
+    :param attack_types_combined: List of attack type strings for combined files evaluation mode or None for separate
+        files evaluation mode.
     :param data_source_label: Data source label string included in result entries for traceability.
     :param experiment_id: Unique experiment identifier string included in result entries for traceability.
     :param experiment_mode: Experiment mode string included in result entries for traceability.
@@ -2150,7 +2164,8 @@ def evaluate_single_feature_set(
     :param cache_ref_file: File path used when deriving the cache file location for atomic cache writes.
     :param preprocessing_time_s: Measured preprocessing seconds for this evaluation context.
     :param pending_run_duration_tasks: Mutable current-run pending task descriptors with resolved previous durations.
-    :return: Tuple of (individual_results, stacking_result_entry, current_combination) containing per-model result dicts and updated combination counter.
+    :return: Tuple of (individual_results, stacking_result_entry, current_combination) containing per-model result dicts
+        and updated combination counter.
     """
 
     print(
@@ -2237,7 +2252,9 @@ def evaluate_single_feature_set(
             hyperparameters_enabled=hyperparameters_enabled,
             preprocessing_time_s=preprocessing_time_s,
             pending_run_duration_tasks=pending_run_duration_tasks,
-        )  # Evaluate stacking classifier, export model artifacts, generate metric plots, and collect result entry with resume support
+            # Evaluate stacking classifier, export model artifacts, generate metric plots, and collect result entry with
+            # resume support
+        )
 
     return (
         individual_results,
@@ -2329,15 +2346,22 @@ def evaluate_feature_process_original_task(
         "sequence_metadata": sequence_metadata,
     }  # Build compact existing watcher metadata without matrices
     training_ram_stats = {}  # Hold only this classifier's bounded RAM statistics
-    active_workers_callback = lambda: _runtime.format_active_workers_suffix(
-        **_runtime.build_feature_process_active_worker_status(status_state, process_payload)
-    )  # Read live active-worker count for local progress rows.
-    training_eta_callback = lambda eta_label, eta_seconds: _runtime.publish_feature_process_training_eta_event(
-        task, process_payload, status_queue, eta_label, eta_seconds, status_state
-    )  # Publish the first emitted factual progress ETA through the coordinator.
-    cancellation_checker = lambda: _runtime.feature_process_runtime_skip_requested(
-        task, process_payload
-    )  # Check Telegram active-skip flag only at safe boundaries.
+
+    def active_workers_callback():
+        return _runtime.format_active_workers_suffix(
+            **_runtime.build_feature_process_active_worker_status(status_state, process_payload)
+        )  # Read live active-worker count for local progress rows.
+
+    def training_eta_callback(eta_label, eta_seconds):
+        return _runtime.publish_feature_process_training_eta_event(
+            task, process_payload, status_queue, eta_label, eta_seconds, status_state
+        )  # Publish the first emitted factual progress ETA through the coordinator.
+
+    def cancellation_checker():
+        return _runtime.feature_process_runtime_skip_requested(
+            task, process_payload
+        )  # Check Telegram active-skip flag only at safe boundaries.
+
     _runtime.log_feature_process_combination(
         task, status_state, "Fit started"
     )  # Announce the blocking fit before existing heartbeat or unit progress begins
@@ -2660,9 +2684,12 @@ def evaluate_feature_process_augmented_task(
     _runtime.log_feature_process_combination(
         task, status_state, "Metrics started"
     )  # Announce persisted-model metrics after bounded prediction
-    cancellation_checker = lambda: _runtime.feature_process_runtime_skip_requested(
-        task, process_payload
-    )  # Check Telegram active-skip flag before metrics and persistence.
+
+    def cancellation_checker():
+        return _runtime.feature_process_runtime_skip_requested(
+            task, process_payload
+        )  # Check Telegram active-skip flag before metrics and persistence.
+
     metrics = _runtime.evaluate_individual_classifier(
         loaded_model,
         task["classifier_name"],
@@ -2831,12 +2858,17 @@ def evaluate_feature_process_augmented_training_task(
             else _runtime.os.path.basename(_runtime.os.path.dirname(process_payload["file"]))
         )  # Resolve existing dataset artifact directory.
         training_ram_stats: dict = {}  # Retain bounded training resource measurements.
-        cancellation_checker = lambda: _runtime.feature_process_runtime_skip_requested(
-            task, process_payload
-        )  # Honor cancellation at existing safe boundaries.
-        eta_callback = lambda eta_label, eta_seconds: _runtime.publish_feature_process_training_eta_event(
-            task, process_payload, status_queue, eta_label, eta_seconds, status_state
-        )  # Preserve worker ETA notifications.
+
+        def cancellation_checker():
+            return _runtime.feature_process_runtime_skip_requested(
+                task, process_payload
+            )  # Honor cancellation at existing safe boundaries.
+
+        def eta_callback(eta_label, eta_seconds):
+            return _runtime.publish_feature_process_training_eta_event(
+                task, process_payload, status_queue, eta_label, eta_seconds, status_state
+            )  # Preserve worker ETA notifications.
+
         _runtime.log_feature_process_combination(
             task,
             status_state,

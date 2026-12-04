@@ -45,7 +45,7 @@ class AutoencoderEncoder(nn.Module):  # Implement numeric encoder
         dropout: float,
     ) -> None:  # Initialize encoder layers
         super().__init__()  # Initialize native PyTorch module state
-        layers = []  # Accumulate encoder layers
+        layers: list[nn.Module] = []  # Accumulate encoder layers
         input_dim = int(n_features)  # Track current layer input width
         for hidden_dim in tuple(hidden_dims):  # Build configured hidden projection stack
             layers.append(nn.Linear(input_dim, int(hidden_dim)))  # Add hidden projection
@@ -99,7 +99,7 @@ class AutoencoderDecoder(nn.Module):  # Implement numeric decoder
         dropout: float,
     ) -> None:  # Initialize decoder layers
         super().__init__()  # Initialize native PyTorch module state
-        layers = []  # Accumulate decoder layers
+        layers: list[nn.Module] = []  # Accumulate decoder layers
         input_dim = int(latent_dim)  # Track current layer input width
         for hidden_dim in tuple(hidden_dims):  # Build configured decoder stack
             layers.append(nn.Linear(input_dim, int(hidden_dim)))  # Add hidden projection
@@ -153,7 +153,7 @@ class AutoencoderClassifierHead(nn.Module):  # Implement multiclass classifier h
         dropout: float,
     ) -> None:  # Initialize classification head layers
         super().__init__()  # Initialize native PyTorch module state
-        layers = []  # Accumulate classification layers
+        layers: list[nn.Module] = []  # Accumulate classification layers
         input_dim = int(latent_dim)  # Track current layer input width
         for hidden_dim in tuple(hidden_dims):  # Build configured head stack
             layers.append(nn.Linear(input_dim, int(hidden_dim)))  # Add hidden projection

@@ -82,16 +82,22 @@ def paired(functions, repeats):
 def primitive_benchmarks(rng, repeats, label_rows, gather_rows, width):
     labels = rng.integers(12, size=label_rows, dtype=np.int64)
 
-    def encode(function):
+    def encode(function, values):
         # Avoid hashing the full label vector inside the timed region. Exact
         # equality is verified independently before timing.
-        classes, encoded, counts = function(labels)
+        classes, encoded, counts = function(values)
         return (digest(classes), int(encoded.size), digest(counts))
 
     for expected, actual in zip(baseline_encode(labels), resnet18.encode_training_labels(labels)):
         if expected.dtype != actual.dtype or expected.tobytes() != actual.tobytes():
             raise RuntimeError('Label encoding differs from reference')
-    encoding = paired([lambda: encode(baseline_encode), lambda: encode(resnet18.encode_training_labels)], repeats)
+    encoding = paired(
+        [
+            lambda labels=labels: encode(baseline_encode, labels),
+            lambda labels=labels: encode(resnet18.encode_training_labels, labels),
+        ],
+        repeats,
+    )
     del labels
     # Generate one dataset and identical fixed batch indices for both paths.
     features = rng.random((gather_rows, width), dtype=np.float32)

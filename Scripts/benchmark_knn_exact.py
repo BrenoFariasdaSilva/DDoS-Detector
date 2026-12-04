@@ -17,14 +17,14 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import numpy as np
-import scipy
-import sklearn
-from sklearn.neighbors import KNeighborsClassifier
-from sklearn.metrics import confusion_matrix, f1_score
-from threadpoolctl import threadpool_info
-from utils.stacking.knn_prediction import predict_knn, _resources
-from Scripts.benchmark_gradient_boosting_exact import array_hash, timed
+import numpy as np  # noqa: E402 - direct-script path bootstrap
+import scipy  # noqa: E402 - direct-script path bootstrap
+import sklearn  # noqa: E402 - direct-script path bootstrap
+from sklearn.neighbors import KNeighborsClassifier  # noqa: E402 - direct-script path bootstrap
+from sklearn.metrics import confusion_matrix, f1_score  # noqa: E402 - direct-script path bootstrap
+from threadpoolctl import threadpool_info  # noqa: E402 - direct-script path bootstrap
+from utils.stacking.knn_prediction import predict_knn, _resources  # noqa: E402 - direct-script path bootstrap
+from Scripts.benchmark_gradient_boosting_exact import array_hash, timed  # noqa: E402 - direct-script path bootstrap
 
 
 def digest(value):
@@ -194,7 +194,10 @@ def main():
         'cases': [],
     }
     if a.train:
-        load = lambda file: np.load(file, mmap_mode='r', allow_pickle=False)
+
+        def load(file):
+            return np.load(file, mmap_mode='r', allow_pickle=False)
+
         cases = [(load(a.train), load(a.labels), load(a.query), load(a.truth) if a.truth else None)]
     else:
         rng = np.random.default_rng(a.seed)

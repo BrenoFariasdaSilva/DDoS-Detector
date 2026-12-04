@@ -300,7 +300,7 @@ def prune_completed_classifier_models(
     summary = {"eligible": 0, "deleted": 0, "bytes": 0, "retained": 0}
     # Include every discovered primary/backup/legacy reference in the ambiguity
     # index. If any snapshot cannot be parsed, do not delete anything.
-    all_references = {}
+    all_references: dict[str, set[tuple[int, tuple]]] = {}
     verified_rows = []
     snapshots = {}
     for path, run, legacy in discovered:

@@ -16,6 +16,7 @@ from utils.stacking.pending_sort import PendingSortPolicy
 
 Task = dict[str, Any]
 IdentityBuilder = Callable[[dict, dict, bool], tuple | None]
+TaskIdentityBuilder = Callable[[dict, dict, bool], tuple]
 RunParser = Callable[[Any], int]
 ORIGINAL = "original_only"
 AUGMENTED = "original_training_augmented_training"
@@ -237,7 +238,7 @@ def sort_pending_queues(
     run: int,
     policy: PendingSortPolicy,
     *,
-    task_identity: IdentityBuilder,
+    task_identity: TaskIdentityBuilder,
     result_identity: IdentityBuilder,
     parse_run: RunParser,
     is_lstm: Callable[[str], bool],
@@ -256,7 +257,7 @@ def sort_pending_queues(
     index = build_evidence_index(cache, payload, run, policy, result_identity=result_identity, parse_run=parse_run)
     estimated = missing = 0
     for queue_name, tasks in queues.items():
-        reordered = []
+        reordered: list[Task] = []
         for _, group in groupby(tasks, key=group_key):
             ranked = []
             for task in group:

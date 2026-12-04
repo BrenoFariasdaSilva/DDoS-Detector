@@ -168,7 +168,8 @@ def iterate_feature_sets_sequentially(
                 )  # Materialize explicit test subset for this mode.
                 feature_signatures.add(explicit_signature)  # Register explicit feature identity.
                 try:
-                    yield "Explicit Features", X_train_explicit, X_test_explicit, explicit_actual_features, None  # Yield explicit feature matrices.
+                    # Yield explicit feature matrices.
+                    yield "Explicit Features", X_train_explicit, X_test_explicit, explicit_actual_features, None
                 finally:
                     del (
                         X_train_explicit,
@@ -221,7 +222,14 @@ def iterate_feature_sets_sequentially(
                         _runtime.cleanup_feature_source_arrays(
                             feature_source_arrays, config=config
                         )  # Close and delete full source mappings before fitting.
-                    yield "Extra Trees Features", X_train_extra_trees, X_test_extra_trees, extra_trees_actual_features, None  # Yield Extra Trees feature matrices.
+                    # Yield Extra Trees feature matrices.
+                    yield (
+                        "Extra Trees Features",
+                        X_train_extra_trees,
+                        X_test_extra_trees,
+                        extra_trees_actual_features,
+                        None,
+                    )
                 finally:
                     _runtime.cleanup_feature_source_arrays(
                         extra_trees_evaluation_arrays, config=config
@@ -323,7 +331,9 @@ def iterate_feature_sets_sequentially(
                 source_files=source_files,
                 cache_context=pca_cache_context,
                 fit_row_count=pca_fit_row_count,
-            )  # Materialize PCA matrices fitted on original training rows with strict source, scaling, and split provenance.
+                # Materialize PCA matrices fitted on original training rows with strict source, scaling, and split
+                # provenance.
+            )
         except Exception as e:  # Skip PCA mode when transformation fails.
             print(
                 f"{_runtime.BackgroundColors.YELLOW}[WARNING] PCA Components skipped because transformation failed for"
@@ -361,7 +371,8 @@ def iterate_feature_sets_sequentially(
                         f" {_runtime.BackgroundColors.CYAN}{X_train_pca.shape[1]}{_runtime.BackgroundColors.GREEN}"
                         f" features.{_runtime.Style.RESET_ALL}"
                     )  # Mark the boundary between PCA transformation and classifier evaluation.
-                    yield "PCA Components", X_train_pca, X_test_pca, None, pca_transformer  # Yield PCA matrices with synthetic names and fitted preprocessing.
+                    # Yield PCA matrices with synthetic names and fitted preprocessing.
+                    yield "PCA Components", X_train_pca, X_test_pca, None, pca_transformer
                 finally:
                     _runtime.cleanup_feature_source_arrays(
                         pca_evaluation_arrays, config=config
@@ -444,7 +455,8 @@ def iterate_feature_sets_sequentially(
                         f" directory={rfe_evaluation_arrays.get('spill_temp_dir')}.{_runtime.Style.RESET_ALL}",
                         config=config,
                     )  # Log the exact RFE output layout and ownership once.
-                    yield "RFE Features", X_train_rfe, X_test_rfe, rfe_actual_features, None  # Yield RFE matrices for the complete classifier lifecycle.
+                    # Yield RFE matrices for the complete classifier lifecycle.
+                    yield "RFE Features", X_train_rfe, X_test_rfe, rfe_actual_features, None
                 else:  # Report duplicate RFE mode suppression.
                     print(
                         f"{_runtime.BackgroundColors.YELLOW}[WARNING] RFE Features skipped because it is equivalent to"
@@ -513,10 +525,12 @@ def evaluate_on_dataset(
     :param experiment_mode: Experiment mode string ('original_only' or 'original_training_augmented_training')
     :param augmentation_ratio: Augmentation ratio float (e.g., 0.50) or None for original-only
     :param execution_mode_str: Execution mode string ('separate_files' or 'combined_files')
-    :param attack_types_combined: List of attack types for combined files evaluation or None for separate files evaluation
+    :param attack_types_combined: List of attack types for combined files evaluation or None for separate files
+        evaluation
     :param df_augmented_for_training: Optional synthetic DataFrame used only after original split creation
     :param config: Configuration dictionary (uses global CONFIG if None)
-    :param cache_ref_file: Override file path to use when computing the cache file location (required when file is 'combined_files_combined')
+    :param cache_ref_file: Override file path to use when computing the cache file location (required when file is
+        'combined_files_combined')
     :param hyperparameters_enabled: Explicit hyperparameter mode flag for progress labels and result flow
     :param source_files: Ordered original source files used to construct the training dataset.
     :param artifact_recovery_target: Optional feature-set and classifier identity for original-only artifact recovery.
@@ -947,7 +961,7 @@ def evaluate_on_dataset(
                             f" {_runtime.BackgroundColors.CYAN}{model_name}{_runtime.BackgroundColors.YELLOW} on"
                             f" original data only because {rejection_reason}.{_runtime.Style.RESET_ALL}"
                         )
-                        recovery_results = _runtime.evaluate_on_dataset(
+                        _runtime.evaluate_on_dataset(
                             file,
                             df,
                             feature_names,
@@ -969,7 +983,6 @@ def evaluate_on_dataset(
                             artifact_recovery_target=(name, model_name),
                             extra_trees_selected_features=extra_trees_selected_features,
                         )
-                        del recovery_results
                         _runtime.gc.collect()
                         artifact_bundle, rejection_reason = _runtime.load_existing_model_if_available(
                             model_name, file, dataset_name, artifact_feature_set, artifact_context, config=config
@@ -1095,7 +1108,9 @@ def evaluate_on_dataset(
                         artifact_bundle["label_encoder"].classes_,
                         effective_cache_ref,
                         config,
-                    )  # Persist exact loaded-model evidence only after durable cache and authoritative new-best comparison.
+                        # Persist exact loaded-model evidence only after durable cache and authoritative new-best
+                        # comparison.
+                    )
                     all_results[(name, model_name)] = result_entry
                     progress_bar.update(1)
                     current_combination += 1
@@ -1134,7 +1149,8 @@ def evaluate_on_dataset(
             )
         else:
             original_input = [df]
-            del df  # Transfer ownership; split preparation can release the original frame before allocating scaled arrays.
+            # Transfer ownership; split preparation can release the original frame before allocating scaled arrays.
+            del df
             data_splits = _runtime.prepare_evaluation_data_splits(
                 original_input.pop(), config=config, include_lstm_metadata=needs_lstm_metadata, lstm_source_file=file
             )
@@ -1176,8 +1192,14 @@ def evaluate_on_dataset(
                         X_test_scaled,
                         source,
                         scaler,
-                        lambda: _runtime.select_disk_synthetic_training_rows(
-                            source, y_train, label_encoder, augmentation_ratio, config
+                        lambda y_train=y_train, label_encoder=label_encoder: (
+                            _runtime.select_disk_synthetic_training_rows(
+                                source,
+                                y_train,
+                                label_encoder,
+                                augmentation_ratio,
+                                config,
+                            )
                         ),
                         chunk_rows,
                     )
@@ -1303,7 +1325,9 @@ def evaluate_on_dataset(
             pca_input_feature_names=pca_input_feature_names,
             target_feature_mode=target_feature_mode,
             pca_fit_row_count=pca_fit_row_count,
-        )  # Create the lazy feature-set iterator with exact PCA source, feature, scaler, split, and fit-population provenance.
+            # Create the lazy feature-set iterator with exact PCA source, feature, scaler, split, and fit-population
+            # provenance.
+        )
         for idx, (name, X_train_subset, X_test_subset, subset_feature_names_list, transformer) in enumerate(
             feature_sets_iter, start=1
         ):  # Evaluate one materialized feature set at a time
@@ -1434,7 +1458,9 @@ def evaluate_on_dataset(
                 test_row_metadata=test_row_metadata,
                 preprocessing_time_s=preprocessing_time_s,
                 pending_run_duration_tasks=pending_run_duration_tasks,
-            )  # Evaluate all individual classifiers and stacking model on this non-empty feature subset with resume support
+                # Evaluate all individual classifiers and stacking model on this non-empty feature subset with resume
+                # support
+            )
             _runtime.write_memory_phase_event(
                 "after_feature_set_evaluation", config=config, **feature_phase_metadata, event_outcome="completed"
             )  # Publish feature-set evaluation completion
@@ -1511,7 +1537,8 @@ def process_augmented_data_evaluation(
 ):
     """
     Handles complete augmented data evaluation workflow with ratio-based experiments.
-    For each ratio in config.get("stacking", {}).get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00]), samples augmented data proportionally,
+    For each ratio in config.get("stacking", {}).get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00]), samples augmented
+    data proportionally,
     merges with original, evaluates classifiers, and compares against original baseline.
 
     :param file: Original file path
@@ -1557,7 +1584,9 @@ def process_augmented_data_evaluation(
         )  # Print header for the ratio-based experiments section
         print(
             f"{_runtime.BackgroundColors.GREEN}Ratios to evaluate:"
-            f" {_runtime.BackgroundColors.CYAN}{[f'{int(r*100)}%' for r in augmentation_ratios]}{_runtime.Style.RESET_ALL}"
+            f" {_runtime.BackgroundColors.CYAN}{[f'{int(r*100)}%' for r in augmentation_ratios]}{
+                _runtime.Style.RESET_ALL
+            }"
         )  # Print the list of ratios that will be evaluated
         print(
             f"{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.CYAN}{'='*100}{_runtime.Style.RESET_ALL}\n"

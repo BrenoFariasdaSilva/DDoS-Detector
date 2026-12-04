@@ -4,7 +4,6 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import statistics
 import sys
@@ -12,16 +11,19 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import numpy as np
-import psutil
-import sklearn
-from sklearn.datasets import make_classification
-from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.metrics import confusion_matrix, f1_score
-from sklearn.model_selection import train_test_split
-from threadpoolctl import threadpool_limits
-from utils.stacking.gradient_prediction import predict_gradient_bounded
-from utils.stacking.gradient_profile import fit_gradient_profiled, resource_snapshot
+import numpy as np  # noqa: E402 - direct-script path bootstrap
+import psutil  # noqa: E402 - direct-script path bootstrap
+import sklearn  # noqa: E402 - direct-script path bootstrap
+from sklearn.datasets import make_classification  # noqa: E402 - direct-script path bootstrap
+from sklearn.ensemble import GradientBoostingClassifier  # noqa: E402 - direct-script path bootstrap
+from sklearn.metrics import confusion_matrix, f1_score  # noqa: E402 - direct-script path bootstrap
+from sklearn.model_selection import train_test_split  # noqa: E402 - direct-script path bootstrap
+from threadpoolctl import threadpool_limits  # noqa: E402 - direct-script path bootstrap
+from utils.stacking.gradient_prediction import predict_gradient_bounded  # noqa: E402 - direct-script path bootstrap
+from utils.stacking.gradient_profile import (  # noqa: E402 - CLI/path bootstrap
+    fit_gradient_profiled,
+    resource_snapshot,
+)  # noqa: E402 - direct-script path bootstrap
 
 
 def array_hash(a):
@@ -288,15 +290,18 @@ def main():
         for rep in range(args.reps):
             for mode in (('baseline', 'bounded') if rep % 2 == 0 else ('bounded', 'baseline')):
                 model = GradientBoostingClassifier(**params)
-                _, fit = timed(lambda: model.fit(X, y, sample_weight=weights))
+                _, fit = timed(lambda model=model: model.fit(X, y, sample_weight=weights))
                 # No fit change: compare identical fits, not a claimed training optimization.
                 predicted, prediction = timed(
-                    lambda: (
+                    lambda model=model: (
                         model.predict(T) if mode == 'baseline' else predict_gradient_bounded(model, T, args.block_rows)
                     )
                 )
                 metrics, evaluation = timed(
-                    lambda: (confusion_matrix(labels, predicted), f1_score(labels, predicted, average='macro'))
+                    lambda predicted=predicted: (
+                        confusion_matrix(labels, predicted),
+                        f1_score(labels, predicted, average='macro'),
+                    )
                 )
                 trials.append(
                     {

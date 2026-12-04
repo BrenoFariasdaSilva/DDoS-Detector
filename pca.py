@@ -83,7 +83,7 @@ from pandas.io.formats.style import Styler  # Explicit import: pandas loads this
 import pickle  # For serializing PCA objects
 import platform  # For getting the operating system name
 import psutil  # For system memory and CPU counts
-import re as re  # For regex operations
+import re as re  # For regex operations  # noqa: F401 - preserve public re-export
 import subprocess  # For fetching CPU model on some OSes
 import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
@@ -131,6 +131,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution placeholders (no hard-coded runtime constants; populated at runtime)
+cfg: dict[str, Any]  # Assigned by main before PCA execution.
 VERBOSE = None
 SKIP_TRAIN_IF_MODEL_EXISTS = None
 CSV_FILE = None
@@ -478,7 +479,7 @@ def build_execution_overrides(cli: dict) -> dict:
     """
 
     try:
-        exec_ov = {}  # Collect execution-related override values
+        exec_ov: dict[str, dict[str, Any]] = {}  # Collect execution-related override values
 
         if cli.get("verbose") is not None:  # Verify if verbose was specified via CLI
             exec_ov.setdefault("execution", {})["verbose"] = bool(cli.get("verbose"))  # Store boolean verbose override
@@ -505,7 +506,7 @@ def build_model_overrides(cli: dict) -> dict:
     """
 
     try:
-        model_ov = {}  # Collect model-related override values
+        model_ov: dict[str, dict[str, Any]] = {}  # Collect model-related override values
         raw_random_state: Any = cli.get("random_state")  # Retrieve raw CLI value for random_state (may be None)
 
         if raw_random_state is not None:  # Only process when CLI provided to preserve original behavior
@@ -532,7 +533,7 @@ def build_export_overrides(cli: dict) -> dict:
     """
 
     try:
-        export_ov = {}  # Collect export-related override values
+        export_ov: dict[str, dict[str, Any]] = {}  # Collect export-related override values
 
         if cli.get("results_dir") is not None:  # Verify if results_dir was overridden via CLI
             export_ov.setdefault("export", {})["results_dir"] = cli.get("results_dir")  # Store results_dir override
@@ -557,7 +558,7 @@ def build_dimensionality_overrides(cli: dict) -> dict:
     """
 
     try:
-        dim_ov = {}  # Collect dimensionality-related override values
+        dim_ov: dict[str, dict[str, Any]] = {}  # Collect dimensionality-related override values
 
         if cli.get("n_components") is not None:  # Verify if n_components was specified
             raw_ncomp: Any = cli.get("n_components")  # Retrieve raw CLI value for n_components (may be str/int)
@@ -614,7 +615,7 @@ def build_preprocessing_overrides(cli: dict) -> dict:
     """
 
     try:
-        prep_ov = {}  # Collect preprocessing-related override values
+        prep_ov: dict[str, dict[str, Any]] = {}  # Collect preprocessing-related override values
 
         if cli.get("scale_data") is not None:  # Verify if scale_data was specified via CLI
             prep_ov.setdefault("preprocessing", {})["scale_data"] = bool(
@@ -641,7 +642,7 @@ def build_cv_overrides(cli: dict) -> dict:
     """
 
     try:
-        cv_ov = {}  # Collect cross-validation-related override values
+        cv_ov: dict[str, dict[str, Any]] = {}  # Collect cross-validation-related override values
         raw_n_folds: Any = cli.get("n_folds")  # Retrieve raw CLI value for n_folds
 
         if raw_n_folds is not None:  # Only process when provided
@@ -668,7 +669,7 @@ def build_multiprocessing_overrides(cli: dict) -> dict:
     """
 
     try:
-        multi_ov = {}  # Collect multiprocessing-related override values
+        multi_ov: dict[str, dict[str, Any]] = {}  # Collect multiprocessing-related override values
         raw_n_jobs: Any = cli.get("n_jobs")  # Retrieve raw CLI value for n_jobs
 
         if raw_n_jobs is not None:  # Only process when provided
@@ -707,7 +708,7 @@ def build_caching_overrides(cli: dict) -> dict:
     """
 
     try:
-        cache_ov = {}  # Collect caching-related override values
+        cache_ov: dict[str, dict[str, Any]] = {}  # Collect caching-related override values
 
         if cli.get("caching_enabled") is not None:  # Verify if caching_enabled was provided
             cache_ov.setdefault("caching", {})["enabled"] = bool(
@@ -745,7 +746,7 @@ def build_sources_map(file_cfg: dict, pca_overrides: dict) -> dict:
     """
 
     try:
-        sources = {"pca": {}}  # Initialize the sources map with the pca key
+        sources: dict[str, dict[str, str]] = {"pca": {}}  # Initialize the sources map with the pca key
 
         for top in (
             "execution",
@@ -794,14 +795,14 @@ def get_config() -> tuple:
         if cfg_path:  # Verify if a config file path was resolved
             try:
                 file_cfg = load_config_file(cfg_path)  # Load and parse the YAML config file
-            except Exception as e:
+            except Exception:
                 raise  # Re-raise loading errors for caller to handle
 
         defaults = get_default_config()  # Retrieve the complete set of default configuration values
 
         merged = deep_merge_dicts(defaults, file_cfg)  # Merge defaults with file config, file taking precedence
 
-        pca_overrides = {}  # Prepare dict to collect CLI overrides for PCA section
+        pca_overrides: dict[str, dict[str, Any]] = {}  # Prepare dict to collect CLI overrides for PCA section
         pca_overrides.setdefault("pca", {})  # Ensure top-level 'pca' mapping exists in overrides
 
         exec_ov = build_execution_overrides(cli)  # Build execution section overrides from CLI
@@ -1088,7 +1089,8 @@ def scale_and_split(X, y, test_size=0.2, random_state=42, scale_data=True):
             X_train = scaler.fit_transform(X_train_df)  # Fit scaler and transform train
             X_test = scaler.transform(X_test_df)  # Transform test data with fitted scaler
             scaling_time = round(time.perf_counter() - start_scaling, 6)  # End scaling timer and round to 6 decimals
-            try:  # Safely attach scaling time to scaler instance using setattr to avoid static attribute-access diagnostics
+            # Safely attach scaling time to scaler instance using setattr to avoid static attribute-access diagnostics
+            try:
                 setattr(scaler, "_scaling_time", scaling_time)  # Store scaling time as dynamic attribute on scaler
             except Exception:  # Preserve prior silent-failure behavior if attribute cannot be set
                 pass  # No-op on failure
@@ -1167,7 +1169,7 @@ def build_rf_classifier(random_state: int, workers: int) -> RandomForestClassifi
     """
 
     try:
-        global N_JOBS
+
         rf_n_jobs = (
             N_JOBS if (N_JOBS is not None) else (-1 if workers == 1 else 1)
         )  # Determine n_jobs from globals or workers arg
@@ -1291,7 +1293,7 @@ def compute_fpr_fnr_from_labels(y_true, y_pred) -> tuple:
             y_true_arr, y_pred_arr, labels=labels_union
         )  # Compute multiclass confusion matrix over the full class space
         supports = cm.sum(axis=1).astype(float)  # Extract per-class support counts to weight one-vs-rest rates
-        total_support = (
+        (
             float(supports.sum()) if supports.sum() > 0 else 1.0
         )  # Compute total support with guard to prevent division by zero
 
@@ -2207,7 +2209,7 @@ def execute_pca_parallel(
     try:  # Attempt parallel execution
         cpu_count = os.cpu_count() or 1  # Get the number of CPU cores
         workers = max_workers or min(len(n_components_list), cpu_count)  # Compute initial worker count
-        global CPU_PROCESSES
+
         if CPU_PROCESSES is not None:  # Verify if a CPU process limit was configured
             workers = min(workers, int(CPU_PROCESSES))  # Cap workers at configured process limit
         print(
@@ -2319,7 +2321,7 @@ def execute_pca_sequential(
             scaling_time=scaling_time_val,
             random_state=random_state,
         )  # Apply PCA and evaluate (single worker)
-        comp_elapsed = time.perf_counter() - comp_start  # Compute elapsed duration
+        time.perf_counter() - comp_start  # Compute elapsed duration
         send_telegram_message(
             TELEGRAM_BOT,
             f"Finished PCA training for n_components={n_components} with CV F1: {results['cv_f1_score']} in"
@@ -2388,7 +2390,6 @@ def run_pca_analysis(
     """
 
     try:
-        global SKIP_TRAIN_IF_MODEL_EXISTS
 
         export_cfg_local = (
             (globals().get('cfg') or {}).get("export", {}) if 'cfg' in globals() else None
@@ -2577,7 +2578,9 @@ def main():
 
         setup_global_exception_hook()  # Register global exception notifier via Telegram
 
-        global N_JOBS, CROSS_N_FOLDS, CPU_PROCESSES, CACHING_ENABLED, PICKLE_PROTOCOL, VERBOSE, SKIP_TRAIN_IF_MODEL_EXISTS, CSV_FILE  # Declare all global runtime constants for config update
+        # Declare all global runtime constants for config update
+        global N_JOBS, CROSS_N_FOLDS, CPU_PROCESSES, CACHING_ENABLED, PICKLE_PROTOCOL, VERBOSE
+        global SKIP_TRAIN_IF_MODEL_EXISTS, CSV_FILE
         CROSS_N_FOLDS = (
             (cfg or {}).get("cross_validation", {}).get("n_folds")
         )  # Read cross-validation fold count from config

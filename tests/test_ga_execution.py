@@ -3,8 +3,8 @@
 import ast
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import multiprocessing
-import os
 from pathlib import Path
+from types import ModuleType
 import pickle
 import random
 import tempfile
@@ -43,8 +43,8 @@ def real_cv_mask(mask, source=None, jobs=1, candidate=False):
     from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
     from sklearn.model_selection import StratifiedKFold, train_test_split
     from threading import Lock
-    from typing import Any, cast
     from types import SimpleNamespace
+    from typing import Any, cast
 
     source = Path(source) if source is not None else Path(__file__).resolve().parents[1] / 'genetic_algorithm.py'
     names = {
@@ -61,6 +61,17 @@ def real_cv_mask(mask, source=None, jobs=1, candidate=False):
     definitions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
     namespace = dict(
         locals(),
+        RandomForestClassifier=RandomForestClassifier,
+        ordered_tree_probabilities=ordered_tree_probabilities,
+        accuracy_score=accuracy_score,
+        confusion_matrix=confusion_matrix,
+        f1_score=f1_score,
+        precision_score=precision_score,
+        recall_score=recall_score,
+        StratifiedKFold=StratifiedKFold,
+        train_test_split=train_test_split,
+        Any=Any,
+        cast=cast,
         np=np,
         CONFIG={
             'genetic_algorithm': {
@@ -309,7 +320,9 @@ class SchedulingTests(unittest.TestCase):
 # Full integration needs the same dependencies as the application. CI installs them
 # and explicitly imports genetic_algorithm before invoking this test file.
 try:
-    import genetic_algorithm as ga
+    import genetic_algorithm as _ga
+
+    ga: ModuleType | None = _ga
 except ModuleNotFoundError as exc:
     ga = None
     MISSING = str(exc)

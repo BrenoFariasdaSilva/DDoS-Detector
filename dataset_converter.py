@@ -6,9 +6,12 @@ Author      : Breno Farias da Silva
 Created     : 2025-05-31
 
 Short Description:
-    Command-line utility for discovering, cleaning, and converting datasets in multiple formats (ARFF, CSV, Parquet, TXT, PCAP, stats).
-    Recursively scans input directories, applies lightweight structural cleaning to text-based formats, loads them into pandas DataFrames,
-    and writes converted outputs (ARFF, CSV, Parquet, TXT) to a mirrored output directory structure. Handles binary PCAP and statistics files.
+    Command-line utility for discovering, cleaning, and converting datasets in multiple formats (ARFF, CSV, Parquet,
+    TXT, PCAP, stats).
+    Recursively scans input directories, applies lightweight structural cleaning to text-based formats, loads them into
+    pandas DataFrames,
+    and writes converted outputs (ARFF, CSV, Parquet, TXT) to a mirrored output directory structure. Handles binary PCAP
+    and statistics files.
 
 Defaults & Behavior:
     - Default input directory: ./Datasets
@@ -27,7 +30,8 @@ Defaults & Behavior:
 Usage:
     - Run interactively:
         python3 dataset_converter.py
-    - Or pass CLI args: `-i/--input`, `-o/--output`, `-f/--formats`, `-v/--verbose`, `--input-file-formats`, `--output-file-formats`, `--low-memory`, `--no-low-memory`
+    - Or pass CLI args: `-i/--input`, `-o/--output`, `-f/--formats`, `-v/--verbose`, `--input-file-formats`,
+    `--output-file-formats`, `--low-memory`, `--no-low-memory`
 
 Dependencies (non-exhaustive):
     - Python 3.8+
@@ -106,6 +110,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants:
+VERBOSE: bool  # Assigned by initialize_defaults before conversion.
 DEFAULTS = None  # Will hold the default configuration loaded from YAML or hardcoded defaults
 
 # Telegram Bot Setup:
@@ -972,8 +977,11 @@ def resolve_destination_directory(input_directory, input_path, output_directory)
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         if (
-            str(output_directory).strip().lower() == "in-place"
-        ):  # Verify if in-place output mode is requested via CLI (--output in-place) or config (output_directory: "in-place") to save converted files alongside input files
+            str(output_directory).strip().lower()
+            == "in-place"
+            # Verify if in-place output mode is requested via CLI (--output in-place) or config (output_directory:
+            # "in-place") to save converted files alongside input files
+        ):
             in_place_dir = os.path.dirname(
                 os.path.abspath(str(input_path))
             )  # Resolve absolute parent directory of input file for in-place output
@@ -1545,7 +1553,7 @@ def extract_packet_fields(pkt) -> dict:
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        row = {}  # Initialize empty row dict to accumulate this packet's field values
+        row: dict[str, str | int | float | bool | None] = {}  # Store normalized packet fields.
 
         for layer_class in pkt.layers():  # Iterate each protocol layer class present in the packet
             layer_name = layer_class.__name__  # Retrieve the layer class name as the column prefix
@@ -1701,7 +1709,7 @@ def load_pcap_stats_file(input_path: str) -> pd.DataFrame:
         except Exception:  # Fallback when CSV-style parsing fails or yields an unusable single-column result
             pass  # Continue to the next parsing strategy without raising
 
-        rows = []  # Initialize list to accumulate parsed key-value row dicts
+        rows: list[dict[str, str | None]] = []  # Store parsed key-value rows.
 
         with open(
             input_path, "r", encoding="utf-8", errors="replace"
@@ -1926,8 +1934,12 @@ def convert_to_txt(df, output_path):
         ensure_enough_space(output_path, bytes_needed)  # Ensure enough space to write the TXT file
 
         df.to_csv(
-            output_path, sep="\t", index=False
-        )  # Save the DataFrame to the specified output path in TXT format, using tab as the separator and without the index
+            output_path,
+            sep="\t",
+            index=False,
+            # Save the DataFrame to the specified output path in TXT format, using tab as the separator and without the
+            # index
+        )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2099,7 +2111,7 @@ def process_dataset_file(
                 f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{rel}{Style.RESET_ALL}"
             )  # Update the progress bar description with the relative path
 
-        dir_created = create_destination_if_missing(
+        create_destination_if_missing(
             dest_dir, verify_filepath_exists(dest_dir)
         )  # Verify and create destination directory lazily then update flag using normalized path
         cleaned_path = os.path.join(
@@ -2370,7 +2382,8 @@ def process_single_input_file(idx: int, params: dict) -> None:
     Process a single input file: clean, load and convert to requested formats.
 
     :param idx: Index of the file in the current processing batch.
-    :param params: Dictionary with keys: input_path, input_directory, output_directory, formats_list, len_dataset_files, pbar.
+    :param params: Dictionary with keys: input_path, input_directory, output_directory, formats_list, len_dataset_files,
+        pbar.
     :return: None
     """
 
@@ -2432,7 +2445,7 @@ def process_single_input_file(idx: int, params: dict) -> None:
             f"Converting file [{idx}/{len_dataset_files}]: {input_path} ({size_str}) | Input format: {orig_format}",
         )  # Notify progress via Telegram for current file with file size and detected input format
 
-        dir_created = create_destination_if_missing(
+        create_destination_if_missing(
             dest_dir, verify_filepath_exists(dest_dir)
         )  # Verify and create destination directory lazily then update flag using normalized path
         cleaned_path = os.path.join(
@@ -2744,18 +2757,28 @@ def main():
             args, DEFAULTS
         )  # Resolve low_memory setting from CLI arguments and configuration
 
-        try:  # Attempt to store resolved low_memory back into DEFAULTS for use in other functions that read from it, but don't fail if this doesn't work (e.g., if DEFAULTS is not a dict or is immutable)
+        # Attempt to store resolved low_memory back into DEFAULTS for use in other functions that read from it, but
+        # don't fail if this doesn't work (e.g., if DEFAULTS is not a dict or is immutable)
+        try:
             if isinstance(DEFAULTS, dict):  # Only attempt to set if DEFAULTS is a dict to avoid errors
                 DEFAULTS.setdefault(
                     "dataset_converter", {}
                 )  # Ensure the 'dataset_converter' section exists in DEFAULTS
                 DEFAULTS["dataset_converter"][
                     "low_memory"
-                ] = resolved_low_memory  # Store the resolved low_memory value in DEFAULTS for use in other functions that read from it
+                    # Store the resolved low_memory value in DEFAULTS for use in other functions that read from it
+                ] = resolved_low_memory
         except (
             Exception
-        ):  # Catch any exception that occurs during this storage attempt to avoid crashing the program, since the resolved value is already stored in the local variable and can be used directly by functions that need it without relying on DEFAULTS
-            pass  # Silently ignore any errors that occur while trying to store the resolved low_memory value back into DEFAULTS, since this is a best-effort attempt to make it available for functions that read from DEFAULTS, but the program can still function correctly using the local variable without this storage if necessary
+            # Catch any exception that occurs during this storage attempt to avoid crashing the program,
+            # since the resolved
+            # value is already stored in the local variable and can be used directly by functions that need it without
+            # relying on DEFAULTS
+        ):
+            # Silently ignore any errors that occur while trying to store the resolved low_memory value back into
+            # DEFAULTS, since this is a best-effort attempt to make it available for functions that read from DEFAULTS,
+            # but the program can still function correctly using the local variable without this storage if necessary
+            pass
 
         input_paths, output_path = resolve_io_paths(args)  # Resolve and validate paths, returning list of inputs
         if input_paths is None or output_path is None:  # If either resolution failed

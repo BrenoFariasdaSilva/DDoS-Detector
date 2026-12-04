@@ -45,12 +45,12 @@ Assumptions & Notes:
     - Outputs are written next to each processed dataset directory
 """
 
-from utils.hpo_dashboard import (
-    UNOBSERVED,
-    ObservedMetrics,
-    evaluated_metrics,
-    publish_trial_observation,
-    publish_search_plan,
+from utils.hpo_dashboard import (  # noqa: F401 - shared runtime namespace dependency
+    UNOBSERVED,  # shared runtime namespace dependency
+    ObservedMetrics,  # shared runtime namespace dependency
+    evaluated_metrics,  # shared runtime namespace dependency
+    publish_trial_observation,  # noqa: F401 - shared runtime namespace dependency
+    publish_search_plan,  # shared runtime namespace dependency
 )  # noqa: F401 - live cache dependency
 from utils import notification_context
 from utils import hpo_orchestration
@@ -226,84 +226,132 @@ if __name__ in {"__main__", "__mp_main__"} and not any(arg in {"--help", "-h"} f
         pass
 
 
-import atexit  # noqa: F401 - live orchestration dependency
-import copy  # For deep copying configuration dictionaries
-from utils import runtime_timing
-from utils import dataset_paths
-from utils import numeric_formatting
-from utils import run_metadata
-from utils.table_images import (
+import atexit  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+import copy  # For deep copying configuration dictionaries  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils import runtime_timing  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils import dataset_paths  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils import numeric_formatting  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils import run_metadata  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.table_images import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     preflight_table_images,
     render_table_image,
 )  # Shared venv-local browser setup and PNG export
-import gc  # For explicit garbage collection during parallel memory management
-import datetime  # noqa: F401 - live domain dependency
-import hashlib  # noqa: F401 - live domain dependency
-import json  # For handling JSON strings
-import lightgbm as lgb  # For LightGBM model  # noqa: F401
-import math  # For mathematical operations
-import multiprocessing  # For parallel execution of non-n_jobs classifiers
-import numpy as np  # For numerical operations
-import os  # For running a command in the terminal
-import pandas as pd  # For data manipulation
-from pandas.io.formats.style import Styler  # Explicit import: pandas loads this namespace lazily
-import platform  # For getting the operating system name
-import psutil  # RAM and CPU core info
-import re  # For regular expressions
-import subprocess  # WMIC call
-import sys  # For system-specific parameters and functions
-import telegram_bot as telegram_module  # For setting Telegram prefix and device info
-import time  # For measuring execution time
-import traceback  # For formatting and printing exception tracebacks
-import warnings  # For suppressing warnings
-import yaml  # For loading YAML configuration files
-from collections import OrderedDict  # For deterministic results column ordering when saving
-from colorama import Style  # For coloring the terminal
-from itertools import product  # For generating parameter combinations
-from joblib import dump  # For exporting trained models and scalers
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
-from pathlib import Path  # For handling file paths
-from sklearn.base import clone  # Import necessary modules for cloning
-from sklearn.ensemble import (
-    GradientBoostingClassifier as GradientBoostingClassifier,
-    RandomForestClassifier as RandomForestClassifier,
+
+# For explicit garbage collection during parallel memory management; preserve the lightweight CLI bootstrap
+import gc  # noqa: E402
+import datetime  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+import hashlib  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+import json  # For handling JSON strings  # noqa: E402 - preserve the lightweight CLI bootstrap
+import lightgbm as lgb  # For LightGBM model  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+import math  # For mathematical operations  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For parallel execution of non-n_jobs classifiers; preserve the lightweight CLI bootstrap
+import multiprocessing  # noqa: E402
+import numpy as np  # For numerical operations  # noqa: E402 - preserve the lightweight CLI bootstrap
+import os  # For running a command in the terminal  # noqa: E402 - preserve the lightweight CLI bootstrap
+import pandas as pd  # For data manipulation  # noqa: E402 - preserve the lightweight CLI bootstrap
+from pandas.io.formats.style import (  # noqa: E402 - CLI/path bootstrap
+    Styler,
+)  # Explicit import: pandas loads this namespace lazily  # noqa: E402 - preserve the lightweight CLI bootstrap
+import platform  # For getting the operating system name  # noqa: E402 - preserve the lightweight CLI bootstrap
+import psutil  # RAM and CPU core info  # noqa: E402 - preserve the lightweight CLI bootstrap
+import re  # For regular expressions  # noqa: E402 - preserve the lightweight CLI bootstrap
+import subprocess  # WMIC call  # noqa: E402 - preserve the lightweight CLI bootstrap
+import sys  # For system-specific parameters and functions  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For setting Telegram prefix and device info; preserve the lightweight CLI bootstrap
+import telegram_bot as telegram_module  # noqa: E402
+import time  # For measuring execution time  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# For formatting and printing exception tracebacks; preserve the lightweight CLI bootstrap
+import traceback  # noqa: E402
+import warnings  # For suppressing warnings  # noqa: E402 - preserve the lightweight CLI bootstrap
+import yaml  # For loading YAML configuration files  # noqa: E402 - preserve the lightweight CLI bootstrap
+from collections import (  # noqa: E402 - CLI/path bootstrap
+    OrderedDict,
+)  # For deterministic results column ordering when saving  # noqa: E402 - preserve the lightweight CLI bootstrap
+from colorama import Style  # For coloring the terminal  # noqa: E402 - preserve the lightweight CLI bootstrap
+from itertools import (  # noqa: E402 - CLI/path bootstrap
+    product,
+)  # For generating parameter combinations  # noqa: E402 - preserve the lightweight CLI bootstrap
+from joblib import (  # noqa: E402 - CLI/path bootstrap
+    dump,
+)  # For exporting trained models and scalers  # noqa: E402 - preserve the lightweight CLI bootstrap
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - preserve the lightweight CLI bootstrap
+from pathlib import Path  # For handling file paths  # noqa: E402 - preserve the lightweight CLI bootstrap
+from sklearn.base import (  # noqa: E402 - CLI/path bootstrap
+    clone,
+)  # Import necessary modules for cloning  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from sklearn.ensemble import (  # noqa: E402, F401
+    GradientBoostingClassifier as GradientBoostingClassifier,  # noqa: F401 - shared runtime namespace dependency
+    RandomForestClassifier as RandomForestClassifier,  # noqa: F401 - shared runtime namespace dependency
 )  # For ensemble models
-from sklearn.linear_model import LogisticRegression as LogisticRegression  # For logistic regression model
-from sklearn.metrics import (  # noqa: F401 - live evaluation dependencies
-    accuracy_score,
-    cohen_kappa_score,
-    confusion_matrix,
-    f1_score,
-    matthews_corrcoef,
-    precision_score,
-    recall_score,
-    roc_auc_score,
+from sklearn.linear_model import (  # noqa: E402, F401 - shared runtime namespace
+    LogisticRegression as LogisticRegression,  # noqa: F401 - shared runtime namespace
+    # For logistic regression model; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+from sklearn.metrics import (  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+    accuracy_score,  # noqa: F401 - shared runtime namespace
+    cohen_kappa_score,  # noqa: F401 - shared runtime namespace
+    confusion_matrix,  # noqa: F401 - shared runtime namespace
+    f1_score,  # noqa: F401 - shared runtime namespace
+    matthews_corrcoef,  # noqa: F401 - shared runtime namespace
+    precision_score,  # noqa: F401 - shared runtime namespace
+    recall_score,  # noqa: F401 - shared runtime namespace
+    roc_auc_score,  # noqa: F401 - shared runtime namespace
 )
-from sklearn.model_selection import (
+from sklearn.model_selection import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     StratifiedKFold,
     train_test_split,
 )  # For hyperparameter search, data splitting, and stratified K-Fold CV
-from sklearn.neighbors import (
-    KNeighborsClassifier as KNeighborsClassifier,
-    NearestCentroid as NearestCentroid,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from sklearn.neighbors import (  # noqa: E402, F401
+    KNeighborsClassifier as KNeighborsClassifier,  # noqa: F401 - shared runtime namespace dependency
+    NearestCentroid as NearestCentroid,  # noqa: F401 - shared runtime namespace dependency
 )  # For k-nearest neighbors model
-from sklearn.neural_network import MLPClassifier as MLPClassifier  # For neural network model
-from sklearn.preprocessing import LabelEncoder, StandardScaler  # For label encoding and feature scaling
-from sklearn.svm import LinearSVC, SVC as SVC  # For Support Vector Machine models
-from telegram_bot import TelegramBot, send_telegram_message  # Shared outbound queue and formatting
+from sklearn.neural_network import (  # noqa: E402, F401 - shared runtime namespace
+    MLPClassifier as MLPClassifier,  # noqa: F401 - shared runtime namespace
+    # For neural network model; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
+from sklearn.preprocessing import (  # noqa: E402 - CLI/path bootstrap
+    LabelEncoder,
+    StandardScaler,
+)  # For label encoding and feature scaling  # noqa: E402 - preserve the lightweight CLI bootstrap
+from sklearn.svm import (  # noqa: E402, F401 - shared runtime namespace
+    LinearSVC,  # shared runtime namespace
+    SVC as SVC,  # noqa: F401 - shared runtime namespace
+    # For Support Vector Machine models; preserve the lightweight CLI bootstrap; shared runtime namespace
+    # dependency
+)  # noqa: E402, F401
+from telegram_bot import (  # noqa: E402 - CLI/path bootstrap
+    TelegramBot,
+    send_telegram_message,
+)  # Shared outbound queue and formatting  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.execution_identity import ensure_execution_id  # noqa: E402
-from utils.hpo_notifications import (
-    SearchNotifier,
-    TelegramSettings,
-    notify,
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.hpo_notifications import (  # noqa: E402, F401
+    SearchNotifier,  # noqa: F401 - shared runtime namespace dependency
+    TelegramSettings,  # shared runtime namespace dependency
+    notify,  # shared runtime namespace dependency
 )  # noqa: E402, F401 - live orchestration dependency
-from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
-from typing import Any, cast, Dict, Union  # For type hints
-from utils.hpo_features import (
-    normalize_strategies,
-    normalize_explicit,
-    prepare_dataset,
-    resolve_representation,
+from utils.runtime_progress import (  # noqa: E402 - CLI/path bootstrap
+    DurableTqdm as tqdm,
+)  # For progress bars  # noqa: E402 - preserve the lightweight CLI bootstrap
+from typing import Any, cast, Dict, Union  # For type hints  # noqa: E402 - preserve the lightweight CLI bootstrap
+
+# preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.hpo_features import (  # noqa: E402, F401
+    normalize_strategies,  # shared runtime namespace dependency
+    normalize_explicit,  # shared runtime namespace dependency
+    prepare_dataset,  # noqa: F401 - shared runtime namespace dependency
+    resolve_representation,  # noqa: F401 - shared runtime namespace dependency
 )  # noqa: F401 - live orchestration dependencies
 
 # Keep these imports after the lightweight CLI bootstrap so --help needs no ML dependencies.
@@ -318,12 +366,15 @@ from classifiers import lightgbm as lightgbm_classifier  # noqa: E402
 from classifiers import mlp as mlp_classifier  # noqa: E402
 from classifiers.execution import fit_estimator, hpo_owner_config, predict_estimator  # noqa: E402
 from classifiers.hpo_catalog import grid_override, optional_models, validate_configuration  # noqa: E402
-from utils.hpo_search import run_search  # noqa: F401 - live orchestration dependency
-from utils.process_name import (
+from utils.hpo_search import run_search  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
+from utils.process_name import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     resolve_runtime_process_name,
     set_runtime_process_name,
 )  # Apply optional htop-visible process identities.
-from xgboost import XGBClassifier as XGBClassifier  # For XGBoost classifier
+from xgboost import (  # noqa: E402, F401 - shared runtime namespace
+    XGBClassifier as XGBClassifier,  # noqa: F401 - shared runtime namespace
+    # For XGBoost classifier; preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+)  # noqa: E402, F401
 
 try:  # Attempt to import ThunderSVM with full CUDA safety guard
     from thundersvm import SVC as ThunderSVC  # For ThunderSVM classifier
@@ -357,10 +408,10 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants:
-HPO_RUNTIME_CONFIG = {}  # Active merged configuration for shared classifier execution.
+HPO_RUNTIME_CONFIG: dict[str, Any] = {}  # Active merged configuration for shared classifier execution.
 HPO_FEATURE_SETS = ["full"]
-HPO_EXPLICIT_FEATURES = []
-HPO_ARTIFACT_PATHS = {}
+HPO_EXPLICIT_FEATURES: list[str] = []
+HPO_ARTIFACT_PATHS: dict[str, str] = {}
 HPO_RESULTS_DIR = "Hyperparameter_Optimization"
 
 VERBOSE = False  # Default verbose setting (can be overridden via CLI args)
@@ -1619,10 +1670,13 @@ def get_thundersvm_estimator():
 
 def filter_and_log_enabled_models(all_models):
     """
-    Filter the full model dictionary to only the models listed in ENABLED_MODELS, log disabled and enabled names, and return the filtered subset.
+    Filter the full model dictionary to only the models listed in ENABLED_MODELS, log disabled and enabled names, and
+    return the filtered subset.
 
-    :param all_models: Dictionary mapping model name strings to (model_instance, param_grid) tuples for all available classifiers.
-    :return: Filtered dictionary containing only the models whose names appear in ENABLED_MODELS, or an empty dict when none are enabled.
+    :param all_models: Dictionary mapping model name strings to (model_instance, param_grid) tuples for all available
+        classifiers.
+    :return: Filtered dictionary containing only the models whose names appear in ENABLED_MODELS, or an empty dict when
+        none are enabled.
     """
 
     enabled_models = {
@@ -1929,9 +1983,9 @@ def update_optimization_progress_bar(
             )  # Formatted model index string
 
             if combo_current is not None and combo_total is not None:  # If combination indices supplied
-                combo_str = (  # Combination progress
-                    f" {BackgroundColors.GREEN}{{{BackgroundColors.CYAN}{combo_current}/{combo_total}{BackgroundColors.GREEN}}}"
-                )
+                combo_str = f" {BackgroundColors.GREEN}{{{BackgroundColors.CYAN}{combo_current}/{
+                        combo_total
+                    }{BackgroundColors.GREEN}}}"  # Combination progress
             else:  # No combination info
                 combo_str = ""  # No combination info
 
@@ -1955,13 +2009,13 @@ def update_optimization_progress_bar(
                         shown = ",".join([short(x, 12) for x in vals[:4]])  # Show up to 4 values
                         if len(vals) > 4:
                             shown += f",+{len(vals)-4}"  # Indicate extras
-                        parts.append(
-                            f"{BackgroundColors.GREEN}{short(k,18)}{BackgroundColors.GREEN}:[{BackgroundColors.CYAN}{shown}{BackgroundColors.GREEN}]"
-                        )
+                        parts.append(f"{BackgroundColors.GREEN}{short(k, 18)}{BackgroundColors.GREEN}:[{
+                                BackgroundColors.CYAN
+                            }{shown}{BackgroundColors.GREEN}]")
                     except Exception:
-                        parts.append(
-                            f"{BackgroundColors.GREEN}{short(k,18)}{BackgroundColors.GREEN}:[{BackgroundColors.CYAN}{short(v,12)}{BackgroundColors.GREEN}]"
-                        )
+                        parts.append(f"{BackgroundColors.GREEN}{short(k, 18)}{BackgroundColors.GREEN}:[{
+                                BackgroundColors.CYAN
+                            }{short(v, 12)}{BackgroundColors.GREEN}]")
                 remaining = max(0, len(param_grid) - 4)  # Number of remaining params not displayed
                 param_display = ", ".join(parts)  # Join parts for display
                 if remaining > 0:
@@ -2005,7 +2059,6 @@ def compute_safe_n_jobs(X_train, y_train):
         except Exception:  # If computation fails
             data_size_gb = 0.0  # Default to 0 GB
 
-        cv_folds = 5  # Number of CV folds  # Assumed default for memory estimation
         memory_multiplier = 8.0  # Very conservative multiplier for total memory per worker
         estimated_memory_per_worker = max(
             2.0, data_size_gb * memory_multiplier
@@ -2060,7 +2113,10 @@ def update_best_if_improved(
     best_elapsed,
     all_results,
 ):
-    """Update and return the best score, params, and elapsed time when the current combination improves on the best seen so far."""
+    """
+    Update and return the best score, params, and elapsed time when the current combination improves on the best seen so
+    far.
+    """
     return hpo_evaluation.update_best_if_improved(
         metrics,
         elapsed,
@@ -2266,8 +2322,16 @@ def run_parallel_evaluation(
                 )  # Preserve cache and publish explicit outcome
 
             best_score, best_params, best_elapsed = update_best_if_improved(
-                metrics, elapsed, current_params, best_score, best_params, best_elapsed, all_results
-            )  # Update best score, params, and elapsed time when the current combination improves on the best seen so far
+                metrics,
+                elapsed,
+                current_params,
+                best_score,
+                best_params,
+                best_elapsed,
+                all_results,
+                # Update best score, params, and elapsed time when the current combination improves on the
+                # best seen so far
+            )
 
         return best_params, best_score, best_elapsed, all_results, global_counter  # Return updated results
     except Exception as e:
@@ -2299,7 +2363,8 @@ def process_cached_combinations(
     :param best_elapsed: Execution time of the best combination
     :param all_results: List of all results collected so far
     :param global_counter: Overall combination index across all models
-    :return: Tuple (combinations_to_test, best_score, best_params, best_elapsed, all_results, global_counter, cached_count)
+    :return: Tuple (combinations_to_test, best_score, best_params, best_elapsed, all_results, global_counter,
+        cached_count)
     """
 
     try:
@@ -2481,7 +2546,8 @@ def expand_parameter_grid(param_grid):
     Expand a hyperparameter grid dictionary into an ordered list of all parameter name/value combinations.
 
     :param param_grid: Dictionary mapping parameter names to lists of candidate values.
-    :return: Tuple of (keys, param_combinations, total_combinations) where keys is the ordered parameter name list, param_combinations is the full Cartesian product list, and total_combinations is its length.
+    :return: Tuple of (keys, param_combinations, total_combinations) where keys is the ordered parameter name list,
+        param_combinations is the full Cartesian product list, and total_combinations is its length.
     """
 
     keys = list(param_grid.keys())  # Parameter names
@@ -2495,8 +2561,10 @@ def initialize_grid_search_state(global_counter_start):
     """
     Initialize the bookkeeping variables needed at the start of a manual grid search run.
 
-    :param global_counter_start: Integer offset representing the overall combination index from which this model's search begins.
-    :return: Tuple (best_score, best_params, best_elapsed, all_results, global_counter) with sentinel/empty initial values.
+    :param global_counter_start: Integer offset representing the overall combination index from which this model's
+        search begins.
+    :return: Tuple (best_score, best_params, best_elapsed, all_results, global_counter) with sentinel/empty initial
+        values.
     """
 
     best_score = -float("inf")  # Initialize best score sentinel to negative infinity
@@ -2515,7 +2583,8 @@ def initialize_grid_search_state(global_counter_start):
 
 def report_combination_search_progress(cached_count, combinations_to_test, model_name):
     """
-    Print a human-readable progress line indicating how many combinations were loaded from cache and how many remain to be tested for the given model.
+    Print a human-readable progress line indicating how many combinations were loaded from cache and how many remain to
+    be tested for the given model.
 
     :param cached_count: Number of parameter combinations whose results were already loaded from cache.
     :param combinations_to_test: List of parameter combinations that were not found in cache and must be evaluated.
@@ -2701,7 +2770,8 @@ def init_combination_worker(X_train, y_train, use_linear_svc, svm_max_iter, runt
         set_runtime_process_name(
             runtime_process_name
         )  # Prevent pool workers from showing generic import-time titles in htop.
-    global WORKER_X_TRAIN, WORKER_Y_TRAIN, WORKER_USE_LINEAR_SVC, WORKER_SVM_MAX_ITER  # Declare worker-process globals for assignment
+    # Declare worker-process globals for assignment
+    global WORKER_X_TRAIN, WORKER_Y_TRAIN, WORKER_USE_LINEAR_SVC, WORKER_SVM_MAX_ITER
     WORKER_X_TRAIN = X_train  # Set training features reference in this worker process
     WORKER_Y_TRAIN = y_train  # Set training labels reference in this worker process
     WORKER_USE_LINEAR_SVC = use_linear_svc  # Set LinearSVC substitution flag in this worker process
@@ -2727,7 +2797,9 @@ def execute_single_combination(task_tuple):
             f"{BackgroundColors.CYAN}{local_counter}/{total_combinations}"
             f"{BackgroundColors.GREEN} for {BackgroundColors.CYAN}{model_name} "
             f"{BackgroundColors.GREEN}- params: {BackgroundColors.CYAN}{current_params}{Style.RESET_ALL}"
-        )  # Log the start of this parallel task with combination index, model name, and hyperparameters for observability
+            # Log the start of this parallel task with combination index, model name, and hyperparameters
+            # for observability
+        )
 
         if (
             hasattr(model_base, "__class__") and model_base.__class__.__name__ == "LogisticRegression"
@@ -2744,7 +2816,9 @@ def execute_single_combination(task_tuple):
 
         start_time = time.time()  # Record evaluation start time for total elapsed measurement
         metrics = None  # Initialize metrics as None before evaluation attempt
-        total_fit_time = 0.0  # Initialize total fit time before the inner try block to prevent NameError if exception fires before the variable assignment inside try
+        # Initialize total fit time before the inner try block to prevent NameError if exception fires before the
+        # variable assignment inside try
+        total_fit_time = 0.0
         total_predict_time = (
             0.0  # Initialize total predict time before the inner try block for the same NameError-prevention reason
         )
@@ -2783,8 +2857,12 @@ def execute_single_combination(task_tuple):
                         current_params.get("C", 1.0)
                     )  # Extract C regularization value for LinearSVC construction
                     worker_linear_max_iter = (
-                        WORKER_SVM_MAX_ITER if WORKER_SVM_MAX_ITER >= 0 else 10000
-                    )  # Translate SVC's unlimited sentinel (-1) to a large finite limit because LinearSVC requires max_iter >= 0
+                        WORKER_SVM_MAX_ITER
+                        if WORKER_SVM_MAX_ITER >= 0
+                        else 10000
+                        # Translate SVC's unlimited sentinel (-1) to a large finite limit because LinearSVC requires
+                        # max_iter >= 0
+                    )
                     clf = LinearSVC(
                         C=linear_c, max_iter=worker_linear_max_iter, random_state=42
                     )  # LinearSVC does not accept -1; use translated finite limit
@@ -2806,7 +2884,8 @@ def execute_single_combination(task_tuple):
                     clf, X_val, hpo_owner_config(HPO_RUNTIME_CONFIG, exclusive=False)
                 )  # Shared exact inference.
                 elapsed_predict = time.time() - t1  # Measure predict elapsed time for this fold
-                total_predict_time += elapsed_predict  # Accumulate predict time for this fold into the total predict time for this combination
+                # Accumulate predict time for this fold into the total predict time for this combination
+                total_predict_time += elapsed_predict
 
                 elapsed_fold = (
                     elapsed_fit + elapsed_predict
@@ -2863,7 +2942,8 @@ def execute_single_combination(task_tuple):
                 f"{BackgroundColors.RED}[ERROR] execute_single_combination: evaluation failure for {model_name} params"
                 f" {current_params}: {type(_cv_err).__name__}: {_cv_err}{Style.RESET_ALL}"
             )  # Log the real exception with model name and params so the root cause is always visible
-            traceback.print_exc()  # Print full traceback to stdout so the exact failing line is recorded in the log file
+            # Print full traceback to stdout so the exact failing line is recorded in the log file
+            traceback.print_exc()
             metrics = ObservedMetrics({"f1_score": 0.0}, "evaluation_failure")
 
         elapsed = time.time() - start_time  # Compute total elapsed wall-clock time for this combination
@@ -2877,7 +2957,10 @@ def execute_single_combination(task_tuple):
         )  # Return params, metrics, total elapsed, fit and predict times to the calling process
     except (
         Exception
-    ) as _outer_err:  # Catch any unexpected exception that escaped the main evaluation logic to prevent worker crashes and return a safe failure tuple
+        # Catch any unexpected exception that escaped the main evaluation logic to prevent worker crashes
+        # and return a safe
+        # failure tuple
+    ) as _outer_err:
         print(
             f"{BackgroundColors.RED}[ERROR] execute_single_combination: outer exception for params"
             f" {dict(zip(keys, combo))}: {type(_outer_err).__name__}: {_outer_err}{Style.RESET_ALL}"
@@ -2980,7 +3063,8 @@ def run_parallel_grid_search(
                     SVM_MAX_ITER,
                     CURRENT_RUNTIME_PROCESS_NAME,
                 ),
-            ) as pool:  # Launch worker pool with training data shared via initializer to minimize serialization overhead
+                # Launch worker pool with training data shared via initializer to minimize serialization overhead
+            ) as pool:
                 for result in pool.imap_unordered(
                     execute_single_combination, tasks
                 ):  # Process results in completion order for minimal latency
@@ -2991,23 +3075,31 @@ def run_parallel_grid_search(
                     local_counter += 1  # Increment local combination counter for this model
                     global_counter += 1  # Increment global combination counter across all models
 
-                    try:  # Attempt detailed logging of this combination's results with metrics and timing breakdowns for observability
+                    # Attempt detailed logging of this combination's results with metrics and timing breakdowns for
+                    # observability
+                    try:
                         f1_val = (
                             metrics.get("f1_score") if isinstance(metrics, dict) else None
                         )  # Safely extract f1_score from metrics dict if available for logging
                         print(
                             f"{BackgroundColors.GREEN}[INFO] Parallel task completed:"
-                            f" {BackgroundColors.CYAN}{local_counter}/{len(combinations_to_test)}{BackgroundColors.GREEN}"
+                            f" {BackgroundColors.CYAN}{local_counter}/{len(combinations_to_test)}{
+                                BackgroundColors.GREEN
+                            }"
                             f" for {BackgroundColors.CYAN}{model_name} {BackgroundColors.GREEN}- params:"
                             f" {BackgroundColors.CYAN}{current_params} \n{BackgroundColors.GREEN}  f1_score:"
                             f" {BackgroundColors.CYAN}{f1_val}{BackgroundColors.GREEN}, train_time_s:"
                             f" {BackgroundColors.CYAN}{train_time}{BackgroundColors.GREEN}, eval_time_s:"
                             f" {BackgroundColors.CYAN}{eval_time}{BackgroundColors.GREEN}, total_time_s:"
                             f" {BackgroundColors.CYAN}{int(elapsed)}{Style.RESET_ALL}"
-                        )  # Log combination completion with detailed metrics and timing information for operator insight
+                            # Log combination completion with detailed metrics and timing information for
+                            # operator insight
+                        )
                     except (
                         Exception
-                    ):  # Guard against any logging failure to prevent masking real issues in the combination evaluation logic
+                        # Guard against any logging failure to prevent masking real issues in the combination evaluation
+                        # logic
+                    ):
                         print(
                             f"{BackgroundColors.GREEN}[INFO] Parallel task completed: "
                             f"{BackgroundColors.CYAN}{local_counter}/{len(combinations_to_test)}"
@@ -3214,8 +3306,11 @@ def manual_grid_search(
         log_resource_information(X_train, y_train)  # Log available ram, dataset size, and core count before evaluation
 
         X_train_search, y_train_search = apply_grid_search_subsampling(
-            X_train, y_train
-        )  # Apply stratified subsampling to training data for grid search only; final model training uses the full dataset
+            X_train,
+            y_train,
+            # Apply stratified subsampling to training data for grid search only; final model training uses
+            # the full dataset
+        )
 
         use_parallel = should_use_custom_parallelization(
             model_name, ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS
@@ -3327,7 +3422,8 @@ def export_model_and_scaler(model, scaler, dataset_name, model_name, feature_nam
     :param model_name: Name of the model (used for filename)
     :param feature_names: List of feature names used for training
     :param best_params: Best hyperparameters dict (for filename uniqueness)
-    :param csv_path: Path to the dataset CSV file used to anchor the export directory relative to the dataset directory (optional; falls back to CWD-relative when None)
+    :param csv_path: Path to the dataset CSV file used to anchor the export directory relative to the dataset directory
+        (optional; falls back to CWD-relative when None)
     :return: None
     """
 
@@ -3336,8 +3432,12 @@ def export_model_and_scaler(model, scaler, dataset_name, model_name, feature_nam
             os.path.dirname(os.path.abspath(csv_path)) if csv_path else None
         )  # Resolve dataset directory from CSV path when available to anchor export relative to the dataset.
         export_base = (
-            os.path.join(csv_dir, MODEL_EXPORT_BASE) if csv_dir else MODEL_EXPORT_BASE
-        )  # Build export base anchored to dataset directory when csv_path was provided, falling back to CWD-relative otherwise.
+            os.path.join(csv_dir, MODEL_EXPORT_BASE)
+            if csv_dir
+            else MODEL_EXPORT_BASE
+            # Build export base anchored to dataset directory when csv_path was provided, falling back to CWD-relative
+            # otherwise.
+        )
         export_dir = os.path.join(
             export_base, safe_model_filename(dataset_name)
         )  # Build export directory using sanitized dataset name
@@ -3809,11 +3909,15 @@ def main():
     setup_telegram_bot(merged)  # Configure before preflight so failures can be reported
     preflight_table_images()  # Verify the shared renderer before expensive optimization trials.
 
-    global VERBOSE, LOW_MEMORY, MODEL_EXPORT_BASE, N_JOBS, SKIP_TRAIN_IF_MODEL_EXISTS  # Declare global variables for runtime config
-    global RESULTS_FILENAME, CACHE_PREFIX, MATCH_FILENAMES_TO_PROCESS  # Declare global variables for file processing config
-    global IGNORE_FILES, IGNORE_DIRS, HYPERPARAMETERS_RESULTS_CSV_COLUMNS  # Declare global variables for ignore/columns config
+    # Declare global variables for runtime config
+    global VERBOSE, LOW_MEMORY, MODEL_EXPORT_BASE, N_JOBS, SKIP_TRAIN_IF_MODEL_EXISTS
+    # Declare global variables for file processing config
+    global RESULTS_FILENAME, CACHE_PREFIX, MATCH_FILENAMES_TO_PROCESS
+    # Declare global variables for ignore/columns config
+    global IGNORE_FILES, IGNORE_DIRS, HYPERPARAMETERS_RESULTS_CSV_COLUMNS
     global ENABLED_MODELS, DATASETS  # Declare global variables for model and dataset config
-    global HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, USE_LINEAR_SVC_FOR_LINEAR_KERNEL, SVM_MAX_ITER  # Declare global variables for SVM performance config
+    # Declare global variables for SVM performance config
+    global HYPERPARAMETER_OPTIMIZATION_SAMPLE_FRACTION, USE_LINEAR_SVC_FOR_LINEAR_KERNEL, SVM_MAX_ITER
     global ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS  # Declare global variable for non-n_jobs parallel execution flag
 
     global HPO_FEATURE_SETS, HPO_EXPLICIT_FEATURES, HPO_ARTIFACT_PATHS, HPO_RESULTS_DIR, HPO_RUNTIME_CONFIG

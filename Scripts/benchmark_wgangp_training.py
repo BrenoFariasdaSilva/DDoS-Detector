@@ -1,9 +1,13 @@
-import argparse, importlib.util, sys, time, json, inspect
+import argparse
+import importlib.util
+import sys
+import time
+import json
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
-import pandas.io.formats.style
+import pandas.io.formats.style  # noqa: F401 - initialize the lazy Styler namespace
 import torch
 
 

@@ -16,9 +16,9 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import numpy as np
-from threadpoolctl import threadpool_limits
-from utils.ga_execution import array_digest
+import numpy as np  # noqa: E402 - direct-script path bootstrap
+from threadpoolctl import threadpool_limits  # noqa: E402 - direct-script path bootstrap
+from utils.ga_execution import array_digest  # noqa: E402 - direct-script path bootstrap
 
 
 def main():

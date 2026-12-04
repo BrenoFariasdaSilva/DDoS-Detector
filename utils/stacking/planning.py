@@ -29,7 +29,7 @@ def build_evaluation_plan(
     :return: Ordered tuples of feature set, hyperparameter mode, augmentation ratio, and classifier.
     """
 
-    evaluation_plan = []  # Accumulate combinations in canonical global phase order.
+    evaluation_plan: List[Tuple[str, bool, Optional[float], str]] = []  # Preserve canonical global phase order.
     original_modes = [
         ratio for ratio in augmentation_modes if ratio is None
     ]  # Preserve every configured original-testing mode before augmentation.

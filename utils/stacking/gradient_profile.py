@@ -11,8 +11,12 @@ import os
 from pathlib import Path
 import pstats
 
+from types import ModuleType
+
 try:
-    import resource
+    import resource as _resource
+
+    resource: ModuleType | None = _resource
 except ImportError:  # Windows has no POSIX getrusage.
     resource = None
 import tempfile

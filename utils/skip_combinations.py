@@ -10,7 +10,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 import math  # Use finite-safe augmentation ratio normalization.
-from typing import Any, List, NamedTuple, Optional, Tuple  # Define compact typed rule structures.
+from typing import Any, List, NamedTuple, Optional, Tuple, TypedDict  # Define compact typed rule structures.
 
 SKIP_RULE_FIELDS = (
     "feature_set",
@@ -60,7 +60,7 @@ def build_alias_lookup(
     :return: Mapping of normalized tokens to candidate field and value pairs.
     """
 
-    lookup = {}  # Accumulate aliases across dimensions.
+    lookup: dict[str, set[tuple[str, str]]] = {}  # Accumulate aliases across dimensions.
     alias_sources = (
         ("feature_set", feature_aliases),
         ("classifier", classifier_aliases),
@@ -175,7 +175,7 @@ def parse_skip_combination_rule(
         clause_text = raw_clause.strip()  # Normalize clause whitespace.
         if not clause_text:  # Reject leading, trailing, or repeated OR operators.
             raise ValueError(f"{source} empty skip-combination clause in: {expression}")  # Report malformed clause.
-        predicates = {}  # Store one value per dimension inside AND clause.
+        predicates: dict[str, str | int] = {}  # Store one value per dimension inside AND clause.
         for raw_term in clause_text.split("&"):  # Parse AND terms inside current clause.
             term = raw_term.strip()  # Normalize term whitespace.
             if not term:  # Reject leading, trailing, repeated, or empty AND terms.
@@ -363,6 +363,16 @@ def describe_skip_combination(
     )
 
 
+class _SkippedCombination(TypedDict):
+    """Keep a skipped plan entry and its immutable rule evidence together."""
+
+    global_id: int
+    combination: tuple[str, bool, float | None, str]
+    matched_rule_indexes: tuple[int, ...]
+    matched_rules: tuple[str, ...]
+    line: str | None
+
+
 def apply_skip_combination_rules(
     evaluation_plan: List[Tuple[str, bool, Optional[float], str]],
     rules: Tuple[SkipCombinationRule, ...],
@@ -390,7 +400,7 @@ def apply_skip_combination_rules(
             "source": source,
             "rules": rules,
         }  # Return no-op summary.
-    skipped_records = []  # Track unique skipped combinations with matching rule references.
+    skipped_records: list[_SkippedCombination] = []  # Track unique skipped combinations with rule references.
     rule_match_counts = [0 for _ in rules]  # Track per-rule generated-plan matches.
     eligible_plan = []  # Accumulate unskipped combinations in canonical order.
     global_ids = {}  # Preserve original global IDs for eligible combinations.

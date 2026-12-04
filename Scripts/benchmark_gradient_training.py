@@ -6,16 +6,24 @@ import json
 from pathlib import Path
 import statistics
 import sys
-import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import numpy as np
-import sklearn
-from sklearn.ensemble import GradientBoostingClassifier
-from sklearn.metrics import confusion_matrix, f1_score
-from threadpoolctl import threadpool_limits
-from Scripts.benchmark_gradient_boosting_exact import array_hash, learned_state, rng_hash, tree_hash, timed
-from utils.stacking.gradient_training import fit_gradient_training, validate_gradient_training_workers
+import numpy as np  # noqa: E402 - direct-script path bootstrap
+import sklearn  # noqa: E402 - direct-script path bootstrap
+from sklearn.ensemble import GradientBoostingClassifier  # noqa: E402 - direct-script path bootstrap
+from sklearn.metrics import confusion_matrix, f1_score  # noqa: E402 - direct-script path bootstrap
+from threadpoolctl import threadpool_limits  # noqa: E402 - direct-script path bootstrap
+from Scripts.benchmark_gradient_boosting_exact import (  # noqa: E402 - CLI/path bootstrap
+    array_hash,
+    learned_state,
+    rng_hash,
+    tree_hash,
+    timed,
+)  # noqa: E402 - direct-script path bootstrap
+from utils.stacking.gradient_training import (  # noqa: E402 - CLI/path bootstrap
+    fit_gradient_training,
+    validate_gradient_training_workers,
+)  # noqa: E402 - direct-script path bootstrap
 
 
 def run_fit(X, y, weights, params, workers, *, evidence=False):

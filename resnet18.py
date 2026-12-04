@@ -13,7 +13,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 import math  # Provide validation-loss infinity
 import multiprocessing  # Detect automatic device selection inside worker processes
-from typing import Any, Optional  # Type public estimator inputs and optional controls
+from typing import Any, Optional, cast  # Type public estimator inputs and optional controls
 
 import numpy as np  # Process CPU-resident tabular arrays and memmaps
 import torch  # Reuse the repository deep-learning backend
@@ -433,7 +433,7 @@ class ResNet18Classifier(ClassifierMixin, BaseEstimator):  # Expose ResNet18 thr
             n_features,
             n_classes,
             int(self.initial_channels),
-            tuple(int(width) for width in tuple(self.stage_widths)),
+            cast(tuple[int, int, int, int], tuple(int(width) for width in tuple(self.stage_widths))),
             int(self.kernel_size),
             float(self.dropout),
             str(self.activation),
