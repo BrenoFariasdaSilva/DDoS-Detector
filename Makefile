@@ -40,22 +40,26 @@ ENSURE_LOG_DIR := @mkdir -p $(LOG_DIR) 2>/dev/null || $(PYTHON_CMD) -c "import o
 #   - The caller is responsible for tailing the log file
 #   - If DETACH is not set, runs the script normally
 ifeq ($(OS), Windows) # Windows
-RUN_AND_LOG = $(PYTHON) $(1)
+RUN_AND_LOG = "$(PYTHON)" $(1)
 else
 RUN_AND_LOG = \
 if [ -z "$(DETACH)" ]; then \
-	$(PYTHON) $(1); \
+	"$(PYTHON)" $(1); \
 else \
-	SCRIPT_NAME="$(word 1,$(1))"; \
+	set -- $(1); \
 	if [ -n "$(LOG_FILE)" ]; then \
 		ACTIVE_LOG_FILE="$(LOG_DIR)/$(LOG_FILE)"; \
 	else \
-		ACTIVE_LOG_FILE="$(LOG_DIR)/$$(basename "$$SCRIPT_NAME" .py).log"; \
+		ACTIVE_LOG_FILE="$(LOG_DIR)/$$(basename "$$1" .py).log"; \
 	fi; \
 	: > "$$ACTIVE_LOG_FILE"; \
-	nohup setsid -f $(PYTHON) -u $(1) </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1; \
+	nohup "$(PYTHON)" -u "$$@" </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1 & \
+	ACTIVE_PID=$$!; \
 	sleep 2; \
-	echo "Detached process started | Log: $$ACTIVE_LOG_FILE"; \
+	if ! kill -0 "$$ACTIVE_PID" 2>/dev/null; then \
+		wait "$$ACTIVE_PID" || exit $$?; \
+	fi; \
+	echo "Detached process launched | Log: $$ACTIVE_LOG_FILE"; \
 fi
 endif
 
@@ -81,7 +85,7 @@ dataset_descriptor: dependencies
 download_datasets: dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
-	chmod +x ./download_datasets.sh || ;
+	chmod +x ./download_datasets.sh
 	./download_datasets.sh
 
 hyperparameters_optimization: dependencies
@@ -168,32 +172,41 @@ dependencies: $(VENV)
 	"$(PYTHON)" -m pip install --no-user -r requirements.txt
 	"$(PYTHON)" -m utils.table_images
 
-# Run code quality checks: syntax, lint, and type checking
-check-build: dependencies
-	@echo "Running syntax check, flake8 linting, and mypy type checks..."
-	# Ensure linters are installed in the venv
-	$(PIP) install --upgrade flake8 mypy
-	# Python syntax check (compile all .py files, excluding venv/.git/.github/.assets)
-	find . -name "*.py" \
-		-not -path "./venv/*" -not -path "./.venv/*" -not -path "./.git/*" -not -path "./.github/*" -not -path "./.assets/*" -print0 | xargs -0 -n1 $(PYTHON) -m py_compile
-	# Run flake8 (excluding common directories)
-	$(PYTHON) -m flake8 . --max-line-length=120 --exclude=.git,venv,.venv,.github,.assets
-	# Run mypy (exclude via regex)
-	$(PYTHON) -m mypy . --exclude '(^\.venv/|^venv/|^\.git/|^\.github/|^\.assets/)'
+# Development tools are separate from pinned production and dashboard dependencies.
+dev-dependencies: $(VENV)
+	"$(PYTHON)" -m pip install --no-user -r requirements-dev.txt
 
-# Auto-fix Python style issues using ruff and black, then normalize tabs -> spaces
-fix-style: dependencies
-	@echo "Auto-fixing style with ruff and black, converting tabs to spaces..."
-	# Ensure formatters are installed in the venv
-	$(PIP) install --upgrade ruff black
-	# Run ruff auto-fixes (exclude large/non-source dirs)
-	$(PYTHON) -m ruff --fix . --extend-exclude venv,.venv,.git,.github,.assets || true
-	# Run black to reformat and wrap long lines to the project's max length
-	$(PYTHON) -m black . --line-length 120 --exclude 'venv|\.venv|\.git|\.github|\.assets' || true
-	# Convert any remaining tabs to 4-space indentation for .py files (excluding venv/.git/.github/.assets)
-	find . -name "*.py" \
-		-not -path "./venv/*" -not -path "./.venv/*" -not -path "./.git/*" -not -path "./.github/*" -not -path "./.assets/*" -print0 \
-		| xargs -0 -I {} sh -c 'expand -t 4 "{}" > "{}.exp" && mv "{}.exp" "{}"' || true
+# Git is the source inventory; datasets, outputs and virtual environments are not checked.
+COMMA := ,
+TRACKED_PYTHON = [p for p in subprocess.check_output(['git', 'ls-files', '-z', '--', '*.py']).decode().split('\0') if p]
+define CHECK_PYTHON
+	"$(PYTHON)" -W error -c "import subprocess, sys; subprocess.check_call([sys.executable, '-W', 'error', '-m', '$(1)' $(2)] + $(TRACKED_PYTHON))"
+endef
+
+check-build: check-syntax check-lint check-format check-types check-dependencies
+
+check-syntax: $(VENV)
+	"$(PYTHON)" -W error -c "import subprocess; from pathlib import Path; files = $(TRACKED_PYTHON); assert files, 'No tracked Python source files'; [compile(Path(p).read_bytes(), p, 'exec') for p in files]; print(f'Compiled {len(files)} tracked Python files.')"
+
+check-lint: $(VENV)
+	$(call CHECK_PYTHON,ruff,$(COMMA) 'check')
+	$(call CHECK_PYTHON,flake8)
+
+check-format: $(VENV)
+	$(call CHECK_PYTHON,black,$(COMMA) '--check')
+
+check-types: $(VENV)
+	$(call CHECK_PYTHON,mypy,$(COMMA) '--explicit-package-bases')
+
+check-dependencies: $(VENV)
+	"$(PYTHON)" -m pip check
+
+# GA source bytes participate in cache identities; preflight them before any mutation.
+# Black preserves executable semantics; restrict Ruff fixes to import splitting/whitespace.
+fix-style: $(VENV)
+	@"$(PYTHON)" -W error -c "import subprocess, sys; protected = ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py']; commands = [['black', '--check'], ['ruff', 'check', '--diff', '--fixable', 'E401,W291,W292,W293']]; results = [subprocess.call([sys.executable, '-W', 'error', '-m', *command, *protected]) for command in commands]; sys.exit('Refusing fix-style: GA source bytes define cache/checkpoint identities. A cache migration is required before formatting these files.') if any(results) else None"
+	$(call CHECK_PYTHON,black)
+	$(call CHECK_PYTHON,ruff,$(COMMA) 'check'$(COMMA) '--fix'$(COMMA) '--fixable'$(COMMA) 'E401$(COMMA)W291$(COMMA)W292$(COMMA)W293')
 
 # Generate requirements.txt from current venv
 generate_requirements: $(VENV)
@@ -245,7 +258,7 @@ imports_scanner: dependencies
 readme_committer: dependencies
 	$(ENSURE_LOG_DIR)
 	$(CLEAR_CMD)
-	$(call RUN_AND_LOG, ./Scripts/readme_sections_committer $(ARGS))
+	$(call RUN_AND_LOG, ./Scripts/readme_sections_committer.py $(ARGS))
 
 # Standalone Comments Cleaner
 standalone_comments_cleaner: dependencies
@@ -265,7 +278,7 @@ clean:
 	find . -type f -name '*.pyc' -delete || del /S /Q *.pyc 2>nul
 	find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul
 
-.PHONY: all check-build clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp
+.PHONY: all check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp
 
 # Independent experiment results dashboard.
 DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-dashboard
