@@ -290,31 +290,28 @@ Use Python 3.12, the version used by the validation workflows, with Pip and the 
 
 #### Linux
 
+On distributions that provide these versioned packages:
+
 ``` bash
-sudo apt install python3 python3-pip python3-venv -y
+sudo apt install python3.12 python3.12-venv -y
 ```
+
+Package availability varies by distribution. Verify `python3.12 --version` before creating the project environment.
 
 #### macOS
 
 ``` bash
-brew install python3
+brew install python@3.12
 ```
 
 #### Windows
 
-If you do not have Chocolatey installed, you can install it by running the following command in an **elevated PowerShell (Run as Administrator)**:
+Install Python 3.12 from the official [Windows downloads](https://www.python.org/downloads/windows/), enable "Add Python to PATH", and restart your terminal. Verify the selected version and create the environment explicitly:
 
 ```powershell
-Set-ExecutionPolicy Bypass -Scope Process -Force; [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072; iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+py -3.12 --version
+py -3.12 -m venv venv
 ```
-
-Once Chocolatey is installed, you can install Python using:
-
-``` bash
-choco install python3
-```
-
-Or download the installer from the official website [here](https://www.python.org/downloads/windows/) and follow the installation instructions provided there. Make sure to check the option "Add Python to PATH" during installation and restart your terminal/computer.
 
 ### Make 
 
