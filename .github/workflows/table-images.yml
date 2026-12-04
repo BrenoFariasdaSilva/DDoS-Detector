@@ -44,7 +44,7 @@ jobs:
           python -m venv venv
           if [[ "$RUNNER_OS" == Windows ]]; then PY=venv/Scripts/python.exe; else PY=venv/bin/python; fi
           "$PY" -c 'from pathlib import Path; names={"playwright","pandas","pillow","matplotlib","beautifulsoup4","filelock","jinja2"}; lines=Path("requirements.txt").read_text().splitlines(); Path("venv/rendering-requirements.txt").write_text("\n".join(line for line in lines if line.split("==",1)[0].lower() in names)+"\n")'
-          "$PY" -m pip install --no-user -r venv/rendering-requirements.txt
+          "$PY" -m pip install --no-user -c requirements.txt -r venv/rendering-requirements.txt
       - name: Test first-run installation, real PNG output and fallback
         shell: bash
         env:

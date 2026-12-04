@@ -362,7 +362,14 @@ venv/bin/python -m pytest -ra -W error
 
 `check-build` compiles every Git-tracked Python file, then runs Ruff, Flake8, Black, Mypy and `pip check`. Before changing any file, `make fix-style` checks whether formatting would modify `genetic_algorithm.py`, `utils/ga_execution.py` or `utils/ga_performance.py`; their source bytes participate in GA cache/checkpoint identities, so such changes require a cache migration and the target refuses to proceed. When that preflight passes, it formats the same tracked files and applies only import splitting and whitespace fixes; other diagnostics require review. It propagates failures and does not expand tabs inside strings. On Windows, use `venv\Scripts\python.exe` for direct Python commands.
 
-The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`; `make dashboards` prepares its runtime requirements and launches Streamlit. For dashboard validation, install `requirements-dev.txt` and Playwright in that environment, then install Chromium with that interpreter (`python -m playwright install chromium`). Run headless, figure, table, smoke and browser checks as `python -W error -m Dashboards.headless_check`, `Dashboards.figure_check`, `Dashboards.table_check`, `Dashboards.smoke_check` and `Dashboards.browser_check --output <temporary-directory>` respectively. These checks use temporary fixtures rather than training workloads.
+The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`; `make dashboards` prepares its runtime requirements and launches Streamlit. For dashboard validation, use that environment's Python to install the test dependencies and Chromium:
+
+```bash
+python -m pip install -c requirements.txt -r requirements-dashboard.txt -r requirements-dev.txt
+python -m playwright install chromium
+```
+
+The constraints keep shared scientific and rendering dependencies on the repository's pinned versions. Run headless, figure, table, smoke and browser checks as `python -W error -m Dashboards.headless_check`, `Dashboards.figure_check`, `Dashboards.table_check`, `Dashboards.smoke_check` and `Dashboards.browser_check --output <temporary-directory>` respectively. These checks use temporary fixtures rather than training workloads.
 
 Download supported benchmark datasets:
 

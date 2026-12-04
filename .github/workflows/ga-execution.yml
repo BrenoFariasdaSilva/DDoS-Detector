@@ -20,7 +20,7 @@ jobs:
         run: |
           python -m venv venv
           venv/bin/python -c 'from pathlib import Path; names={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl","deap","matplotlib","seaborn","colorama","python-dotenv","python-telegram-bot","httpx","pyyaml","psutil","tqdm","setproctitle","filelock","jinja2","pillow"}; Path("venv/ga-requirements.txt").write_text("\n".join(line for line in Path("requirements.txt").read_text().splitlines() if line.split("==",1)[0].lower() in names)+"\n")'
-          venv/bin/python -m pip install --no-user -r venv/ga-requirements.txt
+          venv/bin/python -m pip install --no-user -c requirements.txt -r venv/ga-requirements.txt
       - name: Verify full module import and regression tests
         env:
           MPLBACKEND: Agg

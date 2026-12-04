@@ -174,7 +174,7 @@ dependencies: $(VENV)
 
 # Development tools are separate from pinned production and dashboard dependencies.
 dev-dependencies: $(VENV)
-	"$(PYTHON)" -m pip install --no-user -r requirements-dev.txt
+	"$(PYTHON)" -m pip install --no-user -c requirements.txt -r requirements-dev.txt
 
 # Git is the source inventory; datasets, outputs and virtual environments are not checked.
 COMMA := ,
