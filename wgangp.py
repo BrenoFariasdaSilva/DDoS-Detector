@@ -1,6 +1,7 @@
 """
 ================================================================================
-Wasserstein Generative Adversarial Networks with Gradient Penalty (WGAN-GP) for CICDDoS2019 Tabular Flow Features (wgangp.py)
+Wasserstein Generative Adversarial Networks with Gradient Penalty (WGAN-GP) for CICDDoS2019 Tabular Flow Features
+(wgangp.py)
 ================================================================================
 Author      : Breno Farias da Silva
 Created     : 2025-11-21
@@ -107,6 +108,7 @@ import signal  # For sending signals to this process when critical
 import subprocess  # For running small system commands to query hardware
 import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
+from types import ModuleType
 import threading  # For background resource watcher thread
 import tempfile  # For uniquely named, atomically committed results CSV updates
 import time  # For elapsed time tracking
@@ -116,10 +118,12 @@ import torch.nn.functional as F  # Straight-through Gumbel-Softmax for categoric
 import traceback  # For printing tracebacks on exceptions
 import yaml  # For loading configuration files
 from colorama import Style  # For coloring the terminal
-from contextlib import nullcontext  # For null context manager
+from contextlib import AbstractContextManager, nullcontext  # For null context manager
 
 try:
-    import fcntl  # Serialize same-directory results updates across Linux processes.
+    import fcntl as _fcntl  # Serialize same-directory results updates across Linux processes.
+
+    fcntl: ModuleType | None = _fcntl
 except ImportError:
     fcntl = None  # Atomic replacement still works when POSIX advisory locks are unavailable.
 from Logger import Logger  # For logging output to both terminal and file
@@ -143,6 +147,7 @@ from torch.utils.data import DataLoader, Dataset, Sampler  # Dataset, dataloader
 from utils.runtime_progress import DurableTqdm as tqdm  # noqa: F401 - live monitoring dependency
 from typing import (
     Any,
+    Callable,
     Collection,
     Dict,
     Hashable,
@@ -168,9 +173,8 @@ psutil = (
 )  # Import psutil if available, otherwise set to None
 
 SAO_PAULO_TIMEZONE_NAME = "America/Sao_Paulo"  # Use Sao Paulo timezone for ETA finish timestamps
-WGANGP_RELEASE_VERSION = (  # Resolve the original label schema during generation without changing checkpoints or journal identity.
-    "V6.5.51"
-)
+# Resolve the original label schema during generation without changing checkpoints or journal identity.
+WGANGP_RELEASE_VERSION = "V6.5.51"
 FLOW_PREPROCESSING_CHECKPOINT_TAG = (  # Isolate weights trained on the full-class tail-knot representation.
     "ConditionalMixedStructuralV654TailKnots"
 )
@@ -194,7 +198,9 @@ QUALITY_SELECTION_MAX_ITERATIONS = 128  # Bound accepted and rejected swap itera
 
 # Prefer CUDA autocast when available; provide a safe fallback context manager
 try:  # Attempt to import torch.amp.autocast for mixed precision support
-    from torch.amp.autocast_mode import autocast as _torch_autocast  # Import autocast for mixed precision
+    from torch.amp.autocast_mode import autocast as _autocast
+
+    _torch_autocast: Callable[..., AbstractContextManager[Any]] | None = _autocast
 except Exception as e:  # If import fails (e.g., CUDA not available), handle and notify
     print(str(e))  # Print import error to terminal for visibility
     try:  # Try to notify via Telegram about the import failure
@@ -218,16 +224,18 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Global Configuration Container:
-CONFIG = None  # Will be initialized by load_configuration() - holds all runtime settings
+CONFIG: Dict[str, Any] | None = None  # Will be initialized by load_configuration() - holds all runtime settings
 
 # Results CSV Handles Registry:
-RESULTS_CSV_HANDLES = {}  # Registry mapping results CSV path -> (file_obj, csv_writer) for progressive writes
+RESULTS_CSV_HANDLES: Dict[str, tuple[Any, Any]] = (
+    {}
+)  # Registry mapping results CSV path -> (file_obj, csv_writer) for progressive writes
 
 # Processed files registry to avoid duplicate processing in a single run
-PROCESSED_FILES = set()  # Set of absolute file paths already processed in this execution
+PROCESSED_FILES: set[str] = set()  # Set of absolute file paths already processed in this execution
 
 # Telegram Bot Setup:
-TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
+TELEGRAM_BOT: TelegramBot | None = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
 # Logger Setup:
 logger = None  # Will be initialized in initialize_logger()
@@ -237,9 +245,15 @@ RESOURCE_MONITOR_THREAD = None  # Background thread running the watcher
 RESOURCE_MONITOR_LATEST_SUFFIX = (  # Immutable cached telemetry read without I/O by the training progress loop.
     " | System RAM: N/A | Process RAM: N/A | CPU: N/A | GPU Usage: N/A | GPU VRAM: N/A"
 )
-V6_REFERENCE_CORRELATIONS = {}  # Runtime-only per-file correlation targets.
-V61_REFERENCE_MOMENTS = {}  # Runtime-only per-file mean/standard-deviation targets; never checkpoint these GPU tensors.
-V64_REFERENCE_NUMERIC_QUANTILES = {}  # Runtime-only numeric quantiles and smoothed tail-excess reference tensors.
+V6_REFERENCE_CORRELATIONS: Dict[int, tuple[torch.Tensor, torch.Tensor]] = (
+    {}
+)  # Runtime-only per-file correlation targets.
+V61_REFERENCE_MOMENTS: Dict[int, tuple[torch.Tensor, ...]] = (
+    {}
+)  # Runtime-only per-file mean/standard-deviation targets; never checkpoint these GPU tensors.
+V64_REFERENCE_NUMERIC_QUANTILES: Dict[int, tuple[torch.Tensor, ...]] = (
+    {}
+)  # Runtime-only numeric quantiles and smoothed tail-excess reference tensors.
 
 
 # Classes Definitions:
@@ -264,21 +278,27 @@ class ClassConditionalFlowScaler:
         self.fit_sample_rows = max(
             self.n_quantiles, int(fit_sample_rows)
         )  # Keep fitting memory independent of total dataset size.
-        self.transformers = {}  # Hold independent class-specific marginal transformations.
-        self.discrete_support = (
+        self.transformers: Dict[int, QuantileTransformer] = (
+            {}
+        )  # Hold independent class-specific marginal transformations.
+        self.discrete_support: Dict[int, Dict[int, np.ndarray]] = (
             {}
         )  # Retain observed discrete support rather than hallucinating fractional network fields.
-        self.derived_rules = {}  # Record source-calibrated flow relationships by label.
-        self.structural_rules = (
+        self.derived_rules: Dict[int, List[tuple]] = {}  # Record source-calibrated flow relationships by label.
+        self.structural_rules: List[tuple] = (
             []
         )  # Source-supported identities valid in every class; never predict these columns independently.
-        self.structural_targets = set()  # Full-CSV column indexes rebuilt after generation.
-        self.numeric_indices = []  # Model output continuous feature indexes in the original schema.
-        self.categorical_indices = []  # Small-domain original feature indexes modeled with one-hot groups.
-        self.categorical_values = {}  # Observed legal values for every categorical output group.
-        self.categorical_class_masks = []  # Which categories have actually appeared in each original class.
-        self.categorical_groups = []  # Model-output [start, end) offsets consumed by Gumbel-Softmax.
-        self.model_feature_dim = None  # Encoded, structurally reduced mixed-type model width.
+        self.structural_targets: set[int] = set()  # Full-CSV column indexes rebuilt after generation.
+        self.numeric_indices: List[int] = []  # Model output continuous feature indexes in the original schema.
+        self.categorical_indices: List[int] = []  # Small-domain original feature indexes modeled with one-hot groups.
+        self.categorical_values: Dict[int, np.ndarray] = {}  # Observed legal values for every categorical output group.
+        self.categorical_class_masks: List[np.ndarray] = (
+            []
+        )  # Which categories have actually appeared in each original class.
+        self.categorical_groups: List[tuple[int, int]] = (
+            []
+        )  # Model-output [start, end) offsets consumed by Gumbel-Softmax.
+        self.model_feature_dim: int | None = None  # Encoded, structurally reduced mixed-type model width.
         self.mean_ = np.zeros(
             len(self.feature_cols), dtype=np.float64
         )  # Retain the legacy dimension-discovery interface.
@@ -301,7 +321,8 @@ class ClassConditionalFlowScaler:
             if per_class
             else []
         )
-        # For zero-duration/zero-denominator flows, keep the derived target trainable instead of filling its value with a fabricated median.
+        # For zero-duration/zero-denominator flows, keep the derived target trainable instead of filling its value with
+        # a fabricated median.
         self.structural_targets = {int(rule[0]) for rule in self.structural_rules}
         # The class-aware decoder still checks and applies every source-supported relationship.
         categorical_candidates = {
@@ -324,7 +345,7 @@ class ClassConditionalFlowScaler:
             ):
                 continue
             # Accumulate exact support in bounded chunks; never remap rare *real* categories to another category.
-            seen = set()
+            seen: set[float] = set()
             for start in range(0, len(X), 65536):
                 values = np.unique(X[start : start + 65536, index])
                 seen.update(float(value) for value in values if np.isfinite(value))
@@ -356,7 +377,7 @@ class ClassConditionalFlowScaler:
             mask = np.zeros((max(class_ids) + 1, len(support)), dtype=bool)
             for class_id in class_ids:
                 indexes = np.flatnonzero(labels == class_id)
-                observed = set()
+                observed: set[float] = set()
                 for start in range(0, len(indexes), 65536):
                     observed.update(float(v) for v in np.unique(X[indexes[start : start + 65536], index]))
                 mask[class_id] = np.isin(support, list(observed))
@@ -367,7 +388,8 @@ class ClassConditionalFlowScaler:
             raise ValueError("No trainable features remain after structural feature selection")
         print(
             f"[{WGANGP_RELEASE_VERSION}] Original features={len(self.feature_cols)} | modeled"
-            f" numeric={len(self.numeric_indices)} | "  # Report the active representation version and retained dimensions.
+            # Report the active representation version and retained dimensions.
+            f" numeric={len(self.numeric_indices)} | "
             f"categorical groups={len(self.categorical_groups)} | structural derived={len(self.structural_targets)} |"
             f" model width={offset}"
         )
@@ -428,7 +450,7 @@ class ClassConditionalFlowScaler:
             transformer = QuantileTransformer(
                 n_quantiles=min(self.n_quantiles, len(picked)),
                 output_distribution="normal",
-                subsample=None,
+                subsample=cast(Any, None),  # sklearn supports None; the installed stubs still require int.
                 random_state=self.seed,
                 copy=True,
             )
@@ -503,7 +525,7 @@ class ClassConditionalFlowScaler:
             indices = np.flatnonzero(labels == class_label)
             transformer = self.transformers[class_id]
             # Cache only inside this inverse call; never serialize or retain across scaler changes.
-            support_cache = {} if experiment_enabled("decode_support") else None
+            support_cache: Dict[int, np.ndarray] | None = {} if experiment_enabled("decode_support") else None
             for pos in range(0, len(indices), 65536):
                 block = indices[pos : pos + 65536]
                 mixed = np.asarray(X[block], dtype=np.float64)
@@ -948,8 +970,9 @@ class ClassAwareFlowSampler(Sampler[int]):
     def __init__(
         self, labels: np.ndarray, seed: int = 42, exponent: float = 0.5, batch_size: Optional[int] = None
     ):  # Optional exact per-minibatch class coverage; None retains legacy sampling.
-        self.class_indexes = {}  # Store compact source positions for every attack class.
+        self.class_indexes: Dict[int, np.ndarray] = {}  # Store compact source positions for every attack class.
         self.seed = int(seed)  # Retain reproducible sampling seed.
+        self._batch_delivery: bool
         self.epoch = 0  # Increment the deterministic epoch stream on every iteration.
         self.batch_size = (
             int(batch_size) if batch_size is not None else None
@@ -978,7 +1001,7 @@ class ClassAwareFlowSampler(Sampler[int]):
         """
 
         if getattr(self, "_batch_delivery", False):
-            return self.total // self.batch_size
+            return self.total // cast(int, self.batch_size)
         return self.total  # Preserve existing epoch length.
 
     def __iter__(self):
@@ -1036,7 +1059,7 @@ class CSVFlowDataset(Dataset):
         csv_path: str,
         label_col: str,
         feature_cols: Optional[List[str]] = None,
-        scaler: Optional[StandardScaler] = None,
+        scaler: Optional[ClassConditionalFlowScaler | StandardScaler] = None,
         label_encoder: Optional[LabelEncoder] = None,
         fit_scaler: bool = True,
     ):
@@ -1100,16 +1123,23 @@ class CSVFlowDataset(Dataset):
             label_series.values, dtype=str
         )  # Extract raw labels as string array for consistent encoding, store as instance variable
 
-        self.labels: Any  # Must be Any or Pylance will error
+        self.labels: np.ndarray
+        self.scaler: ClassConditionalFlowScaler
+        self._gpu_cached_features: torch.Tensor | None
+        self._gpu_cached_labels: torch.Tensor | None
+        self._fast_in_memory_batches: bool
+        self._experimental_batch_delivery: bool
 
         labels_arr = np.asarray(self.labels_raw, dtype=str)  # Convert labels to string array for consistent encoding
 
         if label_encoder is None:  # If no label encoder is given
             self.label_encoder = LabelEncoder()  # Create a fresh label encoder
-            self.labels = self.label_encoder.fit_transform(labels_arr)  # Fit encoder and encode labels
+            self.labels = cast(
+                np.ndarray, self.label_encoder.fit_transform(labels_arr)
+            )  # Fit encoder and encode labels
         else:  # If encoder is provided
             self.label_encoder = label_encoder  # Store provided encoder
-            self.labels = self.label_encoder.transform(labels_arr)  # Encode labels with given encoder
+            self.labels = cast(np.ndarray, self.label_encoder.transform(labels_arr))  # Encode labels with given encoder
 
         X = df.loc[:, feature_cols].to_numpy(dtype=np.float32, copy=False)  # Extract features and cast to float32
 
@@ -1127,18 +1157,18 @@ class CSVFlowDataset(Dataset):
                 n_quantiles=int(quality_cfg.get("n_quantiles", 512)),
                 fit_sample_rows=int(quality_cfg.get("fit_sample_rows", 50000)),
             )  # Fit class-aware empirical feature distributions.
-            self.X = self.scaler.fit_transform(
+            transformed_features = self.scaler.fit_transform(
                 X, self.labels
             )  # Encode mixed continuous and categorical network features per class.
         else:  # A compatible fitted class-conditional scaler was provided.
-            self.scaler = scaler  # Preserve supplied preprocessing provenance.
+            self.scaler = cast(ClassConditionalFlowScaler, scaler)  # Preserve supplied preprocessing provenance.
             if not isinstance(
                 scaler, ClassConditionalFlowScaler
             ):  # Refuse legacy raw StandardScaler preprocessing during new training.
                 raise ValueError(
                     "Legacy StandardScaler checkpoint is incompatible with class-conditional flow preprocessing"
                 )  # Avoid mixing feature spaces.
-            self.X = np.asarray(
+            transformed_features = np.asarray(
                 scaler.fit_transform(X, self.labels) if fit_scaler else scaler.transform(X, self.labels),
                 dtype=np.float32,
             )  # Preserve source-to-normal-space transformation semantics.
@@ -1149,10 +1179,10 @@ class CSVFlowDataset(Dataset):
                 "Label encoder has no fitted classes_ attribute"
             )  # Raise clear error when encoder state is invalid
         self.n_classes = len(label_classes)  # Count number of unique classes
-        self.feature_dim = self.X.shape[1]  # Determine dimensionality of features
+        self.feature_dim = transformed_features.shape[1]  # Determine dimensionality of features
 
         self.X = torch.from_numpy(
-            np.ascontiguousarray(self.X)
+            np.ascontiguousarray(transformed_features)
         ).float()  # Pre-convert features to float tensor to avoid per-batch numpy-to-tensor conversion overhead
         self._labels_tensor = torch.from_numpy(
             np.asarray(self.labels, dtype=np.int64)
@@ -1205,7 +1235,7 @@ class CSVFlowDataset(Dataset):
         return (self.X.index_select(0, positions), self._labels_tensor.index_select(0, positions))
 
 
-def collate_prebatched_flow(batch: tuple) -> tuple:
+def collate_prebatched_flow(batch: Any) -> tuple:
     """Identity collator for a vectorized CSVFlowDataset.__getitems__ result."""
     if not isinstance(batch, tuple) or (
         len(batch) != 2 and not (experiment_enabled("host_labels") and len(batch) == 3)
@@ -1311,7 +1341,7 @@ class Generator(nn.Module):
         self.embed = nn.Embedding(n_classes, embed_dim)  # Create label embedding table
 
         input_dim = latent_dim + embed_dim  # Combined dimension of noise + embedding
-        layers = []  # Container for MLP layers
+        layers: List[nn.Module] = []  # Container for MLP layers
         prev = input_dim  # Track previous layer width
 
         for h in hidden_dims:  # Build MLP layers
@@ -1339,7 +1369,8 @@ class Generator(nn.Module):
 
         :param z: Noise tensor of shape (batch_size, latent_dim)
         :param y: Label tensor of shape (batch_size,) containing class indices
-        :param return_log_probabilities: Return an additional feature tensor with categorical log probabilities for stable frequency loss.
+        :param return_log_probabilities: Return an additional feature tensor with categorical log probabilities for
+            stable frequency loss.
         :return: Generated feature tensor, or generated features and categorical log-probability features.
         """
 
@@ -1385,7 +1416,8 @@ class Generator(nn.Module):
                             logits.dtype
                         )  # Draw hard categories from the inference distribution with a unit relaxation temperature.
                     else:
-                        # Sample rather than take argmax: deterministic argmax can collapse minority categories during inference.
+                        # Sample rather than take argmax: deterministic argmax can collapse minority categories during
+                        # inference.
                         sampled = torch.multinomial(log_probabilities.exp(), num_samples=1).squeeze(
                             1
                         )  # Draw from the same masked categorical law used during training.
@@ -1436,7 +1468,7 @@ class Discriminator(nn.Module):
         self.embed = nn.Embedding(n_classes, embed_dim)  # Store label embedding table
 
         input_dim = feature_dim + embed_dim  # Combined input dimension
-        layers = []  # List to accumulate layers
+        layers: List[nn.Module] = []  # List to accumulate layers
         prev = input_dim  # Initialize previous width
 
         for h in hidden_dims:  # Build critic layers
@@ -1724,7 +1756,7 @@ def resource_monitor_loop(stop_event: threading.Event, config: Optional[Dict] = 
         cfg = config or CONFIG or get_default_config()  # Prefer explicit config, fallback to global/default
         wd = cfg.get("watchdog", {}) if isinstance(cfg, dict) else {}  # Get watchdog config dict
         max_ram = wd.get("max_ram_percent", 100)  # Percent RAM usage considered critical (default 100%)
-        max_cpu = wd.get("max_cpu_percent", 100)  # Percent CPU usage considered critical (default 100%)
+        wd.get("max_cpu_percent", 100)  # Percent CPU usage considered critical (default 100%)
         check_interval = wd.get("check_interval_s", 5)  # Seconds between verifying resource usage (default 5 seconds)
         memory_threshold_duration_seconds = wd.get(
             "memory_threshold_duration_seconds", wd.get("critical_duration_s", 3600)
@@ -1849,7 +1881,6 @@ def stop_resource_monitor():
     :return: None
     """
 
-    global RESOURCE_MONITOR_STOP_EVENT, RESOURCE_MONITOR_THREAD  # Access global handles
     try:
         if RESOURCE_MONITOR_STOP_EVENT is not None:
             RESOURCE_MONITOR_STOP_EVENT.set()  # Signal the monitor to stop
@@ -2328,10 +2359,11 @@ def assess_generated_flow_quality(
     sample_limit = max(128, int(settings.get("sample_rows_per_class", 4096)))
     near_limit = min(sample_limit, max(128, int(settings.get("nearest_reference_rows", 1024))))
     rng = np.random.default_rng(int(getattr(args, "seed", 42)))
-    source_samples, source_priorities = {}, {}
-    source_population_states, source_population_moments = (
-        {},
-        {},
+    source_samples: Dict[str, np.ndarray] = {}
+    source_priorities: Dict[str, np.ndarray] = {}
+    source_population_states: Dict[str, Any] = {}
+    source_population_moments: Dict[str, Any] = (
+        {}
     )  # Source-wide stable streaming moments, separate from the 4k correlation reservoir.
     source_category_counts = {}  # Retain exact source counts for every modeled categorical feature.
     category_columns = (
@@ -2373,7 +2405,10 @@ def assess_generated_flow_quality(
             ]  # Preserve the same audit random stream as the uncached execution.
         else:  # Build the original reference once with the existing unchanged sampling algorithm.
             for chunk in pd.read_csv(
-                args.csv_path, usecols=lambda col: col.strip() in required_columns, chunksize=8192, low_memory=False
+                args.csv_path,
+                usecols=lambda col: cast(str, col).strip() in required_columns,
+                chunksize=8192,
+                low_memory=False,
             ):
                 chunk.columns = chunk.columns.str.strip()
                 if source_label not in chunk.columns:
@@ -2437,7 +2472,7 @@ def assess_generated_flow_quality(
         sample_values = sample[numeric_columns].to_numpy(dtype=np.float64, copy=True)
         valid_generated = sample_values[np.isfinite(sample_values).all(axis=1)]
         reference = np.asarray(source_samples.get(class_name, []), dtype=np.float64)
-        report = {
+        report: Dict[str, Any] = {
             "class": class_name,
             "generated_rows": int(len(group)),
             "sampled_rows": int(len(sample)),
@@ -2994,10 +3029,14 @@ def build_default_training_and_model_config() -> Dict:
             "lambda_gp": 10.0,  # Gradient penalty coefficient
             "class_sampler_policy": (
                 "balanced_batch"
-            ),  # Guarantee minority classes are represented in each real and generated training minibatch; choose weighted_random for legacy checkpoints.
+                # Guarantee minority classes are represented in each real and generated training minibatch; choose
+                # weighted_random for legacy checkpoints.
+            ),
             "moment_fidelity_weight": (
                 0.10
-            ),  # Weight numeric moments and probability-based categorical frequencies against the adversarial objective.
+                # Weight numeric moments and probability-based categorical frequencies against the
+                # adversarial objective.
+            ),
             "moment_reference_rows_per_class": (
                 4096
             ),  # Stable real source samples per class for mean and variance targets.
@@ -3011,7 +3050,10 @@ def build_default_training_and_model_config() -> Dict:
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
                 128
-            ),  # Scan complete Adam state once per 128 minibatches and at every epoch boundary; leave loss/gradient checks eager.
+                # Scan complete Adam state once per 128 minibatches and at every epoch boundary; leave
+                # loss/gradient checks
+                # eager.
+            ),
             "coalesce_critic_forwards": False,  # Experimental: benchmark gradient-reduction grouping before enabling.
             "critic_execution": "legacy",  # Experimental primary-GPU critic requires independent validation.
             "progress_description_interval": (
@@ -4525,14 +4567,14 @@ def all_finite_tensor_values(tensors: List[torch.Tensor], max_pack_elements: int
     No casts, approximate norms, skipped values or cross-device stacks. Large
     tensors are scanned directly. CPU keeps its ordinary per-tensor scans.
     """
-    groups = {}
+    groups: Dict[tuple[torch.device, torch.dtype], List[torch.Tensor]] = {}
     for tensor in tensors:
         value = tensor.detach()
         groups.setdefault((value.device, value.dtype), []).append(value)
     valid = True
     for (device, _), values in groups.items():
         checks = []
-        pending = []
+        pending: List[torch.Tensor] = []
         count = 0
 
         def flush():
@@ -4602,12 +4644,12 @@ def require_finite_model_state(
     :return: None.
     """
 
-    named_tensors = [
+    raw_named_tensors = [
         (parameter_name, parameter.grad if gradients else parameter)
         for parameter_name, parameter in model.named_parameters()
     ]  # Collect model tensors for one-pass validation
     named_tensors = [
-        (parameter_name, tensor) for parameter_name, tensor in named_tensors if tensor is not None
+        (parameter_name, tensor) for parameter_name, tensor in raw_named_tensors if tensor is not None
     ]  # Remove unavailable gradients
     if not named_tensors:  # Return when no model tensors are available
         return  # Preserve valid empty-state behavior
@@ -4918,8 +4960,12 @@ def compose_training_start_message(args, file_progress_prefix) -> str:
 
     try:
         file_name = Path(args.csv_path).name  # Extract file name from provided CSV path
-        try:  # Attempt to read CSV and count rows for total samples, but catch exceptions to avoid crashing on problematic files
-            num_samples = len(pd.read_csv(args.csv_path, low_memory=False))  # Read CSV and count rows for total samples
+        # Attempt to read CSV and count rows for total samples, but catch exceptions to avoid crashing on problematic
+        # files
+        try:
+            num_samples: int | str = len(
+                pd.read_csv(args.csv_path, low_memory=False)
+            )  # Read CSV and count rows for total samples
         except Exception:  # On failure (e.g., file too large, malformed CSV, etc.), fallback to unknown sample count
             num_samples = "?"  # Use "?" to indicate unknown sample count when reading fails
         file_size_bytes = Path(args.csv_path).stat().st_size  # Get file size in bytes from filesystem
@@ -5034,15 +5080,16 @@ def send_file_saved_and_timing_messages(args: Any, config: Dict) -> None:
             samples_display = (
                 samples_written if samples_written != "" else "unknown"
             )  # Derive display value for samples or unknown
-            msg = (  # End message composition with file info included  # Compose compact message using relative path, sample count and formatted durations
+            # End message composition with file info included  # Compose compact message using relative path, sample
+            # count and formatted durations
+            msg = (
                 f"{file_progress_prefix} Saved file {Path(display_path).name if gen_file else 'unknown'} ({size_str}) |"
                 f" Path: {display_path} | Samples: {samples_display} | Training: {training_time_str} | Generation:"
                 f" {generation_time_str}"
             )
         else:  # File does not exist yet (training phase before generation)
-            msg = (  # End training-only message composition  # Compose timing-only message without file info for training phase
-                f"{file_progress_prefix} Training completed | Training: {training_time_str}"
-            )
+            # Compose timing-only message without file info for training phase  # End training-only message composition
+            msg = f"{file_progress_prefix} Training completed | Training: {training_time_str}"
         send_telegram_message(TELEGRAM_BOT, msg)  # Send composed summary by Telegram using shared function
     except Exception as e:
         print(str(e))  # Print exception for visibility
@@ -5417,7 +5464,8 @@ def normalize_args_and_setup_hardware(args: Any, config: Dict) -> tuple:
     batch_size_cli_override = bool(
         config.get("training", {}).get("batch_size_cli_override", False)
     )  # Detect explicit CLI batch-size precedence
-    # Preserve the historical effective batch on the same host when pinning a process: GPU choice is not a request to change training hyperparameters.
+    # Preserve the historical effective batch on the same host when pinning a process: GPU choice is not a request to
+    # change training hyperparameters.
     visible_gpu_count = torch.cuda.device_count() if device.type == "cuda" else 0
     batch_multiplier = (
         1 if batch_size_cli_override else (min(8, max(1, 2 * visible_gpu_count)) if visible_gpu_count > 0 else 1)
@@ -5641,9 +5689,9 @@ def prepare_fidelity_class_rows(
     A single host read replaces repeated CUDA nonzero/count synchronizations.
     Transfer all indices together; no random numbers or class sampling change.
     """
-    host_labels = (labels if host_labels is None else host_labels).detach().cpu().numpy().reshape(-1)
-    classes = np.unique(host_labels)
-    positions = [np.flatnonzero(host_labels == class_id) for class_id in classes]
+    host_values = (labels if host_labels is None else host_labels).detach().cpu().numpy().reshape(-1)
+    classes = np.unique(host_values)
+    positions = [np.flatnonzero(host_values == class_id) for class_id in classes]
     packed = torch.as_tensor(
         np.concatenate(positions) if positions else np.empty(0, dtype=np.int64), dtype=torch.long, device=labels.device
     )
@@ -5735,7 +5783,11 @@ def class_reference_moment_loss(
     for class_id, target in targets.items():  # Compare each generated class against its own real distribution.
         target_mean, target_std = target[:2]  # Resolve fixed reference moments on the training device.
         selected = labels == int(class_id) if class_rows is None else class_rows.get(int(class_id))
-        selected_count = int(selected.sum()) if class_rows is None else (0 if selected is None else selected.numel())
+        selected_count = (
+            int(cast(torch.Tensor, selected).sum())
+            if class_rows is None
+            else (0 if selected is None else selected.numel())
+        )
         if selected_count == 0 or (
             selected_count < 8 and not categorical_groups
         ):  # Retain categorical frequency learning even for small represented classes.
@@ -5800,7 +5852,11 @@ def class_reference_correlation_loss(
     groups = 0
     for class_id, (feature_indices, correlation) in reference_targets.items():
         selected = labels == int(class_id) if class_rows is None else class_rows.get(int(class_id))
-        count = int(selected.sum()) if class_rows is None else (0 if selected is None else selected.numel())
+        count = (
+            int(cast(torch.Tensor, selected).sum())
+            if class_rows is None
+            else (0 if selected is None else selected.numel())
+        )
         if count < 16:
             continue
         x = fake_x[selected].float().index_select(1, feature_indices)
@@ -5913,7 +5969,11 @@ def class_reference_numeric_quantile_loss(
         reference_target,
     ) in targets.items():  # Match each generated class to its own real traffic distribution.
         selected = labels == int(class_id) if class_rows is None else class_rows.get(int(class_id))
-        count = int(selected.sum()) if class_rows is None else (0 if selected is None else selected.numel())
+        count = (
+            int(cast(torch.Tensor, selected).sum())
+            if class_rows is None
+            else (0 if selected is None else selected.numel())
+        )
 
         if (
             count < minimum_class_rows or numeric_feature_count == 0
@@ -6276,7 +6336,8 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     dataloader = DataLoader(
         dataset,  # Dataset object to load data from
         batch_size=args.batch_size,  # Batch size for training
-        sampler=class_sampler,  # Sample real rows by tempered class frequencies without materializing complete epoch indexes.
+        # Sample real rows by tempered class frequencies without materializing complete epoch indexes.
+        sampler=class_sampler,
         shuffle=False,  # Avoid combining a shuffle sampler with the explicit class sampler.
         drop_last=True,  # Drop last incomplete batch for consistent batch sizes
         num_workers=num_workers,  # Number of subprocesses for data loading
@@ -6372,7 +6433,7 @@ def create_models_and_optimizers(args, config: Dict, device: torch.device, featu
         config.get("discriminator", {}).get("leaky_relu_alpha", 0.2), 0.2
     )  # Get discriminator LeakyReLU alpha safely from config
 
-    G = Generator(
+    G: nn.Module = Generator(
         latent_dim=args.latent_dim,  # Noise vector dimensionality for generator input
         feature_dim=feature_dim,  # Dimensionality of the output features (matches dataset)
         n_classes=n_classes,  # Number of classes for conditional generation (matches dataset)
@@ -6388,7 +6449,7 @@ def create_models_and_optimizers(args, config: Dict, device: torch.device, featu
     ).to(
         device
     )  # Initialize generator model
-    D = Discriminator(
+    D: nn.Module = Discriminator(
         feature_dim=feature_dim,
         n_classes=n_classes,
         hidden_dims=args.d_hidden,
@@ -6402,8 +6463,8 @@ def create_models_and_optimizers(args, config: Dict, device: torch.device, featu
 
     if args.compile and not isinstance(G, torch.nn.DataParallel):  # Only compile when not using DataParallel
         try:  # Try compiling models, but catch exceptions if torch.compile() is not available or fails
-            G = torch.compile(G, mode="reduce-overhead")  # Compile generator for performance
-            D = torch.compile(D, mode="reduce-overhead")  # Compile discriminator for performance
+            G = cast(nn.Module, torch.compile(G, mode="reduce-overhead"))  # Compile generator for performance
+            D = cast(nn.Module, torch.compile(D, mode="reduce-overhead"))  # Compile discriminator for performance
             print(
                 f"{BackgroundColors.GREEN}Models compiled successfully{Style.RESET_ALL}"
             )  # Notify successful compilation
@@ -6434,7 +6495,7 @@ def create_models_and_optimizers(args, config: Dict, device: torch.device, featu
     step = 0  # Initialize global step counter
     start_epoch = 0  # Initialize starting epoch
 
-    metrics_history = {
+    metrics_history: Dict[str, List[Any]] = {
         "steps": [],  # Training step numbers
         "loss_D": [],  # Discriminator loss values
         "loss_G": [],  # Generator loss values
@@ -7153,6 +7214,8 @@ def extract_optimizer_learning_rates(opt_G, opt_D, args) -> tuple:
     :return: Tuple of (learning_rate_generator, learning_rate_critic).
     """
 
+    lr_gen: float | str
+    lr_crit: float | str
     try:  # Attempt to read current generator optimizer learning rate
         lr_gen = safe_float(opt_G.param_groups[0].get("lr", None), getattr(args, "lr", 0.0))  # Generator LR safely
     except Exception:  # If reading fails
@@ -7177,7 +7240,7 @@ def build_epoch_runtime_row(args, dataset, epoch: int, metrics_history: Dict, op
     :return: Dictionary mapping column names to runtime-computed values.
     """
 
-    row_runtime = {}  # Collect runtime-derived metrics into a dedicated mapping
+    row_runtime: Dict[str, Any] = {}  # Collect runtime-derived metrics into a dedicated mapping
     row_runtime["original_file"] = (
         Path(args.csv_path).name if getattr(args, "csv_path", None) else ""
     )  # Original file name
@@ -8038,7 +8101,10 @@ def compose_generation_start_message(
                         df = pd.read_csv(csv_path, low_memory=False)  # Load dataset safely
                     except (
                         Exception
-                    ):  # If reading with low_memory fails, try again without it (may use more memory but can handle some files)
+                        # If reading with low_memory fails, try again without it (may use more memory but
+                        # can handle some
+                        # files)
+                    ):
                         df = None  # Initialize df to None before second attempt
                     if df is not None:  # If reading succeeded, determine original number of samples
                         orig = len(df)  # Determine original number of samples
@@ -8053,7 +8119,7 @@ def compose_generation_start_message(
             ratio = safe_float(n, 0.0) / safe_float(orig, 1.0)  # Compute generation ratio safely
             percentage = ratio * 100.0  # Convert ratio to percentage
             ratio_info = (  # Format ratio info
-                f"{percentage:.2f}% ({int(safe_float(n,0.0))}/{int(safe_float(orig,0.0))})"
+                f"{percentage:.2f}% ({int(safe_float(n, 0.0))}/{int(safe_float(orig, 0.0))})"
             )
 
         elif getattr(args, "n_samples", None) is not None:  # If n_samples was explicitly provided
@@ -8450,7 +8516,8 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
 
     :param args: Parsed arguments namespace containing generation options.
     :param config: Configuration dictionary with generation settings.
-    :return: Tuple of (ckpt, args_ck, scaler, label_encoder, feature_cols, class_distribution, device, file_progress_prefix).
+    :return: Tuple of (ckpt, args_ck, scaler, label_encoder, feature_cols, class_distribution, device,
+        file_progress_prefix).
     """
 
     args.latent_dim = int(args.latent_dim)  # Ensure latent_dim is int
@@ -8611,7 +8678,7 @@ def build_and_load_generator(
     g_leaky_relu_alpha = safe_float(
         config.get("generator", {}).get("leaky_relu_alpha", 0.2), 0.2
     )  # Get generator LeakyReLU alpha safely from config
-    G = Generator(
+    G: nn.Module = Generator(
         latent_dim=args.latent_dim,  # Noise vector dimensionality for generator input
         feature_dim=feature_dim,  # Dimensionality of the output features (matches dataset)
         n_classes=n_classes,  # Number of classes for conditional generation (matches dataset)
@@ -8691,12 +8758,12 @@ def generate_batches_and_collect_results(args, G: nn.Module, device: torch.devic
     base_model = unwrap_flow_model(
         G
     )  # Resolve encoded feature width consistently for plain, compiled, and parallel models.
-    feature_dim = int(base_model.feature_dim)
+    feature_dim = int(cast(Generator, base_model).feature_dim)
     all_fake = np.empty((int(n), feature_dim), dtype=np.float32)
     started = time.time()
     previous_mode = G.training
     # At most four original inference outputs, bounded by 8 MiB (plus one cat buffer).
-    pending = []
+    pending: List[tuple[int, torch.Tensor]] = []
     pending_bytes = 0
     group_transfers = experiment_enabled("inference_transfers") and device.type == "cuda"
 
@@ -8847,7 +8914,7 @@ def build_quality_selection_references(
     }  # Hold target values, target priorities, acceptance values, and acceptance priorities.
 
     for chunk in pd.read_csv(
-        source_path, usecols=lambda column: column.strip() in wanted, chunksize=65536, low_memory=False
+        source_path, usecols=lambda column: cast(str, column).strip() in wanted, chunksize=65536, low_memory=False
     ):  # Stream the complete source in bounded chunks.
         chunk.columns = chunk.columns.str.strip()  # Normalize source column names like training preprocessing.
         if label not in chunk.columns or any(
@@ -9438,7 +9505,7 @@ def draw_extra_unique_candidates(
 
     identity_cols = list(feature_cols) + [args.label_col]  # Use the existing exact decoded-row identity.
     chunks = [accepted]  # Keep first-unique rows first and unchanged.
-    seen = set()
+    seen: set[int] = set()
     for offset in range(0, len(accepted), 65536):
         seen.update(map(int, hash_canonical_decoded_rows(accepted.iloc[offset : offset + 65536], identity_cols)))
     pool_count = len(accepted)
@@ -9515,7 +9582,7 @@ def apply_quality_aware_selection(
 
     labels = pool[args.label_col].to_numpy()  # Resolve candidate labels once.
     columns = [
-        pool.columns.get_loc(column) for column in feature_cols
+        cast(int, pool.columns.get_loc(column)) for column in feature_cols
     ]  # Resolve feature column positions without copying the pool.
     chosen = []  # Collect final row positions for every class.
     records = {}  # Collect per-class selection evidence.
@@ -9787,7 +9854,7 @@ def quality_recovery_rank(report: Dict[str, Any], class_name: str, quality: Dict
     :return: Comparable count and excess error tuple, with smaller values preferable.
     """
 
-    entry = next(
+    entry: Dict[str, Any] = next(
         (row for row in report.get("classes", []) if str(row.get("class")) == class_name), {}
     )  # Locate the requested class in the unchanged audit format.
     flags = entry.get(
@@ -10042,8 +10109,8 @@ def hash_canonical_decoded_rows(frame: pd.DataFrame, identity: List[str]) -> np.
     block = frame.loc[:, identity].copy()
     for feature in block.select_dtypes(include=[np.number]).columns:
         block[feature] = block[feature].astype(np.float64)  # Equal float32/float64 values must hash identically.
-        values = block[feature]
-        block.loc[values == 0, feature] = 0.0
+        feature_values = block[feature]
+        block.loc[feature_values == 0, feature] = 0.0
     return pd.util.hash_pandas_object(block, index=False).to_numpy(dtype=np.uint64)
 
 
@@ -10102,7 +10169,7 @@ def draw_quality_recovery_class(
 
     identity = list(feature_cols) + [args.label_col]  # Deduplicate the same decoded columns as normal generation.
     chunks = []  # Append each bounded unique block only once; never rehash all previous generated rows.
-    seen = set()  # Track complete decoded-row identities using the same canonical hash as the final auditor.
+    seen: set[int] = set()  # Track complete decoded-row identities using the same canonical hash as the final auditor.
     count = draws = duplicates = stagnant = 0
     while draws < budget and count < quota:
         remaining = quota - count
@@ -10275,7 +10342,7 @@ def draw_quality_repair_population(
         drop=True
     )  # Exclude only the designated replaceable rows.
     wanted = len(existing)  # Keep the original complete class quota.
-    seen = set()  # Keep hash memory bounded independently of the source class size.
+    seen: set[int] = set()  # Keep hash memory bounded independently of the source class size.
     for offset in range(0, len(retained), 65536):
         seen.update(
             int(value) for value in hash_canonical_decoded_rows(retained.iloc[offset : offset + 65536], identity)
@@ -10357,7 +10424,8 @@ def blend_rejected_class_populations(
             donor = pd.read_pickle(path)
             if len(donor) != len(best) or not np.array_equal(donor[label_col].to_numpy(), best[label_col].to_numpy()):
                 raise RuntimeError(f"Quality blend donor {donor_attempt} has a mismatched class schema")
-            donor_baseline = best  # Compare all blend fractions against the same pre-donor population, not a moving intermediate result.
+            # Compare all blend fractions against the same pre-donor population, not a moving intermediate result.
+            donor_baseline = best
             for fraction in (
                 0.25,
                 0.50,
@@ -10632,7 +10700,7 @@ def recover_generated_flow_quality(
         f" per-class multiplier={settings['draw_multiplier']}; cap={settings['max_draw_rows']}; dynamic"
         f" cap={settings['dynamic_draw_budget']}; repairs={settings['max_repairs']}"
     )
-    record = {
+    record: Dict[str, Any] = {
         "policy": "fifteen_independent_complete_candidates_plus_classwise_v2",
         "settings": settings,
         "candidate_draws": 0,
@@ -10670,8 +10738,10 @@ def recover_generated_flow_quality(
         prefix=".wgangp-quality-trials-", dir=output_parent
     ) as workspace:  # Remove ALL trial data and matching quality references on every exit path.
         directory = Path(workspace)  # Scope all disk artifacts to this run-specific private directory.
-        accepted = []  # Collect strictly accepted complete candidate paths and their measured quality ranks.
-        rejected = []  # Retain rejected candidates only for comparison and targeted recovery.
+        accepted: List[tuple] = (
+            []
+        )  # Collect strictly accepted complete candidate paths and their measured quality ranks.
+        rejected: List[tuple] = []  # Retain rejected candidates only for comparison and targeted recovery.
         for attempt in range(
             1, settings["max_rounds"] + 1
         ):  # Evaluate all fifteen independently drawn full populations, never stop on the first pass.
@@ -10687,7 +10757,7 @@ def recover_generated_flow_quality(
                 )  # Never mix records from previous trials inside a full candidate.
             record["candidate_draws"] += draws  # Account for all inference work including incomplete populations.
             record["duplicates_rejected"] += duplicates  # Account for rejected exact duplicates in each full trial.
-            trial = {
+            trial: Dict[str, Any] = {
                 "attempt": attempt,
                 "draws": draws,
                 "duplicates_rejected": duplicates,
@@ -10839,7 +10909,8 @@ def recover_generated_flow_quality(
                         record,
                         directory,
                     )  # Use generator-only new chunks only if both classwise selection and blending failed.
-        else:  # Every additional trial was incomplete; still preserve the initial candidate for the original rejection report.
+        # Every additional trial was incomplete; still preserve the initial candidate for the original rejection report.
+        else:
             chosen = generated.copy()  # Do not publish any incomplete trial population.
             report = assess_generated_flow_quality(
                 args, config, chosen, scaler=scaler, label_encoder=label_encoder, persist_report=False, enforce=False
@@ -10906,7 +10977,8 @@ def recover_generated_flow_quality(
             uniqueness["total_candidate_draws_including_recovery"] = int(uniqueness.get("candidate_draws", 0)) + int(
                 record["candidate_draws"]
             )  # Record total generator work accurately.
-        return chosen  # Private candidate snapshots and matching quality references are removed by TemporaryDirectory on exit.
+        # Private candidate snapshots and matching quality references are removed by TemporaryDirectory on exit.
+        return chosen
 
 
 def generation_rng_state(device):
@@ -11228,11 +11300,11 @@ def generate_generation_quality_outputs(
         rng = np.random.default_rng(
             int(getattr(args, "seed", 42)) + 1
         )  # Keep plot sampling reproducible without reusing quality reservoirs.
-        sample_values = {}  # Accumulate sampled original features by class.
-        sample_priorities = {}  # Retain uniform sampling priorities across source chunks.
+        sample_values: Dict[str, np.ndarray] = {}  # Accumulate sampled original features by class.
+        sample_priorities: Dict[str, np.ndarray] = {}  # Retain uniform sampling priorities across source chunks.
         columns = list(feature_cols) + [source_label]  # Read only original labels and model features.
         for chunk in pd.read_csv(
-            args.csv_path, usecols=lambda value: value.strip() in columns, chunksize=8192, low_memory=False
+            args.csv_path, usecols=lambda value: cast(str, value).strip() in columns, chunksize=8192, low_memory=False
         ):  # Stream original source data without loading the entire CSV.
             chunk.columns = chunk.columns.str.strip()  # Normalize column names like the training preprocessor.
             if source_label not in chunk.columns:  # Require aligned original attack labels.
@@ -11309,8 +11381,8 @@ def generate_generation_quality_outputs(
 def postprocess_generated_arrays_to_dataframe(
     args,
     config: Dict,
-    all_fake: List,
-    all_labels: List,
+    all_fake: List[np.ndarray] | np.ndarray | pd.DataFrame,
+    all_labels: List[np.ndarray] | np.ndarray,
     scaler: Any,
     label_encoder: Any,
     feature_cols: List[str],
@@ -11507,8 +11579,8 @@ def notify_generation_finish_via_telegram(args, n: int, file_progress_prefix: st
             original_num = None  # Fallback to None on any error
         try:  # Try to compute ratio string safely
             ratio_str = (
-                f"{(safe_float(n,0.0)/safe_float(original_num,1.0))*100:.2f}%"
-                f" ({int(safe_float(n,0.0))}/{int(safe_float(original_num,0.0))})"
+                f"{(safe_float(n, 0.0)/safe_float(original_num, 1.0))*100:.2f}%"
+                f" ({int(safe_float(n, 0.0))}/{int(safe_float(original_num, 0.0))})"
                 if original_num and safe_float(original_num, 0.0) > 0.0
                 else ""
             )  # Ratio string if original_num available and >0
@@ -11523,7 +11595,7 @@ def notify_generation_finish_via_telegram(args, n: int, file_progress_prefix: st
         except Exception:
             size_str = "Unknown size"  # Fallback when unable to determine size
         msg = (  # Compose final message
-            f"{file_progress_prefix} Finished WGAN-GP generation: Saved {int(safe_float(n,0.0))}"
+            f"{file_progress_prefix} Finished WGAN-GP generation: Saved {int(safe_float(n, 0.0))}"
             f" samples{(f' ({ratio_str}, {size_str})' if ratio_str or size_str else '')} to {gen_path.name}"
         )
         send_telegram_message(TELEGRAM_BOT, msg)  # Send message via Telegram
@@ -11595,7 +11667,7 @@ def collect_generation_file_metadata(args, args_ck: Dict, ckpt: Dict, n: int, ck
 
     metadata: Dict[str, Any] = {}  # Initialize metadata dictionary with mixed value types
     saved_args = args_ck if isinstance(args_ck, dict) else {}  # Normalize saved arguments
-    source_csv_path = (
+    (
         Path(args.csv_path) if getattr(args, "csv_path", None) else ck_csv_path
     )  # Resolve source CSV path from live args or saved path
     if getattr(args, "csv_path", None):  # Verify args.csv_path exists and is not None
@@ -12235,10 +12307,10 @@ def populate_hardware_column(df, column_name="hardware", device_used=None):
                 hardware_specs.get('gpu', 'None') if hardware_specs.get('gpu', None) is not None else 'None'
             )  # GPU part for readable hardware string
             hardware_str = (  # Build readable hardware string
-                f"{hardware_specs.get('cpu_model','Unknown')} | Cores: {hardware_specs.get('cores', 'N/A')} | RAM:"
-                f" {hardware_specs.get('ram_gb', 'N/A')} GB | OS: {hardware_specs.get('os','Unknown')} | GPU:"
-                f" {gpu_part} | CUDA: {hardware_specs.get('cuda','No')} | Device Used:"
-                f" {hardware_specs.get('device_used','Unknown')}"
+                f"{hardware_specs.get('cpu_model', 'Unknown')} | Cores: {hardware_specs.get('cores', 'N/A')} | RAM:"
+                f" {hardware_specs.get('ram_gb', 'N/A')} GB | OS: {hardware_specs.get('os', 'Unknown')} | GPU:"
+                f" {gpu_part} | CUDA: {hardware_specs.get('cuda', 'No')} | Device Used:"
+                f" {hardware_specs.get('device_used', 'Unknown')}"
             )
             df[column_name] = hardware_str  # Set the hardware column
         except Exception:  # On any failure
@@ -12318,7 +12390,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
     """
 
     try:
-        cli_style_overrides = {}  # Build config-style dict from kwargs
+        cli_style_overrides: Dict[str, Any] = {}  # Build config-style dict from kwargs
         for key, value in kwargs.items():  # For each kwarg
             if key in [
                 "csv_path",
@@ -12698,9 +12770,9 @@ def initialize_cli_and_config() -> Dict:
         args
     )  # Resolve effective force-regeneration source for logging.
     print(
-        f"{BackgroundColors.GREEN}[CONFIG]"
-        f" force_regenerate_samples={BackgroundColors.CYAN}{bool(config.get('generation', {}).get('force_regenerate_samples', False))}{BackgroundColors.GREEN}"
-        f" | Source: {BackgroundColors.CYAN}{force_source}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}[CONFIG] force_regenerate_samples={BackgroundColors.CYAN}{
+            bool(config.get('generation', {}).get('force_regenerate_samples', False))
+        }{BackgroundColors.GREEN} | Source: {BackgroundColors.CYAN}{force_source}{Style.RESET_ALL}"
     )  # Log effective force-regeneration value and source.
     print(
         f"[CONFIG] only_missing_augmented={bool(config.get('generation', {}).get('only_missing_augmented', False))} |"
@@ -12921,7 +12993,7 @@ def skip_both_mode_when_augmented_output_sufficient(
     required_rows = (
         None if not out_path.exists() or force_regenerate else resolve_expected_output_row_count(args, config)
     )  # Avoid loading large source datasets for nonexistent or forcibly replaced outputs.
-    original_rows = "unavailable"  # Initialize source row count for logging when source read fails.
+    original_rows: int | str = "unavailable"  # Initialize source row count for logging when source read fails.
 
     try:  # Read source row count for skip evidence only.
         original_rows = len(
@@ -12965,9 +13037,9 @@ def skip_both_mode_when_augmented_output_sufficient(
         f" Original rows={original_rows} | Existing rows={existing_rows} | Required rows={required_rows} | Requested"
         f" n_samples={requested_ratio} | Force regeneration={force_regenerate}"
     )
-    print(
-        f"{BackgroundColors.GREEN if existing_rows >= int(required_rows) else BackgroundColors.YELLOW}{message}{Style.RESET_ALL}"
-    )  # Log sufficiency evidence before any training starts.
+    print(f"{BackgroundColors.GREEN if existing_rows >= int(required_rows) else BackgroundColors.YELLOW}{
+            message
+        }{Style.RESET_ALL}")  # Log sufficiency evidence before any training starts.
     safe_log("info", message)  # Persist sufficiency evidence through existing logger.
     send_telegram_message(TELEGRAM_BOT, message)  # Notify sufficiency evidence through existing Telegram path.
 
@@ -13024,7 +13096,8 @@ def resolve_checkpoint_after_training(
     :param config: Configuration dictionary with paths settings.
     :param csv_path_obj: Path object for the trained CSV source file.
     :param data_aug_dir: Path object for the data augmentation output directory.
-    :return: Resolved checkpoint Path object pointing to the latest available checkpoint, or None when no checkpoint exists.
+    :return: Resolved checkpoint Path object pointing to the latest available checkpoint, or None when no checkpoint
+        exists.
     """
 
     checkpoint_prefix = csv_path_obj.stem  # Derive checkpoint filename prefix from input CSV stem
@@ -13393,7 +13466,6 @@ def mark_file_as_processed(resolved_path: str) -> None:
     :return: None
     """
 
-    global PROCESSED_FILES  # Access global processed-files registry for mutation
     try:  # Guard registry update against unexpected errors
         PROCESSED_FILES.add(resolved_path)  # Register resolved path to prevent duplicate processing
     except Exception:  # Silently ignore registry update failures
@@ -13631,7 +13703,6 @@ def main():
         preflight_table_images()  # Verify image output before expensive computation.
 
     try:
-        global CONFIG  # Declare global CONFIG variable
 
         print(
             f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"

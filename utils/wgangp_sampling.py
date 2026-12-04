@@ -217,10 +217,10 @@ def compute_generation_counts_and_labels(args, config, class_distribution, label
     :return: Tuple of (n_per_class, labels, n).
     """
 
-    small_class_threshold = int(
+    int(
         config.get("generation", {}).get("small_class_threshold", 100)
     )  # noqa: F841 - preserve legacy configuration coercion
-    small_class_min_samples = int(
+    int(
         config.get("generation", {}).get("small_class_min_samples", 10)
     )  # noqa: F841 - preserve legacy configuration coercion
     n_per_class = None  # Initialize per-class count dictionary

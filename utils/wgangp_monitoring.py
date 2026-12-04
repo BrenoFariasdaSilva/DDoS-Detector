@@ -143,7 +143,7 @@ def send_epoch_telegram_notifications(
                     while next_notify <= percent:
                         next_notify += progress_pct
                     next_notify = min(100, next_notify)  # Always notify at completion.
-    except Exception as _err:  # Catch any notification errors and continue training
+    except Exception:  # Catch any notification errors and continue training
         pass  # Intentionally ignore notification failures to not interrupt training
 
     return next_notify  # Return updated notification threshold

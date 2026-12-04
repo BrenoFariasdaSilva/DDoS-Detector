@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from utils.wgangp_benchmark_resources import bounded_cpu_budget
 
-_ACTIVE = ContextVar('wgangp_experiments', default=frozenset())
+_ACTIVE: ContextVar[frozenset[str]] = ContextVar('wgangp_experiments', default=frozenset())
 _CPU_BUDGET = ContextVar('wgangp_experiment_cpu_budget', default=1)
 CANDIDATES = frozenset(
     {
