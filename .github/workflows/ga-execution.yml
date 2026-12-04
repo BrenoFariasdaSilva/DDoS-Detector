@@ -27,5 +27,5 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
         run: |
-          venv/bin/python -c 'import genetic_algorithm'
-          venv/bin/python -m unittest discover -s tests -p 'test_ga*.py' -v
+          venv/bin/python -W error -c 'import genetic_algorithm'
+          venv/bin/python -W error -m unittest discover -s tests -p 'test_ga*.py' -v

@@ -53,6 +53,6 @@ jobs:
           DDOS_TEST_PORTABLE_BROWSER: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then PY=venv/Scripts/python.exe; else PY=venv/bin/python; fi
-          "$PY" -m unittest discover -s tests -p test_styler_imports.py -v
-          "$PY" -m unittest discover -s tests -p test_table_images.py -v
-          "$PY" -m utils.table_images
+          "$PY" -W error -m unittest discover -s tests -p test_styler_imports.py -v
+          "$PY" -W error -m unittest discover -s tests -p test_table_images.py -v
+          "$PY" -W error -m utils.table_images
