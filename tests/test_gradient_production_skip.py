@@ -1,14 +1,63 @@
 import ast
+import gc
 from pathlib import Path
+import subprocess
+import sys
+from threading import Event
 import unittest
+from unittest.mock import Mock, patch
+import weakref
 
-from utils.oom_restart import build_exact_oom_skip_rule
+from utils.oom_restart import build_exact_oom_skip_rule, schedule_detached_restart
 from utils.skip_combinations import build_alias_lookup, compile_only_combination_rules, parse_skip_combination_rule
 
-PRODUCTION_SKIP = '0||svm||extra_trees&random_forest||pca&gradient_boosting||full&lstm||pca&lstm||optimized&ft_transformer||optimized&tabular_resnet||optimized&resnet18||optimized&autoencoder||optimized&lstm'
+PRODUCTION_SKIP = (
+    '0||svm||extra_trees&random_forest||pca&gradient_boosting||full&lstm||pca&lstm||'
+    # Preserve the byte-exact production rule across the literal split.
+    'optimized&ft_transformer||optimized&tabular_resnet||optimized&resnet18||optimized&autoencoder||optimized&lstm'
+)
 
 
 class GradientProductionSkipTests(unittest.TestCase):
+    def test_detached_restart_retains_and_reaps_child(self):
+        original_popen = subprocess.Popen
+        reaped = Event()
+        references = []
+
+        def launch(*args, **kwargs):
+            process = original_popen([sys.executable, '-c', 'import time; time.sleep(0.1)'])
+            wait = process.wait
+
+            def tracked_wait():
+                result = wait()
+                reaped.set()
+                return result
+
+            process.wait = tracked_wait
+            references.append(weakref.ref(process))
+            return process
+
+        try:
+            with patch('utils.oom_restart.subprocess.Popen', side_effect=launch):
+                result = schedule_detached_restart(':', str(Path.cwd()), 1)
+            gc.collect()
+            self.assertTrue(result['scheduled'])
+            self.assertTrue(reaped.wait(5), 'the detached child was never reaped')
+        finally:
+            if references and (process := references[0]()) is not None:
+                process.wait()
+
+    def test_detached_restart_cleans_up_when_reaper_cannot_start(self):
+        process = Mock(pid=1)
+        with (
+            patch('utils.oom_restart.subprocess.Popen', return_value=process),
+            patch('utils.oom_restart.Thread.start', side_effect=RuntimeError('no threads')),
+        ):
+            with self.assertRaisesRegex(RuntimeError, 'no threads'):
+                schedule_detached_restart(':', str(Path.cwd()), 1)
+        process.terminate.assert_called_once_with()
+        process.wait.assert_called_once_with()
+
     @staticmethod
     def _registries():
         # The actual literal registries in stacking.py, not copied aliases.

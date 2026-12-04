@@ -13,8 +13,9 @@ import os  # Read process, environment, history, and cgroup paths.
 import re  # Locate shell assignments without evaluating them.
 import shlex  # Tokenize commands for safe comparison and launching.
 import subprocess  # Launch the detached restart process.
+from threading import Thread
 from pathlib import Path  # Normalize repository and cgroup paths.
-from typing import Any, Callable, Optional  # Type small restart planning hooks.
+from typing import Callable, Optional  # Type small restart planning hooks.
 
 from utils.skip_combinations import normalize_plan_augmentation_ratio  # Reuse skip-rule augmentation normalization.
 
@@ -536,4 +537,11 @@ def schedule_detached_restart(
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )  # Launch detached waiter without shell=True.
+    try:
+        # Retain/reap the child without keeping a failed coordinator alive.
+        Thread(target=process.wait, daemon=True, name="oom-restart-waiter").start()
+    except BaseException:
+        process.terminate()
+        process.wait()
+        raise
     return {"scheduled": True, "pid": process.pid, "attempt": attempt}  # Return detached launcher metadata.
