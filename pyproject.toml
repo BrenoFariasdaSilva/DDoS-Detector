@@ -22,7 +22,7 @@ explicit_package_bases = true
 module = [
     "arff", "deap", "deap.*", "fastparquet", "fastparquet.*",
     "lime", "lime.*", "mpl_toolkits.mplot3d", "mpl_toolkits.mplot3d.*",
-    "pyarrow", "pyarrow.*", "shap", "shap.*",
+    "shap", "shap.*",
     "sklearn.utils._openmp_helpers", "threadpoolctl", "thundersvm", "thundersvm.*",
 ]
 ignore_missing_imports = true
