@@ -10,6 +10,38 @@ import pytest
 from utils import runtime_timing
 
 
+@pytest.mark.parametrize('failure', [None, 'connect', 'getsockname'])
+def test_local_ip_lookup_always_closes_socket(monkeypatch, failure):
+    import socket
+    import telegram_bot
+
+    class ProbeSocket(socket.socket):
+        def connect(self, address):
+            if failure == 'connect':
+                raise OSError('network unavailable')
+
+        def getsockname(self):
+            if failure == 'getsockname':
+                raise OSError('interface disappeared')
+            return ('192.0.2.1', 80)
+
+    connection = ProbeSocket(socket.AF_INET, socket.SOCK_DGRAM)
+    monkeypatch.setattr(telegram_bot.socket, 'socket', lambda *args: connection)
+    try:
+        assert telegram_bot.get_local_ip() == ('127.0.0.1' if failure else '192.0.2.1')
+        assert connection.fileno() == -1
+    finally:
+        connection.close()
+
+
+def test_local_ip_lookup_preserves_cancellation(monkeypatch):
+    import telegram_bot
+
+    monkeypatch.setattr(telegram_bot.socket, 'socket', Mock(side_effect=KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        telegram_bot.get_local_ip()
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [

@@ -86,7 +86,7 @@ from telegram.error import BadRequest, RetryAfter  # For handling Telegram error
 TELEGRAM_DEVICE_INFO = ""  # Device info for Telegram messages, set by calling script
 RUNNING_CODE = ""  # Name of the running script, set by calling script
 EXECUTION_ID = ""  # Stable top-level execution ID, set by calling script when available
-TELEGRAM_BOT = None  # Optional module-level TelegramBot instance usable by the global handler
+TELEGRAM_BOT: "TelegramBot | None" = None  # Optional module-level TelegramBot instance usable by the global handler
 TELEGRAM_QUEUE_RETRY_BASE_SECONDS = 5.0  # Base delay for retryable Telegram delivery failures
 TELEGRAM_QUEUE_RETRY_MAX_SECONDS = 300.0  # Maximum retry delay for retryable Telegram delivery failures
 TELEGRAM_QUEUE_RATE_LIMIT_MAX_SLEEP_SECONDS = 60.0  # Maximum in-lock sleep for Telegram RetryAfter handling
@@ -759,15 +759,13 @@ def get_local_ip():
     :return: Local IP address as string
     """
 
-    verbose_output(f"Attempting to get local IP address...")  # Output the verbose message
+    verbose_output("Attempting to get local IP address...")  # Output the verbose message
 
     try:  # Try to get the local IP address
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)  # Use UDP socket
-        s.connect(("8.8.8.8", 80))  # Connect to Google's DNS
-        ip = s.getsockname()[0]  # Get the local IP address
-        s.close()  # Close the socket
-        return ip  # Return the local IP address
-    except:  # If any error occurs
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as connection:
+            connection.connect(("8.8.8.8", 80))  # Connect to Google's DNS
+            return connection.getsockname()[0]  # Get the local IP address
+    except OSError:  # Network lookup failures fall back without leaking the socket.
         return "127.0.0.1"  # Fallback to localhost
 
 
