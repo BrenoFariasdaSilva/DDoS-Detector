@@ -1,7 +1,6 @@
 """Versioned fold-local search, durable trial recovery and fitted model publication."""
 
 import contextlib
-import fcntl
 import importlib.metadata
 import inspect
 import json
@@ -17,6 +16,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import psutil
+from filelock import FileLock
 from sklearn.base import clone
 from sklearn.decomposition import PCA
 from sklearn.ensemble import GradientBoostingClassifier
@@ -152,12 +152,8 @@ def experiment_identity(dataset, representation, model_name, model, combinations
 def locked(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('a+b') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+    with FileLock(path):
+        yield
 
 
 def atomic_write(path, writer):

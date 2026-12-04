@@ -2,6 +2,8 @@
 
 import hashlib
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,39 @@ import pytest
 from utils import hpo_evaluation as evaluation
 from utils import hpo_orchestration as orchestration
 from utils import hpo_trial_cache as cache
+
+
+def test_search_import_does_not_require_posix_fcntl():
+    # Load the platform lock backend first, then model the absent Windows module.
+    result = subprocess.run(
+        [
+            sys.executable,
+            '-W',
+            'error',
+            '-c',
+            'import filelock; import Logger; import sys; sys.modules["fcntl"] = None; import utils.hpo_search',
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_search_lock_excludes_competitors_and_releases_after_failure(tmp_path):
+    from filelock import FileLock, Timeout
+    from utils.hpo_search import locked
+
+    path = tmp_path / 'search' / '.lock'
+    with pytest.raises(RuntimeError, match='interrupted search'):
+        with locked(path):
+            with pytest.raises(Timeout):
+                with FileLock(path, timeout=0):
+                    pytest.fail('a concurrent search acquired the active lock')
+            raise RuntimeError('interrupted search')
+    with FileLock(path, timeout=0):
+        pass
 
 
 def test_trial_hash_and_partial_cache(tmp_path):
