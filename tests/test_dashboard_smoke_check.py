@@ -27,3 +27,31 @@ def test_smoke_checker_is_not_a_pytest_module():
 
     assert not (root / "Dashboards" / "smoke_test.py").exists()
     assert (root / "Dashboards" / "smoke_check.py").is_file()
+
+
+def test_apptest_checker_shutdown_resources(tmp_path):
+    """The optional UI checker must explicitly release Streamlit's shared directory."""
+    import importlib.util
+    import os
+
+    import pytest
+
+    try:
+        available = importlib.util.find_spec("streamlit") is not None
+    except ModuleNotFoundError:
+        available = False
+    if not available:
+        pytest.skip("Standalone AppTest shutdown requires the dashboard environment")
+    root = Path(__file__).resolve().parents[1]
+    for module in ("Dashboards.table_check", "Dashboards.smoke_check"):
+        result = subprocess.run(
+            [sys.executable, "-W", "error", "-m", module],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            env={**os.environ, "DDOS_DASHBOARD_CONFIG": str(tmp_path / "missing.json")},
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "ResourceWarning" not in result.stderr, result.stderr
+        assert "Traceback" not in result.stderr, result.stderr

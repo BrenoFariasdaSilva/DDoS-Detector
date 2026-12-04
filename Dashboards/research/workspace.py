@@ -152,7 +152,7 @@ def research_workspace(root: Path, artifacts: list[Artifact]) -> None:
                 return
             if len({item.dataset for item in chosen}) != 1:
                 raise ValueError("Choose artifacts from the same dataset scope")
-            selections = {}
+            selections: dict[str, set[str]] = {}
             for artifact in chosen:
                 frame = load_complete_table(root, artifact) if artifact.kind == "csv" else pd.DataFrame()
                 raw = read_json(root, artifact.path) if artifact.kind == "json" else None

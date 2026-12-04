@@ -192,10 +192,11 @@ def test_ga_history_preserves_unequal_lengths():
 def test_ga_fitness_database_read_only(tmp_path):
     import json
     import sqlite3
+    from contextlib import closing
     from Dashboards.sqlite_reader import read_fitness
 
     path = tmp_path / "fitness-a.sqlite3"
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("CREATE TABLE fitness(mask TEXT PRIMARY KEY, metrics TEXT)")
         connection.execute("INSERT INTO fitness VALUES (?, ?)", ("101", json.dumps([0.5] * 12 + [2])))
     before = path.read_bytes()

@@ -130,8 +130,8 @@ def main() -> None:
 
         if inventory.errors:
             with st.expander("Discovery errors"):
-                for error in inventory.errors:
-                    st.text(error)
+                for discovery_error in inventory.errors:
+                    st.text(discovery_error)
 
         return
 

@@ -16,9 +16,9 @@ def payload(value):
     return None
 
 
-def scalar_fields(value: Mapping, prefix: str = "", depth: int = 0) -> dict:
+def scalar_fields(value: Mapping, prefix: str = "", depth: int = 0) -> dict[str, str | int | float | bool | None]:
     """Flatten nested scalar report fields, retaining field paths."""
-    result = {}
+    result: dict[str, str | int | float | bool | None] = {}
     if depth >= 12:
         return result
     for key, item in value.items():

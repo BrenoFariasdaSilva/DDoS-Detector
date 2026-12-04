@@ -1,7 +1,10 @@
 """Render the selected registered analysis, independently of producer loading."""
 
+from collections.abc import Callable
+
 import pandas as pd
 import plotly.express as px
+from plotly.graph_objects import Figure
 import streamlit as st
 
 from Dashboards.analytics import export_csv
@@ -37,12 +40,13 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
         )
         if len(frame) > len(data):
             st.warning(f"Chart shows {len(data):,} evenly spaced analytical rows; exports remain complete.")
-        builder = {
+        builders: dict[str, Callable[..., Figure]] = {
             "bar": px.bar,
             "line": px.line,
             "scatter": px.scatter,
             "box": px.box,
-        }.get(analysis.chart, px.scatter)
+        }
+        builder = builders.get(analysis.chart, px.scatter)
         if analysis.chart == "critical_difference":
             from Dashboards.research.critical_difference import (
                 critical_difference_figure,

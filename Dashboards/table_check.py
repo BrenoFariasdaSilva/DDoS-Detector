@@ -5,7 +5,13 @@ from Dashboards.table_view import table_prefix
 
 def main() -> None:
     """Verify table query state, pagination, projection and per-table reset."""
+    import atexit
+
     from streamlit.testing.v1 import AppTest
+    from streamlit.testing.v1.app_test import TMP_DIR
+
+    # Streamlit owns this shared directory until all AppTest runs finish.
+    atexit.register(TMP_DIR.cleanup)
 
     app = AppTest.from_string("""import pandas as pd
 from Dashboards.table_view import interactive_table

@@ -131,7 +131,7 @@ def parse_table(
 
     header = validated_header(reader, allow_feature_index=allow_feature_index)
 
-    rows = []
+    rows: list[tuple[str, ...]] = []
     truncated = False
 
     for row in reader:
