@@ -8,6 +8,13 @@ from pathlib import Path
 from utils.dashboard_metadata import publish_metadata
 from utils.run_metadata import current_hardware
 from utils.conversion_integrity import inspect_output
+from utils.atomic_file import atomic_write
+
+
+def _validate_staged_output(staged: Path) -> None:
+    evidence = inspect_output(staged)
+    if evidence.get('output_verification') in {'invalid_csv', 'invalid_txt', 'unavailable_or_invalid', 'not_regular'}:
+        raise ValueError(f'conversion produced invalid output: {staged}')
 
 
 def observed_conversion(converter, frame, destination, *, source_metadata=None):
@@ -16,7 +23,7 @@ def observed_conversion(converter, frame, destination, *, source_metadata=None):
     start = time.perf_counter()
     status = "failed"
     try:
-        converter(frame, destination)
+        atomic_write(path, lambda staged: converter(frame, staged), _validate_staged_output)
         status = "success"
     finally:
         try:

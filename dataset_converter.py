@@ -83,6 +83,7 @@ from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both
 from pathlib import Path  # For handling file paths
 from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
+from utils.atomic_file import atomic_write
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
 from scipy.io import arff as scipy_arff  # Used to read ARFF files
 from telegram_bot import (
@@ -2118,7 +2119,9 @@ def process_dataset_file(
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
+        atomic_write(
+            cleaned_path, lambda staged: clean_file(input_path, staged)
+        )  # Keep source and cleaned output intact on failure.
 
         df = load_dataset(
             cleaned_path
@@ -2452,7 +2455,9 @@ def process_single_input_file(idx: int, params: dict) -> None:
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
+        atomic_write(
+            cleaned_path, lambda staged: clean_file(input_path, staged)
+        )  # Keep source and cleaned output intact on failure.
 
         df = load_dataset(
             cleaned_path
