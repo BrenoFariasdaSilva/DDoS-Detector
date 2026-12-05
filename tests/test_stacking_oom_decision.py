@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from utils.oom_restart import next_restart_attempt
 from utils.stacking import runtime_recovery
 
 
@@ -27,6 +28,7 @@ def _runtime(confirmed=True):
             }
         ),
         schedule_detached_restart=Mock(return_value={'pid': 123, 'attempt': 1}),
+        next_restart_attempt=next_restart_attempt,
         AUTO_RESTART_ATTEMPT_ENV='DDOS_DETECTOR_AUTO_RESTART_ATTEMPT',
         os=__import__('os'),
     )
@@ -103,3 +105,19 @@ def test_intentional_or_non_sigkill_exit_never_restarts():
         assert decision['restart_scheduled'] == 'No'
         runtime.oom_kill_delta.assert_not_called()
         runtime.schedule_detached_restart.assert_not_called()
+
+
+def test_restart_limit_exhaustion_preserves_failure(monkeypatch):
+    monkeypatch.setenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', '3')
+    runtime = _runtime()
+    decision = runtime_recovery.schedule_oom_restart_if_needed(
+        {'exitcode': -9},
+        {},
+        _payload(),
+        {},
+        _runtime=runtime,
+    )
+    assert decision['confirmed_oom'] == 'Yes'
+    assert decision['restart_scheduled'] == 'No'
+    assert decision['restart_reason'] == 'maximum OOM restart attempts exhausted'
+    runtime.schedule_detached_restart.assert_not_called()

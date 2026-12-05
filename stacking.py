@@ -506,6 +506,7 @@ from utils.oom_restart import (  # noqa: E402, F401
     AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV,  # noqa: F401 - shared runtime namespace dependency
     capture_oom_baseline as capture_oom_baseline,  # noqa: F401 - shared runtime namespace dependency
     oom_kill_delta as oom_kill_delta,  # noqa: F401 - shared runtime namespace dependency
+    next_restart_attempt as next_restart_attempt,  # noqa: F401 - shared runtime namespace dependency
     capture_execution_context as capture_execution_context,  # noqa: F401 - shared runtime namespace dependency
     schedule_detached_restart as schedule_detached_restart,  # noqa: F401 - shared runtime namespace dependency
     # shared runtime namespace dependency

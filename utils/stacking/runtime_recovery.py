@@ -48,6 +48,7 @@ class RuntimeRecoveryRuntime(Protocol):
     hashlib: Any
     mark_feature_process_runtime_skip: Callable[..., Any]
     normalize_plan_augmentation_ratio: Any
+    next_restart_attempt: Any
     oom_kill_delta: Any
     os: Any
     parse_skip_command: Any
@@ -523,17 +524,30 @@ def schedule_oom_restart_if_needed(
                     if not transform.get("ok"):  # Abort unsafe or duplicate transformation.
                         decision["restart_reason"] = transform.get("reason")  # Store transform reason.
                     else:  # Schedule detached restart.
-                        attempt = (
-                            int(_runtime.os.environ.get(_runtime.AUTO_RESTART_ATTEMPT_ENV, "0") or "0") + 1
-                        )  # Increment restart attempt count.
-                        scheduled = _runtime.schedule_detached_restart(
-                            list(transform["updated_argv"]), restart_cwd, attempt
-                        )  # Launch detached waiter.
-                        _runtime.OOM_RESTART_SCHEDULED = True  # Prevent duplicate scheduling by this coordinator.
-                        decision["restart_scheduled"] = "Yes"  # Report successful scheduling.
-                        decision["restart_reason"] = "scheduled"  # Store successful reason.
-                        decision["restart_attempt"] = scheduled.get("attempt")  # Store attempt number.
-                        decision["launcher_pid"] = scheduled.get("pid")  # Store detached launcher PID.
+                        recovery_cfg = config.get("execution", {}).get("oom_recovery", {})
+                        maximum = config.get("stacking", {}).get(
+                            "oom_max_restart_attempts", recovery_cfg.get("max_restart_attempts", 3)
+                        )
+                        try:
+                            attempt = _runtime.next_restart_attempt(
+                                _runtime.os.environ.get(_runtime.AUTO_RESTART_ATTEMPT_ENV), maximum
+                            )
+                        except ValueError as exc:
+                            decision["restart_reason"] = str(exc)
+                        else:
+                            if attempt is None:
+                                decision["restart_reason"] = "maximum OOM restart attempts exhausted"
+                            else:
+                                scheduled = _runtime.schedule_detached_restart(
+                                    list(transform["updated_argv"]), restart_cwd, attempt
+                                )  # Launch detached waiter.
+                                _runtime.OOM_RESTART_SCHEDULED = (
+                                    True  # Prevent duplicate scheduling by this coordinator.
+                                )
+                                decision["restart_scheduled"] = "Yes"  # Report successful scheduling.
+                                decision["restart_reason"] = "scheduled"  # Store successful reason.
+                                decision["restart_attempt"] = scheduled.get("attempt")  # Store attempt number.
+                                decision["launcher_pid"] = scheduled.get("pid")  # Store detached launcher PID.
     decision["updated_skip_count"] = (
         decision["updated_skip_count"]
         if decision["updated_skip_count"] is not None

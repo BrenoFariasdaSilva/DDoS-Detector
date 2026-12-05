@@ -22,6 +22,19 @@ RESTART_PAYLOAD_ENV = "DDOS_DETECTOR_OOM_RESTART_PAYLOAD"
 AUTO_RESTART_ATTEMPT_ENV = "DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"  # Private env var carrying restart attempt count.
 
 
+def next_restart_attempt(previous: str | None, maximum: int) -> int | None:
+    """Return the next attempt or None when the validated limit is exhausted."""
+    if type(maximum) is not int or maximum < 0:
+        raise ValueError("maximum OOM restart attempts must be a nonnegative integer")
+    if previous is None:
+        completed = 0
+    elif previous.isdecimal():
+        completed = int(previous)
+    else:
+        raise ValueError("invalid persisted OOM restart attempt")
+    return completed + 1 if completed < maximum else None
+
+
 def capture_execution_context(script_path: str) -> dict:
     """Capture the current Python invocation without reconstructing shell text."""
     if Path(sys.argv[0]).resolve() != Path(script_path).resolve():

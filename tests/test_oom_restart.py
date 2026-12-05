@@ -22,6 +22,20 @@ def test_cgroup_baseline_and_fresh_delta():
     assert not oom_restart.oom_kill_delta({}, {str(cgroup): 5})['confirmed']
 
 
+def test_restart_attempt_limit_survives_process_replacement():
+    assert oom_restart.next_restart_attempt(None, 3) == 1
+    assert oom_restart.next_restart_attempt('2', 3) == 3
+    assert oom_restart.next_restart_attempt('3', 3) is None
+    assert oom_restart.next_restart_attempt(None, 0) is None
+    for previous, maximum in (('corrupt', 3), ('-1', 3), ('0', -1), ('0', True)):
+        try:
+            oom_restart.next_restart_attempt(previous, maximum)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('invalid retry state was accepted')
+
+
 def test_capture_uses_exact_python_arguments_and_cwd(tmp_path):
     script = tmp_path / 'stacking script.py'
     script.touch()
