@@ -13,7 +13,13 @@ import pytest
 
 from utils.oom_policy import RestartPolicy
 from utils import oom_supervisor
-from utils.oom_supervisor import is_memory_exhaustion, maybe_supervise, run_with_oom_status, supervise
+from utils.oom_supervisor import (
+    exit_if_memory_exhaustion,
+    is_memory_exhaustion,
+    maybe_supervise,
+    run_with_oom_status,
+    supervise,
+)
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='POSIX process-group supervision only')
 
@@ -109,6 +115,10 @@ def test_memory_exhaustion_requires_typed_exception(tmp_path):
             run_with_oom_status(lambda: (_ for _ in ()).throw(MemoryError()))
     assert exit_info.value.code == 86
     assert marker.read_bytes() == b'oom'
+    with patch.dict(os.environ, {oom_supervisor.SUPERVISED_ENV: '1', oom_supervisor.OOM_MARKER_ENV: str(marker)}):
+        with pytest.raises(SystemExit) as exit_info:
+            exit_if_memory_exhaustion(MemoryError())
+    assert exit_info.value.code == 86
     with pytest.raises(RuntimeError):
         run_with_oom_status(lambda: (_ for _ in ()).throw(RuntimeError('out of memory')))
 
@@ -156,6 +166,19 @@ def test_bootstrap_respects_disabled_and_child_modes(tmp_path):
         with patch.dict(os.environ, {oom_supervisor.SUPERVISED_ENV: '1'}):
             maybe_supervise(str(script), 'genetic_algorithm')
         runner.assert_not_called()
+
+
+def test_bootstrap_honors_script_config_fallback(tmp_path, monkeypatch):
+    script = tmp_path / 'worker.py'
+    script.touch()
+    (tmp_path / 'config.yaml.example').write_text('execution:\n  oom_recovery:\n    enabled: false\n')
+    monkeypatch.chdir(tmp_path)
+    with (
+        patch.object(sys, 'argv', [str(script)]),
+        patch.object(oom_supervisor, 'supervise') as runner,
+    ):
+        maybe_supervise(str(script), 'extratrees', default_config_paths=('config.yaml', 'config.yaml.example'))
+    runner.assert_not_called()
 
 
 def test_sigterm_cancels_live_child(tmp_path):

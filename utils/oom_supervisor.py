@@ -48,20 +48,25 @@ def run_with_oom_status(work: Callable[[], object]) -> object:
     try:
         return work()
     except Exception as exc:
-        if not is_memory_exhaustion(exc):
-            raise
-        marker = os.environ.get(OOM_MARKER_ENV)
-        if not marker or os.environ.get(SUPERVISED_ENV) != '1':
-            raise
-        Path(marker).write_bytes(b'oom')
-        print('[OOM RECOVERY] Memory allocation failed', file=sys.stderr, flush=True)
-        raise SystemExit(MEMORY_ERROR_EXIT) from exc
+        exit_if_memory_exhaustion(exc)
+        raise
+
+
+def exit_if_memory_exhaustion(exc: BaseException) -> None:
+    """Mark a typed allocation failure after a script's own error reporting."""
+    marker = os.environ.get(OOM_MARKER_ENV)
+    if not is_memory_exhaustion(exc) or not marker or os.environ.get(SUPERVISED_ENV) != '1':
+        return
+    Path(marker).write_bytes(b'oom')
+    print('[OOM RECOVERY] Memory allocation failed', file=sys.stderr, flush=True)
+    raise SystemExit(MEMORY_ERROR_EXIT) from exc
 
 
 def maybe_supervise(
     script_path: str,
     script_name: str,
     recovery_allowed: Callable[[dict, list[str]], bool] | None = None,
+    default_config_paths: tuple[str, ...] = ('config.yaml',),
 ) -> None:
     """Start a supervisor before computational imports for a direct script run."""
     if os.environ.get(SUPERVISED_ENV) == '1' or any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
@@ -70,7 +75,11 @@ def maybe_supervise(
     parser.add_argument('--config')
     add_oom_recovery_arguments(parser)
     cli, _ = parser.parse_known_args(sys.argv[1:])
-    config_path = Path(cli.config or 'config.yaml')
+    config_path = (
+        Path(cli.config)
+        if cli.config
+        else next((Path(path) for path in default_config_paths if Path(path).is_file()), Path(default_config_paths[0]))
+    )
     if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
         print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
         return
