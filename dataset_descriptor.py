@@ -68,6 +68,7 @@ from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
 from utils.atomic_file import atomic_write
+from utils.oom_supervisor import is_memory_exhaustion
 import argparse  # For parsing CLI arguments
 import atexit  # For playing a sound when the program finishes
 from utils import runtime_timing
@@ -2337,7 +2338,7 @@ def save_tsne_plot(X_emb, labels, output_path, title):
             plt.ylabel(sanitize_plot_text("t-SNE 2"))  # Y-axis label sanitized
             plt.tight_layout()  # Adjust layout
             try:  # Try saving the figure
-                fig.savefig(output_path, dpi=300)  # Save figure to disk
+                atomic_write(output_path, lambda staged: fig.savefig(staged, dpi=300))  # Publish a complete plot
             finally:  # Ensure the figure is closed to free memory
                 plt.close(fig)  # Close the figure to free memory
         except Exception:  # Catch any exception during plotting or saving to ensure the figure is closed
@@ -2396,7 +2397,7 @@ def save_tsne_3d_plot(X_emb, labels, output_path, title):
         cast(Any, ax).set_zlabel(sanitize_plot_text("t-SNE 3"))  # Z-axis label sanitized (cast to Any for typing)
         plt.tight_layout()  # Adjust layout to fit everything within the figure area
         try:  # Attempt to save the figure and guarantee the figure is closed
-            fig.savefig(output_path, dpi=300)  # Save 3D t-SNE figure to disk at 300 DPI
+            atomic_write(output_path, lambda staged: fig.savefig(staged, dpi=300))  # Publish a complete plot
         finally:  # Ensure figure is always closed to free memory
             plt.close(fig)  # Close the figure to free memory
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2554,6 +2555,8 @@ def generate_tsne_plot(
 
             return out_name_2d, out_name_3d  # Return both saved filenames
         except Exception as e:  # Catch-all failure
+            if is_memory_exhaustion(e):
+                raise
             print(
                 f"{BackgroundColors.RED}t-SNE generation failed for {filepath}: {e}{Style.RESET_ALL}"
             )  # Verbose error
@@ -3764,8 +3767,12 @@ def export_dataframe_image(styled_df, output_path):
     try:
         cfg = load_config_file()
         timeout_ms = int((cfg or {}).get("dataset_descriptor", {}).get("table_image_timeout_ms", 30000))
-        backend = render_table_image(styled_df, output_path, timeout_ms=timeout_ms)
-        upscale_image_if_needed(output_path, fallback=backend == "native")
+
+        def render(staged):
+            backend = render_table_image(styled_df, staged, timeout_ms=timeout_ms)
+            upscale_image_if_needed(staged, fallback=backend == "native")
+
+        atomic_write(output_path, render)
         print(f"[INFO] Table image successfully saved to: {os.path.abspath(output_path)}")
     except Exception as e:
         print(f"[WARNING] Failed to export image {output_path}: {e}")
@@ -3822,6 +3829,8 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
             try:  # Guard image rendering to preserve the already-written CSV on PNG export failure
                 generate_table_image_from_dataframe(df, image_path, config=config)  # Generate image from DataFrame
             except Exception as e:  # Contain PNG export failure locally to avoid aborting the pipeline
+                if is_memory_exhaustion(e):
+                    raise
                 print(
                     f"{BackgroundColors.YELLOW}[WARNING] Failed to generate table image for"
                     f" {BackgroundColors.CYAN}{os.path.basename(csv_path)}{BackgroundColors.YELLOW}:"
@@ -3873,6 +3882,8 @@ def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, outp
                 )  # Print the summary table to the terminal when verbose output is enabled
             del pre_df  # Release preprocessing summary DataFrame after saving and printing to reduce retained memory
     except Exception as _ps:  # Warn and continue when summary generation fails to preserve the main report
+        if is_memory_exhaustion(_ps):
+            raise
         print(
             f"{BackgroundColors.YELLOW}Warning: failed to generate preprocessing summary: {_ps}{Style.RESET_ALL}"
         )  # Warn without aborting
@@ -4432,8 +4443,9 @@ def generate_cross_dataset_report(
             try:  # Try to write the report
                 write_report(adjusted_rows, base_dir, output_filename, config=cfg)  # Write the report
                 saved_any = True  # Mark that at least one report was saved
-            except Exception:  # Fail silently
-                pass  # Do nothing on failure
+            except Exception as error:  # Preserve nonfatal write failures for other groups
+                if is_memory_exhaustion(error):
+                    raise
 
         return saved_any  # Return whether any report was saved
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -4628,6 +4640,8 @@ def main():
                         f" found).{Style.RESET_ALL}"
                     )  # Warn when no output was produced
             except Exception as e:  # Catch cross-dataset validation errors to avoid aborting the main run
+                if is_memory_exhaustion(e):
+                    raise
                 print(
                     f"{BackgroundColors.RED}Cross-dataset validation failed: {e}{Style.RESET_ALL}"
                 )  # Report cross-dataset validation failure without re-raising
