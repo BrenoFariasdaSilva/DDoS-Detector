@@ -241,3 +241,30 @@ def transform_command_with_skip_rule(
         "only_skip_args_changed": True,
         "added_skip_values": append_values,
     }  # Return successful transformation.
+
+
+def transform_argv_with_skip_rule(
+    argv: list[str],
+    new_rule: str,
+    effective_rule_texts: list[str],
+    new_rule_canonical: str,
+    existing_canonical_rules: set[str],
+    canonicalize_rule: Callable[[str], str],
+) -> dict:
+    """Append only exact skip arguments to the running Python invocation."""
+    if new_rule_canonical in existing_canonical_rules:
+        return {"ok": False, "reason": "generated exact skip rule already effective"}
+    existing_cli_values = extract_skip_values(argv)
+    added = ([] if existing_cli_values else list(effective_rule_texts)) + [new_rule]
+    updated_argv = list(argv)
+    for value in added:
+        updated_argv.extend(("--skip-combination", value))
+    updated_canonical = {canonicalize_rule(value) for value in existing_cli_values + added}
+    return {
+        "ok": True,
+        "reason": None,
+        "updated_argv": updated_argv,
+        "previous_skip_count": len(existing_canonical_rules),
+        "updated_skip_count": len(updated_canonical),
+        "only_skip_args_changed": remove_skip_tokens(argv) == remove_skip_tokens(updated_argv),
+    }

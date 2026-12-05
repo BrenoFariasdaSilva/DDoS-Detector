@@ -9,200 +9,29 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
-import os  # Read process, environment, history, and cgroup paths.
+import json
+import os
+import sys
+import time
 import subprocess  # Launch the detached restart process.
 from threading import Thread
 from pathlib import Path  # Normalize repository and cgroup paths.
 from typing import Optional
 
-AUTO_RESTART_COMMAND_ENV = (  # Private env var carrying the exact transformed command.
-    "DDOS_DETECTOR_AUTO_RESTART_COMMAND"
-)
+RESTART_PAYLOAD_ENV = "DDOS_DETECTOR_OOM_RESTART_PAYLOAD"
 AUTO_RESTART_ATTEMPT_ENV = "DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"  # Private env var carrying restart attempt count.
 
 
-def canonical_path_text(path: str) -> str:  # Normalize a path for command validation.
-    """
-    Normalize a path for command validation.
-
-    :param path: Raw path text.
-    :return: Resolved path text.
-    """
-
-    return str(Path(path).resolve())  # Return canonical filesystem text.
-
-
-def command_targets_repository(
-    command: str, repository_root: str, script_name: str, make_target: str
-) -> bool:  # Validate that a command targets this repository.
-    """
-    Validate that a command targets the requested repository and entry point.
-
-    :param command: Candidate shell command.
-    :param repository_root: Current repository root.
-    :param script_name: Expected script basename.
-    :param make_target: Expected Makefile target.
-    :return: True when the command targets the requested entry point.
-    """
-
-    root_text = canonical_path_text(repository_root)  # Resolve current repository root.
-    normalized_command = command.replace("\\\\ ", " ")  # Normalize escaped spaces enough for path matching.
-    targets_repo = (
-        root_text in normalized_command
-        or str(Path(root_text).name) in normalized_command
-        and "DDoS-Detector" in normalized_command
-    )  # Require visible repository identity.
-    targets_entrypoint = (
-        script_name in normalized_command or make_target in normalized_command
-    )  # Require the requested execution identity.
-    return bool(targets_repo and targets_entrypoint)  # Return strict validation result.
-
-
-def read_proc_cmdline(pid: int) -> str:  # Read one Linux process command line.
-    """
-    Read one Linux process command line.
-
-    :param pid: Process ID.
-    :return: Space-joined command line, or empty text.
-    """
-
-    try:  # Keep process disappearance harmless.
-        raw = Path(f"/proc/{pid}/cmdline").read_bytes()  # Read null-delimited cmdline.
-        return raw.replace(b"\0", b" ").decode("utf-8", errors="replace").strip()  # Return readable cmdline.
-    except Exception:  # Treat inaccessible process metadata as absent.
-        return ""  # Return empty command.
-
-
-def read_proc_parent_pid(pid: int) -> Optional[int]:  # Read one Linux parent process ID.
-    """
-    Read one Linux parent process ID.
-
-    :param pid: Process ID.
-    :return: Parent PID, or None.
-    """
-
-    try:  # Keep process disappearance harmless.
-        for line in (
-            Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace").splitlines()
-        ):  # Scan small status file.
-            if line.startswith("PPid:"):  # Locate parent PID field.
-                return int(line.split(":", 1)[1].strip())  # Return parent PID.
-    except Exception:  # Treat inaccessible process metadata as absent.
-        return None  # Return missing parent.
-    return None  # Return missing parent.
-
-
-def recover_command_from_environment(
-    repository_root: str, script_name: str, make_target: str
-) -> Optional[dict]:  # Recover command from private env var.
-    """
-    Recover command from the private restart environment variable.
-
-    :param repository_root: Current repository root.
-    :return: Recovery mapping, or None.
-    """
-
-    command = os.environ.get(AUTO_RESTART_COMMAND_ENV, "").strip()  # Read private restart command.
-    if command and command_targets_repository(
-        command, repository_root, script_name, make_target
-    ):  # Accept only validated commands.
-        return {"source": "environment", "command": command}  # Return recovered command.
-    return None  # Report no valid env command.
-
-
-def recover_command_from_proc(
-    repository_root: str, script_name: str, make_target: str
-) -> Optional[dict]:  # Recover command from Linux ancestors.
-    """
-    Recover command from Linux ancestor process metadata.
-
-    :param repository_root: Current repository root.
-    :return: Recovery mapping, or None.
-    """
-
-    if not Path("/proc").is_dir():  # Limit proc recovery to Linux procfs.
-        return None  # Report no proc recovery.
-    pid = os.getpid()  # Start at current process.
-    seen = set()  # Avoid parent loops from corrupt proc metadata.
-    for _ in range(24):  # Bound ancestor traversal.
-        if pid in seen or pid <= 1:  # Stop at root or cycles.
-            break  # Leave traversal.
-        seen.add(pid)  # Record visited PID.
-        command = read_proc_cmdline(pid)  # Read this process command line.
-        if command_targets_repository(
-            command, repository_root, script_name, make_target
-        ):  # Accept newest matching ancestor.
-            return {"source": "proc", "command": command}  # Return proc command.
-        parent_pid = read_proc_parent_pid(pid)  # Read parent PID.
-        if parent_pid is None:  # Stop when parent is unavailable.
-            break  # Leave traversal.
-        pid = parent_pid  # Move to parent process.
-    return None  # Report no proc command.
-
-
-def history_paths() -> list[Path]:  # Resolve shell history paths.
-    """
-    Resolve shell history paths.
-
-    :return: Candidate history paths.
-    """
-
-    paths = []  # Accumulate candidate history files.
-    histfile = os.environ.get("HISTFILE")  # Read explicit history path.
-    if histfile:  # Prefer configured history file.
-        paths.append(Path(histfile).expanduser())  # Add configured history file.
-    paths.append(Path("~/.bash_history").expanduser())  # Add default Bash history.
-    return list(dict.fromkeys(paths))  # Return unique paths in priority order.
-
-
-def recover_command_from_history(
-    repository_root: str, script_name: str, make_target: str
-) -> Optional[dict]:  # Recover command from shell history files.
-    """
-    Recover command from shell history files.
-
-    :param repository_root: Current repository root.
-    :return: Recovery mapping, or None.
-    """
-
-    for path in history_paths():  # Scan configured history files.
-        try:  # Keep missing history harmless.
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()  # Read history lines.
-        except Exception:  # Ignore inaccessible history files.
-            continue  # Try next history path.
-        for line in reversed(lines):  # Use newest valid matching entry.
-            command = line.strip()  # Normalize history line.
-            if command_targets_repository(
-                command, repository_root, script_name, make_target
-            ):  # Accept only matching repository entry points.
-                return {"source": f"history:{path}", "command": command}  # Return recovered history command.
-    return None  # Report no history command.
-
-
-def recover_launch_command(
-    repository_root: str, script_name: str, make_target: str
-) -> dict:  # Recover exact launch command by priority.
-    """
-    Recover exact launch command by configured priority.
-
-    :param repository_root: Current repository root.
-    :return: Recovery result mapping.
-    """
-
-    for recover in (
-        recover_command_from_environment,
-        recover_command_from_proc,
-        recover_command_from_history,
-    ):  # Try sources in required order.
-        result = recover(repository_root, script_name, make_target)  # Attempt one recovery source.
-        if result is not None:  # Use first safe match.
-            return {**result, "ok": True, "reason": None}  # Return successful recovery.
+def capture_execution_context(script_path: str) -> dict:
+    """Capture the current Python invocation without reconstructing shell text."""
+    if Path(sys.argv[0]).resolve() != Path(script_path).resolve():
+        return {"ok": False, "reason": "current process does not run the expected script"}
     return {
-        "ok": False,
-        "source": None,
-        "command": None,
-        "reason": "exact launch command unavailable",
-    }  # Return failure reason.
+        "ok": True,
+        "source": "process",
+        "argv": [sys.executable, *sys.orig_argv[1:]],
+        "cwd": os.getcwd(),
+    }
 
 
 def read_cgroup_paths() -> list[Path]:  # Resolve current cgroup v2 paths.
@@ -285,40 +114,42 @@ def oom_kill_delta(baseline: Optional[dict], current: Optional[dict] = None) -> 
     }  # Return confirmation summary.
 
 
-def schedule_detached_restart(
-    updated_command: str, repository_root: str, attempt: int
-) -> dict:  # Schedule detached restart after current process exits.
-    """
-    Schedule detached restart after current process exits.
-
-    :param updated_command: Updated shell command.
-    :param repository_root: Repository root for restart cwd.
-    :param attempt: Restart attempt number.
-    :return: Scheduling result.
-    """
-
-    env = os.environ.copy()  # Copy current environment for restart.
-    env[AUTO_RESTART_COMMAND_ENV] = updated_command  # Store exact command for future recovery.
-    env[AUTO_RESTART_ATTEMPT_ENV] = str(attempt)  # Store attempt count.
-    parent_pid = os.getpid()  # Capture current coordinator PID.
-    launcher = (  # Wait for failed coordinator before relaunch.
-        f"while kill -0 {parent_pid} 2>/dev/null; do sleep 1; done; exec /bin/bash -lc"
-        " \"$DDOS_DETECTOR_AUTO_RESTART_COMMAND\""
-    )
+def schedule_detached_restart(argv: list[str], cwd: str, attempt: int) -> dict:
+    """Start a lightweight waiter that replays an exact argument vector."""
+    if not argv or not Path(cwd).is_dir() or attempt < 1:
+        raise ValueError("invalid restart context")
+    env = os.environ.copy()
+    env[AUTO_RESTART_ATTEMPT_ENV] = str(attempt)
+    env[RESTART_PAYLOAD_ENV] = json.dumps({"argv": argv, "parent_pid": os.getpid()})
     process = subprocess.Popen(
-        ["/bin/bash", "-lc", launcher],
-        cwd=repository_root,
+        [sys.executable, str(Path(__file__).resolve())],
+        cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
         start_new_session=True,
-    )  # Launch detached waiter without shell=True.
+    )
     try:
-        # Retain/reap the child without keeping a failed coordinator alive.
         Thread(target=process.wait, daemon=True, name="oom-restart-waiter").start()
     except BaseException:
         process.terminate()
         process.wait()
         raise
-    return {"scheduled": True, "pid": process.pid, "attempt": attempt}  # Return detached launcher metadata.
+    return {"scheduled": True, "pid": process.pid, "attempt": attempt}
+
+
+def _run_waiter() -> None:
+    """Wait until the coordinator exits, then replace this process directly."""
+    payload = json.loads(os.environ.pop(RESTART_PAYLOAD_ENV))
+    argv = payload["argv"]
+    parent_pid = payload["parent_pid"]
+    if not isinstance(argv, list) or not argv or not all(isinstance(value, str) for value in argv):
+        raise ValueError("invalid restart argument vector")
+    if not isinstance(parent_pid, int) or parent_pid < 1:
+        raise ValueError("invalid coordinator PID")
+    while os.getppid() == parent_pid:
+        time.sleep(0.2)
+    os.execvpe(argv[0], argv, os.environ)
+
+
+if __name__ == "__main__":
+    _run_waiter()

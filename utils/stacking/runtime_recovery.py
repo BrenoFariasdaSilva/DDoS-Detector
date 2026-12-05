@@ -58,7 +58,7 @@ class RuntimeRecoveryRuntime(Protocol):
     send_telegram_message: Any
     signal: Any
     traceback: Any
-    transform_command_with_skip_rule: Any
+    transform_argv_with_skip_rule: Any
 
 
 def describe_process_exit_signal(
@@ -492,13 +492,19 @@ def schedule_oom_restart_if_needed(
                     else {"ok": False, "reason": "launch command not captured"}
                 )  # Read pre-worker command recovery.
                 decision["command_source"] = command_result.get("source")  # Store command source.
-                if not command_result.get("ok"):  # Abort when no exact command is available.
+                restart_argv = command_result.get("argv")
+                restart_cwd = command_result.get("cwd")
+                if (
+                    not command_result.get("ok")
+                    or not isinstance(restart_argv, list)
+                    or not isinstance(restart_cwd, str)
+                ):  # Abort when no exact execution context is available.
                     decision["restart_reason"] = (
                         command_result.get("reason") or "launch command unavailable"
                     )  # Store command failure reason.
                 else:  # Transform recovered command.
-                    transform = _runtime.transform_command_with_skip_rule(
-                        str(command_result["command"]),
+                    transform = _runtime.transform_argv_with_skip_rule(
+                        list(restart_argv),
                         generated_rule,
                         (
                             list(config.get("stacking", {}).get("skip_combinations", []))
@@ -517,20 +523,11 @@ def schedule_oom_restart_if_needed(
                     if not transform.get("ok"):  # Abort unsafe or duplicate transformation.
                         decision["restart_reason"] = transform.get("reason")  # Store transform reason.
                     else:  # Schedule detached restart.
-                        repository_root = str(
-                            _runtime.Path(_runtime.__file__).resolve().parent
-                        )  # Resolve repository root from this script.
                         attempt = (
                             int(_runtime.os.environ.get(_runtime.AUTO_RESTART_ATTEMPT_ENV, "0") or "0") + 1
                         )  # Increment restart attempt count.
-                        print(
-                            f"[OOM RESTART COMMAND ORIGINAL] {command_result['command']}"
-                        )  # Log original exact command locally once.
-                        print(
-                            f"[OOM RESTART COMMAND UPDATED] {transform['updated_command']}"
-                        )  # Log transformed exact command locally once.
                         scheduled = _runtime.schedule_detached_restart(
-                            str(transform["updated_command"]), repository_root, attempt
+                            list(transform["updated_argv"]), restart_cwd, attempt
                         )  # Launch detached waiter.
                         _runtime.OOM_RESTART_SCHEDULED = True  # Prevent duplicate scheduling by this coordinator.
                         decision["restart_scheduled"] = "Yes"  # Report successful scheduling.

@@ -40,7 +40,7 @@ class GradientProductionSkipTests(unittest.TestCase):
 
         try:
             with patch('utils.oom_restart.subprocess.Popen', side_effect=launch):
-                result = schedule_detached_restart(':', str(Path.cwd()), 1)
+                result = schedule_detached_restart([sys.executable, '-c', 'pass'], str(Path.cwd()), 1)
             gc.collect()
             self.assertTrue(result['scheduled'])
             self.assertTrue(reaped.wait(5), 'the detached child was never reaped')
@@ -55,7 +55,7 @@ class GradientProductionSkipTests(unittest.TestCase):
             patch('utils.oom_restart.Thread.start', side_effect=RuntimeError('no threads')),
         ):
             with self.assertRaisesRegex(RuntimeError, 'no threads'):
-                schedule_detached_restart(':', str(Path.cwd()), 1)
+                schedule_detached_restart([sys.executable, '-c', 'pass'], str(Path.cwd()), 1)
         process.terminate.assert_called_once_with()
         process.wait.assert_called_once_with()
 
