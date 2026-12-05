@@ -27,7 +27,7 @@ def test_launch_command_prefers_valid_private_environment(tmp_path):
         patch.object(oom_restart, 'recover_command_from_proc') as proc,
         patch.object(oom_restart, 'recover_command_from_history') as history,
     ):
-        result = oom_restart.recover_launch_command(str(tmp_path))
+        result = oom_restart.recover_launch_command(str(tmp_path), 'stacking.py', 'stacking-full')
     assert result == {'source': 'environment', 'command': command, 'ok': True, 'reason': None}
     proc.assert_not_called()
     history.assert_not_called()

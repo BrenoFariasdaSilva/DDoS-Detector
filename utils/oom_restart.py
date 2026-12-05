@@ -33,14 +33,16 @@ def canonical_path_text(path: str) -> str:  # Normalize a path for command valid
 
 
 def command_targets_repository(
-    command: str, repository_root: str
+    command: str, repository_root: str, script_name: str, make_target: str
 ) -> bool:  # Validate that a command targets this repository.
     """
-    Validate that a command targets this repository and stacking execution.
+    Validate that a command targets the requested repository and entry point.
 
     :param command: Candidate shell command.
     :param repository_root: Current repository root.
-    :return: True when the command safely targets this repository.
+    :param script_name: Expected script basename.
+    :param make_target: Expected Makefile target.
+    :return: True when the command targets the requested entry point.
     """
 
     root_text = canonical_path_text(repository_root)  # Resolve current repository root.
@@ -50,10 +52,10 @@ def command_targets_repository(
         or str(Path(root_text).name) in normalized_command
         and "DDoS-Detector" in normalized_command
     )  # Require visible repository identity.
-    targets_stacking = (
-        "stacking.py" in normalized_command or "stacking-full" in normalized_command
-    )  # Require stacking execution identity.
-    return bool(targets_repo and targets_stacking)  # Return strict validation result.
+    targets_entrypoint = (
+        script_name in normalized_command or make_target in normalized_command
+    )  # Require the requested execution identity.
+    return bool(targets_repo and targets_entrypoint)  # Return strict validation result.
 
 
 def read_proc_cmdline(pid: int) -> str:  # Read one Linux process command line.
@@ -90,7 +92,9 @@ def read_proc_parent_pid(pid: int) -> Optional[int]:  # Read one Linux parent pr
     return None  # Return missing parent.
 
 
-def recover_command_from_environment(repository_root: str) -> Optional[dict]:  # Recover command from private env var.
+def recover_command_from_environment(
+    repository_root: str, script_name: str, make_target: str
+) -> Optional[dict]:  # Recover command from private env var.
     """
     Recover command from the private restart environment variable.
 
@@ -99,12 +103,16 @@ def recover_command_from_environment(repository_root: str) -> Optional[dict]:  #
     """
 
     command = os.environ.get(AUTO_RESTART_COMMAND_ENV, "").strip()  # Read private restart command.
-    if command and command_targets_repository(command, repository_root):  # Accept only validated commands.
+    if command and command_targets_repository(
+        command, repository_root, script_name, make_target
+    ):  # Accept only validated commands.
         return {"source": "environment", "command": command}  # Return recovered command.
     return None  # Report no valid env command.
 
 
-def recover_command_from_proc(repository_root: str) -> Optional[dict]:  # Recover command from Linux ancestors.
+def recover_command_from_proc(
+    repository_root: str, script_name: str, make_target: str
+) -> Optional[dict]:  # Recover command from Linux ancestors.
     """
     Recover command from Linux ancestor process metadata.
 
@@ -121,7 +129,9 @@ def recover_command_from_proc(repository_root: str) -> Optional[dict]:  # Recove
             break  # Leave traversal.
         seen.add(pid)  # Record visited PID.
         command = read_proc_cmdline(pid)  # Read this process command line.
-        if command_targets_repository(command, repository_root):  # Accept newest matching ancestor.
+        if command_targets_repository(
+            command, repository_root, script_name, make_target
+        ):  # Accept newest matching ancestor.
             return {"source": "proc", "command": command}  # Return proc command.
         parent_pid = read_proc_parent_pid(pid)  # Read parent PID.
         if parent_pid is None:  # Stop when parent is unavailable.
@@ -145,7 +155,9 @@ def history_paths() -> list[Path]:  # Resolve shell history paths.
     return list(dict.fromkeys(paths))  # Return unique paths in priority order.
 
 
-def recover_command_from_history(repository_root: str) -> Optional[dict]:  # Recover command from shell history files.
+def recover_command_from_history(
+    repository_root: str, script_name: str, make_target: str
+) -> Optional[dict]:  # Recover command from shell history files.
     """
     Recover command from shell history files.
 
@@ -160,12 +172,16 @@ def recover_command_from_history(repository_root: str) -> Optional[dict]:  # Rec
             continue  # Try next history path.
         for line in reversed(lines):  # Use newest valid matching entry.
             command = line.strip()  # Normalize history line.
-            if command_targets_repository(command, repository_root):  # Accept only exact repository stacking commands.
+            if command_targets_repository(
+                command, repository_root, script_name, make_target
+            ):  # Accept only matching repository entry points.
                 return {"source": f"history:{path}", "command": command}  # Return recovered history command.
     return None  # Report no history command.
 
 
-def recover_launch_command(repository_root: str) -> dict:  # Recover exact launch command by priority.
+def recover_launch_command(
+    repository_root: str, script_name: str, make_target: str
+) -> dict:  # Recover exact launch command by priority.
     """
     Recover exact launch command by configured priority.
 
@@ -178,7 +194,7 @@ def recover_launch_command(repository_root: str) -> dict:  # Recover exact launc
         recover_command_from_proc,
         recover_command_from_history,
     ):  # Try sources in required order.
-        result = recover(repository_root)  # Attempt one recovery source.
+        result = recover(repository_root, script_name, make_target)  # Attempt one recovery source.
         if result is not None:  # Use first safe match.
             return {**result, "ok": True, "reason": None}  # Return successful recovery.
     return {
