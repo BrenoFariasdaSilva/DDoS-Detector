@@ -33,6 +33,7 @@ from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estima
 from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
+from utils.oom_supervisor import is_memory_exhaustion
 from utils.runtime_progress import format_count_progress
 from utils.run_metadata import current_hardware
 
@@ -414,12 +415,15 @@ def run_search(
 
             # A failed trial is not completion. Parallel successes are persisted even if another fails.
             failures = []
+            memory_failures = []
             with threadpool_limits(limits=1):
                 if workers == 1:
                     for i in pending:
                         try:
                             persist(i, evaluate(i))
                         except Exception as exc:
+                            if is_memory_exhaustion(exc):
+                                raise
                             failures.append((i, repr(exc)))
                 else:
                     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -429,7 +433,12 @@ def run_search(
                             try:
                                 persist(i, future.result())
                             except Exception as exc:
+                                if is_memory_exhaustion(exc):
+                                    memory_failures.append(exc)
+                                    continue
                                 failures.append((i, repr(exc)))
+            if memory_failures:
+                raise memory_failures[0]
             if failures:
                 raise RuntimeError(f'{prefix}: failed trials (not complete): {failures}')
             del X, y

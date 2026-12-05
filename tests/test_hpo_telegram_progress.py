@@ -155,3 +155,34 @@ def test_failed_trial_never_announces_refit_or_publication(search_args):
     assert [event.phase for event in events] == ["recovered", "durable"]
     assert events[-1].completed == 1
     assert not args[8].exists()
+
+
+@pytest.mark.parametrize('parallel', [False, True])
+def test_memory_failure_retries_only_unfinished_trials(search_args, parallel, monkeypatch):
+    from utils import hpo_search
+
+    original = hpo_search.evaluate_trial
+    monkeypatch.setattr(hpo_search, 'available_jobs', lambda _: 2)
+
+    def fail_second(*args, **kwargs):
+        if args[5]['max_depth'] == 2:
+            raise MemoryError('simulated trial OOM')
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(hpo_search, 'evaluate_trial', fail_second)
+    with pytest.raises(MemoryError, match='simulated trial OOM'):
+        run_search(*search_args, n_jobs=2, parallel_trials=parallel, progress=lambda _: None)
+    records = list(search_args[6].glob('*/[0-9]*.json'))
+    assert len(records) == 1
+    assert json.loads(records[0].read_text())['params']['max_depth'] == 1
+
+    evaluated = []
+
+    def finish_second(*args, **kwargs):
+        evaluated.append(args[5]['max_depth'])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(hpo_search, 'evaluate_trial', finish_second)
+    result = run_search(*search_args, n_jobs=2, parallel_trials=parallel, progress=lambda _: None)
+    assert evaluated == [2]
+    assert result['n_trials'] == 2
