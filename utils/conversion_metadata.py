@@ -9,6 +9,7 @@ from utils.dashboard_metadata import publish_metadata
 from utils.run_metadata import current_hardware
 from utils.conversion_integrity import inspect_output
 from utils.atomic_file import atomic_write
+from utils.oom_artifact import completed_matches, completion_path, output_lock, publish_completion
 
 
 def _validate_staged_output(staged: Path) -> None:
@@ -17,13 +18,29 @@ def _validate_staged_output(staged: Path) -> None:
         raise ValueError(f'conversion produced invalid output: {staged}')
 
 
-def observed_conversion(converter, frame, destination, *, source_metadata=None):
+def observed_conversion(
+    converter, frame, destination, *, source_metadata=None, completion_identity=None, completion_allowed=None
+):
     """Record success/failure and input shape; never suppress a conversion error."""
     path = Path(destination)
     start = time.perf_counter()
     status = "failed"
     try:
-        atomic_write(path, lambda staged: converter(frame, staged), _validate_staged_output)
+        with output_lock(path):
+            if completion_identity is not None and completed_matches(path, completion_identity):
+                status = "reused"
+                return
+
+            def validate(staged: Path) -> None:
+                _validate_staged_output(staged)
+                if completion_allowed is not None and not completion_allowed():
+                    raise ValueError('conversion source or configuration changed during execution')
+
+            atomic_write(path, lambda staged: converter(frame, staged), validate)
+            if completion_identity is not None:
+                publish_completion(path, completion_identity)
+            else:
+                completion_path(path).unlink(missing_ok=True)
         status = "success"
     finally:
         try:
@@ -37,12 +54,12 @@ def observed_conversion(converter, frame, destination, *, source_metadata=None):
                 "elapsed_time_s": time.perf_counter() - start,
                 "input_rows_after_cleaning": int(frame.shape[0]),
                 "input_columns_after_cleaning": int(frame.shape[1]),
-                "output_size_bytes": path.stat().st_size if status == "success" else None,
+                "output_size_bytes": path.stat().st_size if status in {"success", "reused"} else None,
             }
             if source_metadata is not None:
                 event.update(source_metadata)
             event["Hardware"] = current_hardware()
-            if status == "success":
+            if status in {"success", "reused"}:
                 try:
                     event.update(inspect_output(path))
                     if "output_rows" in event:

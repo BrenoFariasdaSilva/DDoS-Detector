@@ -21,6 +21,37 @@ def test_failed_conversion_keeps_prior_target(tmp_path):
     assert target.read_text() == 'feature\nold\n'
 
 
+def test_conversion_reuses_only_matching_completion(tmp_path):
+    target = tmp_path / 'converted.csv'
+    frame = pd.DataFrame({'feature': ['new']})
+    observed_conversion(
+        lambda data, staged: data.to_csv(staged, index=False), frame, target, completion_identity='first'
+    )
+    original = target.read_bytes()
+
+    def should_not_run(_frame, _staged):
+        raise AssertionError('completed conversion repeated')
+
+    observed_conversion(should_not_run, frame, target, completion_identity='first')
+    assert target.read_bytes() == original
+    with pytest.raises(AssertionError, match='completed conversion repeated'):
+        observed_conversion(should_not_run, frame, target, completion_identity='different')
+
+
+def test_changed_source_prevents_conversion_publication(tmp_path):
+    target = tmp_path / 'converted.csv'
+    target.write_text('feature\nold\n')
+    with pytest.raises(ValueError, match='source or configuration changed'):
+        observed_conversion(
+            lambda data, staged: data.to_csv(staged, index=False),
+            pd.DataFrame({'feature': ['new']}),
+            target,
+            completion_identity='run',
+            completion_allowed=lambda: False,
+        )
+    assert target.read_text() == 'feature\nold\n'
+
+
 def test_in_place_cleaning_keeps_source_when_interrupted(tmp_path, monkeypatch):
     import dataset_converter as converter
 
