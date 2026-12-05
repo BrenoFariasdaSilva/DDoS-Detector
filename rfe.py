@@ -1749,6 +1749,7 @@ def save_rfe_results(csv_path, run_results):
             )
         except Exception as e:
             print(f"{BackgroundColors.RED}Failed to save run results to CSV: {e}{Style.RESET_ALL}")
+            raise  # A failed export cannot count as a completed RFE run.
 
         return run_csv_path
     except Exception as e:
