@@ -160,6 +160,42 @@ def test_descriptor_propagates_allocation_failure_from_upscale(tmp_path, monkeyp
         descriptor.upscale_image_if_needed(str(image))
 
 
+def test_descriptor_does_not_complete_failed_optional_analysis(tmp_path, monkeypatch):
+    source = tmp_path / "input.csv"
+
+    def fail_prepare(*_args, **_kwargs):
+        raise ValueError("invalid numeric data")
+
+    monkeypatch.setattr(descriptor, "prepare_numeric_dataset", fail_prepare)
+    with pytest.raises(ValueError, match="invalid numeric data"):
+        descriptor.generate_tsne_plot(str(source), raise_on_failure=True)
+
+
+def test_descriptor_removes_obsolete_plots_when_tsne_is_infeasible(tmp_path, monkeypatch):
+    source = tmp_path / "input.csv"
+    plots = tmp_path / "plots"
+    plots.mkdir()
+    old = [plots / f"TSNE_{dimension}D_input.png" for dimension in (2, 3)]
+    for path in old:
+        path.write_bytes(b"obsolete")
+    monkeypatch.setattr(
+        descriptor,
+        "prepare_numeric_dataset",
+        lambda *_args, **_kwargs: (pd.DataFrame({"feature": [1.0, 2.0]}), None),
+    )
+    assert descriptor.generate_tsne_plot(str(source), output_dir=str(plots), raise_on_failure=True) == (None, None)
+    assert not any(path.exists() for path in old)
+
+
+def test_descriptor_does_not_swallow_metric_allocation_failure(monkeypatch):
+    def fail_metrics(*_args, **_kwargs):
+        raise MemoryError("simulated OOM during metrics")
+
+    monkeypatch.setattr(descriptor, "collect_preprocessing_metrics", fail_metrics)
+    with pytest.raises(MemoryError, match="simulated OOM"):
+        descriptor.append_preprocessing_metrics_safe("input.csv", {}, [], "input.csv")
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX primary-process supervision only")
 def test_descriptor_retries_confirmed_python_allocation_failure(tmp_path):
     repository = Path(__file__).resolve().parents[1]

@@ -2500,6 +2500,7 @@ def generate_tsne_plot(
     random_state=42,
     output_dir=None,
     config: dict | None = None,
+    raise_on_failure=False,
 ):
     """
     Generate and save both 2D and 3D t-SNE visualizations of a CSV dataset.
@@ -2539,12 +2540,22 @@ def generate_tsne_plot(
                     filepath, low_memory, sample_size, random_state
                 )  # Prepare numeric dataset from disk
             if numeric_df is None:  # Abort if preparation failed
+                if raise_on_failure:
+                    raise RuntimeError(f"t-SNE input preparation failed for {filepath}")
                 return None, None  # Indicate failure
 
             X = scale_features(numeric_df)  # Scale features for t-SNE
 
             n_rows = X.shape[0]  # Number of rows after downsampling
             if n_rows <= max(3, int(perplexity) + 1):  # Verifies t-SNE feasibility
+                if raise_on_failure:
+                    plot_dir = Path(
+                        output_dir
+                        or Path(filepath).parent
+                        / (config or {}).get("paths", {}).get("data_separability_subdir", "Data_Separability")
+                    )
+                    for dimension in (2, 3):
+                        (plot_dir / f"TSNE_{dimension}D_{Path(filepath).stem}.png").unlink(missing_ok=True)
                 return None, None  # Abort if too few samples for t-SNE
 
             output_dir = resolve_tsne_output_directory(
@@ -2573,7 +2584,7 @@ def generate_tsne_plot(
 
             return out_name_2d, out_name_3d  # Return both saved filenames
         except Exception as e:  # Catch-all failure
-            if is_memory_exhaustion(e):
+            if is_memory_exhaustion(e) or raise_on_failure:
                 raise
             print(
                 f"{BackgroundColors.RED}t-SNE generation failed for {filepath}: {e}{Style.RESET_ALL}"
@@ -4031,6 +4042,7 @@ def enrich_file_info_with_metadata(
         sample_size=2000,
         output_dir=os.path.join(os.path.dirname(os.path.abspath(filepath)), tsne_out_subdir),
         config=cfg,
+        raise_on_failure=os.environ.get(SUPERVISED_ENV) == "1",
     )  # Generate t-SNE plot using the already-loaded DataFrame to avoid rereading from disk
     info["t-SNE Plot"] = tsne_file if tsne_file else "None"  # Add t-SNE plot filename or "None"
 
@@ -4085,6 +4097,8 @@ def append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, fil
         )  # Create metrics row dict
         preprocessing_metrics.append(metrics_row)  # Append metrics row to list for this directory
     except Exception as _pm:  # If metrics collection fails
+        if is_memory_exhaustion(_pm):
+            raise
         print(
             f"{BackgroundColors.YELLOW}Warning: failed to collect preprocessing metrics for {file_basename}:"
             f" {_pm}{Style.RESET_ALL}"
