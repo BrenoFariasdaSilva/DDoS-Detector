@@ -115,7 +115,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants:
-VERBOSE: bool  # Assigned by initialize_defaults before conversion.
+VERBOSE: bool = False  # Safe default while the configuration loader runs.
 DEFAULTS = None  # Will hold the default configuration loaded from YAML or hardcoded defaults
 
 # Telegram Bot Setup:
