@@ -71,36 +71,6 @@ def test_restart_launcher_carries_argv_without_shell(tmp_path):
     assert 'stdout' not in kwargs and 'stderr' not in kwargs
 
 
-def test_skip_transform_preserves_make_args_and_detects_duplicates():
-    command = 'make stacking-full ARGS="--config local.yaml --run 2" DETACH=1'
-    canonicalize = str
-    transformed = oom_recovery.transform_command_with_skip_rule(
-        command,
-        'full&knn&default&0',
-        ['pca&svm&default&0'],
-        'full&knn&default&0',
-        {'pca&svm&default&0'},
-        canonicalize,
-    )
-    assert transformed['ok']
-    assert transformed['only_skip_args_changed']
-    assert transformed['previous_skip_count'] == 1
-    assert transformed['updated_skip_count'] == 2
-    assert transformed['updated_command'].startswith('make stacking-full ARGS="--config local.yaml --run 2 ')
-    assert transformed['updated_command'].endswith('" DETACH=1')
-
-    duplicate = oom_recovery.transform_command_with_skip_rule(
-        command,
-        'full&knn&default&0',
-        [],
-        'full&knn&default&0',
-        {'full&knn&default&0'},
-        canonicalize,
-    )
-    assert not duplicate['ok']
-    assert duplicate['reason'] == 'generated exact skip rule already effective'
-
-
 def test_argv_transform_preserves_non_skip_arguments():
     original = ['/path with spaces/python', 'stacking.py', '--dataset-path', 'data set.csv']
     result = oom_recovery.transform_argv_with_skip_rule(
@@ -114,9 +84,24 @@ def test_argv_transform_preserves_non_skip_arguments():
     assert result['ok']
     assert result['only_skip_args_changed']
     assert result['updated_argv'][: len(original)] == original
+    assert result['previous_skip_count'] == 1
+    assert result['updated_skip_count'] == 2
     assert result['updated_argv'][-4:] == [
         '--skip-combination',
         'pca&svm&default&0',
         '--skip-combination',
         'full&knn&default&0',
     ]
+
+
+def test_argv_transform_rejects_duplicate_exact_skip():
+    result = oom_recovery.transform_argv_with_skip_rule(
+        ['python', 'stacking.py'],
+        'full&knn&default&0',
+        [],
+        'full&knn&default&0',
+        {'full&knn&default&0'},
+        str,
+    )
+    assert not result['ok']
+    assert result['reason'] == 'generated exact skip rule already effective'
