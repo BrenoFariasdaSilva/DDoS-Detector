@@ -61,6 +61,30 @@ def test_supervisor_stops_at_limit_without_repeating_unrelated_failures(tmp_path
     assert output.read_text() == 'run\n'
 
 
+def test_supervisor_refuses_retry_after_config_drift(tmp_path):
+    script = tmp_path / 'worker.py'
+    script.write_text(
+        'import os, pathlib, sys\n'
+        f'sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n'
+        'from utils.oom_supervisor import run_with_oom_status\n'
+        'path = pathlib.Path(sys.argv[1])\n'
+        'with path.open("a") as output: output.write("run\\n")\n'
+        'run_with_oom_status(lambda: (_ for _ in ()).throw(MemoryError()))\n'
+    )
+    runs = tmp_path / 'runs.txt'
+    checks = iter([True, False])
+    assert (
+        supervise(
+            [sys.executable, str(script), str(runs)],
+            str(tmp_path),
+            RestartPolicy(max_restart_attempts=1, restart_delay_seconds=0),
+            launch_allowed=lambda: next(checks),
+        )
+        == 78
+    )
+    assert runs.read_text() == 'run\n'
+
+
 def test_sigkill_needs_fresh_cgroup_evidence(tmp_path):
     script = tmp_path / 'worker.py'
     script.write_text(
@@ -150,6 +174,9 @@ def test_bootstrap_preserves_direct_invocation_and_policy(tmp_path):
     assert cwd == os.getcwd()
     assert policy.max_restart_attempts == 2
     assert policy.restart_delay_seconds == 0
+    assert runner.call_args.kwargs['launch_allowed']()
+    config.write_text('execution:\n  oom_recovery:\n    max_restart_attempts: 3\n')
+    assert not runner.call_args.kwargs['launch_allowed']()
 
 
 def test_bootstrap_respects_disabled_and_child_modes(tmp_path):

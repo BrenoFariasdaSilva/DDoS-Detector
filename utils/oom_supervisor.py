@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import signal
@@ -75,11 +76,26 @@ def maybe_supervise(
     parser.add_argument('--config')
     add_oom_recovery_arguments(parser)
     cli, _ = parser.parse_known_args(sys.argv[1:])
-    config_path = (
-        Path(cli.config)
-        if cli.config
-        else next((Path(path) for path in default_config_paths if Path(path).is_file()), Path(default_config_paths[0]))
-    )
+
+    def selected_config_path() -> Path:
+        return (
+            Path(cli.config)
+            if cli.config
+            else next(
+                (Path(path) for path in default_config_paths if Path(path).is_file()), Path(default_config_paths[0])
+            )
+        )
+
+    def config_snapshot() -> tuple[str, str | None] | None:
+        try:
+            path = selected_config_path()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+            return str(path), digest
+        except OSError:
+            return None
+
+    config_path = selected_config_path()
+    original_snapshot = config_snapshot()
     if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
         print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
         return
@@ -95,7 +111,11 @@ def maybe_supervise(
     context = capture_execution_context(script_path)
     if not context.get('ok'):
         raise ValueError(str(context.get('reason')))
-    raise SystemExit(supervise(context['argv'], context['cwd'], policy))
+    raise SystemExit(
+        supervise(
+            context['argv'], context['cwd'], policy, launch_allowed=lambda: config_snapshot() == original_snapshot
+        )
+    )
 
 
 def _terminate_child_group(child: subprocess.Popen) -> None:
@@ -134,7 +154,9 @@ def _terminate_child_group(child: subprocess.Popen) -> None:
         child.wait()
 
 
-def supervise(argv: list[str], cwd: str, policy: RestartPolicy) -> int:
+def supervise(
+    argv: list[str], cwd: str, policy: RestartPolicy, launch_allowed: Callable[[], bool] | None = None
+) -> int:
     """Run one lightweight supervisor with bounded retries and exact argv replay."""
     if not argv or not os.path.isdir(cwd):
         raise ValueError('invalid supervised execution context')
@@ -174,6 +196,9 @@ def supervise(argv: list[str], cwd: str, policy: RestartPolicy) -> int:
         while True:
             if cancel_status:
                 raise _Cancelled
+            if launch_allowed is not None and not launch_allowed():
+                print('[OOM RECOVERY] Configuration changed; refusing to launch', file=sys.stderr, flush=True)
+                return 78
             marker.unlink(missing_ok=True)
             baseline = capture_oom_baseline()
             env = os.environ.copy()
