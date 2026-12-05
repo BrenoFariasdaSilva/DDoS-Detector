@@ -171,7 +171,7 @@ def test_descriptor_does_not_complete_failed_optional_analysis(tmp_path, monkeyp
         descriptor.generate_tsne_plot(str(source), raise_on_failure=True)
 
 
-def test_descriptor_removes_obsolete_plots_when_tsne_is_infeasible(tmp_path, monkeypatch):
+def test_descriptor_preserves_old_plots_when_tsne_is_infeasible(tmp_path, monkeypatch):
     source = tmp_path / "input.csv"
     plots = tmp_path / "plots"
     plots.mkdir()
@@ -184,7 +184,36 @@ def test_descriptor_removes_obsolete_plots_when_tsne_is_infeasible(tmp_path, mon
         lambda *_args, **_kwargs: (pd.DataFrame({"feature": [1.0, 2.0]}), None),
     )
     assert descriptor.generate_tsne_plot(str(source), output_dir=str(plots), raise_on_failure=True) == (None, None)
-    assert not any(path.exists() for path in old)
+    assert all(path.read_bytes() == b"obsolete" for path in old)
+
+
+def test_descriptor_skips_plot_without_numeric_data_in_supervised_mode(tmp_path, monkeypatch):
+    monkeypatch.setattr(descriptor, "prepare_numeric_dataset", lambda *_args, **_kwargs: (None, None))
+    assert descriptor.generate_tsne_plot(str(tmp_path / "input.csv"), raise_on_failure=True) == (None, None)
+
+
+def test_descriptor_preserves_old_plots_without_certifying_them(tmp_path, monkeypatch):
+    source = tmp_path / "input.csv"
+    source.write_text("feature,Label\n1,Normal\n2,Attack\n3,Normal\n4,Attack\n", encoding="utf-8")
+    plot_dir = tmp_path / "Data_Separability"
+    plot_dir.mkdir()
+    old = [plot_dir / f"TSNE_{dimension}D_input.png" for dimension in (2, 3)]
+    for path in old:
+        path.write_bytes(b"prior plot")
+    config = descriptor.get_default_config()
+    config["execution"]["verbose"] = False
+    monkeypatch.setattr(
+        descriptor,
+        "generate_table_image_from_dataframe",
+        lambda _frame, path, **_kwargs: Image.new("RGB", (2, 2)).save(path),
+    )
+    monkeypatch.setenv(descriptor.SUPERVISED_ENV, "1")
+    assert descriptor.generate_dataset_report(str(source), config=config)
+    report = tmp_path / "Dataset_Description" / "_description.csv"
+    assert all(path.read_bytes() == b"prior plot" for path in old)
+    assert not descriptor.bundle_completed_matches(
+        report, descriptor._descriptor_report_identity(config, [str(source)], report, None)
+    )
 
 
 def test_descriptor_does_not_swallow_metric_allocation_failure(monkeypatch):

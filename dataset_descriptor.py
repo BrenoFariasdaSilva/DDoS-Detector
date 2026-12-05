@@ -2540,22 +2540,12 @@ def generate_tsne_plot(
                     filepath, low_memory, sample_size, random_state
                 )  # Prepare numeric dataset from disk
             if numeric_df is None:  # Abort if preparation failed
-                if raise_on_failure:
-                    raise RuntimeError(f"t-SNE input preparation failed for {filepath}")
                 return None, None  # Indicate failure
 
             X = scale_features(numeric_df)  # Scale features for t-SNE
 
             n_rows = X.shape[0]  # Number of rows after downsampling
             if n_rows <= max(3, int(perplexity) + 1):  # Verifies t-SNE feasibility
-                if raise_on_failure:
-                    plot_dir = Path(
-                        output_dir
-                        or Path(filepath).parent
-                        / (config or {}).get("paths", {}).get("data_separability_subdir", "Data_Separability")
-                    )
-                    for dimension in (2, 3):
-                        (plot_dir / f"TSNE_{dimension}D_{Path(filepath).stem}.png").unlink(missing_ok=True)
                 return None, None  # Abort if too few samples for t-SNE
 
             output_dir = resolve_tsne_output_directory(
@@ -4045,6 +4035,11 @@ def enrich_file_info_with_metadata(
         raise_on_failure=os.environ.get(SUPERVISED_ENV) == "1",
     )  # Generate t-SNE plot using the already-loaded DataFrame to avoid rereading from disk
     info["t-SNE Plot"] = tsne_file if tsne_file else "None"  # Add t-SNE plot filename or "None"
+    if os.environ.get(SUPERVISED_ENV) == "1" and tsne_file == (None, None):
+        plot_dir = Path(filepath).resolve().parent / tsne_out_subdir
+        info["_oom_plot_incomplete"] = any(
+            (plot_dir / f"TSNE_{dimension}D_{Path(filepath).stem}.png").exists() for dimension in (2, 3)
+        )
 
 
 def append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, file_basename):
@@ -4289,6 +4284,8 @@ def _generate_dataset_report_unlocked(
                     # place; pass None
                     # for df_current so t-SNE reloads from disk after the full DataFrame is released
                 )
+                if info.pop("_oom_plot_incomplete", False) and artifacts is not None:
+                    artifacts.append(None)  # Preserve old plots, but do not certify them as current.
 
                 report_rows.append(info)  # Add the info to the report rows
 
