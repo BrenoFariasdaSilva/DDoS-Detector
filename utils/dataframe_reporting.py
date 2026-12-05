@@ -11,6 +11,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from utils.atomic_file import atomic_write
+
 
 def column_stripes(row: Any) -> list[str]:
     """Alternate columns, preserving the legacy stacking/main CSS strings."""
@@ -87,8 +89,7 @@ def write_csv_with_optional_image(
 
     Retain the original path checks, string-valued CSV path, caller-specific
     encoding/quoting, small-table limit, and warning-only image failure policy.
-    This is not an atomic writer: transactional callers must keep their own
-    durability and publication mechanisms.
+    CSV publication is atomic; optional PNG rendering retains caller policy.
     """
     path = prepare_output_path(
         output,
@@ -96,7 +97,7 @@ def write_csv_with_optional_image(
         always_mkdir=True,
         filesystem=filesystem,
     )
-    frame.to_csv(str(path), index=False, **csv_options)
+    atomic_write(path, lambda staged: frame.to_csv(staged, index=False, **csv_options))
     maybe_render(
         frame,
         visualizable,

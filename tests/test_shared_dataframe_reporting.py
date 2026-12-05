@@ -76,3 +76,20 @@ def test_shared_csv_failure_never_invokes_renderer(tmp_path):
         report.write_csv_with_optional_image(frame, tmp_path / 'x.csv', True, render, warn)
     render.assert_not_called()
     warn.assert_not_called()
+
+
+def test_failed_csv_export_preserves_previous_result(tmp_path):
+    path = tmp_path / 'result.csv'
+    path.write_text('old\n')
+    frame = Mock()
+
+    def fail(staged, **_options):
+        from pathlib import Path
+
+        Path(staged).write_text('partial')
+        raise MemoryError('simulated export OOM')
+
+    frame.to_csv.side_effect = fail
+    with pytest.raises(MemoryError):
+        report.write_csv_with_optional_image(frame, path, False, Mock(), Mock())
+    assert path.read_text() == 'old\n'
