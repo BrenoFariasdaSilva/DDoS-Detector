@@ -2655,7 +2655,7 @@ def reclaim_clean_work_file(input_path: str) -> None:
     """Remove a cleaned copy left by a killed earlier attempt."""
     work_file = clean_work_file(input_path)
     if work_file.exists():
-        with output_lock(Path(input_path)):
+        with output_lock(Path(input_path).resolve()):
             work_file.unlink(missing_ok=True)
 
 
@@ -2667,7 +2667,7 @@ def load_prepared_dataset(input_path: str, cleaned_path: str, expected_identity:
         require_unchanged_source(input_path, updated_identity)
         return frame, updated_identity
 
-    with output_lock(Path(input_path)):
+    with output_lock(Path(input_path).resolve()):
         work_file = clean_work_file(input_path)
         work_file.parent.mkdir(parents=True, exist_ok=True)
         work_file.unlink(missing_ok=True)

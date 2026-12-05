@@ -165,6 +165,22 @@ def test_source_change_during_cleaning_is_not_published(tmp_path, monkeypatch, i
     assert not (destination / 'input.txt').exists()
 
 
+def test_symlink_alias_uses_source_scratch_lock(tmp_path):
+    import dataset_converter as converter
+
+    source = tmp_path / 'input.csv'
+    source.write_text('feature,Label\n1,0\n')
+    alias = tmp_path / 'alias.csv'
+    alias.symlink_to(source)
+    work_file = converter.clean_work_file(str(alias))
+    work_file.parent.mkdir(parents=True, exist_ok=True)
+    work_file.write_text('orphan')
+    converter.reclaim_clean_work_file(str(alias))
+    assert not work_file.exists()
+    assert source.with_suffix('.csv.oom.lock').exists()
+    assert not alias.with_suffix('.csv.oom.lock').exists()
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX primary-process supervision only')
 def test_converter_resumes_after_late_memory_error(tmp_path):
     repository = Path(__file__).resolve().parents[1]
