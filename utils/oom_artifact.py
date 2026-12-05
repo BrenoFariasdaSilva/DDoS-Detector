@@ -55,6 +55,36 @@ def publish_completion(output: Path, identity: str) -> None:
     atomic_write(completion_path(output), write_record)
 
 
+def bundle_completed_matches(output: Path, identity: str) -> bool:
+    """Verify every file belonging to one completed multi-artifact operation."""
+    try:
+        record = json.loads(completion_path(output).read_text(encoding='utf-8'))
+        artifacts = record.get('artifacts') if isinstance(record, dict) else None
+        return (
+            isinstance(record, dict)
+            and record.get('schema_version') == 2
+            and record.get('identity') == identity
+            and isinstance(artifacts, dict)
+            and str(output.resolve()) in artifacts
+            and all(
+                isinstance(path, str) and isinstance(digest, str) and file_sha256(Path(path)) == digest
+                for path, digest in artifacts.items()
+            )
+        )
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def publish_bundle_completion(output: Path, identity: str, artifacts: list[Path]) -> None:
+    """Publish one completion record after all required outputs exist."""
+    paths = {str(path.resolve()): file_sha256(path) for path in [output, *artifacts]}
+    record = {'schema_version': 2, 'identity': identity, 'artifacts': paths}
+    atomic_write(
+        completion_path(output),
+        lambda staged: Path(staged).write_text(json.dumps(record, sort_keys=True), encoding='utf-8'),
+    )
+
+
 @contextmanager
 def output_lock(output: Path) -> Iterator[None]:
     """Serialize verification and publication by final output path."""
