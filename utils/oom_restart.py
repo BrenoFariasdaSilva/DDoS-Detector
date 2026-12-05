@@ -59,14 +59,15 @@ def read_cgroup_paths() -> list[Path]:  # Resolve current cgroup v2 paths.
         for line in (
             Path("/proc/self/cgroup").read_text(encoding="utf-8", errors="replace").splitlines()
         ):  # Parse membership rows.
-            relative_path = line.strip().split(":")[-1].lstrip("/")  # Extract cgroup-relative path.
+            fields = line.strip().split(":", 2)
+            if len(fields) != 3 or fields[:2] != ["0", ""]:
+                continue  # Only unified cgroup v2 membership has memory.events.local.
+            relative_path = fields[2].lstrip("/")  # Extract cgroup-relative path.
             paths.append(
                 Path("/sys/fs/cgroup") / relative_path if relative_path else Path("/sys/fs/cgroup")
             )  # Store resolved path.
     except Exception:  # Keep missing proc data harmless.
-        pass  # Continue with root fallback.
-    if Path("/sys/fs/cgroup").is_dir():  # Include root cgroup when visible.
-        paths.append(Path("/sys/fs/cgroup"))  # Add root cgroup.
+        pass  # Without membership, no cgroup counter can identify this process.
     return list(dict.fromkeys(paths))  # Return unique cgroup paths.
 
 
@@ -78,7 +79,7 @@ def read_oom_kill_count(path: Path) -> Optional[int]:  # Read one cgroup oom_kil
     :return: oom_kill counter, or None.
     """
 
-    events_path = path / "memory.events"  # Resolve cgroup v2 memory events file.
+    events_path = path / "memory.events.local"  # Hierarchical events can count unrelated descendant cgroups.
     try:  # Keep absent cgroups harmless.
         for line in events_path.read_text(encoding="utf-8", errors="replace").splitlines():  # Parse memory event rows.
             name, value = line.split(maxsplit=1)  # Split event name and counter.

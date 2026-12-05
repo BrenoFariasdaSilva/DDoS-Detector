@@ -24,6 +24,31 @@ def test_cgroup_baseline_and_fresh_delta():
     assert not oom_restart.oom_kill_delta({}, {str(cgroup): 5})['confirmed']
 
 
+def test_cgroup_collection_excludes_hierarchical_root_for_child_membership():
+    with patch.object(Path, 'read_text', return_value='0::/slice/child\n'):
+        assert oom_restart.read_cgroup_paths() == [Path('/sys/fs/cgroup/slice/child')]
+
+
+def test_cgroup_collection_fails_closed_without_membership():
+    with patch.object(Path, 'read_text', side_effect=OSError('proc unavailable')):
+        assert oom_restart.read_cgroup_paths() == []
+    with patch.object(Path, 'read_text', return_value='1:cpu:/slice\n'):
+        assert oom_restart.read_cgroup_paths() == []
+
+
+def test_root_cgroup_is_used_only_when_it_is_the_process_membership():
+    with patch.object(Path, 'read_text', return_value='0::/\n'):
+        assert oom_restart.read_cgroup_paths() == [Path('/sys/fs/cgroup')]
+
+
+def test_cgroup_counter_requires_local_events(tmp_path):
+    (tmp_path / 'memory.events').write_text('oom_kill 9\n')
+    (tmp_path / 'memory.events.local').write_text('oom_kill 2\n')
+    assert oom_restart.read_oom_kill_count(tmp_path) == 2
+    (tmp_path / 'memory.events.local').unlink()
+    assert oom_restart.read_oom_kill_count(tmp_path) is None
+
+
 def test_restart_attempt_limit_survives_process_replacement():
     assert oom_restart.next_restart_attempt(None, 3) == 1
     assert oom_restart.next_restart_attempt('2', 3) == 3
