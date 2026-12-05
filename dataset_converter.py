@@ -91,7 +91,7 @@ from pathlib import Path  # For handling file paths
 from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
 from utils.atomic_file import atomic_write
-from utils.oom_artifact import completed_matches, file_sha256
+from utils.oom_artifact import completed_matches, file_sha256, output_lock
 from utils.oom_policy import add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
@@ -2133,10 +2133,7 @@ def process_dataset_file(
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        atomic_write(
-            cleaned_path, lambda staged: clean_file(input_path, staged)
-        )  # Keep source and cleaned output intact on failure.
-        updated_identity = conversion_source_identity(str(input_path))
+        updated_identity = clean_with_identity(str(input_path), cleaned_path, source_identity)
         if updated_identity != source_identity:
             needed_targets = formats_list
         source_identity = updated_identity
@@ -2492,10 +2489,7 @@ def process_single_input_file(idx: int, params: dict) -> None:
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        atomic_write(
-            cleaned_path, lambda staged: clean_file(input_path, staged)
-        )  # Keep source and cleaned output intact on failure.
-        updated_identity = conversion_source_identity(str(input_path))
+        updated_identity = clean_with_identity(str(input_path), cleaned_path, source_identity)
         if updated_identity != source_identity:
             needed_targets = formats_list
         source_identity = updated_identity
@@ -2631,6 +2625,26 @@ def conversion_source_identity(input_path: str) -> str | None:
         "config": DEFAULTS,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def require_unchanged_source(input_path: str, expected_identity: str | None) -> None:
+    """Reject cleaned bytes when their source changed during preparation."""
+    if expected_identity is not None and conversion_source_identity(input_path) != expected_identity:
+        raise RuntimeError("conversion source changed during cleaning")
+
+
+def clean_with_identity(input_path: str, cleaned_path: str, expected_identity: str | None) -> str | None:
+    """Clean under the destination lock and bind output to the observed source."""
+    with output_lock(Path(cleaned_path)):
+        atomic_write(
+            cleaned_path,
+            lambda staged: clean_file(input_path, staged),
+            lambda _staged: require_unchanged_source(input_path, expected_identity),
+        )
+        updated_identity = conversion_source_identity(input_path)
+        if Path(cleaned_path).resolve() != Path(input_path).resolve() and updated_identity != expected_identity:
+            raise RuntimeError("conversion source changed during cleaning")
+        return updated_identity
 
 
 def conversion_target_identity(source_identity: str | None, target_path: str) -> str | None:

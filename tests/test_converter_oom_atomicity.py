@@ -84,7 +84,7 @@ def test_in_place_cleaning_keeps_source_when_interrupted(tmp_path, monkeypatch):
     with pytest.raises(MemoryError):
         converter.process_single_input_file(1, params)
     assert source.read_text() == 'feature,Label\n1,0\n'
-    assert sorted(path.name for path in tmp_path.iterdir()) == ['input.csv']
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['input.csv', 'input.csv.oom.lock']
 
 
 def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
@@ -122,11 +122,45 @@ def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
     assert target.read_bytes() == original
 
 
+@pytest.mark.parametrize('in_place', [False, True])
+def test_source_change_during_cleaning_is_not_published(tmp_path, monkeypatch, in_place):
+    import dataset_converter as converter
+
+    source = tmp_path / 'input.csv'
+    source.write_text('feature,Label\n1,0\n')
+    destination = tmp_path if in_place else tmp_path / 'converted'
+    monkeypatch.setattr(converter, 'DEFAULTS', converter.get_default_config())
+    monkeypatch.setattr(converter, 'VERBOSE', False)
+    monkeypatch.setattr(converter, 'send_telegram_message', lambda *args, **kwargs: None)
+    monkeypatch.setattr(converter, 'send_exception_via_telegram', lambda *args, **kwargs: None)
+    monkeypatch.setattr(converter, 'resolve_destination_directory', lambda *args: str(destination))
+    monkeypatch.setattr(converter, 'resolve_output_file_formats', lambda formats: formats)
+    monkeypatch.setenv(converter.SUPERVISED_ENV, '1')
+
+    def change_source(_input, staged):
+        Path(staged).write_text('feature,Label\n1,0\n')
+        source.write_text('feature,Label\n2,1\n')
+
+    monkeypatch.setattr(converter, 'clean_file', change_source)
+    params = {
+        'input_path': str(source),
+        'input_directory': str(tmp_path),
+        'output_directory': 'in-place' if in_place else str(destination),
+        'formats_list': ['txt'],
+        'len_dataset_files': 1,
+        'pbar': None,
+    }
+    with pytest.raises(RuntimeError, match='source changed during cleaning'):
+        converter.process_single_input_file(1, params)
+    assert source.read_text() == 'feature,Label\n2,1\n'
+    assert not (destination / 'input.txt').exists()
+
+
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX primary-process supervision only')
 def test_converter_resumes_after_late_memory_error(tmp_path):
     repository = Path(__file__).resolve().parents[1]
     source = (repository / 'dataset_converter.py').read_text()
-    before_clean = '        atomic_write(\n            cleaned_path, lambda staged: clean_file(input_path, staged)\n'
+    before_clean = '        updated_identity = clean_with_identity(str(input_path), cleaned_path, source_identity)\n'
     after_conversion = '        )  # Perform only the conversions that were detected as necessary\n'
     assert source.count(before_clean) == 2
     assert source.count(after_conversion) == 1
