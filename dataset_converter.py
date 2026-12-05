@@ -58,6 +58,11 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "dataset_converter")
+
 
 from utils import notification_context
 from utils import dataset_readers
@@ -87,7 +92,9 @@ from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
 from utils.atomic_file import atomic_write
 from utils.oom_artifact import completed_matches, file_sha256
-from utils.oom_supervisor import SUPERVISED_ENV
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
 from scipy.io import arff as scipy_arff  # Used to read ARFF files
 from telegram_bot import (
@@ -123,7 +130,9 @@ TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegr
 
 # Logger Setup:
 logger = Logger(
-    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+    f"./Logs/{Path(__file__).stem}.log",
+    clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+    timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
 )  # Create a Logger instance
 runtime_logging.redirect_streams(logger, sys)
 
@@ -199,7 +208,7 @@ def load_config_file(path: str = "config.yaml") -> dict:  # Load YAML config if 
     return {}  # Default empty dict when file not found
 
 
-def initialize_defaults() -> None:
+def initialize_defaults(config_path: str = "config.yaml") -> None:
     """
     Initialize DEFAULTS by loading defaults and merging with config.yaml.
 
@@ -210,7 +219,7 @@ def initialize_defaults() -> None:
         global DEFAULTS  # Declare that we will assign to the module-global DEFAULTS
 
         defaults = get_default_config()  # Load hard-coded default configuration
-        cfg = load_config_file()  # Load configuration from disk (config.yaml)
+        cfg = load_config_file(config_path)  # Load the selected configuration from disk.
 
         if cfg and isinstance(cfg, dict) and "dataset_converter" in cfg:  # Verify presence of dataset_converter section
             try:  # Attempt to merge nested dataset_converter values
@@ -312,6 +321,8 @@ def parse_cli_arguments():
         parser = argparse.ArgumentParser(
             description="Multi-Format Dataset Converter: convert ARFF/CSV/Parquet/TXT datasets"
         )  # Create the argument parser
+        parser.add_argument("--config", default=None, help="Path to YAML configuration")
+        add_oom_recovery_arguments(parser)
         parser.add_argument(
             "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
         )  # Allow concurrent runs to have distinct operating-system identities.
@@ -2855,7 +2866,12 @@ def main():
         )  # Output the Welcome message
         start_time = datetime.datetime.now()  # Get the start time of the program
 
-        initialize_defaults()  # Initialize DEFAULTS from get_default_config() and config.yaml
+        config_parser = argparse.ArgumentParser(add_help=False)
+        config_parser.add_argument("--config")
+        config_cli, _ = config_parser.parse_known_args()
+        initialize_defaults(
+            config_cli.config or "config.yaml"
+        )  # Resolve defaults from the same file as the supervisor.
         set_runtime_process_name(
             None, script_path=__file__, config=DEFAULTS
         )  # Apply config.yaml process name when present before CLI parsing can optionally override it.
@@ -2955,4 +2971,5 @@ if __name__ == "__main__":
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message
         except Exception:  # If sending the notification fails, print traceback to stderr
             traceback.print_exc()  # Print full traceback to stderr as final fallback
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise to avoid silent failure and preserve original crash behavior

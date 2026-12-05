@@ -1,6 +1,9 @@
 """Interrupted converter writes must not corrupt existing inputs or results."""
 
 from pathlib import Path
+import os
+import subprocess
+import sys
 
 import pandas as pd
 import pytest
@@ -115,5 +118,62 @@ def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
     assert target.read_bytes() == original
     target.write_text('partial')
     monkeypatch.setattr(converter, 'clean_file', original_clean)
-    converter.process_single_input_file(1, params)
+    converter.process_dataset_file(1, 1, str(source), str(tmp_path), 'in-place', ['txt'], None)
     assert target.read_bytes() == original
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX primary-process supervision only')
+def test_converter_resumes_after_late_memory_error(tmp_path):
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / 'dataset_converter.py').read_text()
+    before_clean = '        atomic_write(\n            cleaned_path, lambda staged: clean_file(input_path, staged)\n'
+    after_conversion = '        )  # Perform only the conversions that were detected as necessary\n'
+    assert source.count(before_clean) == 2
+    assert source.count(after_conversion) == 1
+    clean_hook = (
+        '        with open(os.environ["CONVERTER_TEST_CLEANS"], "a") as output:\n'
+        '            output.write(os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] + "\\n")\n'
+    )
+    offset = source.rfind(before_clean)
+    source = source[:offset] + clean_hook + source[offset:]
+    source = source.replace(
+        after_conversion,
+        after_conversion
+        + '        if os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] == "0":\n'
+        '            raise MemoryError("synthetic OOM after conversion")\n',
+        1,
+    )
+    bottom = 'if __name__ == "__main__":\n    """\n    This is the standard boilerplate'
+    assert source.count(bottom) == 1
+    source = source.replace(
+        bottom,
+        'setup_telegram_bot = lambda: None\n'
+        'send_telegram_message = lambda *args, **kwargs: None\n'
+        'send_exception_via_telegram = lambda *args, **kwargs: None\n'
+        'RUN_FUNCTIONS["Play Sound"] = False\n\n'
+        + bottom,
+        1,
+    )
+    script = tmp_path / 'dataset_converter.py'
+    script.write_text(source)
+    dataset = tmp_path / 'input.csv'
+    dataset.write_text('feature,Label\n1,0\n2,1\n')
+    config = tmp_path / 'config.yaml'
+    config.write_text('execution:\n  oom_recovery:\n    max_restart_attempts: 1\n    restart_delay_seconds: 0\n')
+    cleans = tmp_path / 'cleans.txt'
+    environment = os.environ.copy()
+    environment['CONVERTER_TEST_CLEANS'] = str(cleans)
+    environment['PYTHONPATH'] = str(repository)
+    result = subprocess.run(
+        [sys.executable, str(script), '--config', str(config), '-i', str(dataset), '-o', 'in-place', '-f', 'txt'],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert cleans.exists(), (result.stdout, result.stderr)
+    assert cleans.read_text() == '0\n'
+    assert (tmp_path / 'input.txt').is_file()
+    assert '[OOM RECOVERY] Restart 1/1' in result.stderr
