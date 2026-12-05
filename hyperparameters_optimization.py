@@ -63,6 +63,8 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 import argparse
 
 
@@ -210,6 +212,7 @@ def build_cli_parser():
         help='Ordered JSON array of feature names, e.g. ["Flow Duration","Packet Length"]',
     )
     parser.add_argument("--models", default=None, help="Comma-separated enabled classifier names (overrides YAML)")
+    add_oom_recovery_arguments(parser)
     return parser
 
 
@@ -224,6 +227,13 @@ if __name__ in {"__main__", "__mp_main__"} and not any(arg in {"--help", "-h"} f
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
+
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "hyperparameters_optimization")
+
+from utils.oom_supervisor import exit_if_memory_exhaustion  # noqa: E402 - preserve dependency-free --help
 
 
 import atexit  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
@@ -867,7 +877,9 @@ def init_logger_and_exception_hook():
     logs_dir.mkdir(parents=True, exist_ok=True)  # Create logs directory and any missing parents
     sys.stdout = ORIGINAL_STDOUT  # Restore original stdout before Logger creation to prevent isatty AttributeError
     logger = Logger(
-        f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+        f"./Logs/{Path(__file__).stem}.log",
+        clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+        timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
     )  # Instantiate Logger with truncated log file
     runtime_logging.redirect_streams(logger, sys)
     # The CLI boundary reports fatal errors once; do not install a second sender.
@@ -4046,6 +4058,7 @@ def run_cli():
                 logger.close()  # Close the log file handle
         except Exception:  # Ignore any logger cleanup failures
             pass  # Continue to re-raise after best-effort cleanup
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise exception to preserve exit semantics
 
 

@@ -5,7 +5,9 @@ call time. This module does not import the entry point or own its state.
 """
 
 from typing import Any
+import os
 
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.run_metadata import current_hardware
 
 
@@ -80,7 +82,9 @@ def process_single_csv_file(csv_path, dir_results_list, cfg_dataset_name, cfg_da
                 parallel_trials=_runtime.ENABLE_PARALLEL_FOR_NON_N_JOBS_CLASSIFIERS
                 and name in _runtime.NON_N_JOBS_CLASSIFIERS
                 and not type(model).__module__.startswith("thundersvm"),
-                skip_existing=_runtime.SKIP_TRAIN_IF_MODEL_EXISTS,
+                skip_existing=(
+                    _runtime.SKIP_TRAIN_IF_MODEL_EXISTS or int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
+                ),
                 hardware=hardware_label,
                 performance_config=_runtime.HPO_RUNTIME_CONFIG,
                 metric_uses_config=True,
