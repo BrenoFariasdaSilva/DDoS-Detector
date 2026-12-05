@@ -32,11 +32,11 @@ class DiskForestTrees(Sequence):
 
     def __init__(self, path, count, owned_directory=None):
         self.path = Path(path)
-        self.count = int(count)
+        self.tree_count = int(count)
         self.owned_directory = owned_directory
-        self._archive = zipfile.ZipFile(self.path, "r")
+        self._archive: zipfile.ZipFile | None = zipfile.ZipFile(self.path, "r")
         try:
-            expected = {_tree_name(i) for i in range(self.count)}
+            expected = {_tree_name(i) for i in range(self.tree_count)}
             members = self._archive.namelist()
             if len(members) != len(set(members)) or set(members) not in (expected, expected | {_BUNDLE}):
                 raise ValueError("Incomplete or invalid disk forest archive")
@@ -45,15 +45,17 @@ class DiskForestTrees(Sequence):
             raise
 
     def __len__(self):
-        return self.count
+        return self.tree_count
 
     def __getitem__(self, index):
         if isinstance(index, slice):
-            return [self[i] for i in range(*index.indices(self.count))]
+            return [self[i] for i in range(*index.indices(self.tree_count))]
         if index < 0:
-            index += self.count
-        if not 0 <= index < self.count:
+            index += self.tree_count
+        if not 0 <= index < self.tree_count:
             raise IndexError(index)
+        if self._archive is None:
+            raise ValueError("Disk forest archive is closed")
         with self._archive.open(_tree_name(index)) as stream:
             return load(stream)
 

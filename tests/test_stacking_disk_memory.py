@@ -21,6 +21,23 @@ from utils.stacking.disk_forest import DiskForestTrees, append_tree, load_classi
 
 
 class DiskMemoryTests(unittest.TestCase):
+    def test_disk_forest_retains_sequence_count_and_closes_idempotently(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'trees.zip'
+            with zipfile.ZipFile(path, 'w') as archive:
+                for index, value in enumerate(('first', 'second')):
+                    with archive.open(f'trees/{index:08d}.joblib', 'w') as stream:
+                        dump(value, stream)
+            trees = DiskForestTrees(path, 2)
+            try:
+                self.assertEqual(trees.count('first'), 1)
+                self.assertEqual(trees[-1], 'second')
+            finally:
+                trees.close()
+            trees.close()
+            with self.assertRaisesRegex(ValueError, 'closed'):
+                trees[0]
+
     def test_candidate_pool_and_chunked_scaling_match_eager(self):
         rng = np.random.RandomState(42)
         frame = pd.DataFrame(
