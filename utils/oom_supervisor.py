@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 from pathlib import Path
 import signal
@@ -12,8 +13,16 @@ import time
 import uuid
 from collections.abc import Callable
 
-from utils.oom_policy import RestartPolicy
-from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, capture_oom_baseline, next_restart_attempt, oom_kill_delta
+import yaml
+
+from utils.oom_policy import RestartPolicy, add_oom_recovery_arguments, resolve_restart_policy
+from utils.oom_restart import (
+    AUTO_RESTART_ATTEMPT_ENV,
+    capture_execution_context,
+    capture_oom_baseline,
+    next_restart_attempt,
+    oom_kill_delta,
+)
 
 SUPERVISED_ENV = 'DDOS_DETECTOR_OOM_SUPERVISED'
 EXECUTION_ID_ENV = 'DDOS_DETECTOR_OOM_EXECUTION_ID'
@@ -47,6 +56,37 @@ def run_with_oom_status(work: Callable[[], object]) -> object:
         Path(marker).write_bytes(b'oom')
         print('[OOM RECOVERY] Memory allocation failed', file=sys.stderr, flush=True)
         raise SystemExit(MEMORY_ERROR_EXIT) from exc
+
+
+def maybe_supervise(
+    script_path: str,
+    script_name: str,
+    recovery_allowed: Callable[[dict, list[str]], bool] | None = None,
+) -> None:
+    """Start a supervisor before computational imports for a direct script run."""
+    if os.environ.get(SUPERVISED_ENV) == '1' or any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
+        return
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--config')
+    add_oom_recovery_arguments(parser)
+    cli, _ = parser.parse_known_args(sys.argv[1:])
+    config_path = Path(cli.config or 'config.yaml')
+    if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
+        print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
+        return
+    config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
+    if not isinstance(config, dict):
+        raise ValueError('OOM configuration must be a mapping')
+    policy = resolve_restart_policy(config, script_name, cli)
+    if not policy.enabled or (recovery_allowed is not None and not recovery_allowed(config, sys.argv[1:])):
+        return
+    if os.name == 'nt':
+        print('[OOM RECOVERY] Primary-process supervision requires POSIX; running directly', file=sys.stderr)
+        return
+    context = capture_execution_context(script_path)
+    if not context.get('ok'):
+        raise ValueError(str(context.get('reason')))
+    raise SystemExit(supervise(context['argv'], context['cwd'], policy))
 
 
 def _terminate_child_group(child: subprocess.Popen) -> None:

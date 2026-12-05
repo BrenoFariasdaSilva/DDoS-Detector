@@ -13,7 +13,7 @@ import pytest
 
 from utils.oom_policy import RestartPolicy
 from utils import oom_supervisor
-from utils.oom_supervisor import is_memory_exhaustion, run_with_oom_status, supervise
+from utils.oom_supervisor import is_memory_exhaustion, maybe_supervise, run_with_oom_status, supervise
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='POSIX process-group supervision only')
 
@@ -119,6 +119,43 @@ def test_disabled_and_nested_supervision_are_rejected(tmp_path):
     with patch.dict(os.environ, {oom_supervisor.SUPERVISED_ENV: '1'}):
         with pytest.raises(ValueError, match='already active'):
             supervise([sys.executable], str(tmp_path), RestartPolicy())
+
+
+def test_bootstrap_preserves_direct_invocation_and_policy(tmp_path):
+    script = tmp_path / 'worker script.py'
+    script.touch()
+    config = tmp_path / 'config.yaml'
+    config.write_text('execution:\n  oom_recovery:\n    max_restart_attempts: 2\n')
+    arguments = [str(script), '--config', str(config), '--oom-restart-delay', '0', '--task', 'x']
+    with (
+        patch.object(sys, 'argv', arguments),
+        patch.object(sys, 'orig_argv', [sys.executable, *arguments]),
+        patch.object(oom_supervisor, 'supervise', return_value=0) as runner,
+    ):
+        with pytest.raises(SystemExit) as exit_info:
+            maybe_supervise(str(script), 'genetic_algorithm')
+    assert exit_info.value.code == 0
+    argv, cwd, policy = runner.call_args.args
+    assert argv == [sys.executable, *arguments]
+    assert cwd == os.getcwd()
+    assert policy.max_restart_attempts == 2
+    assert policy.restart_delay_seconds == 0
+
+
+def test_bootstrap_respects_disabled_and_child_modes(tmp_path):
+    script = tmp_path / 'worker.py'
+    script.touch()
+    config = tmp_path / 'config.yaml'
+    config.write_text('execution:\n  oom_recovery:\n    enabled: false\n')
+    with (
+        patch.object(sys, 'argv', [str(script), '--config', str(config)]),
+        patch.object(oom_supervisor, 'supervise') as runner,
+    ):
+        maybe_supervise(str(script), 'genetic_algorithm')
+        runner.assert_not_called()
+        with patch.dict(os.environ, {oom_supervisor.SUPERVISED_ENV: '1'}):
+            maybe_supervise(str(script), 'genetic_algorithm')
+        runner.assert_not_called()
 
 
 def test_sigterm_cancels_live_child(tmp_path):
