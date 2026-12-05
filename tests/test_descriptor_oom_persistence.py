@@ -9,6 +9,7 @@ import pandas as pd
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
+from PIL import Image
 
 import dataset_descriptor as descriptor
 
@@ -104,7 +105,11 @@ def test_descriptor_reuses_real_report_and_summary_after_retry(tmp_path, monkeyp
     config = descriptor.get_default_config()
     config["execution"]["verbose"] = False
     monkeypatch.setattr(descriptor, "generate_tsne_plot", lambda *_args, **_kwargs: (None, None))
-    monkeypatch.setattr(descriptor, "generate_table_image_from_dataframe", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        descriptor,
+        "generate_table_image_from_dataframe",
+        lambda _frame, path, **_kwargs: Image.new("RGB", (2, 2)).save(path),
+    )
     monkeypatch.setenv(descriptor.SUPERVISED_ENV, "1")
     monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "0")
     assert descriptor.generate_dataset_report(str(source), config=config)
@@ -119,6 +124,40 @@ def test_descriptor_reuses_real_report_and_summary_after_retry(tmp_path, monkeyp
     monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "1")
     assert descriptor.generate_dataset_report(str(source), config=config)
     assert (report.read_bytes(), summary.read_bytes()) == before
+
+
+def test_descriptor_does_not_certify_stale_optional_image(tmp_path, monkeypatch):
+    source = tmp_path / "input.csv"
+    source.write_text("feature,Label\n1,Normal\n2,Attack\n3,Normal\n4,Attack\n", encoding="utf-8")
+    report_dir = tmp_path / "Dataset_Description"
+    report_dir.mkdir()
+    stale = report_dir / "_description.png"
+    stale.write_bytes(b"old image")
+    config = descriptor.get_default_config()
+    config["execution"]["verbose"] = False
+    monkeypatch.setattr(descriptor, "generate_tsne_plot", lambda *_args, **_kwargs: (None, None))
+    monkeypatch.setattr(descriptor, "generate_table_image_from_dataframe", lambda *_args, **_kwargs: None)
+    monkeypatch.setenv(descriptor.SUPERVISED_ENV, "1")
+    assert descriptor.generate_dataset_report(str(source), config=config)
+    report = report_dir / "_description.csv"
+    assert report.exists()
+    assert stale.read_bytes() == b"old image"
+    assert not descriptor.bundle_completed_matches(
+        report,
+        descriptor._descriptor_report_identity(config, [str(source)], report, None),
+    )
+
+
+def test_descriptor_propagates_allocation_failure_from_upscale(tmp_path, monkeypatch):
+    image = tmp_path / "small.png"
+    Image.new("RGB", (2, 2)).save(image)
+
+    def fail_resize(*_args, **_kwargs):
+        raise MemoryError("simulated OOM during upscale")
+
+    monkeypatch.setattr(Image.Image, "resize", fail_resize)
+    with pytest.raises(MemoryError, match="simulated OOM"):
+        descriptor.upscale_image_if_needed(str(image))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX primary-process supervision only")

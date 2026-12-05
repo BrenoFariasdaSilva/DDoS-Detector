@@ -3778,8 +3778,15 @@ def upscale_image_if_needed(path, fallback=False):
                         f"{BackgroundColors.GREEN}[DEBUG] Upscaled image to meet 4k:"
                         f" {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
                     )  # Log normal upscale event with colored output
-    except Exception:  # Ignore any image processing errors to avoid cascading failures
-        pass  # Continue silently on upscale failures to preserve original behavior
+    except Exception as error:  # Ignore ordinary image processing errors to preserve the optional image behavior
+        if is_memory_exhaustion(error):
+            raise
+
+
+def _verify_image(path: Path) -> None:
+    """Reject an incomplete image before it replaces an earlier good artifact."""
+    with Image.open(path) as image:
+        image.verify()
 
 
 def export_dataframe_image(styled_df, output_path):
@@ -3792,7 +3799,7 @@ def export_dataframe_image(styled_df, output_path):
             backend = render_table_image(styled_df, staged, timeout_ms=timeout_ms)
             upscale_image_if_needed(staged, fallback=backend == "native")
 
-        atomic_write(output_path, render)
+        atomic_write(output_path, render, validator=_verify_image)
         print(f"[INFO] Table image successfully saved to: {os.path.abspath(output_path)}")
     except Exception as e:
         print(f"[WARNING] Failed to export image {output_path}: {e}")
@@ -3849,12 +3856,18 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None, artifacts=N
         image_path = os.path.splitext(csv_path)[0] + f".{img_ext}"  # Build image path using configured format
         if len(df) <= 100:  # Generate image only when DataFrame size is within the safe row limit
             try:  # Guard image rendering to preserve the already-written CSV on PNG export failure
-                generate_table_image_from_dataframe(df, image_path, config=config)  # Generate image from DataFrame
-                if artifacts is not None and Path(image_path).is_file():
+                atomic_write(
+                    image_path,
+                    lambda staged: generate_table_image_from_dataframe(df, staged, config=config),
+                    validator=_verify_image,
+                )
+                if artifacts is not None:
                     artifacts.append(Path(image_path))
             except Exception as e:  # Contain PNG export failure locally to avoid aborting the pipeline
                 if is_memory_exhaustion(e):
                     raise
+                if artifacts is not None:
+                    artifacts.append(None)  # The report cannot be certified complete with a missing optional image.
                 print(
                     f"{BackgroundColors.YELLOW}[WARNING] Failed to generate table image for"
                     f" {BackgroundColors.CYAN}{os.path.basename(csv_path)}{BackgroundColors.YELLOW}:"
@@ -3908,6 +3921,8 @@ def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, outp
     except Exception as _ps:  # Warn and continue when summary generation fails to preserve the main report
         if is_memory_exhaustion(_ps):
             raise
+        if artifacts is not None:
+            artifacts.append(None)
         print(
             f"{BackgroundColors.YELLOW}Warning: failed to generate preprocessing summary: {_ps}{Style.RESET_ALL}"
         )  # Warn without aborting
@@ -4107,14 +4122,17 @@ def generate_dataset_report(
         if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0 and bundle_completed_matches(report, identity):
             print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
             return True
-        artifacts: list[Path] = []
+        artifacts: list[Path | None] = []
         success = _generate_dataset_report_unlocked(
             input_path, file_extension, low_memory, output_filename, cfg, artifacts
         )
         if success:
             if _descriptor_report_identity(cfg, files, report, low_memory) != identity:
                 raise RuntimeError("dataset descriptor inputs changed during analysis")
-            publish_bundle_completion(report, identity, artifacts)
+            if all(artifact is not None for artifact in artifacts):
+                publish_bundle_completion(
+                    report, identity, [artifact for artifact in artifacts if artifact is not None]
+                )
         return success
 
 
@@ -4124,7 +4142,7 @@ def _generate_dataset_report_unlocked(
     low_memory=None,
     output_filename: str | None = None,
     config: dict | None = None,
-    artifacts: list[Path] | None = None,
+    artifacts: list[Path | None] | None = None,
 ):
     """
     Generate a CSV report for the specified input path.
