@@ -2,7 +2,9 @@
 
 from pathlib import Path
 import json
+import subprocess
 import sys
+import time
 from unittest.mock import Mock, patch
 
 from utils import oom_restart
@@ -69,6 +71,26 @@ def test_restart_launcher_carries_argv_without_shell(tmp_path):
     assert kwargs['env'][oom_restart.AUTO_RESTART_ATTEMPT_ENV] == '2'
     assert kwargs['cwd'] == str(tmp_path)
     assert 'stdout' not in kwargs and 'stderr' not in kwargs
+
+
+def test_detached_waiter_replays_literal_arguments_after_parent_exit(tmp_path):
+    marker = tmp_path / 'result; touch wrong-file'
+    target = [
+        sys.executable,
+        '-c',
+        'from pathlib import Path; import sys; Path(sys.argv[1]).write_text("resumed")',
+        str(marker),
+    ]
+    launcher = (
+        'from utils.oom_restart import schedule_detached_restart; '
+        f'schedule_detached_restart({target!r}, {str(tmp_path)!r}, 1)'
+    )
+    subprocess.run([sys.executable, '-c', launcher], check=True, cwd=Path(__file__).resolve().parents[1])
+    deadline = time.monotonic() + 5
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert marker.read_text() == 'resumed'
+    assert not (tmp_path / 'wrong-file').exists()
 
 
 def test_argv_transform_preserves_non_skip_arguments():
