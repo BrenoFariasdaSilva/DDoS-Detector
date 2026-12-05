@@ -758,6 +758,7 @@ def get_dataset_files(directory=None):
                 continue  # Skip empty root entries safely
 
             for dirpath, dirs, files in os.walk(root):  # Walk the directory tree starting at root
+                dirs[:] = [directory for directory in dirs if directory != ".ddos-oom-work"]
                 if any(
                     ignore_word.lower() in dirpath.lower() for ignore_word in ignore_list
                 ):  # If the current path contains ignored directory names
@@ -830,6 +831,8 @@ def scan_immediate_subdirs_for_files(input_directory: str) -> list:
         if not os.path.isdir(input_directory):  # Verify the input path is a directory before exploring children
             return []  # Return empty list when input is not a directory
         for entry in os.listdir(input_directory):  # Iterate child entries to explore subdirectories
+            if entry == ".ddos-oom-work":
+                continue
             child = os.path.join(input_directory, entry)  # Build child path
             if os.path.isdir(child):  # Only consider child directories
                 child_files = get_dataset_files(child)  # Attempt recursive discovery in the child directory
@@ -2084,6 +2087,7 @@ def process_dataset_file(
             ext
         ):  # Verify the file has an allowed input format extension before any further work
             return  # Return early to the caller when unsupported extension
+        reclaim_clean_work_file(str(input_path))
 
         dest_dir = resolve_destination_directory(
             effective_input, input_path, effective_output_base
@@ -2133,14 +2137,10 @@ def process_dataset_file(
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        updated_identity = clean_with_identity(str(input_path), cleaned_path, source_identity)
+        df, updated_identity = load_prepared_dataset(str(input_path), cleaned_path, source_identity)
         if updated_identity != source_identity:
             needed_targets = formats_list
         source_identity = updated_identity
-
-        df = load_dataset(
-            cleaned_path
-        )  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
         if "arff" in needed_targets:  # If ARFF format is required for output after verifies
             record_conversion(
                 convert_to_arff,
@@ -2454,6 +2454,7 @@ def process_single_input_file(idx: int, params: dict) -> None:
 
         if not is_supported_extension(ext):  # Verify the file has an allowed input format extension before further work
             return  # Return early to the caller when unsupported extension
+        reclaim_clean_work_file(str(input_path))
 
         dest_dir = resolve_destination_directory(
             input_directory, input_path, output_directory
@@ -2489,14 +2490,10 @@ def process_single_input_file(idx: int, params: dict) -> None:
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        updated_identity = clean_with_identity(str(input_path), cleaned_path, source_identity)
+        df, updated_identity = load_prepared_dataset(str(input_path), cleaned_path, source_identity)
         if updated_identity != source_identity:
             needed_targets = formats_list
         source_identity = updated_identity
-
-        df = load_dataset(
-            cleaned_path
-        )  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
 
         perform_conversions(
             df,
@@ -2645,6 +2642,43 @@ def clean_with_identity(input_path: str, cleaned_path: str, expected_identity: s
         if Path(cleaned_path).resolve() != Path(input_path).resolve() and updated_identity != expected_identity:
             raise RuntimeError("conversion source changed during cleaning")
         return updated_identity
+
+
+def clean_work_file(input_path: str) -> Path:
+    """Use one source-specific scratch file on the source filesystem."""
+    source = Path(input_path).resolve()
+    key = hashlib.sha256(str(source).encode("utf-8")).hexdigest()
+    return source.parent / ".ddos-oom-work" / key / f"cleaned{source.suffix}"
+
+
+def reclaim_clean_work_file(input_path: str) -> None:
+    """Remove a cleaned copy left by a killed earlier attempt."""
+    work_file = clean_work_file(input_path)
+    if work_file.exists():
+        with output_lock(Path(input_path)):
+            work_file.unlink(missing_ok=True)
+
+
+def load_prepared_dataset(input_path: str, cleaned_path: str, expected_identity: str | None):
+    """Prepare data without replacing an in-place source file."""
+    if Path(cleaned_path).resolve() != Path(input_path).resolve():
+        updated_identity = clean_with_identity(input_path, cleaned_path, expected_identity)
+        frame = load_dataset(cleaned_path)
+        require_unchanged_source(input_path, updated_identity)
+        return frame, updated_identity
+
+    with output_lock(Path(input_path)):
+        work_file = clean_work_file(input_path)
+        work_file.parent.mkdir(parents=True, exist_ok=True)
+        work_file.unlink(missing_ok=True)
+        try:
+            clean_file(input_path, str(work_file))
+            require_unchanged_source(input_path, expected_identity)
+            frame = load_dataset(str(work_file))
+            require_unchanged_source(input_path, expected_identity)
+            return frame, expected_identity
+        finally:
+            work_file.unlink(missing_ok=True)
 
 
 def conversion_target_identity(source_identity: str | None, target_path: str) -> str | None:

@@ -84,14 +84,16 @@ def test_in_place_cleaning_keeps_source_when_interrupted(tmp_path, monkeypatch):
     with pytest.raises(MemoryError):
         converter.process_single_input_file(1, params)
     assert source.read_text() == 'feature,Label\n1,0\n'
-    assert sorted(path.name for path in tmp_path.iterdir()) == ['input.csv', 'input.csv.oom.lock']
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['.ddos-oom-work', 'input.csv', 'input.csv.oom.lock']
+    assert not converter.clean_work_file(str(source)).exists()
 
 
 def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
     import dataset_converter as converter
 
     source = tmp_path / 'input.csv'
-    source.write_text('feature,Label\n1,0\n2,1\n')
+    source.write_text(' feature , Label \n 1 , 0 \n 2 , 1 \n')
+    source_bytes = source.read_bytes()
     monkeypatch.setattr(converter, 'DEFAULTS', converter.get_default_config())
     monkeypatch.setattr(converter, 'VERBOSE', False, raising=False)
     monkeypatch.setattr(converter, 'send_telegram_message', lambda *args, **kwargs: None)
@@ -108,18 +110,25 @@ def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
         'pbar': None,
     }
     converter.process_single_input_file(1, params)
+    assert source.read_bytes() == source_bytes
     target = tmp_path / 'input.txt'
     original = target.read_bytes()
     marker = target.with_suffix('.txt.oom-complete.json')
     assert marker.exists()
+    work_file = converter.clean_work_file(str(source))
+    assert not work_file.exists()
+    work_file.write_text('orphan from killed attempt')
+    assert str(work_file) not in converter.get_dataset_files(str(tmp_path))
     original_clean = converter.clean_file
     monkeypatch.setattr(converter, 'clean_file', lambda *args: pytest.fail('verified conversion repeated'))
     converter.process_single_input_file(1, params)
     assert target.read_bytes() == original
+    assert not work_file.exists()
     target.write_text('partial')
     monkeypatch.setattr(converter, 'clean_file', original_clean)
     converter.process_dataset_file(1, 1, str(source), str(tmp_path), 'in-place', ['txt'], None)
     assert target.read_bytes() == original
+    assert source.read_bytes() == source_bytes
 
 
 @pytest.mark.parametrize('in_place', [False, True])
@@ -160,7 +169,9 @@ def test_source_change_during_cleaning_is_not_published(tmp_path, monkeypatch, i
 def test_converter_resumes_after_late_memory_error(tmp_path):
     repository = Path(__file__).resolve().parents[1]
     source = (repository / 'dataset_converter.py').read_text()
-    before_clean = '        updated_identity = clean_with_identity(str(input_path), cleaned_path, source_identity)\n'
+    before_clean = (
+        '        df, updated_identity = load_prepared_dataset(str(input_path), cleaned_path, source_identity)\n'
+    )
     after_conversion = '        )  # Perform only the conversions that were detected as necessary\n'
     assert source.count(before_clean) == 2
     assert source.count(after_conversion) == 1
