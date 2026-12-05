@@ -2048,6 +2048,7 @@ def save_pca_results(csv_path, all_results, cfg=None):
             )  # Log successful save
         except Exception as e:  # Handle exceptions during file saving
             print(f"{BackgroundColors.RED}Failed to save PCA CSV: {e}{Style.RESET_ALL}")  # Log file save failure
+            raise  # A missing result cannot be marked as a completed PCA run.
 
         models_dir = os.path.join(resolved_dir, "Models")  # Build the models subdirectory path
         timestamp = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")  # Generate timestamp for artifact filenames
