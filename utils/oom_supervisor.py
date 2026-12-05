@@ -96,6 +96,20 @@ def maybe_supervise(
 
     config_path = selected_config_path()
     original_snapshot = config_snapshot()
+    try:
+        script_digest = hashlib.sha256(Path(script_path).read_bytes()).hexdigest()
+    except OSError as error:
+        raise ValueError(f'Cannot inspect supervised script: {script_path}') from error
+
+    def launch_allowed() -> bool:
+        try:
+            return (
+                config_snapshot() == original_snapshot
+                and hashlib.sha256(Path(script_path).read_bytes()).hexdigest() == script_digest
+            )
+        except OSError:
+            return False
+
     if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
         print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
         return
@@ -111,11 +125,7 @@ def maybe_supervise(
     context = capture_execution_context(script_path)
     if not context.get('ok'):
         raise ValueError(str(context.get('reason')))
-    raise SystemExit(
-        supervise(
-            context['argv'], context['cwd'], policy, launch_allowed=lambda: config_snapshot() == original_snapshot
-        )
-    )
+    raise SystemExit(supervise(context['argv'], context['cwd'], policy, launch_allowed=launch_allowed))
 
 
 def _terminate_child_group(child: subprocess.Popen) -> None:

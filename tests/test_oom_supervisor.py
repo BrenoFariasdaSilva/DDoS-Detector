@@ -177,6 +177,10 @@ def test_bootstrap_preserves_direct_invocation_and_policy(tmp_path):
     assert runner.call_args.kwargs['launch_allowed']()
     config.write_text('execution:\n  oom_recovery:\n    max_restart_attempts: 3\n')
     assert not runner.call_args.kwargs['launch_allowed']()
+    config.write_text('execution:\n  oom_recovery:\n    max_restart_attempts: 2\n')
+    assert runner.call_args.kwargs['launch_allowed']()
+    script.write_text('print("changed")\n')
+    assert not runner.call_args.kwargs['launch_allowed']()
 
 
 def test_bootstrap_respects_disabled_and_child_modes(tmp_path):
