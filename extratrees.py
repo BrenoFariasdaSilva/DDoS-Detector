@@ -19,12 +19,19 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "extra_trees", default_config_paths=("config.yaml", "config.yaml.example"))
+
 
 from utils import notification_context
 from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
 from utils import run_metadata
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_supervisor import exit_if_memory_exhaustion
 import argparse  # Parse command-line overrides
 import datetime  # Build timestamp metadata
 import json  # Serialize configuration metadata
@@ -233,6 +240,7 @@ def parse_cli_args() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(description="Extra Trees feature selection for DDoS-Detector")  # Build CLI parser
     parser.add_argument("--config", type=str, default=None, help="Path to config.yaml")  # Add config override
+    add_oom_recovery_arguments(parser)
     parser.add_argument(
         "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
     )  # Allow concurrent runs to have distinct operating-system identities.
@@ -1648,4 +1656,5 @@ if __name__ == "__main__":  # Execute only when called as a script
             send_exception_via_telegram(
                 type(exc), exc, exc.__traceback__
             )  # Send full traceback through existing Telegram path
+        exit_if_memory_exhaustion(exc)
         raise  # Preserve traceback and nonzero exit
