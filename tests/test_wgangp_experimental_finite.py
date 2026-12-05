@@ -28,7 +28,9 @@ def test_failure_boundary_and_diagnostic_match():
     opt = torch.optim.Adam(model.parameters())
     model(torch.ones(1, 2)).sum().backward()
     opt.step()
-    next(model.parameters()).grad.fill_(float('nan'))
+    gradient = next(model.parameters()).grad
+    assert gradient is not None
+    gradient.fill_(float('nan'))
     next(model.parameters()).data.fill_(float('inf'))
     opt.state[next(model.parameters())]['exp_avg'].fill_(-float('inf'))
     for call in (

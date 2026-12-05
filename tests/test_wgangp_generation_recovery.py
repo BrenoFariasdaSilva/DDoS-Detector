@@ -49,7 +49,7 @@ class GenerationRecoveryTests(unittest.TestCase):
             return wg.generate_unique_decoded_samples(
                 args or self.args,
                 config or self.config,
-                None,
+                torch.nn.Identity(),
                 self.device,
                 np.asarray(labels, dtype=np.int64),
                 self.scaler,
@@ -209,6 +209,7 @@ class GenerationRecoveryTests(unittest.TestCase):
         resumed = GenerationJournal(
             self.args.out_file, wg.generation_journal_identity(self.args, None, self.scaler, labels, ['x'], self.device)
         )
+        assert resumed.state is not None
         self.assertEqual(resumed.state['cursor'], 65536)
         self.assertEqual(resumed.state['counts'][0], 65536)
         del resumed
@@ -228,6 +229,7 @@ class GenerationRecoveryTests(unittest.TestCase):
         source = np.linspace(1, 200, len(labels), dtype=np.float32).reshape(-1, 1)
         self.scaler.fit_transform(source, labels)
         wg.set_seed(42)
+        assert self.scaler.model_feature_dim is not None
         generator = wg.Generator(
             latent_dim=8,
             feature_dim=self.scaler.model_feature_dim,

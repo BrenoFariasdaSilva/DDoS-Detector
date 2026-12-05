@@ -4702,7 +4702,7 @@ def aggregate_feature_usage(results_df, top_n=None):
         n = top_n if top_n is not None else cfg_top_n  # Determine effective top-N
         n = int(n)  # Ensure integer type for downstream logic
 
-        counts = {}  # Dictionary to accumulate counts per model per feature
+        counts: dict[Any, Any] = {}  # Dictionary to accumulate counts per model per feature
 
         for _, row in results_df.iterrows():  # Iterate rows to parse feature lists
             raw = row.get("features_list", None)  # Extract raw features_list value
@@ -12032,7 +12032,7 @@ def initialize_evaluation_run_state(base_models, feature_sets, data_source_label
         disable=not interactive_terminal_attached(sys.stdout),
     )  # Render evaluation progress interactively only on an attached terminal
 
-    all_results = {}  # Dictionary to store results: (feature_set, model_name) -> result_entry
+    all_results: dict[Any, Any] = {}  # Dictionary to store results: (feature_set, model_name) -> result_entry
 
     current_combination = 1  # Counter for combination index
 

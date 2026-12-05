@@ -182,7 +182,7 @@ def prepare_dataset(path, fraction=None, low_memory=False, *, include_sequence_m
     raw = raw.loc[:, [c for c in raw if column_key(c) not in EXCLUDED and not column_key(c).startswith('unnamed')]]
     train, test = train_test_split(np.arange(len(labels)), test_size=0.2, random_state=42, stratify=labels)
     le = LabelEncoder().fit(labels[train])
-    y = le.transform(labels)
+    y = np.asarray(le.transform(labels))
     # Keep the predictor schema fixed across folds, determined from outer train only.
     # Variance selection is not claimed fold-independent; it is explicitly versioned.
     X = raw.loc[:, raw.iloc[train].var(ddof=0) > 0]

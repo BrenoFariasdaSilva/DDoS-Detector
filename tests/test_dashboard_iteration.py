@@ -213,7 +213,9 @@ def test_native_automl_configuration_discovery_and_composition():
         "D",
         "csv",
     )
-    assert classify("D/Stacking/AutoML_best_config.json")[2] == "json"
+    classified = classify("D/Stacking/AutoML_best_config.json")
+    assert classified is not None
+    assert classified[2] == "json"
     config = {"best_stacking_config": {"base_learners": ["RF", "LR"], "meta_learner": "RF"}}
     assert automl_analyses(pd.DataFrame(), config)[0].frame.base_learner.tolist() == [
         "RF",
@@ -250,7 +252,9 @@ def test_descriptor_compatibility_counts():
     )
     data = compatibility_analyses(frame)[0].frame
     assert data.jaccard.iloc[0] == 0.5 and data.union_features.iloc[0] == 8
-    assert classify("D/Cross_description.csv")[0] == "descriptor"
+    classified = classify("D/Cross_description.csv")
+    assert classified is not None
+    assert classified[0] == "descriptor"
 
 
 def test_pca_loading_schema_and_coefficients():

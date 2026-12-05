@@ -2566,7 +2566,7 @@ def initialize_grid_search_state(global_counter_start):
     best_score = -float("inf")  # Initialize best score sentinel to negative infinity
     best_params = None  # Placeholder for best hyperparameter combination found so far
     best_elapsed = 0.0  # Elapsed wall-clock time recorded for the best combination
-    all_results = []  # List to collect per-combination result records
+    all_results: list[Any] = []  # List to collect per-combination result records
     global_counter = global_counter_start  # Start global counter at caller-provided offset
     return (
         best_score,
@@ -2900,7 +2900,7 @@ def execute_single_combination(task_tuple):
                     {"f1_score": 0.0}, "no_valid_folds", 0, cv.get_n_splits()
                 )  # Preserve fallback score
             else:
-                aggregated = {}  # Initialize aggregated metrics container for cross-fold results
+                aggregated: dict[Any, Any] = {}  # Initialize aggregated metrics container for cross-fold results
                 keys_all = set().union(
                     *(d.keys() for d in fold_metrics_list)
                 )  # Collect the union of all metric keys across all fold results

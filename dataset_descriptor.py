@@ -1337,7 +1337,7 @@ def preprocess_dataframe(df, remove_zero_variance=True):
         original_feature_count = (
             int(df.shape[1]) if hasattr(df, "shape") else 0
         )  # Record original feature count for metric computations
-        preprocessing_metrics = {
+        preprocessing_metrics: dict[Any, Any] = {
             "nan_removal": {},
             "infinite_removal": {},
             "nan_inf": {},
@@ -2220,7 +2220,7 @@ def initialize_and_fit_tsne(X, n_components=2, perplexity=30, n_iter=1000, rando
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         try:  # Inspect TSNE init signature for compatibility
-            sig = signature(TSNE.__init__).parameters  # Get TSNE init signature
+            sig = dict(signature(TSNE.__init__).parameters)  # Get TSNE init signature
         except Exception:  # If inspection fails
             sig = {}  # Fallback to empty signature
 

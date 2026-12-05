@@ -1,7 +1,13 @@
 """Bounded artifact integrity hashing without changing caller storage policies."""
 
 import hashlib
-from typing import BinaryIO, Protocol
+from typing import Protocol
+
+
+class BinaryReader(Protocol):
+    """Read binary blocks from a caller-owned stream."""
+
+    def read(self, size: int = -1, /) -> bytes: ...
 
 
 class Digest(Protocol):
@@ -12,7 +18,7 @@ class Digest(Protocol):
     def hexdigest(self) -> str: ...
 
 
-def sha256_stream(stream: BinaryIO, *, digest: Digest | None = None) -> str:
+def sha256_stream(stream: BinaryReader, *, digest: Digest | None = None) -> str:
     """Hash from the current stream position using the established one-MiB blocks.
 
     The stream is owned by the caller. An optional pre-created digest preserves

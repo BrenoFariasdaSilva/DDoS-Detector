@@ -1,5 +1,7 @@
 """Quality gates and bounded recovery evidence from native WGAN-GP metadata."""
 
+from typing import Any
+
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
@@ -13,6 +15,7 @@ def quality_analyses(frame, raw=None):
     output = []
     classes = raw.get("classes")
     if isinstance(classes, list):
+        flags: list[Any]
         flags, shifts, gates = [], [], []
         for row in classes:
             if not isinstance(row, dict) or "class" not in row:

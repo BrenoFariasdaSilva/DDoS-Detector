@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Isolated exact RF prediction benchmark; no framework cache writes."""
 
+from typing import Any
+
 import argparse
 import hashlib
 import json
@@ -31,7 +33,7 @@ from utils.stacking.random_forest_prediction import (  # noqa: E402 - CLI/path b
     validate_rf_prediction_workers,
 )  # noqa: E402 - direct-script path bootstrap
 
-CONFIG = {
+CONFIG: dict[str, Any] = {
     'evaluation': {'n_jobs': 1, 'feature_extraction_n_jobs': 1, 'feature_set_workers': {}},
     'stacking': {'random_forest_performance': {'prediction_workers': 'auto'}},
 }
@@ -113,7 +115,7 @@ def compare(name, model, query, methods, repeats, synthetic):
         worker_counts = []
 
         def candidate():
-            audit = {}
+            audit: dict[Any, Any] = {}
             value = predict_random_forest(model, query, CONFIG, method, _audit=audit)
             if not audit.get('applied'):
                 raise RuntimeError(f'Candidate not admitted: {audit}')
@@ -124,7 +126,7 @@ def compare(name, model, query, methods, repeats, synthetic):
         ref = digest(native(query))
         if digest(native(query)) != ref or digest(candidate()) != ref:
             raise AssertionError('Baseline repeatability or candidate warmup failed')
-        runs = {'baseline': [], 'candidate': []}
+        runs: dict[Any, Any] = {'baseline': [], 'candidate': []}
         for i in range(repeats):
             order = [('baseline', lambda: native(query)), ('candidate', candidate)]
             if i % 2:
@@ -198,9 +200,9 @@ def main():
             'python': sys.version,
             'platform': platform.platform(),
             'numpy': np.__version__,
-            'scipy': scipy.__version__,
+            'scipy': getattr(scipy, '__version__'),
             'sklearn': sklearn.__version__,
-            'joblib': joblib.__version__,
+            'joblib': getattr(joblib, '__version__'),
             'resource_probe': _resources(),
             'logical_cpus': psutil.cpu_count(),
             'physical_cpus': psutil.cpu_count(logical=False),

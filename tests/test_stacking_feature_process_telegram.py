@@ -1,3 +1,5 @@
+from typing import Any
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -333,7 +335,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         result_entry = make_notification_result(
             task, f1_score=0.769859173861937, elapsed_time_s=1563
         )  # Preserve authoritative persisted result values
-        notified = set()  # Create one coordinator-local de-duplication set
+        notified: set[Any] = set()  # Create one coordinator-local de-duplication set
         with (
             mock.patch.object(stacking, "send_telegram_message") as telegram_send,
             mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
@@ -356,8 +358,8 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         task.update(
             {"feature_local_position": 13, "feature_local_total": 100}
         )  # Supply the feature-local runtime position
-        notified = set()  # Track start notification identities
-        unavailable = set()  # Track starts that reported unavailable ETA.
+        notified: set[Any] = set()  # Track start notification identities
+        unavailable: set[Any] = set()  # Track starts that reported unavailable ETA.
         with mock.patch.object(
             stacking, "send_telegram_message"
         ) as telegram_send:  # Capture coordinator-owned start notification
@@ -456,7 +458,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         status_state = stacking.create_feature_process_status(
             process_context, [task], {"Full Features": [task]}
         )  # Initialize exact process-safe task status
-        status_queue = queue.Queue()  # Capture lifecycle events locally
+        status_queue: queue.Queue[Any] = queue.Queue()  # Capture lifecycle events locally
         cached_result = make_notification_result(task)  # Build one compatible cached result
         combination_lock = mock.Mock()  # Observe reservation cleanup
         with (
@@ -495,7 +497,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         status_state = stacking.create_feature_process_status(
             process_context, [task], {"Full Features": [task]}
         )  # Initialize exact process-safe task status
-        status_queue = queue.Queue()  # Capture lifecycle events locally
+        status_queue: queue.Queue[Any] = queue.Queue()  # Capture lifecycle events locally
         result_entry = make_notification_result(task)  # Build one simulated augmented result
         resource_state = {
             "original_resources": {"y_test": np.zeros(2, dtype=np.int64)},
@@ -552,7 +554,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         status_state = stacking.create_feature_process_status(
             process_context, [task], {"Full Features": [task]}
         )  # Initialize exact process-safe task status
-        order = []  # Capture persistence, notification, and cleanup boundaries
+        order: list[Any] = []  # Capture persistence, notification, and cleanup boundaries
         status_queue = RecordingStatusQueue(status_state, order)  # Capture notification-time status
         result_entry = make_notification_result(task)  # Build one simulated durably persisted result
         resource_state = {
@@ -620,7 +622,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
                 status_state = stacking.create_feature_process_status(
                     process_context, [task], {"GA Features": [task]}
                 )  # Initialize exact counters
-                status_queue = queue.Queue()  # Capture lifecycle queue records locally
+                status_queue: queue.Queue[Any] = queue.Queue()  # Capture lifecycle queue records locally
                 resource_state = {
                     "original_resources": {"loaded": True},
                     "ratio_data": None,

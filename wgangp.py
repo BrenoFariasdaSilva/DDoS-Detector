@@ -1225,6 +1225,7 @@ class CSVFlowDataset(Dataset):
         cached_features = getattr(self, "_gpu_cached_features", None)
         if cached_features is not None:  # DataLoader still owns the *identical* source sampler and drop_last policy.
             cached_labels = self._gpu_cached_labels
+            assert cached_labels is not None
             positions = torch.as_tensor(indices, dtype=torch.long, device=cached_features.device)
             batch = (cached_features.index_select(0, positions), cached_labels.index_select(0, positions))
             if experiment_enabled("host_labels"):
@@ -1504,6 +1505,16 @@ class ConfigNamespace:
     """
     Namespace wrapper for config dict.
     """
+
+    _generation_checkpoint_digest: str
+    _last_saved_generator_path: str
+    _last_completed_epoch: int
+    _unique_generation_journal_dir: Path
+    _last_generation_uniqueness: dict[str, Any]
+    _last_generation_selection: dict[str, Any]
+    _mixed_categorical_groups: list[Any]
+    _mixed_categorical_class_masks: Any
+    _last_original_preprocessed_num_samples: int
 
     def __init__(self, cfg):
         """
@@ -3997,7 +4008,7 @@ def args_to_config_overrides(args):
     """
 
     try:
-        overrides = {}  # Initialize overrides dictionary
+        overrides: dict[Any, Any] = {}  # Initialize overrides dictionary
 
         apply_core_cli_overrides(args, overrides)  # Apply execution, wgangp, and paths overrides
         apply_training_and_model_cli_overrides(
@@ -12243,7 +12254,7 @@ def get_hardware_specifications(device_used=None):
         try:  # Try to collect GPU information when CUDA is present
             if cuda_available:  # If CUDA available
                 gpu_count = torch.cuda.device_count()  # Number of CUDA devices
-                gpu_info_map = {}  # Map of (name, mem_gb) -> count
+                gpu_info_map: dict[Any, Any] = {}  # Map of (name, mem_gb) -> count
                 for i in range(gpu_count):  # Iterate devices
                     try:  # Query device name and memory
                         name = torch.cuda.get_device_name(i)  # Device name

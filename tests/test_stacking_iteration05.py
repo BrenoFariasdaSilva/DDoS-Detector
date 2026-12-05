@@ -1,5 +1,7 @@
 """Characterize public adapters and shared artifact policies without heavy imports."""
 
+from typing import Any
+
 import ast
 import copy
 import fcntl
@@ -28,6 +30,11 @@ from utils.hpo_features import decode_features, file_digest, sanitize
 from utils.stacking.disk_arrays import allocate_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _record(events, value, result):
+    events.append(value)
+    return result()
 
 
 class Cancelled(Exception):
@@ -148,11 +155,11 @@ def test_hpo_feature_name_policy(raw, expected):
 
 def test_automl_preserves_trial_parameter_order(runtime):
     suggest = adapter(runtime, 'automl_pipeline', 'suggest_hyperparameters_for_model')
-    calls = []
+    calls: list[tuple[Any, ...]] = []
     trial = SimpleNamespace(
-        suggest_int=lambda *a: calls.append(a) or 3,
-        suggest_float=lambda *a, **kw: calls.append((a, kw)) or 0.2,
-        suggest_categorical=lambda *a: calls.append(a) or a[1][0],
+        suggest_int=lambda *a: _record(calls, a, lambda: 3),
+        suggest_float=lambda *a, **kw: _record(calls, (a, kw), lambda: 0.2),
+        suggest_categorical=lambda *a: _record(calls, a, lambda: a[1][0]),
     )
     spaces = {
         'model': {
@@ -224,7 +231,7 @@ def test_new_best_strict_and_isolated(runtime):
     runtime.NEW_BEST_RESULTS_BY_DATASET = {}
     runtime.resolve_result_dataset_identity = lambda row: row['dataset']
     runtime.resolve_result_metric_float = lambda row, key: row.get(key)
-    row = {'dataset': 'A', 'weighted_f1_score': 0.5, 'meta': []}
+    row: dict[str, Any] = {'dataset': 'A', 'weighted_f1_score': 0.5, 'meta': []}
     register(row)
     row['meta'].append('mutated')
     assert runtime.NEW_BEST_RESULTS_BY_DATASET['A']['meta'] == []
@@ -242,7 +249,7 @@ def test_transaction_skip_does_not_acquire_lock(runtime, skip_first):
     runtime.finish_eta_pending_run_experiment = Mock()
     runtime.build_feature_process_task_status_fields = lambda _: {}
     runtime.acquire_feature_process_combination_lock = Mock(side_effect=AssertionError('should not lock'))
-    status_queue = queue.Queue()
+    status_queue: queue.Queue[Any] = queue.Queue()
     process({'global_id': 7}, {'feature_set': 'F'}, {}, {}, status_queue, {})
     states = [call.args[2] for call in runtime.transition_feature_process_status.call_args_list]
     assert states == (['skipped'] if skip_first else ['started', 'skipped_running'])
@@ -309,7 +316,7 @@ def test_classifier_dispatch_and_metrics(runtime, fit, precomputed):
     model = DummyClassifier(strategy='most_frequent')
     if not fit:
         model.fit(X, y)
-    stats = {}
+    stats: dict[Any, Any] = {}
     result = evaluate(
         model,
         'Dummy',
@@ -400,7 +407,7 @@ def test_automl_rows_preserve_order_and_distinct_trials(runtime):
     runtime.resolve_path_represents_directory = lambda _: False
     runtime.resolve_persisted_augmentation_ratio = Mock(return_value=0.0)
     runtime.normalize_metadata_for_json = lambda value: value
-    metrics = dict.fromkeys(
+    metrics: dict[str, Any] = dict.fromkeys(
         [
             'accuracy',
             'weighted_precision',

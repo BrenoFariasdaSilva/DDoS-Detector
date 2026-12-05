@@ -2627,7 +2627,7 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
             f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
         )
 
-        hyperparameters = {}
+        hyperparameters: dict[Any, Any] = {}
 
         if not CONFIG or "rfe" not in CONFIG:
             raise ValueError("Configuration not initialized. Call get_config() and set CONFIG before running.")

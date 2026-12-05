@@ -70,7 +70,7 @@ def grouped_full_summary(content, relative, metric, *, producer="", group_by=(),
         raise ArtifactError("Unexpected CSV header")
     index = columns.index(metric)
     indices = [columns.index(name) for name in group_by]
-    groups = {} if group_by else {(): Moments()}
+    groups: dict[tuple[str, ...], Moments] = {} if group_by else {(): Moments()}
     for row in reader:
         if not row:
             continue

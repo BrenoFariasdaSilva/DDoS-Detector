@@ -46,6 +46,7 @@ def test_checkpoint_payload_preserves_rng_and_feature_metadata(runtime):
     history = {'steps': [10]}
     py_state = random.getstate()
     np_state = np.random.get_state()
+    assert isinstance(np_state, tuple)
     torch_state = torch.get_rng_state().clone()
     payload = checkpoint.build_generator_checkpoint_payload(
         generator,
@@ -125,7 +126,9 @@ def test_training_metric_exact_scalar_order(mixed, runtime):
     values = [torch.tensor(i / 4, dtype=torch.float32) for i in range(5)]
     if mixed:
         values[-1] = values[-1].double()
-    history = {key: [] for key in ('steps', 'loss_D', 'loss_G', 'gp', 'D_real', 'D_fake', 'wasserstein')}
+    history: dict[Any, Any] = {
+        key: [] for key in ('steps', 'loss_D', 'loss_G', 'gp', 'D_real', 'D_fake', 'wasserstein')
+    }
     actual = training.record_training_step_metrics(
         7,
         SimpleNamespace(log_interval=1),

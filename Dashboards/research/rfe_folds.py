@@ -1,5 +1,7 @@
 """Read RFE fold-level observations without inferring intermediate fit results."""
 
+from typing import Any
+
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
@@ -22,6 +24,7 @@ def fold_analyses(frame, raw=None):
         or len(folds) * len(features) > 100000
     ):
         raise ValueError("Invalid or excessive RFE fold evidence")
+    selections: list[Any]
     rows, selections = [], []
     for index, fold in enumerate(folds, 1):
         if not isinstance(fold, dict) or fold.get("fold") != index:

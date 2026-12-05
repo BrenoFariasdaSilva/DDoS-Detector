@@ -190,7 +190,9 @@ def assemble_feature_sets(
     )  # Log which feature strategies are active for this evaluation
 
     feature_sets = {}  # Initialize empty feature sets dictionary
-    feature_signatures = set()  # Track semantic feature-set identities to prevent duplicate equivalent runs
+    feature_signatures: set[tuple[str, tuple | int]] = (
+        set()
+    )  # Track semantic feature-set identities to prevent duplicate equivalent runs
 
     if use_full:  # Include full features set before optional subsets so it remains the baseline
         # Build order-insensitive full-feature identity

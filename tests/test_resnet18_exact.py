@@ -1,5 +1,7 @@
 """Exact regression tests for ResNet18's bounded CPU preparation paths."""
 
+from typing import Any
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,6 +100,8 @@ class ResNet18ExactTests(unittest.TestCase):
                     random_state=23,
                 )
                 old, new = clone(model), clone(model)
+                old_progress: list[Any]
+                new_progress: list[Any]
                 old_progress, new_progress = [], []
                 old.progress_callback, new.progress_callback = old_progress.append, new_progress.append
                 with (
@@ -126,6 +130,8 @@ class ResNet18ExactTests(unittest.TestCase):
 
     def test_step_state_and_early_stopping(self):
         class TracedClassifier(resnet18.ResNet18Classifier):
+            trace: list[tuple[Any, ...]]
+
             def build_network(self, n_features, n_classes):
                 network = super().build_network(n_features, n_classes)
                 network.register_forward_hook(
@@ -153,7 +159,7 @@ class ResNet18ExactTests(unittest.TestCase):
 
         x = np.random.default_rng(91).normal(size=(96, 12)).astype(np.float32)
         y = np.array([0] * 64 + [1] * 24 + [2] * 8)
-        params = dict(
+        params: dict[str, Any] = dict(
             device='cpu',
             epochs=5,
             batch_size=16,

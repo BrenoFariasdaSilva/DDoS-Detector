@@ -1,5 +1,7 @@
 """Matched parameter contrasts and explicit multidimensional trial views."""
 
+from typing import Any
+
 from collections import defaultdict
 from itertools import combinations
 import json
@@ -41,7 +43,7 @@ def matched_parameter_contrasts(rows):
     Exclude repeated cells, mixed parameter sets, and over-budget pair families.
     These are descriptive matched differences, not a causal importance estimator.
     """
-    strata = defaultdict(lambda: defaultdict(list))
+    strata: defaultdict[Any, Any] = defaultdict(lambda: defaultdict(list))
     for params, score in rows:
         for name, value in params.items():
             rest = tuple(sorted((key, item) for key, item in params.items() if key != name))

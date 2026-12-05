@@ -1,5 +1,7 @@
 """Persist directory listings outside the results tree and refresh changed entries."""
 
+from typing import Any
+
 import hashlib
 import json
 import stat
@@ -44,7 +46,8 @@ def discover_incremental(root, cache_dir=None, max_files=MAX_FILES):
         raise ValueError("Dashboard index must be outside the results tree")
     index_file = cache_dir / (hashlib.sha256(str(root).encode()).hexdigest() + ".json")
     old = _load(index_file)
-    updated = {}
+    updated: dict[Any, Any] = {}
+    errors: list[Any]
     found, errors = [], []
     pending = [root]
     examined = 0

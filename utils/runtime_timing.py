@@ -72,7 +72,7 @@ def calculate_execution_time(
 
 
 def format_estimated_finish_time_suffix(
-    eta_seconds: float | None,
+    eta_seconds: Any,
     *,
     datetime_module: Any,
     zone_info: Callable[[str], Any],

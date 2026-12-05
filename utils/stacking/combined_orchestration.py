@@ -7,6 +7,8 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from typing import Any
+
 from utils.stacking.pending_metric_order import preserve_model_order
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.dashboard_plan import publish_runtime_plan
@@ -309,7 +311,9 @@ def process_combined_files_evaluation(
         _runtime.gc.collect()  # Reclaim the released direct dataframe reference before the first evaluation slice.
 
         default_models = _runtime.get_models(config=config)  # Create untouched default/current parameter model objects
-        hp_runs = [(False, default_models, {})]  # Default hyperparameters always form the first complete grid
+        hp_runs: list[Any] = [
+            (False, default_models, {})
+        ]  # Default hyperparameters always form the first complete grid
         if methods_cfg.get("hyperparameter_optimization", True):  # Add optimized mode only when the method is enabled
             optimized_models, optimized_params = _runtime.build_optimized_hyperparameter_models(
                 reference_file, config=config
@@ -646,8 +650,8 @@ def process_combined_files_evaluation(
                         for item in evaluation_plan
                     ),
                 )
-            results_original_by_hp = {}  # Retain each baseline mapping for later ratio comparisons.
-            ratio_results_by_hp = {
+            results_original_by_hp: dict[Any, Any] = {}  # Retain each baseline mapping for later ratio comparisons.
+            ratio_results_by_hp: dict[Any, Any] = {
                 enabled: {} for enabled, _, _ in hp_runs
             }  # Retain ratio mappings by hyperparameter mode.
             active_ratio = (
@@ -682,7 +686,7 @@ def process_combined_files_evaluation(
                     if (
                         augmentation_ratio in fully_cached_ratios
                     ):  # Recover complete ratio group without loading augmented contents.
-                        cached_group_results = {}  # Accumulate current canonical cached feature group.
+                        cached_group_results: dict[Any, Any] = {}  # Accumulate current canonical cached feature group.
                         current_combination = grid_progress[
                             "current_combination"
                         ]  # Read next canonical global progress index.
@@ -929,8 +933,9 @@ def process_combined_files_evaluation(
                         comparison_row["hyperparameter_mode"] = hp_label  # Store active hyperparameter mode.
                     all_comparison_results.extend(comparison_results)  # Preserve comparison output order.
         finally:  # Close shared grid progress even if a classifier evaluation fails
-            if _data_session is None and isinstance(locals().get("df_sampled"), _runtime.DiskSyntheticSource):
-                df_sampled.close()
+            sample_to_close = locals().get("df_sampled")
+            if _data_session is None and isinstance(sample_to_close, _runtime.DiskSyntheticSource):
+                sample_to_close.close()
             if prepared_original_splits is not None:
                 try:
                     prepared_original_splits.close()
@@ -1275,7 +1280,7 @@ def orchestrate_all_combinations(
             default_models = _runtime.get_models(
                 config=config
             )  # Create an untouched default/current parameter model map
-            hp_runs = [(False, default_models, {})]
+            hp_runs: list[Any] = [(False, default_models, {})]
             # Use the independently audited PCA specification, not the baseline test-ranked PCA reader.
             if (
                 hpo_rows
@@ -1539,8 +1544,10 @@ def orchestrate_all_combinations(
                 f" file=[{idx}/{total_files}] {file}, combinations={total_steps}{_runtime.Style.RESET_ALL}"
             )  # Log exact generated grid size
 
-            results_original_by_hp = {}  # Retain each baseline result mapping for later ratio comparison.
-            ratio_results_by_hp = {
+            results_original_by_hp: dict[Any, Any] = (
+                {}
+            )  # Retain each baseline result mapping for later ratio comparison.
+            ratio_results_by_hp: dict[Any, Any] = {
                 enabled: {} for enabled, _, _ in hp_runs
             }  # Retain ratio results by hyperparameter mode for comparison export.
             active_ratio = (
@@ -1612,7 +1619,7 @@ def orchestrate_all_combinations(
                 if (
                     augmentation_ratio in fully_cached_ratios
                 ):  # Recover complete ratio group without loading augmented contents.
-                    cached_group_results = {}  # Accumulate current canonical cached feature group.
+                    cached_group_results: dict[Any, Any] = {}  # Accumulate current canonical cached feature group.
                     current_combination = grid_progress[
                         "current_combination"
                     ]  # Read next canonical global progress index.

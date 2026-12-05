@@ -1,5 +1,7 @@
 """Sign- and rotation-invariant comparisons of explicitly selected PCA bases."""
 
+from typing import Any
+
 from itertools import combinations
 
 import numpy as np
@@ -31,7 +33,7 @@ def basis(raw):
 
 def stability_analyses(documents):
     """Compare shared top-k spans via principal angles, not signed coefficients."""
-    rows = []
+    rows: list[Any] = []
     if not 2 <= len(documents) <= 8:
         raise ValueError("Select two to eight PCA artifacts")
     for (left, a), (right, b) in combinations(documents.items(), 2):

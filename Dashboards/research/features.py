@@ -1,5 +1,7 @@
 """Feature selection observations and stability without loading estimator objects."""
 
+from typing import Any
+
 from itertools import combinations
 
 import pandas as pd
@@ -16,7 +18,7 @@ def feature_sets(frame, raw=None):
         selections["metadata"] = set(raw)
     if {"feature_name", "selected"}.issubset(frame.columns):
         return ranked_selections(frame)
-    explicit = {}
+    explicit: dict[Any, Any] = {}
     conflicts = set()
     for index, row in frame.iterrows():
         for column in (

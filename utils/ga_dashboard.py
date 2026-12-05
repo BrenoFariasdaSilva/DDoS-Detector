@@ -1,5 +1,7 @@
 """Bounded, observational GA population snapshots, separate from checkpoints."""
 
+from typing import Any
+
 import math
 from pathlib import Path
 from uuid import uuid4
@@ -14,7 +16,7 @@ def population_snapshot(population, batch):
     width = len(population[0])
     if not width or len(population) * width > 1000000:
         return None
-    members = []
+    members: list[dict[str, Any]] = []
     for individual in population:
         if len(individual) != width or not individual.fitness.valid or len(individual.fitness.values) < 2:
             return None
@@ -32,10 +34,10 @@ def population_snapshot(population, batch):
                 "selected_count": count,
             }
         )
-    best_by_cost = {}
+    best_by_cost: dict[Any, Any] = {}
     for member in members:
-        cost = member["selected_count"]
-        best_by_cost[cost] = max(best_by_cost.get(cost, -1), member["f1_score"])
+        selected_count = member["selected_count"]
+        best_by_cost[selected_count] = max(best_by_cost.get(selected_count, -1), member["f1_score"])
     frontier = set()
     best = -1
     for cost, score in sorted(best_by_cost.items()):

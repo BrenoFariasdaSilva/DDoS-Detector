@@ -1,5 +1,7 @@
 """Compare actual surviving members and feature positions across GA events."""
 
+from typing import Any
+
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
@@ -7,8 +9,9 @@ from Dashboards.research.metric_validation import metric_number
 
 
 def generation_evolution(documents):
+    counts: list[Any]
     members, counts = [], []
-    widths = {}
+    widths: dict[Any, Any] = {}
     cells = 0
     for source, raw in documents.items():
         entries = raw.get("members")

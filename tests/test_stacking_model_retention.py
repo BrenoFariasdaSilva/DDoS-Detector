@@ -4,6 +4,8 @@ Run from the repository root using its pinned Python environment:
     python -m unittest discover -s tests -p test_stacking_model_retention.py -v
 """
 
+from typing import Any
+
 import copy
 import hashlib
 import json
@@ -24,7 +26,7 @@ class RetentionPolicyTests(unittest.TestCase):
     def setUp(self):
         self.config = stacking.get_default_config()
         self.config['explainability']['enabled'] = False
-        self.row = {
+        self.row: dict[str, Any] = {
             key: 0.75
             for key in (
                 'accuracy',
@@ -204,7 +206,7 @@ class HistoricalPruningTests(unittest.TestCase):
                 ],
                 original_split_identity='a' * 64,
             )
-        cache = {}
+        cache: dict[Any, Any] = {}
         stacking.persist_cache_result_entry(str(self.source), row, cache, config=self.config)
         path = Path(
             stacking.export_model_and_scaler(
@@ -318,7 +320,7 @@ class HistoricalPruningTests(unittest.TestCase):
             )
 
     def test_sequential_disk_forest_discard_and_cache_resume(self):
-        cache = {}
+        cache: dict[Any, Any] = {}
         results, _ = self.run_sequential(cache)
         row = results[('Full Features', 'Random Forest')]
         self.assertFalse(row.get('exported_model_filename'))

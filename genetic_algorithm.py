@@ -198,7 +198,7 @@ logger = None  # Global logger instance (initialized in initialize_logger)
 GA_FITNESS_ID = None
 GA_RUN_ID = None
 GA_STORE = None
-GA_WORKER_DATA = None
+GA_WORKER_DATA = None  # type: Any
 GA_CV_SPLITS = None
 GA_ACTIVE_WORKERS = None
 GA_WORKER_LIMIT = None
@@ -2242,7 +2242,7 @@ def ga_worker_evaluate(mask, reserved_jobs=None):
         if reserved_jobs is not None:
             from joblib import parallel_backend
 
-            with parallel_backend("threading"):
+            with cast(Any, parallel_backend)("threading"):
                 return evaluate_feature_mask(mask, *GA_WORKER_DATA)
         return evaluate_feature_mask(mask, *GA_WORKER_DATA)
     finally:
@@ -2784,7 +2784,7 @@ def evaluate_feature_mask(
                 1,
                 1,
                 num_features_selected,
-            )  # Worst possible scores with feature count
+            )  # type: tuple[Any, ...]  # Worst possible scores with feature count
             if estimator_cls is None and (GA_FITNESS_ID is not None or GA_WORKER_DATA is not None):
                 with fitness_cache_lock:
                     fitness_cache[mask_tuple] = result
@@ -3288,9 +3288,9 @@ def evaluate_feature_masks_verbose(
                     flush=True,
                 )
 
-        executor = getattr(toolbox, "ga_executor", None)
+        executor = getattr(toolbox, "ga_executor", None)  # type: Any
         evaluator = ga_worker_evaluate if executor is not None else toolbox.ga_metrics
-        target = getattr(executor, "ga_hybrid_target", None)
+        target = getattr(executor, "ga_hybrid_target", None)  # type: Any
         budget = getattr(executor, "ga_hybrid_budget", None)
 
         def pending_changed(remaining):
@@ -4679,7 +4679,7 @@ def generate_individual_convergence_plots(history_data, generations, base_datase
     """
 
     try:
-        saved_plots = []  # List to track all saved plot paths
+        saved_plots = []  # type: list[str]  # List to track all saved plot paths
 
         best_f1_history = history_data.get("best_f1", [])  # Best F1 score per generation
         best_features_history = history_data.get("best_features", [])  # Best feature count per generation
@@ -4840,7 +4840,7 @@ def generate_convergence_plots(
         plot_output_dir = os.path.join(output_dir, "ga_progress_plots", run_id)  # Subdirectory for this run's plots
         os.makedirs(plot_output_dir, exist_ok=True)  # Ensure plot output directory exists
 
-        saved_plots = []  # List to track all saved plot paths
+        saved_plots = []  # type: list[str]  # List to track all saved plot paths
 
         try:  # Attempt to generate all convergence plots
             n_gens = max(
@@ -6431,7 +6431,7 @@ def generate_multi_run_comparison_plots(
             os.makedirs(comparison_dir, exist_ok=True)  # Ensure directory exists
 
             base_dataset_name = safe_filename(os.path.splitext(os.path.basename(csv_path))[0])  # Sanitized dataset name
-            saved_plots = []  # List to track all saved plot paths
+            saved_plots = []  # type: list[str]  # List to track all saved plot paths
 
             all_runs_data = collect_all_runs_data(
                 results_dict, min_pop, max_pop
@@ -6950,7 +6950,7 @@ def compute_union_features_across_runs(runs_list):
     try:
         union_feats_local = []  # Default empty result if nothing to process
         if runs_list:  # Only attempt work when runs_list is truthy
-            union_set = set()  # Initialize an empty set to collect unique names
+            union_set = set()  # type: set[str]  # Collect unique feature names
             for r in runs_list:  # Iterate every run dict in the provided list
                 union_set.update(
                     r.get("best_features", []) or []
@@ -7089,7 +7089,7 @@ def extract_rfe_ranking(csv_path):
             f"{BackgroundColors.GREEN}Extracting RFE rankings from results file.{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        rfe_ranking = {}  # Dictionary to store feature names and their RFE rankings
+        rfe_ranking = {}  # type: dict[str, Any]  # Store feature names and their RFE rankings
         dir_path = os.path.dirname(csv_path)  # Directory that contains dataset
         rfe_export_cfg = CONFIG.get("rfe", {}).get("export", {})
         rfe_results_dir_raw = rfe_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "RFE")
@@ -7856,7 +7856,7 @@ def evaluate_final_on_test(model_local, X_test_selected_local, y_test):
     """
 
     try:
-        eval_m = None  # Initialize evaluation metrics as None
+        eval_m = None  # type: tuple[Any, ...] | None
         testing_time_local = None  # Initialize testing time as None
         try:  # Attempt to evaluate model on test set
             start_test_local = time.perf_counter()  # Record testing start time
@@ -8640,7 +8640,9 @@ def log_sweep_start(dataset_name, min_pop, max_pop, n_generations, runs):
 def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     global GA_ACTIVE_WORKERS, GA_COORDINATOR_BUDGET
     GA_COORDINATOR_BUDGET = None
-    results = {p: {"runs": [], "avg_metrics": None, "common_features": set()} for p in range(min_pop, max_pop + 1)}
+    results = {
+        p: {"runs": [], "avg_metrics": None, "common_features": set()} for p in range(min_pop, max_pop + 1)
+    }  # type: dict[int, dict[str, Any]]
     with global_state_lock:
         requested = CPU_PROCESSES
     available = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
@@ -8706,7 +8708,7 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
                 shared_splits,
                 quotas,
             ),
-        )
+        )  # type: Any
     except BaseException:
         if manager is not None:
             manager.shutdown()

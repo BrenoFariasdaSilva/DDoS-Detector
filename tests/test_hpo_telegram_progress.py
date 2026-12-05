@@ -1,5 +1,7 @@
 """Offline coverage of HPO progress, durable caching and Telegram formatting."""
 
+from typing import Any
+
 import json
 import threading
 
@@ -40,7 +42,7 @@ def test_shared_settings():
 
 
 def test_resume_thresholds_and_no_duplicate_milestones():
-    messages = []
+    messages: list[Any] = []
     observer = SearchNotifier(messages.append, "LATAM | full | Random Forest", 10)
     observer(SearchProgress("recovered", 24, 100, 0))
     for count in (25, 29, 30, 30, 31, 65, 66, 100):
@@ -56,7 +58,7 @@ def test_resume_thresholds_and_no_duplicate_milestones():
 
 
 def test_zero_progress_keeps_lifecycle_and_reuse():
-    messages = []
+    messages: list[Any] = []
     observer = SearchNotifier(messages.append, "fixture", 0)
     observer(SearchProgress("recovered", 1, 2, 0))
     observer(SearchProgress("durable", 2, 2, 1))
@@ -112,7 +114,7 @@ def test_real_search_events_are_coordinator_owned_and_durable(search_args, paral
         records = list(cache.glob("*/[0-9]*.json"))
         events.append((event, threading.get_ident(), len(records)))
 
-    log = []
+    log: list[Any] = []
     kwargs = dict(n_jobs=2, parallel_trials=parallel, progress=log.append)
     row = run_search(*search_args, progress_callback=observe, **kwargs)
     assert [e.phase for e, _, _ in events] == ["recovered", "durable", "durable", "refit"]
@@ -147,7 +149,7 @@ def test_observer_exception_does_not_change_result(search_args):
 def test_failed_trial_never_announces_refit_or_publication(search_args):
     args = list(search_args)
     args[4] = [{"max_depth": -1}, {"max_depth": 2}]
-    events = []
+    events: list[Any] = []
     with pytest.raises(RuntimeError, match="failed trials"):
         run_search(*args, progress=lambda _: None, progress_callback=events.append)
     assert [event.phase for event in events] == ["recovered", "durable"]

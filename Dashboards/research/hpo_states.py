@@ -14,9 +14,9 @@ def trial_state_analyses(frame, raw=None):
             "scheduled_evaluations",
         )
         counts = [raw.get(key) for key in keys]
-        if not all(type(count) is int and count >= 0 for count in counts) or sum(counts) != raw.get(
-            "total_grid_combinations"
-        ):
+        if not all(type(count) is int and count >= 0 for count in counts) or sum(
+            count for count in counts if isinstance(count, int)
+        ) != raw.get("total_grid_combinations"):
             return []
         return [
             Analysis(

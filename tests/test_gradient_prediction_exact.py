@@ -1,3 +1,6 @@
+from typing import Any
+
+from typing import Literal
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +18,13 @@ from utils.stacking.gradient_prediction import predict_gradient_bounded, gradien
 
 class GradientPredictionTests(unittest.TestCase):
     def test_exact_outputs_across_fit_variants(self):
-        for n_classes, loss in [(2, 'log_loss'), (2, 'exponential'), (3, 'log_loss')]:
+        loss: Literal["log_loss", "exponential"]
+        cases: list[tuple[int, Literal['log_loss', 'exponential']]] = [
+            (2, 'log_loss'),
+            (2, 'exponential'),
+            (3, 'log_loss'),
+        ]
+        for n_classes, loss in cases:
             for seed in (3, 18):
                 for subsample, early_stop in [(1.0, None), (0.7, 2)]:
                     with self.subTest(n_classes=n_classes, loss=loss, seed=seed, subsample=subsample):
@@ -66,6 +75,7 @@ class GradientPredictionTests(unittest.TestCase):
 
     def test_fallback_and_config(self):
         X, y = make_classification(n_samples=80, random_state=5)
+        data: Any
         for m, data in [
             (GradientBoostingClassifier(n_estimators=3, init=DummyClassifier()), X),
             (GradientBoostingClassifier(n_estimators=3), pd.DataFrame(X, columns=[str(i) for i in range(X.shape[1])])),

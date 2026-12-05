@@ -11,7 +11,7 @@ class IdentityTransformer:
 
 def test_support_cache_multiblock_ties_and_old_pickle():
     scaler = wg.ClassConditionalFlowScaler(['Total Fwd Packets'])
-    scaler.transformers = {0: IdentityTransformer(), 1: IdentityTransformer()}
+    setattr(scaler, "transformers", {0: IdentityTransformer(), 1: IdentityTransformer()})
     scaler.model_feature_dim = 1
     scaler.numeric_indices = [0]
     scaler.discrete_support = {0: {0: np.array([4.0, 0.0, 2.0, 2.0, -1.0, np.nan])}, 1: {0: np.array([1.0, 3.0])}}

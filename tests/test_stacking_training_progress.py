@@ -1,3 +1,5 @@
+from typing import Any
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -136,6 +138,10 @@ class FailingEstimator(SleepingEstimator):  # Simulate one unsupported failing e
 class TrainingProgressTests(unittest.TestCase):  # Group deterministic training progress behavior
     """Verify callbacks, heartbeats, phases, results, and serialization."""
 
+    X_train: np.ndarray
+    y_train: np.ndarray
+    fast_config: dict[str, Any]
+
     @classmethod
     def setUpClass(cls):  # Build one small deterministic dataset for the suite
         """
@@ -192,7 +198,7 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
         :return: None.
         """
 
-        prediction_input = self.X_train
+        prediction_input: np.ndarray | pd.DataFrame = self.X_train
 
         if isinstance(baseline, lgb.LGBMClassifier):
             np.testing.assert_array_equal(

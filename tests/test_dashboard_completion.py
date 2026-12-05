@@ -1,5 +1,7 @@
 """Regression tests for remaining scientific analytics."""
 
+from typing import Any
+
 
 def test_verified_manifest_never_returns_unchecked_bytes(monkeypatch, tmp_path):
     import Dashboards.provenance as provenance
@@ -366,7 +368,7 @@ def test_wgan_quantile_and_generation_evidence():
     import pandas as pd
     from Dashboards.research.wgan_distribution import distribution_analyses
 
-    report = {
+    report: dict[str, Any] = {
         "classes": [
             {
                 "class": "A",
@@ -526,7 +528,7 @@ def test_bounded_synthetic_output_and_fresh_evaluation_observations(tmp_path):
         "classifier_name": "RF",
         "hyperparameters_enabled": False,
     }
-    payload = {
+    payload: dict[Any, Any] = {
         "cache_ref_file": "D.csv",
         "config": {},
         "execution_mode": "separate_files",
@@ -673,7 +675,7 @@ def test_native_optuna_distribution_export_and_fanova(tmp_path):
     from Dashboards.research.fanova import fanova_analyses
 
     study = optuna.create_study(direction="maximize")
-    distributions = {
+    distributions: dict[str, optuna.distributions.BaseDistribution] = {
         "x": optuna.distributions.IntDistribution(0, 4),
         "y": optuna.distributions.IntDistribution(0, 4),
     }
@@ -781,7 +783,7 @@ def test_workspace_restore_survives_widget_cleanup_and_revalidates():
 
     pages = ["Overview", "Data Sources"]
     datasets = ["All datasets", "Example"]
-    state = {}
+    state: dict[Any, Any] = {}
     prepare_workspace_state(state, pages, datasets)
     payload = {
         "kind": "restore",
@@ -807,7 +809,7 @@ def test_workspace_pending_restore_does_not_overwrite_user_action():
 
     pages = ["Overview", "Data Sources"]
     datasets = ["All datasets", "Example"]
-    state = {"workspace_page": "Overview", "workspace_dataset": "All datasets"}
+    state: dict[str, Any] = {"workspace_page": "Overview", "workspace_dataset": "All datasets"}
     assert stage_workspace_restore(
         state,
         {"kind": "restore", "preferences": {"workspace_dataset": "Example"}},

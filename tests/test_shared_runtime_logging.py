@@ -1,5 +1,7 @@
 """Regression tests for shared logging behavior."""
 
+from typing import Any
+
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -22,7 +24,7 @@ from utils.runtime_logging import emit_verbose, redirect_streams
     ],
 )
 def test_verbose(verbose, yes, no, truthy, expected):
-    seen = []
+    seen: list[Any] = []
     emit_verbose(verbose, yes, no, seen.append, truthy_messages=truthy)
     assert seen == expected
 

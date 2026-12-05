@@ -4,6 +4,8 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from typing import Any
+
 
 def compute_confusion_rates(cm, *, _runtime):
     """
@@ -285,7 +287,7 @@ def evaluate_single_combination(
                     {"f1_score": 0.0}, "no_valid_folds", 0, total_folds
                 )  # Preserve fallback score
             else:
-                aggregated = {}  # Initialize aggregated metrics dictionary across all valid folds
+                aggregated: dict[Any, Any] = {}  # Initialize aggregated metrics dictionary across all valid folds
                 keys_all = set().union(
                     *(d.keys() for d in fold_metrics_list)
                 )  # Collect the union of all metric keys present across folds

@@ -1,5 +1,7 @@
 """Exact two-objective non-dominance in comparable cohorts."""
 
+from typing import Any
+
 import math
 from itertools import groupby
 
@@ -31,7 +33,7 @@ def nondominated(cost, quality):
 
 def pareto_analyses(frame, raw=None):
     """Compute frontiers only within a framework-defined classifier cohort."""
-    groups = {}
+    groups: dict[Any, Any] = {}
     for row in canonical_observations(frame):
         key = stats.factor_key(row, "Classifiers")
         if key is not None:

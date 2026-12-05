@@ -5,6 +5,8 @@ Source mode uses the real CSV preprocessing and balanced sampler. Fixture mode
 is deliberately small and is not a substitute for LATAM or production GPUs.
 """
 
+from typing import TYPE_CHECKING
+
 import argparse
 import copy
 import gc
@@ -22,6 +24,13 @@ import time
 from contextlib import ExitStack, contextmanager, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    import numpy as np
+    import pandas as pd
+    import psutil
+    import torch
+    import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,6 +51,7 @@ LATAM = 'TotPkts TotBytes Seq Dur Mean Sum Min Max SrcPkts DstPkts SrcBytes DstB
 
 def load_module(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -307,7 +317,7 @@ def train_trial(module, ns, source, work, flags, seed, trace_inputs=False, profi
         G, D, optD, optG, scaler, _, _, _, _, history = models
         if ns.target_latam and not (isinstance(G, torch.nn.DataParallel) and isinstance(D, torch.nn.DataParallel)):
             raise ValueError('Target requires two-device DataParallel for both models')
-        initial = (
+        initial: tuple | None = (
             copy.deepcopy(G.state_dict()),
             copy.deepcopy(D.state_dict()),
             copy.deepcopy(optG.state_dict()),
@@ -337,6 +347,7 @@ def train_trial(module, ns, source, work, flags, seed, trace_inputs=False, profi
             )
 
         if ns.warmup:
+            assert initial is not None
             run(min(ns.warmup, len(loader)), 0, 0)
             G.load_state_dict(initial[0])
             D.load_state_dict(initial[1])

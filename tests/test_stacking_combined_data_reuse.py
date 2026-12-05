@@ -1,5 +1,7 @@
 """Regression coverage for lossless combined population and split reuse."""
 
+from typing import Any
+
 import copy
 from collections import Counter
 from contextlib import ExitStack
@@ -18,6 +20,11 @@ from sklearn.neighbors import NearestCentroid
 import stacking
 from utils.stacking.combined_data import CombinedDatasetSession, CombinedRunSplits, source_signatures
 from utils.stacking.disk_arrays import DiskSyntheticSource, close_matrix
+
+
+def _record(events, value, result):
+    events.extend(value)
+    return result()
 
 
 class CombinedReuseTests(unittest.TestCase):
@@ -232,7 +239,7 @@ class CombinedReuseTests(unittest.TestCase):
         key = stacking.build_resume_cache_key(*args, False)
         cache = {key: {'n_features': 2, 'features_list': ['a', 'b'], 'n_samples_train': 81, 'n_samples_test': 19}}
         progress = mock.Mock()
-        results = {}
+        results: dict[Any, Any] = {}
         with mock.patch('builtins.print') as output:
             recovered, counter = stacking.recover_cached_individual_classifier_result(
                 cache,
@@ -257,6 +264,8 @@ class CombinedReuseTests(unittest.TestCase):
         self.assertIn('ordered feature names:', text)
 
     def test_real_grid_reads_once_and_matches_previous_results(self):
+        paths: list[Any]
+        aug_paths: list[Any]
         paths, aug_paths = [], []
         for i in range(2):
             for target, seed, prefix in ((paths, 10 + i, 'original'), (aug_paths, 20 + i, 'augmented')):
@@ -277,7 +286,7 @@ class CombinedReuseTests(unittest.TestCase):
             config = copy.deepcopy(cfg)
             config['stacking']['memory_management']['reuse_combined_preprocessing'] = reuse
             config['stacking']['results_dir'] = name
-            outputs = []
+            outputs: list[dict[str, Any]] = []
             with ExitStack() as mocks:
 
                 def patch(name, **kw):
@@ -299,7 +308,7 @@ class CombinedReuseTests(unittest.TestCase):
                 patch('persist_per_run_confusion_matrix_artifacts_safely', return_value='fixture-matrix')
                 patch(
                     'save_combined_files_results_to_csv',
-                    side_effect=lambda ref, rows, **kw: outputs.extend(copy.deepcopy(rows)) or self.root,
+                    side_effect=lambda ref, rows, **kw: _record(outputs, copy.deepcopy(rows), lambda: self.root),
                 )
                 patch('save_combined_files_augmentation_comparison')
                 patch('remove_cache_file')

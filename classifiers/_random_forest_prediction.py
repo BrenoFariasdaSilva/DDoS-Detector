@@ -4,6 +4,10 @@ Each worker calls the unchanged public estimator API with n_jobs=1 on disjoint
 rows. No tree-parallel floating-point reduction, model mutation, or new process.
 """
 
+from typing import cast
+
+from contextlib import AbstractContextManager
+
 from concurrent.futures import ThreadPoolExecutor
 import json
 import multiprocessing
@@ -125,7 +129,7 @@ def _predict_rows(model, X, method, cancellation_check, workers):
 
     def block(start):
         # sklearn's configuration is thread-local; preserve caller settings.
-        with sklearn.config_context(**sklearn_config):
+        with cast(AbstractContextManager, sklearn.config_context(**sklearn_config)):
             return original(X[start : start + _BLOCK_ROWS])
 
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='rf-predict') as pool:

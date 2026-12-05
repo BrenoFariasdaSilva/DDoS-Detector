@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Paired exact training benchmark; isolated synthetic or trusted NPZ data."""
 
+from typing import Any
+
 import argparse
 import json
 from pathlib import Path
@@ -28,6 +30,7 @@ from utils.stacking.gradient_training import (  # noqa: E402 - CLI/path bootstra
 
 def run_fit(X, y, weights, params, workers, *, evidence=False):
     model = GradientBoostingClassifier(**params)
+    audit: list[Any]
     stages, audit = [], []
 
     def monitor(i, estimator, local):
@@ -120,6 +123,7 @@ def main():
         for rep in range(args.reps):
             for workers in ((1, args.workers) if rep % 2 == 0 else (args.workers, 1)):
                 (model, _, audit), timing = timed(lambda: run_fit(X, y, weights, params, workers))
+                assert reference is not None
                 if signature(model, T, labels) != reference[0]:
                     raise AssertionError('timed fit differs')
                 if workers != 1 and not all(a['workers'] > 1 for a in audit):

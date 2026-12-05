@@ -1,5 +1,7 @@
 """Render explicitly persisted correlation matrices with collapse semantics."""
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
@@ -8,7 +10,7 @@ from Dashboards.research.contracts import Analysis
 
 def correlation_analyses(frame, raw=None):
     """Require matching finite symmetric matrices and unique feature names."""
-    output = []
+    output: list[Any] = []
     if not isinstance(raw, dict) or not isinstance(raw.get("classes"), list):
         return output
     for index, record in enumerate(raw["classes"]):

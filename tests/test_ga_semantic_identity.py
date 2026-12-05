@@ -1,5 +1,7 @@
 """Versioned GA identity and raw-source recovery contracts."""
 
+from typing import Any
+
 import ast
 import hashlib
 import io
@@ -67,6 +69,7 @@ def test_raw_migration_recovers_rows_states_and_survives_interruption(tmp_path):
     store.close()
     rng = random.Random(73).getstate()
     numpy_rng = np.random.RandomState(73).get_state()
+    assert isinstance(numpy_rng, tuple)
     history = {key: [0.7, 0.75] for key in ga_execution.HISTORY_KEYS}
     history["best_f1"][0] = np.nan
     generation = {
@@ -77,7 +80,7 @@ def test_raw_migration_recovers_rows_states_and_survives_interruption(tmp_path):
         "numpy_state": numpy_rng,
         "history": history,
     }
-    complete = {
+    complete: dict[Any, Any] = {
         "gens_ran": 4,
         "best_ind": [1, 0],
         "metrics": metrics,
@@ -452,3 +455,17 @@ def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candi
         assert "Migrated 1 cached masks and 0 checkpoints from raw-v3" in output
         assert "Starting a fresh fitness cache" not in output
         assert old_path.read_bytes() == original
+
+
+@pytest.mark.parametrize("index", [0, 2])
+def test_typing_compatibility_map_rejects_changed_computation(index):
+    sources = [Path(name).read_text(encoding="utf-8") for name in GA_SOURCE_NAMES]
+    assert semantic_sources(sources) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    original = sources[index]
+    sources[index] = (
+        original.replace('parallel_backend)("threading")', 'parallel_backend)("loky")')
+        if index == 0
+        else original.replace("parallel_backend)('threading')", "parallel_backend)('loky')")
+    )
+    assert sources[index] != original
+    assert semantic_sources(sources) != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS

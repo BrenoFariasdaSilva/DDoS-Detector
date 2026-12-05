@@ -1,5 +1,7 @@
 """Optional, throttled NVIDIA device-wide telemetry in the independent watcher."""
 
+from typing import Any
+
 import csv
 import math
 import os
@@ -20,7 +22,7 @@ FIELDS = (
 
 def parse_device_samples(text):
     """Parse explicit nvidia-smi readings, leaving unsupported values absent."""
-    records = []
+    records: list[Any] = []
     seen = set()
     for row in csv.reader(text.splitlines()):
         if len(row) != len(FIELDS) or len(records) >= 64:
@@ -29,7 +31,7 @@ def parse_device_samples(text):
         if not index.isdigit() or not uuid or uuid in seen:
             raise ValueError("Invalid or duplicate GPU identity")
         seen.add(uuid)
-        record = {"device_index": int(index), "device_uuid": uuid}
+        record: dict[str, Any] = {"device_index": int(index), "device_uuid": uuid}
         for key, raw in (
             ("gpu_utilization_percent", utilization),
             ("memory_used_mib", used),

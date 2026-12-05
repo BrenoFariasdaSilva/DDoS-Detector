@@ -4,6 +4,8 @@ No estimator monkeypatches, training-data copies or cache writes. The detailed
 profiler is diagnostic only; benchmark normal fits without it.
 """
 
+from typing import Any
+
 import cProfile
 import datetime
 import json
@@ -53,13 +55,13 @@ def resource_snapshot(full=False):
         "minor_faults": usage.ru_minflt if usage is not None else None,
         "peak_rss_native_units": usage.ru_maxrss if usage is not None else None,
         "swap": _safe(lambda: psutil.swap_memory()._asdict()),
-        "disk_io": _safe(lambda: psutil.disk_io_counters()._asdict()),
-        "process_io": _safe(lambda: process.io_counters()._asdict()),
+        "disk_io": _safe(lambda: getattr(psutil.disk_io_counters(), "_asdict")()),
+        "process_io": _safe(lambda: getattr(process, "io_counters")()._asdict()),
     }
     if full:
         out.update(
             memory_full=_safe(lambda: process.memory_full_info()._asdict()),
-            affinity=_safe(lambda: process.cpu_affinity()),
+            affinity=_safe(lambda: getattr(process, "cpu_affinity")()),
             threadpools=_safe(threadpool_info),
             cgroup_memory_max=_safe(lambda: Path('/sys/fs/cgroup/memory.max').read_text().strip()),
             cgroup_memory_current=_safe(lambda: Path('/sys/fs/cgroup/memory.current').read_text().strip()),
@@ -70,7 +72,7 @@ def resource_snapshot(full=False):
 
 def _class_counts(y):
     # Chunked diagnostics; avoid sorting/copying a complete large label vector.
-    result = {}
+    result: dict[Any, Any] = {}
     for start in range(0, len(y), 100_000):
         block = y.iloc[start : start + 100_000] if hasattr(y, 'iloc') else y[start : start + 100_000]
         values, counts = np.unique(np.asarray(block), return_counts=True)
@@ -85,11 +87,11 @@ def _profile_rows(profiler):
     return [
         {
             "function": str(key),
-            "calls": stats.stats[key][1],
-            "self_seconds": stats.stats[key][2],
-            "cumulative_seconds": stats.stats[key][3],
+            "calls": getattr(stats, "stats")[key][1],
+            "self_seconds": getattr(stats, "stats")[key][2],
+            "cumulative_seconds": getattr(stats, "stats")[key][3],
         }
-        for key in stats.fcn_list[:60]
+        for key in getattr(stats, "fcn_list")[:60]
     ]
 
 

@@ -7,6 +7,8 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from typing import Any
+
 
 def fit_classifier_with_progress(
     model,
@@ -80,7 +82,9 @@ def fit_classifier_with_progress(
             "callbacks"
         )  # Preserve the estimator's existing public callbacks exactly.
 
-        class CancellableXGBoostProgressCallback(_runtime.XGBoostProgressCallback):
+        callback_base: type = _runtime.XGBoostProgressCallback
+
+        class CancellableXGBoostProgressCallback(callback_base):
             def after_iteration(self, model, epoch, evals_log):
                 raise_if_cancelled()
                 return super().after_iteration(model, epoch, evals_log)
@@ -134,8 +138,12 @@ def fit_classifier_with_progress(
                 environment.iteration - environment.begin_iteration + 1
             )  # Convert the public iteration index into completed iterations.
 
-        report_lightgbm_iteration.order = 0  # Run non-mutating progress before callbacks that may stop training.
-        report_lightgbm_iteration.before_iteration = False  # Report only after a boosting iteration completes.
+        setattr(
+            report_lightgbm_iteration, "order", 0
+        )  # Run non-mutating progress before callbacks that may stop training.
+        setattr(
+            report_lightgbm_iteration, "before_iteration", False
+        )  # Report only after a boosting iteration completes.
         options["callbacks"] = [
             report_lightgbm_iteration
         ] + existing_callbacks  # Preserve existing callbacks after the temporary progress callback.
@@ -200,7 +208,7 @@ def fit_classifier_with_progress(
             "hyperparameters_enabled": hyperparameters_enabled,
             "combination_index": local_combination_index,
         }
-        training_audit = [] if profile_cfg.get("training_workers", "auto") not in (0, 1) else None
+        training_audit: list[Any] | None = [] if profile_cfg.get("training_workers", "auto") not in (0, 1) else None
         with progress:  # Scope callback timing to the original blocking fit.
 
             def fit_with_profile(estimator, X, y, fit_options):
@@ -220,7 +228,7 @@ def fit_classifier_with_progress(
             )
         try:
             if training_audit is not None:
-                counts = {}
+                counts: dict[Any, Any] = {}
                 for event in training_audit:
                     key = (event["workers"], event["reason"])
                     counts[key] = counts.get(key, 0) + 1
@@ -911,7 +919,7 @@ def run_individual_classifiers_for_feature_set(
             f"{data_source_label} - {name} (Individual)"
         )  # Update progress bar description for individual model evaluations
 
-        results_dict = {}  # Accumulate result entries for this feature set
+        results_dict: dict[Any, Any] = {}  # Accumulate result entries for this feature set
         X_train_values = (
             X_train_df.to_numpy(copy=False) if hasattr(X_train_df, "to_numpy") else _runtime.np.asarray(X_train_df)
         )  # Reuse one no-copy train array view for all classifiers in this feature set
@@ -1248,7 +1256,7 @@ def run_individual_classifiers_for_feature_set(
             _runtime.write_memory_phase_event(
                 "before_classifier_fit", config=config, **phase_metadata, event_outcome="starting"
             )  # Publish classifier fit start
-            training_ram_stats = {}  # Hold RAM statistics for this classifier fit only.
+            training_ram_stats: dict[Any, Any] | None = {}  # Hold RAM statistics for this classifier fit only.
 
             metrics = _runtime.evaluate_individual_classifier(
                 active_model,  # Use the fitted clone for this atomic classifier.
@@ -1720,7 +1728,7 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.write_memory_phase_event(
             "before_classifier_fit", config=config, **phase_metadata, event_outcome="starting"
         )  # Publish stacking fit start
-        stacking_ram_stats = {}  # Hold RAM statistics for this stacking fit only.
+        stacking_ram_stats: dict[Any, Any] | None = {}  # Hold RAM statistics for this stacking fit only.
         training_eta_callback = _runtime.cast(
             _runtime.Optional[_runtime.Callable[[str, _runtime.Optional[float]], None]], None
         )  # Keep ordinary sequential stacking unchanged outside cached reruns.
@@ -2345,7 +2353,7 @@ def evaluate_feature_process_original_task(
         "total_combinations": task["total_combinations"],
         "sequence_metadata": sequence_metadata,
     }  # Build compact existing watcher metadata without matrices
-    training_ram_stats = {}  # Hold only this classifier's bounded RAM statistics
+    training_ram_stats: dict[Any, Any] | None = {}  # Hold only this classifier's bounded RAM statistics
 
     def active_workers_callback():
         return _runtime.format_active_workers_suffix(
@@ -2665,6 +2673,7 @@ def evaluate_feature_process_augmented_task(
             )
         else:
             batch_predictions = loaded_model.predict(model_batch)
+        assert y_predicted is not None
         y_predicted[start:end] = _runtime.np.asarray(
             batch_predictions, dtype=_runtime.np.int64
         )  # Preserve compact row-aligned output.
@@ -2680,7 +2689,7 @@ def evaluate_feature_process_augmented_task(
     _runtime.log_feature_process_combination(
         task, status_state, "Bounded transformation and prediction completed"
     )  # Confirm complete bounded inference before metrics
-    training_ram_stats = {}  # Hold the established loaded-model evaluation RAM record shape
+    training_ram_stats: dict[Any, Any] | None = {}  # Hold the established loaded-model evaluation RAM record shape
     _runtime.log_feature_process_combination(
         task, status_state, "Metrics started"
     )  # Announce persisted-model metrics after bounded prediction

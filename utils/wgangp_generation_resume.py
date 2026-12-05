@@ -5,6 +5,8 @@ contains its rows, canonical hashes, counters and post-block RNG state. Atomic
 rename makes a block either entirely committed or entirely absent.
 """
 
+from typing import Any
+
 import hashlib
 import json
 import math
@@ -72,14 +74,14 @@ def output_lock(path):
                 stream.flush()
             stream.seek(0)
             try:
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                getattr(msvcrt, "locking")(stream.fileno(), getattr(msvcrt, "LK_NBLCK"), 1)
             except OSError as exc:
                 raise RuntimeError(f'Generation already active for {path}') from exc
             try:
                 yield
             finally:
                 stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+                getattr(msvcrt, "locking")(stream.fileno(), getattr(msvcrt, "LK_UNLCK"), 1)
         else:
             import fcntl
 
@@ -135,7 +137,7 @@ class GenerationJournal:
         self.identity = identity_sha256(identity)
         output = Path(output).resolve()
         self.directory = output.parent / ('.' + output.name + '.generation-resume') / self.identity
-        self.seen = set()
+        self.seen: set[Any] = set()
         self.blocks = []
         self.state = None
         if not enabled:
@@ -206,6 +208,7 @@ class GenerationJournal:
             return pd.concat(self.blocks, ignore_index=True, copy=False)
         # Allocate the final float32 matrix just once; never hold every batch plus
         # a second concatenated copy in memory. Decoded production data is float32.
+        assert self.state is not None
         total = sum(self.state['counts'].values())
         values = np.empty((total, len(columns) - 1), dtype=np.float32)
         labels = np.empty(total, dtype=object)

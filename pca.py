@@ -118,8 +118,10 @@ from utils.process_name import (
     set_runtime_process_name,
 )  # Apply optional htop-visible process identities.
 
-
 # Macros:
+app_cfg: dict = {}
+
+
 class BackgroundColors:  # Colors for the terminal
     CYAN = "\033[96m"  # Cyan
     GREEN = "\033[92m"  # Green

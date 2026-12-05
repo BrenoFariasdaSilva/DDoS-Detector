@@ -1,5 +1,7 @@
 """Deduplicate explicitly identified conversion events across latest and history files."""
 
+from typing import Any
+
 import pandas as pd
 
 from Dashboards.research.converter import conversion_analyses
@@ -7,7 +9,7 @@ from Dashboards.research.converter import conversion_analyses
 
 def history_analyses(documents):
     """Reject conflicting event identities; legacy events lack a reliable deduplication key."""
-    events = {}
+    events: dict[Any, Any] = {}
     for document in documents:
         if not isinstance(document, dict) or document.get("schema_version") != 1:
             continue

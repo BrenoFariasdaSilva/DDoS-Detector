@@ -1,5 +1,7 @@
 """Matched complete-block classifier tests within producer-defined cohorts."""
 
+from typing import Any
+
 from collections import defaultdict
 from itertools import combinations
 
@@ -23,7 +25,7 @@ def friedman_analyses(frame, raw=None):
     output = []
     for index, rows in enumerate(cohorts.values(), 1):
         for metric in ("weighted_f1_score", "macro_f1_score", "accuracy"):
-            cells = defaultdict(dict)
+            cells: defaultdict[Any, Any] = defaultdict(dict)
             ambiguous = False
             for row in rows:
                 label = stats.level(row, "Classifiers")

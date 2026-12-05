@@ -61,7 +61,7 @@ def automatic_gradient_prediction_rows(model, X):
         )
     ):
         return 0
-    if type(model.init_) is DummyClassifier and model.init_.strategy != 'prior':
+    if type(model.init_) is DummyClassifier and getattr(model.init_, "strategy") != 'prior':
         return 0
     per_row = X.shape[1] * (X.dtype.itemsize + 4) + 32 * model.n_classes_ + 32
     limit = min(_AUTO_MAX_ROWS, _AUTO_WORKING_BYTES // max(1, per_row))
@@ -93,7 +93,10 @@ def predict_gradient_bounded(model, X, block_rows='auto', method='predict', *, c
         or hasattr(model, 'feature_names_in_')
         or not hasattr(model, 'estimators_')
         or X.shape[1] != getattr(model, 'n_features_in_', None)
-        or not (model.init is None or (isinstance(model.init, str) and model.init == 'zero'))
+        or not (
+            getattr(model, "init") is None
+            or (isinstance(getattr(model, "init"), str) and getattr(model, "init") == 'zero')
+        )
     ):
         return original(X)
     # Each public call validates its own input and preserves the exact tree order.

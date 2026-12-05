@@ -1,5 +1,9 @@
 """Regression tests for shared configuration primitives."""
 
+from typing import cast
+
+from typing import Any
+
 import pytest
 import yaml
 
@@ -31,14 +35,14 @@ def test_merge(copy_method):
     def merge(base, override):
         return cfg.merge_dicts(base, override, merge, copy_method=copy_method)
 
-    base = {"nested": {"a": 1, "b": 2}, "untouched": [3], "replace": {"x": 1}}
+    base: dict[str, Any] = {"nested": {"a": 1, "b": 2}, "untouched": [3], "replace": {"x": 1}}
     override = {"nested": {"b": 4}, "replace": None}
     result = merge(base, override)
     assert result == {"nested": {"a": 1, "b": 4}, "untouched": [3], "replace": None}
     assert result["untouched"] is base["untouched"]
     assert result["nested"] is not base["nested"]
     assert base["nested"]["b"] == 2
-    assert cfg.merge_dicts(base, None, merge, allow_empty_override=True) == base
+    assert cfg.merge_dicts(base, cast(Any, None), merge, allow_empty_override=True) == base
     with pytest.raises(AttributeError):
         merge(base, None)
 

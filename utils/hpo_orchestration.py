@@ -4,6 +4,8 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from typing import Any
+
 from utils.run_metadata import current_hardware
 
 
@@ -129,7 +131,7 @@ def run_optimization(*, _runtime):
                 )  # Verbose notice
                 continue  # Move to the next dirpath
 
-            dir_results_list = []  # Aggregate results for all CSVs in this dirpath
+            dir_results_list: list[Any] = []  # Aggregate results for all CSVs in this dirpath
 
             for csv_path in csv_files:  # Process each CSV file found in the current dirpath
                 _runtime.notify_hpo(f"Processing CSV file: {_runtime.os.path.basename(csv_path)}")

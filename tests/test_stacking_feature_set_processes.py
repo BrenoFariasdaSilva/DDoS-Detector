@@ -1,3 +1,5 @@
+from typing import Any
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
@@ -281,7 +283,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         optimized_models = {
             name: object() for name in SERVER_CLASSIFIER_NAMES
         }  # Provide this server's ordered optimized classifier identities
-        hp_runs = [
+        hp_runs: list[Any] = [
             (False, default_models, {}),
             (True, optimized_models, {}),
         ]  # Preserve default-first hyperparameter mode order
@@ -411,7 +413,10 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         augmentation_modes = [None, 0.25, 0.50, 0.75, 1.00]  # Build original plus four enabled augmentation ratios
         full_models = {name: object() for name in SERVER_CLASSIFIER_NAMES}  # Build one enabled-classifier mapping
         reduced_models = dict(list(full_models.items())[:-1])  # Build a scenario with one classifier disabled
-        full_hp_runs = [(False, full_models, {}), (True, full_models, {})]  # Build default and optimized modes
+        full_hp_runs: list[Any] = [
+            (False, full_models, {}),
+            (True, full_models, {}),
+        ]  # Build default and optimized modes
         reduced_hp_runs = [
             (enabled, reduced_models, params) for enabled, _, params in full_hp_runs
         ]  # Disable one classifier across active HP modes
@@ -542,7 +547,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         self.assertEqual(
             reconstructed, evaluation_plan
         )  # Require unchanged HP, testing, ratio, feature, and classifier ordering
-        partitioned_ids = []  # Accumulate feature-local partition identities
+        partitioned_ids: list[Any] = []  # Accumulate feature-local partition identities
         for feature_set in FEATURE_SET_NAMES:  # Inspect each feature-local queue independently
             local_tasks = [
                 task for task in tasks if task["feature_set"] == feature_set
@@ -753,13 +758,13 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         augmented_models = {
             augmented_task["hyperparameters_enabled"]: {augmented_task["classifier_name"]: object()}
         }  # Provide one process-local estimator identity
-        augmented_resources = {
+        augmented_resources: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
             "cache_dict": {},
         }  # Start without any loaded data
-        augmented_queue = queue.Queue()  # Capture only small lifecycle messages
+        augmented_queue: queue.Queue[Any] = queue.Queue()  # Capture only small lifecycle messages
         augmented_lock = mock.Mock()  # Observe exact reservation release
         with (
             mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=augmented_lock),
@@ -793,13 +798,13 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         original_models = {
             original_task["hyperparameters_enabled"]: {original_task["classifier_name"]: object()}
         }  # Provide one process-local estimator identity
-        original_resources = {
+        original_resources: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
             "cache_dict": {},
         }  # Start without any data resource
-        original_queue = queue.Queue()  # Capture small original-task lifecycle messages
+        original_queue: queue.Queue[Any] = queue.Queue()  # Capture small original-task lifecycle messages
         original_lock = mock.Mock()  # Observe original combination reservation release
         prepared_original = {
             "X_train": np.ones((2, 1), dtype=np.float64)
@@ -841,7 +846,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         cached_state = stacking.create_feature_process_status(
             mp.get_context("spawn"), [original_task], {"Full Features": [original_task]}
         )  # Initialize final-cache recovery as pending work
-        cached_resources = {
+        cached_resources: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
@@ -874,7 +879,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         original_state = stacking.create_feature_process_status(
             mp.get_context("spawn"), [original_task], {"Full Features": [original_task]}
         )  # Initialize one pending original Full task
-        original_resources = {
+        original_resources: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
@@ -906,7 +911,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         augmented_state = stacking.create_feature_process_status(
             mp.get_context("spawn"), [augmented_task], {"Full Features": [augmented_task]}
         )  # Initialize one pending augmented Full task
-        augmented_resources = {
+        augmented_resources: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
@@ -983,13 +988,13 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         model_maps = {
             task["hyperparameters_enabled"]: {task["classifier_name"]: object()} for task in ratio_tasks
         }  # Provide process-local prototypes for both tasks
-        resource_state = {
+        resource_state: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
             "cache_dict": {},
         }  # Start with no active ratio
-        status_queue = queue.Queue()  # Capture only small lifecycle messages
+        status_queue: queue.Queue[Any] = queue.Queue()  # Capture only small lifecycle messages
         first_ratio = {
             "ratio": 0.25,
             "X_raw": np.ones((1, 1)),
@@ -1758,8 +1763,8 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             y_original[train_positions]
         )  # Fit label identity on original training labels only
         scaler = StandardScaler().fit(X_original[train_positions])  # Fit scaling on original training rows only
-        y_train_reference = label_encoder.transform(
-            y_original[train_positions]
+        y_train_reference = np.asarray(
+            label_encoder.transform(y_original[train_positions])
         )  # Encode original training labels for the reference
         y_test_reference = label_encoder.transform(
             y_original[test_positions]
@@ -1773,7 +1778,10 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         test_reference = reference_pca.transform(
             scaler.transform(X_original[test_positions])
         )  # Project original testing rows with the reference
-        tolerance = {"rtol": 1e-8, "atol": 1e-8}  # Allow only floating-point roundoff between equivalent PCA fits
+        tolerance: dict[str, Any] = {
+            "rtol": 1e-8,
+            "atol": 1e-8,
+        }  # Allow only floating-point roundoff between equivalent PCA fits
         models = {
             "Random Forest": stacking.RandomForestClassifier(n_estimators=3, random_state=0)
         }  # Provide one unfitted classifier prototype for the sequential plan
@@ -1995,7 +2003,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             False: {task["classifier_name"]: model_prototype},
             True: {},
         }  # Preserve the task's hyperparameter and classifier lookup identity
-        resource_state = {
+        resource_state: dict[Any, Any] = {
             "original_resources": None,
             "ratio_data": None,
             "active_ratio": None,
@@ -2005,7 +2013,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         status_state = stacking.create_feature_process_status(
             mp.get_context("spawn"), [task], pending
         )  # Build production synchronized lifecycle counters
-        status_queue = queue.Queue()  # Capture the small progress record locally
+        status_queue: queue.Queue[Any] = queue.Queue()  # Capture the small progress record locally
         combination_lock = mock.Mock()  # Observe complete reservation release after persistence
         shared_ratio = {
             "ratio": task["augmentation_ratio"],
@@ -2373,8 +2381,8 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             self.assertIn(
                 "Injected PCA Components failure", reported_failure["traceback"]
             )  # Require the traceback to describe the injected child exception
-            failure_status = (
-                raised.exception.status_snapshot
+            failure_status = getattr(
+                raised.exception, "status_snapshot"
             )  # Read reconciled counters attached to the surfaced child exception
             self.assertEqual(
                 failure_status["global"]["failed"], 1
@@ -2424,7 +2432,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
                     process_context=mp.get_context("spawn"),
                     process_target=run_feature_process_probe,
                 )  # Exercise generic failure termination and joining
-            failure_status = raised.exception.status_snapshot  # Read reconciled process-safe status
+            failure_status = getattr(raised.exception, "status_snapshot")  # Read reconciled process-safe status
             self.assertEqual(
                 failure_status["features"]["Full Features"]["failed"], 1
             )  # Count failed Full task without completion

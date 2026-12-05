@@ -1,5 +1,7 @@
 """Real sklearn tests for opt-in GA compute primitives."""
 
+from typing import Any
+
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import tempfile
@@ -140,7 +142,7 @@ class HybridIdentityTests(unittest.TestCase):
                 verified_hybrid_sources(root)
 
     def test_tail_quotas_increase_at_boundary(self):
-        quotas = {}
+        quotas: dict[Any, Any] = {}
         gate = threading.Event()
         events = []
 
@@ -173,7 +175,7 @@ class HybridIdentityTests(unittest.TestCase):
         fit_with_reserved_jobs(b, X, y, 4)
         self.assertEqual(a.get_params(), b.get_params())
         for left, right in zip(a.estimators_, b.estimators_):
-            self.assertEqual(left.random_state, right.random_state)
+            self.assertEqual(left.get_params()['random_state'], right.get_params()['random_state'])
             for name in (
                 'children_left',
                 'children_right',
@@ -195,7 +197,7 @@ class HybridIdentityTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / 'checkpoint_gen.pkl'
-            checkpoint = dict(
+            checkpoint: dict[str, Any] = dict(
                 gen=0,
                 population=[([1, 0], ()), ([0, 1], ())],
                 hof=None,

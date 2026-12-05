@@ -87,7 +87,7 @@ def resolve_model_class_count(model):
             return int(classes_array.shape[0])  # Return the exact fitted class count.
     n_classes = getattr(model, "n_classes_", None)  # Fall back to estimators such as XGBoost that expose n_classes_.
     if n_classes is not None and np.isscalar(n_classes):  # Accept only a single unambiguous class count.
-        return int(n_classes)  # Return the estimator-provided class count.
+        return int(np.asarray(n_classes).item())  # Return the estimator-provided class count.
     return None  # Leave multi-target or opaque estimator output counts unresolved.
 
 

@@ -1,5 +1,7 @@
 """Validated HPO-to-stacking selection and explicit parameter transfer."""
 
+from typing import Any
+
 import json
 import math
 from pathlib import Path
@@ -110,7 +112,9 @@ def read_legacy_rows(file, config, match_dataset):
     keys = frame['model'].map(lambda value: ''.join(c for c in value.lower() if c.isalnum()))
     if (keys == '').any() or keys.duplicated().any():
         raise ValueError('Ambiguous legacy HPO results; refusing model-only overwrite')
-    return path, frame.to_dict('records'), MODE[next(iter(strategies))]
+    strategy = next(iter(strategies))
+    assert strategy is not None
+    return path, frame.to_dict('records'), MODE[strategy]
 
 
 def legacy_context(file, config, sources):
@@ -151,6 +155,10 @@ def transferable_parameters(params, width):
 
 
 def scope_legacy_models(features_by_mode, models, params, sources):
+    scoped_models: dict[Any, Any]
+    scoped_params: dict[Any, Any]
+    timing: dict[Any, Any]
+    scoped_sources: dict[Any, Any]
     scoped_models, scoped_params, timing, scoped_sources = {}, {}, {}, {}
     for target, names in features_by_mode.items():
         if not names:
@@ -272,8 +280,12 @@ def select_scoped_rows(file, frame, feature_names, features_by_mode, rows, confi
         '/'.join(parts[parts.index('Datasets') + 1 :]) if 'Datasets' in parts else '/'.join(parts[-2:])
     )
     allowed = config.get('stacking', {}).get('hpo_experiment_ids', [])
+    scoped_models: dict[Any, Any]
+    scoped_params: dict[Any, Any]
+    timing: dict[Any, Any]
+    ids: dict[Any, Any]
     scoped_models, scoped_params, timing, ids = {}, {}, {}, {}
-    candidates = {}
+    candidates: dict[Any, Any] = {}
     # Stacking can retain metadata or columns constant on the outer train.
     # Derive the HPO predictor schema from the same cleaned population without
     # copying the entire training matrix; verify it once for every source row.

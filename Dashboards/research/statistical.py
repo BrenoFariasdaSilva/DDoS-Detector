@@ -70,9 +70,9 @@ def paired_tests(pairs, metric="weighted_f1_score"):
                 "wilcoxon_p": w_p,
             }
         )
-    for key in ("paired_t_p", "wilcoxon_p"):
-        for row, adjusted in zip(result, holm([row[key] for row in result])):
-            row[f"{key}_holm"] = adjusted
+    for p_key in ("paired_t_p", "wilcoxon_p"):
+        for row, adjusted in zip(result, holm([row[p_key] for row in result])):
+            row[f"{p_key}_holm"] = adjusted
     return pd.DataFrame(result)
 
 

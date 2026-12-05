@@ -60,6 +60,7 @@ def run_timestamp_feature_worker(
     stacking.initialize_feature_process_logger(
         {"paths": {"logs_dir": logs_dir}}
     )  # Install the real append-only feature-worker logger
+    assert stacking.logger is not None
     stacking.logger.timestamp_now = (
         fixed_sao_paulo_time  # Inject a deterministic emission clock after production initialization
     )
@@ -183,6 +184,8 @@ class StackingLogTimestampTests(
             original_logger = stacking.logger  # Preserve the imported module logger state
             try:  # Restore process-global state even if an assertion fails
                 stacking.initialize_logger(config=config)  # Install the real coordinator logger
+                assert stacking.logger is not None
+                assert stacking.logger.timestamp_zone is not None
                 self.assertEqual(
                     stacking.logger.timestamp_zone.key, SAO_PAULO_TIMEZONE_NAME
                 )  # Require explicit São Paulo configuration in the coordinator

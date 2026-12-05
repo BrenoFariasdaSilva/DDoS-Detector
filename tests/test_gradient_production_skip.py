@@ -28,12 +28,12 @@ class GradientProductionSkipTests(unittest.TestCase):
             process = original_popen([sys.executable, '-c', 'import time; time.sleep(0.1)'])
             wait = process.wait
 
-            def tracked_wait():
-                result = wait()
+            def tracked_wait(timeout=None):
+                result = wait(timeout)
                 reaped.set()
                 return result
 
-            process.wait = tracked_wait
+            setattr(process, "wait", tracked_wait)
             references.append(weakref.ref(process))
             return process
 

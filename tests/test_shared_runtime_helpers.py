@@ -1,5 +1,7 @@
 """Regression tests for shared helpers extracted from pipeline entry points."""
 
+from typing import Any
+
 import datetime
 import math
 from unittest.mock import Mock
@@ -24,7 +26,7 @@ def descriptor_csv_helpers(read_csv=None):
     path = Path(__file__).resolve().parents[1] / 'dataset_descriptor.py'
     names = {'load_dataset', 'load_dataset_in_batches', 'count_csv_rows', '_count_csv_rows_and_encoding'}
     tree = ast.parse(path.read_text(encoding='utf-8'))
-    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
+    functions: list[ast.stmt] = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     namespace = {
         'pd': SimpleNamespace(read_csv=read_csv or pd.read_csv, errors=pd.errors),
         'gc': gc,
@@ -284,7 +286,7 @@ def test_duration_fallback_and_exception_contract():
 def test_eta_uses_explicit_timezone_and_rolls_over_midnight():
     clock = Mock(wraps=datetime)
     clock.datetime.now.return_value = datetime.datetime(2026, 12, 2, 23, 59, tzinfo=ZoneInfo("America/Sao_Paulo"))
-    options = {"datetime_module": clock, "zone_info": ZoneInfo, "timezone_name": "America/Sao_Paulo"}
+    options: dict[str, Any] = {"datetime_module": clock, "zone_info": ZoneInfo, "timezone_name": "America/Sao_Paulo"}
     assert (
         runtime_timing.format_estimated_finish_time_suffix(120, **options)
         == " | Estimated Finish Time: 00h:01m-03/12/2026"
@@ -304,7 +306,7 @@ def path_callbacks():
     output = Mock()
     style = SimpleNamespace(RESET_ALL="")
     colors = SimpleNamespace(GREEN="", CYAN="", RED="", YELLOW="")
-    options = {"verbose_output": output, "colors": colors, "style": style}
+    options: dict[str, Any] = {"verbose_output": output, "colors": colors, "style": style}
     entry = partial(dataset_paths.resolve_entry_with_trailing_space, **options)
     full = partial(dataset_paths.resolve_full_trailing_space_path, resolve_entry_with_trailing_space=entry, **options)
     verify = partial(dataset_paths.verify_filepath_exists, resolve_full_trailing_space_path=full, **options)

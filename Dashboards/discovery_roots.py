@@ -1,5 +1,7 @@
 """Combine explicitly scoped roots without walking unrelated directories."""
 
+from typing import Any
+
 import os
 import stat
 from dataclasses import replace
@@ -12,7 +14,7 @@ from Dashboards.catalog import Artifact, Inventory, MAX_FILES, classify
 def combined_inventory(results, explainability, scanner, memory_watch=None):
     """Scan primary results plus explicitly allowed diagnostic roots."""
     results = Path(results).resolve(strict=True)
-    extra = []
+    extra: list[Any] = []
     for label, supplied in (
         ("Explainability", explainability),
         ("Memory_Watch", memory_watch),

@@ -122,7 +122,7 @@ def load_classifier_bundle(path, legacy_loader=load):
         with archive.open(_BUNDLE) as stream:
             bundle = load(stream)
     model = bundle.get("model") if isinstance(bundle, dict) else None
-    if type(model) is not RandomForestClassifier or model.estimators_ != [] or model.n_jobs != 1:
+    if type(model) is not RandomForestClassifier or model.estimators_ != [] or getattr(model, "n_jobs") != 1:
         raise ValueError("Invalid disk forest estimator header")
-    model.estimators_ = DiskForestTrees(path, model.n_estimators)
+    setattr(model, "estimators_", DiskForestTrees(path, getattr(model, "n_estimators")))
     return bundle

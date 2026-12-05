@@ -190,6 +190,7 @@ class CombinedRunSplits:
             print(f'[MEMORY] Run {self.run}: reusing augmented matrices for {ratio:.0%}')
         train = test = None
         try:
+            assert self.ratio_shapes is not None
             (train_shape, train_dtype), (test_shape, test_dtype) = self.ratio_shapes
             train = np.memmap(self.ratio_directory / 'train.dat', mode='c', dtype=train_dtype, shape=train_shape)
             test = np.memmap(self.ratio_directory / 'test.dat', mode='c', dtype=test_dtype, shape=test_shape)

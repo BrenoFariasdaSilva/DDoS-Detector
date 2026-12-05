@@ -4,6 +4,8 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from typing import Any
+
 
 def migrate_legacy_final_results_file_for_run(csv_path, config=None, *, _runtime):
     """
@@ -280,8 +282,8 @@ def load_cached_rerun_source_cache(csv_path, config=None, *, _runtime):
         raise FileNotFoundError(
             f"No cache run artifacts found for rerun mode: {csv_path}"
         )  # Surface missing source cache explicitly.
-    source_cache: _runtime.Dict[tuple, dict] = {}  # Accumulate latest valid rows by persisted rerun identity.
-    source_runs: _runtime.List[int] = []  # Track runs that contributed recoverable rows.
+    source_cache: dict[tuple, dict] = {}  # Accumulate latest valid rows by persisted rerun identity.
+    source_runs: list[int] = []  # Track runs that contributed recoverable rows.
     for run_number in run_numbers:  # Load historical runs from oldest to newest.
         run_config = _runtime.build_experiment_run_config(
             config, run_number
@@ -659,7 +661,7 @@ def migrate_experiment_result_files_for_startup(input_path, files_to_process, ex
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = _runtime.CONFIG  # Preserve established configuration fallback.
-    references = []  # Accumulate dataset references relevant to this execution mode.
+    references: list[Any] = []  # Accumulate dataset references relevant to this execution mode.
     if execution_mode in ("both", "separate_files"):  # Include every separate-file result store used by this execution.
         references.extend(
             (str(file_path), config) for file_path in files_to_process

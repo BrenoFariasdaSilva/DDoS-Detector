@@ -51,7 +51,12 @@ def publish_quality(output, quality):
                 "reference_near_match_fraction",
             ):
                 value = item.get(key)
-                if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                if (
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    and value >= 0
+                ):
                     row[key] = value
             rows.append(row)
         if not rows or len({row["class"] for row in rows}) != len(rows):

@@ -1,5 +1,7 @@
 """Characterize cache discovery and matched descriptive analysis."""
 
+from typing import Any
+
 from contextlib import nullcontext
 import json
 
@@ -142,7 +144,7 @@ def test_legacy_and_backup_union_primary_wins(tmp_path):
     def merge(current, previous, **kwargs):
         return pd.concat([previous, current]).drop_duplicates('model_name', keep='last'), {}
 
-    statuses = []
+    statuses: list[Any] = []
     snapshot = run_metrics.read_logical_cache_dataframe(
         records[0],
         {},
@@ -151,6 +153,7 @@ def test_legacy_and_backup_union_primary_wins(tmp_path):
         lambda *args, **kwargs: nullcontext(),
         on_source=statuses.append,
     )
+    assert snapshot is not None
     assert set(snapshot.model_name) == {'legacy', 'same', 'backup', 'new'}
     assert snapshot.loc[snapshot.model_name == 'same', 'source'].item() == primary.name
     assert len([s for s in statuses if s['status'] == 'valid']) == 3

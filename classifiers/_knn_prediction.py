@@ -59,7 +59,7 @@ def _resources():
         leaf = root / relative.lstrip('/')
         if not leaf.is_dir():
             return None
-        cpus = min(joblib.cpu_count(), len(os.sched_getaffinity(0)))
+        cpus = min(joblib.cpu_count(), len(getattr(os, "sched_getaffinity")(0)))
         available = psutil.virtual_memory().available
         for directory in (leaf, *leaf.parents):
             if directory == root.parent:
@@ -95,7 +95,7 @@ def _plan(model, X, config, native):
         or evaluation.get('feature_extraction_n_jobs', 1) != 1
         or not isinstance(workers, dict)
         or any(workers.values())
-        or model.n_jobs != 1
+        or getattr(model, "n_jobs") != 1
     ):
         return None, 'requires sequential single-job owner'
     if (
@@ -107,23 +107,29 @@ def _plan(model, X, config, native):
         or hasattr(model, 'feature_names_in_')
         or getattr(model, 'outputs_2d_', True)
         or X.shape[1] != getattr(model, 'n_features_in_', None)
-        or model.weights not in ('uniform', 'distance')
-        or model.metric not in ('minkowski', 'euclidean')
+        or getattr(model, "weights") not in ('uniform', 'distance')
+        or getattr(model, "metric") not in ('minkowski', 'euclidean')
         or getattr(model, 'effective_metric_', None) != 'euclidean'
-        or model.n_neighbors > getattr(model, 'n_samples_fit_', 0)
+        or getattr(model, "n_neighbors") > getattr(model, 'n_samples_fit_', 0)
     ):
         return None, 'unsupported input or fitted state'
-    fitted = model._fit_X
+    fitted = getattr(model, "_fit_X")
     if type(fitted) not in (np.ndarray, np.memmap) or fitted.dtype != X.dtype or not fitted.flags.c_contiguous:
         return None, 'unsupported fitted array layout'
-    route = model._fit_method
+    route = getattr(model, "_fit_method")
     if route == 'brute' and native:
-        from sklearn.metrics._pairwise_distances_reduction import ArgKmin, ArgKminClassMode
+        from sklearn.metrics import _pairwise_distances_reduction
+
+        ArgKmin = _pairwise_distances_reduction.ArgKmin
+        ArgKminClassMode = getattr(_pairwise_distances_reduction, "ArgKminClassMode")
         from sklearn.utils._openmp_helpers import _openmp_effective_n_threads
 
         if not (
-            ArgKmin.is_usable_for(X, fitted, model.effective_metric_)
-            and (model.weights != 'uniform' or ArgKminClassMode.is_usable_for(X, fitted, model.metric))
+            ArgKmin.is_usable_for(X, fitted, getattr(model, "effective_metric_"))
+            and (
+                getattr(model, "weights") != 'uniform'
+                or ArgKminClassMode.is_usable_for(X, fitted, getattr(model, "metric"))
+            )
         ):
             return None, 'non-native brute reduction'
         old_threads = _openmp_effective_n_threads()
@@ -146,7 +152,9 @@ def _plan(model, X, config, native):
     # Allow baseline temporary output/row norms and conservative per-thread
     # scratch headroom. No extra training or query matrix copies are requested.
     reserve = (
-        (512 + 64 * budget) * _MIB + 32 * len(fitted) + 8 * len(X) * (4 * model.n_neighbors + 2 * len(model.classes_))
+        (512 + 64 * budget) * _MIB
+        + 32 * len(fitted)
+        + 8 * len(X) * (4 * getattr(model, "n_neighbors") + 2 * len(model.classes_))
     )
     if budget > cpu or memory < reserve:
         return None, 'insufficient CPU or memory headroom'
@@ -175,7 +183,7 @@ def predict_knn(model, X, config=None, method='predict', *, _audit=None):
         'threads': plan[1] if plan else None,
         'method': method,
         'fit_shape': getattr(getattr(model, '_fit_X', None), 'shape', None),
-        'weights': str(model.weights),
+        'weights': str(getattr(model, "weights")),
         'metric': str(getattr(model, 'effective_metric_', None)),
         'shape': getattr(X, 'shape', None),
         'dtype': str(getattr(X, 'dtype', None)),

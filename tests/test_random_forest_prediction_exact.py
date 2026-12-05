@@ -1,5 +1,7 @@
 """Real-estimator exact inference and dispatch tests; no full app imports needed."""
 
+from typing import Any
+
 import ast
 import copy
 import os
@@ -60,7 +62,7 @@ class RandomForestPredictionTests(unittest.TestCase):
     def candidate(self, model, X, method='predict'):
         if (_resources() or (0, 0))[0] < 2 or (_resources() or (0, 0))[1] < 1500 * 1024**2:
             self.skipTest('requires admitted CPUs and memory')
-        audit = {}
+        audit: dict[Any, Any] = {}
         out = predict_random_forest(model, X, CONFIG, method, _audit=audit)
         self.assertTrue(audit['applied'], audit)
         return out
@@ -116,13 +118,13 @@ class RandomForestPredictionTests(unittest.TestCase):
                 for i, tree in enumerate(self.model.estimators_):
                     append_tree(archive, i, tree)
             m = copy.copy(self.model)
-            m.estimators_ = DiskForestTrees(path, m.n_estimators)
+            setattr(m, 'estimators_', DiskForestTrees(path, m.get_params()['n_estimators']))
             artifact = Path(directory) / 'published.joblib'
             try:
                 write_disk_forest_bundle({'model': m}, artifact)
                 recovered = load_classifier_bundle(artifact)['model']
                 try:
-                    audit = {}
+                    audit: dict[Any, Any] = {}
                     with patch.object(recovered, 'predict', wraps=recovered.predict) as spy:
                         exact(
                             self.model.predict(self.q), predict_random_forest(recovered, self.q, CONFIG, _audit=audit)
@@ -132,9 +134,11 @@ class RandomForestPredictionTests(unittest.TestCase):
                 finally:
                     recovered.estimators_.close()
             finally:
-                m.estimators_.close()
+                getattr(m.estimators_, 'close')()
 
     def test_unsupported_and_disabled_paths(self):
+        q: Any
+        config: Any
         for model, q, config in [
             (self.model, self.q[:3], CONFIG),
             (self.model, self.q[::-1], CONFIG),
@@ -148,7 +152,7 @@ class RandomForestPredictionTests(unittest.TestCase):
                 CONFIG,
             ),
         ]:
-            audit = {}
+            audit: dict[Any, Any] = {}
             exact(model.predict(q), predict_random_forest(model, q, config, _audit=audit))
             self.assertFalse(audit['applied'], audit)
         frame = pd.DataFrame(self.X, columns=[f'f{i}' for i in range(self.X.shape[1])])
@@ -176,7 +180,7 @@ class RandomForestPredictionTests(unittest.TestCase):
         native = self.model.predict(self.q)
         probabilities = self.model.predict_proba(self.q)
         mib = 1024**2
-        cases = [
+        cases: list[Any] = [
             ({}, (64, 32 * 1024 * mib), 4),
             ({}, (4, 32 * 1024 * mib), 3),
             ({}, (2, 32 * 1024 * mib), 2),
@@ -195,7 +199,7 @@ class RandomForestPredictionTests(unittest.TestCase):
                     self.subTest(resource=resource, expected=expected, method=method),
                     patch(MODULE + '._resources', return_value=resource),
                 ):
-                    audit = {}
+                    audit: dict[Any, Any] = {}
                     exact(reference, predict_random_forest(self.model, self.q, config, method, _audit=audit))
                     self.assertEqual(audit['workers'], expected, audit)
                     self.assertEqual(audit['applied'], expected > 1, audit)
@@ -226,7 +230,7 @@ class RandomForestPredictionTests(unittest.TestCase):
             patch.dict(os.environ, {'DDOS_RF_PREDICTION_WORKERS': '0', 'DDOS_RF_PROFILE': '1'}),
             patch(MODULE + '._resources', return_value=(64, 32 * 1024**3)),
         ):
-            audit = {}
+            audit: dict[Any, Any] = {}
             exact(self.model.predict(self.q), predict_random_forest(self.model, self.q, _audit=audit))
             self.assertEqual(audit['workers'], 4)
 
@@ -284,7 +288,7 @@ class RandomForestPredictionTests(unittest.TestCase):
         invalid[-1, 0] = np.inf
         with self.assertRaises(ValueError):
             self.model.predict(invalid)
-        audit = {}
+        audit: dict[Any, Any] = {}
         with self.assertRaises(ValueError):
             predict_random_forest(self.model, invalid, CONFIG, _audit=audit)
         self.assertTrue(audit['applied'])
@@ -314,7 +318,7 @@ class RandomForestPredictionTests(unittest.TestCase):
             if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred'
         )
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
-        env = dict(
+        env: dict[str, Any] = dict(
             model=self.model,
             X_test=self.q,
             config=CONFIG,

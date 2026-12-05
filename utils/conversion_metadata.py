@@ -47,7 +47,7 @@ def observed_conversion(converter, frame, destination, *, source_metadata=None):
                     event["output_verification"] = "unavailable_or_invalid"
             # Unique event files avoid read-modify-write races between converters.
             if not publish_metadata(
-                path.with_name(path.name + "." + event["event_id"] + ".conversion_meta.json"),
+                path.with_name(f"{path.name}.{event['event_id']}.conversion_meta.json"),
                 {"schema_version": 1, "conversion_events": [event]},
             ):
                 print("[DASHBOARD] Conversion history event unavailable.")

@@ -1,5 +1,7 @@
 """Paired equivalence testing with a user-declared scientific margin."""
 
+from typing import Any
+
 from collections import defaultdict
 import math
 from statistics import mean, stdev
@@ -61,7 +63,7 @@ def equivalence_analyses(frame, dimension, metric, margin, alpha):
         "baseline_identity",
         "candidate_identity",
     )
-    groups = defaultdict(dict)
+    groups: defaultdict[Any, Any] = defaultdict(dict)
     duplicate = set()
     for pair in pairs:
         key = tuple(pair.get(name) for name in keys)

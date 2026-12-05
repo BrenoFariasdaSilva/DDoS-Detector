@@ -1,5 +1,9 @@
 """GA scheduling and checkpoint regression tests (no expensive LATAM training)."""
 
+from typing import Any
+
+from typing import TYPE_CHECKING
+
 import ast
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import multiprocessing
@@ -24,6 +28,11 @@ from utils.ga_execution import (
     run_state_id,
     verified_v2_sources,
 )
+
+
+def _record(events, value, result):
+    events.append(value)
+    return result()
 
 
 def metrics(mask):
@@ -58,7 +67,7 @@ def real_cv_mask(mask, source=None, jobs=1, candidate=False):
         'evaluate_feature_mask',
     }
     tree = ast.parse(source.read_text(encoding='utf-8'))
-    definitions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
+    definitions: list[ast.stmt] = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
     namespace = dict(
         locals(),
         RandomForestClassifier=RandomForestClassifier,
@@ -105,6 +114,7 @@ def real_cv_mask(mask, source=None, jobs=1, candidate=False):
 class SchedulingTests(unittest.TestCase):
     def test_completion_order_and_duplicate_mask_assignments(self):
         first, second = (1, 1, 0), (0, 1, 0)
+        saved: dict[Any, Any]
         completed, saved = [], {}
         with ThreadPoolExecutor(2) as pool:
             result = evaluate_batch(
@@ -250,10 +260,10 @@ class SchedulingTests(unittest.TestCase):
                 evaluate_batch([a, b], fail, store.get, store.put, lambda *args: None)
             store.close()
             store = FitnessStore(db)
-            calls = []
+            calls: list[tuple[int, ...]] = []
             try:
                 result = evaluate_batch(
-                    [b, a, a], lambda m: calls.append(m) or metrics(m), store.get, store.put, lambda *args: None
+                    [b, a, a], lambda m: _record(calls, m, lambda: metrics(m)), store.get, store.put, lambda *args: None
                 )
                 self.assertEqual(calls, [b])
                 self.assertEqual(result, [(0.5, -1)] * 3)
@@ -286,7 +296,7 @@ class SchedulingTests(unittest.TestCase):
     def test_real_cv_metrics_preserved_across_spawn_workers(self):
         masks = [(1, 1, 0, 0), (1, 1, 1, 0), (1, 1, 0, 0)]
         baseline = {mask: real_cv_mask(mask) for mask in set(masks)}
-        observed = {}
+        observed: dict[Any, Any] = {}
         with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context('spawn')) as pool:
             result = evaluate_batch(masks, real_cv_mask, observed.get, observed.__setitem__, lambda *_: None, pool)
         self.assertEqual(result, [(baseline[m][3], -baseline[m][12]) for m in masks])
@@ -319,15 +329,20 @@ class SchedulingTests(unittest.TestCase):
 
 # Full integration needs the same dependencies as the application. CI installs them
 # and explicitly imports genetic_algorithm before invoking this test file.
-try:
-    import genetic_algorithm as _ga
+if TYPE_CHECKING:
+    import genetic_algorithm as ga
 
-    ga: ModuleType | None = _ga
-except ModuleNotFoundError as exc:
-    ga = None
-    MISSING = str(exc)
+    MISSING = ""
 else:
-    MISSING = ''
+    try:
+        import genetic_algorithm as _ga
+
+        ga: ModuleType | None = _ga
+    except ModuleNotFoundError as exc:
+        ga = None
+        MISSING = str(exc)
+    else:
+        MISSING = ''
 
 
 @unittest.skipIf(ga is None, f'GA dependencies unavailable: {MISSING}')
@@ -463,6 +478,7 @@ class GAIntegrationTests(unittest.TestCase):
             baseline = run()
             baseline_random = random.getstate()
             baseline_numpy = np.random.get_state()
+            assert isinstance(baseline_numpy, tuple)
             ga.fitness_cache.clear()
             random.seed(123)
             np.random.seed(456)

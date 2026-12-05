@@ -4,6 +4,8 @@ Load actual adapter definitions without importing the unrelated training stack;
 full integration tests separately import stacking and exercise spawned workers.
 """
 
+from typing import Any
+
 import ast
 from contextlib import contextmanager, nullcontext
 import fcntl
@@ -104,6 +106,7 @@ def test_split_is_exact_and_transfers_frame_ownership(runtime, dtype, metadata):
     np.testing.assert_array_equal(result[4].mean_, expected_scaler.mean_)
     assert result[0].dtype == dtype
     if metadata:
+        assert provenance is not None
         pd.testing.assert_frame_equal(result[6], provenance.iloc[train].reset_index(drop=True))
         pd.testing.assert_frame_equal(result[7], provenance.iloc[test].reset_index(drop=True))
     else:
@@ -266,7 +269,7 @@ def test_worker_startup_failure_reports_and_releases(runtime):
     runtime.cleanup_tracked_feature_source_directories = Mock()
     runtime.logger = Mock()
     adapter = install_adapter(runtime, 'run_feature_set_process_worker', 'worker_lifecycle')
-    channel = queue.Queue()
+    channel: queue.Queue[Any] = queue.Queue()
     with pytest.raises(RuntimeError, match='startup failure'):
         adapter({'coordinator_pid': 123, 'feature_set': 'Full', 'config': {}}, channel, {})
     assert channel.get_nowait()['status'] == 'error'
@@ -278,7 +281,7 @@ def test_worker_startup_failure_reports_and_releases(runtime):
 
 @pytest.mark.parametrize('optional', [False, True])
 def test_shared_file_sync_flushes_before_fsync(optional):
-    events = []
+    events: list[str | tuple[str, int]] = []
     stream = SimpleNamespace(flush=lambda: events.append('flush'), fileno=lambda: 9)
     backend = SimpleNamespace(fsync=lambda fd: events.append(('fsync', fd)))
     filesystem_sync.flush_and_sync(stream, os_module=backend, optional=optional)
@@ -291,7 +294,7 @@ def test_shared_file_sync_flushes_before_fsync(optional):
 @pytest.mark.parametrize('phase', ['open', 'sync', 'close', 'none'])
 @pytest.mark.parametrize('ignore', [False, True])
 def test_directory_sync_failure_policy(phase, ignore):
-    events = []
+    events: list[str | tuple[str, int]] = []
 
     def operation(name, result=None):
         def call(*_):

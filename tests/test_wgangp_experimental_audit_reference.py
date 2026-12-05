@@ -1,3 +1,4 @@
+from typing import Any
 from types import SimpleNamespace
 import numpy as np
 import pandas as pd
@@ -19,7 +20,7 @@ def test_source_cache_invalidation_and_audit_equivalence(tmp_path):
         actual = wg.assess_generated_flow_quality(args, config, generated, persist_report=False, enforce=False)
         repeated = wg.assess_generated_flow_quality(args, config, generated, persist_report=False, enforce=False)
     assert expected == actual == repeated
-    cache = {}
+    cache: dict[Any, Any] = {}
     ref = np.arange(48, dtype=np.float64).reshape(16, 3)
     old = wg.get_cached_audit_reference(cache, 'A', ref)
     assert old is wg.get_cached_audit_reference(cache, 'A', ref)

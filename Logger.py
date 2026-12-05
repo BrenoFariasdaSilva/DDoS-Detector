@@ -175,8 +175,9 @@ class Logger:
         lock_acquired = False  # Track whether this call owns the interprocess file lock
         try:  # Serialize log output and blank-line verification across all processes
             if os.name == "nt":
+                assert self._lockfile is not None
                 self._lockfile.seek(0)
-                msvcrt.locking(self._lockfile.fileno(), msvcrt.LK_LOCK, 1)
+                getattr(msvcrt, "locking")(self._lockfile.fileno(), getattr(msvcrt, "LK_LOCK"), 1)
             else:
                 fcntl.flock(self.logfile.fileno(), fcntl.LOCK_EX)
             lock_acquired = True  # Record successful lock acquisition
@@ -207,8 +208,9 @@ class Logger:
             if lock_acquired:  # Unlock only when the advisory lock was acquired
                 try:  # Protect application execution from unlock errors
                     if os.name == "nt":
+                        assert self._lockfile is not None
                         self._lockfile.seek(0)
-                        msvcrt.locking(self._lockfile.fileno(), msvcrt.LK_UNLCK, 1)
+                        getattr(msvcrt, "locking")(self._lockfile.fileno(), getattr(msvcrt, "LK_UNLCK"), 1)
                     else:
                         fcntl.flock(self.logfile.fileno(), fcntl.LOCK_UN)
                 except Exception:  # Preserve the best-effort logger interface

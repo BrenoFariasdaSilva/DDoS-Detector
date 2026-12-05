@@ -137,7 +137,9 @@ class TelegramBot:
         self.TELEGRAM_BOT_TOKEN = None  # Default token state when configuration is missing
         self.CHAT_ID = None  # Default chat state when configuration is missing
         self.bot = None  # Default bot state before successful initialization
-        self.inbound_messages = queue.Queue()  # Store validated inbound messages for application-owned consumers
+        self.inbound_messages: queue.Queue[Any] = (
+            queue.Queue()
+        )  # Store validated inbound messages for application-owned consumers
         self._inbound_listener_thread = None  # Holds the single listener thread owned by this bot instance
         self._inbound_listener_stop_event = threading.Event()  # Signals the listener loop to stop
         self._inbound_listener_lock = threading.Lock()  # Prevents duplicate listener startup in one process
@@ -359,7 +361,9 @@ class TelegramBot:
         if thread is not threading.current_thread():  # Avoid joining the current listener thread
             thread.join(timeout_seconds)  # Wait for bounded long-poll shutdown
         with self._inbound_listener_lock:  # Clear stopped thread state
-            if self._inbound_listener_thread is thread and not thread.is_alive():  # Clear only the stopped listener
+            if (
+                self._inbound_listener_thread is thread and thread is not None and not thread.is_alive()
+            ):  # Clear only the stopped listener
                 self._inbound_listener_thread = None  # Mark listener stopped
                 self._inbound_listener_owner_pid = None  # Clear owner identity
                 self._release_inbound_polling_lock()  # Release per-machine getUpdates ownership.
@@ -445,6 +449,7 @@ class TelegramBot:
         try:
             import fcntl  # Unix advisory locks cover the Linux SSH server use case.
 
+            assert self._inbound_lock_path is not None
             lock_file = open(self._inbound_lock_path, "a+", encoding="utf-8")
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             lock_file.seek(0)
@@ -531,6 +536,7 @@ class TelegramBot:
 
         self._initialize_inbound_bus_paths()
         try:
+            assert self._inbound_bus_path is not None
             with open(self._inbound_bus_path, "a", encoding="utf-8") as bus_file:
                 bus_file.write(json.dumps(inbound_message, default=str, ensure_ascii=True) + "\n")
         except Exception as e:
@@ -549,6 +555,7 @@ class TelegramBot:
         self._initialize_inbound_bus_paths()
         messages = []
         try:
+            assert self._inbound_bus_path is not None
             with open(self._inbound_bus_path, "r", encoding="utf-8") as bus_file:
                 bus_file.seek(self._inbound_bus_offset)
                 for line in bus_file:
@@ -603,6 +610,7 @@ class TelegramBot:
         :return: None
         """
 
+        assert self.TELEGRAM_BOT_TOKEN is not None
         polling_bot = Bot(
             token=self.TELEGRAM_BOT_TOKEN
         )  # Use a separate bot instance so outbound sends keep their existing context behavior

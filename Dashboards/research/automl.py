@@ -1,5 +1,7 @@
 """Read native AutoML ensemble and individual model exports."""
 
+from typing import Any
+
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
@@ -34,7 +36,7 @@ def automl_analyses(frame, raw=None):
             config = payload(row.get("hyperparameters"))
             if isinstance(config, dict) and "base_learners" in config:
                 configs.append((str(index), config))
-    records = []
+    records: list[Any] = []
     for identity, config in configs:
         learners = config.get("base_learners")
         if isinstance(learners, list) and all(isinstance(name, str) for name in learners):

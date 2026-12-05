@@ -1,5 +1,9 @@
 """Exact prediction, configuration, cancellation, and actual dispatch coverage."""
 
+from typing import Literal
+
+from typing import Any
+
 import ast
 import pickle
 import tempfile
@@ -56,6 +60,7 @@ class AutoPredictionTests(unittest.TestCase):
             self.addCleanup(mock.stop)
 
     def test_exact_methods_and_fitted_state(self):
+        loss: Literal["log_loss", "exponential"]
         for classes, loss, init in (
             (2, 'log_loss', None),
             (2, 'exponential', 'zero'),
@@ -100,7 +105,7 @@ class AutoPredictionTests(unittest.TestCase):
             query = np.load(path, mmap_mode='r')
             exact(self.model.predict(query), predict_gradient_bounded(self.model, query, 'auto'))
             exact(self.query, query)
-        calls = []
+        calls: list[Any] = []
 
         def cancel():
             calls.append(None)
@@ -148,10 +153,11 @@ class AutoPredictionTests(unittest.TestCase):
     def test_settings(self):
         for value, expected in (('auto', 'auto'), ('12', 12), (0, 0), (40, 40)):
             self.assertEqual(validate_gradient_prediction_rows(value), expected)
-        for value in (-1, 'bad', True, 1.5, None):
+        for invalid_value in (-1, 'bad', True, 1.5, None):
             with self.assertRaises(ValueError):
-                validate_gradient_prediction_rows(value)
+                validate_gradient_prediction_rows(invalid_value)
         with patch.dict('os.environ', {}, clear=True):
+            config: Any
             for config in (None, {}, {'stacking': {}}, {'stacking': {'gradient_boosting_performance': {}}}):
                 self.assertEqual(gradient_prediction_rows(config), 'auto')
             self.assertEqual(
@@ -222,7 +228,7 @@ class AutoPredictionTests(unittest.TestCase):
             if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred'
         )
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
-        env = dict(
+        env: dict[str, Any] = dict(
             model=self.model,
             X_test=self.query,
             config=CONFIG,
@@ -257,7 +263,7 @@ class AutoPredictionTests(unittest.TestCase):
             and ast.unparse(n.test) == 'type(loaded_model) is _runtime.GradientBoostingClassifier'
         )
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
-        env = dict(
+        env: dict[str, Any] = dict(
             loaded_model=self.model,
             model_batch=self.query,
             process_payload={'config': CONFIG},

@@ -5,6 +5,10 @@ in use. Only independent tree construction is scheduled concurrently. Private
 sklearn contracts are version/source guarded; unsupported fits stay native.
 """
 
+from typing import cast
+
+from contextlib import AbstractContextManager
+
 from concurrent.futures import ThreadPoolExecutor
 import ast
 import hashlib
@@ -43,7 +47,7 @@ def validate_gradient_training_workers(value):
         return value
     if isinstance(value, str) and value.isascii() and value.isdecimal():
         value = int(value)
-    if isinstance(value, Integral) and not isinstance(value, bool) and 0 <= value <= 4:
+    if isinstance(value, Integral) and not isinstance(value, bool) and 0 <= int(value) <= 4:
         return int(value)
     raise ValueError('GB training workers must be auto or an integer from 0 to 4')
 
@@ -81,7 +85,7 @@ def _supported():
     try:
         return (
             sklearn.__version__ in _SUPPORTED
-            and _source_hash(BaseGradientBoosting._fit_stage) == _STAGE_HASH
+            and _source_hash(getattr(BaseGradientBoosting, "_fit_stage")) == _STAGE_HASH
             and _source_hash(_update_terminal_regions) == _UPDATE_HASH
         )
     except (OSError, TypeError, SyntaxError, ValueError):
@@ -103,15 +107,15 @@ def _eligible(model, config):
         .get('gradient_boosting_performance', {})
         .get('serialize_feature_workers_for_gb', True)
         is True
-        and not model.warm_start
-        and model.init in (None, 'zero')
-        and isinstance(model.random_state, Integral)
-        and not isinstance(model.random_state, bool)
-        and model.loss == 'log_loss'
+        and not getattr(model, "warm_start")
+        and getattr(model, "init") in (None, 'zero')
+        and isinstance(getattr(model, "random_state"), Integral)
+        and not isinstance(getattr(model, "random_state"), bool)
+        and getattr(model, "loss") == 'log_loss'
         and '_fit_stage' not in vars(model)
-        and type(model.max_depth) is int
-        and 1 <= model.max_depth <= 10
-        and isinstance(model.criterion, str)
+        and type(getattr(model, "max_depth")) is int
+        and 1 <= getattr(model, "max_depth") <= 10
+        and isinstance(getattr(model, "criterion"), str)
     )
 
 
@@ -211,7 +215,7 @@ def _parallel_stage(
     def fit_tree(k):
         local_rng, expected = plan[k]
         tree = _new_tree(model, local_rng)
-        with sklearn.config_context(**sklearn_config):
+        with cast(AbstractContextManager, sklearn.config_context(**sklearn_config)):
             tree.fit(X, gradient[:, k], sample_weight=weights, check_input=False)
         return tree, _rng_equal(local_rng.get_state(), expected)
 

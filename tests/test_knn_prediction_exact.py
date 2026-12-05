@@ -1,5 +1,9 @@
 """Exact output and fallback tests for the real native estimator."""
 
+from typing import Literal
+
+from typing import Any
+
 import ast
 import os
 from pathlib import Path
@@ -42,6 +46,8 @@ class KNNExactTests(unittest.TestCase):
     def test_actual_kernels_with_duplicates_ties_and_zero_distance(self):
         if (_resources() or (0, 0))[0] < 2:
             self.skipTest('two admitted CPUs required')
+        algorithm: Literal["auto", "brute"]
+        weights: Literal["uniform", "distance"]
         for seed in (21, 43):
             rng = np.random.default_rng(seed)
             for dim, algorithm in ((20, 'auto'), (48, 'auto'), (68, 'auto'), (10, 'brute')):
@@ -62,7 +68,7 @@ class KNNExactTests(unittest.TestCase):
                             with threadpool_limits(limits=1):
                                 for method in ('kneighbors', 'predict_proba', 'predict'):
                                     a = getattr(model, method)(Q)
-                                    audit = {}
+                                    audit: dict[Any, Any] = {}
                                     b = predict_knn(model, Q, CONFIG, method, _audit=audit)
                                     self.assertTrue(audit['applied'], audit)
                                     exact(self, a, b)
@@ -77,6 +83,8 @@ class KNNExactTests(unittest.TestCase):
         X = rng.normal(size=(80, 20))
         y = np.arange(80) % 3
         model = KNeighborsClassifier(n_jobs=1).fit(X, y)
+        q: Any
+        config: Any
         for q, config in [
             (X[:3], CONFIG),
             (csr_matrix(X), CONFIG),
@@ -84,7 +92,7 @@ class KNNExactTests(unittest.TestCase):
             (X, {'evaluation': {'feature_set_workers': {'full': 1}}}),
             (X, {'evaluation': {'n_jobs': 2}}),
         ]:
-            audit = {}
+            audit: dict[Any, Any] = {}
             exact(self, model.predict(q), predict_knn(model, q, config, _audit=audit))
             self.assertFalse(audit['applied'])
         with patch.dict(os.environ, {'DDOS_KNN_NATIVE_THREADS': '0'}):
@@ -148,7 +156,7 @@ class KNNExactTests(unittest.TestCase):
         X = np.arange(300, dtype='float64').reshape(30, 10)
         y = np.arange(30) % 3
         model = KNeighborsClassifier(n_jobs=1).fit(X, y)
-        namespace = dict(
+        namespace: dict[str, Any] = dict(
             model=model,
             X_test=X,
             config=CONFIG,

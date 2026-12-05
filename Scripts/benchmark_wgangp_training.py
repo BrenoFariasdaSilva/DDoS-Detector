@@ -1,3 +1,4 @@
+from typing import Any
 import argparse
 import importlib.util
 import sys
@@ -13,6 +14,7 @@ import torch
 
 def load_module(path, name):
     spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
@@ -133,7 +135,7 @@ def trial(
         epochs=1,
         log_interval=1,
     )
-    hist = {key: [] for key in ('steps', 'loss_D', 'loss_G', 'gp', 'D_real', 'D_fake', 'wasserstein')}
+    hist: dict[Any, Any] = {key: [] for key in ('steps', 'loss_D', 'loss_G', 'gp', 'D_real', 'D_fake', 'wasserstein')}
     # Older baselines take a wall-clock timestamp; V6.5.50+ uses a monotonic clock.
     training_clock = getattr(module, 'training_elapsed_clock', time.time)
 
@@ -163,10 +165,10 @@ def trial(
     if warmup:
         run(batches[:warmup], 0)
     synchronize(device)
-    start = time.perf_counter()
+    elapsed_started_at = time.perf_counter()
     run(batches[warmup:], warmup)
     synchronize(device)
-    elapsed = time.perf_counter() - start
+    elapsed = time.perf_counter() - elapsed_started_at
     state = {
         name: {k: v.detach().cpu().clone() for k, v in module.unwrap_flow_model(model).state_dict().items()}
         for name, model in [('G', G), ('D', D)]
@@ -203,7 +205,7 @@ def compare(a, b):
     maximum = 0.0
     exact = True
     close = True
-    values = []
+    values: list[Any] = []
     for key in a['state']:
         values.extend((x, b['state'][key][n]) for n, x in a['state'][key].items())
     values.extend((x, b['optimizer'][n]) for n, x in a['optimizer'].items())

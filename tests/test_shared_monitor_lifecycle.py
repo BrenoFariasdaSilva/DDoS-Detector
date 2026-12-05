@@ -1,5 +1,7 @@
 """Regression tests for logging paths and RAM monitor lifecycle."""
 
+from typing import Any
+
 import math
 from unittest.mock import Mock
 
@@ -18,7 +20,7 @@ def test_wait_and_samples():
     event = Mock()
     event.wait.side_effect = [False, False, True]
     read = Mock(side_effect=[10.0, 20.0])
-    samples = []
+    samples: list[Any] = []
     sample_ram(event, samples, 0.2, read)
     assert samples == [10.0, 20.0]
     assert event.wait.call_count == 3

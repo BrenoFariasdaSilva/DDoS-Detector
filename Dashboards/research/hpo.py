@@ -1,5 +1,7 @@
 """Trial-level optimization analytics from native HPO CSVs."""
 
+from typing import Any
+
 import pandas as pd
 
 from Dashboards.research.contracts import Analysis
@@ -87,7 +89,7 @@ def hpo_analyses(frame, raw=None):
                 )
             )
         result.extend(interaction_analyses(valid, label))
-        params = []
+        params: list[Any] = []
         for _, row in valid.iterrows():
             value = payload(row.get("params"))
             if isinstance(value, dict):

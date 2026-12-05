@@ -7,6 +7,8 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from typing import Any
+
 
 def iterate_feature_sets_sequentially(
     feature_source_arrays,
@@ -66,9 +68,7 @@ def iterate_feature_sets_sequentially(
     use_pca = feature_sets_config.get("use_pca", True)  # Resolve PCA strategy toggle.
     use_rfe = feature_sets_config.get("use_rfe", True)  # Resolve RFE strategy toggle.
     use_extra_trees = feature_sets_config.get("use_extra_trees", True)  # Resolve Extra Trees strategy toggle.
-    feature_signatures: set[_runtime.Tuple[str, _runtime.Any]] = (
-        set()
-    )  # Track semantic feature-set identities for duplicate suppression.
+    feature_signatures: set[tuple[str, Any]] = set()  # Track semantic feature-set identities for duplicate suppression.
     pending_mode_count = len(
         _runtime.list_grid_feature_modes(
             ga_selected_features,
@@ -824,7 +824,7 @@ def evaluate_on_dataset(
                 file=_runtime.sys.stdout,
                 disable=not _runtime.interactive_terminal_attached(_runtime.sys.stdout),
             )  # Render local evaluation progress interactively only on an attached terminal.
-            all_results = {}
+            all_results: dict[Any, Any] = {}
             current_combination = 1
         else:
             total_steps = grid_progress["total_steps"]
@@ -1015,7 +1015,7 @@ def evaluate_on_dataset(
                     preprocessing_time_s = (
                         _runtime.time.perf_counter() - preprocessing_started_at
                     )  # Stop augmented preprocessing timer before model prediction.
-                    training_ram_stats = {}
+                    training_ram_stats: dict[Any, Any] = {}
                     if model_name == "StackingClassifier":
                         metrics = _runtime.evaluate_stacking_classifier(
                             loaded_model,

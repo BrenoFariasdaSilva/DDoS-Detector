@@ -1,3 +1,6 @@
+from typing import Literal
+
+from typing import Any
 import pickle
 import unittest
 from unittest.mock import patch
@@ -12,6 +15,10 @@ from utils.stacking import gradient_training as gt
 
 
 class GradientTrainingTests(unittest.TestCase):
+    X: np.ndarray
+    y: np.ndarray
+    weights: np.ndarray
+
     @classmethod
     def setUpClass(cls):
         rng = np.random.default_rng(18)
@@ -33,11 +40,16 @@ class GradientTrainingTests(unittest.TestCase):
         if not gt._supported():
             self.skipTest('private contract not supported on this sklearn version')
         with threadpool_limits(limits=1), patch.object(gt, '_resources', return_value=(4, 16 * 1024**3)):
-            for dtype, order, subsample, stopping, weights in [
+            dtype: Literal['float32', 'float64']
+            order: Literal['C', 'F']
+            variants: list[
+                tuple[Literal['float32', 'float64'], Literal['C', 'F'], float, int | None, np.ndarray | None]
+            ] = [
                 ('float32', 'C', 1.0, None, None),
                 ('float64', 'F', 0.8, None, self.weights),
                 ('float32', 'C', 0.7, 2, self.weights),
-            ]:
+            ]
+            for dtype, order, subsample, stopping, weights in variants:
                 with self.subTest(dtype=dtype, order=order, subsample=subsample, stopping=stopping):
                     X = np.array(self.X, dtype=dtype, order=order)
                     params = dict(
@@ -123,15 +135,15 @@ class GradientTrainingTests(unittest.TestCase):
         defaults = next(
             n for n in defaults_tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config'
         )
-        settings = next(
+        settings_ast = next(
             value
             for node in ast.walk(defaults)
             if isinstance(node, ast.Dict)
             for key, value in zip(node.keys, node.values)
             if isinstance(key, ast.Constant) and key.value == 'gradient_boosting_performance'
         )
-        self.assertEqual(ast.literal_eval(settings)['training_workers'], 'auto')
-        self.assertEqual(ast.literal_eval(settings)['prediction_block_rows'], 'auto')
+        self.assertEqual(ast.literal_eval(settings_ast)['training_workers'], 'auto')
+        self.assertEqual(ast.literal_eval(settings_ast)['prediction_block_rows'], 'auto')
         for name in ('config.yaml', 'config.yaml.example'):
             config = yaml.safe_load((root / name).read_text())
             self.assertEqual(config['stacking']['gradient_boosting_performance']['training_workers'], 'auto')
@@ -146,7 +158,7 @@ class GradientTrainingTests(unittest.TestCase):
             and node.targets[0].id == 'gb_train_workers'
         )
         code = compile(ast.Module(body=body[start : start + 2], type_ignores=[]), '<merge GB training>', 'exec')
-        for settings, cli, expected in [
+        setting_cases: list[tuple[dict[str, Any], int | str | None, int | str]] = [
             ({}, None, 'auto'),
             ({'training_workers': 'auto'}, None, 'auto'),
             ({'training_workers': 0}, None, 0),
@@ -154,8 +166,9 @@ class GradientTrainingTests(unittest.TestCase):
             ({'training_workers': 'auto'}, 0, 0),
             ({'training_workers': 1}, 3, 3),
             ({'training_workers': 0}, 'auto', 'auto'),
-        ]:
-            namespace = dict(
+        ]
+        for settings, cli, expected in setting_cases:
+            namespace: dict[str, Any] = dict(
                 gb_settings=settings.copy(),
                 cli_args=SimpleNamespace(gb_training_workers=cli),
                 validate_gradient_training_workers=gt.validate_gradient_training_workers,
@@ -166,10 +179,10 @@ class GradientTrainingTests(unittest.TestCase):
     def test_default_training_admission_and_explicit_opt_out(self):
         if not gt._supported():
             self.skipTest('private contract not supported')
-        params = dict(random_state=18, n_estimators=2, subsample=0.8)
+        params: dict[str, Any] = dict(random_state=18, n_estimators=2, subsample=0.8)
         baseline = GradientBoostingClassifier(**params).fit(self.X, self.y)
         expected = signature(baseline, self.X, self.y)
-        configs = [(None, True), ({}, True), ({'stacking': {}}, True)]
+        configs: list[Any] = [(None, True), ({}, True), ({'stacking': {}}, True)]
         configs.extend(
             ({'stacking': {'gradient_boosting_performance': {'training_workers': setting}}}, setting == 'auto')
             for setting in ('auto', 0, 1)
@@ -178,7 +191,7 @@ class GradientTrainingTests(unittest.TestCase):
             for config, parallel in configs:
                 with self.subTest(config=config):
                     model = GradientBoostingClassifier(**params)
-                    audit = []
+                    audit: list[Any] = []
                     fitted = gt.fit_gradient_training(
                         model, self.X, self.y, {}, lambda m, X, y, kw: m.fit(X, y, **kw), config, audit=audit
                     )

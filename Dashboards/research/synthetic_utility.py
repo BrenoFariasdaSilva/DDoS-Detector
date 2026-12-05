@@ -126,7 +126,7 @@ def utility_analyses(quality_documents, evaluation_documents):
         ),
     ]
     for column in data:
-        if column.startswith("class_mean_"):
+        if isinstance(column, str) and column.startswith("class_mean_"):
             output.append(
                 Analysis(
                     f"Downstream weighted F1 vs {column}",

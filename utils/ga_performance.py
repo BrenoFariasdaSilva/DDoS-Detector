@@ -1,5 +1,9 @@
 """Opt-in GA compute primitives. No evolutionary or scientific parameters."""
 
+from concurrent.futures import Future
+
+from typing import Any, cast
+
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 import json
@@ -62,7 +66,7 @@ def reserved_results(executor, masks, evaluate, budget, slots, report=None, *, q
         raise ValueError('invalid reservation budget/slots')
     queue = iter(masks)
     remaining = len(masks)
-    active = {}
+    active: dict[Future, tuple] = {}
     free_slots = set(range(slots))
     reserved = 0
     try:
@@ -194,10 +198,10 @@ def fit_with_reserved_jobs(model, X, y, jobs):
     from joblib import parallel_backend
     from threadpoolctl import threadpool_limits
 
-    original = model.n_jobs
+    original = getattr(model, "n_jobs")
     try:
-        model.n_jobs = jobs
-        with threadpool_limits(limits=1), parallel_backend('threading'):
+        setattr(model, "n_jobs", jobs)
+        with threadpool_limits(limits=1), cast(Any, parallel_backend)('threading'):
             return model.fit(X, y)
     finally:
-        model.n_jobs = original
+        setattr(model, "n_jobs", original)

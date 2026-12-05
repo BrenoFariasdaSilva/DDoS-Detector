@@ -1,5 +1,7 @@
 """Versioned fold-local search, durable trial recovery and fitted model publication."""
 
+from typing import Any
+
 import contextlib
 import importlib.metadata
 import inspect
@@ -86,7 +88,7 @@ def software_identity(model):
         'lightgbm',
         'thundersvm',
     ]
-    versions = {}
+    versions: dict[str, str | None] = {}
     for package in packages:
         try:
             versions[package] = importlib.metadata.version(package)
@@ -192,7 +194,7 @@ def make_estimator(model, params, linear_substitution, svm_max_iter, jobs):
 
 
 def pipeline_for(representation, estimator):
-    steps = [('scaler', StandardScaler())]
+    steps: list[tuple[str, Any]] = [('scaler', StandardScaler())]
     if representation.components is not None:
         steps.append(('pca', PCA(n_components=representation.components, svd_solver='full', random_state=42)))
     steps.append(('model', estimator))
@@ -234,7 +236,7 @@ def evaluate_trial(
                 sequence_classes,
             )
         else:
-            audit = [] if type(estimator) is GradientBoostingClassifier else None
+            audit: list[Any] | None = [] if type(estimator) is GradientBoostingClassifier else None
             fit_pipeline(pipeline, X[train], y[train], performance_config, audit=audit)
             if audit:
                 admitted = max(event['workers'] for event in audit)

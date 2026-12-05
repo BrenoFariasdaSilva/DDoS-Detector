@@ -29,10 +29,10 @@ def available_cpu_budget():
         except (OSError, ValueError, ZeroDivisionError):
             pass
         try:
-            quota = int((path / 'cpu.cfs_quota_us').read_text())
-            period = int((path / 'cpu.cfs_period_us').read_text())
-            if quota > 0:
-                limits.append(max(1, quota // period))
+            quota_us = int((path / 'cpu.cfs_quota_us').read_text())
+            period_us = int((path / 'cpu.cfs_period_us').read_text())
+            if quota_us > 0:
+                limits.append(max(1, quota_us // period_us))
         except (OSError, ValueError, ZeroDivisionError):
             pass
     return max(1, min(limits))

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Small controlled synthetic RF/split profiling; not a production GA benchmark."""
 
+from typing import Any
+
 import argparse
 import json
 import multiprocessing as mp
@@ -60,7 +62,7 @@ def split_memory(mode, folder, rows, workers):
         samples = [psutil.Process(p.pid).memory_full_info() for p in processes]
         return dict(
             rss=sum(x.rss for x in samples),
-            pss=sum(x.pss for x in samples) if all(hasattr(x, 'pss') for x in samples) else None,
+            pss=sum(getattr(x, 'pss') for x in samples) if all(hasattr(x, 'pss') for x in samples) else None,
             uss=sum(x.uss for x in samples),
             checksum=checksums[0],
         )
@@ -95,7 +97,9 @@ def main():
         args.jobs,
         cpu_quota_limit(len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1),
     )
-    times = {name: [] for name in ('fit_serial', 'fit_parallel', 'predict_serial', 'predict_parallel', 'metrics')}
+    times: dict[Any, Any] = {
+        name: [] for name in ('fit_serial', 'fit_parallel', 'predict_serial', 'predict_parallel', 'metrics')
+    }
     with threadpool_limits(limits=1):
         for i in range(args.repeats + 1):
             models, predictions = [], []

@@ -1,5 +1,7 @@
 """Verify cache identity, metric aggregation and active search orchestration."""
 
+from typing import Any
+
 import hashlib
 import os
 import subprocess
@@ -153,7 +155,7 @@ def test_active_search_preflights_then_preserves_order_and_paths(tmp_path):
 
     rt.resolve_representation = resolve
     rt.run_search = search
-    results = []
+    results: list[Any] = []
     orchestration.process_single_csv_file(str(source), results, 'dataset', str(tmp_path), _runtime=rt)
     assert events == [('resolve', 'full'), ('resolve', 'pca'), ('search', 'full'), ('search', 'pca')]
     assert len(results) == 2

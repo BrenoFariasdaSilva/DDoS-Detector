@@ -1,3 +1,4 @@
+from typing import Any
 import contextlib
 import io
 import unittest
@@ -22,6 +23,10 @@ def all_enabled_config():
 
 
 class ClassifierETAAuditTests(unittest.TestCase):
+    X: np.ndarray
+    y: np.ndarray
+    config: dict[str, Any]
+
     @classmethod
     def setUpClass(cls):
         cls.config = all_enabled_config()
@@ -94,7 +99,7 @@ class ClassifierETAAuditTests(unittest.TestCase):
                     stacking.fit_classifier_with_progress(
                         observed, self.X, self.y, "Full Features", name, config=config
                     )
-                prediction_input = self.X
+                prediction_input: np.ndarray | pd.DataFrame = self.X
 
                 if name == "LightGBM":
                     np.testing.assert_array_equal(

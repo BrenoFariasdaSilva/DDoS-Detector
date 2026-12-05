@@ -1,5 +1,7 @@
 """Read native memory-watcher samples and recorded phase events, not inferred states."""
 
+from typing import Any
+
 import json
 
 import pandas as pd
@@ -28,7 +30,7 @@ def watcher_analyses(content, filename):
         from Dashboards.research.gpu import gpu_analyses
 
         return gpu_analyses(content)
-    rows = []
+    rows: list[Any] = []
     for line in content.decode("utf-8-sig").splitlines():
         if not line.strip():
             continue
@@ -40,7 +42,7 @@ def watcher_analyses(content, filename):
         metadata = record.get("phase_metadata") or {}
         if not isinstance(metadata, dict):
             raise ArtifactError("Invalid phase metadata")
-        timestamp = pd.to_datetime(record.get("timestamp"), utc=True, errors="coerce")
+        timestamp = pd.to_datetime(record.get("timestamp", ""), utc=True, errors="coerce")
         if pd.isna(timestamp):
             raise ArtifactError("Invalid watcher timestamp")
         row = {

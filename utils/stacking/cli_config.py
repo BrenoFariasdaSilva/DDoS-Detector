@@ -710,11 +710,11 @@ def validate_feature_set_workers(value, source, *, FEATURE_SET_WORKER_KEYS):
             if entry.count("=") != 1:  # Require one unambiguous key-value separator
                 raise ValueError(f"Invalid {source} entry: {entry}")  # Reject malformed CLI syntax
             # Normalize one feature-set assignment
-            key, raw_count = (part.strip().lower() for part in entry.split("=", 1))
+            key, count_text = (part.strip().lower() for part in entry.split("=", 1))
             if key in parsed_value:  # Reject duplicate feature-set assignments
                 raise ValueError(f"Duplicate {source} entry for {key}")  # Prevent last-writer ambiguity
             try:  # Convert the textual count without accepting floats
-                parsed_value[key] = int(raw_count)  # Store the parsed integer count
+                parsed_value[key] = int(count_text)  # Store the parsed integer count
             except (TypeError, ValueError):  # Reject non-integer process counts
                 raise ValueError(f"{source}.{key} must be 0 or 1")  # Raise the supported-count contract
     elif isinstance(value, dict):  # Accept YAML and programmatic mappings

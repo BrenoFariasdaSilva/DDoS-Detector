@@ -267,6 +267,8 @@ def test_ga_population_snapshot_preserves_ties_and_members():
     from utils.ga_dashboard import population_snapshot
 
     class Member(list):
+        fitness: SimpleNamespace
+
         pass
 
     members = []

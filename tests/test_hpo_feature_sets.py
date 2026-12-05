@@ -1,5 +1,7 @@
 """Small real-data regression tests for the versioned HPO contract."""
 
+from typing import Any
+
 import json
 import subprocess
 import sys
@@ -54,7 +56,7 @@ def data(tmp_path):
 def artifact(dataset, mode):
     path = dataset.path.parent / 'Feature_Analysis' / ARTIFACTS[mode]
     path.parent.mkdir(parents=True, exist_ok=True)
-    rows = {
+    row_sets: dict[str, dict[str, Any]] = {
         'ga': {'run_index': ['best'], 'best_features': ['["B","A"]']},
         'rfe': {'top_features': ['["B","A"]']},
         'extra_trees': {
@@ -64,7 +66,8 @@ def artifact(dataset, mode):
             'extra_trees_importance': [0.3, 0.6, 0.1],
         },
         'pca': {'n_components': [1, 2, 3]},
-    }[mode]
+    }
+    rows = row_sets[mode]
     pd.DataFrame(rows).to_csv(path, index=False)
     proof = {
         'version': 1,
@@ -127,9 +130,9 @@ def test_strategies_and_leakage(data):
     for mode in ['ga', 'rfe', 'extra_trees']:
         assert resolve_representation(dataset, mode).inputs == ('B', 'A')
     assert resolve_representation(dataset, 'pca').outputs == ('PC1', 'PC2')
-    for invalid in [['Label'], ['Flow ID'], ['missing']]:
+    for invalid_features in [['Label'], ['Flow ID'], ['missing']]:
         with pytest.raises(ValueError):
-            resolve_representation(dataset, 'explicit', invalid)
+            resolve_representation(dataset, 'explicit', invalid_features)
     path, sidecar = artifact(dataset, 'ga')
     path.write_text(path.read_text() + '\n')
     with pytest.raises(ValueError, match='Provenance'):
@@ -152,7 +155,7 @@ def test_recovery_parallel_export_and_exact_consumer(data, monkeypatch):
     full = resolve_representation(dataset, 'full')
     explicit = resolve_representation(dataset, 'explicit', ['B', 'C'])
     first = search(dataset, full)
-    log = []
+    log: list[Any] = []
     second = search(dataset, explicit, parallel=True, log=log)
     assert first['experiment_id'] != second['experiment_id']
     assert any('trial workers=2' in s for s in log), log
@@ -247,7 +250,7 @@ def test_help_is_dependency_free_and_config_defaults():
 def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
     dataset, frame = data
     row = search(dataset, resolve_representation(dataset, 'full'), grid=[{'max_depth': 2}])
-    config = {'stacking': {'combined_files_evaluation': False}}
+    config: dict[str, Any] = {'stacking': {'combined_files_evaluation': False}}
     prototypes = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
     # The source is not even scheduled: use only parameters, never its matrix.
     targets = {
@@ -267,7 +270,7 @@ def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
         assert times[target]['Decision Tree'] == float(row['elapsed_time_s'])
         assert ids[target]['Decision Tree'] == row['experiment_id']
     assert models['GA Features']['Decision Tree'] is not models['RFE Features']['Decision Tree']
-    assert prototypes['Decision Tree'].max_depth is None
+    assert prototypes['Decision Tree'].get_params()['max_depth'] is None
     config['stacking']['hpo_sources_by_feature'] = parameter_sources(ids, rows)
     source = json.loads(result_sources(config, 'GA Features', 'Decision Tree', True))['Decision Tree']
     assert source == {
@@ -285,7 +288,7 @@ def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
     for target in targets:
         assert (target, True, None, 'Decision Tree') in plan
         assert (target, True, 0.25, 'StackingClassifier') in plan
-        assert models_for_feature(scoped, target)['Decision Tree'].max_depth == 2
+        assert models_for_feature(scoped, target)['Decision Tree'].get_params()['max_depth'] == 2
     assert audited_pca_count(dataset.path, frame, ['A', 'B', 'C'], rows, config, prototypes) is None
     transfer_context = active_context(dataset.path, config, rows)
     config['stacking']['hpo_artifact_policy'] = 'exact'
@@ -298,7 +301,7 @@ def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
 
 def test_exact_priority_and_ambiguous_fallback(data):
     dataset, frame = data
-    config = {'stacking': {'combined_files_evaluation': False}}
+    config: dict[str, Any] = {'stacking': {'combined_files_evaluation': False}}
     model = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
     full = search(dataset, resolve_representation(dataset, 'full'), grid=[{'max_depth': 1}])
     artifact(dataset, 'ga')
@@ -337,7 +340,7 @@ def test_multiple_grids_and_other_classifiers_do_not_supply_ambiguous_fallback(d
     rep = resolve_representation(dataset, 'full')
     first = search(dataset, rep, grid=[{'max_depth': 1}])
     search(dataset, rep, grid=[{'max_depth': 2}])
-    config = {'stacking': {'combined_files_evaluation': False}}
+    config: dict[str, Any] = {'stacking': {'combined_files_evaluation': False}}
     model = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
     rows = read_rows(dataset.path, config)
     with pytest.raises(ValueError, match='Ambiguous exact'):

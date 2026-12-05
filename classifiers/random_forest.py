@@ -184,6 +184,7 @@ def fit_sequential(
                 )  # Publish tree-retention memory evidence through existing watcher.
                 progress.report_unit(tree_count)  # Publish exact completed tree progress.
         if use_disk:
+            assert archive is not None
             archive.close()
             archive = None
             model.estimators_ = DiskForestTrees(archive_path, original_estimators, owned_directory=forest_directory)

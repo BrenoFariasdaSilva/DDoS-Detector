@@ -4,6 +4,8 @@ Run outside production workers. The baseline must be the unmodified source
 file from the supplied revision; the benchmark never loads production caches.
 """
 
+from typing import Any
+
 import argparse
 import contextlib
 import hashlib
@@ -27,6 +29,7 @@ import resnet18  # noqa: E402
 
 def load_baseline(path):
     spec = importlib.util.spec_from_file_location('resnet18_original', path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -57,8 +60,8 @@ def paired(functions, repeats):
     """One separate warmup per implementation, then alternate paired order."""
     for function in functions:
         function()
-    timings = [[], []]
-    results = [[], []]
+    timings: list[Any] = [[], []]
+    results: list[Any] = [[], []]
     for repeat in range(repeats):
         for index in ((0, 1) if repeat % 2 == 0 else (1, 0)):
             started = time.perf_counter()
@@ -183,6 +186,8 @@ def fit_benchmark(baseline, rng, args):
     implementations = [baseline.ResNet18Classifier, resnet18.ResNet18Classifier]
     for implementation in implementations:
         fit_trial(implementation, x, y, test, truth, parameters)
+    times: list[Any]
+    outcomes: list[Any]
     times, outcomes = [[], []], [[], []]
     for repeat in range(args.repeats):
         for index in ((0, 1) if repeat % 2 == 0 else (1, 0)):
@@ -272,7 +277,7 @@ def main():
         parser.error('Need at least ten rows per class for validation')
     baseline = load_baseline(args.baseline)
     rng = np.random.default_rng(args.seed)
-    report = {
+    report: dict[str, Any] = {
         'environment': {
             'python': platform.python_version(),
             'platform': platform.platform(),

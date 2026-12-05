@@ -4,6 +4,8 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from typing import Optional
+
 
 def calculate_generated_count_from_ratio(original_count, ratio, *, _runtime):
     """
@@ -194,7 +196,7 @@ def resolve_expected_sample_count(args, config, *, _runtime):
         )  # Resolve requested n_samples safely
     except Exception:  # Fallback on resolution failure
         requested = config.get("generation", {}).get("n_samples", 1.0)  # Fallback
-    expected_n: _runtime.Optional[int] = None  # Initialize expected sample count
+    expected_n: Optional[int] = None  # Initialize expected sample count
     if requested <= 1.0:  # Percentage mode
         expected_n = _runtime.compute_expected_samples_for_percentage(requested, args, config)  # Compute expected
     else:  # Absolute mode

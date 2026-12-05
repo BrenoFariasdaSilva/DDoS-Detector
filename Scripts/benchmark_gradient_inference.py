@@ -1,5 +1,7 @@
 """Paired exact, inference-only benchmark for the opt-in Gradient Boosting auto mode."""
 
+from typing import Any
+
 import argparse
 import hashlib
 import json
@@ -34,7 +36,8 @@ def digest(value):
 
 
 def run(args):
-    params = dict(
+    source: str | dict[str, str]
+    params: dict[str, Any] = dict(
         random_state=args.seed,
         n_estimators=args.stages,
         max_depth=7 if args.optimized else 3,
@@ -79,6 +82,7 @@ def run(args):
         weights = None
         source = 'synthetic, not CICDDoS2019'
     if not args.model:
+        assert X is not None
         model = GradientBoostingClassifier(**params).fit(X, y, sample_weight=weights)
     if labels.ndim != 1 or len(labels) != len(T):
         raise ValueError('labels must be a row-aligned 1D vector in fitted class order')

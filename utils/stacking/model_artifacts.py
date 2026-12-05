@@ -7,6 +7,10 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from pathlib import Path
+
+from typing import Any
+
 
 def cleanup_incomplete_stacking_model_transactions(
     models_directory,
@@ -22,7 +26,7 @@ def cleanup_incomplete_stacking_model_transactions(
     :return: None.
     """
 
-    directory = _runtime.Path(models_directory)  # Restrict recovery to the locked dataset model directory
+    directory = Path(models_directory)  # Restrict recovery to the locked dataset model directory
     for marker_path in directory.glob(
         ".*_model.joblib.pending.json"
     ):  # Inspect only explicit classifier transaction markers
@@ -74,8 +78,8 @@ def cleanup_incomplete_stacking_model_transactions(
         cleanup_failed = False  # Retain the marker whenever any required removal fails
         if not pair_is_valid:  # Remove only an incomplete pair proven by its transaction marker
             for artifact_path in (
-                _runtime.Path(pending_paths["model_path"]),
-                _runtime.Path(pending_paths["metadata_path"]),
+                Path(pending_paths["model_path"]),
+                Path(pending_paths["metadata_path"]),
             ):
                 try:
                     if artifact_path.is_file():
@@ -208,7 +212,7 @@ def export_model_and_scaler(
             "artifact_identity": artifact_paths["artifact_identity"],
         }
         transaction_path = str(
-            _runtime.Path(artifact_paths["models_directory"])
+            Path(artifact_paths["models_directory"])
             / f".{_runtime.os.path.basename(artifact_paths['model_path'])}.pending.json"
         )  # Publish ownership proof before any large final artifact
         transaction_marker = {
@@ -376,7 +380,7 @@ def load_existing_model_if_available(
         loaded_model = bundle.get("model")
         loaded_model_class = f"{loaded_model.__class__.__module__}.{loaded_model.__class__.__name__}"
         loaded_model_params = _runtime.normalize_metadata_for_json(
-            loaded_model.get_params(deep=True) if hasattr(loaded_model, "get_params") else {}
+            getattr(loaded_model, "get_params")(deep=True) if hasattr(loaded_model, "get_params") else {}
         )
         configured_model_params = bundle.get(
             "configured_model_params", loaded_model_params
@@ -594,7 +598,7 @@ def save_stacking_pca_cache(
         models_directory = str(
             artifact_paths["models_directory"]
         )  # Read the dataset-specific Stacking model directory.
-        _runtime.Path(models_directory).mkdir(
+        Path(models_directory).mkdir(
             parents=True, exist_ok=True
         )  # Create the existing model artifact directory convention.
         transformer_path = str(artifact_paths["transformer_path"])  # Read the final transformer joblib path.
@@ -672,12 +676,12 @@ def resolve_historical_stacking_model_artifact(
     """
 
     direct_reason = None  # Preserve exact row-linked locator failure for diagnostics.
-    candidates: _runtime.List[_runtime.Tuple[_runtime.Path, dict, dict]] = []  # Accumulate exact compatible identities.
+    candidates: list[tuple[Path, dict, dict]] = []  # Accumulate exact compatible identities.
     exported_filename = result_entry.get(
         "exported_model_filename"
     )  # Prefer explicit persisted provenance when available.
     models_root = (
-        _runtime.Path(_runtime.get_stacking_output_dir(csv_path, config)) / "Models"
+        Path(_runtime.get_stacking_output_dir(csv_path, config)) / "Models"
     )  # Resolve established dataset-local model area.
     if _runtime.has_serialized_value(exported_filename):  # Resolve exact basename before broad metadata discovery.
         exported_basename = str(exported_filename).strip()  # Normalize CSV text without changing filename content.
@@ -793,7 +797,7 @@ def resolve_historical_stacking_model_artifact(
         metadata_path.parent.name, csv_path, str(context["model_name"]), str(context["feature_set"]), context, config
     )  # Rebuild hash-bound artifact paths.
     if (
-        _runtime.Path(artifact_paths["metadata_path"]).resolve() != metadata_path.resolve()
+        Path(artifact_paths["metadata_path"]).resolve() != metadata_path.resolve()
     ):  # Require companion placement dictated by full identity.
         raise ValueError(
             "persisted classifier metadata path differs from its artifact identity"
@@ -802,9 +806,7 @@ def resolve_historical_stacking_model_artifact(
         artifact_paths["lock_path"], exclusive=False
     )  # Stabilize model and metadata bytes during integrity validation.
     try:  # Validate complete synchronized pair without loading model contents.
-        if not _runtime.Path(
-            artifact_paths["model_path"]
-        ).is_file():  # Distinguish metadata left without its exact model.
+        if not Path(artifact_paths["model_path"]).is_file():  # Distinguish metadata left without its exact model.
             raise FileNotFoundError(
                 "exact historical model artifact is not present on disk"
             )  # Report physical absence truthfully.
@@ -816,7 +818,7 @@ def resolve_historical_stacking_model_artifact(
             )  # Reject missing, stale, or replaced model artifacts.
     finally:
         artifact_lock.close()  # Release shared dataset artifact lock after provenance validation.
-    model_filename = _runtime.Path(artifact_paths["model_path"]).name  # Persist portable exact artifact basename only.
+    model_filename = Path(artifact_paths["model_path"]).name  # Persist portable exact artifact basename only.
     return metadata_path, metadata, context, model_filename  # Return validated association evidence.
 
 
@@ -1020,9 +1022,7 @@ def recover_metrics_from_stacking_model(
                         "Persisted model feature schema is absent from scaler input schema"
                     ) from exc  # Reject missing features.
                 X_model = X_test_scaled[:, feature_indices]  # Preserve historical model input order.
-            prediction_input: _runtime.Any = (
-                X_model  # Preserve array input unless fitted estimator metadata requires names.
-            )
+            prediction_input: Any = X_model  # Preserve array input unless fitted estimator metadata requires names.
             fitted_feature_names = getattr(
                 bundle["model"], "feature_names_in_", None
             )  # Read sklearn's fitted named-feature contract when present.
@@ -1207,7 +1207,7 @@ def backfill_saved_model_metrics(
         "fnr",
         "macro_f1_score",  # Include error rates and macro F1.
     )  # Finish recoverable numeric fields.
-    pending_rows: _runtime.List[_runtime.Tuple[_runtime.Any, dict, tuple]] = []  # Collect incomplete rows.
+    pending_rows: list[tuple[Any, dict, tuple]] = []  # Collect incomplete rows.
     for row_index, row in recovered_df.iterrows():  # Identify incomplete rows before model discovery.
         row_entry = row.to_dict()  # Build mapping for established metric readers.
         numeric_missing = any(
@@ -1218,7 +1218,7 @@ def backfill_saved_model_metrics(
         )  # Find missing F1.
         if numeric_missing or per_class_missing:  # Exclude already complete rows.
             result_identity = (
-                str(_runtime.Path(str(csv_path)).expanduser().resolve()),
+                str(Path(str(csv_path)).expanduser().resolve()),
                 _runtime.parse_persisted_experiment_run_value(row_entry.get("experiment_run"), "experiment_run"),
                 str(row_entry.get("experiment_id", "")),
                 str(row_entry.get("classifier_type", "")),
@@ -1493,7 +1493,7 @@ def recover_loaded_cache_model_metrics(
         ]:  # Restrict provenance maintenance to the same incomplete loaded rows.
             row_entry = recovered_df.loc[row_index].to_dict()  # Build the exact production identity input.
             provenance_identity = (
-                str(_runtime.Path(str(csv_path)).expanduser().resolve()),
+                str(Path(str(csv_path)).expanduser().resolve()),
                 run_index,
                 str(row_entry.get("experiment_id", "")),
                 str(row_entry.get("classifier_type", "")),
@@ -1608,9 +1608,9 @@ def persist_best_result_artifacts(
         labels=encoded_labels,
         target_names=class_names,
         output_dict=True,
-        zero_division=_runtime.cast(_runtime.Any, 0),
+        zero_division=_runtime.cast(Any, 0),
     )  # Build complete report from exact evaluation vectors.
-    cache_directory = _runtime.Path(
+    cache_directory = Path(
         _runtime.get_cache_file_path(cache_ref_file, config=config)
     ).parent  # Reuse experiment run's existing Cache_Results directory.
     directory_name = _runtime.build_best_artifact_directory_name(
@@ -1620,7 +1620,7 @@ def persist_best_result_artifacts(
     _runtime.validate_output_path(
         str(cache_directory), str(final_directory.resolve())
     )  # Prevent runtime identity from escaping Cache_Results.
-    temporary_directory = _runtime.Path(
+    temporary_directory = Path(
         _runtime.tempfile.mkdtemp(prefix=f".{directory_name}.", dir=str(cache_directory))
     )  # Stage complete bundle in same parent for atomic publication.
     artifact_identity = _runtime.normalize_metadata_for_json(
@@ -1829,7 +1829,7 @@ def persist_per_run_confusion_matrix_counts(
             run_directory, filename_prefix, integer_matrix, normalized_matrix, safe_class_names
         ):  # Avoid duplicate rendering and writes.
             return filename_prefix  # Return stable identity for an already complete exact set.
-        temporary_directory = _runtime.Path(
+        temporary_directory = Path(
             _runtime.tempfile.mkdtemp(prefix=f".{filename_prefix}.", dir=str(run_directory))
         )  # Stage all four files on the destination filesystem.
         staged_paths = _runtime.write_confusion_matrix_artifact_files(
@@ -1915,7 +1915,7 @@ def persist_per_run_confusion_matrix_artifacts(
     run_index = _runtime.parse_persisted_experiment_run_value(
         result_entry.get("experiment_run"), "confusion-matrix experiment_run"
     )  # Resolve authoritative artifact run placement.
-    cache_directory = _runtime.Path(
+    cache_directory = Path(
         _runtime.get_cache_file_path(cache_ref_file, config=config, experiment_run=run_index)
     ).parent  # Reuse configured combined, separate, and alternate cache placement.
     return _runtime.persist_per_run_confusion_matrix_counts(

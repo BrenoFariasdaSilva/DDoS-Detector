@@ -1,5 +1,9 @@
 """Characterization tests for the extracted stacking and shared pipeline primitives."""
 
+from typing import cast
+
+from typing import Any
+
 import argparse
 import datetime
 from fractions import Fraction
@@ -22,6 +26,11 @@ from utils.stacking import augmentation_selection, cli_config, defaults, evaluat
 from utils.stacking import feature_sets, notifications, result_serialization, runtime_planning, worker_status
 
 
+def _record(events, value, result):
+    events.append(value)
+    return result()
+
+
 @pytest.mark.parametrize(
     'columns,missing,expected',
     [
@@ -41,7 +50,7 @@ def test_label_matching_keeps_configured_candidates_and_iterator_semantics():
     assert label_detection.detect_label(['category', 'status'], ['status']) == 'status'
     assert label_detection.detect_label(iter(['some_label'])) is None
     with pytest.raises(AttributeError):
-        label_detection.detect_label([7])
+        label_detection.detect_label(cast(Any, [7]))
 
 
 def test_arff_decoder_real_file_and_liac_policy(tmp_path):
@@ -79,12 +88,12 @@ def test_preprocess_columns_and_zero_variance(enabled):
 
 
 def test_telegram_metadata_and_exception_reporting(capsys):
-    events = []
-    module = SimpleNamespace(get_local_ip=lambda: events.append('ip') or '127.0.0.1')
+    events: list[Any] = []
+    module = SimpleNamespace(get_local_ip=lambda: _record(events, 'ip', lambda: '127.0.0.1'))
     notification_context.publish_device_context(
         module,
         '/path/run.py',
-        system_name=lambda: events.append('os') or 'TestOS',
+        system_name=lambda: _record(events, 'os', lambda: 'TestOS'),
         basename=os.path.basename,
     )
     assert events == ['ip', 'os']
@@ -125,7 +134,7 @@ def test_cli_defaults_and_override_order():
             '--enable-memory-watcher',
         ]
     )
-    config = {'execution': {}, 'stacking': {}, 'evaluation': {}, 'automl': {}, 'explainability': {}}
+    config: dict[Any, Any] = {'execution': {}, 'stacking': {}, 'evaluation': {}, 'automl': {}, 'explainability': {}}
     cli_config.apply_execution_overrides(config, args)
     cli_config.apply_resource_and_cache_overrides(config, args, int, int, int, lambda v, _: v, lambda v, _: v)
     cli_config.apply_feature_and_memory_overrides(config, args)

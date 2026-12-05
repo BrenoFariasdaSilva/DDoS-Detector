@@ -1,5 +1,7 @@
 """Regression tests for shared estimator construction and HPO dispatch."""
 
+from typing import Any
+
 import pickle
 from copy import deepcopy
 from unittest.mock import patch
@@ -69,14 +71,14 @@ def test_legacy_kernel_imports_and_pipeline_exactness():
     rng = np.random.default_rng(18)
     X = rng.normal(size=(4600, 7)).astype(np.float32)
     y = np.argmax(X[:, :3], axis=1)
-    params = {'n_estimators': 3, 'random_state': 18, 'subsample': 0.8}
+    params: dict[str, Any] = {'n_estimators': 3, 'random_state': 18, 'subsample': 0.8}
     native = Pipeline([('scale', StandardScaler()), ('model', GradientBoostingClassifier(**params))])
     candidate = clone(native)
     config = hpo_owner_config(
         {'stacking': {'gradient_boosting_performance': {'training_workers': 3, 'prediction_block_rows': 128}}},
         exclusive=True,
     )
-    audit = []
+    audit: list[Any] = []
     with threadpool_limits(1), patch.object(legacy, '_resources', return_value=(4, 16 * 1024**3)):
         native.fit(X, y)
         assert fit_pipeline(candidate, X, y, config, audit=audit) is candidate
@@ -141,7 +143,12 @@ def test_active_hpo_route_and_recovery(tmp_path, name):
         tmp_path / 'results.csv',
         'fixture',
     )
-    kwargs = {'n_jobs': 1, 'performance_config': config, 'metric_uses_config': True, 'progress': lambda _: None}
+    kwargs: dict[str, Any] = {
+        'n_jobs': 1,
+        'performance_config': config,
+        'metric_uses_config': True,
+        'progress': lambda _: None,
+    }
     first = run_search(*args, **kwargs)
     second = run_search(*args, **kwargs, skip_existing=True)
     assert first['experiment_id'] == second['experiment_id']

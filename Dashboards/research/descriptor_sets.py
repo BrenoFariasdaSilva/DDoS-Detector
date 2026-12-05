@@ -1,5 +1,7 @@
 """Reconstruct explicit feature sets from consistent native pairwise reports."""
 
+from typing import Any
+
 from itertools import combinations
 
 import pandas as pd
@@ -36,7 +38,7 @@ def feature_universe_analyses(frame, raw=None):
         *(name for pair in FIELDS for name in pair),
     }.issubset(frame.columns):
         return []
-    universes = {}
+    universes: dict[Any, Any] = {}
     if len(frame) > 10000:
         raise ValueError("Feature compatibility report exceeds row budget")
     for row in frame.to_dict("records"):

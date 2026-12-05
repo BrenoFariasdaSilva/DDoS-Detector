@@ -26,4 +26,4 @@ def test_canonical_hash_and_first_unique_order():
     assert expected_seen == actual_seen
     pd.testing.assert_frame_equal(expected_unique, actual_unique, check_exact=True)
     pd.testing.assert_frame_equal(df, snapshot, check_exact=True)
-    assert np.signbit(df.iloc[0, 0])
+    assert np.signbit(df.iloc[:, 0].to_numpy(dtype=np.float64)[0])

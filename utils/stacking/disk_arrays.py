@@ -34,11 +34,11 @@ def allocate_matrix(path, shape, dtype):
 
 
 def close_matrix(matrix):
-    if isinstance(matrix, np.memmap) and not matrix._mmap.closed:
+    if isinstance(matrix, np.memmap) and not getattr(matrix, "_mmap").closed:
         try:
             matrix.flush()
         finally:
-            matrix._mmap.close()
+            getattr(matrix, "_mmap").close()
 
 
 def copy_matrix(source, path, dtype=None, chunk_rows=100000):

@@ -1,5 +1,7 @@
 """Run-local ranking, cache evidence compatibility and stable queue contracts."""
 
+from typing import Any
+
 import copy
 import json
 import math
@@ -180,7 +182,7 @@ def test_fallback_same_training_mode_precedes_baseline():
         row(c, 0.7, 0.8),
     )
     queues = {FEATURE: [a, b, c]}
-    messages = []
+    messages: list[Any] = []
     sort(queues, cache, log=messages.append)
     assert names(queues[FEATURE]) == ["B", "A", "C"]
     assert any("same_training_mode" in message and "other_training_mode" in message for message in messages)
@@ -284,7 +286,7 @@ def test_sequential_plan_keeps_cache_hit_and_unsupported_slots():
         resolve_feature_set_worker_key=lambda _: "full",
         validate_experiment_runs=lambda v, _: v,
     )
-    messages = []
+    messages: list[Any] = []
     result = ordering.reorder_sequential_plan(
         plan,
         metadata,

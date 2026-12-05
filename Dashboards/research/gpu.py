@@ -1,5 +1,7 @@
 """Visualize recorded NVIDIA device observations without process attribution."""
 
+from typing import Any
+
 import json
 import pandas as pd
 
@@ -8,7 +10,7 @@ from Dashboards.research.metric_validation import metric_number
 
 
 def gpu_analyses(content):
-    rows = []
+    rows: list[Any] = []
     identities = set()
     for line in content.decode("utf-8-sig").splitlines():
         if not line.strip():
@@ -24,7 +26,7 @@ def gpu_analyses(content):
             or not raw["device_uuid"]
         ):
             raise ValueError("Invalid GPU sample schema")
-        stamp = pd.to_datetime(raw.get("timestamp"), utc=True, errors="coerce")
+        stamp = pd.to_datetime(raw.get("timestamp", ""), utc=True, errors="coerce")
         if pd.isna(stamp) or (raw["device_uuid"], stamp) in identities:
             raise ValueError("Invalid or duplicate GPU timestamp")
         identities.add((raw["device_uuid"], stamp))

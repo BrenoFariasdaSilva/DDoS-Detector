@@ -67,6 +67,7 @@ IDENTITY_CONSTANTS = {
     'RAW_V3_SEMANTIC_DIGESTS',
     'RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS',
     'RAW_V3_PLUMBING_DIGESTS',
+    'TYPING_SOURCE_SEMANTIC_DIGESTS',
 }
 RAW_V3_PLUMBING_DIGESTS = {
     'bcb01cfe820228daa71d63b28961b0a222c5bba7457688c5cd208cc32458ee0d',
@@ -86,6 +87,20 @@ RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS = (
 )
 
 
+# Exact reviewed typing edits preserve the existing scientific/cache identity.
+# Any further executable AST change falls outside this finite compatibility map.
+TYPING_SOURCE_SEMANTIC_DIGESTS = {
+    (
+        'genetic_algorithm.py',
+        'efe1575ac493b3ba415d780521cbd2b9b215cd856fe4a22a636eca117b19cfb5',
+    ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
+    (
+        'utils/ga_performance.py',
+        'e1a01c819efc459aa84649386d61a5d6e11ca9ed74bf4a354c6965802123748e',
+    ): '0081b72803dbe72e1ab547f2ae28bd8aa5419797caa1b8ef1e84ae8e787bc3f5',
+}
+
+
 def semantic_sources(sources):
     """Versioned AST identity; exclude only identity/migration plumbing and inert docstrings."""
     digests = []
@@ -97,10 +112,11 @@ def semantic_sources(sources):
             )
             removed = set()
             for node in ast.walk(run):
-                if not isinstance(getattr(node, 'body', None), list):
+                body = getattr(node, 'body', None)
+                if not isinstance(body, list):
                     continue
                 kept = []
-                for statement in node.body:
+                for statement in body:
                     if isinstance(statement, ast.If):
                         test = statement.test.values[0] if isinstance(statement.test, ast.BoolOp) else statement.test
                         if (
@@ -117,7 +133,7 @@ def semantic_sources(sources):
                             removed.add(digest)
                             continue
                     kept.append(statement)
-                node.body = kept
+                setattr(node, 'body', kept)
             if removed and removed != RAW_V3_PLUMBING_DIGESTS:
                 raise RuntimeError('Incomplete GA migration wiring; version the semantic identity')
         excluded = IDENTITY_FUNCTIONS.get(name, set())
@@ -161,7 +177,8 @@ def semantic_sources(sources):
                     and all(alias.name in {'ast', 'gzip'} and alias.asname is None for alias in node.names)
                 )
             ]
-        digests.append(hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest())
+        digest = hashlib.sha256(ast.dump(tree, include_attributes=False).encode()).hexdigest()
+        digests.append(TYPING_SOURCE_SEMANTIC_DIGESTS.get((name, digest), digest))
     return ('ga-ast-v1', *digests)
 
 
@@ -257,7 +274,7 @@ def evaluate_batch(masks, evaluate, cached, save, completed, executor=None, pend
     positions = defaultdict(list)
     for index, mask in enumerate(masks):
         positions[tuple(int(bit) for bit in mask)].append(index)
-    results = [None] * len(masks)
+    results = [None] * len(masks)  # type: list[tuple[float, int] | None]
     pending = []
 
     def finish(mask, metrics, recovered):

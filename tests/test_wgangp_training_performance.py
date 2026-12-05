@@ -1,5 +1,7 @@
 """Training performance contracts; CPU always, CUDA and DataParallel when available."""
 
+from typing import Any
+
 import copy
 import tempfile
 import unittest
@@ -13,6 +15,8 @@ import wgangp as wg
 
 
 class TrainingPerformanceTests(unittest.TestCase):
+    threads: int
+
     @classmethod
     def setUpClass(cls):
         cls.threads = torch.get_num_threads()
@@ -168,7 +172,7 @@ class TrainingPerformanceTests(unittest.TestCase):
 
         def objective(data, fast):
             probs = torch.cat((data[:, :4], torch.log_softmax(data[:, 4:], 1)), 1)
-            kwargs = dict(class_rows=rows, reference_cache=cache) if fast else {}
+            kwargs: dict[str, Any] = dict(class_rows=rows, reference_cache=cache) if fast else {}
             return (
                 wg.class_reference_moment_loss(data, labels, moments, probs, groups, **kwargs)
                 + wg.class_reference_correlation_loss(data, labels, correlations, **kwargs)
@@ -218,7 +222,9 @@ class TrainingPerformanceTests(unittest.TestCase):
         with patch.object(wg, 'safe_critical'):
             with self.assertRaisesRegex(FloatingPointError, 'exp_avg'):
                 wg.require_finite_optimizer_state(opt, 'adam', self.args, 1, 1)
-        history = {key: [] for key in ('steps', 'loss_D', 'loss_G', 'gp', 'D_real', 'D_fake', 'wasserstein')}
+        history: dict[Any, Any] = {
+            key: [] for key in ('steps', 'loss_D', 'loss_G', 'gp', 'D_real', 'D_fake', 'wasserstein')
+        }
         vals = [torch.tensor(x) for x in (0.1, 0.2, 0.3, 4.0, 3.0)]
         result = wg.record_training_step_metrics(4, self.args, history, *vals)
         self.assertEqual(result, tuple(v.item() for v in vals))
@@ -290,7 +296,7 @@ class TrainingFollowupTests(unittest.TestCase):
         torch.manual_seed(7)
         first = wg.gradient_penalty(D, x, fake, y, torch.device('cpu'), wg.get_default_config(), args)
         torch.manual_seed(7)
-        checks = []
+        checks: list[Any] = []
         second = wg.gradient_penalty(
             D, x, fake, y, torch.device('cpu'), wg.get_default_config(), args, finite_checks=checks
         )

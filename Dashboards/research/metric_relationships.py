@@ -29,8 +29,8 @@ def metric_relationships(frame, metrics, confidence=0.95):
                 "observations": n,
                 "mean": mean,
                 "confidence": confidence,
-                "ci_lower": mean - half if half is not None else None,
-                "ci_upper": mean + half if half is not None else None,
+                "ci_lower": mean - half if half is not None and mean is not None else None,
+                "ci_upper": mean + half if half is not None and mean is not None else None,
             }
         )
     rows = []

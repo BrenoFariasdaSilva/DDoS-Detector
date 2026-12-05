@@ -1470,7 +1470,7 @@ def finalize_pending_explainability_jobs(
         f" to finish before shutdown.{_runtime.Style.RESET_ALL}",
         config=config,
     )  # Log explainability finalization.
-    finalization_errors: _runtime.List[Exception] = []  # Collect child finalization errors for propagation.
+    finalization_errors: list[Exception] = []  # Collect child finalization errors for propagation.
     for process_record in tracked_processes:  # Finalize every tracked child process.
         try:  # Join one child and validate its final status.
             _runtime.finalize_explainability_process_record(

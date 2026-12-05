@@ -15,6 +15,7 @@ select = ["E4", "E7", "E9", "F", "W"]
 [tool.mypy]
 python_version = "3.12"
 explicit_package_bases = true
+check_untyped_defs = true
 
 # These optional/native libraries have no compatible published stubs.
 # Only their external interfaces are dynamic; missing first-party imports still fail.

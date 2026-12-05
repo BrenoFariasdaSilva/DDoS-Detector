@@ -1,5 +1,7 @@
 """Regression checks for lossless disk-backed training storage (no large dataset)."""
 
+from typing import Any
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -89,7 +91,7 @@ class DiskMemoryTests(unittest.TestCase):
         weights = rng.uniform(0.2, 2, len(X))
         for seed, weight_mode in [(42, None), (43, 'balanced_subsample')]:
             with self.subTest(seed=seed, weight_mode=weight_mode), tempfile.TemporaryDirectory() as tmp:
-                params = dict(n_estimators=9, n_jobs=1, random_state=seed, class_weight=weight_mode)
+                params: dict[str, Any] = dict(n_estimators=9, n_jobs=1, random_state=seed, class_weight=weight_mode)
                 reference = RandomForestClassifier(**params).fit(X, y, sample_weight=weights)
                 actual = RandomForestClassifier(**params)
                 owner = Path(tmp) / 'training'
@@ -102,25 +104,29 @@ class DiskMemoryTests(unittest.TestCase):
                     for i in range(params['n_estimators']):
                         actual.set_params(n_estimators=1, warm_start=False, random_state=tree_rng)
                         actual.fit(X, y, sample_weight=weights)
-                        self.assertEqual(actual.estimators_[0].random_state, reference.estimators_[i].random_state)
+                        self.assertEqual(
+                            actual.estimators_[0].get_params()["random_state"],
+                            reference.estimators_[i].get_params()["random_state"],
+                        )
                         append_tree(archive, i, actual.estimators_[0])
                         actual.estimators_.clear()
                 actual.set_params(**params)
-                actual.estimators_ = DiskForestTrees(path, params['n_estimators'], owner)
+                setattr(actual, 'estimators_', DiskForestTrees(path, params['n_estimators'], owner))
                 try:
                     self.assertEqual(actual.get_params(), reference.get_params())
                     for a, b in zip(actual.estimators_, reference.estimators_):
                         np.testing.assert_array_equal(a.tree_.value, b.tree_.value)
-                        for field in a.tree_.__getstate__()['nodes'].dtype.names:
+                        for field in getattr(a.tree_, '__getstate__')()['nodes'].dtype.names:
                             np.testing.assert_array_equal(
-                                a.tree_.__getstate__()['nodes'][field], b.tree_.__getstate__()['nodes'][field]
+                                getattr(a.tree_, '__getstate__')()['nodes'][field],
+                                getattr(b.tree_, '__getstate__')()['nodes'][field],
                             )
                     np.testing.assert_array_equal(actual.predict_proba(X), reference.predict_proba(X))
                     np.testing.assert_array_equal(actual.predict(X), reference.predict(X))
                     artifact = Path(tmp) / 'new.joblib'
                     write_disk_forest_bundle({'model': actual, 'identity': 'test'}, artifact)
                 finally:
-                    actual.estimators_.close()
+                    getattr(actual.estimators_, 'close')()
                 self.assertFalse(owner.exists())
                 with self.assertRaises(Exception):
                     load(artifact)
@@ -178,7 +184,7 @@ class ProductionIntegrationTests(unittest.TestCase):
         rng = np.random.RandomState(7)
         X = rng.normal(size=(301, 5)).astype(np.float32)
         y = rng.randint(0, 3, len(X))
-        params = dict(n_estimators=7, n_jobs=1, random_state=42)
+        params: dict[str, Any] = dict(n_estimators=7, n_jobs=1, random_state=42)
         config = {'stacking': {'memory_management': {'disk_forest_min_train_nbytes': 0}}}
         reference = RandomForestClassifier(**params).fit(X, y)
         with (
@@ -205,7 +211,7 @@ class ProductionIntegrationTests(unittest.TestCase):
                 np.testing.assert_array_equal(actual.predict(X), reference.predict(X))
                 self.assertEqual(actual.get_params(), reference.get_params())
             finally:
-                actual.estimators_.close()
+                getattr(actual.estimators_, 'close')()
             self.assertEqual(list(Path(root).iterdir()), [])
             failed = RandomForestClassifier(**params)
             calls = iter([False, True])

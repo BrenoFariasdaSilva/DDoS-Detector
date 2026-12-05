@@ -3,6 +3,8 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from typing import Any
+
 from typing import List, Optional
 
 
@@ -83,7 +85,7 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
     )
 
     for feature_set_name, queue_tasks in pending_by_feature.items():  # Sort each feature-owned queue independently.
-        grouped_tasks = {}  # Preserve comparable groups within this feature queue.
+        grouped_tasks: dict[Any, Any] = {}  # Preserve comparable groups within this feature queue.
         group_order = []  # Preserve first-seen group order before per-group sorting.
         for task in queue_tasks:  # Visit tasks in current deterministic pending order.
             estimate, estimate_source = resolve_pending_runtime_estimate(task, process_payload, estimates)
@@ -254,7 +256,7 @@ def build_cached_rerun_evaluation_plan(
 def resolve_fully_cached_ratios(tasks, cache_dict, attack_types_combined, *, feature_process_cache_result):
     """Use the normal cache policy before skipping synthetic source validation."""
 
-    ratio_tasks = {}
+    ratio_tasks: dict[Any, Any] = {}
     for task in tasks:
         ratio = task.get("augmentation_ratio")
         if ratio is not None:
@@ -288,7 +290,9 @@ def partition_evaluation_plan_by_cache(
     """
 
     cached_results = {}  # Store recoverable cache rows by global combination ID.
-    pending_by_feature = {name: [] for name in feature_mode_names}  # Preserve one pending queue per active feature set.
+    pending_by_feature: dict[Any, Any] = {
+        name: [] for name in feature_mode_names
+    }  # Preserve one pending queue per active feature set.
     for task in tasks:  # Preserve authoritative global ordering during cache partitioning.
         # Reuse the production cache identity and shape validation.
         cached_result = feature_process_cache_result(task, cache_dict, attack_types_combined)
@@ -447,7 +451,7 @@ def partition_feature_process_tasks(
     }
     cached_results = {}  # Cache result validity does not depend on retaining a previously fitted model artifact.
     # Create one ordered queue per active feature set.
-    pending_by_feature = {name: [] for name in process_payload["feature_mode_names"]}
+    pending_by_feature: dict[Any, Any] = {name: [] for name in process_payload["feature_mode_names"]}
     for task in tasks:  # Preserve authoritative global and feature-local ordering during classification.
         # Validate cached measurements independently of model availability.
         cached_result = basic_cached[task["global_id"]]

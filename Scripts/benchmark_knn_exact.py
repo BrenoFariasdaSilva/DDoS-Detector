@@ -5,6 +5,8 @@ Use exact preprocessed arrays exported from a separate diagnostic run, or the
 synthetic default. Set the baseline's thread environment BEFORE starting Python.
 """
 
+from typing import Any
+
 import argparse
 import hashlib
 import json
@@ -63,12 +65,12 @@ def evaluate_case(X, y, Q, truth, k, weights, threads, repeats, warmups):
         'stacking': {'knn_performance': {'native_threads': threads, 'profile': False}},
     }
     # Explicitly avoid inheriting a production candidate environment in the benchmark.
-    records = {'baseline': [], 'candidate': []}
+    records: dict[Any, Any] = {'baseline': [], 'candidate': []}
     reference = {}
     mismatches = []
 
     def call(method, mode):
-        audit = {}
+        audit: dict[Any, Any] = {}
         fn = (
             getattr(model, method)
             if mode == 'baseline'
@@ -177,7 +179,7 @@ def main():
         p.error('provide --train --labels --query together, optionally --truth; .npy files only')
     for key in ('DDOS_KNN_NATIVE_THREADS', 'DDOS_KNN_PROFILE'):
         os.environ.pop(key, None)
-    out = {
+    out: dict[str, Any] = {
         'environment': {
             'python': sys.version,
             'platform': platform.platform(),

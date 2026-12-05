@@ -1,5 +1,7 @@
 """Regression tests for the sequence-aware HPO path."""
 
+from typing import Any
+
 import json
 from unittest.mock import patch
 
@@ -120,7 +122,7 @@ def test_partition_local_preprocessing(tmp_path):
     assert all(not seen[i] & seen[j] for i in range(3) for j in range(i))
     assert not set(
         zip(ds.sequence_metadata.iloc[ds.test].source_file, ds.sequence_metadata.iloc[ds.test].row_order)
-    ) & set.union(*seen)
+    ) & {item for group in seen for item in group}
     np.testing.assert_allclose(pipeline['scaler'].mean_, X[train[optimizer]].mean(axis=0))
     assert windows.shape[1:] == (3, 3)
     assert len(model.predict(windows)) == len(expected)
@@ -154,7 +156,7 @@ def test_lstm_search_export_recovery_transfer(tmp_path, explicit):
         tmp_path / 'results.csv',
         'fixture',
     )
-    log = []
+    log: list[Any] = []
     row = run_search(*args, n_jobs=2, parallel_trials=True, progress=log.append)
     assert len(calls) == 20
     assert row['cv_protocol'] == SEQUENCE_PROTOCOL

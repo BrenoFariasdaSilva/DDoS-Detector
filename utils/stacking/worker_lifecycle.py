@@ -7,6 +7,10 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from typing import Optional
+
+from typing import Any
+
 
 def run_feature_set_process_worker(
     process_payload,
@@ -24,25 +28,25 @@ def run_feature_set_process_worker(
     :return: None.
     """
 
-    resource_state: dict[str, _runtime.Any] = {
+    resource_state: dict[str, Any] = {
         "original_resources": None,
         "ratio_data": None,
         "active_ratio": None,
         "cache_dict": {},
     }  # Track bounded worker resources and the latest cache snapshot
-    active_task: _runtime.Optional[dict] = None  # Track exact task identity for failure and abrupt-death reporting
+    active_task: Optional[dict] = None  # Track exact task identity for failure and abrupt-death reporting
     worker_process_name = _runtime.build_feature_worker_process_name(
         process_payload.get("runtime_process_name"),
         process_payload.get("feature_set"),
         process_payload.get("worker_index"),
     )  # Keep one stable idle title for this persistent worker.
-    capacity_gate: _runtime.Any = process_payload.get(
+    capacity_gate: Any = process_payload.get(
         "capacity_gate"
     )  # Resolve the coordinator-owned matrix-capacity admission gate
-    augmented_capacity_gate: _runtime.Any = process_payload.get(
+    augmented_capacity_gate: Any = process_payload.get(
         "augmented_capacity_gate"
     )  # Resolve the coordinator-owned augmented artifact admission gate
-    acquired_capacity_gate: _runtime.Any = None  # Track the exact phase gate owned for exception-safe release
+    acquired_capacity_gate: Any = None  # Track the exact phase gate owned for exception-safe release
     capacity_acquired = False  # Track admission ownership for exception-safe release
     retention_lock = None
     try:  # Surface every child failure through both status queue and nonzero exit code
@@ -368,18 +372,18 @@ def execute_feature_set_processes(
             _runtime.RUNTIME_COMBINATION_REGISTRY.update_state(
                 execution_id, task.get("global_id"), _runtime.REGISTRY_COMPLETED, last_event="cached"
             )  # Cache hits are not pending runtime work
-    active_cancel_global_ids = set()  # Track accepted active cancellations until the worker reports skipped
+    active_cancel_global_ids: set[Any] = set()  # Track accepted active cancellations until the worker reports skipped
     _runtime.drain_feature_process_runtime_skip_messages(
         execution_id, runtime_skip_state, active_cancel_global_ids
     )  # Apply already-received pending skip commands before worker startup
-    notified_global_ids = set()  # Track one coordinator-owned result notification attempt per combination
-    notified_training_start_global_ids = (
+    notified_global_ids: set[Any] = set()  # Track one coordinator-owned result notification attempt per combination
+    notified_training_start_global_ids: set[Any] = (
         set()
     )  # Track one coordinator-owned training-start notification attempt per non-cached combination
-    notified_training_eta_global_ids = (
+    notified_training_eta_global_ids: set[Any] = (
         set()
     )  # Track one coordinator-owned training-ETA notification attempt per non-cached combination
-    training_start_unavailable_global_ids = set()  # Track start notifications that reported unavailable ETA
+    training_start_unavailable_global_ids: set[Any] = set()  # Track start notifications that reported unavailable ETA
     notification_acknowledgements = {
         feature_set_name: context.Value("q", 0) for feature_set_name in process_payload["feature_mode_names"]
     }  # Create one monotonic acknowledgement per persistent feature worker
@@ -458,9 +462,9 @@ def execute_feature_set_processes(
     status_queue = context.Queue()  # Create one small lifecycle channel for every persistent worker
     process_records = []  # Track every child for deterministic termination, joining, and closing
     failure = None  # Preserve the first surfaced child failure and traceback
-    terminal_features = set()  # Track workers that reported successful or failed terminal status
-    dead_poll_counts = {}  # Detect children that exit without a terminal status record
-    running_task_by_feature = {}  # Track current task identities for abrupt worker-death reporting
+    terminal_features: set[Any] = set()  # Track workers that reported successful or failed terminal status
+    dead_poll_counts: dict[Any, Any] = {}  # Detect children that exit without a terminal status record
+    running_task_by_feature: dict[Any, Any] = {}  # Track current task identities for abrupt worker-death reporting
     try:  # Ensure every started child is joined or terminated under all coordinator outcomes
         for feature_set_name in process_payload[
             "feature_mode_names"
@@ -867,9 +871,7 @@ def execute_feature_set_processes(
                 f"Feature-set worker failed for {failure.get('feature_set')} at Global ID {failure.get('global_id')}:"
                 f" {failure.get('exception_type', 'Exception')}: {failure.get('error')}"
             )  # Build one concise surfaced child exception; traceback remains in structured failure context.
-            failure_error.status_snapshot = (
-                failure_snapshot  # Preserve reconciled counters for callers and deterministic diagnostics
-            )
+            setattr(failure_error, "status_snapshot", failure_snapshot)
             failure_context = {
                 "failure": failure,
                 "task": failure_task,

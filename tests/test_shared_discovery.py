@@ -1,5 +1,7 @@
 """Regression tests for naming, deterministic scanning and env checks."""
 
+from typing import Any
+
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,6 +29,8 @@ def test_discover(tmp_path):
     for name in ("b.CSV", "a.csv", "z.txt", "ignored.csv"):
         (tmp_path / name).touch()
     (tmp_path / "directory.csv").mkdir()
+    ignored: list[Any]
+    skipped: list[Any]
     ignored, skipped = [], []
     result = discover_files(
         str(tmp_path), ".csv", {"b.CSV"}, lambda name, path: name == "ignored.csv", ignored.append, skipped.append
@@ -42,7 +46,7 @@ def test_discover(tmp_path):
 def test_env(tmp_path):
     colors = SimpleNamespace(CYAN="", YELLOW="")
     style = SimpleNamespace(RESET_ALL="")
-    messages = []
+    messages: list[Any] = []
     assert not verify_env_file(str(tmp_path / "script.py"), Path, messages.append, colors, style)
     assert len(messages) == 1 and str(tmp_path / ".env") in messages[0]
     (tmp_path / ".env").mkdir()  # Original checks existence, not file type.

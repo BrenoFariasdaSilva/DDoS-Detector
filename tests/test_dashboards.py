@@ -38,7 +38,9 @@ from Dashboards.readers import (
     ],
 )
 def test_producer_discovery(path, producer):
-    assert classify(path)[0] == producer
+    classified = classify(path)
+    assert classified is not None
+    assert classified[0] == producer
 
 
 @pytest.mark.parametrize(
