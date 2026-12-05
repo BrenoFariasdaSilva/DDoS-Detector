@@ -1,4 +1,5 @@
 """Regression coverage for detached output and exact progress counts."""
+
 import io
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -36,6 +37,7 @@ def test_explicit_disable_is_silent():
 
 def test_logger_has_timestamp_and_no_terminal_controls(tmp_path):
     path = tmp_path / "run.log"
+
     def clock(zone):
         return datetime(2026, 12, 3, 13, 0, tzinfo=timezone.utc).astimezone(zone)
 

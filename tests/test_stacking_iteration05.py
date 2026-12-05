@@ -27,7 +27,6 @@ from utils.feature_payloads import decode_feature_payload
 from utils.hpo_features import decode_features, file_digest, sanitize
 from utils.stacking.disk_arrays import allocate_matrix
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -40,11 +39,25 @@ def runtime(monkeypatch):
     """Install actual public adapter declarations in a minimal live module."""
     module = ModuleType('_iteration05_runtime')
     monkeypatch.setitem(sys.modules, module.__name__, module)
-    module.__dict__.update(sys=sys, os=os, gc=gc, np=np, Path=Path, fcntl=fcntl,
-                           hashlib=hashlib, uuid=uuid, json=json, ast=ast, copy=copy,
-                           CONFIG={}, verbose_output=Mock(), send_exception_via_telegram=Mock(),
-                           BackgroundColors=SimpleNamespace(GREEN='', CYAN='', RED='', YELLOW=''),
-                           Style=SimpleNamespace(RESET_ALL=''), RuntimeSkipRequested=Cancelled)
+    module.__dict__.update(
+        sys=sys,
+        os=os,
+        gc=gc,
+        np=np,
+        Path=Path,
+        fcntl=fcntl,
+        hashlib=hashlib,
+        uuid=uuid,
+        json=json,
+        ast=ast,
+        copy=copy,
+        CONFIG={},
+        verbose_output=Mock(),
+        send_exception_via_telegram=Mock(),
+        BackgroundColors=SimpleNamespace(GREEN='', CYAN='', RED='', YELLOW=''),
+        Style=SimpleNamespace(RESET_ALL=''),
+        RuntimeSkipRequested=Cancelled,
+    )
     return module
 
 
@@ -54,16 +67,27 @@ def adapter(runtime, domain, name):
     tree = ast.parse((ROOT / 'stacking.py').read_text(encoding='utf-8'))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
     future = ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0)
-    exec(compile(ast.fix_missing_locations(ast.Module(body=[future, node], type_ignores=[])),
-                 'stacking.py', 'exec'), runtime.__dict__)
+    exec(
+        compile(ast.fix_missing_locations(ast.Module(body=[future, node], type_ignores=[])), 'stacking.py', 'exec'),
+        runtime.__dict__,
+    )
     return getattr(runtime, name)
 
 
-@pytest.mark.parametrize('raw,expected', [
-    ('["a", "b"]', ['a', 'b']), ("('a', 'b')", ('a', 'b')),
-    ('"[1, 2]"', [1, 2]), ('  ', []), ('  raw feature  ', 'raw feature'),
-    ('""', []), (['a'], ['a']), (None, None), (123, 123),
-])
+@pytest.mark.parametrize(
+    'raw,expected',
+    [
+        ('["a", "b"]', ['a', 'b']),
+        ("('a', 'b')", ('a', 'b')),
+        ('"[1, 2]"', [1, 2]),
+        ('  ', []),
+        ('  raw feature  ', 'raw feature'),
+        ('""', []),
+        (['a'], ['a']),
+        (None, None),
+        (123, 123),
+    ],
+)
 def test_permissive_payloads(raw, expected):
     assert decode_feature_payload(raw, permissive=True) == expected
 
@@ -79,6 +103,7 @@ def test_strict_payloads(raw):
             except json.JSONDecodeError:
                 value = ast.literal_eval(value)
         return value
+
     assert decode_features(raw) == baseline(raw)
 
 
@@ -91,6 +116,7 @@ def test_strict_payload_errors(raw):
 def test_decoder_preserves_unexpected_exception_policy():
     def fail(_):
         raise RuntimeError('injected')
+
     with pytest.raises(RuntimeError, match='injected'):
         decode_feature_payload('x', json_loads=fail)
     assert decode_feature_payload('x', permissive=True, json_loads=fail, literal_loads=fail) == 'x'
@@ -125,14 +151,20 @@ def test_automl_preserves_trial_parameter_order(runtime):
     calls = []
     trial = SimpleNamespace(
         suggest_int=lambda *a: calls.append(a) or 3,
-        suggest_float=lambda *a, **kw: calls.append((a, kw)) or .2,
+        suggest_float=lambda *a, **kw: calls.append((a, kw)) or 0.2,
         suggest_categorical=lambda *a: calls.append(a) or a[1][0],
     )
-    spaces = {'model': {'a': ('int', 1, 5), 'b': ('float_log', .01, 1),
-                        'c': ('categorical', ['x', 'y']), 'd': ('int_or_none', 1, 5),
-                        'ignored': ('unsupported',)}}
-    assert suggest(trial, 'model', spaces) == {'a': 3, 'b': .2, 'c': 'x', 'd': None}
-    assert calls == [('a', 1, 5), (('b', .01, 1), {'log': True}), ('c', ['x', 'y']), ('d_none', [True, False])]
+    spaces = {
+        'model': {
+            'a': ('int', 1, 5),
+            'b': ('float_log', 0.01, 1),
+            'c': ('categorical', ['x', 'y']),
+            'd': ('int_or_none', 1, 5),
+            'ignored': ('unsupported',),
+        }
+    }
+    assert suggest(trial, 'model', spaces) == {'a': 3, 'b': 0.2, 'c': 'x', 'd': None}
+    assert calls == [('a', 1, 5), (('b', 0.01, 1), {'log': True}), ('c', ['x', 'y']), ('d_none', [True, False])]
     assert suggest(trial, 'absent', spaces) == {}
 
 
@@ -192,13 +224,13 @@ def test_new_best_strict_and_isolated(runtime):
     runtime.NEW_BEST_RESULTS_BY_DATASET = {}
     runtime.resolve_result_dataset_identity = lambda row: row['dataset']
     runtime.resolve_result_metric_float = lambda row, key: row.get(key)
-    row = {'dataset': 'A', 'weighted_f1_score': .5, 'meta': []}
+    row = {'dataset': 'A', 'weighted_f1_score': 0.5, 'meta': []}
     register(row)
     row['meta'].append('mutated')
     assert runtime.NEW_BEST_RESULTS_BY_DATASET['A']['meta'] == []
-    register({'dataset': 'A', 'weighted_f1_score': .5, 'meta': ['equal']})
+    register({'dataset': 'A', 'weighted_f1_score': 0.5, 'meta': ['equal']})
     assert runtime.NEW_BEST_RESULTS_BY_DATASET['A']['meta'] == []
-    register({'dataset': 'A', 'weighted_f1_score': .6, 'meta': ['better']})
+    register({'dataset': 'A', 'weighted_f1_score': 0.6, 'meta': ['better']})
     assert runtime.NEW_BEST_RESULTS_BY_DATASET['A']['meta'] == ['better']
 
 
@@ -231,8 +263,14 @@ def test_transaction_cache_failure_releases_lock_and_clears_state(runtime):
     runtime.reload_feature_process_task_cache = Mock(side_effect=error)
     runtime.ACTIVE_METRIC_COMPARISON_BASELINES = {'old': 'state'}
     with pytest.raises(OSError) as caught:
-        process({'global_id': 1, 'hyperparameters_enabled': False, 'classifier_name': 'RF'},
-                {'feature_set': 'F'}, {False: {'RF': object()}}, {}, queue.Queue(), {})
+        process(
+            {'global_id': 1, 'hyperparameters_enabled': False, 'classifier_name': 'RF'},
+            {'feature_set': 'F'},
+            {False: {'RF': object()}},
+            {},
+            queue.Queue(),
+            {},
+        )
     assert caught.value is error
     lock.close.assert_called_once()
     assert runtime.ACTIVE_METRIC_COMPARISON_BASELINES is None
@@ -255,11 +293,11 @@ def configure_evaluation(runtime):
     runtime.classifier_feature_count = lambda X, fallback: X.shape[1]
     runtime.write_memory_phase_event = Mock()
     runtime.predict_knn = Mock(side_effect=lambda model, X, config: model.predict(X))
-    runtime.compute_classification_metrics = Mock(return_value=(1., 1., 1., 1., 0., 0., 1., []))
+    runtime.compute_classification_metrics = Mock(return_value=(1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, []))
     runtime.calculate_execution_time = lambda _: '0s'
     runtime.format_metric_comparison_suffix = lambda *_: ''
     runtime.send_telegram_message = Mock()
-    runtime.time = SimpleNamespace(time=lambda: 100., perf_counter=lambda: 10.)
+    runtime.time = SimpleNamespace(time=lambda: 100.0, perf_counter=lambda: 10.0)
 
 
 @pytest.mark.parametrize('fit,precomputed', [(True, False), (False, False), (False, True)])
@@ -272,12 +310,22 @@ def test_classifier_dispatch_and_metrics(runtime, fit, precomputed):
     if not fit:
         model.fit(X, y)
     stats = {}
-    result = evaluate(model, 'Dummy', X, y, X, y, fit_model=fit, training_ram_stats=stats,
-                      precomputed_predictions=y if precomputed else None, precomputed_prediction_seconds=2.)
-    assert result[:6] == (1., 1., 1., 1., 0., 0.)
+    result = evaluate(
+        model,
+        'Dummy',
+        X,
+        y,
+        X,
+        y,
+        fit_model=fit,
+        training_ram_stats=stats,
+        precomputed_predictions=y if precomputed else None,
+        precomputed_prediction_seconds=2.0,
+    )
+    assert result[:6] == (1.0, 1.0, 1.0, 1.0, 0.0, 0.0)
     np.testing.assert_array_equal(result[7], y)
-    assert result[8:] == (1., [])
-    assert stats['inference_time_s'] == (2. if precomputed else 0.)
+    assert result[8:] == (1.0, [])
+    assert stats['inference_time_s'] == (2.0 if precomputed else 0.0)
     assert runtime.predict_knn.call_count == (0 if precomputed else 1)
     assert runtime.start_training_ram_monitor.call_count == int(fit)
     runtime.send_telegram_message.assert_called_once()
@@ -350,14 +398,35 @@ def test_automl_rows_preserve_order_and_distinct_trials(runtime):
 
     build = adapter(runtime, 'automl_pipeline', 'build_automl_results_list')
     runtime.resolve_path_represents_directory = lambda _: False
-    runtime.resolve_persisted_augmentation_ratio = Mock(return_value=0.)
+    runtime.resolve_persisted_augmentation_ratio = Mock(return_value=0.0)
     runtime.normalize_metadata_for_json = lambda value: value
-    metrics = dict.fromkeys(['accuracy', 'weighted_precision', 'weighted_recall', 'weighted_f1_score',
-                             'macro_f1_score', 'fpr', 'fnr', 'elapsed_time_s'], .5)
+    metrics = dict.fromkeys(
+        [
+            'accuracy',
+            'weighted_precision',
+            'weighted_recall',
+            'weighted_f1_score',
+            'macro_f1_score',
+            'fpr',
+            'fnr',
+            'elapsed_time_s',
+        ],
+        0.5,
+    )
     metrics['per_class_f1_scores'] = '[]'
     features = ['z', 'a']
-    rows = build('RF', {'z': 2, 'a': 1}, metrics, metrics, {'b': 2}, 'fixture.csv', features, 8, 2,
-                 {'automl': {'n_trials': 4, 'stacking_trials': 6, 'cv_folds': 3}})
+    rows = build(
+        'RF',
+        {'z': 2, 'a': 1},
+        metrics,
+        metrics,
+        {'b': 2},
+        'fixture.csv',
+        features,
+        8,
+        2,
+        {'automl': {'n_trials': 4, 'stacking_trials': 6, 'cv_folds': 3}},
+    )
     assert [r['model_name'] for r in rows] == ['AutoML_RF', 'AutoML_StackingClassifier']
     assert [r['cv_method'] for r in rows] == ['Optuna(4 trials, 3-fold CV)', 'Optuna(6 trials, 3-fold CV)']
     assert rows[0]['hyperparameters'] == '{"a": 1, "z": 2}'

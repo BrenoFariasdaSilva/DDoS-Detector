@@ -7,7 +7,7 @@ from pathlib import Path
 
 def create_fixtures(root: Path) -> None:
     """Create deterministic, explicitly synthetic observations outside production data."""
-    csv_files = {
+    csv_files: dict[str, list[list[str | int | float | bool]]] = {
         "Explainability/combined_files/Example/Run_1/Full/RF/data_RF_combined_importance.csv": [
             ["feature", "shap_importance", "permutation_importance_mean"],
             ["a", 0.5, 0.2],
@@ -101,9 +101,7 @@ def create_fixtures(root: Path) -> None:
         },
         "Example/Converted/data.csv.conversion_meta.json": {
             "schema_version": 1,
-            "conversion_events": [
-                {"format": "csv", "status": "success", "elapsed_time_s": 1}
-            ],
+            "conversion_events": [{"format": "csv", "status": "success", "elapsed_time_s": 1}],
         },
     }
     for name, data in json_files.items():

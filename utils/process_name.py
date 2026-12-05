@@ -5,10 +5,32 @@ import re  # Sanitize process-title fragments consistently.
 import sys  # Read current CLI arguments when callers do not pass them explicitly.
 from typing import Any, Optional, Sequence  # Type optional process-name overrides, configs, and argv fragments.
 
-
 PROCESS_TITLE_PREFIX = "DDoSDetector"  # Shared prefix for all user-facing process titles.
 PATH_NOISE_SEGMENTS = {"dataset", "datasets"}  # Drop redundant path wrappers already implied by option names.
-DISPLAY_WORDS = {"api": "API", "arff": "ARFF", "automl": "AutoML", "cpu": "CPU", "csv": "CSV", "ga": "GA", "gpu": "GPU", "json": "JSON", "lstm": "LSTM", "n": "N", "oom": "OOM", "os": "OS", "pca": "PCA", "pid": "PID", "ram": "RAM", "rfe": "RFE", "shap": "SHAP", "svm": "SVM", "txt": "TXT", "wgan": "WGAN", "xml": "XML", "yaml": "YAML"}  # Preserve common acronym casing in generated titles.
+DISPLAY_WORDS = {
+    "api": "API",
+    "arff": "ARFF",
+    "automl": "AutoML",
+    "cpu": "CPU",
+    "csv": "CSV",
+    "ga": "GA",
+    "gpu": "GPU",
+    "json": "JSON",
+    "lstm": "LSTM",
+    "n": "N",
+    "oom": "OOM",
+    "os": "OS",
+    "pca": "PCA",
+    "pid": "PID",
+    "ram": "RAM",
+    "rfe": "RFE",
+    "shap": "SHAP",
+    "svm": "SVM",
+    "txt": "TXT",
+    "wgan": "WGAN",
+    "xml": "XML",
+    "yaml": "YAML",
+}  # Preserve common acronym casing in generated titles.
 
 
 def _format_display_word(word: str) -> str:
@@ -27,7 +49,18 @@ def _format_option_name(option_name: str) -> str:
     return "".join(part for part in parts if part)
 
 
-SCRIPT_SECTION_ALIASES = {"extratrees": ("extra_trees", "extratrees"), "genetic_algorithm": ("genetic_algorithm",), "hyperparameters_optimization": ("hyperparameters_optimization",), "dataset_converter": ("dataset_converter",), "dataset_descriptor": ("dataset_descriptor",), "stacking": ("stacking",), "pca": ("pca",), "rfe": ("rfe",), "wgangp": ("wgangp",), "main": ()}  # Match known config section names for process-name-enabled entry points.
+SCRIPT_SECTION_ALIASES = {
+    "extratrees": ("extra_trees", "extratrees"),
+    "genetic_algorithm": ("genetic_algorithm",),
+    "hyperparameters_optimization": ("hyperparameters_optimization",),
+    "dataset_converter": ("dataset_converter",),
+    "dataset_descriptor": ("dataset_descriptor",),
+    "stacking": ("stacking",),
+    "pca": ("pca",),
+    "rfe": ("rfe",),
+    "wgangp": ("wgangp",),
+    "main": (),
+}  # Match known config section names for process-name-enabled entry points.
 
 
 def _normalize_requested_process_name(process_name: Optional[str]) -> Optional[str]:
@@ -41,12 +74,18 @@ def _normalize_requested_process_name(process_name: Optional[str]) -> Optional[s
     return normalized_name
 
 
-def resolve_configured_process_name(config: Optional[dict[str, Any]], script_path: Optional[str] = None) -> Optional[str]:
+def resolve_configured_process_name(
+    config: Optional[dict[str, Any]], script_path: Optional[str] = None
+) -> Optional[str]:
     """Resolve one exact process-name override from merged configuration."""
 
     if not isinstance(config, dict):
         return None
-    for direct_name in (config.get("process_name"), config.get("runtime", {}).get("process_name"), config.get("execution", {}).get("process_name")):
+    for direct_name in (
+        config.get("process_name"),
+        config.get("runtime", {}).get("process_name"),
+        config.get("execution", {}).get("process_name"),
+    ):
         normalized_name = _normalize_requested_process_name(direct_name)
         if normalized_name is not None:
             return normalized_name
@@ -63,10 +102,16 @@ def resolve_configured_process_name(config: Optional[dict[str, Any]], script_pat
 def _normalize_path_value(value: str) -> list[str]:
     """Return meaningful trailing path fragments for one CLI path-like value."""
 
-    raw_segments = [segment for segment in re.split(r"[\\/]+", str(value or "").strip()) if segment not in {"", ".", ".."}]
+    raw_segments = [
+        segment for segment in re.split(r"[\\/]+", str(value or "").strip()) if segment not in {"", ".", ".."}
+    ]
     meaningful_segments = [segment for segment in raw_segments if segment.lower() not in PATH_NOISE_SEGMENTS]
     selected_segments = meaningful_segments[-2:] if len(meaningful_segments) > 2 else meaningful_segments
-    return [re.sub(r"[^A-Za-z0-9.]+", "-", segment).strip("-") for segment in selected_segments if re.sub(r"[^A-Za-z0-9.]+", "-", segment).strip("-")]
+    return [
+        re.sub(r"[^A-Za-z0-9.]+", "-", segment).strip("-")
+        for segment in selected_segments
+        if re.sub(r"[^A-Za-z0-9.]+", "-", segment).strip("-")
+    ]
 
 
 def _normalize_option_value(value: str) -> list[str]:
@@ -136,7 +181,11 @@ def build_runtime_process_name(script_path: Optional[str], argv: Optional[Sequen
                     append_part(part)
                 index += 1
                 continue
-            if index + 1 < len(cli_tokens) and str(cli_tokens[index + 1]) != "--" and not str(cli_tokens[index + 1]).startswith("--"):
+            if (
+                index + 1 < len(cli_tokens)
+                and str(cli_tokens[index + 1]) != "--"
+                and not str(cli_tokens[index + 1]).startswith("--")
+            ):
                 for part in _normalize_option_value(str(cli_tokens[index + 1])):
                     append_part(part)
                 index += 2
@@ -147,7 +196,11 @@ def build_runtime_process_name(script_path: Optional[str], argv: Optional[Sequen
             option_label = _format_option_name(token.lstrip("-"))
             if option_label:
                 append_part(option_label)
-            if index + 1 < len(cli_tokens) and str(cli_tokens[index + 1]) != "--" and not str(cli_tokens[index + 1]).startswith("--"):
+            if (
+                index + 1 < len(cli_tokens)
+                and str(cli_tokens[index + 1]) != "--"
+                and not str(cli_tokens[index + 1]).startswith("--")
+            ):
                 for part in _normalize_option_value(str(cli_tokens[index + 1])):
                     append_part(part)
                 index += 2
@@ -156,7 +209,12 @@ def build_runtime_process_name(script_path: Optional[str], argv: Optional[Sequen
     return "-".join(title_parts)
 
 
-def resolve_runtime_process_name(process_name: Optional[str], script_path: Optional[str] = None, argv: Optional[Sequence[str]] = None, config: Optional[dict[str, Any]] = None) -> str:
+def resolve_runtime_process_name(
+    process_name: Optional[str],
+    script_path: Optional[str] = None,
+    argv: Optional[Sequence[str]] = None,
+    config: Optional[dict[str, Any]] = None,
+) -> str:
     """
     Resolve one exact runtime process title from CLI, config, or generated fallback.
 
@@ -168,11 +226,20 @@ def resolve_runtime_process_name(process_name: Optional[str], script_path: Optio
     """
 
     normalized_name = _normalize_requested_process_name(process_name)  # Prefer exact CLI override when present.
-    configured_name = resolve_configured_process_name(config, script_path=script_path) if normalized_name is None else None  # Fall back to exact config override only when CLI omitted one.
-    return normalized_name or configured_name or build_runtime_process_name(script_path=script_path, argv=argv)  # Resolve one stable runtime title for parent and child processes.
+    configured_name = (
+        resolve_configured_process_name(config, script_path=script_path) if normalized_name is None else None
+    )  # Fall back to exact config override only when CLI omitted one.
+    return (
+        normalized_name or configured_name or build_runtime_process_name(script_path=script_path, argv=argv)
+    )  # Resolve one stable runtime title for parent and child processes.
 
 
-def set_runtime_process_name(process_name: Optional[str], script_path: Optional[str] = None, argv: Optional[Sequence[str]] = None, config: Optional[dict[str, Any]] = None) -> None:
+def set_runtime_process_name(
+    process_name: Optional[str],
+    script_path: Optional[str] = None,
+    argv: Optional[Sequence[str]] = None,
+    config: Optional[dict[str, Any]] = None,
+) -> None:
     """
     Set the operating-system process title shown by tools such as htop.
 
@@ -183,10 +250,16 @@ def set_runtime_process_name(process_name: Optional[str], script_path: Optional[
     :return: None.
     """
 
-    if script_path is None and process_name is None and config is None:  # Preserve the legacy exact-title behavior for old direct calls.
+    if (
+        script_path is None and process_name is None and config is None
+    ):  # Preserve the legacy exact-title behavior for old direct calls.
         return  # Leave the process title unchanged.
     try:  # Load the existing optional process-title dependency only when requested.
         from setproctitle import setproctitle  # Import the platform process-title setter.
     except ImportError as error:  # Fail explicitly because the requested htop identity cannot be applied.
-        raise RuntimeError("--process-name requires the setproctitle package") from error  # Preserve the missing dependency cause.
-    setproctitle(resolve_runtime_process_name(process_name, script_path=script_path, argv=argv, config=config))  # Apply exact CLI, then exact config, then generated default.
+        raise RuntimeError(
+            "--process-name requires the setproctitle package"
+        ) from error  # Preserve the missing dependency cause.
+    setproctitle(
+        resolve_runtime_process_name(process_name, script_path=script_path, argv=argv, config=config)
+    )  # Apply exact CLI, then exact config, then generated default.

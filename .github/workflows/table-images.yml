@@ -44,7 +44,7 @@ jobs:
           python -m venv venv
           if [[ "$RUNNER_OS" == Windows ]]; then PY=venv/Scripts/python.exe; else PY=venv/bin/python; fi
           "$PY" -c 'from pathlib import Path; names={"playwright","pandas","pillow","matplotlib","beautifulsoup4","filelock","jinja2"}; lines=Path("requirements.txt").read_text().splitlines(); Path("venv/rendering-requirements.txt").write_text("\n".join(line for line in lines if line.split("==",1)[0].lower() in names)+"\n")'
-          "$PY" -m pip install --no-user -r venv/rendering-requirements.txt
+          "$PY" -m pip install --no-user -c requirements.txt -r venv/rendering-requirements.txt
       - name: Test first-run installation, real PNG output and fallback
         shell: bash
         env:
@@ -53,6 +53,6 @@ jobs:
           DDOS_TEST_PORTABLE_BROWSER: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then PY=venv/Scripts/python.exe; else PY=venv/bin/python; fi
-          "$PY" -m unittest discover -s tests -p test_styler_imports.py -v
-          "$PY" -m unittest discover -s tests -p test_table_images.py -v
-          "$PY" -m utils.table_images
+          "$PY" -W error -m unittest discover -s tests -p test_styler_imports.py -v
+          "$PY" -W error -m unittest discover -s tests -p test_table_images.py -v
+          "$PY" -W error -m utils.table_images

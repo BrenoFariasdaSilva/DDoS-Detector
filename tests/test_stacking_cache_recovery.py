@@ -1,6 +1,7 @@
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -73,9 +74,15 @@ def run_process_cache_writer(cache_path: str, index: int, start_event: Any) -> N
     try:  # Convert child failures into a nonzero process exit status.
         if not start_event.wait(60.0):
             raise TimeoutError("Cache writer barrier timed out")
-        with mock.patch.object(stacking, "get_cache_file_path", return_value=cache_path):  # Route the production writer to the shared test cache.
-            with mock.patch.object(stacking, "send_exception_via_telegram"):  # Prevent external notifications during deterministic tests.
-                stacking.save_cache_result_entry("dataset.csv", make_cache_result(index), config={})  # Execute the complete locked production write path.
+        with mock.patch.object(
+            stacking, "get_cache_file_path", return_value=cache_path
+        ):  # Route the production writer to the shared test cache.
+            with mock.patch.object(
+                stacking, "send_exception_via_telegram"
+            ):  # Prevent external notifications during deterministic tests.
+                stacking.save_cache_result_entry(
+                    "dataset.csv", make_cache_result(index), config={}
+                )  # Execute the complete locked production write path.
     except Exception:  # Report independent-process persistence failure through the process exit code.
         os._exit(1)  # Exit immediately with failure for deterministic parent assertions.
 
@@ -84,12 +91,18 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
     def setUp(self) -> None:
         self.temporary_directory = tempfile.TemporaryDirectory()  # Allocate one isolated cache directory.
         self.addCleanup(self.temporary_directory.cleanup)  # Remove isolated test files after every test.
-        self.cache_path = str(Path(self.temporary_directory.name) / "Cache_dataset-Stacking_Classifiers_Results.csv")  # Resolve the primary cache path.
+        self.cache_path = str(
+            Path(self.temporary_directory.name) / "Cache_dataset-Stacking_Classifiers_Results.csv"
+        )  # Resolve the primary cache path.
         self.backup_path = stacking.get_cache_backup_path(self.cache_path)  # Resolve the sibling backup path.
-        self.path_patch = mock.patch.object(stacking, "get_cache_file_path", return_value=self.cache_path)  # Route production path construction to the isolated cache.
+        self.path_patch = mock.patch.object(
+            stacking, "get_cache_file_path", return_value=self.cache_path
+        )  # Route production path construction to the isolated cache.
         self.path_patch.start()  # Activate isolated cache path routing.
         self.addCleanup(self.path_patch.stop)  # Restore production path construction after every test.
-        self.telegram_patch = mock.patch.object(stacking, "send_exception_via_telegram")  # Prevent external notifications during failure tests.
+        self.telegram_patch = mock.patch.object(
+            stacking, "send_exception_via_telegram"
+        )  # Prevent external notifications during failure tests.
         self.telegram_patch.start()  # Activate notification isolation.
         self.addCleanup(self.telegram_patch.stop)  # Restore notification behavior after every test.
 
@@ -117,7 +130,9 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         return list(directory.glob(".*.tmp"))  # Return every unconsumed transaction file.
 
     def test_first_write_creates_valid_primary_and_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Persist the first completed result.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Persist the first completed result.
         self.assertTrue(Path(self.cache_path).is_file())  # Verify primary creation.
         self.assertTrue(Path(self.backup_path).is_file())  # Verify first-write backup creation.
         primary_cache = self.read_cache(self.cache_path)  # Deserialize the primary cache.
@@ -128,8 +143,12 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(self.temporary_artifacts(), [])  # Verify successful transaction cleanup.
 
     def test_subsequent_write_keeps_primary_and_backup_synchronized(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create the initial primary and backup.
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Persist a second distinct result.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create the initial primary and backup.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(1), config={}
+        )  # Persist a second distinct result.
         primary_cache = self.read_cache(self.cache_path)  # Deserialize the authoritative primary.
         backup_cache = self.read_cache(self.backup_path)  # Deserialize the synchronized backup.
         self.assertEqual(len(primary_cache), 2)  # Verify the authoritative primary includes both results.
@@ -152,17 +171,27 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertFalse(Path(self.cache_path).exists())  # Verify no cache file was created.
 
     def test_corrupt_primary_falls_back_to_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create recoverable primary and backup files.
-        Path(self.cache_path).write_text("corrupt-cache", encoding="utf-8")  # Replace the primary with invalid CSV content.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create recoverable primary and backup files.
+        Path(self.cache_path).write_text(
+            "corrupt-cache", encoding="utf-8"
+        )  # Replace the primary with invalid CSV content.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Execute production backup recovery.
         self.assertEqual(len(recovered), 1)  # Verify one known-good entry was recovered.
-        self.assertIn("Model 0", {entry["model_name"] for entry in recovered.values()})  # Verify recovered identity preservation.
+        self.assertIn(
+            "Model 0", {entry["model_name"] for entry in recovered.values()}
+        )  # Verify recovered identity preservation.
         self.assertEqual(set(self.read_cache(self.cache_path)), set(self.read_cache(self.backup_path)))
 
     def test_truncated_primary_falls_back_to_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create recoverable primary and backup files.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create recoverable primary and backup files.
         primary_bytes = Path(self.cache_path).read_bytes()  # Read the complete primary bytes.
-        Path(self.cache_path).write_bytes(primary_bytes[: max(1, len(primary_bytes) // 3)])  # Truncate the primary deterministically.
+        Path(self.cache_path).write_bytes(
+            primary_bytes[: max(1, len(primary_bytes) // 3)]
+        )  # Truncate the primary deterministically.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Execute production backup recovery.
         self.assertEqual(len(recovered), 1)  # Verify the valid backup remains recoverable.
         self.assertEqual(set(self.read_cache(self.cache_path)), set(self.read_cache(self.backup_path)))
@@ -240,16 +269,30 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify divergent recovery synchronized artifacts.
 
     def test_both_invalid_files_follow_cache_miss_behavior(self) -> None:
-        Path(self.cache_path).write_text("invalid-primary", encoding="utf-8")  # Create an invalid primary cache artifact.
-        Path(self.backup_path).write_text("invalid-backup", encoding="utf-8")  # Create an invalid backup cache artifact.
-        with mock.patch("builtins.print") as print_mock:  # Capture recovery diagnostics without relying on terminal text output.
-            recovered = stacking.load_cache_results("dataset.csv", config={})  # Attempt production recovery from both invalid sources.
+        Path(self.cache_path).write_text(
+            "invalid-primary", encoding="utf-8"
+        )  # Create an invalid primary cache artifact.
+        Path(self.backup_path).write_text(
+            "invalid-backup", encoding="utf-8"
+        )  # Create an invalid backup cache artifact.
+        with mock.patch(
+            "builtins.print"
+        ) as print_mock:  # Capture recovery diagnostics without relying on terminal text output.
+            recovered = stacking.load_cache_results(
+                "dataset.csv", config={}
+            )  # Attempt production recovery from both invalid sources.
         self.assertEqual(recovered, {})  # Verify established cache-miss behavior.
-        printed_text = " ".join(str(call) for call in print_mock.call_args_list)  # Flatten diagnostics for one factual assertion.
-        self.assertIn("No valid cache data could be recovered", printed_text)  # Verify recovery is not claimed silently.
+        printed_text = " ".join(
+            str(call) for call in print_mock.call_args_list
+        )  # Flatten diagnostics for one factual assertion.
+        self.assertIn(
+            "No valid cache data could be recovered", printed_text
+        )  # Verify recovery is not claimed silently.
 
     def test_unreadable_primary_does_not_overwrite_valid_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create recoverable primary and backup files.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create recoverable primary and backup files.
         original_reader = stacking.read_validated_cache_file  # Preserve the real validator for non-primary paths.
 
         def deny_primary(path: str, config: Any = None, **kwargs: Any) -> Any:
@@ -257,26 +300,38 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
                 raise PermissionError("Injected primary read failure")  # Simulate an unreadable primary cache.
             return original_reader(path, config=config, **kwargs)  # Preserve backup and temporary validation behavior.
 
-        with mock.patch.object(stacking, "read_validated_cache_file", side_effect=deny_primary):  # Activate primary read failure during one update.
-            stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Merge the new result from the valid backup.
+        with mock.patch.object(
+            stacking, "read_validated_cache_file", side_effect=deny_primary
+        ):  # Activate primary read failure during one update.
+            stacking.save_cache_result_entry(
+                "dataset.csv", make_cache_result(1), config={}
+            )  # Merge the new result from the valid backup.
         primary_cache = self.read_cache(self.cache_path)  # Read the recovered primary.
         backup_cache = self.read_cache(self.backup_path)  # Read the synchronized backup.
         self.assertEqual(len(primary_cache), 2)  # Verify recovered entries were preserved in the new primary.
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify backup synchronization after primary recovery.
 
     def test_failed_temporary_write_preserves_primary_and_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create the known-good baseline files.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create the known-good baseline files.
         primary_before = Path(self.cache_path).read_bytes()  # Snapshot the primary before injected failure.
         backup_before = Path(self.backup_path).read_bytes()  # Snapshot the backup before injected failure.
-        with mock.patch.object(pd.DataFrame, "to_csv", side_effect=OSError("Injected serialization failure")):  # Fail the first temporary serialization deterministically.
+        with mock.patch.object(
+            pd.DataFrame, "to_csv", side_effect=OSError("Injected serialization failure")
+        ):  # Fail the first temporary serialization deterministically.
             with self.assertRaises(OSError):  # Require the original serialization error to surface.
-                stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Attempt the failed transaction.
+                stacking.save_cache_result_entry(
+                    "dataset.csv", make_cache_result(1), config={}
+                )  # Attempt the failed transaction.
         self.assertEqual(Path(self.cache_path).read_bytes(), primary_before)  # Verify primary preservation.
         self.assertEqual(Path(self.backup_path).read_bytes(), backup_before)  # Verify backup preservation.
         self.assertEqual(self.temporary_artifacts(), [])  # Verify failed transaction cleanup.
 
     def test_failed_validation_preserves_primary_and_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create the known-good baseline files.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create the known-good baseline files.
         primary_before = Path(self.cache_path).read_bytes()  # Snapshot the primary before injected failure.
         backup_before = Path(self.backup_path).read_bytes()  # Snapshot the backup before injected failure.
         original_reader = stacking.read_validated_cache_file  # Preserve validation for existing final paths.
@@ -286,16 +341,24 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
                 raise ValueError("Injected temporary validation failure")  # Reject the staged cache deterministically.
             return original_reader(path, config=config, **kwargs)  # Preserve existing primary and backup validation.
 
-        with mock.patch.object(stacking, "read_validated_cache_file", side_effect=reject_temporary):  # Activate temporary validation failure.
+        with mock.patch.object(
+            stacking, "read_validated_cache_file", side_effect=reject_temporary
+        ):  # Activate temporary validation failure.
             with self.assertRaises(ValueError):  # Require the original validation error to surface.
-                stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Attempt the failed transaction.
+                stacking.save_cache_result_entry(
+                    "dataset.csv", make_cache_result(1), config={}
+                )  # Attempt the failed transaction.
         self.assertEqual(Path(self.cache_path).read_bytes(), primary_before)  # Verify primary preservation.
         self.assertEqual(Path(self.backup_path).read_bytes(), backup_before)  # Verify backup preservation.
         self.assertEqual(self.temporary_artifacts(), [])  # Verify rejected temporary cleanup.
 
     def test_failed_primary_replacement_does_not_advance_backup(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create the known-good baseline files.
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Make the primary newer than its known-good backup.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create the known-good baseline files.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(1), config={}
+        )  # Make the primary newer than its known-good backup.
         primary_before = Path(self.cache_path).read_bytes()  # Snapshot the primary before injected failure.
         backup_before = Path(self.backup_path).read_bytes()  # Snapshot the backup before injected failure.
         original_replace = stacking.replace_cache_file_atomically
@@ -305,26 +368,38 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
                 raise OSError("Injected primary replacement failure")  # Simulate an atomic primary replacement failure.
             original_replace(source, destination)  # Preserve non-primary publication behavior.
 
-        with mock.patch.object(stacking, "replace_cache_file_atomically", side_effect=fail_primary_replace):  # Activate primary replacement failure.
+        with mock.patch.object(
+            stacking, "replace_cache_file_atomically", side_effect=fail_primary_replace
+        ):  # Activate primary replacement failure.
             with self.assertRaises(OSError):  # Require the original replacement error to surface.
-                stacking.save_cache_result_entry("dataset.csv", make_cache_result(2), config={})  # Attempt the failed transaction.
+                stacking.save_cache_result_entry(
+                    "dataset.csv", make_cache_result(2), config={}
+                )  # Attempt the failed transaction.
         self.assertEqual(Path(self.cache_path).read_bytes(), primary_before)  # Verify primary preservation.
         self.assertEqual(Path(self.backup_path).read_bytes(), backup_before)
         self.assertEqual(self.temporary_artifacts(), [])  # Verify replacement failure cleanup.
 
     def test_failed_backup_replacement_preserves_recoverable_files(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create the known-good baseline files.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create the known-good baseline files.
         backup_before = Path(self.backup_path).read_bytes()  # Snapshot the backup before injected failure.
-        original_replace = stacking.replace_cache_file_atomically  # Preserve real atomic replacement for non-backup destinations.
+        original_replace = (
+            stacking.replace_cache_file_atomically
+        )  # Preserve real atomic replacement for non-backup destinations.
 
         def fail_backup_replace(source: str, destination: str) -> None:
             if destination == self.backup_path:  # Inject failure only when rotating the known-good backup.
                 raise OSError("Injected backup replacement failure")  # Simulate an atomic backup replacement failure.
             original_replace(source, destination)  # Preserve other atomic replacement behavior.
 
-        with mock.patch.object(stacking, "replace_cache_file_atomically", side_effect=fail_backup_replace):  # Activate backup replacement failure.
+        with mock.patch.object(
+            stacking, "replace_cache_file_atomically", side_effect=fail_backup_replace
+        ):  # Activate backup replacement failure.
             with self.assertRaises(OSError):  # Require the original replacement error to surface.
-                stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Attempt the failed transaction.
+                stacking.save_cache_result_entry(
+                    "dataset.csv", make_cache_result(1), config={}
+                )  # Attempt the failed transaction.
         self.assertEqual(
             {entry["model_name"] for entry in self.read_cache(self.cache_path).values()},
             {"Model 0", "Model 1"},
@@ -340,36 +415,60 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         pd.DataFrame([legacy_result]).to_csv(self.cache_path, index=False)  # Write the legacy-compatible CSV directly.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Load through production schema migration.
         self.assertEqual(len(recovered), 1)  # Verify legacy cache compatibility.
-        self.assertIn("Model 0", {entry["model_name"] for entry in recovered.values()})  # Verify legacy identity preservation.
+        self.assertIn(
+            "Model 0", {entry["model_name"] for entry in recovered.values()}
+        )  # Verify legacy identity preservation.
 
     def test_recovered_entries_are_not_lost_during_next_write(self) -> None:
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})  # Create recoverable primary and backup files.
-        Path(self.cache_path).write_text("invalid-primary", encoding="utf-8")  # Corrupt only the primary before the next write.
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), config={})  # Merge from backup and publish a new primary.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(0), config={}
+        )  # Create recoverable primary and backup files.
+        Path(self.cache_path).write_text(
+            "invalid-primary", encoding="utf-8"
+        )  # Corrupt only the primary before the next write.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(1), config={}
+        )  # Merge from backup and publish a new primary.
         primary_cache = self.read_cache(self.cache_path)  # Deserialize the recovered authoritative primary.
         backup_cache = self.read_cache(self.backup_path)  # Deserialize the synchronized backup.
         self.assertEqual(len(primary_cache), 2)  # Verify both recovered and new entries are present.
-        self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {"Model 0", "Model 1"})  # Verify no logical update was lost.
+        self.assertEqual(
+            {entry["model_name"] for entry in primary_cache.values()}, {"Model 0", "Model 1"}
+        )  # Verify no logical update was lost.
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify backup synchronized after recovery write.
 
     def test_backup_only_valid_rows_are_recovered_with_valid_primary(self) -> None:
-        primary_df = stacking.prepare_cache_dataframe(pd.DataFrame([make_cache_result(0)]), config={})  # Build valid primary rows.
-        backup_df = stacking.prepare_cache_dataframe(pd.DataFrame([make_cache_result(0), make_cache_result(1)]), config={})  # Build valid backup rows with one extra identity.
+        primary_df = stacking.prepare_cache_dataframe(
+            pd.DataFrame([make_cache_result(0)]), config={}
+        )  # Build valid primary rows.
+        backup_df = stacking.prepare_cache_dataframe(
+            pd.DataFrame([make_cache_result(0), make_cache_result(1)]), config={}
+        )  # Build valid backup rows with one extra identity.
         primary_df.to_csv(self.cache_path, index=False)  # Publish the valid but older primary fixture.
         backup_df.to_csv(self.backup_path, index=False)  # Publish the valid newer backup fixture.
-        recovered = stacking.load_cache_results("dataset.csv", config={})  # Load through production primary and backup recovery.
-        self.assertEqual({entry["model_name"] for entry in recovered.values()}, {"Model 0", "Model 1"})  # Verify backup-only identity recovery.
-        stacking.save_cache_result_entry("dataset.csv", make_cache_result(2), config={})  # Merge a new result after recovery.
+        recovered = stacking.load_cache_results(
+            "dataset.csv", config={}
+        )  # Load through production primary and backup recovery.
+        self.assertEqual(
+            {entry["model_name"] for entry in recovered.values()}, {"Model 0", "Model 1"}
+        )  # Verify backup-only identity recovery.
+        stacking.save_cache_result_entry(
+            "dataset.csv", make_cache_result(2), config={}
+        )  # Merge a new result after recovery.
         primary_cache = self.read_cache(self.cache_path)  # Read the final authoritative primary.
         backup_cache = self.read_cache(self.backup_path)  # Read the final synchronized backup.
-        self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {"Model 0", "Model 1", "Model 2"})  # Verify writer union preservation.
+        self.assertEqual(
+            {entry["model_name"] for entry in primary_cache.values()}, {"Model 0", "Model 1", "Model 2"}
+        )  # Verify writer union preservation.
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify backup mirrors the recovered primary.
 
     def test_stale_in_memory_cache_does_not_skip_disk_persistence(self) -> None:
         stale_entry = make_cache_result(0)  # Build one completed result entry.
         stale_key = stacking.build_cache_identity_from_row(stale_entry)  # Build the production resume identity.
         stale_cache = {stale_key: stale_entry}  # Simulate worker memory that believes the row already exists.
-        stacking.persist_cache_result_entry("dataset.csv", stale_entry, stale_cache, config={})  # Persist through the public atomic result path.
+        stacking.persist_cache_result_entry(
+            "dataset.csv", stale_entry, stale_cache, config={}
+        )  # Persist through the public atomic result path.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Reload from disk through production resume.
         self.assertIn(stale_key, recovered)  # Verify stale memory did not suppress persistence.
 
@@ -488,11 +587,16 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {"Model 0"})
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify recovered result reached backup too.
 
-    @unittest.skipUnless(os.name == "posix" and "spawn" in mp.get_all_start_methods(), "POSIX multiprocessing and fcntl are required")  # Limit independent-process coverage to the supported production platform.
+    @unittest.skipUnless(
+        os.name == "posix" and "spawn" in mp.get_all_start_methods(), "POSIX multiprocessing and fcntl are required"
+    )  # Limit independent-process coverage to the supported production platform.
     def test_independent_process_updates_preserve_all_entries(self) -> None:
         process_context = mp.get_context("spawn")  # Use independent processes sharing only the filesystem cache state.
         start_event = process_context.Event()  # Coordinate simultaneous writer starts deterministically.
-        processes = [process_context.Process(target=run_process_cache_writer, args=(self.cache_path, index, start_event)) for index in range(6)]  # Create distinct cache writers.
+        processes = [
+            process_context.Process(target=run_process_cache_writer, args=(self.cache_path, index, start_event))
+            for index in range(6)
+        ]  # Create distinct cache writers.
         for process in processes:  # Start every writer before releasing the synchronization event.
             process.start()  # Launch one independent cache writer.
         start_event.set()  # Release every writer into the locked read-modify-write path.
@@ -504,7 +608,9 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(len(primary_cache), 6)  # Verify no unrelated concurrent update was lost.
         self.assertEqual(len(backup_cache), 6)  # Verify the backup mirrors the final committed primary snapshot.
         self.assertEqual(set(primary_cache), set(backup_cache))
-        self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {f"Model {index}" for index in range(6)})  # Verify every concurrent identity survived.
+        self.assertEqual(
+            {entry["model_name"] for entry in primary_cache.values()}, {f"Model {index}" for index in range(6)}
+        )  # Verify every concurrent identity survived.
         self.assertEqual(self.temporary_artifacts(), [])  # Verify concurrent transaction cleanup.
 
 

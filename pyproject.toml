@@ -1,0 +1,28 @@
+[tool.black]
+line-length = 120
+target-version = ["py312"]
+skip-string-normalization = true
+preview = true
+enable-unstable-feature = ["string_processing"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+
+# These optional/native libraries have no compatible published stubs.
+# Only their external interfaces are dynamic; missing first-party imports still fail.
+[[tool.mypy.overrides]]
+module = [
+    "arff", "deap", "deap.*", "fastparquet", "fastparquet.*",
+    "lime", "lime.*", "mpl_toolkits.mplot3d", "mpl_toolkits.mplot3d.*",
+    "shap", "shap.*",
+    "sklearn.utils._openmp_helpers", "threadpoolctl", "thundersvm", "thundersvm.*",
+]
+ignore_missing_imports = true

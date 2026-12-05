@@ -1,12 +1,26 @@
 """Opt-in, in-process research switches. Never enable them on production artifacts."""
+
 from contextlib import contextmanager
 from contextvars import ContextVar
 from utils.wgangp_benchmark_resources import bounded_cpu_budget
 
-_ACTIVE = ContextVar('wgangp_experiments', default=frozenset())
+_ACTIVE: ContextVar[frozenset[str]] = ContextVar('wgangp_experiments', default=frozenset())
 _CPU_BUDGET = ContextVar('wgangp_experiment_cpu_budget', default=1)
-CANDIDATES = frozenset({'host_labels', 'critic_metrics', 'reference_cache', 'batch_indices',
-                        'inference_transfers', 'decode_support', 'canonical_hash', 'finite_singleton', 'journal_selection', 'audit_parallel', 'audit_reference'})
+CANDIDATES = frozenset(
+    {
+        'host_labels',
+        'critic_metrics',
+        'reference_cache',
+        'batch_indices',
+        'inference_transfers',
+        'decode_support',
+        'canonical_hash',
+        'finite_singleton',
+        'journal_selection',
+        'audit_parallel',
+        'audit_reference',
+    }
+)
 
 
 def enabled(name):
@@ -34,4 +48,6 @@ def audit_workers():
 
 def require_production_path():
     if _ACTIVE.get():
-        raise RuntimeError('Experimental WGAN-GP paths are benchmark-only; artifact reuse and publication are prohibited')
+        raise RuntimeError(
+            'Experimental WGAN-GP paths are benchmark-only; artifact reuse and publication are prohibited'
+        )

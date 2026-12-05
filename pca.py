@@ -45,9 +45,11 @@ Dependencies:
     - Python >= 3.9
     - pandas, numpy, scikit-learn, colorama
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -67,7 +69,10 @@ from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
 from utils import run_metadata
-from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
+from utils.table_images import (
+    preflight_table_images,
+    render_table_image,
+)  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For file pattern matching
 import json  # For serializing hyperparameters and other metadata
@@ -78,7 +83,7 @@ from pandas.io.formats.style import Styler  # Explicit import: pandas loads this
 import pickle  # For serializing PCA objects
 import platform  # For getting the operating system name
 import psutil  # For system memory and CPU counts
-import re as re  # For regex operations
+import re as re  # For regex operations  # noqa: F401 - preserve public re-export
 import subprocess  # For fetching CPU model on some OSes
 import sys  # For system-specific parameters and functions
 import telegram_bot as telegram_module  # For setting Telegram prefix and device info
@@ -100,10 +105,18 @@ from sklearn.metrics import (  # For performance metrics
 )
 from sklearn.model_selection import train_test_split, StratifiedKFold  # For splitting and cross-validation
 from sklearn.preprocessing import StandardScaler  # For scaling the data (standardization)
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For sending progress messages to Telegram
 from utils.runtime_progress import DurableTqdm as tqdm, emit_progress_record, format_count_progress  # For progress bars
 from typing import Any, Union, cast  # For type hints used by functions
-from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
+from utils.process_name import (
+    resolve_runtime_process_name,
+    set_runtime_process_name,
+)  # Apply optional htop-visible process identities.
 
 
 # Macros:
@@ -118,6 +131,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution placeholders (no hard-coded runtime constants; populated at runtime)
+cfg: dict[str, Any]  # Assigned by main before PCA execution.
 VERBOSE = None
 SKIP_TRAIN_IF_MODEL_EXISTS = None
 CSV_FILE = None
@@ -148,6 +162,7 @@ SOUND_FILE = "./.assets/Sounds/NotificationSound.wav"  # The path to the sound f
 
 
 # Do not call global exception hooks at import time; initialize in `main()` once config is loaded
+
 
 def get_default_config() -> dict:
     """
@@ -207,7 +222,7 @@ def get_default_config() -> dict:
                         "training_time_s",
                         "testing_time_s",
                         "hardware",
-                    ]
+                    ],
                 },
             }
         }
@@ -252,30 +267,103 @@ def parse_cli_args() -> dict:
     """
 
     try:
-        parser = argparse.ArgumentParser(description="PCA Feature Extraction & Evaluation Tool")  # Initialize argument parser with description
-        parser.add_argument("--config", type=str, default=None, help="Path to config.yaml (overrides auto-detection)")  # Config file path override
-        parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument("--dataset_path", type=str, default=None, help="Path to the CSV dataset file")  # Dataset file path argument
-        parser.add_argument("--n_components", type=int, default=None, help="Single number of PCA components to test (overrides n_components_list)")  # Single n_components override
-        parser.add_argument("--n_components_list", type=str, default=None, help="Comma-separated list of PCA component counts to test")  # Comma-separated n_components list
-        parser.add_argument("--random_state", type=int, default=None, help="Random seed for reproducibility (overrides config)")  # Random state override
-        parser.add_argument("--scale_data", dest="scale_data", action="store_true", default=None, help="Enable scaling (overrides config)")  # Enable scaling flag
-        parser.add_argument("--no-scale_data", dest="scale_data", action="store_false", help="Disable scaling (overrides config)")  # Disable scaling flag
-        parser.add_argument("--remove_zero_variance", dest="remove_zero_variance", action="store_true", default=None, help="Remove zero-variance features (overrides config)")  # Enable zero-variance removal
-        parser.add_argument("--no-remove_zero_variance", dest="remove_zero_variance", action="store_false", help="Do not remove zero-variance features (overrides config)")  # Disable zero-variance removal
-        parser.add_argument("--max_workers", type=int, default=None, help="Number of parallel workers (overrides config)")  # Max workers override
-        parser.add_argument("--n_folds", type=int, default=None, help="Number of CV folds (overrides config.cross_validation.n_folds)")  # CV folds override
-        parser.add_argument("--n_jobs", type=int, default=None, help="Number of parallel jobs for estimators/CV (-1 uses all cores)")  # N_jobs override
-        parser.add_argument("--cpu_processes", type=int, default=None, help="Number of CPU processes for multiprocessing (overrides config.multiprocessing.cpu_processes)")  # CPU processes override
-        parser.add_argument("--caching_enabled", type=lambda s: str(s).lower() in ("1", "true", "yes", "y"), default=None, help="Enable/disable caching (true/false). Overrides config.caching.enabled")  # Caching enabled flag
-        parser.add_argument("--pickle_protocol", type=int, default=None, help="Pickle protocol (0-5) to use when caching")  # Pickle protocol override
-        parser.add_argument("--verbose", action="store_true", default=None, help="Enable verbose output (overrides config)")  # Verbose output flag
-        parser.add_argument("--skip_train_if_model_exists", action="store_true", default=None, help="Skip training if exported model exists (overrides config)")  # Skip training flag
-        parser.add_argument("--results_dir", type=str, default=None, help="Override results directory for PCA exports (overrides config.pca.export.results_dir)")  # Results directory override
-        parser.add_argument("--results_filename", type=str, default=None, help="Override results filename for PCA exports (overrides config.pca.export.results_filename)")  # Results filename override
+        parser = argparse.ArgumentParser(
+            description="PCA Feature Extraction & Evaluation Tool"
+        )  # Initialize argument parser with description
+        parser.add_argument(
+            "--config", type=str, default=None, help="Path to config.yaml (overrides auto-detection)"
+        )  # Config file path override
+        parser.add_argument(
+            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+        )  # Allow concurrent runs to have distinct operating-system identities.
+        parser.add_argument(
+            "--dataset_path", type=str, default=None, help="Path to the CSV dataset file"
+        )  # Dataset file path argument
+        parser.add_argument(
+            "--n_components",
+            type=int,
+            default=None,
+            help="Single number of PCA components to test (overrides n_components_list)",
+        )  # Single n_components override
+        parser.add_argument(
+            "--n_components_list", type=str, default=None, help="Comma-separated list of PCA component counts to test"
+        )  # Comma-separated n_components list
+        parser.add_argument(
+            "--random_state", type=int, default=None, help="Random seed for reproducibility (overrides config)"
+        )  # Random state override
+        parser.add_argument(
+            "--scale_data",
+            dest="scale_data",
+            action="store_true",
+            default=None,
+            help="Enable scaling (overrides config)",
+        )  # Enable scaling flag
+        parser.add_argument(
+            "--no-scale_data", dest="scale_data", action="store_false", help="Disable scaling (overrides config)"
+        )  # Disable scaling flag
+        parser.add_argument(
+            "--remove_zero_variance",
+            dest="remove_zero_variance",
+            action="store_true",
+            default=None,
+            help="Remove zero-variance features (overrides config)",
+        )  # Enable zero-variance removal
+        parser.add_argument(
+            "--no-remove_zero_variance",
+            dest="remove_zero_variance",
+            action="store_false",
+            help="Do not remove zero-variance features (overrides config)",
+        )  # Disable zero-variance removal
+        parser.add_argument(
+            "--max_workers", type=int, default=None, help="Number of parallel workers (overrides config)"
+        )  # Max workers override
+        parser.add_argument(
+            "--n_folds", type=int, default=None, help="Number of CV folds (overrides config.cross_validation.n_folds)"
+        )  # CV folds override
+        parser.add_argument(
+            "--n_jobs", type=int, default=None, help="Number of parallel jobs for estimators/CV (-1 uses all cores)"
+        )  # N_jobs override
+        parser.add_argument(
+            "--cpu_processes",
+            type=int,
+            default=None,
+            help="Number of CPU processes for multiprocessing (overrides config.multiprocessing.cpu_processes)",
+        )  # CPU processes override
+        parser.add_argument(
+            "--caching_enabled",
+            type=lambda s: str(s).lower() in ("1", "true", "yes", "y"),
+            default=None,
+            help="Enable/disable caching (true/false). Overrides config.caching.enabled",
+        )  # Caching enabled flag
+        parser.add_argument(
+            "--pickle_protocol", type=int, default=None, help="Pickle protocol (0-5) to use when caching"
+        )  # Pickle protocol override
+        parser.add_argument(
+            "--verbose", action="store_true", default=None, help="Enable verbose output (overrides config)"
+        )  # Verbose output flag
+        parser.add_argument(
+            "--skip_train_if_model_exists",
+            action="store_true",
+            default=None,
+            help="Skip training if exported model exists (overrides config)",
+        )  # Skip training flag
+        parser.add_argument(
+            "--results_dir",
+            type=str,
+            default=None,
+            help="Override results directory for PCA exports (overrides config.pca.export.results_dir)",
+        )  # Results directory override
+        parser.add_argument(
+            "--results_filename",
+            type=str,
+            default=None,
+            help="Override results filename for PCA exports (overrides config.pca.export.results_filename)",
+        )  # Results filename override
 
         args = parser.parse_args()  # Parse all CLI arguments
-        set_runtime_process_name(args.process_name, script_path=__file__)  # Apply the generated htop identity before configuration and logging initialization.
+        set_runtime_process_name(
+            args.process_name, script_path=__file__
+        )  # Apply the generated htop identity before configuration and logging initialization.
         delattr(args, "process_name")  # Keep the runtime-only option out of PCA configuration overrides.
         return vars(args)  # Return parsed arguments as a plain dictionary
     except Exception as e:
@@ -332,15 +420,23 @@ def validate_config_structure(config: dict) -> None:
 
         cols = export_cfg.get("results_csv_columns")  # Retrieve the CSV column header list
         if not isinstance(cols, list) or not cols:  # Validate that columns list is a non-empty list
-            raise ValueError("'pca.export.results_csv_columns' must be a non-empty list defining the CSV header")  # Raise on invalid or empty columns
+            raise ValueError(
+                "'pca.export.results_csv_columns' must be a non-empty list defining the CSV header"
+            )  # Raise on invalid or empty columns
 
-        n_folds = (pca_cfg.get("cross_validation") or {}).get("n_folds")  # Retrieve n_folds from cross_validation section
+        n_folds = (pca_cfg.get("cross_validation") or {}).get(
+            "n_folds"
+        )  # Retrieve n_folds from cross_validation section
         if not isinstance(n_folds, int) or n_folds < 2:  # Validate n_folds is an integer >= 2
             raise ValueError("'pca.cross_validation.n_folds' must be an integer >= 2")  # Raise on invalid n_folds
 
-        n_components = (pca_cfg.get("dimensionality") or {}).get("n_components")  # Retrieve n_components from dimensionality section
+        n_components = (pca_cfg.get("dimensionality") or {}).get(
+            "n_components"
+        )  # Retrieve n_components from dimensionality section
         if not isinstance(n_components, int) or n_components <= 0:  # Validate n_components is a positive integer
-            raise ValueError("'pca.dimensionality.n_components' must be an integer > 0")  # Raise on invalid n_components
+            raise ValueError(
+                "'pca.dimensionality.n_components' must be an integer > 0"
+            )  # Raise on invalid n_components
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -383,12 +479,14 @@ def build_execution_overrides(cli: dict) -> dict:
     """
 
     try:
-        exec_ov = {}  # Collect execution-related override values
+        exec_ov: dict[str, dict[str, Any]] = {}  # Collect execution-related override values
 
         if cli.get("verbose") is not None:  # Verify if verbose was specified via CLI
             exec_ov.setdefault("execution", {})["verbose"] = bool(cli.get("verbose"))  # Store boolean verbose override
         if cli.get("skip_train_if_model_exists") is not None:  # Verify if skip flag was specified
-            exec_ov.setdefault("execution", {})["skip_train_if_model_exists"] = bool(cli.get("skip_train_if_model_exists"))  # Store boolean skip override
+            exec_ov.setdefault("execution", {})["skip_train_if_model_exists"] = bool(
+                cli.get("skip_train_if_model_exists")
+            )  # Store boolean skip override
         if cli.get("dataset_path") is not None:  # Verify if dataset path was specified
             exec_ov.setdefault("execution", {})["dataset_path"] = cli.get("dataset_path")  # Store dataset path override
 
@@ -408,7 +506,7 @@ def build_model_overrides(cli: dict) -> dict:
     """
 
     try:
-        model_ov = {}  # Collect model-related override values
+        model_ov: dict[str, dict[str, Any]] = {}  # Collect model-related override values
         raw_random_state: Any = cli.get("random_state")  # Retrieve raw CLI value for random_state (may be None)
 
         if raw_random_state is not None:  # Only process when CLI provided to preserve original behavior
@@ -435,12 +533,14 @@ def build_export_overrides(cli: dict) -> dict:
     """
 
     try:
-        export_ov = {}  # Collect export-related override values
+        export_ov: dict[str, dict[str, Any]] = {}  # Collect export-related override values
 
         if cli.get("results_dir") is not None:  # Verify if results_dir was overridden via CLI
             export_ov.setdefault("export", {})["results_dir"] = cli.get("results_dir")  # Store results_dir override
         if cli.get("results_filename") is not None:  # Verify if results_filename was overridden via CLI
-            export_ov.setdefault("export", {})["results_filename"] = cli.get("results_filename")  # Store results_filename override
+            export_ov.setdefault("export", {})["results_filename"] = cli.get(
+                "results_filename"
+            )  # Store results_filename override
 
         return export_ov  # Return the collected export overrides
     except Exception as e:
@@ -458,7 +558,7 @@ def build_dimensionality_overrides(cli: dict) -> dict:
     """
 
     try:
-        dim_ov = {}  # Collect dimensionality-related override values
+        dim_ov: dict[str, dict[str, Any]] = {}  # Collect dimensionality-related override values
 
         if cli.get("n_components") is not None:  # Verify if n_components was specified
             raw_ncomp: Any = cli.get("n_components")  # Retrieve raw CLI value for n_components (may be str/int)
@@ -466,18 +566,24 @@ def build_dimensionality_overrides(cli: dict) -> dict:
                 pass  # No-op when raw_ncomp unexpectedly None (keeps original semantics)
             else:
                 if not isinstance(raw_ncomp, (int, str)):  # Ensure convertible types
-                    raise TypeError("--n_components must be an int or string convertible to int")  # Raise on invalid type
+                    raise TypeError(
+                        "--n_components must be an int or string convertible to int"
+                    )  # Raise on invalid type
                 try:
                     validated_ncomp: int = int(raw_ncomp)  # Convert to int after validation
                 except Exception as e:
                     raise ValueError(f"Invalid --n_components value: {raw_ncomp}") from e  # Raise with context
                 dim_ov.setdefault("dimensionality", {})["n_components"] = validated_ncomp  # Store validated int
-                dim_ov.setdefault("dimensionality", {})["n_components_list"] = [validated_ncomp]  # Store single-item list
+                dim_ov.setdefault("dimensionality", {})["n_components_list"] = [
+                    validated_ncomp
+                ]  # Store single-item list
         elif cli.get("n_components_list") is not None:  # Verify if n_components_list was specified instead
             try:
                 raw_list: Any = cli.get("n_components_list")  # Retrieve raw CLI value for n_components_list
                 if not isinstance(raw_list, str):  # Ensure it is a comma-separated string as expected
-                    raise TypeError("--n_components_list must be a comma-separated string of integers")  # Raise on wrong type
+                    raise TypeError(
+                        "--n_components_list must be a comma-separated string of integers"
+                    )  # Raise on wrong type
                 parts = []  # Prepare list to collect validated ints
                 for x in raw_list.split(","):  # Iterate substrings to validate and convert each
                     s = x.strip()  # Strip whitespace from the substring
@@ -488,7 +594,9 @@ def build_dimensionality_overrides(cli: dict) -> dict:
                     except Exception as e:
                         raise ValueError(f"Invalid integer in --n_components_list: {s}") from e  # Raise on bad value
             except Exception:
-                raise ValueError("--n_components_list must be a comma-separated list of integers")  # Raise on parse failure
+                raise ValueError(
+                    "--n_components_list must be a comma-separated list of integers"
+                )  # Raise on parse failure
             dim_ov.setdefault("dimensionality", {})["n_components_list"] = parts  # Store validated list
 
         return dim_ov  # Return the collected dimensionality overrides
@@ -507,12 +615,16 @@ def build_preprocessing_overrides(cli: dict) -> dict:
     """
 
     try:
-        prep_ov = {}  # Collect preprocessing-related override values
+        prep_ov: dict[str, dict[str, Any]] = {}  # Collect preprocessing-related override values
 
         if cli.get("scale_data") is not None:  # Verify if scale_data was specified via CLI
-            prep_ov.setdefault("preprocessing", {})["scale_data"] = bool(cli.get("scale_data"))  # Store boolean scale_data override
+            prep_ov.setdefault("preprocessing", {})["scale_data"] = bool(
+                cli.get("scale_data")
+            )  # Store boolean scale_data override
         if cli.get("remove_zero_variance") is not None:  # Verify if remove_zero_variance was specified
-            prep_ov.setdefault("preprocessing", {})["remove_zero_variance"] = bool(cli.get("remove_zero_variance"))  # Store boolean override
+            prep_ov.setdefault("preprocessing", {})["remove_zero_variance"] = bool(
+                cli.get("remove_zero_variance")
+            )  # Store boolean override
 
         return prep_ov  # Return the collected preprocessing overrides
     except Exception as e:
@@ -530,7 +642,7 @@ def build_cv_overrides(cli: dict) -> dict:
     """
 
     try:
-        cv_ov = {}  # Collect cross-validation-related override values
+        cv_ov: dict[str, dict[str, Any]] = {}  # Collect cross-validation-related override values
         raw_n_folds: Any = cli.get("n_folds")  # Retrieve raw CLI value for n_folds
 
         if raw_n_folds is not None:  # Only process when provided
@@ -557,7 +669,7 @@ def build_multiprocessing_overrides(cli: dict) -> dict:
     """
 
     try:
-        multi_ov = {}  # Collect multiprocessing-related override values
+        multi_ov: dict[str, dict[str, Any]] = {}  # Collect multiprocessing-related override values
         raw_n_jobs: Any = cli.get("n_jobs")  # Retrieve raw CLI value for n_jobs
 
         if raw_n_jobs is not None:  # Only process when provided
@@ -574,7 +686,9 @@ def build_multiprocessing_overrides(cli: dict) -> dict:
             if not isinstance(raw_cpu_processes, (int, str)):  # Validate acceptable types
                 raise TypeError("--cpu_processes must be an int or string convertible to int")  # Raise on invalid type
             try:
-                multi_ov.setdefault("multiprocessing", {})["cpu_processes"] = int(raw_cpu_processes)  # Convert to int safely
+                multi_ov.setdefault("multiprocessing", {})["cpu_processes"] = int(
+                    raw_cpu_processes
+                )  # Convert to int safely
             except Exception as e:
                 raise ValueError(f"Invalid --cpu_processes value: {raw_cpu_processes}") from e  # Raise with context
 
@@ -594,18 +708,24 @@ def build_caching_overrides(cli: dict) -> dict:
     """
 
     try:
-        cache_ov = {}  # Collect caching-related override values
+        cache_ov: dict[str, dict[str, Any]] = {}  # Collect caching-related override values
 
         if cli.get("caching_enabled") is not None:  # Verify if caching_enabled was provided
-            cache_ov.setdefault("caching", {})["enabled"] = bool(cli.get("caching_enabled"))  # Store boolean caching override
+            cache_ov.setdefault("caching", {})["enabled"] = bool(
+                cli.get("caching_enabled")
+            )  # Store boolean caching override
 
         raw_pickle_protocol: Any = cli.get("pickle_protocol")  # Retrieve raw CLI value for pickle_protocol
 
         if raw_pickle_protocol is not None:  # Only process when provided
             if not isinstance(raw_pickle_protocol, (int, str)):  # Validate types
-                raise TypeError("--pickle_protocol must be an int or string convertible to int")  # Raise on invalid type
+                raise TypeError(
+                    "--pickle_protocol must be an int or string convertible to int"
+                )  # Raise on invalid type
             try:
-                cache_ov.setdefault("caching", {})["pickle_protocol"] = int(raw_pickle_protocol)  # Safely convert to int
+                cache_ov.setdefault("caching", {})["pickle_protocol"] = int(
+                    raw_pickle_protocol
+                )  # Safely convert to int
             except Exception as e:
                 raise ValueError(f"Invalid --pickle_protocol value: {raw_pickle_protocol}") from e  # Raise with context
 
@@ -626,11 +746,22 @@ def build_sources_map(file_cfg: dict, pca_overrides: dict) -> dict:
     """
 
     try:
-        sources = {"pca": {}}  # Initialize the sources map with the pca key
+        sources: dict[str, dict[str, str]] = {"pca": {}}  # Initialize the sources map with the pca key
 
-        for top in ("execution", "model", "dimensionality", "preprocessing", "cross_validation", "multiprocessing", "caching", "export"):  # Iterate all tracked config sections
+        for top in (
+            "execution",
+            "model",
+            "dimensionality",
+            "preprocessing",
+            "cross_validation",
+            "multiprocessing",
+            "caching",
+            "export",
+        ):  # Iterate all tracked config sections
             src = "default"  # Start with default as the baseline origin
-            if isinstance(file_cfg, dict) and file_cfg.get("pca", {}).get(top) is not None:  # Verify if section is present in file config
+            if (
+                isinstance(file_cfg, dict) and file_cfg.get("pca", {}).get(top) is not None
+            ):  # Verify if section is present in file config
                 src = "config"  # Mark as config-sourced when found in file
             if pca_overrides.get("pca", {}).get(top) is not None:  # Verify if section was overridden via CLI
                 src = "cli"  # Mark as cli-sourced when CLI override exists
@@ -656,20 +787,22 @@ def get_config() -> tuple:
     try:
         cli = parse_cli_args()  # Parse all CLI arguments into a flat dictionary
 
-        cfg_path = resolve_config_file_path(cli.get("config"))  # Resolve configuration file path from CLI or auto-detection
+        cfg_path = resolve_config_file_path(
+            cli.get("config")
+        )  # Resolve configuration file path from CLI or auto-detection
 
         file_cfg = {}  # Initialize file config as empty
         if cfg_path:  # Verify if a config file path was resolved
             try:
                 file_cfg = load_config_file(cfg_path)  # Load and parse the YAML config file
-            except Exception as e:
+            except Exception:
                 raise  # Re-raise loading errors for caller to handle
 
         defaults = get_default_config()  # Retrieve the complete set of default configuration values
 
         merged = deep_merge_dicts(defaults, file_cfg)  # Merge defaults with file config, file taking precedence
 
-        pca_overrides = {}  # Prepare dict to collect CLI overrides for PCA section
+        pca_overrides: dict[str, dict[str, Any]] = {}  # Prepare dict to collect CLI overrides for PCA section
         pca_overrides.setdefault("pca", {})  # Ensure top-level 'pca' mapping exists in overrides
 
         exec_ov = build_execution_overrides(cli)  # Build execution section overrides from CLI
@@ -725,7 +858,7 @@ def verbose_output(true_string="", false_string=""):
     :param false_string: The string to be outputted if the VERBOSE constant is set to False.
     :return: None.
     """
-    
+
     try:
         runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
     except Exception as e:
@@ -740,7 +873,7 @@ def verify_dot_env_file():
 
     :return: True if the .env file exists, False otherwise.
     """
-    
+
     try:
         return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:
@@ -755,7 +888,7 @@ def setup_telegram_bot():
 
     :return: None.
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
@@ -767,9 +900,13 @@ def setup_telegram_bot():
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -787,8 +924,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -801,8 +942,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -817,8 +960,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -834,7 +980,7 @@ def load_dataset(csv_path):
     :param csv_path: Path to CSV dataset.
     :return: DataFrame
     """
-    
+
     try:
         verbose_output(
             f"\n{BackgroundColors.GREEN}Loading dataset from: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
@@ -846,7 +992,9 @@ def load_dataset(csv_path):
 
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
-        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        df = dataset_readers.validate_tabular_columns(
+            df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}"
+        )
         if df is None:
             return None
 
@@ -865,7 +1013,7 @@ def sanitize_feature_names(columns):
     :param columns: pandas Index or list of column names
     :return: list of sanitized column names
     """
-    
+
     try:
         return feature_names.sanitize_feature_names(columns)
     except Exception as e:
@@ -883,13 +1031,13 @@ def preprocess_dataframe(df, remove_zero_variance=True):
     :param remove_zero_variance: whether to drop numeric columns with zero variance
     :return: cleaned DataFrame
     """
-    
+
     try:
         if remove_zero_variance:  # If remove_zero_variance is set to True
             verbose_output(
-                f"{BackgroundColors.GREEN}Preprocessing DataFrame: "
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN/infinite rows, and dropping zero-variance numeric features"
-                f"{BackgroundColors.GREEN}.{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Preprocessing DataFrame: {BackgroundColors.CYAN}normalizing and sanitizing"
+                " column names, removing NaN/infinite rows, and dropping zero-variance numeric"
+                f" features{BackgroundColors.GREEN}.{Style.RESET_ALL}"
             )  # Log preprocessing start with zero-variance removal enabled
         else:  # If remove_zero_variance is set to False
             verbose_output(
@@ -903,7 +1051,9 @@ def preprocess_dataframe(df, remove_zero_variance=True):
 
         dataset_preprocessing.sanitize_columns(df, sanitize_feature_names)
 
-        df_clean = dataset_preprocessing.drop_nonfinite_rows(df, infinity=np.inf, nan=np.nan)  # Remove rows with NaN or infinite values
+        df_clean = dataset_preprocessing.drop_nonfinite_rows(
+            df, infinity=np.inf, nan=np.nan
+        )  # Remove rows with NaN or infinite values
 
         df_clean = dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
 
@@ -924,7 +1074,7 @@ def scale_and_split(X, y, test_size=0.2, random_state=42, scale_data=True):
     :param random_state: Random seed for reproducibility
     :return: X_train, X_test, y_train, y_test, scaler
     """
-    
+
     try:
         stratify_param = y if len(np.unique(y)) > 1 else None  # Determine stratify param
         X_train_df, X_test_df, y_train, y_test = train_test_split(  # Split dataset
@@ -939,7 +1089,8 @@ def scale_and_split(X, y, test_size=0.2, random_state=42, scale_data=True):
             X_train = scaler.fit_transform(X_train_df)  # Fit scaler and transform train
             X_test = scaler.transform(X_test_df)  # Transform test data with fitted scaler
             scaling_time = round(time.perf_counter() - start_scaling, 6)  # End scaling timer and round to 6 decimals
-            try:  # Safely attach scaling time to scaler instance using setattr to avoid static attribute-access diagnostics
+            # Safely attach scaling time to scaler instance using setattr to avoid static attribute-access diagnostics
+            try:
                 setattr(scaler, "_scaling_time", scaling_time)  # Store scaling time as dynamic attribute on scaler
             except Exception:  # Preserve prior silent-failure behavior if attribute cannot be set
                 pass  # No-op on failure
@@ -1018,8 +1169,10 @@ def build_rf_classifier(random_state: int, workers: int) -> RandomForestClassifi
     """
 
     try:
-        global N_JOBS
-        rf_n_jobs = N_JOBS if (N_JOBS is not None) else (-1 if workers == 1 else 1)  # Determine n_jobs from globals or workers arg
+
+        rf_n_jobs = (
+            N_JOBS if (N_JOBS is not None) else (-1 if workers == 1 else 1)
+        )  # Determine n_jobs from globals or workers arg
 
         model = RandomForestClassifier(  # Build the classifier with validated parameters
             n_estimators=100, random_state=random_state, n_jobs=rf_n_jobs
@@ -1032,7 +1185,9 @@ def build_rf_classifier(random_state: int, workers: int) -> RandomForestClassifi
         raise
 
 
-def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: StratifiedKFold, n_components: int, n_folds: int) -> tuple:
+def run_cv_folds(
+    model: RandomForestClassifier, X_train_pca, y_train, skf: StratifiedKFold, n_components: int, n_folds: int
+) -> tuple:
     """
     Execute stratified cross-validation folds and accumulate per-fold metrics.
 
@@ -1052,11 +1207,10 @@ def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: Strat
 
         cv_started = time.monotonic()
         for fold_idx, (train_idx, val_idx) in enumerate(skf.split(X_train_pca, y_train), start=1):  # Loop folds
-            emit_progress_record(
-                f"[PCA][CV] Components: {n_components} | "
-                f"Fold {fold_idx}/{n_folds} | Status: Started"
-            )
-            send_telegram_message(TELEGRAM_BOT, f"Starting CV fold {fold_idx}/{n_folds} for n_components={n_components}")  # Notify
+            emit_progress_record(f"[PCA][CV] Components: {n_components} | Fold {fold_idx}/{n_folds} | Status: Started")
+            send_telegram_message(
+                TELEGRAM_BOT, f"Starting CV fold {fold_idx}/{n_folds} for n_components={n_components}"
+            )  # Notify
             X_train_fold = X_train_pca[train_idx]  # Training data for this fold
             X_val_fold = X_train_pca[val_idx]  # Validation data for this fold
             y_train_fold = (  # Support both Series and ndarray
@@ -1084,15 +1238,21 @@ def run_cv_folds(model: RandomForestClassifier, X_train_pca, y_train, skf: Strat
             cv_f1s.append(f1_fold)  # Store F1
             pred_elapsed = round(time.perf_counter() - start_pred, 6)  # Stop timer after prediction+metrics and round
             total_testing_time += pred_elapsed  # Accumulate testing durations for CV
-            progress = format_count_progress(
-                fold_idx, n_folds, elapsed=time.monotonic() - cv_started, unit="folds"
-            )
-            emit_progress_record(
-                f"[PCA][CV] Components: {n_components} | {progress} | F1: {f1_fold:.6f}"
-            )
-            send_telegram_message(TELEGRAM_BOT, f"Finished CV fold {fold_idx}/{n_folds} for n_components={n_components} with F1: {f1_fold}")  # Notify fold completion
+            progress = format_count_progress(fold_idx, n_folds, elapsed=time.monotonic() - cv_started, unit="folds")
+            emit_progress_record(f"[PCA][CV] Components: {n_components} | {progress} | F1: {f1_fold:.6f}")
+            send_telegram_message(
+                TELEGRAM_BOT,
+                f"Finished CV fold {fold_idx}/{n_folds} for n_components={n_components} with F1: {f1_fold}",
+            )  # Notify fold completion
 
-        return cv_accs, cv_precs, cv_recs, cv_f1s, total_training_time, total_testing_time  # Return all accumulated CV metrics
+        return (
+            cv_accs,
+            cv_precs,
+            cv_recs,
+            cv_f1s,
+            total_training_time,
+            total_testing_time,
+        )  # Return all accumulated CV metrics
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1111,17 +1271,31 @@ def compute_fpr_fnr_from_labels(y_true, y_pred) -> tuple:
     try:
         y_true_arr = np.asarray(y_true)  # Convert true labels to numpy array for robust downstream indexing
         y_pred_arr = np.asarray(y_pred)  # Convert predicted labels to numpy array for robust downstream indexing
-        labels_union = np.unique(np.concatenate((y_true_arr, y_pred_arr)))  # Build stable class space across truth and predictions
+        labels_union = np.unique(
+            np.concatenate((y_true_arr, y_pred_arr))
+        )  # Build stable class space across truth and predictions
 
-        if labels_union.size == 2:  # Use direct binary confusion-matrix computation when exactly two classes are present
-            tn, fp, fn, tp = confusion_matrix(y_true_arr, y_pred_arr, labels=labels_union).ravel()  # Compute binary confusion matrix components
-            fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0  # Compute binary false positive rate with zero-denominator guard
-            fnr = fn / (fn + tp) if (fn + tp) > 0 else 0.0  # Compute binary false negative rate with zero-denominator guard
+        if (
+            labels_union.size == 2
+        ):  # Use direct binary confusion-matrix computation when exactly two classes are present
+            tn, fp, fn, tp = confusion_matrix(
+                y_true_arr, y_pred_arr, labels=labels_union
+            ).ravel()  # Compute binary confusion matrix components
+            fpr = (
+                fp / (fp + tn) if (fp + tn) > 0 else 0.0
+            )  # Compute binary false positive rate with zero-denominator guard
+            fnr = (
+                fn / (fn + tp) if (fn + tp) > 0 else 0.0
+            )  # Compute binary false negative rate with zero-denominator guard
             return float(fpr), float(fnr)  # Return binary FPR/FNR as floats
 
-        cm = confusion_matrix(y_true_arr, y_pred_arr, labels=labels_union)  # Compute multiclass confusion matrix over the full class space
+        cm = confusion_matrix(
+            y_true_arr, y_pred_arr, labels=labels_union
+        )  # Compute multiclass confusion matrix over the full class space
         supports = cm.sum(axis=1).astype(float)  # Extract per-class support counts to weight one-vs-rest rates
-        total_support = float(supports.sum()) if supports.sum() > 0 else 1.0  # Compute total support with guard to prevent division by zero
+        (
+            float(supports.sum()) if supports.sum() > 0 else 1.0
+        )  # Compute total support with guard to prevent division by zero
 
         fpr_per_class = []  # Collect one-vs-rest false positive rates per class
         fnr_per_class = []  # Collect one-vs-rest false negative rates per class
@@ -1136,8 +1310,12 @@ def compute_fpr_fnr_from_labels(y_true, y_pred) -> tuple:
             fpr_per_class.append(fpr_i)  # Store per-class FPR for weighted aggregation
             fnr_per_class.append(fnr_i)  # Store per-class FNR for weighted aggregation
 
-        fpr = float(np.average(fpr_per_class, weights=supports)) if len(fpr_per_class) > 0 else 0.0  # Compute support-weighted multiclass FPR
-        fnr = float(np.average(fnr_per_class, weights=supports)) if len(fnr_per_class) > 0 else 0.0  # Compute support-weighted multiclass FNR
+        fpr = (
+            float(np.average(fpr_per_class, weights=supports)) if len(fpr_per_class) > 0 else 0.0
+        )  # Compute support-weighted multiclass FPR
+        fnr = (
+            float(np.average(fnr_per_class, weights=supports)) if len(fnr_per_class) > 0 else 0.0
+        )  # Compute support-weighted multiclass FNR
 
         return fpr, fnr  # Return multiclass FPR/FNR as floats
     except Exception as e:
@@ -1161,19 +1339,25 @@ def compute_test_metrics(model: RandomForestClassifier, X_train_pca, y_train, X_
     try:
         start_final_fit = time.perf_counter()  # Start timer immediately before final model.fit
         model.fit(X_train_pca, y_train)  # Fit model on full training data
-        final_fit_elapsed = round(time.perf_counter() - start_final_fit, 6)  # Stop timer immediately after final fit and round
+        final_fit_elapsed = round(
+            time.perf_counter() - start_final_fit, 6
+        )  # Stop timer immediately after final fit and round
 
         start_test = time.perf_counter()  # Start timer immediately before test prediction+metrics
         y_pred = model.predict(X_test_pca)  # Predict on test data
 
         acc = accuracy_score(y_test, y_pred)  # Calculate test accuracy
-        prec = precision_score(y_test, y_pred, average="weighted", zero_division=cast(Any, 0))  # Calculate test precision
+        prec = precision_score(
+            y_test, y_pred, average="weighted", zero_division=cast(Any, 0)
+        )  # Calculate test precision
         rec = recall_score(y_test, y_pred, average="weighted", zero_division=cast(Any, 0))  # Calculate test recall
         f1 = f1_score(y_test, y_pred, average="weighted", zero_division=cast(Any, 0))  # Calculate test f1
 
         fpr, fnr = compute_fpr_fnr_from_labels(y_test, y_pred)  # Compute FPR/FNR for binary and multiclass predictions
 
-        test_pred_elapsed = round(time.perf_counter() - start_test, 6)  # Stop timer after test prediction+metrics and round
+        test_pred_elapsed = round(
+            time.perf_counter() - start_test, 6
+        )  # Stop timer after test prediction+metrics and round
 
         return acc, prec, rec, f1, fpr, fnr, final_fit_elapsed, test_pred_elapsed  # Return all test evaluation metrics
     except Exception as e:
@@ -1182,7 +1366,9 @@ def compute_test_metrics(model: RandomForestClassifier, X_train_pca, y_train, X_
         raise
 
 
-def apply_pca_and_evaluate(X_train, y_train, X_test, y_test, n_components, cv_folds=10, workers=1, scaling_time=0.0, random_state=42):
+def apply_pca_and_evaluate(
+    X_train, y_train, X_test, y_test, n_components, cv_folds=10, workers=1, scaling_time=0.0, random_state=42
+):
     """
     Applies PCA transformation and evaluates performance using 10-fold Stratified Cross-Validation.
 
@@ -1215,8 +1401,12 @@ def apply_pca_and_evaluate(X_train, y_train, X_test, y_test, n_components, cv_fo
         if not isinstance(cv_folds, int) or cv_folds < 2:  # Verify cv_folds is a valid integer >= 2
             raise ValueError(f"cv_folds must be integer >= 2, got {cv_folds}")  # Raise on invalid cv_folds
         if cv_folds > len(X_train):  # Verify cv_folds does not exceed sample count
-            raise ValueError(f"cv_folds ({cv_folds}) cannot exceed number of training samples ({len(X_train)})")  # Raise on too many folds
-        skf = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=random_state)  # Initialize stratified splitter
+            raise ValueError(
+                f"cv_folds ({cv_folds}) cannot exceed number of training samples ({len(X_train)})"
+            )  # Raise on too many folds
+        skf = StratifiedKFold(
+            n_splits=cv_folds, shuffle=True, random_state=random_state
+        )  # Initialize stratified splitter
 
         cv_accs, cv_precs, cv_recs, cv_f1s, total_training_time, total_testing_time = run_cv_folds(
             model, X_train_pca, y_train, skf, n_components, cv_folds
@@ -1227,7 +1417,9 @@ def apply_pca_and_evaluate(X_train, y_train, X_test, y_test, n_components, cv_fo
         cv_rec_mean = np.mean(cv_recs)  # Mean CV recall
         cv_f1_mean = np.mean(cv_f1s)  # Mean CV f1
 
-        send_telegram_message(TELEGRAM_BOT, f"Finished PCA training for n_components={n_components} with CV F1: {cv_f1_mean}")  # Notify completion
+        send_telegram_message(
+            TELEGRAM_BOT, f"Finished PCA training for n_components={n_components} with CV F1: {cv_f1_mean}"
+        )  # Notify completion
 
         acc, prec, rec, f1, fpr, fnr, final_fit_elapsed, test_pred_elapsed = compute_test_metrics(
             model, X_train_pca, y_train, X_test_pca, y_test
@@ -1256,9 +1448,13 @@ def apply_pca_and_evaluate(X_train, y_train, X_test, y_test, n_components, cv_fo
             "test_f1_score": f1,  # Test f1
             "test_fpr": fpr,  # Test FPR
             "test_fnr": fnr,  # Test FNR
-            "feature_extraction_time_s": float(round(feature_extraction_time_s, 6)),  # Feature extraction time (scaling+PCA)
+            "feature_extraction_time_s": float(
+                round(feature_extraction_time_s, 6)
+            ),  # Feature extraction time (scaling+PCA)
             "training_time_s": float(round(total_training_time, 6)),  # Training time (sum of all model.fit durations)
-            "testing_time_s": float(round(total_testing_time, 6)),  # Testing time (sum of all prediction+metric durations)
+            "testing_time_s": float(
+                round(total_testing_time, 6)
+            ),  # Testing time (sum of all prediction+metric durations)
             "pca_object": pca,  # PCA object
             "scaler": scaler_export,  # Scaler for export
             "trained_classifier": model,  # Trained classifier object
@@ -1277,16 +1473,20 @@ def print_pca_results(results):
     :param results: Dictionary containing PCA evaluation results
     :return: None
     """
-    
+
     try:
         print(
-            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}PCA Results (n_components={results['n_components']}):{Style.RESET_ALL}"
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}PCA Results"
+            f" (n_components={results['n_components']}):{Style.RESET_ALL}"
         )  # Print PCA results header with n_components
         print(
-            f"  {BackgroundColors.GREEN}Explained Variance Ratio: {BackgroundColors.CYAN}{results['explained_variance']} ({results['explained_variance']*100}%){Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Explained Variance Ratio:"
+            f" {BackgroundColors.CYAN}{results['explained_variance']}"
+            f" ({results['explained_variance']*100}%){Style.RESET_ALL}"
         )  # Print explained variance ratio
         print(
-            f"\n  {BackgroundColors.BOLD}{BackgroundColors.GREEN}10-Fold Cross-Validation Metrics (Training Set):{Style.RESET_ALL}"
+            f"\n  {BackgroundColors.BOLD}{BackgroundColors.GREEN}10-Fold Cross-Validation Metrics (Training"
+            f" Set):{Style.RESET_ALL}"
         )  # Print cross-validation section header
         print(
             f"  {BackgroundColors.GREEN}CV Accuracy: {BackgroundColors.CYAN}{results['cv_accuracy']}{Style.RESET_ALL}"
@@ -1294,27 +1494,39 @@ def print_pca_results(results):
         print(
             f"  {BackgroundColors.GREEN}CV Precision: {BackgroundColors.CYAN}{results['cv_precision']}{Style.RESET_ALL}"
         )  # Print CV precision
-        print(f"  {BackgroundColors.GREEN}CV Recall: {BackgroundColors.CYAN}{results['cv_recall']}{Style.RESET_ALL}")  # Print CV recall
+        print(
+            f"  {BackgroundColors.GREEN}CV Recall: {BackgroundColors.CYAN}{results['cv_recall']}{Style.RESET_ALL}"
+        )  # Print CV recall
         print(
             f"  {BackgroundColors.GREEN}CV F1-Score: {BackgroundColors.CYAN}{results['cv_f1_score']}{Style.RESET_ALL}"
         )  # Print CV F1-score
-        print(f"\n  {BackgroundColors.BOLD}{BackgroundColors.GREEN}Test Set Metrics:{Style.RESET_ALL}")  # Print test set section header
         print(
-            f"  {BackgroundColors.GREEN}Test Accuracy: {BackgroundColors.CYAN}{results['test_accuracy']}{Style.RESET_ALL}"
+            f"\n  {BackgroundColors.BOLD}{BackgroundColors.GREEN}Test Set Metrics:{Style.RESET_ALL}"
+        )  # Print test set section header
+        print(
+            f"  {BackgroundColors.GREEN}Test Accuracy:"
+            f" {BackgroundColors.CYAN}{results['test_accuracy']}{Style.RESET_ALL}"
         )  # Print test accuracy
         print(
-            f"  {BackgroundColors.GREEN}Test Precision: {BackgroundColors.CYAN}{results['test_precision']}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Test Precision:"
+            f" {BackgroundColors.CYAN}{results['test_precision']}{Style.RESET_ALL}"
         )  # Print test precision
         print(
             f"  {BackgroundColors.GREEN}Test Recall: {BackgroundColors.CYAN}{results['test_recall']}{Style.RESET_ALL}"
         )  # Print test recall
         print(
-            f"  {BackgroundColors.GREEN}Test F1-Score: {BackgroundColors.CYAN}{results['test_f1_score']}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Test F1-Score:"
+            f" {BackgroundColors.CYAN}{results['test_f1_score']}{Style.RESET_ALL}"
         )  # Print test F1-score
-        print(f"  {BackgroundColors.GREEN}Test FPR: {BackgroundColors.CYAN}{results['test_fpr']}{Style.RESET_ALL}")  # Print test false positive rate
-        print(f"  {BackgroundColors.GREEN}Test FNR: {BackgroundColors.CYAN}{results['test_fnr']}{Style.RESET_ALL}")  # Print test false negative rate
         print(
-            f"  {BackgroundColors.GREEN}Training Time: {BackgroundColors.CYAN}{int(round(results['training_time_s']))}s  Testing Time: {BackgroundColors.CYAN}{int(round(results['testing_time_s']))}s{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Test FPR: {BackgroundColors.CYAN}{results['test_fpr']}{Style.RESET_ALL}"
+        )  # Print test false positive rate
+        print(
+            f"  {BackgroundColors.GREEN}Test FNR: {BackgroundColors.CYAN}{results['test_fnr']}{Style.RESET_ALL}"
+        )  # Print test false negative rate
+        print(
+            f"  {BackgroundColors.GREEN}Training Time: {BackgroundColors.CYAN}{int(round(results['training_time_s']))}s"
+            f"  Testing Time: {BackgroundColors.CYAN}{int(round(results['testing_time_s']))}s{Style.RESET_ALL}"
         )  # Print training and testing elapsed times
     except Exception as e:
         print(str(e))
@@ -1329,11 +1541,9 @@ def get_hardware_specifications():
 
     :return: Dictionary with keys: cpu_model, cores, ram_gb, os
     """
-    
+
     try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}"
-        )
+        verbose_output(f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}")
         return run_metadata.get_hardware_specifications(psutil, platform, subprocess)
     except Exception as e:
         print(str(e))
@@ -1350,10 +1560,12 @@ def populate_hardware_column(df, column_name="Hardware"):
     :param column_name: Name of the column to set (default: "Hardware")
     :return: DataFrame with hardware column ensured and positioned after `elapsed_time_s`
     """
-    
+
     try:
         df = run_metadata.annotate_hardware(
-            df, column=column_name, specifications_provider=get_hardware_specifications,
+            df,
+            column=column_name,
+            specifications_provider=get_hardware_specifications,
         )
 
         if "elapsed_time_s" in df.columns:  # If elapsed_time_s exists, reposition Hardware after it
@@ -1376,17 +1588,18 @@ def populate_hardware_column(df, column_name="Hardware"):
 def truncate_value(value):
     """
     Format a numeric value to 4 decimal places, or return None if not possible.
-    
+
     :param value: Numeric value
     :return: Formatted string or None
     """
-    
+
     try:
         return numeric_formatting.truncate_value(value)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def row_style_for_zebra(row):
     """
@@ -1411,7 +1624,7 @@ def apply_zebra_style(df: pd.DataFrame) -> Styler:
     :param df: Input DataFrame to style
     :return: pandas Styler with zebra row background colors applied
     """
-    
+
     try:
         return dataframe_reporting.style_frame(df, row_style_for_zebra, bordered=True)
     except Exception as e:
@@ -1464,10 +1677,12 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
     """
     try:
         dataframe_reporting.write_csv_with_optional_image(
-            df, csv_path, is_visualizable, generate_table_image_from_dataframe,
+            df,
+            csv_path,
+            is_visualizable,
+            generate_table_image_from_dataframe,
             lambda path, error: print(
-                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for "
-                f"{path.name}: {error}{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {path.name}: {error}{Style.RESET_ALL}"
             ),
             filesystem=os,
         )
@@ -1476,7 +1691,7 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
-        
+
 def resolve_pca_output_dir(cfg: Any, csv_path: str) -> tuple:
     """
     Resolve and validate the output directory and CSV file path for PCA results.
@@ -1493,7 +1708,9 @@ def resolve_pca_output_dir(cfg: Any, csv_path: str) -> tuple:
     if not isinstance(results_dir_raw, str) or not results_dir_raw:  # Verify results_dir is a non-empty string
         raise ValueError("'pca.export.results_dir' must be a non-empty string in configuration")  # Raise on invalid
     if not isinstance(results_filename, str) or not results_filename:  # Verify results_filename is a non-empty string
-        raise ValueError("'pca.export.results_filename' must be a non-empty string in configuration")  # Raise on invalid
+        raise ValueError(
+            "'pca.export.results_filename' must be a non-empty string in configuration"
+        )  # Raise on invalid
     if not results_filename.lower().endswith(".csv"):  # Verify results_filename ends with .csv
         raise ValueError("'pca.export.results_filename' must end with .csv")  # Raise on wrong extension
 
@@ -1501,7 +1718,9 @@ def resolve_pca_output_dir(cfg: Any, csv_path: str) -> tuple:
         resolved_dir = os.path.abspath(os.path.expanduser(results_dir_raw))  # Expand and resolve absolute path
     else:  # Handle relative path resolution against dataset directory
         dataset_dir = os.path.dirname(csv_path) or "."  # Use dataset directory as base for relative paths
-        resolved_dir = os.path.abspath(os.path.expanduser(os.path.join(dataset_dir, results_dir_raw)))  # Resolve relative path
+        resolved_dir = os.path.abspath(
+            os.path.expanduser(os.path.join(dataset_dir, results_dir_raw))
+        )  # Resolve relative path
 
     os.makedirs(resolved_dir, exist_ok=True)  # Create the output directory if it does not exist
     if not os.access(resolved_dir, os.W_OK):  # Verify write permission on the resolved directory
@@ -1524,7 +1743,12 @@ def build_result_rows(all_results: list, csv_path: str) -> list:
     eval_model = "Random Forest"  # Evaluation model descriptor
     train_test_split_desc = "80/20 split"  # Train/test split descriptor
     scaling = "StandardScaler"  # Scaling method descriptor
-    evaluator_fallback = {"model": "RandomForestClassifier", "n_estimators": 100, "random_state": 42, "n_jobs": -1}  # Fallback hyperparameters
+    evaluator_fallback = {
+        "model": "RandomForestClassifier",
+        "n_estimators": 100,
+        "random_state": 42,
+        "n_jobs": -1,
+    }  # Fallback hyperparameters
     cv_method = "StratifiedKFold(n_splits=10)"  # Cross-validation method descriptor
 
     rows = []  # List to store one normalized row per result
@@ -1543,18 +1767,24 @@ def build_result_rows(all_results: list, csv_path: str) -> list:
             validated_n_components = None  # Preserve original None semantics when missing
         else:
             if not isinstance(raw_n_components, (int, str)):  # Validate acceptable input types
-                raise TypeError(f"results['n_components'] must be int or str convertible to int, got {type(raw_n_components)}")  # Raise on invalid type
+                raise TypeError(
+                    f"results['n_components'] must be int or str convertible to int, got {type(raw_n_components)}"
+                )  # Raise on invalid type
             try:
                 validated_n_components = int(raw_n_components)  # Convert to int after validation
             except Exception as e:
-                raise ValueError(f"Invalid n_components value in results: {raw_n_components}") from e  # Raise with context
+                raise ValueError(
+                    f"Invalid n_components value in results: {raw_n_components}"
+                ) from e  # Raise with context
 
         row = {  # Build the normalized row mapping for CSV export
             "timestamp": datetime.datetime.now().strftime("%Y-%m-%d_%H_%M_%S"),  # Current timestamp for this row
             "tool": "PCA",  # Tool name
             "model": eval_model,  # Model descriptor
             "dataset": os.path.relpath(csv_path),  # Relative dataset path
-            "hyperparameters": json.dumps(eval_params or evaluator_fallback, sort_keys=True, ensure_ascii=False, default=str),  # JSON-encoded params
+            "hyperparameters": json.dumps(
+                eval_params or evaluator_fallback, sort_keys=True, ensure_ascii=False, default=str
+            ),  # JSON-encoded params
             "cv_method": cv_method,  # CV method string
             "train_test_split": train_test_split_desc,  # Train/test split descriptor
             "scaling": scaling,  # Scaling descriptor
@@ -1570,9 +1800,17 @@ def build_result_rows(all_results: list, csv_path: str) -> list:
             "test_f1_score": results.get("test_f1_score"),  # Test F1 preserved at full precision
             "test_fpr": results.get("test_fpr"),  # Test FPR preserved at full precision
             "test_fnr": results.get("test_fnr"),  # Test FNR preserved at full precision
-            "training_time_s": results.get("training_time_s") if results.get("training_time_s") is not None else None,  # Training time or None
-            "testing_time_s": results.get("testing_time_s") if results.get("testing_time_s") is not None else None,  # Testing time or None
-            "feature_extraction_time_s": results.get("feature_extraction_time_s") if results.get("feature_extraction_time_s") is not None else None,  # Feature extraction time or None
+            "training_time_s": (
+                results.get("training_time_s") if results.get("training_time_s") is not None else None
+            ),  # Training time or None
+            "testing_time_s": (
+                results.get("testing_time_s") if results.get("testing_time_s") is not None else None
+            ),  # Testing time or None
+            "feature_extraction_time_s": (
+                results.get("feature_extraction_time_s")
+                if results.get("feature_extraction_time_s") is not None
+                else None
+            ),  # Feature extraction time or None
         }
         rows.append(row)  # Append the normalized row to the rows collection
 
@@ -1597,19 +1835,29 @@ def merge_or_create_results_df(csv_output: str, comparison_df: pd.DataFrame, hea
                 df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
                 if "timestamp" not in df_existing.columns:  # Verify if timestamp column is missing
                     mtime = os.path.getmtime(csv_output)  # Get file modification time as fallback timestamp
-                    back_ts = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d_%H_%M_%S")  # Format modification time
+                    back_ts = datetime.datetime.fromtimestamp(mtime).strftime(
+                        "%Y-%m-%d_%H_%M_%S"
+                    )  # Format modification time
                     df_existing["timestamp"] = back_ts  # Assign fallback timestamp to all existing rows
                 for c in header:  # Iterate expected header columns
                     if c not in df_existing.columns:  # Verify if column is missing from existing data
                         df_existing[c] = None  # Add missing column with None values
 
-                df_combined = pd.concat([df_existing[header], comparison_df], ignore_index=True, sort=False)  # Concatenate existing and new rows
+                df_combined = pd.concat(
+                    [df_existing[header], comparison_df], ignore_index=True, sort=False
+                )  # Concatenate existing and new rows
                 try:
-                    df_combined["timestamp_dt"] = pd.to_datetime(df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce")  # Parse timestamps for sorting
-                    df_combined = cast(Any, df_combined).sort_values(by="timestamp_dt", ascending=False)  # Sort by parsed timestamp descending
+                    df_combined["timestamp_dt"] = pd.to_datetime(
+                        df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce"
+                    )  # Parse timestamps for sorting
+                    df_combined = cast(Any, df_combined).sort_values(
+                        by="timestamp_dt", ascending=False
+                    )  # Sort by parsed timestamp descending
                     df_combined = df_combined.drop(columns=["timestamp_dt"])  # Remove temporary sorting column
                 except Exception:
-                    df_combined = cast(Any, df_combined).sort_values(by="timestamp", ascending=False)  # Fallback sort by raw timestamp string
+                    df_combined = cast(Any, df_combined).sort_values(
+                        by="timestamp", ascending=False
+                    )  # Fallback sort by raw timestamp string
 
                 return df_combined.reset_index(drop=True)  # Reset index after merge and sorting
             except run_metadata.HardwareSchemaError:
@@ -1646,7 +1894,9 @@ def resolve_pickle_protocol(cfg: dict) -> int:
         if raw_proto is None:  # Verify if protocol is unspecified in config
             return 4  # Return the default pickle protocol fallback
         if not isinstance(raw_proto, (int, str)):  # Validate acceptable types
-            raise TypeError("cfg['caching']['pickle_protocol'] must be int or string convertible to int")  # Raise on invalid type
+            raise TypeError(
+                "cfg['caching']['pickle_protocol'] must be int or string convertible to int"
+            )  # Raise on invalid type
         try:
             return int(raw_proto)  # Convert validated value to int and return
         except Exception as e:
@@ -1682,41 +1932,64 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
                     with open(pca_file, "wb") as f:  # Open file for binary write
                         pickle.dump(pca_obj, f, protocol=int(proto))  # Dump PCA object using validated protocol
-                    verbose_output(f"{BackgroundColors.GREEN}PCA object saved to {BackgroundColors.CYAN}{pca_file}{Style.RESET_ALL}")
+                    verbose_output(
+                        f"{BackgroundColors.GREEN}PCA object saved to"
+                        f" {BackgroundColors.CYAN}{pca_file}{Style.RESET_ALL}"
+                    )
                     # Persist already fitted component ratios, without refitting or opening pickle in the dashboard.
                     from utils.dashboard_metadata import publish_metadata
-                    if not publish_metadata(Path(pca_file).with_suffix(".variance.json"), {
-                        "schema_version": 1,
-                        "dataset": base_name,
-                        "n_components": n_comp,
-                        "explained_variance_ratio": pca_obj.explained_variance_ratio_.tolist(),
-                        "component_coefficients": pca_obj.components_.tolist()
-                        if hasattr(pca_obj, "components_") else None,
-                        "feature_names": results.get("dashboard_feature_names"),
-                    }):
+
+                    if not publish_metadata(
+                        Path(pca_file).with_suffix(".variance.json"),
+                        {
+                            "schema_version": 1,
+                            "dataset": base_name,
+                            "n_components": n_comp,
+                            "explained_variance_ratio": pca_obj.explained_variance_ratio_.tolist(),
+                            "component_coefficients": (
+                                pca_obj.components_.tolist() if hasattr(pca_obj, "components_") else None
+                            ),
+                            "feature_names": results.get("dashboard_feature_names"),
+                        },
+                    ):
                         print("[DASHBOARD] PCA variance metadata could not be written.")  # Log successful PCA save
                 except Exception as e:
-                    print(f"{BackgroundColors.RED}Failed to save PCA object: {e}{Style.RESET_ALL}")  # Log PCA save failure
+                    print(
+                        f"{BackgroundColors.RED}Failed to save PCA object: {e}{Style.RESET_ALL}"
+                    )  # Log PCA save failure
 
             scaler = results.get("scaler")  # Retrieve the scaler if present
             if scaler is not None:  # Only save when a scaler exists
-                scaler_path = f"{models_dir}/PCA-{base_name}-{n_comp}c-{timestamp}-scaler.joblib"  # Build the scaler artifact filename
+                scaler_path = (  # Build the scaler artifact filename
+                    f"{models_dir}/PCA-{base_name}-{n_comp}c-{timestamp}-scaler.joblib"
+                )
                 try:
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
                     dump(scaler, scaler_path, protocol=int(proto))  # Dump scaler using validated protocol
-                    verbose_output(f"{BackgroundColors.GREEN}Scaler saved to {BackgroundColors.CYAN}{scaler_path}{Style.RESET_ALL}")  # Log successful scaler save
+                    verbose_output(
+                        f"{BackgroundColors.GREEN}Scaler saved to {BackgroundColors.CYAN}{scaler_path}{Style.RESET_ALL}"
+                    )  # Log successful scaler save
                 except Exception as e:
-                    print(f"{BackgroundColors.RED}Failed to save scaler: {e}{Style.RESET_ALL}")  # Log scaler save failure
+                    print(
+                        f"{BackgroundColors.RED}Failed to save scaler: {e}{Style.RESET_ALL}"
+                    )  # Log scaler save failure
 
             clf = results.get("trained_classifier")  # Retrieve the trained classifier if present
             if clf is not None:  # Only save when a classifier exists
-                model_path = f"{models_dir}/PCA-{base_name}-{n_comp}c-{timestamp}-model.joblib"  # Build the classifier artifact filename
+                model_path = (  # Build the classifier artifact filename
+                    f"{models_dir}/PCA-{base_name}-{n_comp}c-{timestamp}-model.joblib"
+                )
                 try:
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
                     dump(clf, model_path, protocol=int(proto))  # Dump classifier with validated protocol
-                    verbose_output(f"{BackgroundColors.GREEN}Trained classifier saved to {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}")  # Log successful classifier save
+                    verbose_output(
+                        f"{BackgroundColors.GREEN}Trained classifier saved to"
+                        f" {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}"
+                    )  # Log successful classifier save
                 except Exception as e:
-                    print(f"{BackgroundColors.RED}Failed to save classifier: {e}{Style.RESET_ALL}")  # Log classifier save failure
+                    print(
+                        f"{BackgroundColors.RED}Failed to save classifier: {e}{Style.RESET_ALL}"
+                    )  # Log classifier save failure
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1737,9 +2010,14 @@ def save_pca_results(csv_path, all_results, cfg=None):
     """
 
     try:
-        resolved_dir, csv_output = resolve_pca_output_dir(cfg, csv_path)  # Resolve and validate the output directory and CSV path
+        resolved_dir, csv_output = resolve_pca_output_dir(
+            cfg, csv_path
+        )  # Resolve and validate the output directory and CSV path
 
-        print(f"{BackgroundColors.GREEN}Exporting PCA results to CSV: {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}")  # Log the export target path
+        print(
+            f"{BackgroundColors.GREEN}Exporting PCA results to CSV:"
+            f" {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
+        )  # Log the export target path
 
         rows = build_result_rows(all_results, csv_path)  # Build normalized row dicts from all result entries
         comparison_df = pd.DataFrame(rows)  # Create DataFrame from rows
@@ -1748,7 +2026,9 @@ def save_pca_results(csv_path, all_results, cfg=None):
         if cfg and isinstance(cfg, dict):  # Verify if cfg dict is available
             header = (cfg or {}).get("export", {}).get("results_csv_columns")  # Extract header from config
         if not header:  # Verify if header was found
-            raise ValueError("PCA results CSV header is missing from configuration: pca.export.results_csv_columns")  # Raise on missing header
+            raise ValueError(
+                "PCA results CSV header is missing from configuration: pca.export.results_csv_columns"
+            )  # Raise on missing header
 
         header, hardware_column = run_metadata.result_hardware_header(header, "hardware")
         comparison_df = populate_hardware_column(comparison_df, column_name=hardware_column)
@@ -1761,7 +2041,9 @@ def save_pca_results(csv_path, all_results, cfg=None):
 
         try:  # Attempt to save the CSV
             generate_csv_and_image(df_out, csv_output, is_visualizable=True)  # Save CSV and generate PNG image
-            print(f"{BackgroundColors.GREEN}PCA results saved to {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}")  # Log successful save
+            print(
+                f"{BackgroundColors.GREEN}PCA results saved to {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
+            )  # Log successful save
         except Exception as e:  # Handle exceptions during file saving
             print(f"{BackgroundColors.RED}Failed to save PCA CSV: {e}{Style.RESET_ALL}")  # Log file save failure
 
@@ -1769,9 +2051,13 @@ def save_pca_results(csv_path, all_results, cfg=None):
         timestamp = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")  # Generate timestamp for artifact filenames
         base_name = Path(csv_path).stem  # Extract the base name from the dataset path
 
-        save_pca_model_artifacts(all_results, models_dir, base_name, timestamp, cfg)  # Save all model artifacts for each configuration
+        save_pca_model_artifacts(
+            all_results, models_dir, base_name, timestamp, cfg
+        )  # Save all model artifacts for each configuration
 
-        verbose_output(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}PCA Configuration Comparison:{Style.RESET_ALL}")  # Log comparison header
+        verbose_output(
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}PCA Configuration Comparison:{Style.RESET_ALL}"
+        )  # Log comparison header
         verbose_output(comparison_df.to_string(index=False))  # Output the comparison DataFrame
     except Exception as e:
         print(str(e))
@@ -1793,14 +2079,22 @@ def should_skip_existing_models(n_components_list: list, models_dir: str, base_n
         found = False  # Initialize found flag to False before scanning
 
         for n_comp in n_components_list:  # Iterate over each component count to scan for matching models
-            pattern = f"{models_dir}/PCA-{base_name}-{n_comp}c-*-model.joblib"  # Build glob pattern for this n_components value
+            pattern = (  # Build glob pattern for this n_components value
+                f"{models_dir}/PCA-{base_name}-{n_comp}c-*-model.joblib"
+            )
             matches = glob.glob(pattern)  # Search for matching model files in models directory
             if matches:  # Verify if any matching model files were found
-                print(f"{BackgroundColors.GREEN}Found exported model for n_components={n_comp}, skipping training.{Style.RESET_ALL}")  # Log the found model
+                print(
+                    f"{BackgroundColors.GREEN}Found exported model for n_components={n_comp}, skipping"
+                    f" training.{Style.RESET_ALL}"
+                )  # Log the found model
                 found = True  # Mark that at least one model was found
 
         if found:  # Verify if any model was found across all component counts
-            print(f"{BackgroundColors.GREEN}SKIP_TRAIN_IF_MODEL_EXISTS: At least one model exists, skipping retraining for all configs.{Style.RESET_ALL}")  # Log the skip decision
+            print(
+                f"{BackgroundColors.GREEN}SKIP_TRAIN_IF_MODEL_EXISTS: At least one model exists, skipping retraining"
+                f" for all configs.{Style.RESET_ALL}"
+            )  # Log the skip decision
 
         return found  # Return whether any matching exported model was found
     except Exception as e:
@@ -1826,7 +2120,9 @@ def load_and_prepare_pca_dataset(csv_path: str, remove_zero_variance: bool) -> t
         cleaned_df = preprocess_dataframe(df, remove_zero_variance=remove_zero_variance)  # Preprocess the DataFrame
         if cleaned_df is None or cleaned_df.empty:  # Verify if preprocessing produced a usable DataFrame
             return None  # Return None to signal failure
-        X = cleaned_df.select_dtypes(include=["number"]).iloc[:, :-1]  # Select numeric features (all columns except last)
+        X = cleaned_df.select_dtypes(include=["number"]).iloc[
+            :, :-1
+        ]  # Select numeric features (all columns except last)
         y = cleaned_df.iloc[:, -1]  # Select target variable (last column)
 
         return X, y  # Return the feature matrix and target vector
@@ -1868,21 +2164,31 @@ def print_pca_configuration(n_components_list: list) -> None:
     try:
         print(f"\n{BackgroundColors.CYAN}PCA Configuration:{Style.RESET_ALL}")  # Print configuration section header
         print(
-            f"  {BackgroundColors.GREEN}• Testing components: {BackgroundColors.CYAN}{n_components_list}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}• Testing components:"
+            f" {BackgroundColors.CYAN}{n_components_list}{Style.RESET_ALL}"
         )  # Print the list of components to be tested
-        cv_display = CROSS_N_FOLDS if CROSS_N_FOLDS is not None else cfg.get("cross_validation", {}).get("n_folds", 10)  # Determine CV folds display value
+        cv_display = (
+            CROSS_N_FOLDS if CROSS_N_FOLDS is not None else cfg.get("cross_validation", {}).get("n_folds", 10)
+        )  # Determine CV folds display value
         print(
-            f"  {BackgroundColors.GREEN}• Evaluation: {BackgroundColors.CYAN}{cv_display}-Fold Stratified Cross-Validation{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}• Evaluation: {BackgroundColors.CYAN}{cv_display}-Fold Stratified"
+            f" Cross-Validation{Style.RESET_ALL}"
         )  # Print the CV method description
-        print(f"  {BackgroundColors.GREEN}• Model: {BackgroundColors.CYAN}Random Forest (100 estimators){Style.RESET_ALL}")  # Print model description
-        print(f"  {BackgroundColors.GREEN}• Split: {BackgroundColors.CYAN}80/20 (train/test){Style.RESET_ALL}\n")  # Print split description
+        print(
+            f"  {BackgroundColors.GREEN}• Model: {BackgroundColors.CYAN}Random Forest (100 estimators){Style.RESET_ALL}"
+        )  # Print model description
+        print(
+            f"  {BackgroundColors.GREEN}• Split: {BackgroundColors.CYAN}80/20 (train/test){Style.RESET_ALL}\n"
+        )  # Print split description
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
 
-def execute_pca_parallel(X_train, y_train, X_test, y_test, n_components_list: list, scaler, max_workers, random_state: int) -> tuple:
+def execute_pca_parallel(
+    X_train, y_train, X_test, y_test, n_components_list: list, scaler, max_workers, random_state: int
+) -> tuple:
     """
     Execute PCA analysis on all component configurations using a process pool.
 
@@ -1903,17 +2209,20 @@ def execute_pca_parallel(X_train, y_train, X_test, y_test, n_components_list: li
     try:  # Attempt parallel execution
         cpu_count = os.cpu_count() or 1  # Get the number of CPU cores
         workers = max_workers or min(len(n_components_list), cpu_count)  # Compute initial worker count
-        global CPU_PROCESSES
+
         if CPU_PROCESSES is not None:  # Verify if a CPU process limit was configured
             workers = min(workers, int(CPU_PROCESSES))  # Cap workers at configured process limit
         print(
-            f"{BackgroundColors.GREEN}Running {BackgroundColors.CYAN}PCA Analysis{BackgroundColors.GREEN} in Parallel with {BackgroundColors.CYAN}{workers}{BackgroundColors.GREEN} Worker(s)...{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Running {BackgroundColors.CYAN}PCA Analysis{BackgroundColors.GREEN} in Parallel"
+            f" with {BackgroundColors.CYAN}{workers}{BackgroundColors.GREEN} Worker(s)...{Style.RESET_ALL}"
         )  # Log the parallel execution start
 
         results_map = {}  # Map to store results by n_components
         future_to_ncomp = {}  # Map each future to its n_components value
 
-        with concurrent.futures.ProcessPoolExecutor(max_workers=workers, initializer=set_runtime_process_name, initargs=(CURRENT_RUNTIME_PROCESS_NAME,)) as executor:  # Create a process pool executor
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=workers, initializer=set_runtime_process_name, initargs=(CURRENT_RUNTIME_PROCESS_NAME,)
+        ) as executor:  # Create a process pool executor
             for n_components in n_components_list:  # Loop over each number of components
                 scaling_time_val = getattr(scaler, "_scaling_time", 0.0)  # Retrieve scaling_time attached to scaler
                 fut = executor.submit(
@@ -1923,7 +2232,11 @@ def execute_pca_parallel(X_train, y_train, X_test, y_test, n_components_list: li
                     X_test,
                     y_test,
                     n_components,
-                    cv_folds=CROSS_N_FOLDS if CROSS_N_FOLDS is not None else cfg.get("cross_validation", {}).get("n_folds", 10),
+                    cv_folds=(
+                        CROSS_N_FOLDS
+                        if CROSS_N_FOLDS is not None
+                        else cfg.get("cross_validation", {}).get("n_folds", 10)
+                    ),
                     workers=workers,
                     scaling_time=scaling_time_val,
                     random_state=random_state,
@@ -1940,7 +2253,8 @@ def execute_pca_parallel(X_train, y_train, X_test, y_test, n_components_list: li
                 for fut in concurrent.futures.as_completed(future_to_ncomp):  # As each future completes
                     n = future_to_ncomp.get(fut)  # Get the corresponding n_components
                     pbar.set_description(
-                        f"{BackgroundColors.GREEN}Processing PCA with {BackgroundColors.CYAN}{n}{BackgroundColors.GREEN} components{Style.RESET_ALL}"
+                        f"{BackgroundColors.GREEN}Processing PCA with"
+                        f" {BackgroundColors.CYAN}{n}{BackgroundColors.GREEN} components{Style.RESET_ALL}"
                     )  # Update progress bar description
                     try:  # Get the result from the future
                         res = fut.result()  # Get the result
@@ -1959,13 +2273,16 @@ def execute_pca_parallel(X_train, y_train, X_test, y_test, n_components_list: li
         executed_parallel = True  # Mark parallel execution as successful
     except Exception as e:  # Handle exceptions during parallel execution
         print(
-            f"{BackgroundColors.YELLOW}Parallel execution failed: {e}. Falling back to sequential execution.{Style.RESET_ALL}"
+            f"{BackgroundColors.YELLOW}Parallel execution failed: {e}. Falling back to sequential"
+            f" execution.{Style.RESET_ALL}"
         )  # Log the fallback decision
 
     return all_results, executed_parallel  # Return results list and execution success flag
 
 
-def execute_pca_sequential(X_train, y_train, X_test, y_test, n_components_list: list, scaler, random_state: int) -> list:
+def execute_pca_sequential(
+    X_train, y_train, X_test, y_test, n_components_list: list, scaler, random_state: int
+) -> list:
     """
     Execute PCA analysis on all component configurations sequentially.
 
@@ -1984,9 +2301,12 @@ def execute_pca_sequential(X_train, y_train, X_test, y_test, n_components_list: 
     for n_components in tqdm(
         n_components_list, desc=f"{BackgroundColors.GREEN}PCA Analysis{Style.RESET_ALL}", unit="config"
     ):  # Iterate with progress bar over each component count
-        send_telegram_message(TELEGRAM_BOT, f"Starting PCA training for n_components={n_components}")  # Notify training start
+        send_telegram_message(
+            TELEGRAM_BOT, f"Starting PCA training for n_components={n_components}"
+        )  # Notify training start
         print(
-            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Testing PCA with {BackgroundColors.CYAN}{n_components}{BackgroundColors.GREEN} components...{Style.RESET_ALL}"
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Testing PCA with"
+            f" {BackgroundColors.CYAN}{n_components}{BackgroundColors.GREEN} components...{Style.RESET_ALL}"
         )  # Log current component count being tested
         comp_start = time.perf_counter()  # Start high-resolution timer for this component config
         scaling_time_val = getattr(scaler, "_scaling_time", 0.0)  # Retrieve scaling_time attached to scaler
@@ -2001,8 +2321,12 @@ def execute_pca_sequential(X_train, y_train, X_test, y_test, n_components_list: 
             scaling_time=scaling_time_val,
             random_state=random_state,
         )  # Apply PCA and evaluate (single worker)
-        comp_elapsed = time.perf_counter() - comp_start  # Compute elapsed duration
-        send_telegram_message(TELEGRAM_BOT, f"Finished PCA training for n_components={n_components} with CV F1: {results['cv_f1_score']} in {calculate_execution_time(comp_start, time.perf_counter())}")  # Notify completion with metrics
+        time.perf_counter() - comp_start  # Compute elapsed duration
+        send_telegram_message(
+            TELEGRAM_BOT,
+            f"Finished PCA training for n_components={n_components} with CV F1: {results['cv_f1_score']} in"
+            f" {calculate_execution_time(comp_start, time.perf_counter())}",
+        )  # Notify completion with metrics
         all_results.append(results)  # Append results to the list
         print_pca_results(results) if VERBOSE else None  # Print verbose results if configured
 
@@ -2018,17 +2342,24 @@ def print_best_pca_configuration(all_results: list) -> None:
     """
 
     try:
-        best_result = max(all_results, key=lambda x: x["cv_f1_score"])  # Find the best configuration based on CV F1-Score
+        best_result = max(
+            all_results, key=lambda x: x["cv_f1_score"]
+        )  # Find the best configuration based on CV F1-Score
 
-        print(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Best Configuration:{Style.RESET_ALL}")  # Print best config header
         print(
-            f"  {BackgroundColors.GREEN}n_components = {BackgroundColors.CYAN}{best_result['n_components']}{Style.RESET_ALL}"
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Best Configuration:{Style.RESET_ALL}"
+        )  # Print best config header
+        print(
+            f"  {BackgroundColors.GREEN}n_components ="
+            f" {BackgroundColors.CYAN}{best_result['n_components']}{Style.RESET_ALL}"
         )  # Print best n_components
         print(
-            f"  {BackgroundColors.GREEN}CV F1-Score = {BackgroundColors.CYAN}{best_result['cv_f1_score']}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}CV F1-Score ="
+            f" {BackgroundColors.CYAN}{best_result['cv_f1_score']}{Style.RESET_ALL}"
         )  # Print best CV F1-Score
         print(
-            f"  {BackgroundColors.GREEN}Explained Variance = {BackgroundColors.CYAN}{best_result['explained_variance']}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Explained Variance ="
+            f" {BackgroundColors.CYAN}{best_result['explained_variance']}{Style.RESET_ALL}"
         )  # Print best explained variance
     except Exception as e:
         print(str(e))
@@ -2036,7 +2367,15 @@ def print_best_pca_configuration(all_results: list) -> None:
         raise
 
 
-def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], parallel=True, max_workers=None, random_state=42, scale_data=True, remove_zero_variance=True):
+def run_pca_analysis(
+    csv_path,
+    n_components_list=[8, 16, 24, 32, 48, 64, 128],
+    parallel=True,
+    max_workers=None,
+    random_state=42,
+    scale_data=True,
+    remove_zero_variance=True,
+):
     """
     Runs PCA analysis with different numbers of components and evaluates performance.
 
@@ -2051,9 +2390,10 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
     """
 
     try:
-        global SKIP_TRAIN_IF_MODEL_EXISTS
 
-        export_cfg_local = (globals().get('cfg') or {}).get("export", {}) if 'cfg' in globals() else None  # Retrieve export config from globals if available
+        export_cfg_local = (
+            (globals().get('cfg') or {}).get("export", {}) if 'cfg' in globals() else None
+        )  # Retrieve export config from globals if available
         results_dir_raw_local = None  # Initialize results dir to None before resolution
         if export_cfg_local:  # Verify if export config was resolved from globals
             results_dir_raw_local = export_cfg_local.get("results_dir")  # Read results directory from export config
@@ -2063,12 +2403,16 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
             resolved_models_base = os.path.abspath(os.path.expanduser(results_dir_raw_local))  # Resolve absolute path
         else:  # Handle relative path
             dataset_dir_local = os.path.dirname(csv_path) or "."  # Use dataset directory as relative base
-            resolved_models_base = os.path.abspath(os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local)))  # Resolve relative path
+            resolved_models_base = os.path.abspath(
+                os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local))
+            )  # Resolve relative path
         models_dir = os.path.join(resolved_models_base, "Models")  # Build the models directory path
         base_name = Path(csv_path).stem  # Extract base filename stem from dataset path
 
         if SKIP_TRAIN_IF_MODEL_EXISTS:  # Verify if skip-training flag is enabled
-            if should_skip_existing_models(n_components_list, models_dir, base_name):  # Verify if any exported model already exists
+            if should_skip_existing_models(
+                n_components_list, models_dir, base_name
+            ):  # Verify if any exported model already exists
                 return  # Skip all training when at least one model is found
 
         result = load_and_prepare_pca_dataset(csv_path, remove_zero_variance)  # Load and preprocess the dataset
@@ -2077,11 +2421,14 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
 
         X, y = result  # Unpack the feature matrix and target vector
 
-        n_components_list = validate_and_filter_components(n_components_list, X.shape[1])  # Filter and validate component counts
+        n_components_list = validate_and_filter_components(
+            n_components_list, X.shape[1]
+        )  # Filter and validate component counts
 
         if not n_components_list:  # Verify if any valid component counts remain after filtering
             print(
-                f"{BackgroundColors.RED}No valid component counts. Dataset has only {X.shape[1]} features.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}No valid component counts. Dataset has only {X.shape[1]}"
+                f" features.{Style.RESET_ALL}"
             )  # Log the empty component list error
             return  # Exit the function
 
@@ -2094,7 +2441,9 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
         all_results = []  # List to store all results
         executed_parallel = False  # Flag to track if parallel execution was successful
 
-        if parallel and len(n_components_list) > 1:  # Verify if parallel execution is enabled and multiple configurations exist
+        if (
+            parallel and len(n_components_list) > 1
+        ):  # Verify if parallel execution is enabled and multiple configurations exist
             parallel_results, executed_parallel = execute_pca_parallel(
                 X_train, y_train, X_test, y_test, n_components_list, scaler, max_workers, random_state
             )  # Run parallel execution
@@ -2107,7 +2456,8 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
 
         if not all_results:  # Verify if no results were collected
             print(
-                f"{BackgroundColors.RED}No results collected from PCA analysis. Verify for errors in worker processes.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}No results collected from PCA analysis. Verify for errors in worker"
+                f" processes.{Style.RESET_ALL}"
             )  # Log the empty results warning
             return  # Return without saving
 
@@ -2128,11 +2478,11 @@ def run_pca_analysis(csv_path, n_components_list=[8, 16, 24, 32, 48, 64, 128], p
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     try:
         return runtime_timing.to_seconds(obj)
     except Exception as e:
@@ -2149,11 +2499,9 @@ def calculate_execution_time(start_time, finish_time=None):
     :param finish_time: Optional finish time; if None, start_time is treated as the total duration.
     :return: Human-readable execution time string formatted as days, hours, minutes, and seconds.
     """
-    
+
     try:
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2166,7 +2514,7 @@ def play_sound():
 
     :return: None.
     """
-    
+
     try:
         current_os = platform.system()  # Get the current operating system
         if current_os == "Windows":  # If the current operating system is Windows
@@ -2177,11 +2525,14 @@ def play_sound():
                 os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
             else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                    f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                    f" it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+                f" Make sure the file exists.{Style.RESET_ALL}"
             )
     except Exception as e:
         print(str(e))
@@ -2197,32 +2548,54 @@ def main():
     """
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
-    
+
     try:
         global CURRENT_RUNTIME_PROCESS_NAME  # Preserve one exact resolved runtime title for child-worker reuse
         merged_cfg, sources = get_config()  # Load and merge configuration sources
-        set_runtime_process_name(None, script_path=__file__, config=merged_cfg)  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
-        CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(None, script_path=__file__, config=merged_cfg)  # Preserve one exact resolved runtime title for child workers.
+        set_runtime_process_name(
+            None, script_path=__file__, config=merged_cfg
+        )  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
+        CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(
+            None, script_path=__file__, config=merged_cfg
+        )  # Preserve one exact resolved runtime title for child workers.
 
         global cfg, app_cfg  # Declare global config variables for module-wide access
         app_cfg = merged_cfg  # Store full merged config in global
-        cfg = (merged_cfg or {}).get("pca", {}) if isinstance(merged_cfg, dict) else {}  # Extract PCA-specific config block
+        cfg = (
+            (merged_cfg or {}).get("pca", {}) if isinstance(merged_cfg, dict) else {}
+        )  # Extract PCA-specific config block
 
-        logs_dir = app_cfg.get("paths", {}).get("logs_dir", "./Logs") if isinstance(app_cfg, dict) else "./Logs"  # Resolve logs directory from config
+        logs_dir = (
+            app_cfg.get("paths", {}).get("logs_dir", "./Logs") if isinstance(app_cfg, dict) else "./Logs"
+        )  # Resolve logs directory from config
         os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if missing
-        logger = Logger(f"{logs_dir}/{Path(__file__).stem}.log", clean=app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Initialize Logger for file and stdout capture
+        logger = Logger(
+            f"{logs_dir}/{Path(__file__).stem}.log",
+            clean=app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True,
+            timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
+        )  # Initialize Logger for file and stdout capture
         runtime_logging.redirect_streams(logger, sys)
 
         setup_global_exception_hook()  # Register global exception notifier via Telegram
 
-        global N_JOBS, CROSS_N_FOLDS, CPU_PROCESSES, CACHING_ENABLED, PICKLE_PROTOCOL, VERBOSE, SKIP_TRAIN_IF_MODEL_EXISTS, CSV_FILE  # Declare all global runtime constants for config update
-        CROSS_N_FOLDS = (cfg or {}).get("cross_validation", {}).get("n_folds")  # Read cross-validation fold count from config
+        # Declare all global runtime constants for config update
+        global N_JOBS, CROSS_N_FOLDS, CPU_PROCESSES, CACHING_ENABLED, PICKLE_PROTOCOL, VERBOSE
+        global SKIP_TRAIN_IF_MODEL_EXISTS, CSV_FILE
+        CROSS_N_FOLDS = (
+            (cfg or {}).get("cross_validation", {}).get("n_folds")
+        )  # Read cross-validation fold count from config
         N_JOBS = (cfg or {}).get("multiprocessing", {}).get("n_jobs")  # Read parallel job count from config
-        CPU_PROCESSES = (cfg or {}).get("multiprocessing", {}).get("cpu_processes")  # Read CPU process count from config
+        CPU_PROCESSES = (
+            (cfg or {}).get("multiprocessing", {}).get("cpu_processes")
+        )  # Read CPU process count from config
         CACHING_ENABLED = (cfg or {}).get("caching", {}).get("enabled")  # Read caching enabled flag from config
-        PICKLE_PROTOCOL = (cfg or {}).get("caching", {}).get("pickle_protocol")  # Read pickle protocol version from config
+        PICKLE_PROTOCOL = (
+            (cfg or {}).get("caching", {}).get("pickle_protocol")
+        )  # Read pickle protocol version from config
         VERBOSE = (cfg or {}).get("execution", {}).get("verbose", False)  # Read verbose output flag from config
-        SKIP_TRAIN_IF_MODEL_EXISTS = (cfg or {}).get("execution", {}).get("skip_train_if_model_exists", False)  # Read skip-training flag from config
+        SKIP_TRAIN_IF_MODEL_EXISTS = (
+            (cfg or {}).get("execution", {}).get("skip_train_if_model_exists", False)
+        )  # Read skip-training flag from config
         CSV_FILE = (cfg or {}).get("execution", {}).get("dataset_path")  # Read dataset path from config
 
         if CSV_FILE is None:  # Raise if dataset path missing from config and CLI
@@ -2230,21 +2603,33 @@ def main():
         if not Path(CSV_FILE).exists():  # Raise if dataset file not found at given path
             raise ValueError(f"Dataset file not found: {CSV_FILE}")
 
-        n_components_list = (cfg or {}).get("dimensionality", {}).get("n_components_list")  # Read list of n_components values from config
-        if not isinstance(n_components_list, list) or not all(isinstance(x, int) and x > 0 for x in n_components_list):  # Validate n_components_list before proceeding
+        n_components_list = (
+            (cfg or {}).get("dimensionality", {}).get("n_components_list")
+        )  # Read list of n_components values from config
+        if not isinstance(n_components_list, list) or not all(
+            isinstance(x, int) and x > 0 for x in n_components_list
+        ):  # Validate n_components_list before proceeding
             raise ValueError("pca.dimensionality.n_components_list must be a list of positive integers")
 
         random_state = (cfg or {}).get("model", {}).get("random_state")  # Read random state seed from config
         scale_data = (cfg or {}).get("preprocessing", {}).get("scale_data", True)  # Read scale_data flag from config
-        remove_zero_variance = (cfg or {}).get("preprocessing", {}).get("remove_zero_variance", True)  # Read zero-variance removal flag from config
+        remove_zero_variance = (
+            (cfg or {}).get("preprocessing", {}).get("remove_zero_variance", True)
+        )  # Read zero-variance removal flag from config
         max_workers = None  # Default to None for automatic thread pool sizing
 
-        print(f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}PCA Feature Extraction{BackgroundColors.GREEN} program!{Style.RESET_ALL}")  # Clear terminal and print welcome message
+        print(
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}PCA Feature Extraction{BackgroundColors.GREEN} program!{Style.RESET_ALL}"
+        )  # Clear terminal and print welcome message
         start_time = datetime.datetime.now()  # Record program start time
 
         setup_telegram_bot()  # Initialize Telegram bot for progress notifications
 
-        send_telegram_message(TELEGRAM_BOT, [f"Starting PCA Feature Extraction on {CSV_FILE} at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"])  # Notify Telegram about program start
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [f"Starting PCA Feature Extraction on {CSV_FILE} at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"],
+        )  # Notify Telegram about program start
 
         run_pca_analysis(
             CSV_FILE,
@@ -2257,14 +2642,29 @@ def main():
 
         finish_time = datetime.datetime.now()  # Record program finish time
         print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output start time, finish time, and total execution time
-        print(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}")  # Output program completion message
+        print(
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
+        )  # Output program completion message
 
-        send_telegram_message(TELEGRAM_BOT, [f"PCA Feature Extraction completed on {CSV_FILE} at {finish_time.strftime('%Y-%m-%d %H:%M:%S')}.\nExecution time: {calculate_execution_time(start_time, finish_time)}"])  # Notify Telegram about program completion
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [
+                f"PCA Feature Extraction completed on {CSV_FILE} at"
+                f" {finish_time.strftime('%Y-%m-%d %H:%M:%S')}.\nExecution time:"
+                f" {calculate_execution_time(start_time, finish_time)}"
+            ],
+        )  # Notify Telegram about program completion
 
         try:
-            top_play_sound = app_cfg.get("execution", {}).get("play_sound", False)  # Read play_sound flag from top-level app config
+            top_play_sound = app_cfg.get("execution", {}).get(
+                "play_sound", False
+            )  # Read play_sound flag from top-level app config
             if top_play_sound:  # Register sound effect on exit if enabled
                 atexit.register(play_sound)  # Register play_sound to run at program exit
         except Exception:
@@ -2287,11 +2687,15 @@ if __name__ == "__main__":
     except KeyboardInterrupt:  # User-initiated interrupt
         try:  # Attempt friendly shutdown notification on interrupt
             print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt
-            send_telegram_message(TELEGRAM_BOT, ["PCA execution interrupted by user (KeyboardInterrupt)"])  # Notify via Telegram
+            send_telegram_message(
+                TELEGRAM_BOT, ["PCA execution interrupted by user (KeyboardInterrupt)"]
+            )  # Notify via Telegram
         except Exception:  # Ignore notification failures during interrupt handling
             pass  # Continue to cleanup even if notification fails
         try:  # Attempt to flush/close logger for clean logs on interrupt
-            if "logger" in globals() and globals().get("logger") is not None:  # Verify logger existence before flushing to avoid attribute errors
+            if (
+                "logger" in globals() and globals().get("logger") is not None
+            ):  # Verify logger existence before flushing to avoid attribute errors
                 try:  # Try flushing and closing logger
                     globals()["logger"].flush()  # Flush logger buffer
                     globals()["logger"].close()  # Close logger handle
@@ -2317,7 +2721,9 @@ if __name__ == "__main__":
             except Exception:  # If printing fails, swallow
                 pass  # Swallow to avoid further errors
         try:  # Attempt to flush and close logger to preserve logs on fatal errors
-            if "logger" in globals() and globals().get("logger") is not None:  # Verify logger exists before flushing to preserve logs
+            if (
+                "logger" in globals() and globals().get("logger") is not None
+            ):  # Verify logger exists before flushing to preserve logs
                 try:  # Try to flush/close logger
                     globals()["logger"].flush()  # Flush logger buffer
                     globals()["logger"].close()  # Close logger handle

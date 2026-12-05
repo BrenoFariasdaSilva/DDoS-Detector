@@ -9,7 +9,6 @@ from Dashboards.research.contracts import Analysis
 from Dashboards.research.descriptor import CLASS_PATTERN
 from Dashboards.research.metric_validation import metric_number
 
-
 FIELDS = (
     ("N Common Features", "Common Features (A ∩ B)"),
     ("N Extra Features in A", "Extra Features in A (A \\ B)"),
@@ -25,11 +24,7 @@ def _features(row, count, names):
     if n is None or not isinstance(value, str):
         raise ValueError("Missing feature list evidence")
     parts = value.split(", ")
-    if (
-        len(parts) != n
-        or len(set(parts)) != n
-        or any(not part or "," in part for part in parts)
-    ):
+    if len(parts) != n or len(set(parts)) != n or any(not part or "," in part for part in parts):
         raise ValueError("Ambiguous feature list")
     return set(parts)
 
@@ -52,11 +47,7 @@ def feature_universe_analyses(frame, raw=None):
             (row["Dataset A"], common | only_a),
             (row["Dataset B"], common | only_b),
         ):
-            if (
-                not isinstance(dataset, str)
-                or not dataset
-                or (dataset in universes and universes[dataset] != names)
-            ):
+            if not isinstance(dataset, str) or not dataset or (dataset in universes and universes[dataset] != names):
                 raise ValueError("Conflicting dataset feature universe")
             universes[dataset] = names
     if len(universes) < 2:
@@ -75,9 +66,7 @@ def feature_universe_analyses(frame, raw=None):
                 [
                     {
                         "feature": feature,
-                        "datasets_present": sum(
-                            feature in names for names in universes.values()
-                        ),
+                        "datasets_present": sum(feature in names for names in universes.values()),
                         "dataset_count": len(universes),
                     }
                     for feature in sorted(union)
@@ -91,22 +80,16 @@ def feature_universe_analyses(frame, raw=None):
 
 def class_drift_analyses(frame, raw=None):
     """Calculate class-composition divergence only for complete, explicit counts."""
-    if not {"Dataset Name", "Class Distribution", "Number of Samples"}.issubset(
-        frame.columns
-    ):
+    if not {"Dataset Name", "Class Distribution", "Number of Samples"}.issubset(frame.columns):
         return []
     distributions = {}
     for row in frame.to_dict("records"):
         name = row["Dataset Name"]
         counts = [
             (label.strip(), int(count))
-            for label, count, _ in CLASS_PATTERN.findall(
-                str(row["Class Distribution"]).strip("{}")
-            )
+            for label, count, _ in CLASS_PATTERN.findall(str(row["Class Distribution"]).strip("{}"))
         ]
-        total = metric_number(
-            "number_of_samples", str(row["Number of Samples"]).replace(",", "")
-        )
+        total = metric_number("number_of_samples", str(row["Number of Samples"]).replace(",", ""))
         if (
             not isinstance(name, str)
             or not name
@@ -146,6 +129,9 @@ def class_drift_analyses(frame, raw=None):
             "pair",
             "class_js_divergence_bits",
             "scatter",
-            note="Jensen–Shannon divergence in bits from complete class counts; label meanings must be comparable. Not feature distribution drift.",
+            note=(
+                "Jensen–Shannon divergence in bits from complete class counts; label meanings must be comparable. Not"
+                " feature distribution drift."
+            ),
         )
     ]

@@ -1,4 +1,5 @@
 """Regression tests for stripe orientation, export path and failure policy."""
+
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -33,8 +34,7 @@ def test_output_paths(tmp_path):
     assert report.render_frame(frame, output, lambda x: x, export) is None
     export.assert_called_once_with(frame, output)
     export.reset_mock()
-    assert report.render_frame(frame, output.with_suffix(".csv"), lambda x: x, export,
-                               beside_csv=True) == str(output)
+    assert report.render_frame(frame, output.with_suffix(".csv"), lambda x: x, export, beside_csv=True) == str(output)
     export.assert_called_once_with(frame, str(output))
 
 

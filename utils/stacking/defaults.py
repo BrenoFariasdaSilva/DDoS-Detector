@@ -35,24 +35,87 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
         "cache_prefix": "Cache_",  # Prefix for cached model files
         "model_export_base": "Feature_Analysis/Stacking/Models/",  # Base directory for model exports
         "results_csv_columns": [
-            "experiment_id", "experiment_run", "experiment_mode", "execution_mode", "data_source",
-            "dataset", "attack_types_combined", "augmentation_ratio",
-            "feature_selection_enabled", "hyperparameters_enabled", "data_augmentation_enabled", "hyperparameter_mode",
-            "feature_set", "classifier_type", "model_name", "model", "exported_model_filename",
-            "n_features", "n_samples_train", "n_samples_test",
-            "accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "per_class_f1_scores", "fpr", "fnr", "elapsed_time_s",
-            "preprocessing_time_s", "feature_selection_time_s", "hyperparameter_optimization_time_s", "training_time_s", "inference_time_s",
-            "cv_method", "top_features", "rfe_ranking", "hyperparameters", "features_list", "Hardware",
+            "experiment_id",
+            "experiment_run",
+            "experiment_mode",
+            "execution_mode",
+            "data_source",
+            "dataset",
+            "attack_types_combined",
+            "augmentation_ratio",
+            "feature_selection_enabled",
+            "hyperparameters_enabled",
+            "data_augmentation_enabled",
+            "hyperparameter_mode",
+            "feature_set",
+            "classifier_type",
+            "model_name",
+            "model",
+            "exported_model_filename",
+            "n_features",
+            "n_samples_train",
+            "n_samples_test",
+            "accuracy",
+            "weighted_precision",
+            "weighted_recall",
+            "weighted_f1_score",
+            "macro_f1_score",
+            "per_class_f1_scores",
+            "fpr",
+            "fnr",
+            "elapsed_time_s",
+            "preprocessing_time_s",
+            "feature_selection_time_s",
+            "hyperparameter_optimization_time_s",
+            "training_time_s",
+            "inference_time_s",
+            "cv_method",
+            "top_features",
+            "rfe_ranking",
+            "hyperparameters",
+            "features_list",
+            "Hardware",
         ],  # Column names for results CSV export
         "cache_results_csv_columns": [
-            "experiment_id", "experiment_run", "experiment_mode", "execution_mode", "data_source",
-            "dataset", "attack_types_combined", "augmentation_ratio",
-            "feature_selection_enabled", "hyperparameters_enabled", "data_augmentation_enabled", "hyperparameter_mode",
-            "feature_set", "classifier_type", "model_name", "model", "exported_model_filename",
-            "n_features", "n_samples_train", "n_samples_test",
-            "accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "macro_f1_score", "per_class_f1_scores", "fpr", "fnr", "elapsed_time_s",
-            "preprocessing_time_s", "feature_selection_time_s", "hyperparameter_optimization_time_s", "training_time_s", "inference_time_s",
-            "cv_method", "rfe_ranking", "hyperparameters", "features_list", "Hardware",
+            "experiment_id",
+            "experiment_run",
+            "experiment_mode",
+            "execution_mode",
+            "data_source",
+            "dataset",
+            "attack_types_combined",
+            "augmentation_ratio",
+            "feature_selection_enabled",
+            "hyperparameters_enabled",
+            "data_augmentation_enabled",
+            "hyperparameter_mode",
+            "feature_set",
+            "classifier_type",
+            "model_name",
+            "model",
+            "exported_model_filename",
+            "n_features",
+            "n_samples_train",
+            "n_samples_test",
+            "accuracy",
+            "weighted_precision",
+            "weighted_recall",
+            "weighted_f1_score",
+            "macro_f1_score",
+            "per_class_f1_scores",
+            "fpr",
+            "fnr",
+            "elapsed_time_s",
+            "preprocessing_time_s",
+            "feature_selection_time_s",
+            "hyperparameter_optimization_time_s",
+            "training_time_s",
+            "inference_time_s",
+            "cv_method",
+            "rfe_ranking",
+            "hyperparameters",
+            "features_list",
+            "Hardware",
         ],  # Column names for temporary cache CSV export
         "top_n_features_heatmap": 15,  # Number of top features to show in heatmap
         # Default: combined files evaluation enabled; False = separate files evaluation
@@ -96,8 +159,11 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
         "match_filenames_to_process": [""],  # Filename patterns to match for processing
         "ignore_files": ["Stacking_Classifiers_Results.csv"],  # Files to ignore during processing
         "ignore_dirs": [
-            "Classifiers", "Classifiers_Hyperparameters", "Dataset_Description",
-            "Data_Separability", "Feature_Analysis",
+            "Classifiers",
+            "Classifiers_Hyperparameters",
+            "Dataset_Description",
+            "Data_Separability",
+            "Feature_Analysis",
         ],  # Directories to ignore during processing
         "feature_sets_config": {
             "use_full": True,  # Enable Full Features strategy (all dataset features)
@@ -598,19 +664,27 @@ def get_automl_search_spaces(config, *, CONFIG):
     # Resolve runtime configuration without changing direct-call behavior
     active_config = config if config is not None else CONFIG
     # Read explicit classifier selection
-    enabled_classifiers = active_config.get("stacking", {}).get("enabled_classifiers", []) if isinstance(active_config, dict) else []
+    enabled_classifiers = (
+        active_config.get("stacking", {}).get("enabled_classifiers", []) if isinstance(active_config, dict) else []
+    )
     if "FT-Transformer" in enabled_classifiers:  # Add expensive FT-Transformer trials only after explicit selection
         # Reuse bounded configurable FT-Transformer ranges
-        search_spaces["FT-Transformer"] = dict(active_config.get("models", {}).get("ft_transformer", {}).get("search_space", {}))
+        search_spaces["FT-Transformer"] = dict(
+            active_config.get("models", {}).get("ft_transformer", {}).get("search_space", {})
+        )
     if "Tabular ResNet" in enabled_classifiers:  # Add expensive Tabular ResNet trials only after explicit selection
         # Reuse bounded configurable Tabular ResNet ranges
-        search_spaces["Tabular ResNet"] = dict(active_config.get("models", {}).get("tabular_resnet", {}).get("search_space", {}))
+        search_spaces["Tabular ResNet"] = dict(
+            active_config.get("models", {}).get("tabular_resnet", {}).get("search_space", {})
+        )
     if "ResNet18" in enabled_classifiers:  # Add expensive ResNet18 trials only after explicit selection
         # Reuse bounded configurable ResNet18 ranges
         search_spaces["ResNet18"] = dict(active_config.get("models", {}).get("resnet18", {}).get("search_space", {}))
     if "AutoEncoder" in enabled_classifiers:  # Add expensive Autoencoder trials only after explicit selection
         # Reuse bounded configurable Autoencoder ranges
-        search_spaces["AutoEncoder"] = dict(active_config.get("models", {}).get("autoencoder", {}).get("search_space", {}))
+        search_spaces["AutoEncoder"] = dict(
+            active_config.get("models", {}).get("autoencoder", {}).get("search_space", {})
+        )
     if "LSTM" in enabled_classifiers:  # Add expensive LSTM trials only after explicit selection
         # Reuse bounded configurable LSTM ranges
         search_spaces["LSTM"] = dict(active_config.get("models", {}).get("lstm", {}).get("search_space", {}))

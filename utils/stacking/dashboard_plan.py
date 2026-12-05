@@ -12,21 +12,11 @@ def plan_records(eligible, skipped, family, run, mode, attacks, identity_builder
     records = []
     for combinations, skip in ((eligible, False), (skipped, True)):
         for feature, optimized, ratio, classifier in combinations:
-            experiment = (
-                "original_only"
-                if ratio is None
-                else "original_training_augmented_training"
-            )
-            source = (
-                "Original"
-                if ratio is None
-                else f"TrainingAugmented@{int(float(ratio) * 100)}%"
-            )
+            experiment = "original_only" if ratio is None else "original_training_augmented_training"
+            source = "Original" if ratio is None else f"TrainingAugmented@{int(float(ratio) * 100)}%"
             if mode == "combined_files":
                 source += " Combined Files" if ratio is None else "_CombinedFiles"
-            identity = identity_builder(
-                mode, source, experiment, ratio, attacks, feature, classifier, optimized
-            )
+            identity = identity_builder(mode, source, experiment, ratio, attacks, feature, classifier, optimized)
             records.append(
                 {
                     "cache_family": family,
@@ -44,17 +34,12 @@ def publish_runtime_plan(runtime, file, config, eligible, skip_summary, mode, at
         return False
     try:
         run = runtime.get_current_experiment_run(config)
-        cache = Path(
-            runtime.get_cache_file_path(file, config=config, experiment_run=run)
-        )
+        cache = Path(runtime.get_cache_file_path(file, config=config, experiment_run=run))
         parsed = parse_logical_run_filename(cache.name)
         if parsed is None or parsed[1] != run:
             return False
         family = parsed[0]
-        skipped = [
-            record["combination"]
-            for record in skip_summary.get("skipped_combinations", [])
-        ]
+        skipped = [record["combination"] for record in skip_summary.get("skipped_combinations", [])]
         records = plan_records(
             eligible,
             skipped,

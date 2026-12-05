@@ -3,7 +3,6 @@
 import pandas as pd
 import numpy as np
 
-
 BOUNDED = {
     "weighted_f1_score",
     "macro_f1_score",
@@ -73,11 +72,7 @@ COUNTS = {
 def valid_metric(values, *, counts=False):
     """Return numeric values and a mask for finite bounded metrics or counts."""
     data = pd.to_numeric(values, errors="coerce")
-    valid = (
-        np.isfinite(data)
-        & (data >= 0)
-        & ~values.map(lambda value: isinstance(value, (bool, np.bool_)))
-    )
+    valid = np.isfinite(data) & (data >= 0) & ~values.map(lambda value: isinstance(value, (bool, np.bool_)))
     valid &= (data % 1 == 0) if counts else (data <= 1)
     return data, valid
 
@@ -97,13 +92,9 @@ def metric_number(name, value):
     if name in COUNTS and (number < 0 or not number.is_integer()):
         return None
     if (
-        name.endswith(("_time_s", "_seconds", "duration_s"))
-        or name in {"elapsed_run_time", "elapsed_time_s"}
+        name.endswith(("_time_s", "_seconds", "duration_s")) or name in {"elapsed_run_time", "elapsed_time_s"}
     ) and number < 0:
         return None
-    if (
-        name in {"matthews_corrcoef", "cohen_kappa", "pearson", "spearman"}
-        and not -1 <= number <= 1
-    ):
+    if name in {"matthews_corrcoef", "cohen_kappa", "pearson", "spearman"} and not -1 <= number <= 1:
         return None
     return number

@@ -1,7 +1,7 @@
 """Ordered shared classifier catalog; lazy imports keep classical HPO lightweight."""
+
 from importlib import import_module
 from typing import Any
-
 
 MODULES = {
     'Random Forest': 'random_forest',
@@ -51,8 +51,7 @@ def module_for(name: str):
 
 def stacking_prototypes(config: dict[str, Any]) -> dict[str, Any]:
     """Preserve the original ordered stacking prototype registry."""
-    result = {name: module_for(name).from_stacking_config(config)
-              for name in STACKING_NAMES}
+    result = {name: module_for(name).from_stacking_config(config) for name in STACKING_NAMES}
     enabled = config.get("stacking", {}).get("enabled_classifiers") or ()
     for name in OPTIONAL_STACKING_NAMES:
         if name in enabled:

@@ -17,12 +17,24 @@ from utils.hpo_search import run_search
 
 def test_shared_settings():
     assert TelegramSettings.from_config({}) == TelegramSettings()
-    assert TelegramSettings.from_config({"telegram": {
-        "enabled": False, "verify_env": False, "progress_pct": 0,
-    }}) == TelegramSettings(False, False, 0)
-    for section in (None, {"enabled": "false"}, {"verify_env": 1},
-                    {"progress_pct": -1}, {"progress_pct": 101},
-                    {"progress_pct": True}, {"progress_pct": 2.5}):
+    assert TelegramSettings.from_config(
+        {
+            "telegram": {
+                "enabled": False,
+                "verify_env": False,
+                "progress_pct": 0,
+            }
+        }
+    ) == TelegramSettings(False, False, 0)
+    for section in (
+        None,
+        {"enabled": "false"},
+        {"verify_env": 1},
+        {"progress_pct": -1},
+        {"progress_pct": 101},
+        {"progress_pct": True},
+        {"progress_pct": 2.5},
+    ):
         with pytest.raises(ValueError, match="telegram"):
             TelegramSettings.from_config({"telegram": section})
 
@@ -68,16 +80,24 @@ def search_args(tmp_path):
     y = np.tile([0, 1], 100)
     rng = np.random.default_rng(42)
     path = tmp_path / "fixture.csv"
-    pd.DataFrame({"A": y + rng.normal(size=len(y)), "B": rng.normal(size=len(y)),
-                  "Label": y}).to_csv(path, index=False)
+    pd.DataFrame({"A": y + rng.normal(size=len(y)), "B": rng.normal(size=len(y)), "Label": y}).to_csv(path, index=False)
     dataset = prepare_dataset(path)
 
     def metric(_model, labels, pred, _features):
         return {"f1_score": f1_score(labels, pred, average="weighted")}
 
-    return (dataset, resolve_representation(dataset, "full"), "Decision Tree",
-            DecisionTreeClassifier(random_state=42), [{"max_depth": 1}, {"max_depth": 2}],
-            metric, tmp_path / "cache", tmp_path / "models", tmp_path / "results.csv", "fixture")
+    return (
+        dataset,
+        resolve_representation(dataset, "full"),
+        "Decision Tree",
+        DecisionTreeClassifier(random_state=42),
+        [{"max_depth": 1}, {"max_depth": 2}],
+        metric,
+        tmp_path / "cache",
+        tmp_path / "models",
+        tmp_path / "results.csv",
+        "fixture",
+    )
 
 
 @pytest.mark.parametrize("parallel", [False, True])

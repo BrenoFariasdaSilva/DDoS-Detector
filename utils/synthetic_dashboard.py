@@ -80,23 +80,13 @@ def publish_utility(runtime, payload, task, ratio_data, training_data, result):
         if not isinstance(snapshot, dict):
             return False
         score = result["weighted_f1_score"]
-        if (
-            type(score) is bool
-            or not math.isfinite(float(score))
-            or not 0 <= float(score) <= 1
-        ):
+        if type(score) is bool or not math.isfinite(float(score)) or not 0 <= float(score) <= 1:
             return False
-        path = Path(
-            runtime.get_cache_file_path(
-                payload["cache_ref_file"], config=payload["config"]
-            )
-        )
+        path = Path(runtime.get_cache_file_path(payload["cache_ref_file"], config=payload["config"]))
         parsed = parse_logical_run_filename(path.name)
         if parsed is None or parsed[1] != task["experiment_run"]:
             return False
-        directory = (
-            statistics_root(path.parent, payload["config"]).parent / "Dashboard_Events"
-        )
+        directory = statistics_root(path.parent, payload["config"]).parent / "Dashboard_Events"
         if directory.is_symlink():
             return False
         directory.mkdir(exist_ok=True)

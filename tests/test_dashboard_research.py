@@ -5,9 +5,11 @@ def test_native_hpo_paths():
     from Dashboards.catalog import classify
 
     for prefix in ("D/01", "D/Converted"):
-        assert classify(
-            prefix + "/Classifiers_Hyperparameters/Cache_Hyperparameter_Trials_a.csv"
-        ) == ("hpo", "D" if prefix.endswith("Converted") else prefix, "csv")
+        assert classify(prefix + "/Classifiers_Hyperparameters/Cache_Hyperparameter_Trials_a.csv") == (
+            "hpo",
+            "D" if prefix.endswith("Converted") else prefix,
+            "csv",
+        )
 
 
 def test_descriptor_counts():
@@ -31,9 +33,7 @@ def test_statistics_manifest(tmp_path):
     report.write_bytes(b"metric\n0.9\n")
     digest = hashlib.sha256(report.read_bytes()).hexdigest()
     manifest = tmp_path / "Manifest.csv"
-    manifest.write_text(
-        f"status,snapshot_started_utc,file,rows,sha256\ncomplete,2026-01-01,report.csv,1,{digest}\n"
-    )
+    manifest.write_text(f"status,snapshot_started_utc,file,rows,sha256\ncomplete,2026-01-01,report.csv,1,{digest}\n")
     assert len(verify_snapshot(tmp_path, "Manifest.csv")) == 1
     report.write_bytes(b"metric\n0.8\n")
     with pytest.raises(ArtifactError, match="digest"):
@@ -106,9 +106,7 @@ def test_pca_component_variance_is_not_inferred():
     data = pd.DataFrame({"n_components": [2], "explained_variance": [0.9]})
     assert len(pca_analyses(data)) == 1
     assert (
-        pca_analyses(pd.DataFrame(), {"explained_variance_ratio": [0.6, 0.3]})[
-            1
-        ].frame.cumulative_variance.iloc[-1]
+        pca_analyses(pd.DataFrame(), {"explained_variance_ratio": [0.6, 0.3]})[1].frame.cumulative_variance.iloc[-1]
         == 0.8999999999999999
     )
 
@@ -126,14 +124,9 @@ def test_wgangp_native_history_and_nested_quality():
         "D_fake": [0, 0],
         "wasserstein": [0, 0],
     }
-    assert (
-        sum(item.chart == "line" for item in wgangp_analyses(pd.DataFrame(), history))
-        == 6
-    )
+    assert sum(item.chart == "line" for item in wgangp_analyses(pd.DataFrame(), history)) == 6
     quality = {"classes": [{"class": "Benign", "generated_rows": 12, "accepted": True}]}
-    assert (
-        wgangp_analyses(pd.DataFrame(), quality)[0].frame.generated_rows.iloc[0] == 12
-    )
+    assert wgangp_analyses(pd.DataFrame(), quality)[0].frame.generated_rows.iloc[0] == 12
 
 
 def test_canonical_observations_reject_duplicates():
@@ -192,23 +185,20 @@ def test_ga_history_preserves_unequal_lengths():
     import pandas as pd
     from Dashboards.research.ga import ga_analyses
 
-    charts = ga_analyses(
-        pd.DataFrame(), {"history_data": {"best_f1": [0.8, 0.9], "diversity": [0.5]}}
-    )
+    charts = ga_analyses(pd.DataFrame(), {"history_data": {"best_f1": [0.8, 0.9], "diversity": [0.5]}})
     assert [len(chart.frame) for chart in charts] == [2, 1]
 
 
 def test_ga_fitness_database_read_only(tmp_path):
     import json
     import sqlite3
+    from contextlib import closing
     from Dashboards.sqlite_reader import read_fitness
 
     path = tmp_path / "fitness-a.sqlite3"
-    with sqlite3.connect(path) as connection:
+    with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute("CREATE TABLE fitness(mask TEXT PRIMARY KEY, metrics TEXT)")
-        connection.execute(
-            "INSERT INTO fitness VALUES (?, ?)", ("101", json.dumps([0.5] * 12 + [2]))
-        )
+        connection.execute("INSERT INTO fitness VALUES (?, ?)", ("101", json.dumps([0.5] * 12 + [2])))
     before = path.read_bytes()
     rows, truncated = read_fitness(tmp_path, path.name)
     assert rows[0]["selected_count"] == 2 and not truncated
@@ -271,9 +261,7 @@ def test_dashboard_configuration_validation(tmp_path):
     from Dashboards.configuration import load_config
 
     config = tmp_path / "dashboard.json"
-    config.write_text(
-        '{"theme":"dark","max_plot_rows":123,"hidden_pages":["Overview"]}'
-    )
+    config.write_text('{"theme":"dark","max_plot_rows":123,"hidden_pages":["Overview"]}')
     settings = load_config(config)
     assert settings.max_plot_rows == 123
     assert settings.hidden_pages == ("Overview",)
@@ -291,13 +279,9 @@ def test_conversion_reports_are_not_raw_data(tmp_path):
     assert classify("D/Converted/a.conversion_meta.json") == ("converter", "D", "json")
     raw = {
         "schema_version": 1,
-        "conversion_events": [
-            {"format": "csv", "status": "success", "elapsed_time_s": 2}
-        ],
+        "conversion_events": [{"format": "csv", "status": "success", "elapsed_time_s": 2}],
     }
-    assert (
-        conversion_analyses(pd.DataFrame(), raw)[0].frame.recorded_events.iloc[0] == 1
-    )
+    assert conversion_analyses(pd.DataFrame(), raw)[0].frame.recorded_events.iloc[0] == 1
 
 
 def test_cached_table_invalidates_replacement(tmp_path):
@@ -327,9 +311,7 @@ def test_incremental_index_detects_modified_added_and_removed_files(tmp_path):
     assert second.artifacts[0].size_bytes > first.artifacts[0].size_bytes
     original.unlink()
     (folder / "b.csv").write_text("b\n2\n")
-    assert [item.path for item in discover_incremental(root, cache).artifacts] == [
-        "D/Stacking/b.csv"
-    ]
+    assert [item.path for item in discover_incremental(root, cache).artifacts] == ["D/Stacking/b.csv"]
     assert list(cache.glob("*.json"))
 
 
@@ -341,13 +323,9 @@ def test_conversion_metadata_preserves_exception_and_output(tmp_path):
 
     frame = pd.DataFrame({"a": [1]})
     destination = tmp_path / "data.csv"
-    observed_conversion(
-        lambda df, path: df.to_csv(path, index=False), frame, str(destination)
-    )
+    observed_conversion(lambda df, path: df.to_csv(path, index=False), frame, str(destination))
     metadata = destination.with_name("data.csv.conversion_meta.json")
-    assert (
-        json.loads(metadata.read_text())["conversion_events"][0]["status"] == "success"
-    )
+    assert json.loads(metadata.read_text())["conversion_events"][0]["status"] == "success"
     before = destination.read_bytes()
 
     def fail(df, path):
@@ -356,9 +334,7 @@ def test_conversion_metadata_preserves_exception_and_output(tmp_path):
     with pytest.raises(RuntimeError, match="original failure"):
         observed_conversion(fail, frame, str(destination))
     assert destination.read_bytes() == before
-    assert (
-        json.loads(metadata.read_text())["conversion_events"][0]["status"] == "failed"
-    )
+    assert json.loads(metadata.read_text())["conversion_events"][0]["status"] == "failed"
 
 
 def test_representative_producer_fixtures_are_discoverable(tmp_path):

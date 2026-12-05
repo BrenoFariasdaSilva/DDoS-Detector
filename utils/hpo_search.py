@@ -1,6 +1,6 @@
 """Versioned fold-local search, durable trial recovery and fitted model publication."""
+
 import contextlib
-import fcntl
 import importlib.metadata
 import inspect
 import json
@@ -16,6 +16,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import psutil
+from filelock import FileLock
 from sklearn.base import clone
 from sklearn.decomposition import PCA
 from sklearn.ensemble import GradientBoostingClassifier
@@ -42,7 +43,7 @@ def jsonable(value):
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):
-        return {str(k): jsonable(v) for k,v in value.items()}
+        return {str(k): jsonable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [jsonable(v) for v in value]
     if value is None or isinstance(value, (str, bool, int, float)):
@@ -74,15 +75,28 @@ def restore_parameters(value):
 
 
 def software_identity(model):
-    packages = ['numpy', 'pandas', 'scikit-learn', 'scipy', 'joblib', 'threadpoolctl', 'xgboost', 'lightgbm', 'thundersvm']
+    packages = [
+        'numpy',
+        'pandas',
+        'scikit-learn',
+        'scipy',
+        'joblib',
+        'threadpoolctl',
+        'xgboost',
+        'lightgbm',
+        'thundersvm',
+    ]
     versions = {}
     for package in packages:
         try:
             versions[package] = importlib.metadata.version(package)
         except importlib.metadata.PackageNotFoundError:
             versions[package] = None
-    identity = {'python': platform.python_version(), 'packages': versions,
-                'estimator': f'{type(model).__module__}.{type(model).__qualname__}'}
+    identity = {
+        'python': platform.python_version(),
+        'packages': versions,
+        'estimator': f'{type(model).__module__}.{type(model).__qualname__}',
+    }
     # Do not modify the identity of established classical HPO artifacts.
     if type(model).__module__ in {'ft_transformer', 'tabular_resnet', 'resnet18', 'autoencoder', 'lstm'}:
         import torch
@@ -103,17 +117,32 @@ def experiment_identity(dataset, representation, model_name, model, combinations
     params = model.get_params(deep=False).copy()
     # n_jobs is operational only for supported estimators. Other estimator settings are retained.
     params.pop('n_jobs', None)
-    identity = {'version': VERSION, 'dataset': dataset.identity, 'representation': representation.identity(),
-                     'classifier': model_name, 'estimator_params': parameter_identity(params), 'ordered_grid': combinations,
-                     'scoring': 'mean_fold_weighted_f1', 'software': software_identity(model),
-                     'linear_svc_substitution': linear_substitution, 'svm_max_iter': svm_max_iter,
-                     'transformer': {'scaler': 'StandardScaler', 'pca_solver': 'full', 'pca_whiten': False,
-                                     'fit': 'fold_train_then_outer_train'}, 'protocol': PROTOCOL}
+    identity = {
+        'version': VERSION,
+        'dataset': dataset.identity,
+        'representation': representation.identity(),
+        'classifier': model_name,
+        'estimator_params': parameter_identity(params),
+        'ordered_grid': combinations,
+        'scoring': 'mean_fold_weighted_f1',
+        'software': software_identity(model),
+        'linear_svc_substitution': linear_substitution,
+        'svm_max_iter': svm_max_iter,
+        'transformer': {
+            'scaler': 'StandardScaler',
+            'pca_solver': 'full',
+            'pca_whiten': False,
+            'fit': 'fold_train_then_outer_train',
+        },
+        'protocol': PROTOCOL,
+    }
     if model_name == 'LSTM':
         from classifiers.lstm_hpo import sequence_identity
 
         if dataset.sequence_metadata is None:
-            raise ValueError('LSTM HPO requires sequence metadata; prepare the dataset with include_sequence_metadata=True')
+            raise ValueError(
+                'LSTM HPO requires sequence metadata; prepare the dataset with include_sequence_metadata=True'
+            )
         identity['sequence'] = dict(sequence_identity(), metadata_mode=dataset.sequence_metadata_mode)
         identity['transformer']['fit'] = 'optimizer_rows_before_windows'
     return jsonable(identity)
@@ -123,12 +152,8 @@ def experiment_identity(dataset, representation, model_name, model, combinations
 def locked(path):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open('a+b') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+    with FileLock(path):
+        yield
 
 
 def atomic_write(path, writer):
@@ -153,7 +178,9 @@ def write_json(path, data):
 
 def make_estimator(model, params, linear_substitution, svm_max_iter, jobs):
     if linear_substitution and params.get('kernel') == 'linear':
-        return LinearSVC(C=float(params.get('C', 1.0)), max_iter=svm_max_iter if svm_max_iter >= 0 else 10000, random_state=42)
+        return LinearSVC(
+            C=float(params.get('C', 1.0)), max_iter=svm_max_iter if svm_max_iter >= 0 else 10000, random_state=42
+        )
     estimator = clone(model)
     actual = params.copy()
     if type(model).__name__ == 'LogisticRegression' and actual.get('penalty') != 'elasticnet':
@@ -172,8 +199,24 @@ def pipeline_for(representation, estimator):
     return Pipeline(steps)
 
 
-def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear_substitution, svm_max_iter, jobs, progress,
-                   *, performance_config=None, metric_uses_config=False, sequence_metadata=None, sequence_classes=None):
+def evaluate_trial(
+    X,
+    y,
+    folds,
+    representation,
+    model,
+    params,
+    metric_fn,
+    linear_substitution,
+    svm_max_iter,
+    jobs,
+    progress,
+    *,
+    performance_config=None,
+    metric_uses_config=False,
+    sequence_metadata=None,
+    sequence_classes=None,
+):
     start = time.monotonic()
     metrics = []
     for number, (train, val) in enumerate(folds, 1):
@@ -184,7 +227,11 @@ def evaluate_trial(X, y, folds, representation, model, params, metric_fn, linear
 
             fit_sequence_pipeline(pipeline, X[train], y[train], sequence_metadata.iloc[train], sequence_classes)
             transformed, expected = scoring_windows(
-                pipeline, X[val], y[val], sequence_metadata.iloc[val], sequence_classes,
+                pipeline,
+                X[val],
+                y[val],
+                sequence_metadata.iloc[val],
+                sequence_classes,
             )
         else:
             audit = [] if type(estimator) is GradientBoostingClassifier else None
@@ -218,11 +265,29 @@ def available_jobs(requested):
     return max(1, min(cpu, requested if requested > 0 else cpu + 1 + requested))
 
 
-def run_search(dataset, representation, model_name, model, combinations, metric_fn, cache_root, export_root,
-               results_path, dataset_name, *, linear_substitution=False, svm_max_iter=-1, n_jobs=1,
-               parallel_trials=False, skip_existing=False, progress=print, hardware=None,
-               performance_config=None, metric_uses_config=False,
-               progress_callback: ProgressCallback | None = None):
+def run_search(
+    dataset,
+    representation,
+    model_name,
+    model,
+    combinations,
+    metric_fn,
+    cache_root,
+    export_root,
+    results_path,
+    dataset_name,
+    *,
+    linear_substitution=False,
+    svm_max_iter=-1,
+    n_jobs=1,
+    parallel_trials=False,
+    skip_existing=False,
+    progress=print,
+    hardware=None,
+    performance_config=None,
+    metric_uses_config=False,
+    progress_callback: ProgressCallback | None = None,
+):
     if hardware is None:
         hardware = current_hardware()
     sequence_mode = model_name == 'LSTM'
@@ -232,7 +297,9 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
         parallel_trials = False  # Torch seed/thread settings are process-global.
     if not combinations:
         raise ValueError(f'{model_name}: no valid parameter combinations')
-    identity = experiment_identity(dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter)
+    identity = experiment_identity(
+        dataset, representation, model_name, model, combinations, linear_substitution, svm_max_iter
+    )
     experiment = digest(identity)
     cache = Path(cache_root) / experiment
     bundle = Path(export_root) / experiment / 'pipeline.joblib'
@@ -249,10 +316,15 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
             path = cache / f'{i:06d}.json'
             if path.exists():
                 record = json.loads(path.read_text())
-                if (record.get('experiment') != experiment or record.get('index') != i or
-                    record.get('params') != jsonable(params) or record.get('fold_count') != len(dataset.folds) or
-                    not isinstance(record.get('metrics', {}).get('f1_score'), (float, int)) or
-                    not math.isfinite(record['metrics']['f1_score']) or not 0 <= record['metrics']['f1_score'] <= 1):
+                if (
+                    record.get('experiment') != experiment
+                    or record.get('index') != i
+                    or record.get('params') != jsonable(params)
+                    or record.get('fold_count') != len(dataset.folds)
+                    or not isinstance(record.get('metrics', {}).get('f1_score'), (float, int))
+                    or not math.isfinite(record['metrics']['f1_score'])
+                    or not 0 <= record['metrics']['f1_score'] <= 1
+                ):
                     raise ValueError(f'Invalid recovered trial: {path}')
                 trials[i] = record
         recovered_count = len(trials)
@@ -261,11 +333,13 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
         start = time.monotonic()
         jobs = available_jobs(n_jobs)
         initial_progress = format_count_progress(
-            recovered_count, len(combinations), elapsed=0.0,
-            recovered=recovered_count, unit='trials')
+            recovered_count, len(combinations), elapsed=0.0, recovered=recovered_count, unit='trials'
+        )
         recovery_eta = 'ETA unknown' if pending else 'trial ETA 0s'
-        progress(f'{prefix}: recovered {len(trials)}/{len(combinations)}, '
-                 f'pending {len(pending)}, {recovery_eta} | {initial_progress}')
+        progress(
+            f'{prefix}: recovered {len(trials)}/{len(combinations)}, '
+            f'pending {len(pending)}, {recovery_eta} | {initial_progress}'
+        )
         emit_progress(progress_callback, SearchProgress('recovered', len(trials), len(combinations), 0.0))
         if pending:
             X = dataset.X.iloc[dataset.sample].loc[:, list(representation.inputs)].to_numpy()
@@ -279,38 +353,63 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                     memory = min(memory, max(0, int(maximum) - int(Path('/sys/fs/cgroup/memory.current').read_text())))
             except (OSError, ValueError):
                 pass
-            workers = min(jobs, len(pending), max(1, memory // max(256 * 1024**2, X.nbytes * 12))) if parallel_trials else 1
+            workers = (
+                min(jobs, len(pending), max(1, memory // max(256 * 1024**2, X.nbytes * 12))) if parallel_trials else 1
+            )
             if type(model) is GradientBoostingClassifier and workers > 1:
                 stage_config = hpo_owner_config(performance_config, exclusive=True)
                 capacity = hpo_stage_capacity(model, X, len(dataset.identity['classes']), stage_config)
                 if capacity > 1:
-                    progress(f'{prefix}: choosing one GB trial; admitted stage workers={capacity}, '
-                             f'previous trial-worker cap={workers}')
+                    progress(
+                        f'{prefix}: choosing one GB trial; admitted stage workers={capacity}, '
+                        f'previous trial-worker cap={workers}'
+                    )
                     workers = 1
             inner_jobs = 1 if workers > 1 else jobs
             execution_config = hpo_owner_config(performance_config, exclusive=workers == 1)
-            progress(f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available memory={memory // 1024**2} MiB')
+            progress(
+                f'{prefix}: trial workers={workers}, estimator jobs={inner_jobs}, available'
+                f' memory={memory // 1024**2} MiB'
+            )
             sequence_metadata = dataset.sequence_metadata.iloc[dataset.sample] if sequence_mode else None
             sequence_classes = np.arange(len(dataset.identity['classes'])) if sequence_mode else None
+
             def evaluate(i):
-                return evaluate_trial(X, y, dataset.folds, representation, model, combinations[i], metric_fn,
-                                      linear_substitution, svm_max_iter, inner_jobs,
-                                      lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'),
-                                      performance_config=execution_config, metric_uses_config=metric_uses_config,
-                                      sequence_metadata=sequence_metadata, sequence_classes=sequence_classes)
+                return evaluate_trial(
+                    X,
+                    y,
+                    dataset.folds,
+                    representation,
+                    model,
+                    combinations[i],
+                    metric_fn,
+                    linear_substitution,
+                    svm_max_iter,
+                    inner_jobs,
+                    lambda msg: progress(f'{prefix} trial {i+1}/{len(combinations)} {msg}'),
+                    performance_config=execution_config,
+                    metric_uses_config=metric_uses_config,
+                    sequence_metadata=sequence_metadata,
+                    sequence_classes=sequence_classes,
+                )
+
             def persist(i, record):
-                record.update(experiment=experiment, index=i, params=jsonable(combinations[i]),
-                              Hardware=hardware)
+                record.update(experiment=experiment, index=i, params=jsonable(combinations[i]), Hardware=hardware)
                 write_json(cache / f'{i:06d}.json', record)
                 trials[i] = record
                 elapsed = time.monotonic() - start
                 snapshot = format_count_progress(
-                    len(trials), len(combinations), elapsed=elapsed,
-                    recovered=recovered_count, unit='trials')
-                progress(f'{prefix}: durable {len(trials)}/{len(combinations)} trials, '
-                         f'elapsed={elapsed:.1f}s | [HPO][PROGRESS] {snapshot}')
-                emit_progress(progress_callback, SearchProgress(
-                    'durable', len(trials), len(combinations), time.monotonic() - start))
+                    len(trials), len(combinations), elapsed=elapsed, recovered=recovered_count, unit='trials'
+                )
+                progress(
+                    f'{prefix}: durable {len(trials)}/{len(combinations)} trials, '
+                    f'elapsed={elapsed:.1f}s | [HPO][PROGRESS] {snapshot}'
+                )
+                emit_progress(
+                    progress_callback,
+                    SearchProgress('durable', len(trials), len(combinations), time.monotonic() - start),
+                )
+
             # A failed trial is not completion. Parallel successes are persisted even if another fails.
             failures = []
             with threadpool_limits(limits=1):
@@ -338,12 +437,20 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
         valid_export = False
         if skip_existing and manifest.exists() and bundle.exists():
             meta = json.loads(manifest.read_text())
-            valid_export = (meta.get('experiment') == experiment and meta.get('winner') == winner and
-                            meta.get('bundle_sha256') == file_digest(bundle) and meta.get('identity') == identity)
+            valid_export = (
+                meta.get('experiment') == experiment
+                and meta.get('winner') == winner
+                and meta.get('bundle_sha256') == file_digest(bundle)
+                and meta.get('identity') == identity
+            )
         phase = 'Reusing verified model export' if valid_export else 'Refitting winning model'
         progress(f'[HPO] {prefix} | Phase: {phase} | Trials saved: {len(trials)}/{len(combinations)}')
-        emit_progress(progress_callback, SearchProgress(
-            'reuse' if valid_export else 'refit', len(trials), len(combinations), time.monotonic() - start))
+        emit_progress(
+            progress_callback,
+            SearchProgress(
+                'reuse' if valid_export else 'refit', len(trials), len(combinations), time.monotonic() - start
+            ),
+        )
         if not valid_export:
             X_train = dataset.X.iloc[dataset.train].loc[:, list(representation.inputs)]
             estimator = make_estimator(model, combinations[winner], linear_substitution, svm_max_iter, jobs)
@@ -353,36 +460,82 @@ def run_search(dataset, representation, model_name, model, combinations, metric_
                     from classifiers.lstm_hpo import fit_sequence_pipeline
 
                     evidence = fit_sequence_pipeline(
-                        pipeline, X_train, dataset.y[dataset.train],
-                        dataset.sequence_metadata.iloc[dataset.train], np.arange(len(dataset.identity['classes'])),
+                        pipeline,
+                        X_train,
+                        dataset.y[dataset.train],
+                        dataset.sequence_metadata.iloc[dataset.train],
+                        np.arange(len(dataset.identity['classes'])),
                     )
                 else:
-                    fit_pipeline(pipeline, X_train, dataset.y[dataset.train],
-                                 hpo_owner_config(performance_config, exclusive=True))
-            artifact = {'pipeline': pipeline, 'input_features': list(representation.inputs),
-                        'output_features': list(representation.outputs), 'classes': dataset.identity['classes'],
-                        'identity': identity, 'experiment': experiment}
+                    fit_pipeline(
+                        pipeline,
+                        X_train,
+                        dataset.y[dataset.train],
+                        hpo_owner_config(performance_config, exclusive=True),
+                    )
+            artifact = {
+                'pipeline': pipeline,
+                'input_features': list(representation.inputs),
+                'output_features': list(representation.outputs),
+                'classes': dataset.identity['classes'],
+                'identity': identity,
+                'experiment': experiment,
+            }
             if sequence_mode:
                 artifact.update(sequence_metadata_mode=dataset.sequence_metadata_mode, sequence_evidence=evidence)
             atomic_write(bundle, lambda temp: joblib.dump(artifact, temp, compress=3))
-            write_json(manifest, {'experiment': experiment, 'identity': identity, 'winner': winner,
-                                  'bundle_sha256': file_digest(bundle)})
+            write_json(
+                manifest,
+                {
+                    'experiment': experiment,
+                    'identity': identity,
+                    'winner': winner,
+                    'bundle_sha256': file_digest(bundle),
+                },
+            )
         metrics = best['metrics']
-        row = {'dataset_name': dataset_name, 'dataset_path': str(dataset.path.parent), 'base_csv': dataset.path.name,
-               'model': model_name, 'best_params': canonical(best['params']), 'best_cv_f1_score': metrics['f1_score'],
-               'n_features': len(representation.outputs), 'feature_selection_method': LABELS[representation.strategy],
-               'dataset': dataset.path.name, 'elapsed_time_s': best['elapsed'], 'total_trial_elapsed_s': sum(t['elapsed'] for t in trials.values()),
-               'best_trial_elapsed_s': best['elapsed'], 'strategy': representation.strategy, 'requested_strategy': representation.strategy,
-               'ordered_features': canonical(list(representation.outputs)), 'input_features': canonical(list(representation.inputs)),
-               'feature_set_identity': digest({'dataset': dataset.identity, 'representation': representation.identity()}),
-               'experiment_id': experiment, 'identity_version': VERSION, 'experiment_identity': canonical(identity),
-               'dataset_scope': dataset.identity['scope'], 'source_sha256': dataset.identity['source_sha256'],
-               'cv_protocol': identity['sequence']['protocol'] if sequence_mode else PROTOCOL, 'n_trials': len(trials), 'n_samples_train': len(dataset.train),
-               'n_samples_test': len(dataset.test), 'n_samples_cv': len(dataset.sample),
-               'Hardware': best.get('Hardware')}
-        for output, key in [('accuracy','accuracy'),('precision','precision'),('recall','recall'),('fpr','false_positive_rate'),
-                            ('fnr','false_negative_rate'),('tpr','true_positive_rate'),('tnr','true_negative_rate'),
-                            ('matthews_corrcoef','matthews_corrcoef'),('roc_auc_score','roc_auc_score'),('cohen_kappa','cohen_kappa')]:
+        row = {
+            'dataset_name': dataset_name,
+            'dataset_path': str(dataset.path.parent),
+            'base_csv': dataset.path.name,
+            'model': model_name,
+            'best_params': canonical(best['params']),
+            'best_cv_f1_score': metrics['f1_score'],
+            'n_features': len(representation.outputs),
+            'feature_selection_method': LABELS[representation.strategy],
+            'dataset': dataset.path.name,
+            'elapsed_time_s': best['elapsed'],
+            'total_trial_elapsed_s': sum(t['elapsed'] for t in trials.values()),
+            'best_trial_elapsed_s': best['elapsed'],
+            'strategy': representation.strategy,
+            'requested_strategy': representation.strategy,
+            'ordered_features': canonical(list(representation.outputs)),
+            'input_features': canonical(list(representation.inputs)),
+            'feature_set_identity': digest({'dataset': dataset.identity, 'representation': representation.identity()}),
+            'experiment_id': experiment,
+            'identity_version': VERSION,
+            'experiment_identity': canonical(identity),
+            'dataset_scope': dataset.identity['scope'],
+            'source_sha256': dataset.identity['source_sha256'],
+            'cv_protocol': identity['sequence']['protocol'] if sequence_mode else PROTOCOL,
+            'n_trials': len(trials),
+            'n_samples_train': len(dataset.train),
+            'n_samples_test': len(dataset.test),
+            'n_samples_cv': len(dataset.sample),
+            'Hardware': best.get('Hardware'),
+        }
+        for output, key in [
+            ('accuracy', 'accuracy'),
+            ('precision', 'precision'),
+            ('recall', 'recall'),
+            ('fpr', 'false_positive_rate'),
+            ('fnr', 'false_negative_rate'),
+            ('tpr', 'true_positive_rate'),
+            ('tnr', 'true_negative_rate'),
+            ('matthews_corrcoef', 'matthews_corrcoef'),
+            ('roc_auc_score', 'roc_auc_score'),
+            ('cohen_kappa', 'cohen_kappa'),
+        ]:
             row[output] = metrics.get(key)
         upsert_results(results_path, row)
         progress(f'{prefix}: complete, winner={winner+1}, F1={metrics["f1_score"]:.6f}')
@@ -398,8 +551,7 @@ def upsert_results(path, row):
             if row.get('Hardware') is None and {'Hardware', 'best_params'}.issubset(old.columns):
                 # Legacy trials lack hardware evidence; retain a previously recorded
                 # label for the same winning parameters instead of inventing a host.
-                matching = old[(old.experiment_id == row['experiment_id']) &
-                               (old.best_params == row['best_params'])]
+                matching = old[(old.experiment_id == row['experiment_id']) & (old.best_params == row['best_params'])]
                 recorded = {value for value in matching.Hardware if value.strip()}
                 if len(recorded) == 1:
                     row['Hardware'] = recorded.pop()
@@ -428,6 +580,7 @@ def predict_raw(bundle, frame, *, labels=None):
 
         return predict_sequence_raw(bundle, frame, labels=labels)
     from utils.hpo_features import sanitize
+
     frame = frame.copy()
     frame.columns = [sanitize(c) for c in frame.columns]
     if frame.columns.duplicated().any():

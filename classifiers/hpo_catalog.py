@@ -1,4 +1,5 @@
 """Opt-in HPO models and explicit, validated search-grid overrides."""
+
 from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
@@ -8,7 +9,7 @@ from classifiers.catalog import MODULES, module_for
 # New families are never added to the existing default nine-model HPO schedule.
 NEURAL_NAMES = ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
 OPTIONAL_NAMES = (*NEURAL_NAMES, "Extra Trees", "Decision Tree")
-DEFAULT_OPTIONAL_GRIDS = {
+DEFAULT_OPTIONAL_GRIDS: dict[str, dict[str, list[int | float | None]]] = {
     **{name: {"learning_rate": [0.0001, 0.001]} for name in NEURAL_NAMES},
     "Extra Trees": {"n_estimators": [50, 100, 200], "max_depth": [None, 10, 20]},
     "Decision Tree": {"max_depth": [None, 10, 20], "min_samples_leaf": [1, 2, 4]},
@@ -16,18 +17,32 @@ DEFAULT_OPTIONAL_GRIDS = {
 # Device/backend and randomness are experiment-level controls, not trial choices.
 # A trial changing them would invalidate the software/device identity contract.
 _FIXED_NEURAL_PARAMETERS = {
-    "device", "allow_device_fallback", "random_state", "torch_threads",
-    "data_loader_workers", "mixed_precision", "prediction_batch_size",
+    "device",
+    "allow_device_fallback",
+    "random_state",
+    "torch_threads",
+    "data_loader_workers",
+    "mixed_precision",
+    "prediction_batch_size",
 }
 
 
 _FIXED_SEQUENCE_PARAMETERS = {
-    "chronological_field", "group_fields", "trusted_sequence_input",
-    "sequence_source_row_count", "discarded_prefix_rows", "mixed_label_windows",
-    "skipped_groups", "label_strategy", "incomplete_window_policy",
+    "chronological_field",
+    "group_fields",
+    "trusted_sequence_input",
+    "sequence_source_row_count",
+    "discarded_prefix_rows",
+    "mixed_label_windows",
+    "skipped_groups",
+    "label_strategy",
+    "incomplete_window_policy",
     # A trial must not change which window targets are scored or early-stop rows.
-    "sequence_length", "sequence_stride", "minimum_group_length",
-    "mixed_label_window_policy", "validation_fraction",
+    "sequence_length",
+    "sequence_stride",
+    "minimum_group_length",
+    "mixed_label_window_policy",
+    "validation_fraction",
 }
 
 
@@ -43,9 +58,12 @@ def grid_override(name: str, estimator: Any, default: dict, config: dict) -> dic
         raise ValueError(f"{name}: search grid must be a nonempty mapping")
     allowed = estimator.get_params(deep=False)
     for key, values in grid.items():
-        if (key not in allowed or key == "n_jobs"
-                or (name in NEURAL_NAMES and key in _FIXED_NEURAL_PARAMETERS)
-                or (name == "LSTM" and key in _FIXED_SEQUENCE_PARAMETERS)):
+        if (
+            key not in allowed
+            or key == "n_jobs"
+            or (name in NEURAL_NAMES and key in _FIXED_NEURAL_PARAMETERS)
+            or (name == "LSTM" and key in _FIXED_SEQUENCE_PARAMETERS)
+        ):
             raise ValueError(f"{name}: unsupported search parameter {key!r}")
         if not isinstance(values, (list, tuple)) or not values:
             raise ValueError(f"{name}: search parameter {key!r} needs a nonempty list")

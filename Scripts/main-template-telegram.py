@@ -45,9 +45,11 @@ Assumptions & Notes:
     - <Mention platform or OS-specific notes — e.g., sound disabled on Windows.>
     - <Note on output structure or reusability.>
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -62,7 +64,11 @@ import telegram_bot as telegram_module  # For setting Telegram prefix and device
 from colorama import Style  # For coloring the terminal
 from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
 from pathlib import Path  # For handling file paths
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message  # For sending progress messages to Telegram
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+)  # For sending progress messages to Telegram
 
 
 # Macros:
@@ -83,7 +89,9 @@ VERBOSE = False  # Set to True to output verbose messages
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -135,10 +143,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -154,10 +171,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -178,9 +202,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -189,20 +220,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -216,11 +257,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -262,15 +311,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -288,9 +345,12 @@ def verify_dot_env_file():
     """
 
     env_path = Path(__file__).parent / ".env"  # Path to the .env file
-    
+
     if not verify_filepath_exists(env_path):  # If the .env file does not exist
-        print(f"{BackgroundColors.CYAN}.env{BackgroundColors.YELLOW} file not found at {BackgroundColors.CYAN}{env_path}{BackgroundColors.YELLOW}.{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.CYAN}.env{BackgroundColors.YELLOW} file not found at"
+            f" {BackgroundColors.CYAN}{env_path}{BackgroundColors.YELLOW}.{Style.RESET_ALL}"
+        )
         return False  # Return False
 
     return True  # Return True if the .env file exists
@@ -302,7 +362,7 @@ def setup_telegram_bot():
 
     :return: None
     """
-    
+
     verbose_output(
         f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
     )  # Output the verbose message
@@ -323,11 +383,11 @@ def setup_telegram_bot():
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     if obj is None:  # None can't be converted
         return None  # Signal failure to convert
     if isinstance(obj, (int, float)):  # Already numeric (seconds or timestamp)
@@ -415,11 +475,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -432,24 +495,36 @@ def main():
     """
 
     print(
-        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Main Template Python{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}Main Template Python{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
         end="\n\n",
     )  # Output the welcome message
     start_time = datetime.datetime.now()  # Get the start time of the program
-    
+
     # Implement logic here
 
-    send_telegram_message(TELEGRAM_BOT, [f"Starting the Main Template Python program at {start_time.strftime('%d/%m/%Y - %H:%M:%S')}"])  # Send start message to Telegram
+    send_telegram_message(
+        TELEGRAM_BOT, [f"Starting the Main Template Python program at {start_time.strftime('%d/%m/%Y - %H:%M:%S')}"]
+    )  # Send start message to Telegram
 
     finish_time = datetime.datetime.now()  # Get the finish time of the program
     print(
-        f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Start time:"
+        f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time:"
+        f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+        f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
     )  # Output the start and finish times
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
     )  # Output the end of the program message
-    
-    send_telegram_message(TELEGRAM_BOT, [f"Finished the Main Template Python program at {finish_time.strftime('%d/%m/%Y - %H:%M:%S')} with execution time {calculate_execution_time(start_time, finish_time)}"])  # Send finish message to Telegram
+
+    send_telegram_message(
+        TELEGRAM_BOT,
+        [
+            f"Finished the Main Template Python program at {finish_time.strftime('%d/%m/%Y - %H:%M:%S')} with execution"
+            f" time {calculate_execution_time(start_time, finish_time)}"
+        ],
+    )  # Send finish message to Telegram
 
     (
         atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None

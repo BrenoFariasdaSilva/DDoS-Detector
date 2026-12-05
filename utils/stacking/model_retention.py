@@ -71,7 +71,9 @@ def acquire_model_retention_session_lock(
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock = open(lock_path, "a+", encoding="utf-8")
     try:
-        _runtime.fcntl.flock(lock.fileno(), (_runtime.fcntl.LOCK_EX if exclusive else _runtime.fcntl.LOCK_SH) | _runtime.fcntl.LOCK_NB)
+        _runtime.fcntl.flock(
+            lock.fileno(), (_runtime.fcntl.LOCK_EX if exclusive else _runtime.fcntl.LOCK_SH) | _runtime.fcntl.LOCK_NB
+        )
         return lock
     except BaseException:
         lock.close()
@@ -91,14 +93,24 @@ def validate_retirement_matrix_evidence(
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("canonical per-run confusion-matrix directory unavailable")
     prefix = _runtime.build_confusion_matrix_artifact_prefix(row)
-    paths = [directory / f"{prefix}-{suffix}" for suffix in ("confusion_matrix_raw.csv", "confusion_matrix_raw.png", "confusion_matrix_normalized_true.csv", "confusion_matrix_normalized_true.png")]
+    paths = [
+        directory / f"{prefix}-{suffix}"
+        for suffix in (
+            "confusion_matrix_raw.csv",
+            "confusion_matrix_raw.png",
+            "confusion_matrix_normalized_true.csv",
+            "confusion_matrix_normalized_true.png",
+        )
+    ]
     if any(path.is_symlink() or not path.is_file() for path in paths):
         raise ValueError("complete non-symlink confusion-matrix artifact set required")
     counts = _runtime.load_validated_confusion_matrix_counts(paths[0], class_names)
     if int(counts.sum()) != row.get("n_samples_test"):
         raise ValueError("confusion-matrix sample count differs from the saved result")
     support = counts.sum(axis=1, keepdims=True)
-    normalized = _runtime.np.divide(counts.astype(float), support, out=_runtime.np.zeros_like(counts, dtype=float), where=support != 0)
+    normalized = _runtime.np.divide(
+        counts.astype(float), support, out=_runtime.np.zeros_like(counts, dtype=float), where=support != 0
+    )
     if not _runtime.confusion_matrix_artifact_set_is_current(directory, prefix, counts, normalized, class_names):
         raise ValueError("confusion-matrix artifacts are incomplete or inconsistent")
     macro, per_class, fingerprint = _runtime.load_confusion_matrix_recovery(paths[0], class_names)
@@ -111,7 +123,13 @@ def validate_retirement_matrix_evidence(
     if not isinstance(saved_per_class, list) or len(saved_per_class) != len(derived_per_class):
         raise ValueError("per-class F1 is missing or inconsistent")
     for saved, derived in zip(saved_per_class, derived_per_class):
-        if not isinstance(saved, dict) or str(saved.get("class_label")) != str(derived["class_label"]) or not _runtime.math.isclose(float(saved["f1_score"]), float(derived["f1_score"]), rel_tol=1e-12, abs_tol=1e-12):
+        if (
+            not isinstance(saved, dict)
+            or str(saved.get("class_label")) != str(derived["class_label"])
+            or not _runtime.math.isclose(
+                float(saved["f1_score"]), float(derived["f1_score"]), rel_tol=1e-12, abs_tol=1e-12
+            )
+        ):
             raise ValueError("per-class F1 is inconsistent")
 
 
@@ -139,36 +157,54 @@ def validate_retirement_context(
             # Worker artifacts hash additional synthetic and split provenance.
             for key in ("experiment_mode", "augmentation_ratio", "synthetic_source_files", "original_split_identity"):
                 context[key] = metadata[key]
-            if context["experiment_mode"] != mode or context["augmentation_ratio"] != ratio or context["training_data"] != "original_training_plus_synthetic" or not context["synthetic_source_files"] or not context["original_split_identity"]:
+            if (
+                context["experiment_mode"] != mode
+                or context["augmentation_ratio"] != ratio
+                or context["training_data"] != "original_training_plus_synthetic"
+                or not context["synthetic_source_files"]
+                or not context["original_split_identity"]
+            ):
                 raise ValueError("worker augmented provenance is incomplete or differs")
             if context["feature_set"] != feature_slot.rsplit(" - TrainAugmented@", 1)[0]:
                 raise ValueError("worker feature identity differs")
-        elif context.get("artifact_type") == "stacking_original_trained_classifier" and context.get("training_data") == "original_only":
+        elif (
+            context.get("artifact_type") == "stacking_original_trained_classifier"
+            and context.get("training_data") == "original_only"
+        ):
             # The supplied sequential implementation uses a legacy baseline-shaped
             # context with a ratio suffix. Require that exact historical convention.
             if context.get("feature_set") != feature_slot:
                 raise ValueError("sequential augmented feature/ratio identity differs")
         else:
             raise ValueError("unknown augmented classifier artifact format")
-        hp = {"Default Hyperparameters": "default", "Optimized Hyperparameters": "optimized"}.get(row["hyperparameter_mode"])
+        hp = {"Default Hyperparameters": "default", "Optimized Hyperparameters": "optimized"}.get(
+            row["hyperparameter_mode"]
+        )
         params = _runtime.normalize_artifact_identity_value(row.get("hyperparameters"))
         if not isinstance(params, dict):
             raise ValueError("missing effective model parameters")
         params = dict(params)
         params.pop("effective_training_configuration", None)
-        if (context.get("schema_version") != 1 or context.get("dataset_path") != str(_runtime.Path(reference).resolve())
-                or context.get("execution_mode") != row.get("execution_mode")
-                or context.get("experiment_run") != row.get("experiment_run")
-                or context.get("model_name") != row.get("model_name")
-                or context.get("model_class", "").rsplit(".", 1)[-1] != row.get("model")
-                or context.get("hyperparameter_mode") != hp or hp is None
-                or context.get("model_params") != _runtime.normalize_metadata_for_json(params)
-                or context.get("model_feature_names") != _runtime.parse_historical_feature_names(row)
-                or context.get("attack_types") != _runtime.normalize_artifact_identity_value(row.get("attack_types_combined"))):
+        if (
+            context.get("schema_version") != 1
+            or context.get("dataset_path") != str(_runtime.Path(reference).resolve())
+            or context.get("execution_mode") != row.get("execution_mode")
+            or context.get("experiment_run") != row.get("experiment_run")
+            or context.get("model_name") != row.get("model_name")
+            or context.get("model_class", "").rsplit(".", 1)[-1] != row.get("model")
+            or context.get("hyperparameter_mode") != hp
+            or hp is None
+            or context.get("model_params") != _runtime.normalize_metadata_for_json(params)
+            or context.get("model_feature_names") != _runtime.parse_historical_feature_names(row)
+            or context.get("attack_types")
+            != _runtime.normalize_artifact_identity_value(row.get("attack_types_combined"))
+        ):
             raise ValueError("augmented classifier provenance does not match the result")
         if row.get("execution_mode") not in ("combined_files", "separate_files"):
             raise ValueError("unsupported execution mode")
-        if row.get("classifier_type") != ("Stacking" if row.get("model_name") == "StackingClassifier" else "Individual"):
+        if row.get("classifier_type") != (
+            "Stacking" if row.get("model_name") == "StackingClassifier" else "Individual"
+        ):
             raise ValueError("classifier type differs")
         if len(context["model_feature_names"]) != row.get("n_features"):
             raise ValueError("model feature count differs")
@@ -179,27 +215,52 @@ def validate_retirement_context(
         for index, source in enumerate(source_entries):
             source_path = _runtime.Path(source["path"]).resolve(strict=True)
             stat = source_path.stat()
-            if source.get("index") != index or not source_path.is_file() or source.get("size") != stat.st_size or source.get("mtime_ns") != stat.st_mtime_ns:
+            if (
+                source.get("index") != index
+                or not source_path.is_file()
+                or source.get("size") != stat.st_size
+                or source.get("mtime_ns") != stat.st_mtime_ns
+            ):
                 raise ValueError("original source provenance differs")
             resolved_reference = _runtime.Path(reference).resolve()
-            if (combined and resolved_reference not in source_path.parents) or (not combined and (len(source_entries) != 1 or source_path != resolved_reference)):
+            if (combined and resolved_reference not in source_path.parents) or (
+                not combined and (len(source_entries) != 1 or source_path != resolved_reference)
+            ):
                 raise ValueError("source path differs from the dataset reference")
         for source in context.get("synthetic_source_files", []):
             source_path = _runtime.Path(source["path"]).resolve(strict=True)
             stat = source_path.stat()
-            if not source_path.is_file() or source.get("size") != stat.st_size or source.get("mtime_ns") != stat.st_mtime_ns:
+            if (
+                not source_path.is_file()
+                or source.get("size") != stat.st_size
+                or source.get("mtime_ns") != stat.st_mtime_ns
+            ):
                 raise ValueError("synthetic source provenance differs")
         expected_source = f"TrainingAugmented@{int(ratio * 100)}%" + ("_CombinedFiles" if combined else "")
-        if row.get("dataset") != _runtime.resolve_canonical_dataset_identity(reference, combined) or row.get("data_source") != expected_source or not row.get("data_augmentation_enabled"):
+        if (
+            row.get("dataset") != _runtime.resolve_canonical_dataset_identity(reference, combined)
+            or row.get("data_source") != expected_source
+            or not row.get("data_augmentation_enabled")
+        ):
             raise ValueError("augmented result identity differs")
     else:
         raise ValueError("legacy or unsupported experiment may still share a model")
-    digest = _runtime.hashlib.sha256(_runtime.json.dumps(context, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
+    digest = _runtime.hashlib.sha256(
+        _runtime.json.dumps(context, sort_keys=True, allow_nan=False).encode("utf-8")
+    ).hexdigest()
     if metadata.get("artifact_identity") != digest:
         raise ValueError("artifact context digest differs")
-    dataset_name = _runtime.build_filename_safe_dataset_identity(_runtime.resolve_canonical_dataset_identity(reference, True)) if row["execution_mode"] == "combined_files" else _runtime.os.path.basename(_runtime.os.path.dirname(reference))
-    paths = _runtime.resolve_stacking_model_artifact_paths(dataset_name, reference, row["model_name"], feature_slot, context, config)
-    if _runtime.Path(paths["model_path"]).name != row.get("exported_model_filename") or metadata.get("model_artifact") != row.get("exported_model_filename"):
+    dataset_name = (
+        _runtime.build_filename_safe_dataset_identity(_runtime.resolve_canonical_dataset_identity(reference, True))
+        if row["execution_mode"] == "combined_files"
+        else _runtime.os.path.basename(_runtime.os.path.dirname(reference))
+    )
+    paths = _runtime.resolve_stacking_model_artifact_paths(
+        dataset_name, reference, row["model_name"], feature_slot, context, config
+    )
+    if _runtime.Path(paths["model_path"]).name != row.get("exported_model_filename") or metadata.get(
+        "model_artifact"
+    ) != row.get("exported_model_filename"):
         raise ValueError("model basename does not match the exact deterministic identity")
     return context, paths
 
@@ -219,10 +280,14 @@ def prune_completed_classifier_models(
     under a retired name and keep every CSV, backup, PCA and AutoML artifact.
     """
     if _runtime.completed_classifier_requires_retention(config, "original_only"):
-        raise ValueError("Pruning requires model retention, historical recovery, skip-train and explainability to be disabled")
+        raise ValueError(
+            "Pruning requires model retention, historical recovery, skip-train and explainability to be disabled"
+        )
     reference_path = _runtime.Path(reference).expanduser()
     resolved_reference = reference_path.resolve(strict=True)
-    reference = str(reference_path.absolute())  # Preserve cache identity's lexical path convention; provenance checks resolve separately.
+    reference = str(
+        reference_path.absolute()
+    )  # Preserve cache identity's lexical path convention; provenance checks resolve separately.
     if not (resolved_reference.is_dir() or resolved_reference.is_file()):
         raise ValueError("Pruning requires a dataset directory or source file")
     legacy_path = _runtime.get_cache_file_path(reference, config=config, experiment_run=1, legacy=True)
@@ -235,7 +300,7 @@ def prune_completed_classifier_models(
     summary = {"eligible": 0, "deleted": 0, "bytes": 0, "retained": 0}
     # Include every discovered primary/backup/legacy reference in the ambiguity
     # index. If any snapshot cannot be parsed, do not delete anything.
-    all_references = {}
+    all_references: dict[str, set[tuple[int, tuple]]] = {}
     verified_rows = []
     snapshots = {}
     for path, run, legacy in discovered:
@@ -253,12 +318,18 @@ def prune_completed_classifier_models(
     # from current cache snapshots. Treat those references as consumers too.
     final_config = _runtime.copy.deepcopy(config)
     if _runtime.Path(reference).is_dir():
-        final_config.setdefault("stacking", {})["results_filename"] = final_config.get("stacking", {}).get("combined_files_results_filename", "Stacking_Classifiers_CombinedFiles_Results.csv")
-    final_legacy = _runtime.get_stacking_results_file_path(reference, config=final_config, experiment_run=1, legacy=True)
+        final_config.setdefault("stacking", {})["results_filename"] = final_config.get("stacking", {}).get(
+            "combined_files_results_filename", "Stacking_Classifiers_CombinedFiles_Results.csv"
+        )
+    final_legacy = _runtime.get_stacking_results_file_path(
+        reference, config=final_config, experiment_run=1, legacy=True
+    )
     for final_path, run, _ in _runtime.discover_result_storage_files(str(final_legacy)):
         if final_path.is_symlink():
             raise ValueError(f"Refusing symlinked final result storage: {final_path}")
-        frame = _runtime.read_validated_final_results_file(str(final_path), config=final_config, expected_experiment_run=run)
+        frame = _runtime.read_validated_final_results_file(
+            str(final_path), config=final_config, expected_experiment_run=run
+        )
         if len(_runtime.pd.read_csv(final_path)) != len(frame):
             raise ValueError(f"Refusing ambiguous duplicate final result rows: {final_path}")
         for _, final_row in frame.iterrows():
@@ -285,16 +356,35 @@ def prune_completed_classifier_models(
             continue
         seen.add(filename)
         try:
-            if _runtime.Path(filename).name != filename or not filename.endswith("_model.joblib") or all_references.get(filename) != {(run, key)}:
+            if (
+                _runtime.Path(filename).name != filename
+                or not filename.endswith("_model.joblib")
+                or all_references.get(filename) != {(run, key)}
+            ):
                 raise ValueError("unsafe basename or shared/ambiguous result reference")
             _runtime.validate_cache_result_payload(row, config=config)
-            candidates = [directory / filename for directory in root.iterdir() if directory.is_dir() and (directory / filename).exists()] if root.is_dir() else []
+            candidates = (
+                [
+                    directory / filename
+                    for directory in root.iterdir()
+                    if directory.is_dir() and (directory / filename).exists()
+                ]
+                if root.is_dir()
+                else []
+            )
             if len(candidates) != 1:
                 raise ValueError("no unique existing classifier binary")
             model_path = candidates[0]
-            metadata_path = model_path.with_name(filename[:-len("_model.joblib")] + "_meta.json")
+            metadata_path = model_path.with_name(filename[: -len("_model.joblib")] + "_meta.json")
             retired_path = metadata_path.with_suffix(".retired.json")
-            if model_path.parent.is_symlink() or model_path.is_symlink() or metadata_path.is_symlink() or not model_path.is_file() or not metadata_path.is_file() or retired_path.is_symlink():
+            if (
+                model_path.parent.is_symlink()
+                or model_path.is_symlink()
+                or metadata_path.is_symlink()
+                or not model_path.is_file()
+                or not metadata_path.is_file()
+                or retired_path.is_symlink()
+            ):
                 raise ValueError("unsafe, incomplete or already retired artifact pair")
             # A model writer or loader also uses this exact directory lock.
             with _runtime.acquire_stacking_artifact_lock(str(model_path.parent / ".artifacts.lock"), exclusive=True):
@@ -302,10 +392,15 @@ def prune_completed_classifier_models(
                 if pending_path.exists() or pending_path.is_symlink():
                     raise ValueError("unresolved model export transaction")
                 metadata = _runtime.load_exact_artifact_json(metadata_path)
-                if retired_path.exists() and (not retired_path.is_file() or _runtime.load_exact_artifact_json(retired_path) != metadata):
+                if retired_path.exists() and (
+                    not retired_path.is_file() or _runtime.load_exact_artifact_json(retired_path) != metadata
+                ):
                     raise ValueError("existing retirement receipt differs from the current artifact")
                 context, paths = _runtime.validate_retirement_context(row, reference, metadata, config)
-                if _runtime.Path(paths["model_path"]) != model_path.resolve() or _runtime.Path(paths["metadata_path"]) != metadata_path.resolve():
+                if (
+                    _runtime.Path(paths["model_path"]) != model_path.resolve()
+                    or _runtime.Path(paths["metadata_path"]) != metadata_path.resolve()
+                ):
                     raise ValueError("artifact is outside its exact expected directory")
                 class_names = [str(label) for label in context["label_classes"]]
                 _runtime.validate_retirement_matrix_evidence(row, cache_directory, class_names)
@@ -331,11 +426,17 @@ def prune_completed_classifier_models(
         except Exception as exc:
             summary["retained"] += 1
             print(f"[MODEL PRUNE] Not fully retired: {filename}: {exc}")
-    print(f"[MODEL PRUNE] {'APPLY' if apply else 'PREVIEW'} | {summary['eligible']} eligible | {summary['deleted']} deleted | {summary['bytes'] / 1024**3:.3f} GiB {'released logically' if apply else 'eligible'} | {summary['retained']} candidate(s) not fully retired")
+    print(
+        f"[MODEL PRUNE] {'APPLY' if apply else 'PREVIEW'} | {summary['eligible']} eligible | {summary['deleted']}"
+        f" deleted | {summary['bytes'] / 1024**3:.3f} GiB {'released logically' if apply else 'eligible'} |"
+        f" {summary['retained']} candidate(s) not fully retired"
+    )
     return summary
 
 
-def completed_classifier_requires_retention(config: dict, experiment_mode: str, *, requires_model_artifact: bool = False) -> bool:
+def completed_classifier_requires_retention(
+    config: dict, experiment_mode: str, *, requires_model_artifact: bool = False
+) -> bool:
     """Fail closed for unknown modes or configured fitted-model consumers.
 
     The current grid fits each augmented ratio independently. Legacy augmented

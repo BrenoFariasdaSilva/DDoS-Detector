@@ -39,11 +39,7 @@ def wgangp_analyses(frame, raw=None):
                             )
                         )
         classes = raw.get("classes", [])
-        if (
-            isinstance(classes, list)
-            and classes
-            and all(isinstance(row, dict) and "class" in row for row in classes)
-        ):
+        if isinstance(classes, list) and classes and all(isinstance(row, dict) and "class" in row for row in classes):
             table = pd.DataFrame([scalar_fields(row) for row in classes])
             result.append(Analysis("Class quality and acceptance evidence", table))
             for metric in (
@@ -54,17 +50,14 @@ def wgangp_analyses(frame, raw=None):
                 "effective_correlation_difference_limit",
             ):
                 if metric in table:
-                    result.append(
-                        Analysis(f"Class quality — {metric}", table, "class", metric)
-                    )
+                    result.append(Analysis(f"Class quality — {metric}", table, "class", metric))
             quantiles = []
             for row in classes:
                 for feature in row.get("feature_quantiles", []):
                     if not isinstance(feature, dict):
                         continue
                     levels, reference, generated = (
-                        feature.get(key, [])
-                        for key in ("levels", "reference", "generated")
+                        feature.get(key, []) for key in ("levels", "reference", "generated")
                     )
                     if not (len(levels) == len(reference) == len(generated)):
                         continue
@@ -102,18 +95,12 @@ def wgangp_analyses(frame, raw=None):
                             "Persisted screening quantiles; not full distributions.",
                         )
                     )
-        result.append(
-            Analysis(
-                "Generation metadata and provenance", pd.DataFrame([scalar_fields(raw)])
-            )
-        )
+        result.append(Analysis("Generation metadata and provenance", pd.DataFrame([scalar_fields(raw)])))
     if {"generated_num_samples", "generated_time_s"}.issubset(frame.columns):
         data = frame.copy()
         count = pd.to_numeric(data.generated_num_samples, errors="coerce")
         seconds = pd.to_numeric(data.generated_time_s, errors="coerce")
-        data["samples_per_second"] = count.where(count >= 0) / seconds.where(
-            seconds > 0
-        )
+        data["samples_per_second"] = count.where(count >= 0) / seconds.where(seconds > 0)
         result.append(
             Analysis(
                 "Generation throughput",

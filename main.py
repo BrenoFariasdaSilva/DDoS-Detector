@@ -62,9 +62,11 @@ Outputs (summary):
     - Extended confusion matrix with detailed class metrics
     - Aggregated performance summaries by dataset and algorithm
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -80,7 +82,10 @@ from utils import runtime_timing
 from utils import run_metadata
 from utils import dataset_paths
 from utils import numeric_formatting
-from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
+from utils.table_images import (
+    preflight_table_images,
+    render_table_image,
+)  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import lightgbm as lgb  # For LightGBM model
 import numpy as np  # For numerical operations
@@ -110,7 +115,12 @@ from sklearn.neighbors import KNeighborsClassifier, NearestCentroid  # For k-nea
 from sklearn.neural_network import MLPClassifier  # For neural network model
 from sklearn.preprocessing import LabelEncoder, StandardScaler  # For preprocessing data
 from sklearn.svm import SVC  # For Support Vector Machine model
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For sending progress messages to Telegram
 from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from xgboost import XGBClassifier  # For XGBoost classifier
@@ -128,7 +138,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants
-OUTPUT_DIR = f"./Results"  # Directory to save results
+OUTPUT_DIR = "./Results"  # Directory to save results
 VERBOSE = False  # Set to True for verbose output
 SAMPLE_SIZE = None  # Set to an integer (e.g., 100000) to sample data for faster testing, None to use full dataset
 N_JOBS = -1  # Number of parallel jobs for GridSearchCV (-1 uses all processors)
@@ -144,7 +154,9 @@ DATASETS = {  # Dictionary containing dataset paths and feature files
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 runtime_logging.redirect_streams(logger, sys)
 
 # Constants
@@ -170,7 +182,7 @@ def verbose_output(true_string="", false_string=""):
     :param false_string: The string to be outputted if the VERBOSE constant is set to False.
     :return: None.
     """
-    
+
     try:
         runtime_logging.emit_verbose(VERBOSE, true_string, false_string, print)
     except Exception as e:
@@ -185,7 +197,7 @@ def verify_dot_env_file():
 
     :return: True if the .env file exists, False otherwise.
     """
-    
+
     try:
         return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:
@@ -200,7 +212,7 @@ def setup_telegram_bot():
 
     :return: None.
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
@@ -212,9 +224,13 @@ def setup_telegram_bot():
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -232,8 +248,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -246,8 +266,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -262,8 +284,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -278,14 +303,15 @@ def get_features_from_file(file_path, start_line_keyword="Best Feature Subset us
 
     :param file_path: Path to the feature results file
     :param start_line_keyword: String that indicates where to start collecting features
-                                                                            e.g., "Best Feature Subset using Genetic Algorithm"
-                                                                                            "Best Feature Subset using Recursive Feature Elimination"
+            e.g., "Best Feature Subset using Genetic Algorithm"
+            "Best Feature Subset using Recursive Feature Elimination"
     :return: List of feature names
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Extracting features from file: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Extracting features from file:"
+            f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         features = []  # List to store feature names
@@ -326,10 +352,11 @@ def detect_label_column(columns, common_names=None):
     :param common_names: List of common label column names (optional)
     :return: The detected label column name or None if not found
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Detecting label column from the provided columns: {BackgroundColors.CYAN}{columns}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Detecting label column from the provided columns:"
+            f" {BackgroundColors.CYAN}{columns}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         if common_names is None:  # If common_names is not provided, use a default list
@@ -353,12 +380,13 @@ def detect_label_column(columns, common_names=None):
 
 def load_arff_file_safely(path):
     """
-    Loads an ARFF file with preprocessing to sanitize nominal attribute definitions by removing extra spaces inside curly braces (e.g., { 'A', 'B' } → {'A','B'}).
+    Loads an ARFF file with preprocessing to sanitize nominal attribute definitions by removing extra spaces inside
+    curly braces (e.g., { 'A', 'B' } → {'A','B'}).
 
     :param path: Path to the ARFF file
     :return: Dictionary parsed from ARFF content
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Loading ARFF file: {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
@@ -373,7 +401,9 @@ def load_arff_file_safely(path):
                 "@attribute" in line and "{" in line and "}" in line
             ):  # If the line contains an attribute definition with braces
                 before_brace, brace_content = line.split("{", 1)  # Split the line into parts before the first brace
-                values, after_brace = brace_content.split("}", 1)  # Split the line into parts before and after the braces
+                values, after_brace = brace_content.split(
+                    "}", 1
+                )  # Split the line into parts before and after the braces
                 values = ",".join([v.strip() for v in values.split(",")])  # Remove spaces around values
                 line = f"{before_brace}{{{values}}}{after_brace}"  # Reconstruct the line with cleaned values
 
@@ -396,7 +426,7 @@ def load_file(file_path):
     :param file_path: Path to the file
     :return: DataFrame with loaded data
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Loading file: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
@@ -406,7 +436,8 @@ def load_file(file_path):
 
         if ext == "arff":  # ARFF file
             verbose_output(
-                f"{BackgroundColors.GREEN}Loading data from ARFF file: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Loading data from ARFF file:"
+                f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
             )
             arff_data = load_arff_file_safely(file_path)  # Load ARFF data using safe loader
             df = pd.DataFrame(
@@ -414,7 +445,8 @@ def load_file(file_path):
             )  # Create DataFrame with correct column names
         elif ext in ["csv", "txt"]:  # CSV or TXT
             verbose_output(
-                f"{BackgroundColors.GREEN}Loading data from CSV/TXT file: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Loading data from CSV/TXT file:"
+                f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
             )
             df = pd.read_csv(
                 file_path, low_memory=False
@@ -422,7 +454,8 @@ def load_file(file_path):
             df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
         elif ext == "parquet":  # Parquet file
             verbose_output(
-                f"{BackgroundColors.GREEN}Loading data from Parquet file: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Loading data from Parquet file:"
+                f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
             )
             df = pd.read_parquet(file_path)  # Load Parquet file into DataFrame
         else:  # Unsupported file extension
@@ -446,7 +479,7 @@ def load_and_prepare_data(training_data_path=None, testing_data_path=None):
     :param testing_data_path: Path to the testing file
     :return: Tuple (train_df, test_df, split_required)
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Loading and preparing data...{Style.RESET_ALL}"
@@ -454,7 +487,8 @@ def load_and_prepare_data(training_data_path=None, testing_data_path=None):
 
         if training_data_path is None or testing_data_path is None:  # If either path is missing
             raise ValueError(
-                f"{BackgroundColors.RED}Both training_data_path and testing_data_path must be provided.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Both training_data_path and testing_data_path must be"
+                f" provided.{Style.RESET_ALL}"
             )
 
         split_required = os.path.abspath(training_data_path) == os.path.abspath(
@@ -463,13 +497,17 @@ def load_and_prepare_data(training_data_path=None, testing_data_path=None):
 
         if split_required:  # If the same file is used for both training and testing
             verbose_output(
-                f"{BackgroundColors.GREEN}The same file was provided for training and testing: {BackgroundColors.CYAN}{training_data_path}{BackgroundColors.GREEN}. Performing automatic split into training and testing sets.{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}The same file was provided for training and testing:"
+                f" {BackgroundColors.CYAN}{training_data_path}{BackgroundColors.GREEN}. Performing automatic split into"
+                f" training and testing sets.{Style.RESET_ALL}"
             )
 
         train_df = load_file(training_data_path)  # Load training file
         test_df = None if split_required else load_file(testing_data_path)  # Load testing file only if different
 
-        if SAMPLE_SIZE is not None and len(train_df) > SAMPLE_SIZE:  # If SAMPLE_SIZE is set and training data exceeds it
+        if (
+            SAMPLE_SIZE is not None and len(train_df) > SAMPLE_SIZE
+        ):  # If SAMPLE_SIZE is set and training data exceeds it
             train_df = train_df.sample(n=SAMPLE_SIZE, random_state=42)  # Sample training data
             if test_df is not None and len(test_df) > SAMPLE_SIZE:  # If testing data exists and exceeds SAMPLE_SIZE
                 test_df = test_df.sample(n=SAMPLE_SIZE, random_state=42)  # Sample testing data
@@ -494,7 +532,9 @@ def resolve_and_validate_label_column(df, label_col):
         if label_col is None:  # If label_col is not provided, attempt to detect it automatically
             label_col = detect_label_column(df.columns)  # Detect label column from available column names
             if label_col is None:  # If auto-detection also returned None
-                raise ValueError(f"{BackgroundColors.RED}No label column detected in the DataFrame.{Style.RESET_ALL}")  # Raise with descriptive message
+                raise ValueError(
+                    f"{BackgroundColors.RED}No label column detected in the DataFrame.{Style.RESET_ALL}"
+                )  # Raise with descriptive message
 
         return label_col  # Return validated label column name
     except Exception as e:
@@ -519,7 +559,9 @@ def drop_non_feature_columns(X):
             "Destination IP",
             "Timestamp",
         ]  # Known non-feature metadata and identifier column names
-        cols_to_drop = [col for col in non_feature_cols if col in X.columns]  # Identify which non-feature columns are present
+        cols_to_drop = [
+            col for col in non_feature_cols if col in X.columns
+        ]  # Identify which non-feature columns are present
 
         if cols_to_drop:  # If any non-feature columns were found
             X = X.drop(columns=cols_to_drop)  # Drop only the detected non-feature columns
@@ -544,13 +586,18 @@ def apply_selected_features_filter(X, selected_features):
         if selected_features is None:  # If no selected features specified, return unmodified
             return X  # Return X unchanged when no feature subset is requested
 
-        missing_features = [f for f in selected_features if f not in X.columns]  # Identify features in selection but absent from X
+        missing_features = [
+            f for f in selected_features if f not in X.columns
+        ]  # Identify features in selection but absent from X
 
         if missing_features:  # If any requested features are not found in the DataFrame
             print(
-                f"{BackgroundColors.RED}Warning: {len(missing_features)} features from selection file not found in dataset{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Warning: {len(missing_features)} features from selection file not found in"
+                f" dataset{Style.RESET_ALL}"
             )  # Warn about missing features count
-            print(f"{BackgroundColors.RED}Missing features: {missing_features}{Style.RESET_ALL}")  # Print missing feature names
+            print(
+                f"{BackgroundColors.RED}Missing features: {missing_features}{Style.RESET_ALL}"
+            )  # Print missing feature names
             raise ValueError(
                 f"{BackgroundColors.RED}Some selected features not found in the DataFrame!{Style.RESET_ALL}"
             )  # Raise when selected features are absent from the dataset
@@ -558,7 +605,9 @@ def apply_selected_features_filter(X, selected_features):
         existing_features = [f for f in selected_features if f in X.columns]  # Keep only features present in X
 
         if not existing_features:  # If the filtered list is empty after intersection
-            raise ValueError(f"{BackgroundColors.RED}No selected features found in the DataFrame!{Style.RESET_ALL}")  # Raise when no usable features survive
+            raise ValueError(
+                f"{BackgroundColors.RED}No selected features found in the DataFrame!{Style.RESET_ALL}"
+            )  # Raise when no usable features survive
 
         return X[existing_features]  # Return DataFrame restricted to existing selected features
     except Exception as e:
@@ -584,7 +633,8 @@ def clean_invalid_feature_values(X, y):
 
         if rows_dropped > 0:  # If any rows were removed during cleaning
             verbose_output(
-                f"{BackgroundColors.YELLOW}Warning: Dropped {rows_dropped} rows due to NaN/inf values in features.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Dropped {rows_dropped} rows due to NaN/inf values in"
+                f" features.{Style.RESET_ALL}"
             )  # Warn about data loss from NaN/inf removal
 
         y = y.loc[X.index]  # Realign labels to match the surviving feature rows
@@ -660,17 +710,23 @@ def preprocess_features(df, label_col=None, ref_columns=None, scaler=None, label
     :param selected_features: List of selected features to keep (optional)
     :return: Tuple (X_scaled, y, feature_names, X_encoded, scaler, label_encoder)
     """
-    
+
     try:
-        verbose_output(f"{BackgroundColors.GREEN}Preprocessing features and labels...{Style.RESET_ALL}")  # Log preprocessing start
         verbose_output(
-            f"\t{BackgroundColors.GREEN}Label Column: {BackgroundColors.CYAN}{label_col}{BackgroundColors.GREEN}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Preprocessing features and labels...{Style.RESET_ALL}"
+        )  # Log preprocessing start
+        verbose_output(
+            f"\t{BackgroundColors.GREEN}Label Column:"
+            f" {BackgroundColors.CYAN}{label_col}{BackgroundColors.GREEN}{Style.RESET_ALL}"
         )  # Log label column name
         verbose_output(
-            f"\t{BackgroundColors.GREEN}Dataframe Shape: {BackgroundColors.CYAN}{df.shape}{BackgroundColors.GREEN}{Style.RESET_ALL}"
+            f"\t{BackgroundColors.GREEN}Dataframe Shape:"
+            f" {BackgroundColors.CYAN}{df.shape}{BackgroundColors.GREEN}{Style.RESET_ALL}"
         )  # Log DataFrame shape
         verbose_output(
-            f"\tSelected Features {BackgroundColors.CYAN}{len(selected_features) if selected_features else 'All'}{BackgroundColors.GREEN}{Style.RESET_ALL}"
+            f"\tSelected Features {BackgroundColors.CYAN}{len(selected_features) if selected_features else 'All'}{
+                BackgroundColors.GREEN
+            }{Style.RESET_ALL}"
         )  # Log selected features count
 
         label_col = resolve_and_validate_label_column(df, label_col)  # Resolve and validate the label column name
@@ -691,11 +747,15 @@ def preprocess_features(df, label_col=None, ref_columns=None, scaler=None, label
 
         if ref_columns is not None:  # If reference columns are provided
             X_encoded = X_encoded.reindex(columns=ref_columns, fill_value=0)  # Reindex to match reference columns
-            verbose_output(f"{BackgroundColors.GREEN}Reindexed features to match reference columns.{Style.RESET_ALL}")  # Log reindexing completion
+            verbose_output(
+                f"{BackgroundColors.GREEN}Reindexed features to match reference columns.{Style.RESET_ALL}"
+            )  # Log reindexing completion
 
         X_scaled, scaler = fit_or_transform_scaler(X_encoded, scaler)  # Fit new scaler or transform using existing one
 
-        y, label_encoder = fit_or_transform_label_encoder(y, label_encoder)  # Encode labels using new or existing encoder
+        y, label_encoder = fit_or_transform_label_encoder(
+            y, label_encoder
+        )  # Encode labels using new or existing encoder
 
         return X_scaled, y, X_encoded.columns, X_encoded, scaler, label_encoder  # Return processed data and objects
     except Exception as e:
@@ -715,14 +775,18 @@ def split_data(train_df, test_df, split_required, label_col=None, selected_featu
     :param selected_features: List of selected features to keep (optional)
     :return: Tuple (X_train, X_test, y_train, y_test, feature_names)
     """
-    
+
     try:
         if split_required:  # If a split is required
-            verbose_output(f"{BackgroundColors.GREEN}Splitting data into train/test sets (75/25)...{Style.RESET_ALL}")  # Log the start of the split operation
+            verbose_output(
+                f"{BackgroundColors.GREEN}Splitting data into train/test sets (75/25)...{Style.RESET_ALL}"
+            )  # Log the start of the split operation
             if label_col is None:  # Auto-detect label column when not explicitly provided
                 label_col = detect_label_column(train_df.columns)  # Attempt automatic label column detection
                 if label_col is None:  # Raise when auto-detection also fails
-                    raise ValueError(f"{BackgroundColors.RED}No label column detected for stratified split.{Style.RESET_ALL}")  # Abort if label column cannot be found
+                    raise ValueError(
+                        f"{BackgroundColors.RED}No label column detected for stratified split.{Style.RESET_ALL}"
+                    )  # Abort if label column cannot be found
 
             df_clean = train_df.dropna(subset=[label_col])  # Remove rows with missing label values before splitting
 
@@ -745,12 +809,14 @@ def split_data(train_df, test_df, split_required, label_col=None, selected_featu
 
             if list(feature_names) != list(feature_names_test):  # Ensure feature column alignment between partitions
                 raise ValueError(
-                    f"{BackgroundColors.RED}Mismatch in feature columns between training and testing partitions after preprocessing.{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}Mismatch in feature columns between training and testing partitions after"
+                    f" preprocessing.{Style.RESET_ALL}"
                 )  # Abort when training and testing feature sets diverge
 
             X_train, X_test = X_train_scaled, X_test_scaled  # Assign scaled training and testing feature arrays
             verbose_output(
-                f"{BackgroundColors.GREEN}Split and preprocessing complete. Train: {X_train.shape}, Test: {X_test.shape}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Split and preprocessing complete. Train: {X_train.shape}, Test:"
+                f" {X_test.shape}{Style.RESET_ALL}"
             )  # Log completion of the split and the resulting data shapes
         else:  # If no split is required
             X_train_scaled, y_train, feature_names_train, _, scaler, label_encoder = preprocess_features(
@@ -767,7 +833,8 @@ def split_data(train_df, test_df, split_required, label_col=None, selected_featu
 
             if list(feature_names_train) != list(feature_names_test):  # Verify that feature columns match
                 raise ValueError(
-                    f"{BackgroundColors.RED}Mismatch in feature columns between training and testing datasets.{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}Mismatch in feature columns between training and testing"
+                    f" datasets.{Style.RESET_ALL}"
                 )
 
             X_train, X_test = X_train_scaled, X_test_scaled  # Assign training and testing features
@@ -786,7 +853,7 @@ def get_models():
 
     :return: Dictionary of model name and instance.
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Initializing models for training...{Style.RESET_ALL}"
@@ -820,7 +887,7 @@ def format_duration(seconds):
     :param seconds: Duration in seconds (float or int)
     :return: Formatted string with the duration in appropriate units (seconds, minutes, or hours)
     """
-    
+
     try:
         if seconds < 60:  # Less than one minute
             return f"{seconds:.2f}s"
@@ -851,7 +918,7 @@ def train_model(model, X_train, y_train, index, model_name, dataset_name):
     :param dataset_name: Name of the dataset
     :return: Trained model and training duration
     """
-    
+
     try:
         start_time = time.time()  # Start timer for training duration in seconds
         model.fit(X_train, y_train)  # Train the model
@@ -861,7 +928,10 @@ def train_model(model, X_train, y_train, index, model_name, dataset_name):
         ]  # List to store the duration of training in seconds and in string
 
         print(
-            f"{BackgroundColors.GREEN}  - Training {BackgroundColors.CYAN}{index:02d} - {model_name}{BackgroundColors.GREEN} for the dataset {BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} done in {BackgroundColors.CYAN}{duration[1]}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}  - Training {BackgroundColors.CYAN}{index:02d} -"
+            f" {model_name}{BackgroundColors.GREEN} for the dataset"
+            f" {BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} done in"
+            f" {BackgroundColors.CYAN}{duration[1]}{Style.RESET_ALL}"
         )
 
         return model, duration  # Return trained model and duration
@@ -878,7 +948,7 @@ def truncate_value(value):
     :param value: Numeric value
     :return: Formatted string or None
     """
-    
+
     try:
         return numeric_formatting.truncate_value(value)
     except Exception as e:
@@ -896,7 +966,7 @@ def build_extended_metrics(conf_matrix, labels, duration_str):
     :param duration_str: String of the duration of the model training
     :return: DataFrame with extended metrics per class
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Building extended metrics from confusion matrix...{Style.RESET_ALL}"
@@ -955,7 +1025,7 @@ def evaluate_model(model, X_test, y_test, duration_str):
                             - Classification report dictionary
                             - Extended metrics DataFrame
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Evaluating model: {model.__class__.__name__}...{Style.RESET_ALL}"
@@ -1040,7 +1110,9 @@ def generate_table_image_from_dataframe(df, csv_path):
     :return: Path to generated PNG image
     """
     try:
-        return dataframe_reporting.render_frame(df, csv_path, apply_zebra_style, export_dataframe_image, beside_csv=True)
+        return dataframe_reporting.render_frame(
+            df, csv_path, apply_zebra_style, export_dataframe_image, beside_csv=True
+        )
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1061,9 +1133,13 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, **to_csv_kwargs):
         df = run_metadata.annotate_hardware(df)
         df.to_csv(csv_path, **to_csv_kwargs)  # Save DataFrame to CSV with original kwargs
         dataframe_reporting.maybe_render(
-            df, is_visualizable,
+            df,
+            is_visualizable,
             lambda: generate_table_image_from_dataframe(df, csv_path),
-            lambda error: print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}: {error}{Style.RESET_ALL}"),
+            lambda error: print(
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}:"
+                f" {error}{Style.RESET_ALL}"
+            ),
         )
         return csv_path  # Return CSV path
     except Exception as e:
@@ -1083,20 +1159,30 @@ def save_results(report, metrics_df, results_dir, index, model_name, feat_extrac
     :param model_name: Name of the model
     :param feat_extraction_method: Optional suffix to add to filename (e.g., feature selection method)
     """
-    
+
     try:
         verbose_output(f"{BackgroundColors.GREEN}Saving results for {model_name}...{Style.RESET_ALL}")
 
         if not verify_filepath_exists(results_dir):  # If the results directory does not exist
             os.makedirs(results_dir)  # Create the results directory
 
-        model_name_clean = model_name.replace(" ", "_").replace("(", "").replace(")", "")  # Clean model name for filename
-        filename_base = (
-            f"{results_dir}/{index:02d}-{model_name_clean}{feat_extraction_method}"  # Base filename for saving results
+        model_name_clean = (
+            model_name.replace(" ", "_").replace("(", "").replace(")", "")
+        )  # Clean model name for filename
+        filename_base = (  # Base filename for saving results
+            f"{results_dir}/{index:02d}-{model_name_clean}{feat_extraction_method}"
         )
 
-        generate_csv_and_image(pd.DataFrame(report).transpose(), f"{filename_base}-Classification_report.csv", is_visualizable=True, float_format="%.4f", index_label="Class")  # Save classification report and generate PNG
-        generate_csv_and_image(metrics_df, f"{filename_base}-Extended_metrics.csv", is_visualizable=True, index=False, float_format="%.2f")  # Save extended confusion matrix and generate PNG
+        generate_csv_and_image(
+            pd.DataFrame(report).transpose(),
+            f"{filename_base}-Classification_report.csv",
+            is_visualizable=True,
+            float_format="%.4f",
+            index_label="Class",
+        )  # Save classification report and generate PNG
+        generate_csv_and_image(
+            metrics_df, f"{filename_base}-Extended_metrics.csv", is_visualizable=True, index=False, float_format="%.2f"
+        )  # Save extended confusion matrix and generate PNG
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1112,10 +1198,11 @@ def extract_average_metrics(metrics_df, dataset_name, model_name):
     :param model_name: Name of the model
     :return: Dictionary with average metrics for summary
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Extracting average metrics for {model_name} on the {dataset_name} dataset...{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Extracting average metrics for {model_name} on the {dataset_name}"
+            f" dataset...{Style.RESET_ALL}"
         )  # Output the verbose message
 
         avg_row = metrics_df.iloc[-1]  # Get the last row which contains the average metrics
@@ -1146,7 +1233,7 @@ def get_model_results_file_header():
 
     :return: List of column names for the model results CSV
     """
-    
+
     try:
         verbose_output(
             true_string=f"{BackgroundColors.GREEN}Getting header for model results CSV file...{Style.RESET_ALL}"
@@ -1181,7 +1268,7 @@ def generate_overall_performance_summary(all_model_scores, output_path=".", feat
     :param feat_extraction_method: Optional suffix to add to filename (e.g., feature selection method)
     :return: None
     """
-    
+
     try:
         verbose_output(
             true_string=f"{BackgroundColors.GREEN}Generating overall performance summary...{Style.RESET_ALL}"
@@ -1195,7 +1282,9 @@ def generate_overall_performance_summary(all_model_scores, output_path=".", feat
             dataset_name = entry.get("Dataset", "Unknown")  # Use the dataset from entry or fallback to "Unknown"
             model_name = entry.get("Model", "")  # Get the full model name from the entry
             if "-" in model_name:  # If the model name has a prefix like "03-XGBoost"
-                model_name = model_name.split("-", 1)[-1].replace("_", " ").strip()  # Remove numeric prefix and clean name
+                model_name = (
+                    model_name.split("-", 1)[-1].replace("_", " ").strip()
+                )  # Remove numeric prefix and clean name
 
             formatted_scores.append(
                 {  # Create a dictionary aligned with the defined column structure
@@ -1225,10 +1314,15 @@ def generate_overall_performance_summary(all_model_scores, output_path=".", feat
         output_file = os.path.join(
             output_path, f"Overall_Performance{feat_extraction_method}.csv"
         )  # Define the output file path with feature suffix
-        generate_csv_and_image(output_df, output_file, is_visualizable=True, index=False)  # Save the DataFrame to CSV and generate PNG image
+        generate_csv_and_image(
+            output_df, output_file, is_visualizable=True, index=False
+        )  # Save the DataFrame to CSV and generate PNG image
 
         verbose_output(
-            true_string=f"{BackgroundColors.GREEN}Overall performance summary saved to: {BackgroundColors.CYAN}{output_file}{Style.RESET_ALL}"
+            true_string=(
+                f"{BackgroundColors.GREEN}Overall performance summary saved to:"
+                f" {BackgroundColors.CYAN}{output_file}{Style.RESET_ALL}"
+            )
         )  # Print success message with file path
     except Exception as e:
         print(str(e))
@@ -1248,9 +1342,11 @@ def generate_feature_selection_comparison(
     :param feat_extraction_method: String indicating feature selection method
     :return: None
     """
-    
+
     try:
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Generating feature selection comparison...{Style.RESET_ALL}")
+        verbose_output(
+            true_string=f"{BackgroundColors.GREEN}Generating feature selection comparison...{Style.RESET_ALL}"
+        )
 
         comparison_data = []  # Create comparison data
 
@@ -1281,7 +1377,9 @@ def generate_feature_selection_comparison(
                         "F1-Score (Baseline)": baseline_f1,  # Full-precision baseline F1-Score
                         "F1-Score (Feat. Selection)": feature_f1,  # Full-precision feature-selected F1-Score
                         "Improvement (%)": improvement,  # Full-precision improvement percentage
-                        "Training Duration (Baseline)": baseline.get("Training Duration", ""),  # Baseline training duration
+                        "Training Duration (Baseline)": baseline.get(
+                            "Training Duration", ""
+                        ),  # Baseline training duration
                         "Training Duration (Feat. Selection)": feature_selected.get(
                             "Training Duration", ""
                         ),  # Feature-selected training duration
@@ -1298,10 +1396,13 @@ def generate_feature_selection_comparison(
         output_file = os.path.join(
             output_path, f"{feat_extraction_method}-Feature_Selection_Comparison.csv"
         )  # Define output file path
-        generate_csv_and_image(comparison_df, output_file, is_visualizable=True, index=False)  # Save comparison DataFrame to CSV and generate PNG image
+        generate_csv_and_image(
+            comparison_df, output_file, is_visualizable=True, index=False
+        )  # Save comparison DataFrame to CSV and generate PNG image
 
         print(
-            f"{BackgroundColors.GREEN}Feature selection comparison saved to: {BackgroundColors.CYAN}{output_file}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Feature selection comparison saved to:"
+            f" {BackgroundColors.CYAN}{output_file}{Style.RESET_ALL}"
         )
     except Exception as e:
         print(str(e))
@@ -1320,10 +1421,11 @@ def cross_validate_model(model, X, y, cv=10, scoring="f1_weighted"):
     :param scoring: Scoring metric to use (default is 'f1_weighted')
     :return: Returns mean and std of the chosen scoring metric.
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Performing {cv}-fold cross-validation for {model.__class__.__name__}...{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Performing {cv}-fold cross-validation for"
+            f" {model.__class__.__name__}...{Style.RESET_ALL}"
         )
 
         skf = StratifiedKFold(n_splits=cv, shuffle=True, random_state=42)  # Stratified K-Fold cross-validator
@@ -1366,7 +1468,20 @@ def determine_feature_extraction_method_suffix(selected_features, features_file)
         raise
 
 
-def train_evaluate_and_build_metrics(model, X_train, X_test, y_train, y_test, results_dir, index, name, feat_extraction_method, dataset_name, selected_features, return_metrics_only):
+def train_evaluate_and_build_metrics(
+    model,
+    X_train,
+    X_test,
+    y_train,
+    y_test,
+    results_dir,
+    index,
+    name,
+    feat_extraction_method,
+    dataset_name,
+    selected_features,
+    return_metrics_only,
+):
     """
     Train a model, evaluate it, optionally save results, and build the metrics dictionary.
 
@@ -1458,17 +1573,20 @@ def train_and_evaluate_models(
                             - Dictionary of trained models
                             - List of model metrics dictionaries
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Starting training and evaluation of models using {'cross-validation' if use_cv else 'train/test split'}...{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Starting training and evaluation of models using"
+            f" {'cross-validation' if use_cv else 'train/test split'}...{Style.RESET_ALL}"
         )  # Log training start and method type
 
         models = get_models()  # Get the dictionary of models to train
         model_metrics_list = []  # List to store metrics for each model
         results_dir = os.path.join(dataset_dir, "Results")  # Directory to save results
 
-        feat_extraction_method = determine_feature_extraction_method_suffix(selected_features, features_file)  # Determine feature extraction method suffix from features file name
+        feat_extraction_method = determine_feature_extraction_method_suffix(
+            selected_features, features_file
+        )  # Determine feature extraction method suffix from features file name
 
         total_models = len(models)  # Total number of models to train
         model_pbar = tqdm(
@@ -1481,18 +1599,29 @@ def train_and_evaluate_models(
 
         for index, (name, model) in enumerate(model_pbar, start=1):  # Iterate through each model with progress bar
             model_pbar.set_description(f"[{index}/{total_models}] {name}")  # Update progress bar description
-            send_telegram_message(TELEGRAM_BOT, [f"Training model {index}/{total_models}: {name} for dataset {dataset_name}"])  # Notify Telegram about the current model being trained
+            send_telegram_message(
+                TELEGRAM_BOT, [f"Training model {index}/{total_models}: {name} for dataset {dataset_name}"]
+            )  # Notify Telegram about the current model being trained
             if use_cv:  # If cross-validation is to be used
                 mean_score, std_score = cross_validate_model(model, X_train, y_train)  # Perform cross-validation
-                duration = [0, "CV"]  # CV is not timed here
+                # CV is not timed here.
                 tqdm.write(
                     f"{BackgroundColors.GREEN}✓ {name} - F1: {mean_score} ± {std_score}{Style.RESET_ALL}"
                 )  # Output cross-validation results
             else:  # If not using cross-validation
                 metrics_dict = train_evaluate_and_build_metrics(
-                    model, X_train, X_test, y_train, y_test,
-                    results_dir, index, name, feat_extraction_method,
-                    dataset_name, selected_features, return_metrics_only
+                    model,
+                    X_train,
+                    X_test,
+                    y_train,
+                    y_test,
+                    results_dir,
+                    index,
+                    name,
+                    feat_extraction_method,
+                    dataset_name,
+                    selected_features,
+                    return_metrics_only,
                 )  # Train, evaluate, save and build metrics entry for this model
                 model_metrics_list.append(metrics_dict)  # Append metrics dictionary to the list
 
@@ -1505,7 +1634,9 @@ def train_and_evaluate_models(
             selected_features is not None and model_metrics_list and not return_metrics_only
         ):  # If feature selection is used and metrics are available
             print(
-                f"{BackgroundColors.GREEN}Models trained with {BackgroundColors.CYAN}{len(selected_features)}{BackgroundColors.GREEN} selected features{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Models trained with"
+                f" {BackgroundColors.CYAN}{len(selected_features)}{BackgroundColors.GREEN} selected"
+                f" features{Style.RESET_ALL}"
             )  # Print the number of selected features used for training
 
         return models, model_metrics_list  # Return trained models and their metrics
@@ -1526,7 +1657,7 @@ def explain_predictions_with_tree_shap(model, X_train, X_test, feature_names, mo
     :param model_name: Name of the model for saving files
     :return: None
     """
-    
+
     try:
         verbose_output(f"{BackgroundColors.GREEN}Explaining Predictions with SHAP TreeExplainer...{Style.RESET_ALL}")
         X_explain = X_test[:5]  # Select the first 5 instances for explanation
@@ -1545,7 +1676,13 @@ def explain_predictions_with_tree_shap(model, X_train, X_test, feature_names, mo
             shap_df = pd.DataFrame(
                 {"feature": feature_names, "shap_value": shap_val.flatten(), "feature_value": feat_val}
             )  # Create a DataFrame for SHAP values
-            generate_csv_and_image(shap_df, f"{model_name}_tree_shap_instance_{i+1}.csv", is_visualizable=True, index=False, float_format="%.2f")  # Save SHAP values to CSV and generate PNG image
+            generate_csv_and_image(
+                shap_df,
+                f"{model_name}_tree_shap_instance_{i+1}.csv",
+                is_visualizable=True,
+                index=False,
+                float_format="%.2f",
+            )  # Save SHAP values to CSV and generate PNG image
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1562,7 +1699,7 @@ def explain_predictions_with_shap(model, X_train, X_test, feature_names):
     :param feature_names: Names of the features
     :return: None
     """
-    
+
     try:
         verbose_output(f"{BackgroundColors.GREEN}Explaining predictions with SHAP Explainer...{Style.RESET_ALL}")
 
@@ -1586,7 +1723,9 @@ def explain_predictions_with_shap(model, X_train, X_test, feature_names):
                 {"feature": feature_names, "shap_value": shap_val, "feature_value": feat_val}
             )  # Create a DataFrame for SHAP values
 
-            generate_csv_and_image(shap_df, f"shap_values_instance_{i+1}.csv", is_visualizable=True, index=False)  # Save SHAP values to CSV and generate PNG image
+            generate_csv_and_image(
+                shap_df, f"shap_values_instance_{i+1}.csv", is_visualizable=True, index=False
+            )  # Save SHAP values to CSV and generate PNG image
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1604,7 +1743,7 @@ def explain_predictions_with_lime(model, X_train, X_test, feature_names, model_n
     :param model_name: Name of the model for saving files
     :return: None
     """
-    
+
     try:
         verbose_output(f"{BackgroundColors.GREEN}Explaining Predictions with LIME...{Style.RESET_ALL}")
 
@@ -1625,8 +1764,12 @@ def explain_predictions_with_lime(model, X_train, X_test, feature_names, model_n
                 predict_fn=model.predict_proba,  # Prediction function for the model
                 num_features=len(feature_names),  # Number of features to include in the explanation
             )
-            lime_df = pd.DataFrame(exp.as_list(), columns=pd.Index(["feature", "weight"]))  # Create a DataFrame for LIME explanation
-            generate_csv_and_image(lime_df, f"{model_name}_lime_instance_{i+1}.csv", is_visualizable=True, index=False, float_format="%.2f")  # Save LIME explanation to CSV and generate PNG image
+            lime_df = pd.DataFrame(
+                exp.as_list(), columns=pd.Index(["feature", "weight"])
+            )  # Create a DataFrame for LIME explanation
+            generate_csv_and_image(
+                lime_df, f"{model_name}_lime_instance_{i+1}.csv", is_visualizable=True, index=False, float_format="%.2f"
+            )  # Save LIME explanation to CSV and generate PNG image
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1644,9 +1787,12 @@ def explain_with_multiple_methods(model, X_train, X_test, feature_names, model_n
     :param model_name: Name of the model for saving files
     :return: None
     """
-    
+
     try:
-        print(f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Iniciando explicações para {model_name}...{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Iniciando explicações para"
+            f" {model_name}...{Style.RESET_ALL}"
+        )
 
         if (
             "xgboost" in str(type(model)).lower() or "randomforest" in str(type(model)).lower()
@@ -1655,7 +1801,9 @@ def explain_with_multiple_methods(model, X_train, X_test, feature_names, model_n
                 model, X_train, X_test, feature_names, model_name=model_name
             )  # Explain predictions using SHAP's TreeExplainer
         else:  # For other models
-            explain_predictions_with_shap(model, X_train, X_test, feature_names)  # Explain predictions using SHAP values
+            explain_predictions_with_shap(
+                model, X_train, X_test, feature_names
+            )  # Explain predictions using SHAP values
 
         explain_predictions_with_lime(
             model, X_train, X_test, feature_names, model_name=model_name
@@ -1669,11 +1817,11 @@ def explain_with_multiple_methods(model, X_train, X_test, feature_names, model_n
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     try:
         return runtime_timing.to_seconds(obj)
     except Exception as e:
@@ -1690,11 +1838,9 @@ def calculate_execution_time(start_time, finish_time=None):
     :param finish_time: Optional finish time; if None, start_time is treated as the total duration.
     :return: Human-readable execution time string formatted as days, hours, minutes, and seconds.
     """
-    
+
     try:
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1707,18 +1853,21 @@ def play_sound():
 
     :return: None.
     """
-    
+
     try:
         if verify_filepath_exists(SOUND_FILE):  # If the sound file exists
             if platform.system() in SOUND_COMMANDS:  # If the platform.system() is in the SOUND_COMMANDS dictionary
                 os.system(f"{SOUND_COMMANDS[platform.system()]} {SOUND_FILE}")  # Play the sound
             else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}platform.system(){BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}platform.system(){BackgroundColors.RED} is not"
+                    f" in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                    f" it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+                f" Make sure the file exists.{Style.RESET_ALL}"
             )
     except Exception as e:
         print(str(e))
@@ -1732,11 +1881,14 @@ def load_and_merge_feature_files(feature_files, extract_features):
 
     :param feature_files: List of file paths to feature selection result files.
     :param extract_features: Boolean flag indicating whether feature extraction is active.
-    :return: Tuple (features_to_use, features_file_used) where features_to_use is a deduplicated list or None, and features_file_used is the last successfully loaded file path or None.
+    :return: Tuple (features_to_use, features_file_used) where features_to_use is a deduplicated list or None, and
+        features_file_used is the last successfully loaded file path or None.
     """
 
     try:
-        if not extract_features or not feature_files:  # Verify if feature extraction is active and file list is populated
+        if (
+            not extract_features or not feature_files
+        ):  # Verify if feature extraction is active and file list is populated
             return None, None  # Return None tuple when feature extraction is disabled or no files provided
 
         merged_features = []  # Initialize list to accumulate features from all files
@@ -1748,13 +1900,18 @@ def load_and_merge_feature_files(feature_files, extract_features):
                 merged_features.extend(feats)  # Append loaded features to the merged list
                 features_file_used = feature_file  # Update reference to the last successfully loaded file
             else:  # Feature file was not found at the expected path
-                print(f"{BackgroundColors.RED}Feature file not found: {feature_file}{Style.RESET_ALL}")  # Warn about missing file
+                print(
+                    f"{BackgroundColors.RED}Feature file not found: {feature_file}{Style.RESET_ALL}"
+                )  # Warn about missing file
 
-        features_to_use = list(dict.fromkeys(merged_features)) if merged_features else None  # Deduplicate while preserving insertion order
+        features_to_use = (
+            list(dict.fromkeys(merged_features)) if merged_features else None
+        )  # Deduplicate while preserving insertion order
 
         if features_to_use:  # Only log when features were successfully loaded
             verbose_output(
-                f"{BackgroundColors.GREEN}Loaded {BackgroundColors.CYAN}{len(features_to_use)}{BackgroundColors.GREEN} features from multiple feature files.{Style.RESET_ALL}\n"
+                f"{BackgroundColors.GREEN}Loaded {BackgroundColors.CYAN}{len(features_to_use)}{BackgroundColors.GREEN}"
+                f" features from multiple feature files.{Style.RESET_ALL}\n"
             )  # Output loaded feature count
 
         return features_to_use, features_file_used  # Return deduplicated features and last loaded file reference
@@ -1777,9 +1934,12 @@ def resolve_dataset_label_col_interactively(train_df, dataset_name):
         label_col = detect_label_column(train_df.columns)  # Attempt automatic detection from column names
 
         if label_col is None:  # If auto-detection returned no result
-            print(f"{BackgroundColors.RED}No label column detected in {dataset_name}.{Style.RESET_ALL}")  # Warn about failed detection
             print(
-                f"{BackgroundColors.RED}Available columns: {BackgroundColors.CYAN}{list(train_df.columns)}{BackgroundColors.RED}...{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}No label column detected in {dataset_name}.{Style.RESET_ALL}"
+            )  # Warn about failed detection
+            print(
+                f"{BackgroundColors.RED}Available columns:"
+                f" {BackgroundColors.CYAN}{list(train_df.columns)}{BackgroundColors.RED}...{Style.RESET_ALL}"
             )  # Show column listing to assist the user
             print(
                 f"{BackgroundColors.RED}Total columns: {BackgroundColors.CYAN}{len(train_df.columns)}{Style.RESET_ALL}"
@@ -1793,7 +1953,9 @@ def resolve_dataset_label_col_interactively(train_df, dataset_name):
                 return None  # Return None to signal the caller to skip this dataset
 
             while label_col not in train_df.columns:  # Repeat prompt until a valid column name is entered
-                print(f"{BackgroundColors.RED}Invalid label column name. Please try again.{Style.RESET_ALL}")  # Warn about invalid column
+                print(
+                    f"{BackgroundColors.RED}Invalid label column name. Please try again.{Style.RESET_ALL}"
+                )  # Warn about invalid column
                 label_col = input(
                     f"{BackgroundColors.GREEN}Please enter the label column name for {dataset_name}: {Style.RESET_ALL}"
                 ).strip()  # Ask user to re-enter the column name
@@ -1805,7 +1967,9 @@ def resolve_dataset_label_col_interactively(train_df, dataset_name):
         raise
 
 
-def run_feature_selection_comparison_if_needed(compare_feature_selection, baseline_metrics, feature_selected_metrics, feat_extraction_method):
+def run_feature_selection_comparison_if_needed(
+    compare_feature_selection, baseline_metrics, feature_selected_metrics, feat_extraction_method
+):
     """
     Generate a feature selection comparison report when all required conditions and data are present.
 
@@ -1817,9 +1981,13 @@ def run_feature_selection_comparison_if_needed(compare_feature_selection, baseli
     """
 
     try:
-        if not (compare_feature_selection and baseline_metrics and feature_selected_metrics):  # Skip when any required condition is false or data is empty
+        if not (
+            compare_feature_selection and baseline_metrics and feature_selected_metrics
+        ):  # Skip when any required condition is false or data is empty
             return  # Nothing to compare, exit early without generating the report
-        comparison_output_path = os.path.join(os.getcwd(), OUTPUT_DIR)  # Build the absolute output path for the comparison report
+        comparison_output_path = os.path.join(
+            os.getcwd(), OUTPUT_DIR
+        )  # Build the absolute output path for the comparison report
         generate_feature_selection_comparison(
             baseline_metrics,
             feature_selected_metrics,
@@ -1859,7 +2027,9 @@ def build_overall_feature_extraction_method_tag(features_to_use, features_file_u
         raise
 
 
-def run_baseline_evaluation_for_dataset(train_df, test_df, split_required, label_col, dataset_dir, dataset_name, use_cv):
+def run_baseline_evaluation_for_dataset(
+    train_df, test_df, split_required, label_col, dataset_dir, dataset_name, use_cv
+):
     """
     Split the dataset without feature selection and train all models to collect baseline performance scores.
 
@@ -1873,11 +2043,15 @@ def run_baseline_evaluation_for_dataset(train_df, test_df, split_required, label
     :return: List of per-model metric dictionaries produced by the baseline evaluation run.
     """
 
-    verbose_output(f"{BackgroundColors.GREEN}Running baseline (without feature selection)...{Style.RESET_ALL}")  # Announce baseline evaluation start
+    verbose_output(
+        f"{BackgroundColors.GREEN}Running baseline (without feature selection)...{Style.RESET_ALL}"
+    )  # Announce baseline evaluation start
     X_train_base, X_test_base, y_train_base, y_test_base, feature_names_base = split_data(
         train_df, test_df, split_required, label_col=label_col, selected_features=None
     )  # Split dataset without feature selection to obtain full-feature training partitions
-    verbose_output(f"{BackgroundColors.GREEN}Training baseline models...{Style.RESET_ALL}")  # Announce baseline model training start
+    verbose_output(
+        f"{BackgroundColors.GREEN}Training baseline models...{Style.RESET_ALL}"
+    )  # Announce baseline model training start
     _, baseline_scores = train_and_evaluate_models(
         X_train_base,
         X_test_base,
@@ -1906,16 +2080,26 @@ def resolve_dataset_entry_paths(dataset_info):
         testing_file_path = dataset_info.get("test")  # Retrieve testing file path from dataset entry
         feature_files = dataset_info.get("features", [])  # Retrieve feature files list, defaulting to empty list
         dataset_dir = os.path.dirname(str(training_file_path))  # Derive dataset directory from training file path
-        dataset_name = os.path.splitext(os.path.basename(str(training_file_path)))[0]  # Extract dataset name without extension from training file basename
+        dataset_name = os.path.splitext(os.path.basename(str(training_file_path)))[
+            0
+        ]  # Extract dataset name without extension from training file basename
 
-        return training_file_path, testing_file_path, feature_files, dataset_dir, dataset_name  # Return all resolved path components to the caller
+        return (
+            training_file_path,
+            testing_file_path,
+            feature_files,
+            dataset_dir,
+            dataset_name,
+        )  # Return all resolved path components to the caller
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
 
-def process_single_dataset_entry(index, dataset_key, dataset_info, sorted_datasets, extract_features, compare_feature_selection, use_cv):
+def process_single_dataset_entry(
+    index, dataset_key, dataset_info, sorted_datasets, extract_features, compare_feature_selection, use_cv
+):
     """
     Execute the full evaluation pipeline for one dataset entry from the DATASETS mapping.
 
@@ -1924,21 +2108,31 @@ def process_single_dataset_entry(index, dataset_key, dataset_info, sorted_datase
     :param dataset_info: Dictionary with 'train', 'test', and optionally 'features' paths for the dataset.
     :param sorted_datasets: Full sorted list of dataset entries used to display the total dataset count.
     :param extract_features: Boolean flag indicating whether feature files should be loaded and applied.
-    :param compare_feature_selection: Boolean flag indicating whether a baseline without feature selection should be run.
+    :param compare_feature_selection: Boolean flag indicating whether a baseline without feature selection should be
+        run.
     :param use_cv: Boolean flag indicating whether cross-validation should be used instead of a fixed split.
-    :return: Tuple of (dataset_model_scores, baseline_scores, features_to_use, features_file_used) or None when the dataset must be skipped.
+    :return: Tuple of (dataset_model_scores, baseline_scores, features_to_use, features_file_used) or None when the
+        dataset must be skipped.
     """
 
-    training_file_path, testing_file_path, feature_files, dataset_dir, dataset_name = resolve_dataset_entry_paths(dataset_info)  # Resolve all path components from the dataset entry dictionary
+    training_file_path, testing_file_path, feature_files, dataset_dir, dataset_name = resolve_dataset_entry_paths(
+        dataset_info
+    )  # Resolve all path components from the dataset entry dictionary
 
     print(
-        f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing dataset {BackgroundColors.CYAN}{index}/{len(sorted_datasets)}{BackgroundColors.GREEN}: {BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN}{Style.RESET_ALL}"
+        f"{BackgroundColors.BOLD}{BackgroundColors.GREEN}Processing dataset"
+        f" {BackgroundColors.CYAN}{index}/{len(sorted_datasets)}{BackgroundColors.GREEN}:"
+        f" {BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN}{Style.RESET_ALL}"
     )  # Print formatted dataset processing header with index and name
 
-    send_telegram_message(TELEGRAM_BOT, [f"Processing dataset {index}/{len(sorted_datasets)}: {dataset_name}"])  # Send Telegram progress notification with current dataset name and index
+    send_telegram_message(
+        TELEGRAM_BOT, [f"Processing dataset {index}/{len(sorted_datasets)}: {dataset_name}"]
+    )  # Send Telegram progress notification with current dataset name and index
 
     if not verify_filepath_exists(training_file_path):  # Verify train file
-        print(f"{BackgroundColors.RED}Missing training file for {dataset_name}. Skipping.{Style.RESET_ALL}")  # Warn about missing training file before skipping
+        print(
+            f"{BackgroundColors.RED}Missing training file for {dataset_name}. Skipping.{Style.RESET_ALL}"
+        )  # Warn about missing training file before skipping
         return None  # Signal caller to skip this dataset entry
 
     if not verify_filepath_exists(testing_file_path):  # Verify test file
@@ -1946,27 +2140,39 @@ def process_single_dataset_entry(index, dataset_key, dataset_info, sorted_datase
 
     features_to_use = None  # Reset feature list for this dataset entry
     features_file_used = None  # Reset last-used features file for this dataset entry
-    features_to_use, features_file_used = load_and_merge_feature_files(feature_files, extract_features)  # Load and merge features from all provided feature files
+    features_to_use, features_file_used = load_and_merge_feature_files(
+        feature_files, extract_features
+    )  # Load and merge features from all provided feature files
 
     train_df, test_df, split_required = load_and_prepare_data(
         training_file_path, testing_file_path
     )  # Load and preprocess dataset
 
-    label_col = resolve_dataset_label_col_interactively(train_df, dataset_name)  # Detect or prompt for the label column name
+    label_col = resolve_dataset_label_col_interactively(
+        train_df, dataset_name
+    )  # Detect or prompt for the label column name
 
     if label_col is None:  # If user provided empty input for the label column
         return None  # Signal caller to skip this dataset entry
 
     baseline_scores = []  # Initialize baseline scores as empty list for datasets where comparison is disabled
-    if compare_feature_selection and features_to_use is not None:  # Run baseline without feature selection when comparison is enabled
-        baseline_scores = run_baseline_evaluation_for_dataset(train_df, test_df, split_required, label_col, dataset_dir, dataset_name, use_cv)  # Produce baseline scores without feature selection
+    if (
+        compare_feature_selection and features_to_use is not None
+    ):  # Run baseline without feature selection when comparison is enabled
+        baseline_scores = run_baseline_evaluation_for_dataset(
+            train_df, test_df, split_required, label_col, dataset_dir, dataset_name, use_cv
+        )  # Produce baseline scores without feature selection
 
-    verbose_output(f"{BackgroundColors.GREEN}Preparing data with feature selection...{Style.RESET_ALL}")  # Announce feature-selected data preparation start
+    verbose_output(
+        f"{BackgroundColors.GREEN}Preparing data with feature selection...{Style.RESET_ALL}"
+    )  # Announce feature-selected data preparation start
     X_train, X_test, y_train, y_test, feature_names = split_data(
         train_df, test_df, split_required, label_col=label_col, selected_features=features_to_use
     )  # Split with Feature Selection
 
-    verbose_output(f"{BackgroundColors.GREEN}Training models with feature selection...{Style.RESET_ALL}")  # Announce feature-selected model training start
+    verbose_output(
+        f"{BackgroundColors.GREEN}Training models with feature selection...{Style.RESET_ALL}"
+    )  # Announce feature-selected model training start
     models, dataset_model_scores = train_and_evaluate_models(
         X_train,
         X_test,
@@ -1979,31 +2185,45 @@ def process_single_dataset_entry(index, dataset_key, dataset_info, sorted_datase
         features_file=features_file_used,
     )  # Train Feature Selection models and collect per-model evaluation scores
 
-    return dataset_model_scores, baseline_scores, features_to_use, features_file_used  # Return scores and feature metadata for accumulation by the caller
+    return (
+        dataset_model_scores,
+        baseline_scores,
+        features_to_use,
+        features_file_used,
+    )  # Return scores and feature metadata for accumulation by the caller
 
 
 def main(use_cv=False, extract_features=True, compare_feature_selection=None):
     """
     Main function to run the machine learning pipeline on multiple datasets.
 
-    :param use_cv: Boolean flag to indicate whether to use cross-validation instead of train/test split (default is False)
+    :param use_cv: Boolean flag to indicate whether to use cross-validation instead of train/test split (default is
+        False)
     :param extract_features: Boolean flag to indicate whether to extract features from FEATURES_FILE (default is True)
-    :param compare_feature_selection: Boolean flag to compare performance with/without feature selection (default is True if extract_features is True)
+    :param compare_feature_selection: Boolean flag to compare performance with/without feature selection (default is
+        True if extract_features is True)
     :return: None
     """
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
-    
+
     try:
         print(
-            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}DDoS Detector{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}DDoS Detector{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
             end="\n\n",
         )  # Print welcome message and clear the terminal
         start_time = datetime.datetime.now()  # Get the start time of the program
-        
+
         setup_telegram_bot()  # Setup Telegram bot if configured
-        
-        send_telegram_message(TELEGRAM_BOT, [f"{BackgroundColors.GREEN}DDoS Detector main.py execution started at {start_time.strftime('%Y-%m-%d %H:%M:%S')}{Style.RESET_ALL}"])  # Notify Telegram about program start
+
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [
+                f"{BackgroundColors.GREEN}DDoS Detector main.py execution started at"
+                f" {start_time.strftime('%Y-%m-%d %H:%M:%S')}{Style.RESET_ALL}"
+            ],
+        )  # Notify Telegram about program start
 
         sorted_datasets = sorted(DATASETS.items())  # Sort datasets alphabetically by keys
 
@@ -2019,22 +2239,35 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
 
         for index, (dataset_key, dataset_info) in enumerate(sorted_datasets, start=1):  # Iterate datasets
             dataset_key = str(dataset_key).strip()  # Normalize dataset key by removing leading/trailing spaces
-            dataset_info = {k: v.strip() if isinstance(v, str) else v for k, v in dataset_info.items()} if isinstance(dataset_info, dict) else dataset_info  # Normalize dataset info values when dictionary by stripping string entries
-            result = process_single_dataset_entry(index, dataset_key, dataset_info, sorted_datasets, extract_features, compare_feature_selection, use_cv)  # Execute full evaluation pipeline for this dataset
+            dataset_info = (
+                {k: v.strip() if isinstance(v, str) else v for k, v in dataset_info.items()}
+                if isinstance(dataset_info, dict)
+                else dataset_info
+            )  # Normalize dataset info values when dictionary by stripping string entries
+            result = process_single_dataset_entry(
+                index, dataset_key, dataset_info, sorted_datasets, extract_features, compare_feature_selection, use_cv
+            )  # Execute full evaluation pipeline for this dataset
 
             if result is None:  # If dataset was skipped due to missing files or label resolution failure
                 continue  # Advance to the next dataset without accumulating results
 
-            dataset_model_scores, baseline_scores, features_to_use, features_file_used = result  # Unpack all evaluation results from the dataset processing function
+            dataset_model_scores, baseline_scores, features_to_use, features_file_used = (
+                result  # Unpack all evaluation results from the dataset processing function
+            )
 
             all_model_scores.extend(dataset_model_scores) if dataset_model_scores else None  # Add to overall scores
 
             if compare_feature_selection and features_to_use is not None:  # If comparing Feature Selection is enabled
                 feature_selected_metrics.extend(dataset_model_scores)  # Store Feature Selection metrics
 
-            baseline_metrics.extend(baseline_scores) if baseline_scores else None  # Accumulate baseline scores when present
+            (
+                baseline_metrics.extend(baseline_scores) if baseline_scores else None
+            )  # Accumulate baseline scores when present
 
-        feat_extraction_method = build_overall_feature_extraction_method_tag(str(features_to_use).strip() if features_to_use is not None else features_to_use, str(features_file_used).strip() if features_file_used is not None else features_file_used)  # Map the features file to a method tag string for summary output and file naming
+        feat_extraction_method = build_overall_feature_extraction_method_tag(
+            str(features_to_use).strip() if features_to_use is not None else features_to_use,
+            str(features_file_used).strip() if features_file_used is not None else features_file_used,
+        )  # Map the features file to a method tag string for summary output and file naming
 
         (
             generate_overall_performance_summary(all_model_scores, feat_extraction_method=feat_extraction_method)
@@ -2042,17 +2275,29 @@ def main(use_cv=False, extract_features=True, compare_feature_selection=None):
             else None
         )  # Generate overall summary
 
-        run_feature_selection_comparison_if_needed(compare_feature_selection, baseline_metrics, feature_selected_metrics, feat_extraction_method)  # Generate comparison report when conditions are met
+        run_feature_selection_comparison_if_needed(
+            compare_feature_selection, baseline_metrics, feature_selected_metrics, feat_extraction_method
+        )  # Generate comparison report when conditions are met
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output the start and finish times
         print(
             f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
         )  # Output the end of the program message
 
-        send_telegram_message(TELEGRAM_BOT, [f"{BackgroundColors.GREEN}DDoS Detector main.py execution finished. Execution time: {calculate_execution_time(start_time, finish_time)}"])  # Notify Telegram about program completion
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [
+                f"{BackgroundColors.GREEN}DDoS Detector main.py execution finished. Execution time:"
+                f" {calculate_execution_time(start_time, finish_time)}"
+            ],
+        )  # Notify Telegram about program completion
 
         atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None  # Register sound on exit if enabled
     except Exception as e:
@@ -2069,15 +2314,23 @@ if __name__ == "__main__":
     """
 
     try:  # Protect main execution to ensure errors are reported and notified
-        parser = argparse.ArgumentParser(description="Modular DDoS detection evaluation framework")  # Build the minimal main-script CLI.
-        parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
+        parser = argparse.ArgumentParser(
+            description="Modular DDoS detection evaluation framework"
+        )  # Build the minimal main-script CLI.
+        parser.add_argument(
+            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+        )  # Allow concurrent runs to have distinct operating-system identities.
         runtime_args = parser.parse_args()  # Parse the main script runtime options.
-        set_runtime_process_name(runtime_args.process_name, script_path=__file__)  # Apply the generated htop identity before pipeline initialization.
+        set_runtime_process_name(
+            runtime_args.process_name, script_path=__file__
+        )  # Apply the generated htop identity before pipeline initialization.
         main()  # Call the main function
     except KeyboardInterrupt:  # User-initiated interrupt
         try:  # Attempt friendly shutdown notification on interrupt
             print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt
-            send_telegram_message(TELEGRAM_BOT, ["WGAN-GP execution interrupted by user (KeyboardInterrupt)"])  # Notify via Telegram using same notifier and message format as wgangp.py
+            send_telegram_message(
+                TELEGRAM_BOT, ["WGAN-GP execution interrupted by user (KeyboardInterrupt)"]
+            )  # Notify via Telegram using same notifier and message format as wgangp.py
         except Exception:  # Ignore notification failures during interrupt handling
             pass  # Continue to cleanup even if notification fails
         try:  # Attempt to flush and close logger for clean logs on interrupt
@@ -2090,7 +2343,9 @@ if __name__ == "__main__":
     except BaseException as e:  # Catch everything (including SystemExit) and report
         try:  # Try to log and notify about the fatal error
             print(f"Fatal error: {e}")  # Print the exception message to terminal for logs
-            send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message via Telegram using existing utility
+            send_exception_via_telegram(
+                type(e), e, e.__traceback__
+            )  # Send full traceback and message via Telegram using existing utility
         except Exception:  # If notification fails, attempt to print traceback to stderr
             try:  # Try printing a full traceback as fallback
                 traceback.print_exc()  # Print traceback to stderr as fallback

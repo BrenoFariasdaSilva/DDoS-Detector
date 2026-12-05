@@ -32,9 +32,7 @@ def _cached_canonical_bytes(content, relative):
 
 def complete_observation_frame(content, relative):
     """Return a fresh frame; cache only small, exact immutable verified bytes."""
-    parsed = (
-        _cached_canonical_bytes if len(content) <= CACHE_BYTES else _canonical_bytes
-    )(content, relative)
+    parsed = (_cached_canonical_bytes if len(content) <= CACHE_BYTES else _canonical_bytes)(content, relative)
     document = json.loads(parsed)
     return pd.DataFrame(document["rows"], columns=document["columns"])
 
@@ -44,6 +42,4 @@ def verified_observation_frame(root, relative):
     parts = Path(relative).parts
     index = next(i for i, part in enumerate(parts) if part.casefold() == "statistics")
     manifest = Path(*parts[: index + 1], "Manifest.csv").as_posix()
-    return complete_observation_frame(
-        verified_member(root, manifest, relative), relative
-    )
+    return complete_observation_frame(verified_member(root, manifest, relative), relative)

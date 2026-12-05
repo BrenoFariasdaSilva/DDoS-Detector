@@ -19,9 +19,7 @@ def coverage(plan, observations):
         raise ValueError("Observation identities are missing, duplicate or invalid")
     families = {row["cache_family"] for row in records}
     complete = {
-        tuple(row[key] for key in KEYS)
-        for row in records
-        if metric_value(row, "weighted_f1_score") is not None
+        tuple(row[key] for key in KEYS) for row in records if metric_value(row, "weighted_f1_score") is not None
     }
     seen = set()
     result = []
@@ -44,19 +42,11 @@ def coverage(plan, observations):
         ):
             raise ValueError("Invalid planned experiment identity")
         if families and row["cache_family"] not in families:
-            raise ValueError(
-                "Plan cache family is outside the selected observation scope"
-            )
+            raise ValueError("Plan cache family is outside the selected observation scope")
         key = (row["cache_family"], json.dumps(identity), run)
         if key in seen:
             raise ValueError("Duplicate planned experiment identity")
         seen.add(key)
-        status = (
-            "completed"
-            if key in complete
-            else "skipped"
-            if row.get("skip") is True
-            else "pending"
-        )
+        status = "completed" if key in complete else "skipped" if row.get("skip") is True else "pending"
         result.append(dict(zip(KEYS, key), status=status))
     return pd.DataFrame(result)

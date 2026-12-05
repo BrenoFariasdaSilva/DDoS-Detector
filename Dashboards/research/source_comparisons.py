@@ -33,12 +33,7 @@ def source_analyses(frames):
                     "evaluation_protocol",
                 )
             }
-            record.update(
-                {
-                    key: hardware.get(key)
-                    for key in ("cpu_model", "cores", "ram_gb", "os")
-                }
-            )
+            record.update({key: hardware.get(key) for key in ("cpu_model", "cores", "ram_gb", "os")})
             record.update(
                 {
                     key: metric_value(row, key)
@@ -76,9 +71,7 @@ def source_analyses(frames):
                     "Separate evaluations, not transfer or a matched causal comparison.",
                 )
             )
-    hardware = data.dropna(
-        subset=["cpu_model", "cores", "ram_gb", "os", "elapsed_time_s"]
-    )
+    hardware = data.dropna(subset=["cpu_model", "cores", "ram_gb", "os", "elapsed_time_s"])
     if not hardware.empty:
         output.append(
             Analysis(
@@ -88,7 +81,8 @@ def source_analyses(frames):
                 "elapsed_time_s",
                 "scatter",
                 "source_artifact",
-                "Hardware capacity and observed elapsed time, not utilization or speedup; inspect workload, run and protocol before comparing.",
+                "Hardware capacity and observed elapsed time, not utilization or speedup; inspect workload, run and"
+                " protocol before comparing.",
             )
         )
     transfer = data.dropna(
@@ -114,7 +108,8 @@ def source_analyses(frames):
                 "weighted_f1_score",
                 "scatter",
                 "train_dataset",
-                "Requires explicitly persisted training/testing dataset identities and protocol. No transfer is inferred from ordinary benchmark results.",
+                "Requires explicitly persisted training/testing dataset identities and protocol. No transfer is"
+                " inferred from ordinary benchmark results.",
             )
         )
     return output

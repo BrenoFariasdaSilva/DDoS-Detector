@@ -1,7 +1,10 @@
 """Render the selected registered analysis, independently of producer loading."""
 
+from collections.abc import Callable
+
 import pandas as pd
 import plotly.express as px
+from plotly.graph_objects import Figure
 import streamlit as st
 
 from Dashboards.analytics import export_csv
@@ -36,15 +39,14 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
             else plot_sample(frame, st.session_state.get("research_plot_rows", 5000))
         )
         if len(frame) > len(data):
-            st.warning(
-                f"Chart shows {len(data):,} evenly spaced analytical rows; exports remain complete."
-            )
-        builder = {
+            st.warning(f"Chart shows {len(data):,} evenly spaced analytical rows; exports remain complete.")
+        builders: dict[str, Callable[..., Figure]] = {
             "bar": px.bar,
             "line": px.line,
             "scatter": px.scatter,
             "box": px.box,
-        }.get(analysis.chart, px.scatter)
+        }
+        builder = builders.get(analysis.chart, px.scatter)
         if analysis.chart == "critical_difference":
             from Dashboards.research.critical_difference import (
                 critical_difference_figure,
@@ -58,15 +60,18 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 figure = parallel_figure(data, analysis.title)
             except ValueError as error:
                 st.warning(
-                    f"Parallel-coordinate chart unavailable: {error}. The analytical table and exports remain available."
+                    f"Parallel-coordinate chart unavailable: {error}. The analytical table and exports remain"
+                    " available."
                 )
         elif analysis.chart in {"heatmap", "matrix"}:
             matrix = data.set_index(analysis.x)
             figure = px.imshow(
                 matrix,
-                labels={"x": "Predicted class", "y": "True class"}
-                if analysis.chart == "heatmap"
-                else {"x": "Feature", "y": "Component"},
+                labels=(
+                    {"x": "Predicted class", "y": "True class"}
+                    if analysis.chart == "heatmap"
+                    else {"x": "Feature", "y": "Component"}
+                ),
                 title=analysis.title,
             )
         else:
@@ -77,19 +82,11 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 "mean": ("ci_lower", "ci_upper"),
             }
             bounds = interval_columns.get(analysis.y)
-            if (
-                analysis.chart == "scatter"
-                and bounds
-                and set(bounds).issubset(data.columns)
-            ):
+            if analysis.chart == "scatter" and bounds and set(bounds).issubset(data.columns):
                 data = data.copy()
                 center = pd.to_numeric(data[analysis.y], errors="coerce")
-                data["__ci_minus"] = (
-                    center - pd.to_numeric(data[bounds[0]], errors="coerce")
-                ).clip(lower=0)
-                data["__ci_plus"] = (
-                    pd.to_numeric(data[bounds[1]], errors="coerce") - center
-                ).clip(lower=0)
+                data["__ci_minus"] = (center - pd.to_numeric(data[bounds[0]], errors="coerce")).clip(lower=0)
+                data["__ci_plus"] = (pd.to_numeric(data[bounds[1]], errors="coerce") - center).clip(lower=0)
                 errors = {"error_y": "__ci_plus", "error_y_minus": "__ci_minus"}
             figure = builder(
                 data,
@@ -101,13 +98,9 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 **errors,
             )
         if figure is not None:
-            st.plotly_chart(
-                figure, theme="streamlit", width="stretch", key=f"plot-{key}"
-            )
+            st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
             with st.expander("Publication figure export"):
-                format_name = st.selectbox(
-                    "Figure format", ["png", "svg", "pdf"], key=f"format-{key}"
-                )
+                format_name = st.selectbox("Figure format", ["png", "svg", "pdf"], key=f"format-{key}")
                 if st.button("Prepare static figure", key=f"prepare-{key}"):
                     try:
                         content = figure_bytes(figure, format_name)
@@ -119,12 +112,11 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                         )
                     except (ValueError, RuntimeError, OSError, ImportError) as error:
                         st.error(
-                            f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard environment."
+                            f"Static export unavailable: {error}. Install Kaleido and Chrome in the dashboard"
+                            " environment."
                         )
     with st.expander("Publication bundle (table, metadata and displayed figure)"):
-        include_static = st.checkbox(
-            "Include a static PNG", key=f"bundle-static-{key}", disabled=figure is None
-        )
+        include_static = st.checkbox("Include a static PNG", key=f"bundle-static-{key}", disabled=figure is None)
         if st.button("Prepare publication ZIP", key=f"bundle-prepare-{key}"):
             try:
                 content = publication_bundle(

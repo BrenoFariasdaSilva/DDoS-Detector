@@ -19,9 +19,7 @@ def nondominated(cost, quality):
     ]
     result = [False] * len(cost)
     best = -math.inf
-    for _, grouped in groupby(
-        sorted(points, key=lambda point: point[1]), key=lambda point: point[1]
-    ):
+    for _, grouped in groupby(sorted(points, key=lambda point: point[1]), key=lambda point: point[1]):
         group = list(grouped)
         highest = max(y for _, _, y in group)
         if highest > best:
@@ -49,12 +47,10 @@ def pareto_analyses(frame, raw=None):
             selected = data.copy()
             for column in ("elapsed_time_s", metric):
                 selected[column] = pd.to_numeric(selected[column], errors="coerce")
-            selected = selected[
-                selected[metric].between(0, 1) & (selected.elapsed_time_s >= 0)
-            ].dropna(subset=["elapsed_time_s"])
-            selected["pareto_optimal"] = nondominated(
-                selected.elapsed_time_s.tolist(), selected[metric].tolist()
+            selected = selected[selected[metric].between(0, 1) & (selected.elapsed_time_s >= 0)].dropna(
+                subset=["elapsed_time_s"]
             )
+            selected["pareto_optimal"] = nondominated(selected.elapsed_time_s.tolist(), selected[metric].tolist())
             result.append(
                 Analysis(
                     f"Runtime versus {metric} Pareto frontier — cohort {index + 1}",

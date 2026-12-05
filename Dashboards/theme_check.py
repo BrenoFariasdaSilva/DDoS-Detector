@@ -14,9 +14,7 @@ def _assert_theme(page, name):
 
 
 def _ready(page):
-    page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(
-        timeout=30000
-    )
+    page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(timeout=30000)
 
 
 def _load(context, url):

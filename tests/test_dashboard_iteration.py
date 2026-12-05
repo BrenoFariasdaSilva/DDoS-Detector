@@ -39,9 +39,7 @@ def test_nested_wgan_history_preserves_final_step():
 def test_cached_class_f1_has_no_invented_support():
     from Dashboards.research.classification import classification_analyses
 
-    frame = pd.DataFrame(
-        {"per_class_f1_scores": ['[{"class_label":"Benign","f1_score":0.95}]']}
-    )
+    frame = pd.DataFrame({"per_class_f1_scores": ['[{"class_label":"Benign","f1_score":0.95}]']})
     data = classification_analyses(frame)[0].frame
     assert data["f1-score"].tolist() == [0.95]
     assert "support" not in data
@@ -58,9 +56,7 @@ def test_classification_invalid_domains_are_excluded():
             "support": -1,
         }
     }
-    assert all(
-        view.frame.empty for view in classification_analyses(pd.DataFrame(), raw)
-    )
+    assert all(view.frame.empty for view in classification_analyses(pd.DataFrame(), raw))
 
 
 def test_confusion_matrix_validates_units_and_finiteness():
@@ -68,10 +64,7 @@ def test_confusion_matrix_validates_units_and_finiteness():
 
     frame = pd.DataFrame({"true_label": ["a", "b"], "a": [0.8, 0.1], "b": [0.2, 0.9]})
     assert not classification_analyses(frame)
-    assert (
-        classification_analyses(frame, {"matrix_kind": "normalized_true"})[0].chart
-        == "heatmap"
-    )
+    assert classification_analyses(frame, {"matrix_kind": "normalized_true"})[0].chart == "heatmap"
     frame.loc[0, "a"] = float("inf")
     assert not classification_analyses(frame, {"matrix_kind": "normalized_true"})
 
@@ -132,9 +125,7 @@ def test_pareto_matches_brute_force():
         cost = [rng.randrange(8) for _ in range(40)]
         quality = [rng.randrange(8) for _ in cost]
         expected = [
-            not any(
-                x <= a and y >= b and (x < a or y > b) for x, y in zip(cost, quality)
-            )
+            not any(x <= a and y >= b and (x < a or y > b) for x, y in zip(cost, quality))
             for a, b in zip(cost, quality)
         ]
         assert nondominated(cost, quality) == expected
@@ -223,9 +214,7 @@ def test_native_automl_configuration_discovery_and_composition():
         "csv",
     )
     assert classify("D/Stacking/AutoML_best_config.json")[2] == "json"
-    config = {
-        "best_stacking_config": {"base_learners": ["RF", "LR"], "meta_learner": "RF"}
-    }
+    config = {"best_stacking_config": {"base_learners": ["RF", "LR"], "meta_learner": "RF"}}
     assert automl_analyses(pd.DataFrame(), config)[0].frame.base_learner.tolist() == [
         "RF",
         "LR",
@@ -298,18 +287,14 @@ def test_conversion_history_retains_independent_attempts(tmp_path):
     frame = pd.DataFrame({"a": [1]})
     path = tmp_path / "data.csv"
     for _ in range(2):
-        observed_conversion(
-            lambda data, target: data.to_csv(target, index=False), frame, path
-        )
+        observed_conversion(lambda data, target: data.to_csv(target, index=False), frame, path)
     assert len(list(tmp_path.glob("data.csv.*.conversion_meta.json"))) == 2
 
 
 def test_plan_records_reuse_runtime_identity_builder():
     from utils.stacking.dashboard_plan import plan_records
 
-    def builder(
-        mode, source, experiment, ratio, attacks, feature, classifier, optimized
-    ):
+    def builder(mode, source, experiment, ratio, attacks, feature, classifier, optimized):
         return (
             mode,
             source,
@@ -405,22 +390,15 @@ def test_pair_budget_counts_cohorts(monkeypatch):
     from Dashboards.research import pair_budget
 
     monkeypatch.setattr(pair_budget.stats, "factor_key", lambda row, dimension: row)
-    monkeypatch.setattr(
-        pair_budget.stats, "matched_pairs", lambda rows, dimension: ["exact"]
-    )
-    assert pair_budget.bounded_pairs(list(range(2400)), "Classifiers", limit=1) == [
-        "exact"
-    ]
+    monkeypatch.setattr(pair_budget.stats, "matched_pairs", lambda rows, dimension: ["exact"])
+    assert pair_budget.bounded_pairs(list(range(2400)), "Classifiers", limit=1) == ["exact"]
     assert pair_budget.bounded_pairs([1] * 2400, "Classifiers") is None
 
 
 def test_paired_metric_and_rank_biserial():
     from Dashboards.research.statistical import paired_tests
 
-    rows = [
-        {"experiment_run": i, "delta_accuracy": delta}
-        for i, delta in enumerate([0.1, 0.2, -0.05], 1)
-    ]
+    rows = [{"experiment_run": i, "delta_accuracy": delta} for i, delta in enumerate([0.1, 0.2, -0.05], 1)]
     result = paired_tests(rows, "accuracy")
     assert result.iloc[0].metric == "accuracy"
     assert result.iloc[0].rank_biserial == pytest.approx(2 / 3)
@@ -440,9 +418,7 @@ def test_friedman_requires_identical_complete_runs(monkeypatch):
         "factor_key",
         lambda row, dimension: (row["experiment_run"], "cohort"),
     )
-    monkeypatch.setattr(
-        friedman.stats, "level", lambda row, dimension: row["classifier"]
-    )
+    monkeypatch.setattr(friedman.stats, "level", lambda row, dimension: row["classifier"])
     output = friedman.friedman_analyses(pd.DataFrame())
     assert len(output) == 3
     assert output[0].frame.mean_rank.tolist() == [3, 2, 1]
@@ -466,21 +442,14 @@ def test_hardware_and_transfer_require_explicit_evidence(monkeypatch):
     names = [item.title for item in source.source_analyses([pd.DataFrame()])]
     assert "Recorded hardware and runtime" in names
     assert not any("transfer" in name.lower() for name in names)
-    row.update(
-        train_dataset="A", test_dataset="B", evaluation_protocol="held-out transfer"
-    )
-    assert any(
-        "transfer" in item.title.lower()
-        for item in source.source_analyses([pd.DataFrame()])
-    )
+    row.update(train_dataset="A", test_dataset="B", evaluation_protocol="held-out transfer")
+    assert any("transfer" in item.title.lower() for item in source.source_analyses([pd.DataFrame()]))
 
 
 def test_full_summary_includes_rows_beyond_preview():
     from Dashboards.research.full_summary import full_metric_summary
 
-    result = full_metric_summary(
-        b"value\n" + b"1\n" * 50000 + b"50002\n", "D/Stacking/result.csv", "value"
-    )
+    result = full_metric_summary(b"value\n" + b"1\n" * 50000 + b"50002\n", "D/Stacking/result.csv", "value")
     assert result["rows"] == 50001
     assert result["maximum"] == 50002
     assert result["mean"] == pytest.approx(2)
@@ -512,9 +481,7 @@ def test_native_fixture_feature_and_class_data(tmp_path):
 def test_native_cached_report_defaults_to_classification():
     from Dashboards.research.registry import analysis_providers
 
-    providers = analysis_providers(
-        "stacking", pd.DataFrame({"per_class_f1_scores": []})
-    )
+    providers = analysis_providers("stacking", pd.DataFrame({"per_class_f1_scores": []}))
     assert providers[0].__name__ == "classification_analyses"
 
 
@@ -544,10 +511,7 @@ def test_explicit_selector_context_is_not_classifier_evaluation_count():
     from Dashboards.research.features import feature_sets
 
     data = pd.DataFrame(
-        [
-            {"dataset": "d", "timestamp": "t", "top_features": '["a"]', "model": model}
-            for model in ("RF", "LR")
-        ]
+        [{"dataset": "d", "timestamp": "t", "top_features": '["a"]', "model": model} for model in ("RF", "LR")]
     )
     assert len(feature_sets(data)) == 1
     data.loc[1, "top_features"] = '["b"]'

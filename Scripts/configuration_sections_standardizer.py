@@ -42,13 +42,14 @@ Assumptions & Notes:
       in the original file when reconstructing YAML blocks.
     - Sound notification is skipped on Windows by design.
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
-
 
 
 import atexit  # For playing a sound when the program finishes
@@ -64,11 +65,13 @@ from pathlib import Path  # For handling file paths
 from typing import cast, Iterable, Any  # Cast and Iterable and Any for safe type coercion
 from typing import Dict, Tuple  # Type hints for function signatures
 
-
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Ensure project root is in sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - direct-script path bootstrap
 
 
 # Macros:
@@ -88,7 +91,9 @@ ROOT_DIR = str(Path(__file__).resolve().parent / "..")  # Directory to scan
 
 
 # Logger Setup:
-logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -143,10 +148,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -162,10 +176,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -186,9 +207,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -197,20 +225,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -224,11 +262,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -270,15 +316,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -299,15 +353,15 @@ def get_python_filenames(base_dir: str, scripts_dir: str) -> list:
     base_path = Path(base_dir)  # Convert base_dir to Path for filesystem operations
     scripts_path = Path(scripts_dir)  # Convert scripts_dir to Path for filesystem operations
     py_names = set()  # Initialize a set to collect unique python filenames
-    
+
     if base_path.exists() and base_path.is_dir():  # Verify base_path exists and is a directory
         for p in base_path.glob("*.py"):  # Iterate over Python files in base_path
             py_names.add(p.stem)  # Add the filename without extension to the set
-    
+
     if scripts_path.exists() and scripts_path.is_dir():  # Verify scripts_path exists and is a directory
         for p in scripts_path.glob("*.py"):  # Iterate over Python files in scripts_path
             py_names.add(p.stem)  # Add the filename without extension to the set
-    
+
     return sorted(py_names)  # Return an alphabetically sorted list of python filenames
 
 
@@ -321,13 +375,13 @@ def load_yaml(file_path: str, unused: object) -> dict:
     """
 
     path = Path(file_path)  # Convert file_path to Path for operations
-    
+
     if not path.exists():  # Verify the file exists before reading
         return {}  # Return empty dict when file is not present
-    
+
     with path.open("r", encoding="utf-8") as fh:  # Open the YAML file for reading
         data = yaml.safe_load(fh) or {}  # Load YAML safely and default to empty dict
-        
+
     return data  # Return the parsed YAML structure
 
 
@@ -342,14 +396,14 @@ def sort_recursive(obj: object, unused: object) -> object:
 
     if isinstance(obj, dict):  # Verify the object is a dictionary
         ordered = OrderedDict()  # Create an ordered mapping for deterministic key order
-        
+
         for key in sorted(obj.keys()):  # Iterate over sorted keys alphabetically
             ordered[key] = sort_recursive(obj[key], None)  # Recursively sort nested values
         return ordered  # Return the ordered mapping
-    
+
     if isinstance(obj, list):  # Verify the object is a list
         return [sort_recursive(item, None) for item in obj]  # Recursively sort each list item
-    
+
     return obj  # Return scalars unchanged
 
 
@@ -411,7 +465,7 @@ def load_and_prepare_sections(config_path: str) -> Tuple[Dict, Dict]:
     sorted_raw = sort_recursive(raw, None)  # Recursively sort keys in the loaded YAML
     py_names = get_python_filenames(str(repo_root), str(repo_root / "Scripts"))  # Discover python filenames
     general, python = separate_sections(sorted_raw, py_names)  # Separate sections into groups and coerce types
-    
+
     return general, python  # Return separated configuration sections
 
 
@@ -423,12 +477,12 @@ def build_header_top() -> str:
     :return: Header string for top of configuration file.
     """
 
-    header_top = (
+    header_top = (  # Construct top-level header block
         "# ================================================================================\n"
         "# DDoS-Detector — Unified Configuration File\n"
         "# ================================================================================\n\n"
-    )  # Construct top-level header block
-    
+    )
+
     return header_top  # Return top-level header string
 
 
@@ -440,11 +494,11 @@ def build_general_header() -> str:
     :return: Header string for general sections.
     """
 
-    general_header = (
+    general_header = (  # Construct general sections header block
         "# ==============================================================================\n"
         "# General Sections — Used by multiple scripts\n"
         "# ==============================================================================\n\n"
-    )  # Construct general sections header block
+    )
     return general_header  # Return general sections header string
 
 
@@ -456,12 +510,12 @@ def build_python_header(sec: str) -> str:
     :return: Header string for a python-specific section.
     """
 
-    py_header = (
+    py_header = (  # Construct python-specific header block
         "# ==============================================================================\n"
         f"# {sec.upper()} — Used by {sec}.py\n"
         "# ==============================================================================\n\n"
-    )  # Construct python-specific header block
-    
+    )
+
     return py_header  # Return python-specific header string
 
 
@@ -478,17 +532,17 @@ def convert_ordered_dicts(obj: Any) -> Any:
         for k, v in obj.items():  # Iterate over mapping items in order
             new[k] = convert_ordered_dicts(v)  # Recurse to convert nested structures
         return new  # Return the converted plain dict
-    
+
     if isinstance(obj, dict):  # Verify the object is a dict (non-OrderedDict)
         new = {}  # Create a new dict for converted contents
         for k, v in obj.items():  # Iterate over mapping items
             new[k] = convert_ordered_dicts(v)  # Recurse to convert nested structures
         return new  # Return the converted dict
-    
+
     if isinstance(obj, list):  # Verify the object is a list container
         converted_list = [convert_ordered_dicts(i) for i in obj]  # Recurse convert each list element
         return converted_list  # Return the converted list
-    
+
     return obj  # Return scalar or unsupported type unchanged
 
 
@@ -503,31 +557,43 @@ def build_final_text(general: Dict, python: Dict) -> str:
 
     try:  # Attempt to extract inline comments and quoted-items info from repository config.yaml
         repo_config_path = Path(__file__).resolve().parent.parent / "config.yaml"  # Compute path to repo config.yaml
-        comments_map, quoted_items_map = extract_inline_comments(str(repo_config_path), None)  # Extract inline comments and quote flags keyed by tuple path
+        comments_map, quoted_items_map = extract_inline_comments(
+            str(repo_config_path), None
+        )  # Extract inline comments and quote flags keyed by tuple path
     except Exception:  # If extraction fails, fallback to empty mappings
         comments_map = {}  # Use empty comments map when extraction fails
         quoted_items_map = {}  # Use empty quoted-items map when extraction fails
 
     out_lines = []  # Initialize list to accumulate output text parts
     out_lines.append(build_header_top())  # Append top-level header block
-    
+
     if len(general) > 0:  # Verify presence of general sections before writing header
         out_lines.append(build_general_header())  # Append general sections header when present
         for sec in general.keys():  # Iterate sorted general section names
             conv = convert_ordered_dicts(general[sec])  # Convert OrderedDicts to plain dicts recursively
-            raw_block = yaml.safe_dump({sec: conv}, sort_keys=False, default_flow_style=False)  # Dump the section mapping to YAML text
-            annotated_block = insert_comments_in_yaml_block(raw_block, comments_map, quoted_items_map)  # Inject preserved inline comments into dumped YAML block
-            out_lines.append(annotated_block + "\n")  # Append the annotated YAML block and one blank line after the section
-    
+            raw_block = yaml.safe_dump(
+                {sec: conv}, sort_keys=False, default_flow_style=False
+            )  # Dump the section mapping to YAML text
+            annotated_block = insert_comments_in_yaml_block(
+                raw_block, comments_map, quoted_items_map
+            )  # Inject preserved inline comments into dumped YAML block
+            out_lines.append(
+                annotated_block + "\n"
+            )  # Append the annotated YAML block and one blank line after the section
+
     for sec in python.keys():  # Iterate python-specific section names in sorted order
         out_lines.append(build_python_header(sec))  # Append python-specific header before section
         conv = convert_ordered_dicts(python[sec])  # Convert OrderedDicts to plain dicts recursively
-        raw_block = yaml.safe_dump({sec: conv}, sort_keys=False, default_flow_style=False)  # Dump the python-specific section to YAML text
-        annotated_block = insert_comments_in_yaml_block(raw_block, comments_map, quoted_items_map)  # Inject preserved inline comments into dumped YAML block
+        raw_block = yaml.safe_dump(
+            {sec: conv}, sort_keys=False, default_flow_style=False
+        )  # Dump the python-specific section to YAML text
+        annotated_block = insert_comments_in_yaml_block(
+            raw_block, comments_map, quoted_items_map
+        )  # Inject preserved inline comments into dumped YAML block
         out_lines.append(annotated_block + "\n")  # Append the annotated YAML block and one blank line after the section
-    
+
     final_text = "".join(out_lines)  # Join all parts into a single string
-    
+
     return final_text  # Return fully constructed YAML text
 
 
@@ -568,34 +634,34 @@ def QuoteListItemIfNeeded(line: str) -> str:
     """
 
     m = re.match(r"^(\s*)-\s+(.*)$", line)  # Match indented list item lines like '- value'
-    
+
     if not m:  # If not a list item, return original line unchanged
         return line  # No change required when line is not a list entry
-    
+
     indent = m.group(1)  # Leading indentation for the list item
     item = m.group(2).strip()  # Extract the scalar portion after '-'
-    
+
     if not item:  # Empty item requires no quoting
         return line  # Return original when item is empty
-    
+
     if (item.startswith('"') and item.endswith('"')) or (item.startswith("'") and item.endswith("'")):  # Already quoted
         return line  # Preserve already-quoted scalars as-is
-    
+
     needs_quote = False  # Default: do not quote
-    
+
     if item.startswith('./') or item.startswith('.\\'):  # Filesystem relative path patterns
         needs_quote = True  # Quote relative filesystem paths to preserve leading ./ or .\
-    
+
     if ' ' in item:  # Items containing spaces need quoting
         needs_quote = True  # Quote scalars that include whitespace
-    
+
     if item.endswith('/') and item != '/':  # Trailing slash likely a directory path
         needs_quote = True  # Quote directory-like scalars to preserve trailing slash
-    
+
     if needs_quote:  # When quoting is required
         quoted = f'"{item}"'  # Build double-quoted scalar preserving content
         return f"{indent}- {quoted}"  # Return reconstructed list line with quotes
-    
+
     return line  # Return original line when quoting not necessary
 
 
@@ -609,23 +675,23 @@ def HandleMappingKey(line: str, stack: list[str]) -> bool:
     """
 
     m = re.match(r"^(\s*)([^:\n]+):(?:\s*)$", line)  # Match indented mapping key lines like 'key:'
-    
+
     if m:  # When a mapping key line without a value is detected
         indent = len(m.group(1))  # Measure leading spaces to infer nesting
         level = indent // 2  # Compute YAML nesting level using two-space indent convention
         key = m.group(2).strip()  # Extract the mapping key name from the match
         UpdateStackForKey(stack, level, key)  # Update stack with key and truncate deeper levels
         return True  # Indicate the line was handled as a mapping key
-    
+
     m2 = re.match(r"^(\s*)([^:]+):\s*(.+)$", line)  # Match single-line 'key: value' entries
-    
+
     if m2:  # When a single-line mapping with a value is detected
         indent = len(m2.group(1))  # Measure leading spaces for nesting computation
         level = indent // 2  # Compute the nesting level using two-space indentation
         key = m2.group(2).strip()  # Extract the mapping key before the ':'
         UpdateStackForKey(stack, level, key)  # Update stack with key and truncate deeper levels
         return True  # Indicate the line was handled as a single-line mapping
-    
+
     return False  # Indicate the line did not represent a mapping key
 
 
@@ -641,20 +707,20 @@ def HandleInlineComment(before: str, comment: str, stack: list[str], comments: d
     """
 
     m = re.match(r"^(\s*)([^:]+):(?:\s*(.*))?$", before)  # Parse the leading 'key:' portion before '#'
-    
+
     if not m:  # If parsing fails, do not record anything for this line
         return None  # Return None to indicate no action was performed
-    
+
     indent = len(m.group(1))  # Determine indentation width in spaces
     level = indent // 2  # Compute the YAML nesting level using two-space indent
     key = m.group(2).strip()  # Extract the mapping key name
-    
+
     EnsureStackLength(stack, level)  # Ensure the stack has room for this nesting level
-    
+
     stack[level] = key  # Record the key at the computed level in the stack
     del stack[level + 1 :]  # Truncate any deeper levels beyond the current one
     path = tuple([k for k in stack if k])  # Build a tuple path from non-empty stack entries
-    
+
     if path:  # Only record when path is non-empty
         comments[path] = comment  # Associate the extracted comment with the key-path tuple
 
@@ -685,16 +751,20 @@ def extract_inline_comments(file_path: str, unused: object) -> tuple:
                 continue  # Continue to next line when full-line comment
             hash_idx = line.find("#")  # Find inline comment marker position if present
             if hash_idx == -1:  # No inline comment on this line
-                
+
                 mlist = re.match(r"^(\s*)-\s*(.*)$", line)  # Match list item lines like '- value'
                 if mlist:  # When a list item without inline comment is present
                     item = mlist.group(2).strip()  # Extract the scalar portion after '-'
                     path = tuple([k for k in stack if k])  # Build current key-path tuple from stack
                     quoted = False  # Default: not quoted
-                    if (item.startswith('"') and item.endswith('"')) or (item.startswith("'") and item.endswith("'")):  # Already quoted in original
+                    if (item.startswith('"') and item.endswith('"')) or (
+                        item.startswith("'") and item.endswith("'")
+                    ):  # Already quoted in original
                         quoted = True  # Mark as originally quoted
                     quoted_items.setdefault(path, []).append(quoted)  # Record quoted flag for this list item index
-                    handled = HandleMappingKey(line, stack)  # Try to handle mapping key or single-line mapping (no-op for list items)
+                    handled = HandleMappingKey(
+                        line, stack
+                    )  # Try to handle mapping key or single-line mapping (no-op for list items)
                     if handled:  # If mapping key was handled update next line
                         continue  # Continue to next line when mapping handled
                     continue  # Continue to next line after recording list-item quote flag
@@ -704,16 +774,20 @@ def extract_inline_comments(file_path: str, unused: object) -> tuple:
                 continue  # Continue to next line when no inline comment to record
             comment = line[hash_idx + 1 :].strip()  # Extract the comment text after '#'
             before = line[:hash_idx].rstrip()  # Portion before the inline comment
-            
+
             mlist2 = re.match(r"^(\s*)-\s*(.*)$", before)  # Match list-item before '#' (inline-comment on list item)
             if mlist2:  # When inline comment is attached to a list item
                 item = mlist2.group(2).strip()  # Extract the scalar portion after '-'
                 path = tuple([k for k in stack if k])  # Build current key-path tuple from stack
                 quoted = False  # Default: not quoted
-                if (item.startswith('"') and item.endswith('"')) or (item.startswith("'") and item.endswith("'")):  # Already quoted in original
+                if (item.startswith('"') and item.endswith('"')) or (
+                    item.startswith("'") and item.endswith("'")
+                ):  # Already quoted in original
                     quoted = True  # Mark as originally quoted
                 quoted_items.setdefault(path, []).append(quoted)  # Record quoted flag for this list item index
-            HandleInlineComment(before, comment, stack, comments)  # Process and record the inline comment for the key path
+            HandleInlineComment(
+                before, comment, stack, comments
+            )  # Process and record the inline comment for the key path
     return comments, quoted_items  # Return both comment mapping and quoted-items mapping keyed by tuple path
 
 
@@ -723,7 +797,8 @@ def insert_comments_in_yaml_block(block_text: str, comments_map: dict, quoted_it
 
     :param block_text: YAML text produced by safe_dump for a single top-level section.
     :param comments_map: Mapping from tuple key-path (e.g., ("execution","verbose")) to comment string.
-    :param quoted_items_map: Mapping from tuple key-path to list of booleans indicating whether each list item was originally quoted.
+    :param quoted_items_map: Mapping from tuple key-path to list of booleans indicating whether each list item was
+        originally quoted.
     :return: Annotated YAML block with inline comments inserted and standardized spacing.
     """
 
@@ -762,9 +837,13 @@ def insert_comments_in_yaml_block(block_text: str, comments_map: dict, quoted_it
             path = tuple([k for k in stack if k])  # Parent key-path for this list
             idx = list_counters.get(path, 0)  # Index of this list item under its parent path
             orig_list = quoted_items_map.get(path)  # Original quoted flags list for this path
-            if orig_list is not None and idx < len(orig_list) and orig_list[idx]:  # If original had a quoted entry at this index
+            if (
+                orig_list is not None and idx < len(orig_list) and orig_list[idx]
+            ):  # If original had a quoted entry at this index
                 item = m_list.group(2).strip()  # Extract scalar after '-'
-                if not ((item.startswith('"') and item.endswith('"')) or (item.startswith("'") and item.endswith("'"))):  # If currently not quoted
+                if not (
+                    (item.startswith('"') and item.endswith('"')) or (item.startswith("'") and item.endswith("'"))
+                ):  # If currently not quoted
                     line = f"{m_list.group(1)}- \"{item}\""  # Force double-quoting to preserve original style
             else:
                 line = QuoteListItemIfNeeded(line)  # Otherwise apply heuristic quoting when useful
@@ -785,20 +864,18 @@ def write_configs(config_path: str, example_path: str) -> bool:
     """
 
     general, python = load_and_prepare_sections(config_path)  # Load, sort, and separate configuration sections
-    header_top = build_header_top()  # Build top-level header block
-    general_header = build_general_header()  # Build general sections header block
-    
+
     try:  # Attempt to write configuration files
         final_text = build_final_text(general, python)  # Build final configuration text
         config_file = Path(config_path)  # Convert config_path to Path for write
-        
+
         with config_file.open("w", encoding="utf-8") as fh:  # Open config.yaml for writing
             fh.write(final_text)  # Write the final merged YAML text
         example_file = Path(example_path)  # Convert example_path to Path for write
-        
+
         with example_file.open("w", encoding="utf-8") as fh2:  # Open config.yaml.example for writing
             fh2.write(final_text)  # Write identical YAML text to example file
-        
+
         return True  # Indicate success when both writes complete
     except Exception as exc:  # Handle exceptions raised during file write operations
         print(f"Failed to write config files: {exc}")  # Log error message when write fails
@@ -808,11 +885,11 @@ def write_configs(config_path: str, example_path: str) -> bool:
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     if obj is None:  # None can't be converted
         return None  # Signal failure to convert
     if isinstance(obj, (int, float)):  # Already numeric (seconds or timestamp)
@@ -900,11 +977,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -917,12 +997,14 @@ def main():
     """
 
     print(
-        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}YAML Configuration Sections Updater{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}YAML Configuration Sections Updater{BackgroundColors.GREEN}"
+        f" program!{Style.RESET_ALL}",
         end="\n\n",
     )  # Output the welcome message
-    
+
     start_time = datetime.datetime.now()  # Get the start time of the program
-    
+
     try:  # Attempt the configuration read, sort, and write operations
         repo_root = Path(__file__).resolve().parent.parent  # Determine repository root from this script location
         config_path = repo_root / "config.yaml"  # Build path to config.yaml in repository root
@@ -931,16 +1013,19 @@ def main():
         if success:  # Verify writer returned success
             print(f"Config files updated: {config_path} and {example_path}")  # Inform user that files were updated
         else:  # Writer indicated failure
-            print(f"Failed to update config files")  # Inform user that update failed
+            print("Failed to update config files")  # Inform user that update failed
     except Exception as err:  # Catch unexpected exceptions during processing
         print(f"Error while processing config files: {err}")  # Print the raised exception message
 
     finish_time = datetime.datetime.now()  # Get the finish time of the program
-    
+
     print(
-        f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Start time:"
+        f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time:"
+        f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+        f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
     )  # Output the start and finish times
-    
+
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
     )  # Output the end of the program message

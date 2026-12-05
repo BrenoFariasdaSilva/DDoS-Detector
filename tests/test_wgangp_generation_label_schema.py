@@ -1,4 +1,5 @@
 """Regression coverage for automatically detected source labels and legacy journals."""
+
 import copy
 import json
 import tempfile
@@ -23,9 +24,9 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.source = self.root / 'latam.csv'
         self.features = ['x', 'y_value']
         rng = np.random.default_rng(17)
-        self.real = pd.DataFrame({'x': rng.normal(20, 3, 2048),
-                                  'y_value': rng.normal(10, 2, 2048),
-                                  'Category': np.repeat([0, 1], 1024)})
+        self.real = pd.DataFrame(
+            {'x': rng.normal(20, 3, 2048), 'y_value': rng.normal(10, 2, 2048), 'Category': np.repeat([0, 1], 1024)}
+        )
         self.real.to_csv(self.source, index=False)
         self.config = wg.get_default_config()
         self.config['wgangp'].update(csv_path=str(self.source), mode='gen', force_cpu=True)
@@ -42,8 +43,8 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.scaler = wg.ClassConditionalFlowScaler(self.features)
         self.synthetic = self.real.rename(columns={'Category': 'Label'}).copy()
         self.synthetic['Label'] = self.synthetic['Label'].astype(str)
-        self.synthetic['x'] += rng.normal(0, .01, len(self.synthetic))
-        self.synthetic['y_value'] += rng.normal(0, .01, len(self.synthetic))
+        self.synthetic['x'] += rng.normal(0, 0.01, len(self.synthetic))
+        self.synthetic['y_value'] += rng.normal(0, 0.01, len(self.synthetic))
 
     def test_training_detected_label_and_generation_schema(self):
         dataset = wg.CSVFlowDataset(str(self.source), label_col='Label')
@@ -65,15 +66,17 @@ class GenerationLabelSchemaTests(unittest.TestCase):
                 np.testing.assert_array_equal(a, b)
 
     def test_strict_audit_metrics_and_decisions_match_canonical_label(self):
-        actual = wg.assess_generated_flow_quality(self.args, self.config, self.synthetic,
-                                                  persist_report=False, enforce=False)
+        actual = wg.assess_generated_flow_quality(
+            self.args, self.config, self.synthetic, persist_report=False, enforce=False
+        )
         self.assertEqual({r['class'] for r in actual['classes']}, {'0', '1'})
         canonical = self.root / 'canonical.csv'
         self.real.rename(columns={'Category': 'Label'}).to_csv(canonical, index=False)
         other = copy.copy(self.args)
         other.csv_path = str(canonical)
-        expected = wg.assess_generated_flow_quality(other, self.config, self.synthetic,
-                                                    persist_report=False, enforce=False)
+        expected = wg.assess_generated_flow_quality(
+            other, self.config, self.synthetic, persist_report=False, enforce=False
+        )
         self.assertEqual(actual, expected)
         self.assertEqual([r['mean_shift_reference_rows'] for r in actual['classes']], [1024, 1024])
 
@@ -85,8 +88,16 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.args.csv_path = str(bad)
         with patch.object(wg, 'decode_candidate_frame') as draw:
             with self.assertRaisesRegex(ValueError, 'detected label=None'):
-                wg.generate_unique_decoded_samples(self.args, self.config, self.model, self.device,
-                    np.array([0, 1], dtype=np.int64), self.scaler, self.encoder, self.features)
+                wg.generate_unique_decoded_samples(
+                    self.args,
+                    self.config,
+                    self.model,
+                    self.device,
+                    np.array([0, 1], dtype=np.int64),
+                    self.scaler,
+                    self.encoder,
+                    self.features,
+                )
             draw.assert_not_called()
         self.assertFalse(Path(self.args.out_file).exists())
 
@@ -102,25 +113,43 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         requested = np.repeat([0, 1], 64).astype(np.int64)
         initial = pd.concat([self.synthetic.iloc[:64], self.synthetic.iloc[1024:1088]], ignore_index=True)
         initial = initial.astype({feature: np.float32 for feature in self.features})
-        identity = wg.generation_journal_identity(self.args, self.model, self.scaler, requested, self.features, self.device)
+        identity = wg.generation_journal_identity(
+            self.args, self.model, self.scaler, requested, self.features, self.device
+        )
         self.assertEqual(identity['release'], 'V6.5.31')
         self.assertEqual(identity['label_col'], 'Label')
         journal = GenerationJournal(self.args.out_file, identity)
         columns = self.features + ['Label']
         rows, hashes = journal.select(initial, wg.hash_canonical_decoded_rows(initial, columns))
-        state = {'cursor': len(requested), 'counts': {0: 64, 1: 64}, 'draws': len(requested),
-                 'duplicates': 0, 'rounds': 0, 'elapsed': 1.0, 'rng': wg.generation_rng_state(self.device)}
+        state = {
+            'cursor': len(requested),
+            'counts': {0: 64, 1: 64},
+            'draws': len(requested),
+            'duplicates': 0,
+            'rounds': 0,
+            'elapsed': 1.0,
+            'rng': wg.generation_rng_state(self.device),
+        }
         journal.commit(rows, hashes, state)
-        self.config['generation'].update(quality_selection_extra_fraction=.25, quality_selection_reference_rows_per_class=512)
+        self.config['generation'].update(
+            quality_selection_extra_fraction=0.25, quality_selection_reference_rows_per_class=512
+        )
+
         def extra(_args, _model, _device, labels, _scaler, encoder, _features):
             # Extra synthetic candidates only; the completed first population must not be redrawn.
             self.assertLess(len(labels), len(requested))
-            return pd.DataFrame({'x': np.arange(len(labels), dtype=np.float32) + 100,
-                                 'y_value': np.arange(len(labels), dtype=np.float32) + 200,
-                                 'Label': encoder.inverse_transform(labels)})
+            return pd.DataFrame(
+                {
+                    'x': np.arange(len(labels), dtype=np.float32) + 100,
+                    'y_value': np.arange(len(labels), dtype=np.float32) + 200,
+                    'Label': encoder.inverse_transform(labels),
+                }
+            )
+
         with patch.object(wg, 'decode_candidate_frame', side_effect=extra) as draw:
-            result, _, _ = wg.generate_unique_decoded_samples(self.args, self.config, self.model, self.device,
-                requested, self.scaler, self.encoder, self.features)
+            result, _, _ = wg.generate_unique_decoded_samples(
+                self.args, self.config, self.model, self.device, requested, self.scaler, self.encoder, self.features
+            )
         self.assertGreater(draw.call_count, 0)
         self.assertEqual(result.Label.value_counts().to_dict(), {'0': 64, '1': 64})
         self.assertFalse(result.duplicated().any())
@@ -149,7 +178,9 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         fresh = wg.ConfigNamespace(copy.deepcopy(self.config))
         fresh.checkpoint, fresh.out_file = str(checkpoint), self.args.out_file
         config = copy.deepcopy(self.config)
-        loaded, _, scaler, encoder, features, distribution, device, _ = wg.normalize_args_and_load_checkpoint(fresh, config)
+        loaded, _, scaler, encoder, features, distribution, device, _ = wg.normalize_args_and_load_checkpoint(
+            fresh, config
+        )
         self.assertEqual(loaded['epoch'], 60)
         self.assertEqual(fresh.label_col, 'Label')
         self.assertEqual(wg.resolve_generation_source_label(fresh, features), 'Category')
@@ -157,7 +188,9 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.assertEqual(distribution, {0: 1024, 1: 1024})
         fresh._mixed_categorical_groups = list(scaler.categorical_groups)
         fresh._mixed_categorical_class_masks = scaler.categorical_class_masks
-        restored = wg.build_and_load_generator(fresh, config, loaded, device, int(scaler.model_feature_dim), len(encoder.classes_))
+        restored = wg.build_and_load_generator(
+            fresh, config, loaded, device, int(scaler.model_feature_dim), len(encoder.classes_)
+        )
         for name, tensor in model.state_dict().items():
             torch.testing.assert_close(restored.state_dict()[name], tensor, rtol=0, atol=0)
         self.assertEqual(file_sha256(checkpoint), digest)
@@ -170,8 +203,18 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.args._last_original_preprocessed_num_samples = len(self.real)
         config = self.config
         config['hardware_tracking'] = False
-        output = wg.postprocess_generated_arrays_to_dataframe(self.args, config, self.synthetic,
-            [], self.scaler, self.encoder, self.features, self.device, len(self.synthetic), '')
+        output = wg.postprocess_generated_arrays_to_dataframe(
+            self.args,
+            config,
+            self.synthetic,
+            [],
+            self.scaler,
+            self.encoder,
+            self.features,
+            self.device,
+            len(self.synthetic),
+            '',
+        )
         pd.testing.assert_frame_equal(output, before)
         published = pd.read_csv(self.args.out_file)
         self.assertEqual(list(published.columns), self.features + ['Category'])
@@ -192,8 +235,11 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         manifest['generation_uniqueness'] = {'policy': 'exact_decoded_numeric_rows_v1', 'verified': True}
         manifest['generation_selection'] = {'settings_sha256': wg.build_generation_selection_fingerprint(self.config)}
         path.with_suffix('.provenance.json').write_text(json.dumps(manifest), encoding='utf-8')
-        report = {'schema_version': wg.QUALITY_REPORT_SCHEMA_VERSION, 'accepted': True,
-                  'quality_policy_sha256': wg.build_quality_policy_fingerprint(self.config)}
+        report = {
+            'schema_version': wg.QUALITY_REPORT_SCHEMA_VERSION,
+            'accepted': True,
+            'quality_policy_sha256': wg.build_quality_policy_fingerprint(self.config),
+        }
         report_path = path.with_suffix('.quality.json')
         report_path.write_text(json.dumps(report), encoding='utf-8')
         self.assertFalse(wg.verify_data_augmentation_file(self.args, self.config))

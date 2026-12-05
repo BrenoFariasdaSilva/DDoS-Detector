@@ -13,18 +13,12 @@ def compatibility_analyses(frame, raw=None):
     data = frame.copy()
     data[fields] = data[fields].apply(pd.to_numeric, errors="coerce")
     data = data[
-        data[fields].notna().all(axis=1)
-        & (data[fields] >= 0).all(axis=1)
-        & (data[fields] % 1 == 0).all(axis=1)
+        data[fields].notna().all(axis=1) & (data[fields] >= 0).all(axis=1) & (data[fields] % 1 == 0).all(axis=1)
     ].copy()
     data["union_features"] = data[fields].sum(axis=1)
-    data["jaccard"] = data[fields[0]] / data.union_features.where(
-        data.union_features > 0
-    )
+    data["jaccard"] = data[fields[0]] / data.union_features.where(data.union_features > 0)
     data["pair"] = data["Dataset A"].astype(str) + " / " + data["Dataset B"].astype(str)
     return [
         Analysis("Dataset feature compatibility", data, "pair", "jaccard"),
-        Analysis(
-            "Dataset feature union and intersection", data, "pair", "union_features"
-        ),
+        Analysis("Dataset feature union and intersection", data, "pair", "union_features"),
     ]

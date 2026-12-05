@@ -42,17 +42,11 @@ class CoordinatorJournal:
             runtime, payload = self.runtime, self.payload
             if self._scope is None:
                 config = payload["config"]
-                cache = Path(
-                    runtime.get_cache_file_path(
-                        payload["cache_ref_file"], config=config
-                    )
-                )
+                cache = Path(runtime.get_cache_file_path(payload["cache_ref_file"], config=config))
                 scope = parse_logical_run_filename(cache.name)
                 if scope is None:
                     return False
-                directory = (
-                    statistics_root(cache.parent, config).parent / "Dashboard_Events"
-                )
+                directory = statistics_root(cache.parent, config).parent / "Dashboard_Events"
                 if directory.is_symlink():
                     return False
                 directory.mkdir(exist_ok=True)
@@ -70,9 +64,7 @@ class CoordinatorJournal:
                 task["classifier_name"],
                 task["hyperparameters_enabled"],
             )
-            if len(identity) != 8 or not all(
-                isinstance(value, str) for value in identity
-            ):
+            if len(identity) != 8 or not all(isinstance(value, str) for value in identity):
                 return False
             self.sequence += 1
             event_id = uuid4().hex
@@ -112,10 +104,6 @@ class CoordinatorJournal:
                     "computed": "computed",
                     "skipped": "skipped",
                 }.get(status.get("event"))
-            return (
-                self.record(status.get("global_id"), state, status.get("pid"))
-                if state
-                else False
-            )
+            return self.record(status.get("global_id"), state, status.get("pid")) if state else False
         except Exception:
             return False

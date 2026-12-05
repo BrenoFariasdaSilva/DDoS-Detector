@@ -1,4 +1,5 @@
 """Regression tests for shared configuration primitives."""
+
 import pytest
 import yaml
 

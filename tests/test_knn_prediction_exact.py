@@ -1,4 +1,5 @@
 """Exact output and fallback tests for the real native estimator."""
+
 import ast
 import os
 from pathlib import Path
@@ -16,8 +17,10 @@ from sklearn.utils._openmp_helpers import _openmp_effective_n_threads
 from threadpoolctl import threadpool_limits
 from utils.stacking.knn_prediction import predict_knn, _resources
 
-CONFIG = {'evaluation': {'n_jobs': 1, 'feature_extraction_n_jobs': 1},
-          'stacking': {'knn_performance': {'native_threads': 2}}}
+CONFIG = {
+    'evaluation': {'n_jobs': 1, 'feature_extraction_n_jobs': 1},
+    'stacking': {'knn_performance': {'native_threads': 2}},
+}
 
 
 def exact(test, a, b):
@@ -32,9 +35,9 @@ def exact(test, a, b):
 
 class KNNExactTests(unittest.TestCase):
     def setUp(self):
-        env = patch.dict(os.environ, {'OMP_NUM_THREADS': '1', 'DDOS_KNN_NATIVE_THREADS': '2',
-                                     'DDOS_KNN_PROFILE': '0'})
-        env.start(); self.addCleanup(env.stop)
+        env = patch.dict(os.environ, {'OMP_NUM_THREADS': '1', 'DDOS_KNN_NATIVE_THREADS': '2', 'DDOS_KNN_PROFILE': '0'})
+        env.start()
+        self.addCleanup(env.stop)
 
     def test_actual_kernels_with_duplicates_ties_and_zero_distance(self):
         if (_resources() or (0, 0))[0] < 2:
@@ -48,11 +51,13 @@ class KNNExactTests(unittest.TestCase):
                     X[:35] = 0
                     Q = np.ascontiguousarray(np.tile(X, (4, 1)))
                     Q[40:80] = 1
-                    y = rng.choice([2, 7, 19], size=len(X), p=[.7, .2, .1])
+                    y = rng.choice([2, 7, 19], size=len(X), p=[0.7, 0.2, 0.1])
                     # Query count > train count also guarantees parallel-on-X.
                     for k, weights in ((5, 'uniform'), (11, 'distance')):
                         with self.subTest(seed=seed, dim=dim, algorithm=algorithm, dtype=dtype, weights=weights):
-                            model = KNeighborsClassifier(n_jobs=1, n_neighbors=k, algorithm=algorithm, weights=weights).fit(X, y)
+                            model = KNeighborsClassifier(
+                                n_jobs=1, n_neighbors=k, algorithm=algorithm, weights=weights
+                            ).fit(X, y)
                             state = pickle.dumps(model)
                             with threadpool_limits(limits=1):
                                 for method in ('kneighbors', 'predict_proba', 'predict'):
@@ -69,11 +74,16 @@ class KNNExactTests(unittest.TestCase):
 
     def test_fallbacks_do_not_touch_model_and_preserve_errors(self):
         rng = np.random.default_rng(1)
-        X = rng.normal(size=(80, 20)); y = np.arange(80) % 3
+        X = rng.normal(size=(80, 20))
+        y = np.arange(80) % 3
         model = KNeighborsClassifier(n_jobs=1).fit(X, y)
-        for q, config in [(X[:3], CONFIG), (csr_matrix(X), CONFIG), (X[::-1], CONFIG),
-                          (X, {'evaluation': {'feature_set_workers': {'full': 1}}}),
-                          (X, {'evaluation': {'n_jobs': 2}})]:
+        for q, config in [
+            (X[:3], CONFIG),
+            (csr_matrix(X), CONFIG),
+            (X[::-1], CONFIG),
+            (X, {'evaluation': {'feature_set_workers': {'full': 1}}}),
+            (X, {'evaluation': {'n_jobs': 2}}),
+        ]:
             audit = {}
             exact(self, model.predict(q), predict_knn(model, q, config, _audit=audit))
             self.assertFalse(audit['applied'])
@@ -90,7 +100,8 @@ class KNNExactTests(unittest.TestCase):
             audit = {}
             predict_knn(model, np.tile(X, (40, 1)), CONFIG, _audit=audit)
             self.assertFalse(audit['applied'])
-        invalid = np.tile(X, (40, 1)); invalid[-1, 0] = np.nan
+        invalid = np.tile(X, (40, 1))
+        invalid[-1, 0] = np.nan
         with self.assertRaises(ValueError) as baseline:
             model.predict(invalid)
         audit = {}
@@ -102,11 +113,13 @@ class KNNExactTests(unittest.TestCase):
 
     def test_memmap_and_non_knn(self):
         from sklearn.dummy import DummyClassifier
+
         X = np.arange(300, dtype='float64').reshape(30, 10)
         y = np.arange(len(X)) % 2
         model = KNeighborsClassifier(n_jobs=1).fit(X, y)
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'X.npy'; np.save(path, X)
+            path = Path(directory) / 'X.npy'
+            np.save(path, X)
             mapped = np.load(path, mmap_mode='r')
             exact(self, model.predict(mapped), predict_knn(model, mapped, CONFIG))
             exact(self, mapped, X)
@@ -120,27 +133,46 @@ class KNNExactTests(unittest.TestCase):
         # the optional full application dependency stack.
         path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'individual_evaluation.py'
         tree = ast.parse(path.read_text())
-        func = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
-        stmt = next(n for n in ast.walk(func) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
+        func = next(
+            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier'
+        )
+        stmt = next(
+            n
+            for n in ast.walk(func)
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred'
+        )
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
         from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
         from sklearn.dummy import DummyClassifier
-        X = np.arange(300, dtype='float64').reshape(30, 10); y = np.arange(30) % 3
+
+        X = np.arange(300, dtype='float64').reshape(30, 10)
+        y = np.arange(30) % 3
         model = KNeighborsClassifier(n_jobs=1).fit(X, y)
-        namespace = dict(model=model, X_test=X, config=CONFIG, CONFIG={}, np=np,
-                         GradientBoostingClassifier=GradientBoostingClassifier, RandomForestClassifier=RandomForestClassifier,
-                         predict_random_forest=lambda *_args, **_kwargs: self.fail('RF path'),
-                         predict_gradient_bounded=lambda *_: self.fail('GB path'),
-                         gradient_prediction_rows=lambda *_: 0, predict_knn=predict_knn,
-                         precomputed_predictions=None)
+        namespace = dict(
+            model=model,
+            X_test=X,
+            config=CONFIG,
+            CONFIG={},
+            np=np,
+            GradientBoostingClassifier=GradientBoostingClassifier,
+            RandomForestClassifier=RandomForestClassifier,
+            predict_random_forest=lambda *_args, **_kwargs: self.fail('RF path'),
+            predict_gradient_bounded=lambda *_: self.fail('GB path'),
+            gradient_prediction_rows=lambda *_: 0,
+            predict_knn=predict_knn,
+            precomputed_predictions=None,
+        )
         namespace['_runtime'] = SimpleNamespace(**namespace)
-        exec(code, namespace); exact(self, model.predict(X), namespace['y_pred'])
+        exec(code, namespace)
+        exact(self, model.predict(X), namespace['y_pred'])
         namespace['precomputed_predictions'] = y
         namespace['_runtime'].predict_knn = lambda *_: self.fail('precomputed route must not predict')
-        exec(code, namespace); exact(self, y, namespace['y_pred'])
+        exec(code, namespace)
+        exact(self, y, namespace['y_pred'])
         namespace.update(model=DummyClassifier().fit(X, y), precomputed_predictions=None)
         namespace['_runtime'].predict_knn = predict_knn
-        exec(code, namespace); exact(self, namespace['model'].predict(X), namespace['y_pred'])
+        exec(code, namespace)
+        exact(self, namespace['model'].predict(X), namespace['y_pred'])
 
 
 if __name__ == '__main__':

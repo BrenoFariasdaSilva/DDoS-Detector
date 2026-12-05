@@ -1,9 +1,9 @@
 """Runtime registry for active stacking combinations."""
 
+from collections.abc import Iterable
 from copy import deepcopy
 from threading import RLock
 from typing import Any, Optional
-
 
 PENDING = "pending"
 STARTING = "starting"
@@ -42,14 +42,18 @@ class RuntimeCombinationRegistry:
                     "error": None,
                 }
 
-    def update_state(self, execution_id: str, global_id: Optional[int], state: str, worker_pid: Optional[int] = None, **updates: Any) -> None:
+    def update_state(
+        self, execution_id: str, global_id: Optional[int], state: str, worker_pid: Optional[int] = None, **updates: Any
+    ) -> None:
         """Update one combination state without exposing worker-owned mutable state."""
 
         if not execution_id or global_id is None:
             return
         key = (execution_id, int(global_id))
         with self._lock:
-            current = self._combinations.setdefault(key, {"execution_id": execution_id, "global_combination_id": int(global_id)})
+            current = self._combinations.setdefault(
+                key, {"execution_id": execution_id, "global_combination_id": int(global_id)}
+            )
             current.update({name: value for name, value in updates.items() if value is not None})
             current["lifecycle_state"] = state
             if worker_pid is not None:
@@ -65,7 +69,9 @@ class RuntimeCombinationRegistry:
                     self._active_by_worker[worker_key] = key
                     current["worker_pid"] = int(worker_pid)
             elif state in TERMINAL_STATES:
-                stale_workers = [worker_key for worker_key, active_key in self._active_by_worker.items() if active_key == key]
+                stale_workers = [
+                    worker_key for worker_key, active_key in self._active_by_worker.items() if active_key == key
+                ]
                 for worker_key in stale_workers:
                     self._active_by_worker.pop(worker_key, None)
                 current["worker_pid"] = None
@@ -81,7 +87,7 @@ class RuntimeCombinationRegistry:
         """Return a defensive copy of registered combinations."""
 
         with self._lock:
-            items = self._combinations.items()
+            items: Iterable[tuple[tuple[str, int], dict[str, Any]]] = self._combinations.items()
             if execution_id:
                 items = ((key, value) for key, value in items if key[0] == execution_id)
             return {key: deepcopy(value) for key, value in items}
@@ -113,7 +119,9 @@ def build_runtime_combination_metadata(execution_id: str, task: dict[str, Any]) 
         "classifier_model": task.get("classifier_name"),
         "experiment_run": task.get("experiment_run"),
         "feature_set": task.get("feature_set"),
-        "hyperparameter_mode": "Optimized Hyperparameters" if task.get("hyperparameters_enabled") else "Default Hyperparameters",
+        "hyperparameter_mode": (
+            "Optimized Hyperparameters" if task.get("hyperparameters_enabled") else "Default Hyperparameters"
+        ),
         "experiment_mode": task.get("experiment_mode"),
         "data_source": task.get("data_source_label"),
         "data_augmentation_mode": "original" if augmentation_ratio is None else "augmented",

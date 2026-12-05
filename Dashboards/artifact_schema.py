@@ -41,9 +41,7 @@ def screened_kind(path, producer, kind):
     if producer != "stacking" or kind != "csv":
         return kind
     try:
-        flags = (
-            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        )
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
         with os.fdopen(os.open(Path(path), flags), "rb") as stream:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode):
@@ -57,16 +55,10 @@ def screened_kind(path, producer, kind):
             return "unrecognized_csv"
         # Decode only the first physical line: data may end with a partial UTF-8 sequence.
         header = next(
-            csv.reader(
-                io.StringIO(prefix.split(b"\n", 1)[0].decode("utf-8-sig")), strict=True
-            ),
+            csv.reader(io.StringIO(prefix.split(b"\n", 1)[0].decode("utf-8-sig")), strict=True),
             [],
         )
-        if (
-            not header
-            or len(header) != len(set(header))
-            or not recognized_stacking_header(set(header))
-        ):
+        if not header or len(header) != len(set(header)) or not recognized_stacking_header(set(header)):
             return "unrecognized_csv"
     except (OSError, ValueError, csv.Error):
         return "unrecognized_csv"

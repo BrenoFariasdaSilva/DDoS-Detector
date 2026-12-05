@@ -5,6 +5,7 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 
 from typing import Any, cast
 
+
 def compute_fpr_fnr(y_test, y_pred, *, confusion_matrix, np):
     """
     Computes the False Positive Rate and False Negative Rate from predictions.
@@ -89,15 +90,34 @@ def compute_classification_metrics(
         # Reject an incompatible mapping instead of guessing labels.
         if not observed_labels.issubset(set(metric_labels.tolist())):
             # Surface invalid label metadata.
-            raise ValueError(f"Classification metrics lack mappings for encoded labels: {sorted(observed_labels - set(metric_labels.tolist()))}")
+            raise ValueError(
+                "Classification metrics lack mappings for encoded labels:"
+                f" {sorted(observed_labels - set(metric_labels.tolist()))}"
+            )
     # Compute one F1 score per deterministic class position.
-    per_class_scores = f1_score(y_true_array, y_pred_array, labels=metric_labels, average=None, zero_division=cast(Any, 0))
+    per_class_scores = f1_score(
+        y_true_array, y_pred_array, labels=metric_labels, average=None, zero_division=cast(Any, 0)
+    )
     # Serialize deterministic CSV-safe per-class metrics.
-    per_class_json = json.dumps([{"class_label": label, "f1_score": float(score)} for label, score in zip(serialized_labels, per_class_scores)], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    per_class_json = json.dumps(
+        [{"class_label": label, "f1_score": float(score)} for label, score in zip(serialized_labels, per_class_scores)],
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
     # Preserve binary and support-weighted multiclass error-rate semantics.
     fpr, fnr = compute_fpr_fnr(y_true_array, y_pred_array)
     # Return canonical metrics from the same evaluated vectors.
-    return (accuracy_score(y_true_array, y_pred_array), precision_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), recall_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), f1_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)), fpr, fnr, f1_score(y_true_array, y_pred_array, average="macro", zero_division=cast(Any, 0)), per_class_json)
+    return (
+        accuracy_score(y_true_array, y_pred_array),
+        precision_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)),
+        recall_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)),
+        f1_score(y_true_array, y_pred_array, average="weighted", zero_division=cast(Any, 0)),
+        fpr,
+        fnr,
+        f1_score(y_true_array, y_pred_array, average="macro", zero_division=cast(Any, 0)),
+        per_class_json,
+    )
 
 
 def extract_class_metrics(

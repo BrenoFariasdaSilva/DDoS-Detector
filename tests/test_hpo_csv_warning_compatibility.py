@@ -10,11 +10,7 @@ from utils.hpo_search import upsert_results
 
 def legacy_upsert(path, row):
     """Execute the historical implementation as the compatibility reference."""
-    old = (
-        pd.read_csv(path, dtype=str, keep_default_na=False)
-        if path.exists()
-        else pd.DataFrame()
-    )
+    old = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else pd.DataFrame()
 
     if "experiment_id" in old:
         old = old[old.experiment_id != row["experiment_id"]]

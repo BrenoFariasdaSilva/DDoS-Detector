@@ -1,4 +1,5 @@
 """Paired exact, inference-only benchmark for the opt-in Gradient Boosting auto mode."""
+
 import argparse
 import hashlib
 import json
@@ -33,10 +34,13 @@ def digest(value):
 
 
 def run(args):
-    params = dict(random_state=args.seed, n_estimators=args.stages,
-                  max_depth=7 if args.optimized else 3,
-                  learning_rate=.01 if args.optimized else .1,
-                  subsample=.8 if args.optimized else 1.)
+    params = dict(
+        random_state=args.seed,
+        n_estimators=args.stages,
+        max_depth=7 if args.optimized else 3,
+        learning_rate=0.01 if args.optimized else 0.1,
+        subsample=0.8 if args.optimized else 1.0,
+    )
     if args.params_json:
         params = json.loads(args.params_json.read_text())
     if args.model:
@@ -49,17 +53,25 @@ def run(args):
         T = np.load(args.query_npy, mmap_mode='r', allow_pickle=False)
         labels = np.load(args.labels_npy, mmap_mode='r', allow_pickle=False)
         X = None
-        source = {'model': str(args.model.resolve()), 'query': str(args.query_npy.resolve()),
-                  'labels': str(args.labels_npy.resolve())}
+        source = {
+            'model': str(args.model.resolve()),
+            'query': str(args.query_npy.resolve()),
+            'labels': str(args.labels_npy.resolve()),
+        }
     elif args.npz:
         with np.load(args.npz, allow_pickle=False) as data:
             X, y, T, labels = (data[key] for key in ('X_train', 'y_train', 'X_test', 'y_test'))
             weights = data['sample_weight'] if 'sample_weight' in data else None
         source = str(args.npz.resolve())
     else:
-        X, y = make_classification(n_samples=args.train_rows, n_features=args.features,
-                                   n_informative=min(args.features, 12), n_redundant=0,
-                                   n_classes=args.classes, random_state=args.seed)
+        X, y = make_classification(
+            n_samples=args.train_rows,
+            n_features=args.features,
+            n_informative=min(args.features, 12),
+            n_redundant=0,
+            n_classes=args.classes,
+            random_state=args.seed,
+        )
         # Query is independent, with no fitting or feature changes during trials.
         T = np.random.default_rng(args.seed + 1).normal(size=(args.test_rows, args.features))
         T = T.astype(args.dtype, copy=False)
@@ -106,17 +118,34 @@ def run(args):
             del result
     if digest(model) != before or digest(np.random.get_state()) != rng_before:
         raise AssertionError('Model or global RNG changed during inference')
-    medians = {mode: statistics.median(t['seconds'] for t in trials if t['mode'] == mode)
-               for mode in ('native', 'auto')}
+    medians = {
+        mode: statistics.median(t['seconds'] for t in trials if t['mode'] == mode) for mode in ('native', 'auto')
+    }
     speedup = medians['native'] / medians['auto']
-    return {'source': source, 'python': platform.python_version(), 'platform': platform.platform(),
-            'sklearn': sklearn.__version__, 'numpy': np.__version__, 'pools': threadpool_info(),
-            'params': params, 'train_shape': X.shape if X is not None else None, 'test_shape': T.shape,
-            'environment': environment, 'label_digest': array_hash(labels),
-            'test_dtype': str(T.dtype), 'input_digest': array_hash(T), 'model_digest': before,
-            'auto_block_rows': rows, 'exact_outputs': evidence, 'model_and_rng_unchanged': True,
-            'trials': trials, 'median_seconds': medians, 'speedup': speedup,
-            'runtime_reduction': 1 - 1 / speedup, 'passes_5_percent_latency_gate': speedup >= 1 / .95}
+    return {
+        'source': source,
+        'python': platform.python_version(),
+        'platform': platform.platform(),
+        'sklearn': sklearn.__version__,
+        'numpy': np.__version__,
+        'pools': threadpool_info(),
+        'params': params,
+        'train_shape': X.shape if X is not None else None,
+        'test_shape': T.shape,
+        'environment': environment,
+        'label_digest': array_hash(labels),
+        'test_dtype': str(T.dtype),
+        'input_digest': array_hash(T),
+        'model_digest': before,
+        'auto_block_rows': rows,
+        'exact_outputs': evidence,
+        'model_and_rng_unchanged': True,
+        'trials': trials,
+        'median_seconds': medians,
+        'speedup': speedup,
+        'runtime_reduction': 1 - 1 / speedup,
+        'passes_5_percent_latency_gate': speedup >= 1 / 0.95,
+    }
 
 
 def main():
@@ -149,7 +178,20 @@ def main():
         result = run(args)
     with args.output.open('x') as stream:
         json.dump(result, stream, indent=2, default=str)
-    print(json.dumps({key: result[key] for key in ('auto_block_rows', 'median_seconds', 'speedup', 'runtime_reduction', 'passes_5_percent_latency_gate')}))
+    print(
+        json.dumps(
+            {
+                key: result[key]
+                for key in (
+                    'auto_block_rows',
+                    'median_seconds',
+                    'speedup',
+                    'runtime_reduction',
+                    'passes_5_percent_latency_gate',
+                )
+            }
+        )
+    )
 
 
 if __name__ == '__main__':

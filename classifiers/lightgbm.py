@@ -40,8 +40,12 @@ def hpo_config(n_jobs: int) -> tuple[LGBMClassifier, dict[str, list[Any]]]:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
-    return create(force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params)  # Create LGBM instance
+    return create(
+        force_row_wise=True, random_state=automl_random_state, verbosity=-1, n_jobs=n_jobs, **clean_params
+    )  # Create LGBM instance

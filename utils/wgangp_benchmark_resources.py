@@ -1,4 +1,5 @@
 """Conservative CPU budget for isolated WGAN-GP benchmarks, not an OS thread cap."""
+
 import os
 from pathlib import Path
 
@@ -23,13 +24,15 @@ def available_cpu_budget():
     for path in paths:
         try:
             quota, period = (path / 'cpu.max').read_text().split()
-            if quota != 'max': limits.append(max(1, int(quota) // int(period)))
+            if quota != 'max':
+                limits.append(max(1, int(quota) // int(period)))
         except (OSError, ValueError, ZeroDivisionError):
             pass
         try:
             quota = int((path / 'cpu.cfs_quota_us').read_text())
             period = int((path / 'cpu.cfs_period_us').read_text())
-            if quota > 0: limits.append(max(1, quota // period))
+            if quota > 0:
+                limits.append(max(1, quota // period))
         except (OSError, ValueError, ZeroDivisionError):
             pass
     return max(1, min(limits))

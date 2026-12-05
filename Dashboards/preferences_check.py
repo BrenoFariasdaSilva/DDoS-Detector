@@ -19,9 +19,7 @@ def _wait_storage(page, dashboard, dataset):
 
 def _scope_count(page, dataset):
     """Assert the server-rendered scope and actual filtered artifact count."""
-    pattern = re.compile(
-        rf"^Active dataset scope: {re.escape(dataset)} \((\d+) artifacts\)$"
-    )
+    pattern = re.compile(rf"^Active dataset scope: {re.escape(dataset)} \((\d+) artifacts\)$")
     caption = page.get_by_test_id("stSidebar").get_by_text(pattern)
     caption.wait_for(timeout=_TIMEOUT)
     match = pattern.fullmatch(caption.inner_text())
@@ -35,9 +33,7 @@ def _select(page, index, value):
 
 
 def _assert_restored(page, expected_count):
-    page.get_by_role("heading", name="Data Sources", exact=True).wait_for(
-        timeout=_TIMEOUT
-    )
+    page.get_by_role("heading", name="Data Sources", exact=True).wait_for(timeout=_TIMEOUT)
     assert _scope_count(page, "Example") == expected_count
     _wait_storage(page, "Data Sources", "Example")
     assert not page.get_by_test_id("stException").count()
@@ -53,9 +49,7 @@ def check_workspace_preferences(browser, url):
         _wait_storage(page, "Overview", "All datasets")
         total = _scope_count(page, "All datasets")
         _select(page, 0, "Data Sources")
-        page.get_by_role("heading", name="Data Sources", exact=True).wait_for(
-            timeout=_TIMEOUT
-        )
+        page.get_by_role("heading", name="Data Sources", exact=True).wait_for(timeout=_TIMEOUT)
         _select(page, 1, "Example")
         selected = _scope_count(page, "Example")
         assert 0 < selected < total, "Fixture must contain another dataset"
@@ -76,9 +70,7 @@ def check_workspace_preferences(browser, url):
         assert _scope_count(reopened, "All datasets") == total
         _wait_storage(reopened, "Data Sources", "All datasets")
         reopened.reload()
-        reopened.get_by_role("heading", name="Data Sources", exact=True).wait_for(
-            timeout=_TIMEOUT
-        )
+        reopened.get_by_role("heading", name="Data Sources", exact=True).wait_for(timeout=_TIMEOUT)
         assert _scope_count(reopened, "All datasets") == total
         _wait_storage(other, "Overview", "All datasets")
     finally:

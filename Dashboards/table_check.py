@@ -5,18 +5,22 @@ from Dashboards.table_view import table_prefix
 
 def main() -> None:
     """Verify table query state, pagination, projection and per-table reset."""
-    from streamlit.testing.v1 import AppTest
+    import atexit
 
-    app = AppTest.from_string(
-        """import pandas as pd
+    from streamlit.testing.v1 import AppTest
+    from streamlit.testing.v1.app_test import TMP_DIR
+
+    # Streamlit owns this shared directory until all AppTest runs finish.
+    atexit.register(TMP_DIR.cleanup)
+
+    app = AppTest.from_string("""import pandas as pd
 from Dashboards.table_view import interactive_table
 frame = pd.DataFrame({"model": ["RF" if i % 2 else "LR" for i in range(120)],
                       "score": [str(i) for i in range(120)],
                       "note": ["Needle" if i in (7, 59, 119) else "" for i in range(120)]})
 interactive_table(frame, key="fixture", default_page_size=50)
 interactive_table(frame.iloc[:2], key="independent", default_page_size=50)
-"""
-    )
+""")
     columns = ["model", "score", "note"]
     first = table_prefix("fixture", columns)
     second = table_prefix("independent", columns)

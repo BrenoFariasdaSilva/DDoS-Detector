@@ -18,9 +18,7 @@ METRICS = (
 )
 
 
-def publish_fold_observations(
-    result_path, features, metrics, ranks, supports, seed, step, extraction_seconds
-):
+def publish_fold_observations(result_path, features, metrics, ranks, supports, seed, step, extraction_seconds):
     """Preserve existing fold outputs; no additional selector fits or predictions."""
     try:
         features = [str(name) for name in features]
@@ -35,14 +33,8 @@ def publish_fold_observations(
         ):
             return False
         folds = []
-        for index, (values, ranking, support) in enumerate(
-            zip(metrics, ranks, supports), 1
-        ):
-            if (
-                len(values) != len(METRICS)
-                or len(ranking) != len(features)
-                or len(support) != len(features)
-            ):
+        for index, (values, ranking, support) in enumerate(zip(metrics, ranks, supports), 1):
+            if len(values) != len(METRICS) or len(ranking) != len(features) or len(support) != len(features):
                 return False
             numbers = [float(value) for value in values]
             if not all(math.isfinite(value) and value >= 0 for value in numbers) or any(
@@ -72,9 +64,7 @@ def publish_fold_observations(
                 "step": int(step),
                 "feature_names": features,
                 "fold_count": n,
-                "total_feature_extraction_seconds_including_scaling": float(
-                    extraction_seconds
-                ),
+                "total_feature_extraction_seconds_including_scaling": float(extraction_seconds),
                 "folds": folds,
             },
         )

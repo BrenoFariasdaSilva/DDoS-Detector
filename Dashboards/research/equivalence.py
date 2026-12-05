@@ -83,6 +83,9 @@ def equivalence_analyses(frame, dimension, metric, margin, alpha):
         Analysis(
             f"Paired equivalence (TOST) — {dimension}: {metric}",
             pd.DataFrame(records),
-            note="Declare margin before inspecting results. Paired t assumptions and independent runs are required. Holm controls the displayed family; an inconclusive result is not evidence of non-equivalence.",
+            note=(
+                "Declare margin before inspecting results. Paired t assumptions and independent runs are required. Holm"
+                " controls the displayed family; an inconclusive result is not evidence of non-equivalence."
+            ),
         )
     ]

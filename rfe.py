@@ -42,13 +42,14 @@ Dependencies:
     - Python >= 3.9
     - pandas, numpy, scikit-learn, matplotlib, colorama
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
-
 
 
 from utils import notification_context
@@ -65,7 +66,10 @@ from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
 from utils import run_metadata
-from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
+from utils.table_images import (
+    preflight_table_images,
+    render_table_image,
+)  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For finding exported model files
 import json  # For saving lists and dicts as JSON strings
@@ -97,7 +101,12 @@ from sklearn.metrics import (  # For performance metrics
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For train/test split and stratified K-Fold CV
 from sklearn.preprocessing import StandardScaler  # For scaling the data (standardization)
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For sending progress messages to Telegram
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For sending progress messages to Telegram
 from typing import Any, Dict, Optional, Union, Tuple, cast  # For type hinting
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 
@@ -140,7 +149,7 @@ def verbose_output(true_string="", false_string=""):
     :param false_string: The string to be outputted if the VERBOSE constant is set to False.
     :return: None.
     """
-    
+
     try:
         runtime_logging.emit_verbose(is_verbose(), true_string, false_string, print, truthy_messages=True)
     except Exception as e:
@@ -156,7 +165,7 @@ def get_default_config() -> Dict[str, Any]:
 
     :return: Dict with default configuration values.
     """
-    
+
     try:
         return {
             "rfe": {
@@ -198,7 +207,7 @@ def get_default_config() -> Dict[str, Any]:
                         "hardware",
                         "top_features",
                         "rfe_ranking",
-                    ]
+                    ],
                 },
             }
         }
@@ -211,11 +220,12 @@ def get_default_config() -> Dict[str, Any]:
 def load_config_file(path: Optional[str]) -> Dict[str, Any]:
     """
     Load YAML config file. Returns empty dict if none found.
-    
-    :param path: Optional path to the config file. If None, will look for config.yaml or config.yaml.example in the script directory.
+
+    :param path: Optional path to the config file. If None, will look for config.yaml or config.yaml.example in the
+        script directory.
     :return: Dict with the loaded configuration, or empty dict if no file found
     """
-    
+
     try:
         candidate = None  # Initialize candidate path before resolution
         if path:  # Use the provided path if given
@@ -245,11 +255,13 @@ def parse_cli_args() -> Dict[str, Any]:
 
     :return: Dict with the parsed command-line arguments.
     """
-    
+
     try:
         parser = argparse.ArgumentParser(description="Run RFE pipeline")  # Create the argument parser
         parser.add_argument("--config", type=str, default=None)  # Config file path
-        parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
+        parser.add_argument(
+            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+        )  # Allow concurrent runs to have distinct operating-system identities.
         parser.add_argument("--dataset_path", type=str, default=None)  # Dataset path override
         parser.add_argument("--n_features_to_select", type=int, default=None)  # Number of features to select override
         parser.add_argument("--step", type=int, default=None)  # RFE step override
@@ -258,14 +270,28 @@ def parse_cli_args() -> Dict[str, Any]:
         parser.add_argument("--n_folds", type=int, default=None)  # Number of CV folds override
         parser.add_argument("--n_jobs", type=int, default=None)  # Number of parallel jobs override
         parser.add_argument("--cpu_processes", type=int, default=None)  # Number of CPU processes override
-        parser.add_argument("--caching_enabled", type=lambda s: str(s).lower() in ("1", "true", "yes", "y"), default=None)  # Caching enabled override
+        parser.add_argument(
+            "--caching_enabled", type=lambda s: str(s).lower() in ("1", "true", "yes", "y"), default=None
+        )  # Caching enabled override
         parser.add_argument("--pickle_protocol", type=int, default=None)  # Pickle protocol override
         parser.add_argument("--verbose", action="store_true")  # Verbose flag
         parser.add_argument("--skip_train_if_model_exists", action="store_true")  # Skip training flag
-        parser.add_argument("--results_dir", type=str, default=None, help="Override results directory for RFE exports (overrides config.rfe.export.results_dir)")  # Results directory override
-        parser.add_argument("--results_filename", type=str, default=None, help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)")  # Results filename override
+        parser.add_argument(
+            "--results_dir",
+            type=str,
+            default=None,
+            help="Override results directory for RFE exports (overrides config.rfe.export.results_dir)",
+        )  # Results directory override
+        parser.add_argument(
+            "--results_filename",
+            type=str,
+            default=None,
+            help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)",
+        )  # Results filename override
         args = parser.parse_args()  # Parse all arguments from sys.argv
-        set_runtime_process_name(args.process_name, script_path=__file__)  # Apply the generated htop identity before configuration and logging initialization.
+        set_runtime_process_name(
+            args.process_name, script_path=__file__
+        )  # Apply the generated htop identity before configuration and logging initialization.
         delattr(args, "process_name")  # Keep the runtime-only option out of RFE configuration overrides.
         return vars(args)  # Return parsed arguments as a plain dict
     except Exception as e:
@@ -277,12 +303,12 @@ def parse_cli_args() -> Dict[str, Any]:
 def deep_merge_dicts(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
     """
     Recursively merge two dictionaries, with values from the override taking precedence.
-    
+
     :param base: The base dictionary to merge into
     :param override: The dictionary with values to override in the base
     :return: A new dictionary resulting from the deep merge of base and override
     """
-    
+
     try:
         return configuration.merge_dicts(base, override, deep_merge_dicts, allow_empty_override=True)
     except Exception as e:
@@ -293,29 +319,46 @@ def deep_merge_dicts(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str
 
 def validate_config_structure(config: Dict[str, Any]) -> None:
     """
-    Validates the structure and types of the configuration dictionary. Raises ValueError if any required section or key is missing or has an invalid type.
-    
+    Validates the structure and types of the configuration dictionary. Raises ValueError if any required section or key
+    is missing or has an invalid type.
+
     :param config: The configuration dictionary to validate
     :return: None
     """
-    
+
     try:
         if not isinstance(config, dict):  # Validate top-level type
             raise ValueError("config must be a dict")  # Raise on invalid type
         if "rfe" not in config or not isinstance(config["rfe"], dict):  # Validate rfe section exists
             raise ValueError("Missing required top-level 'rfe' section in config")  # Raise on missing section
         r = config["rfe"]  # Extract the rfe section
-        required = ["execution", "model", "selection", "cross_validation", "multiprocessing", "caching", "export"]  # Required sub-sections
+        required = [
+            "execution",
+            "model",
+            "selection",
+            "cross_validation",
+            "multiprocessing",
+            "caching",
+            "export",
+        ]  # Required sub-sections
         for key in required:  # Iterate required sub-section names
             if key not in r or not isinstance(r[key], dict):  # Validate each required sub-section
-                raise ValueError(f"Missing required 'rfe.{key}' section in config or wrong type")  # Raise on missing required section
+                raise ValueError(
+                    f"Missing required 'rfe.{key}' section in config or wrong type"
+                )  # Raise on missing required section
         cols = r["export"].get("results_csv_columns")  # Read the results CSV columns
         if not isinstance(cols, list) or not cols:  # Validate columns are a non-empty list
-            raise ValueError("rfe.export.results_csv_columns must be a non-empty list in config")  # Raise on invalid columns
+            raise ValueError(
+                "rfe.export.results_csv_columns must be a non-empty list in config"
+            )  # Raise on invalid columns
         sel = r["selection"]  # Extract selection section
         if sel.get("n_features_to_select") is not None:  # Validate n_features_to_select when provided
-            if not isinstance(sel["n_features_to_select"], int) or sel["n_features_to_select"] <= 0:  # Validate positive int
-                raise ValueError("rfe.selection.n_features_to_select must be an int > 0 or null")  # Raise on invalid value
+            if (
+                not isinstance(sel["n_features_to_select"], int) or sel["n_features_to_select"] <= 0
+            ):  # Validate positive int
+                raise ValueError(
+                    "rfe.selection.n_features_to_select must be an int > 0 or null"
+                )  # Raise on invalid value
         if not isinstance(sel.get("step", 1), int) or sel.get("step", 1) <= 0:  # Validate step is positive int
             raise ValueError("rfe.selection.step must be an int > 0")  # Raise on invalid step
         cv = r["cross_validation"].get("n_folds")  # Read n_folds
@@ -324,7 +367,9 @@ def validate_config_structure(config: Dict[str, Any]) -> None:
         mp = r["multiprocessing"]  # Extract multiprocessing section
         if not isinstance(mp.get("n_jobs"), int):  # Validate n_jobs type
             raise ValueError("rfe.multiprocessing.n_jobs must be an integer")  # Raise on invalid n_jobs
-        if not isinstance(mp.get("cpu_processes"), int) or mp.get("cpu_processes") < 1:  # Validate cpu_processes is positive
+        if (
+            not isinstance(mp.get("cpu_processes"), int) or mp.get("cpu_processes") < 1
+        ):  # Validate cpu_processes is positive
             raise ValueError("rfe.multiprocessing.cpu_processes must be an int >= 1")  # Raise on invalid cpu_processes
         cache = r["caching"]  # Extract caching section
         if not isinstance(cache.get("enabled"), bool):  # Validate enabled is bool
@@ -341,17 +386,17 @@ def validate_config_structure(config: Dict[str, Any]) -> None:
 def get_config(cli_args: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any], Dict[str, str]]:
     """
     Returns the merged configuration dictionary and a dictionary of sources for each key in the merged config.
-    
+
     :param cli_args: Optional dictionary of command-line arguments to override config values
-    :return: Tuple of (merged_config, sources_dict) where merged_config is the final configuration dictionary and sources_dict maps config sections to their source ('default', 'file', 'cli')
+    :return: Tuple of (merged_config, sources_dict) where merged_config is the final configuration dictionary and
+        sources_dict maps config sections to their source ('default', 'file', 'cli')
     """
-    
+
     defaults = get_default_config()
     file_cfg = load_config_file((cli_args or {}).get("config"))
 
     file_rfe = file_cfg.get("rfe") if isinstance(file_cfg, dict) and "rfe" in file_cfg else file_cfg
     merged = deep_merge_dicts(defaults["rfe"], file_rfe or {})
-
 
     cli = cli_args or {}
     exec_cfg = merged.get("execution", {})
@@ -390,13 +435,19 @@ def get_config(cli_args: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any
     if cli.get("pickle_protocol") is not None:
         raw_pickle_protocol = cli.get("pickle_protocol")  # Retrieve raw CLI value for 'pickle_protocol' (Any | None)
         if raw_pickle_protocol is None:  # Ensure the retrieved CLI value is not None before conversion
-            raise ValueError("pickle_protocol CLI argument is required")  # Raise to preserve strict semantics when missing
+            raise ValueError(
+                "pickle_protocol CLI argument is required"
+            )  # Raise to preserve strict semantics when missing
         if isinstance(raw_pickle_protocol, int):  # If the raw value is already an int
             cache["pickle_protocol"] = raw_pickle_protocol  # Assign the int value directly into cache
         elif isinstance(raw_pickle_protocol, str) and raw_pickle_protocol.strip() != "":  # If it's a non-empty string
-            cache["pickle_protocol"] = int(raw_pickle_protocol)  # Safely convert numeric string to int and assign into cache
+            cache["pickle_protocol"] = int(
+                raw_pickle_protocol
+            )  # Safely convert numeric string to int and assign into cache
         else:  # Any other type is invalid for conversion
-            raise ValueError("Invalid pickle_protocol CLI value; expected int or numeric string")  # Raise to avoid unsafe int() call
+            raise ValueError(
+                "Invalid pickle_protocol CLI value; expected int or numeric string"
+            )  # Raise to avoid unsafe int() call
 
     if cli.get("results_dir") is not None:
         merged.setdefault("export", {})["results_dir"] = cli.get("results_dir")
@@ -419,11 +470,12 @@ def get_config(cli_args: Optional[Dict[str, Any]] = None) -> Tuple[Dict[str, Any
 def get_results_csv_columns(config: Optional[Dict[str, Any]] = None) -> list:
     """
     Get the list of columns to be used in the results CSV export from the configuration.
-    
-    :param config: Optional configuration dictionary to read the columns from. If None, will use the global CONFIG variable.
+
+    :param config: Optional configuration dictionary to read the columns from. If None, will use the global CONFIG
+        variable.
     :return: List of column names to be used in the results CSV export
     """
-    
+
     cfg = config or CONFIG
     try:
         cols = cfg["rfe"]["export"]["results_csv_columns"]
@@ -440,8 +492,11 @@ def is_verbose() -> bool:
 
     :return: True if verbose output is enabled, False otherwise.
     """
-    
-    return bool((CLI_ARGS.get("verbose") if isinstance(CLI_ARGS, dict) else False) or (CONFIG.get("rfe", {}).get("execution", {}).get("verbose") if isinstance(CONFIG, dict) else False))
+
+    return bool(
+        (CLI_ARGS.get("verbose") if isinstance(CLI_ARGS, dict) else False)
+        or (CONFIG.get("rfe", {}).get("execution", {}).get("verbose") if isinstance(CONFIG, dict) else False)
+    )
 
 
 def verify_dot_env_file():
@@ -450,7 +505,7 @@ def verify_dot_env_file():
 
     :return: True if the .env file exists, False otherwise.
     """
-    
+
     try:
         return dataset_paths.verify_env_file(__file__, Path, print, BackgroundColors, Style)
     except Exception as e:
@@ -465,7 +520,7 @@ def setup_telegram_bot():
 
     :return: None.
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
@@ -477,9 +532,13 @@ def setup_telegram_bot():
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -493,7 +552,7 @@ def safe_filename(name):
     :param name: The original string
     :return: A safe filename string
     """
-    
+
     try:
         return re.sub(r'[\\/*?:"<>|]', "_", name)  # Replace invalid characters with underscores
     except Exception as e:
@@ -513,8 +572,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -527,8 +590,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -543,8 +608,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -560,7 +628,7 @@ def load_dataset(csv_path):
     :param csv_path: Path to CSV dataset.
     :return: DataFrame
     """
-    
+
     try:
         verbose_output(
             f"\n{BackgroundColors.GREEN}Loading dataset from: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
@@ -572,10 +640,12 @@ def load_dataset(csv_path):
 
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
-        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}")
+        df = dataset_readers.validate_tabular_columns(
+            df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}"
+        )
         if df is None:
             return None
-        
+
         send_telegram_message(TELEGRAM_BOT, [f"Dataset loaded from: {csv_path}"])  # Send message about dataset loading
 
         return df  # Return the loaded DataFrame
@@ -593,7 +663,7 @@ def sanitize_feature_names(columns):
     :param columns: pandas Index or list of column names
     :return: list of sanitized column names
     """
-    
+
     try:
         return feature_names.sanitize_feature_names(columns)
     except Exception as e:
@@ -611,13 +681,13 @@ def preprocess_dataframe(df, remove_zero_variance=True):
     :param remove_zero_variance: whether to drop numeric columns with zero variance
     :return: cleaned DataFrame
     """
-    
+
     try:
         if remove_zero_variance:  # If remove_zero_variance is set to True
             verbose_output(
-                f"{BackgroundColors.GREEN}Preprocessing DataFrame: "
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN/infinite rows, and dropping zero-variance numeric features"
-                f"{BackgroundColors.GREEN}.{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Preprocessing DataFrame: {BackgroundColors.CYAN}normalizing and sanitizing"
+                " column names, removing NaN/infinite rows, and dropping zero-variance numeric"
+                f" features{BackgroundColors.GREEN}.{Style.RESET_ALL}"
             )
         else:  # If remove_zero_variance is set to False
             verbose_output(
@@ -631,7 +701,9 @@ def preprocess_dataframe(df, remove_zero_variance=True):
 
         dataset_preprocessing.sanitize_columns(df, sanitize_feature_names)
 
-        df_clean = dataset_preprocessing.drop_nonfinite_rows(df, infinity=np.inf, nan=np.nan)  # Remove rows with NaN or infinite values
+        df_clean = dataset_preprocessing.drop_nonfinite_rows(
+            df, infinity=np.inf, nan=np.nan
+        )  # Remove rows with NaN or infinite values
 
         df_clean = dataset_preprocessing.drop_zero_variance_numeric(df_clean, remove_zero_variance)
 
@@ -652,7 +724,7 @@ def scale_and_split(X, y, test_size=0.2, random_state=42):
     :param random_state: Random seed for reproducibility
     :return: X_train, X_test, y_train, y_test, feature_columns
     """
-    
+
     try:
         scaler = StandardScaler()  # Initialize the scaler
 
@@ -667,7 +739,8 @@ def scale_and_split(X, y, test_size=0.2, random_state=42):
                 X_numeric = pd.DataFrame(coerced_cols, index=X.index)  # Use original index
             else:  # Nothing numeric available -> cannot proceed
                 raise ValueError(
-                    "No numeric features found after preprocessing. Ensure the dataset contains numeric columns for RFE."
+                    "No numeric features found after preprocessing. Ensure the dataset contains numeric columns for"
+                    " RFE."
                 )
 
         X_scaled = scaler.fit_transform(X_numeric.values)  # Scale the numeric array
@@ -694,12 +767,16 @@ def run_rfe_selector(X_train, y_train, n_select=10, step=1, estimator_name="rand
     :param random_state: Random seed for reproducibility
     :return: selector (fitted RFE object), model, feature_extraction_time_s
     """
-    
+
     try:
         estimator_name_l = (estimator_name or "random_forest").lower()
         if "random" in estimator_name_l:
-            n_jobs_val = CONFIG.get("rfe", {}).get("multiprocessing", {}).get("n_jobs") if isinstance(CONFIG, dict) else -1
-            model = RandomForestClassifier(n_estimators=100, random_state=random_state, n_jobs=int(n_jobs_val) if n_jobs_val is not None else -1)
+            n_jobs_val = (
+                CONFIG.get("rfe", {}).get("multiprocessing", {}).get("n_jobs") if isinstance(CONFIG, dict) else -1
+            )
+            model = RandomForestClassifier(
+                n_estimators=100, random_state=random_state, n_jobs=int(n_jobs_val) if n_jobs_val is not None else -1
+            )
         else:
             raise ValueError(f"Unsupported estimator '{estimator_name}'. Supported: 'random_forest'")
 
@@ -717,7 +794,11 @@ def run_rfe_selector(X_train, y_train, n_select=10, step=1, estimator_name="rand
         sel_end = time.perf_counter()  # End perf_counter for selector fitting
         feature_extraction_time_s = round(sel_end - sel_start, 6)  # Compute selector fit duration rounded to 6 decimals
 
-        return selector, model, feature_extraction_time_s  # Return the fitted selector, model and feature extraction time
+        return (
+            selector,
+            model,
+            feature_extraction_time_s,
+        )  # Return the fitted selector, model and feature extraction time
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -759,10 +840,16 @@ def initialize_rfe_estimator(estimator_name, random_state=42):
         estimator_name_l = (estimator_name or "random_forest").lower()  # Normalize estimator name to lowercase
 
         if "random" in estimator_name_l:  # Verify if random forest estimator was requested
-            n_jobs_val = CONFIG.get("rfe", {}).get("multiprocessing", {}).get("n_jobs") if isinstance(CONFIG, dict) else -1  # Retrieve n_jobs from config or default to -1
-            model = RandomForestClassifier(n_estimators=100, random_state=random_state, n_jobs=int(n_jobs_val) if n_jobs_val is not None else -1)  # Initialize the random forest classifier
+            n_jobs_val = (
+                CONFIG.get("rfe", {}).get("multiprocessing", {}).get("n_jobs") if isinstance(CONFIG, dict) else -1
+            )  # Retrieve n_jobs from config or default to -1
+            model = RandomForestClassifier(
+                n_estimators=100, random_state=random_state, n_jobs=int(n_jobs_val) if n_jobs_val is not None else -1
+            )  # Initialize the random forest classifier
         else:  # Unsupported estimator name
-            raise ValueError(f"Unsupported estimator '{estimator_name}' for compute_rfe_metrics. Supported: 'random_forest'")  # Raise error for unsupported estimator
+            raise ValueError(
+                f"Unsupported estimator '{estimator_name}' for compute_rfe_metrics. Supported: 'random_forest'"
+            )  # Raise error for unsupported estimator
 
         return model  # Return the initialized model
     except Exception as e:
@@ -867,7 +954,15 @@ def predict_and_compute_rfe_scores(model, X_test_selected, y_test):
         test_end = time.perf_counter()  # End perf_counter immediately after metrics computed
         testing_time_s = round(test_end - test_start, 6)  # Compute testing time rounded to 6 decimals
 
-        return float(acc), float(prec), float(rec), float(f1), float(fpr), float(fnr), float(testing_time_s)  # Return all classification scores
+        return (
+            float(acc),
+            float(prec),
+            float(rec),
+            float(f1),
+            float(fpr),
+            float(fnr),
+            float(testing_time_s),
+        )  # Return all classification scores
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -886,19 +981,27 @@ def compute_rfe_metrics(selector, X_train, X_test, y_train, y_test, random_state
     :param random_state: Random seed for reproducibility
     :return: metrics tuple (acc, prec, rec, f1, fpr, fnr, training_time_s, testing_time_s)
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Computing performance metrics using RFE-selected features...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        X_train_selected, X_test_selected = select_rfe_features(selector, X_train, X_test)  # Apply RFE support mask to training and testing feature arrays
+        X_train_selected, X_test_selected = select_rfe_features(
+            selector, X_train, X_test
+        )  # Apply RFE support mask to training and testing feature arrays
 
-        model = initialize_rfe_estimator(estimator_name, random_state)  # Initialize the classifier estimator for this RFE run
+        model = initialize_rfe_estimator(
+            estimator_name, random_state
+        )  # Initialize the classifier estimator for this RFE run
 
-        model, training_time_s = train_rfe_estimator(model, X_train_selected, y_train)  # Fit the estimator and measure training time
+        model, training_time_s = train_rfe_estimator(
+            model, X_train_selected, y_train
+        )  # Fit the estimator and measure training time
 
-        acc, prec, rec, f1, fpr, fnr, testing_time_s = predict_and_compute_rfe_scores(model, X_test_selected, y_test)  # Predict and compute all classification scores
+        acc, prec, rec, f1, fpr, fnr, testing_time_s = predict_and_compute_rfe_scores(
+            model, X_test_selected, y_test
+        )  # Predict and compute all classification scores
 
         return (
             float(acc),  # Accuracy
@@ -924,7 +1027,7 @@ def extract_top_features(selector, X_columns):
     :param X_columns: Original feature column names
     :return: top_features list, rfe_ranking dict
     """
-    
+
     try:
         rfe_ranking = {
             f: r for f, r in zip(X_columns, selector.ranking_)
@@ -946,7 +1049,7 @@ def print_top_features(top_features, rfe_ranking):
     :param top_features: List of top features
     :param rfe_ranking: Dict mapping normalized feature names to RFE rankings
     """
-    
+
     try:
         print(f"\n{BackgroundColors.BOLD}Top {len(top_features)} features selected by RFE:{Style.RESET_ALL}")
 
@@ -969,33 +1072,45 @@ def print_metrics(metrics_tuple):
 
     :param metrics_tuple: Tuple of average metrics
     """
-    
+
     try:
         print(f"\n{BackgroundColors.BOLD}Average Metrics:{Style.RESET_ALL}")
-        print(f"  {BackgroundColors.GREEN}Accuracy: {BackgroundColors.CYAN}{metrics_tuple[0]}{Style.RESET_ALL}")  # Output full-precision accuracy
-        print(f"  {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{metrics_tuple[1]}{Style.RESET_ALL}")  # Output full-precision precision
-        print(f"  {BackgroundColors.GREEN}Recall: {BackgroundColors.CYAN}{metrics_tuple[2]}{Style.RESET_ALL}")  # Output full-precision recall
-        print(f"  {BackgroundColors.GREEN}F1-Score: {BackgroundColors.CYAN}{metrics_tuple[3]}{Style.RESET_ALL}")  # Output full-precision F1 score
         print(
-            f"  {BackgroundColors.GREEN}False Positive Rate (FPR): {BackgroundColors.CYAN}{metrics_tuple[4]}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Accuracy: {BackgroundColors.CYAN}{metrics_tuple[0]}{Style.RESET_ALL}"
+        )  # Output full-precision accuracy
+        print(
+            f"  {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{metrics_tuple[1]}{Style.RESET_ALL}"
+        )  # Output full-precision precision
+        print(
+            f"  {BackgroundColors.GREEN}Recall: {BackgroundColors.CYAN}{metrics_tuple[2]}{Style.RESET_ALL}"
+        )  # Output full-precision recall
+        print(
+            f"  {BackgroundColors.GREEN}F1-Score: {BackgroundColors.CYAN}{metrics_tuple[3]}{Style.RESET_ALL}"
+        )  # Output full-precision F1 score
+        print(
+            f"  {BackgroundColors.GREEN}False Positive Rate (FPR):"
+            f" {BackgroundColors.CYAN}{metrics_tuple[4]}{Style.RESET_ALL}"
         )  # Output full-precision false positive rate
         print(
-            f"  {BackgroundColors.GREEN}False Negative Rate (FNR): {BackgroundColors.CYAN}{metrics_tuple[5]}{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}False Negative Rate (FNR):"
+            f" {BackgroundColors.CYAN}{metrics_tuple[5]}{Style.RESET_ALL}"
         )  # Output full-precision false negative rate
         try:
             if len(metrics_tuple) >= 8:  # If tuple has training and testing times
-                displayed_elapsed = int(round(float(metrics_tuple[6]) + float(metrics_tuple[7])))  # Sum training+testing
+                displayed_elapsed = int(
+                    round(float(metrics_tuple[6]) + float(metrics_tuple[7]))
+                )  # Sum training+testing
             else:
                 displayed_elapsed = int(round(float(metrics_tuple[6])))  # Fallback to the single elapsed value
         except Exception:
             displayed_elapsed = 0  # On error, show zero
 
         print(f"  {BackgroundColors.GREEN}Elapsed Time: {BackgroundColors.CYAN}{displayed_elapsed}s{Style.RESET_ALL}")
-        
+
         send_telegram_message(
             TELEGRAM_BOT,
             [
-                f"Average Metrics:\n"
+                "Average Metrics:\n"
                 f"  Accuracy: {metrics_tuple[0]}\n"
                 f"  Precision: {metrics_tuple[1]}\n"
                 f"  Recall: {metrics_tuple[2]}\n"
@@ -1018,11 +1133,9 @@ def get_hardware_specifications():
 
     :return: Dictionary with keys: cpu_model, cores, ram_gb, os
     """
-    
+
     try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}"
-        )
+        verbose_output(f"{BackgroundColors.GREEN}Fetching system specifications...{Style.RESET_ALL}")
         return run_metadata.get_hardware_specifications(psutil, platform, subprocess)
     except Exception as e:
         print(str(e))
@@ -1039,10 +1152,12 @@ def populate_hardware_column_and_order(df, config: Optional[Dict[str, Any]] = No
     :param column_name: name for the hardware column
     :return: reordered DataFrame with hardware column added
     """
-    
+
     try:
         df_results = run_metadata.annotate_hardware(
-            df, column=column_name, specifications_provider=get_hardware_specifications,
+            df,
+            column=column_name,
+            specifications_provider=get_hardware_specifications,
         )
 
         cols = get_results_csv_columns(config)
@@ -1061,7 +1176,7 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
     return their paths.
 
     All newly added lines include inline comments explaining their purpose.
-    
+
     :param X_numeric: DataFrame of numeric features
     :param feature_columns: Original feature column names
     :param top_features: List of top selected features
@@ -1069,7 +1184,7 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
     :param csv_path: Original CSV file path
     :return: model_path, scaler_path, features_path
     """
-    
+
     try:
         scaler_full = StandardScaler()  # Create a scaler for full-data training
         X_full_scaled = scaler_full.fit_transform(X_numeric.values)  # Scale all numeric features
@@ -1077,7 +1192,11 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
         X_final = X_full_scaled[:, sel_indices] if sel_indices else X_full_scaled  # Select columns or keep all if none
         model_rs = CONFIG.get("rfe", {}).get("model", {}).get("random_state") if isinstance(CONFIG, dict) else 42
         n_jobs_val = CONFIG.get("rfe", {}).get("multiprocessing", {}).get("n_jobs") if isinstance(CONFIG, dict) else -1
-        final_model = RandomForestClassifier(n_estimators=100, random_state=int(model_rs) if model_rs is not None else 42, n_jobs=int(n_jobs_val) if n_jobs_val is not None else -1)  # Instantiate final RF
+        final_model = RandomForestClassifier(
+            n_estimators=100,
+            random_state=int(model_rs) if model_rs is not None else 42,
+            n_jobs=int(n_jobs_val) if n_jobs_val is not None else -1,
+        )  # Instantiate final RF
         final_model.fit(X_final, y_array)  # Fit final model on entire dataset using selected features
 
         cfg_source = CONFIG if isinstance(CONFIG, dict) and CONFIG else get_default_config()
@@ -1088,11 +1207,15 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
             resolved_dir_local = os.path.abspath(os.path.expanduser(results_dir_raw_local))
         else:
             dataset_dir_local = os.path.dirname(csv_path) or "."
-            resolved_dir_local = os.path.abspath(os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local)))
+            resolved_dir_local = os.path.abspath(
+                os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local))
+            )
         models_dir = os.path.join(resolved_dir_local, "Models")
-        
+
         os.makedirs(models_dir, exist_ok=True)  # Ensure directory exists
-        timestamp = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")  # Timestamp for filenames (YYYY_MM_DD-HH_MM_SS)
+        timestamp = datetime.datetime.now().strftime(
+            "%Y_%m_%d-%H_%M_%S"
+        )  # Timestamp for filenames (YYYY_MM_DD-HH_MM_SS)
         base_name = safe_filename(Path(csv_path).stem)  # Safe base name from dataset path
         model_path = f"{models_dir}RFE-{base_name}-{timestamp}-model.joblib"  # Model file path
         scaler_path = f"{models_dir}RFE-{base_name}-{timestamp}-scaler.joblib"  # Scaler file path
@@ -1100,19 +1223,34 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
         params_path = f"{models_dir}RFE-{base_name}-{timestamp}-params.json"  # Hyperparameters file path
         dump(final_model, model_path)  # Save trained model to disk
         dump(scaler_full, scaler_path)  # Save fitted scaler to disk
-        
+
         with open(features_path, "w", encoding="utf-8") as fh:  # Write selected features to json
             fh.write(json.dumps(top_features))  # Save feature list as JSON
-            
+
         model_params = final_model.get_params()  # Get hyperparameters from trained estimator
         with open(params_path, "w", encoding="utf-8") as ph:  # Write params to json
             ph.write(json.dumps(model_params, default=str))  # Save params as JSON (default=str for non-serializable)
 
-        print(f"{BackgroundColors.GREEN}Saved final model to {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}")  # Notify saved model
-        print(f"{BackgroundColors.GREEN}Saved scaler to {BackgroundColors.CYAN}{scaler_path}{Style.RESET_ALL}")  # Notify saved scaler
-        print(f"{BackgroundColors.GREEN}Saved params to {BackgroundColors.CYAN}{params_path}{Style.RESET_ALL}")  # Notify saved params
+        print(
+            f"{BackgroundColors.GREEN}Saved final model to {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}"
+        )  # Notify saved model
+        print(
+            f"{BackgroundColors.GREEN}Saved scaler to {BackgroundColors.CYAN}{scaler_path}{Style.RESET_ALL}"
+        )  # Notify saved scaler
+        print(
+            f"{BackgroundColors.GREEN}Saved params to {BackgroundColors.CYAN}{params_path}{Style.RESET_ALL}"
+        )  # Notify saved params
 
-        return final_model, scaler_full, top_features, model_path, scaler_path, features_path, model_params, params_path  # Return objects, paths and params
+        return (
+            final_model,
+            scaler_full,
+            top_features,
+            model_path,
+            scaler_path,
+            features_path,
+            model_params,
+            params_path,
+        )  # Return objects, paths and params
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1122,17 +1260,18 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
 def truncate_value(value):
     """
     Format a numeric value to 4 decimal places, or return None if not possible.
-    
+
     :param value: Numeric value
     :return: Formatted string or None
     """
-    
+
     try:
         return numeric_formatting.truncate_value(value)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
 
 def row_style_for_zebra(row):
     """
@@ -1143,7 +1282,7 @@ def row_style_for_zebra(row):
     """
 
     return dataframe_reporting.row_stripes(row)
-    
+
 
 def apply_zebra_style(df: pd.DataFrame) -> Styler:
     """
@@ -1152,7 +1291,7 @@ def apply_zebra_style(df: pd.DataFrame) -> Styler:
     :param df: Input DataFrame to style
     :return: pandas Styler with zebra row background colors applied
     """
-    
+
     try:
         return dataframe_reporting.style_frame(df, row_style_for_zebra, bordered=True)
     except Exception as e:
@@ -1203,12 +1342,16 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
     """
     try:
         dataframe_reporting.write_csv_with_optional_image(
-            df, csv_path, is_visualizable, generate_table_image_from_dataframe,
+            df,
+            csv_path,
+            is_visualizable,
+            generate_table_image_from_dataframe,
             lambda path, error: print(
-                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for "
-                f"{path.name}: {error}{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {path.name}: {error}{Style.RESET_ALL}"
             ),
-            filesystem=os, encoding="utf-8", quoting=csv.QUOTE_ALL,
+            filesystem=os,
+            encoding="utf-8",
+            quoting=csv.QUOTE_ALL,
         )
     except Exception:
         raise  # Propagate exceptions to caller
@@ -1226,11 +1369,15 @@ def resolve_model_display_name(r: Dict[str, Any]) -> str:
         model_obj = r.get("model") or r.get("estimator") or ""  # Extract model object or name from result dict
 
         try:  # Safely resolve model name string from object
-            model_repr = model_obj if isinstance(model_obj, str) else getattr(model_obj, "__class__", type(model_obj)).__name__  # Get class name if not already a string
+            model_repr = (
+                model_obj if isinstance(model_obj, str) else getattr(model_obj, "__class__", type(model_obj)).__name__
+            )  # Get class name if not already a string
         except Exception:  # On resolution failure
             model_repr = str(model_obj)  # Fallback to string representation of model object
 
-        if isinstance(model_repr, str) and "random" in model_repr.lower() and "forest" in model_repr.lower():  # Verify if model is Random Forest
+        if (
+            isinstance(model_repr, str) and "random" in model_repr.lower() and "forest" in model_repr.lower()
+        ):  # Verify if model is Random Forest
             return "Random Forest"  # Return friendly display name for Random Forest
 
         return model_repr  # Return raw representation for non-random-forest models
@@ -1263,7 +1410,9 @@ def build_cv_method_string(r: Dict[str, Any]) -> Optional[str]:
         raise
 
 
-def extract_metric_values_into_row(r: Dict[str, Any], data: Dict[str, Optional[Any]], metric_map: Dict[str, tuple]) -> Dict[str, Optional[Any]]:
+def extract_metric_values_into_row(
+    r: Dict[str, Any], data: Dict[str, Optional[Any]], metric_map: Dict[str, tuple]
+) -> Dict[str, Optional[Any]]:
     """
     Extract and format metric values from a run result dict into a data row.
 
@@ -1305,24 +1454,32 @@ def extract_timing_values_into_row(r: Dict[str, Any], data: Dict[str, Optional[A
     """
 
     try:
-        feature_extraction_time = r.get("feature_extraction_time_s")  # Read feature extraction time if present in result
+        feature_extraction_time = r.get(
+            "feature_extraction_time_s"
+        )  # Read feature extraction time if present in result
 
         try:  # Safely convert feature extraction time to rounded float
-            data["feature_extraction_time_s"] = round(float(feature_extraction_time), 6) if feature_extraction_time is not None else None  # Store as float rounded to 6 decimals
+            data["feature_extraction_time_s"] = (
+                round(float(feature_extraction_time), 6) if feature_extraction_time is not None else None
+            )  # Store as float rounded to 6 decimals
         except Exception:  # On conversion failure
             data["feature_extraction_time_s"] = None  # Leave as None when conversion fails
 
         training_time = r.get("training_time_s")  # Read training time from result dict
 
         try:  # Safely convert training time to rounded float
-            data["training_time_s"] = round(float(training_time), 6) if training_time is not None else None  # Store as float rounded to 6 decimals
+            data["training_time_s"] = (
+                round(float(training_time), 6) if training_time is not None else None
+            )  # Store as float rounded to 6 decimals
         except Exception:  # On conversion failure
             data["training_time_s"] = None  # Leave as None when conversion fails
 
         testing_time = r.get("testing_time_s")  # Read testing time from result dict
 
         try:  # Safely convert testing time to rounded float
-            data["testing_time_s"] = round(float(testing_time), 6) if testing_time is not None else None  # Store as float rounded to 6 decimals
+            data["testing_time_s"] = (
+                round(float(testing_time), 6) if testing_time is not None else None
+            )  # Store as float rounded to 6 decimals
         except Exception:  # On conversion failure
             data["testing_time_s"] = None  # Leave as None when conversion fails
 
@@ -1344,12 +1501,16 @@ def serialize_feature_selection_fields(r: Dict[str, Any], data: Dict[str, Option
 
     try:
         try:  # Safely serialize top features list to JSON array
-            data["top_features"] = json.dumps(r.get("top_features") or [], ensure_ascii=False)  # Serialize features to JSON array string
+            data["top_features"] = json.dumps(
+                r.get("top_features") or [], ensure_ascii=False
+            )  # Serialize features to JSON array string
         except Exception:  # On serialization failure
             data["top_features"] = str(r.get("top_features") or [])  # Fallback to Python string representation
 
         try:  # Safely serialize RFE ranking dict to JSON object
-            data["rfe_ranking"] = json.dumps(r.get("rfe_ranking") or {}, sort_keys=True, ensure_ascii=False)  # Serialize sorted JSON object string
+            data["rfe_ranking"] = json.dumps(
+                r.get("rfe_ranking") or {}, sort_keys=True, ensure_ascii=False
+            )  # Serialize sorted JSON object string
         except Exception:  # On serialization failure
             data["rfe_ranking"] = str(r.get("rfe_ranking") or {})  # Fallback to Python string representation
 
@@ -1385,14 +1546,20 @@ def build_result_row(r: Dict[str, Any], csv_path: str, cols: list) -> Dict[str, 
 
         hyper = r.get("hyperparameters") or r.get("params") or {}  # Extract hyperparameters from result dict
         try:  # Safely serialize hyperparameters to JSON
-            data["hyperparameters"] = json.dumps(hyper, sort_keys=True, ensure_ascii=False)  # Serialize sorted JSON string
+            data["hyperparameters"] = json.dumps(
+                hyper, sort_keys=True, ensure_ascii=False
+            )  # Serialize sorted JSON string
         except Exception:  # On serialization failure
             data["hyperparameters"] = str(hyper)  # Fallback to string when JSON serialization fails
 
         data["cv_method"] = build_cv_method_string(r)  # Build and assign CV method description string
 
-        data["train_test_split"] = r.get("train_test_split") or f"test_size={r.get('test_size', 0.2)}"  # Assign train/test split description
-        data["scaling"] = r.get("scaling") or r.get("scaler") or r.get("preprocessing") or "standard"  # Assign scaling method identifier
+        data["train_test_split"] = (
+            r.get("train_test_split") or f"test_size={r.get('test_size', 0.2)}"
+        )  # Assign train/test split description
+        data["scaling"] = (
+            r.get("scaling") or r.get("scaler") or r.get("preprocessing") or "standard"
+        )  # Assign scaling method identifier
 
         metric_map = {  # Mapping of result CSV columns to (section, key) lookup tuples
             "cv_accuracy": ("cv", "accuracy"),
@@ -1407,7 +1574,9 @@ def build_result_row(r: Dict[str, Any], csv_path: str, cols: list) -> Dict[str, 
             "test_fnr": ("test", "fnr"),
         }
 
-        data = extract_metric_values_into_row(r, data, metric_map)  # Extract and format all metric values into result row
+        data = extract_metric_values_into_row(
+            r, data, metric_map
+        )  # Extract and format all metric values into result row
 
         data = extract_timing_values_into_row(r, data)  # Extract and format all timing values into result row
 
@@ -1429,16 +1598,26 @@ def resolve_results_export_path(csv_path: str) -> Tuple[str, str]:
     """
 
     try:
-        cfg_source = CONFIG if isinstance(CONFIG, dict) and CONFIG else get_default_config()  # Use global config or fallback to defaults
-        rfe_cfg = cfg_source.get("rfe") if isinstance(cfg_source.get("rfe"), dict) else cfg_source  # Extract RFE config section
+        cfg_source = (
+            CONFIG if isinstance(CONFIG, dict) and CONFIG else get_default_config()
+        )  # Use global config or fallback to defaults
+        rfe_cfg = (
+            cfg_source.get("rfe") if isinstance(cfg_source.get("rfe"), dict) else cfg_source
+        )  # Extract RFE config section
         export_cfg = (rfe_cfg or {}).get("export", {})  # Extract export subsection
         results_dir_raw = export_cfg.get("results_dir")  # Read raw results directory setting
         results_filename = export_cfg.get("results_filename")  # Read results filename setting
 
         if not isinstance(results_dir_raw, str) or not results_dir_raw:  # Verify results_dir is a non-empty string
-            raise ValueError("rfe.export.results_dir must be a non-empty string in configuration")  # Raise on invalid results directory
-        if not isinstance(results_filename, str) or not results_filename:  # Verify results_filename is a non-empty string
-            raise ValueError("rfe.export.results_filename must be a non-empty string in configuration")  # Raise on invalid filename
+            raise ValueError(
+                "rfe.export.results_dir must be a non-empty string in configuration"
+            )  # Raise on invalid results directory
+        if (
+            not isinstance(results_filename, str) or not results_filename
+        ):  # Verify results_filename is a non-empty string
+            raise ValueError(
+                "rfe.export.results_filename must be a non-empty string in configuration"
+            )  # Raise on invalid filename
         if not results_filename.lower().endswith(".csv"):  # Verify filename ends with .csv
             raise ValueError("rfe.export.results_filename must end with .csv")  # Raise on invalid extension
 
@@ -1446,14 +1625,19 @@ def resolve_results_export_path(csv_path: str) -> Tuple[str, str]:
             resolved_dir = os.path.abspath(os.path.expanduser(results_dir_raw))  # Use absolute path directly
         else:  # Relative path: resolve relative to the dataset directory
             dataset_dir = os.path.dirname(csv_path) or "."  # Get dataset parent directory
-            resolved_dir = os.path.abspath(os.path.expanduser(os.path.join(dataset_dir, results_dir_raw)))  # Join and resolve
+            resolved_dir = os.path.abspath(
+                os.path.expanduser(os.path.join(dataset_dir, results_dir_raw))
+            )  # Join and resolve
 
         os.makedirs(resolved_dir, exist_ok=True)  # Ensure the results directory exists
         if not os.access(resolved_dir, os.W_OK):  # Verify write access to the results directory
             raise PermissionError(f"Directory not writable: {resolved_dir}")  # Raise on non-writable directory
 
         run_csv_path = os.path.join(resolved_dir, results_filename)  # Compose full CSV path
-        print(f"{BackgroundColors.GREEN}Resolved results directory: {BackgroundColors.CYAN}{resolved_dir}{Style.RESET_ALL}")  # Log resolved directory to terminal
+        print(
+            f"{BackgroundColors.GREEN}Resolved results directory:"
+            f" {BackgroundColors.CYAN}{resolved_dir}{Style.RESET_ALL}"
+        )  # Log resolved directory to terminal
 
         return resolved_dir, run_csv_path  # Return resolved directory and full CSV path
     except Exception as e:
@@ -1480,21 +1664,31 @@ def load_and_merge_results_csv(run_csv_path: str, df_new: pd.DataFrame, cols: li
                 df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
                 if "timestamp" not in df_existing.columns:  # Verify if timestamp column is missing
                     mtime = os.path.getmtime(run_csv_path)  # Get file modification time as fallback
-                    back_ts = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d_%H_%M_%S")  # Format modification time as timestamp
+                    back_ts = datetime.datetime.fromtimestamp(mtime).strftime(
+                        "%Y-%m-%d_%H_%M_%S"
+                    )  # Format modification time as timestamp
                     df_existing["timestamp"] = back_ts  # Assign fallback timestamp to existing rows
 
                 for c in cols:  # Iterate through expected columns
                     if c not in df_existing.columns:  # Verify if column is missing from existing data
                         df_existing[c] = None  # Add missing column with None values
 
-                df_combined = pd.concat([df_existing[cols], df_new], ignore_index=True, sort=False)  # Concatenate existing and new results
+                df_combined = pd.concat(
+                    [df_existing[cols], df_new], ignore_index=True, sort=False
+                )  # Concatenate existing and new results
 
                 try:  # Attempt timestamp-based sorting
-                    df_combined["timestamp_dt"] = pd.to_datetime(df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce")  # Parse timestamp for sorting
-                    df_combined = cast(Any, df_combined).sort_values(by="timestamp_dt", ascending=False)  # Sort by timestamp descending
+                    df_combined["timestamp_dt"] = pd.to_datetime(
+                        df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce"
+                    )  # Parse timestamp for sorting
+                    df_combined = cast(Any, df_combined).sort_values(
+                        by="timestamp_dt", ascending=False
+                    )  # Sort by timestamp descending
                     df_combined = df_combined.drop(columns=["timestamp_dt"])  # Remove temporary sorting column
                 except Exception:  # Fallback to lexicographic sort on string timestamp
-                    df_combined = cast(Any, df_combined).sort_values(by="timestamp", ascending=False)  # Lexicographic fallback sort
+                    df_combined = cast(Any, df_combined).sort_values(
+                        by="timestamp", ascending=False
+                    )  # Lexicographic fallback sort
 
                 df_out = df_combined.reset_index(drop=True)  # Reset index after sorting
             except run_metadata.HardwareSchemaError:
@@ -1534,19 +1728,25 @@ def save_rfe_results(csv_path, run_results):
         cols = get_results_csv_columns(CONFIG if CONFIG else None)
         df_new = pd.DataFrame(rows, columns=pd.Index(cols))
 
-        resolved_dir, run_csv_path = resolve_results_export_path(csv_path)  # Resolve destination directory and full CSV path
+        resolved_dir, run_csv_path = resolve_results_export_path(
+            csv_path
+        )  # Resolve destination directory and full CSV path
 
         # The configured frame has an empty placeholder before new-row annotation.
         _, hardware_column = run_metadata.result_hardware_header(cols, "hardware")
         df_new = df_new.drop(columns=hardware_column, errors="ignore")
         df_new = populate_hardware_column_and_order(
-            df_new, CONFIG if CONFIG else None, column_name=hardware_column,
+            df_new,
+            CONFIG if CONFIG else None,
+            column_name=hardware_column,
         )
         df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)  # Preserve historical hardware
 
         try:
             generate_csv_and_image(df_out, run_csv_path, is_visualizable=True)  # Save CSV and generate PNG image
-            print(f"{BackgroundColors.GREEN}Run results saved to {BackgroundColors.CYAN}{run_csv_path}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.GREEN}Run results saved to {BackgroundColors.CYAN}{run_csv_path}{Style.RESET_ALL}"
+            )
         except Exception as e:
             print(f"{BackgroundColors.RED}Failed to save run results to CSV: {e}{Style.RESET_ALL}")
 
@@ -1564,23 +1764,32 @@ def print_run_summary(run_results):
     :param run_results: list containing a single run-results dict
     :return: None
     """
-    
+
     try:
         if not run_results:
             return
-        
+
         res = run_results[0]
         print(f"\n{BackgroundColors.BOLD}Run summary:{Style.RESET_ALL}")
         print(f"  Model: {res.get('model')}")
         print(f"  CV Method: {res.get('cv_method')}")
         print(
-            f"  Accuracy: {res.get('test_accuracy', res.get('accuracy'))}  Precision: {res.get('test_precision', res.get('precision'))}  Recall: {res.get('test_recall', res.get('recall'))}  F1: {res.get('test_f1_score', res.get('f1_score'))}"
+            f"  Accuracy: {res.get('test_accuracy', res.get('accuracy'))}  Precision:"
+            f" {res.get('test_precision', res.get('precision'))}  Recall: {res.get('test_recall', res.get('recall'))} "
+            f" F1: {res.get('test_f1_score', res.get('f1_score'))}"
         )
-        print(f"  FPR: {res.get('test_fpr', res.get('fpr'))}  FNR: {res.get('test_fnr', res.get('fnr'))}  Elapsed: {res.get('elapsed_time_s')}s")
+        print(
+            f"  FPR: {res.get('test_fpr', res.get('fpr'))}  FNR: {res.get('test_fnr', res.get('fnr'))}  Elapsed:"
+            f" {res.get('elapsed_time_s')}s"
+        )
         print(f"  Top features: {res.get('top_features')}")
         if res.get("hyperparameters"):
             try:
-                hp = json.loads(res.get("hyperparameters")) if isinstance(res.get("hyperparameters"), str) else res.get("hyperparameters")
+                hp = (
+                    json.loads(res.get("hyperparameters"))
+                    if isinstance(res.get("hyperparameters"), str)
+                    else res.get("hyperparameters")
+                )
                 print(f"  Hyperparameters: {json.dumps(hp)}")
             except Exception:
                 print(f"  Hyperparameters: {res.get('hyperparameters')}")
@@ -1596,7 +1805,7 @@ def load_exported_artifacts(csv_path):
     :param csv_path: original dataset path used to name exported artifacts
     :return: (model, scaler, features) or None if not found
     """
-    
+
     try:
         cfg_source = CONFIG if isinstance(CONFIG, dict) and CONFIG else get_default_config()
         rfe_cfg_local = cfg_source.get("rfe") if isinstance(cfg_source.get("rfe"), dict) else cfg_source
@@ -1606,7 +1815,9 @@ def load_exported_artifacts(csv_path):
             resolved_dir_local = os.path.abspath(os.path.expanduser(results_dir_raw_local))
         else:
             dataset_dir_local = os.path.dirname(csv_path) or "."
-            resolved_dir_local = os.path.abspath(os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local)))
+            resolved_dir_local = os.path.abspath(
+                os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local))
+            )
         models_dir = os.path.join(resolved_dir_local, "Models")
 
         if not os.path.isdir(models_dir):
@@ -1652,7 +1863,7 @@ def evaluate_exported_model(model, scaler, X_numeric, feature_columns, top_featu
 
     :return: tuple (acc, prec, rec, f1, fpr, fnr, testing_time_s)
     """
-    
+
     try:
         test_start = time.perf_counter()  # Start perf_counter immediately before prediction (testing window)
         X_scaled = scaler.transform(X_numeric.values)  # Scale full numeric data with provided scaler
@@ -1715,17 +1926,24 @@ def get_final_model(csv_path, X_train, y_train, top_features, feature_columns):
     :param feature_columns: Feature column names
     :return: final_model, scaler_full, top_features, loaded_hyperparams
     """
-    
+
     try:
         loaded_hyperparams = None
-        skip_train = CONFIG.get("rfe", {}).get("execution", {}).get("skip_train_if_model_exists") if isinstance(CONFIG, dict) else False
+        skip_train = (
+            CONFIG.get("rfe", {}).get("execution", {}).get("skip_train_if_model_exists")
+            if isinstance(CONFIG, dict)
+            else False
+        )
         if skip_train:
             loaded = load_exported_artifacts(csv_path)
             if loaded is not None:
                 final_model, scaler_full, loaded_features, loaded_params = loaded
                 top_features = loaded_features
                 loaded_hyperparams = loaded_params
-                print(f"{BackgroundColors.GREEN}Loaded exported model and scaler for {BackgroundColors.CYAN}{Path(csv_path).stem}{Style.RESET_ALL}")
+                print(
+                    f"{BackgroundColors.GREEN}Loaded exported model and scaler for"
+                    f" {BackgroundColors.CYAN}{Path(csv_path).stem}{Style.RESET_ALL}"
+                )
             else:
                 (
                     final_model,
@@ -1758,7 +1976,18 @@ def get_final_model(csv_path, X_train, y_train, top_features, feature_columns):
         raise
 
 
-def build_run_results(final_model, csv_path, hyperparameters, cv_method, cv_metrics=None, test_metrics=None, training_time=None, top_features=None, rfe_ranking=None, feature_extraction_time=None):
+def build_run_results(
+    final_model,
+    csv_path,
+    hyperparameters,
+    cv_method,
+    cv_metrics=None,
+    test_metrics=None,
+    training_time=None,
+    top_features=None,
+    rfe_ranking=None,
+    feature_extraction_time=None,
+):
     """
     Function to build the run_results dictionary.
 
@@ -1774,7 +2003,7 @@ def build_run_results(final_model, csv_path, hyperparameters, cv_method, cv_metr
     :param feature_extraction_time: Feature extraction time
     :return: List containing the results dict
     """
-    
+
     try:
         result = {
             "model": final_model.__class__.__name__,
@@ -1786,25 +2015,29 @@ def build_run_results(final_model, csv_path, hyperparameters, cv_method, cv_metr
         }
 
         if cv_metrics is not None:
-            result.update({
-                "cv_accuracy": cv_metrics[0],
-                "cv_precision": cv_metrics[1] if cv_metrics[1] is not None else 0.0,
-                "cv_recall": cv_metrics[2] if cv_metrics[2] is not None else 0.0,
-                "cv_f1_score": cv_metrics[3] if cv_metrics[3] is not None else 0.0,
-                "cv_fpr": cv_metrics[4] if cv_metrics[4] is not None else 0.0,
-                "cv_fnr": cv_metrics[5] if cv_metrics[5] is not None else 0.0,
-            })
+            result.update(
+                {
+                    "cv_accuracy": cv_metrics[0],
+                    "cv_precision": cv_metrics[1] if cv_metrics[1] is not None else 0.0,
+                    "cv_recall": cv_metrics[2] if cv_metrics[2] is not None else 0.0,
+                    "cv_f1_score": cv_metrics[3] if cv_metrics[3] is not None else 0.0,
+                    "cv_fpr": cv_metrics[4] if cv_metrics[4] is not None else 0.0,
+                    "cv_fnr": cv_metrics[5] if cv_metrics[5] is not None else 0.0,
+                }
+            )
 
         if test_metrics is not None:
-            result.update({
-                "test_accuracy": test_metrics[0] if test_metrics[0] is not None else 0.0,
-                "test_precision": test_metrics[1] if test_metrics[1] is not None else 0.0,
-                "test_recall": test_metrics[2] if test_metrics[2] is not None else 0.0,
-                "test_f1_score": test_metrics[3] if test_metrics[3] is not None else 0.0,
-                "test_fpr": test_metrics[4] if test_metrics[4] is not None else 0.0,
-                "test_fnr": test_metrics[5] if test_metrics[5] is not None else 0.0,
-                "testing_time_s": round(float(test_metrics[6]), 6),
-            })
+            result.update(
+                {
+                    "test_accuracy": test_metrics[0] if test_metrics[0] is not None else 0.0,
+                    "test_precision": test_metrics[1] if test_metrics[1] is not None else 0.0,
+                    "test_recall": test_metrics[2] if test_metrics[2] is not None else 0.0,
+                    "test_f1_score": test_metrics[3] if test_metrics[3] is not None else 0.0,
+                    "test_fpr": test_metrics[4] if test_metrics[4] is not None else 0.0,
+                    "test_fnr": test_metrics[5] if test_metrics[5] is not None else 0.0,
+                    "testing_time_s": round(float(test_metrics[6]), 6),
+                }
+            )
 
         if training_time is not None:
             result["training_time_s"] = round(float(training_time), 6)
@@ -1821,7 +2054,19 @@ def build_run_results(final_model, csv_path, hyperparameters, cv_method, cv_metr
         raise
 
 
-def build_results_with_hyperparams(final_model, csv_path, loaded_hyperparams, fallback_hyperparameters, cv_method, cv_metrics=None, test_metrics=None, training_time=None, top_features=None, rfe_ranking=None, feature_extraction_time=None):
+def build_results_with_hyperparams(
+    final_model,
+    csv_path,
+    loaded_hyperparams,
+    fallback_hyperparameters,
+    cv_method,
+    cv_metrics=None,
+    test_metrics=None,
+    training_time=None,
+    top_features=None,
+    rfe_ranking=None,
+    feature_extraction_time=None,
+):
     """
     Determine hyperparameters to save (prefer loaded_hyperparams, else model.get_params(), else fallback)
     and build the run_results via `build_run_results`.
@@ -1839,7 +2084,7 @@ def build_results_with_hyperparams(final_model, csv_path, loaded_hyperparams, fa
     :param feature_extraction_time: optional feature extraction time
     :return: list containing a single run_results dict
     """
-    
+
     try:
         if loaded_hyperparams is not None:
             hyperparams_to_save = loaded_hyperparams
@@ -1867,7 +2112,17 @@ def build_results_with_hyperparams(final_model, csv_path, loaded_hyperparams, fa
         raise
 
 
-def run_rfe_fallback(csv_path, X_numeric, y_array, feature_columns, hyperparameters, n_features_to_select=None, step=1, estimator_name="random_forest", random_state=42):
+def run_rfe_fallback(
+    csv_path,
+    X_numeric,
+    y_array,
+    feature_columns,
+    hyperparameters,
+    n_features_to_select=None,
+    step=1,
+    estimator_name="random_forest",
+    random_state=42,
+):
     """
     Handles RFE for datasets with insufficient samples for stratified CV (fallback to single train/test split).
 
@@ -1878,29 +2133,47 @@ def run_rfe_fallback(csv_path, X_numeric, y_array, feature_columns, hyperparamet
     :param hyperparameters: Hyperparameters dict
     :return: None
     """
-    
+
     try:
-        print(f"{BackgroundColors.YELLOW}Not enough samples per class for stratified CV; falling back to single train/test split.{Style.RESET_ALL}")
-        send_telegram_message(TELEGRAM_BOT, f"RFE: Falling back to single train/test split for dataset {Path(csv_path).stem}")
-        
+        print(
+            f"{BackgroundColors.YELLOW}Not enough samples per class for stratified CV; falling back to single"
+            f" train/test split.{Style.RESET_ALL}"
+        )
+        send_telegram_message(
+            TELEGRAM_BOT, f"RFE: Falling back to single train/test split for dataset {Path(csv_path).stem}"
+        )
+
         X_train, X_test, y_train, y_test = train_test_split(
             X_numeric.values, y_array, test_size=0.2, random_state=int(random_state), stratify=None
         )  # Perform a single non-stratified train/test split
         X_train = np.asarray(X_train)  # Normalize split training data to ndarray for shape-safe RFE selection
         X_test = np.asarray(X_test)  # Normalize split testing data to ndarray for downstream metrics
         selector, model, feature_extraction_time_s = run_rfe_selector(
-            X_train, y_train, n_select=n_features_to_select or X_train.shape[1], step=step, estimator_name=estimator_name, random_state=random_state
+            X_train,
+            y_train,
+            n_select=n_features_to_select or X_train.shape[1],
+            step=step,
+            estimator_name=estimator_name,
+            random_state=random_state,
         )  # Run RFE on the single split and get feature extraction time
-        metrics_tuple = compute_rfe_metrics(selector, X_train, X_test, y_train, y_test, random_state=random_state, estimator_name=estimator_name)  # Compute metrics on split (returns training and testing times)
-        top_features, rfe_ranking = extract_top_features(selector, feature_columns)  # Extract selected features and rankings
+        metrics_tuple = compute_rfe_metrics(
+            selector, X_train, X_test, y_train, y_test, random_state=random_state, estimator_name=estimator_name
+        )  # Compute metrics on split (returns training and testing times)
+        top_features, rfe_ranking = extract_top_features(
+            selector, feature_columns
+        )  # Extract selected features and rankings
         sorted_rfe_ranking = sorted(rfe_ranking.items(), key=lambda x: x[1])  # Sort features by ranking (ascending)
 
         if is_verbose():
             print_metrics(metrics_tuple)
             print_top_features(top_features, rfe_ranking)
 
-        final_model, scaler_full, top_features, loaded_hyperparams = get_final_model(csv_path, X_numeric, y_array, top_features, feature_columns)  # Get final model/scaler
-        eval_metrics = evaluate_exported_model(final_model, scaler_full, X_numeric, feature_columns, top_features, y_array)  # Evaluate on full dataset
+        final_model, scaler_full, top_features, loaded_hyperparams = get_final_model(
+            csv_path, X_numeric, y_array, top_features, feature_columns
+        )  # Get final model/scaler
+        eval_metrics = evaluate_exported_model(
+            final_model, scaler_full, X_numeric, feature_columns, top_features, y_array
+        )  # Evaluate on full dataset
 
         run_results = build_results_with_hyperparams(
             final_model,
@@ -1923,14 +2196,17 @@ def run_rfe_fallback(csv_path, X_numeric, y_array, feature_columns, hyperparamet
         raise
 
 
-def split_and_scale_for_cv(X_numeric: pd.DataFrame, y_array: np.ndarray, random_state: int) -> Tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+def split_and_scale_for_cv(
+    X_numeric: pd.DataFrame, y_array: np.ndarray, random_state: int
+) -> Tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
     """
     Split the dataset into train/test sets and scale the training features for cross-validation.
 
     :param X_numeric: Numeric features DataFrame.
     :param y_array: Target label array.
     :param random_state: Random seed for reproducibility.
-    :return: Tuple of (X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled, scaling_time_s).
+    :return: Tuple of (X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled,
+        scaling_time_s).
     """
 
     try:
@@ -1940,17 +2216,31 @@ def split_and_scale_for_cv(X_numeric: pd.DataFrame, y_array: np.ndarray, random_
         )  # Split dataset into train/test portions
 
         scaler_for_run = StandardScaler()  # Create scaler for the run
-        scale_start = time.perf_counter()  # Start perf_counter immediately before scaling (feature extraction window begins)
+        scale_start = (
+            time.perf_counter()
+        )  # Start perf_counter immediately before scaling (feature extraction window begins)
         X_train_df = cast(pd.DataFrame, X_train_df)  # Narrow train split to DataFrame after sklearn split
         X_test_df = cast(pd.DataFrame, X_test_df)  # Narrow test split to DataFrame after sklearn split
         y_train_array = np.asarray(y_train_array)  # Normalize train labels to ndarray for the annotated return contract
         y_test_array = np.asarray(y_test_array)  # Normalize test labels to ndarray for the annotated return contract
-        X_train_scaled = np.asarray(scaler_for_run.fit_transform(X_train_df.values))  # Fit scaler and transform training data (scaling)
-        X_test_scaled = np.asarray(scaler_for_run.transform(X_test_df.values))  # Transform test data using fitted scaler
+        X_train_scaled = np.asarray(
+            scaler_for_run.fit_transform(X_train_df.values)
+        )  # Fit scaler and transform training data (scaling)
+        X_test_scaled = np.asarray(
+            scaler_for_run.transform(X_test_df.values)
+        )  # Transform test data using fitted scaler
         scale_end = time.perf_counter()  # End perf_counter immediately after scaling (feature extraction window part)
         scaling_time_s = round(scale_end - scale_start, 6)  # Compute scaling time rounded to 6 decimals
 
-        return X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled, scaling_time_s  # Return all split and scaled artifacts
+        return (
+            X_train_df,
+            X_test_df,
+            y_train_array,
+            y_test_array,
+            X_train_scaled,
+            X_test_scaled,
+            scaling_time_s,
+        )  # Return all split and scaled artifacts
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -1970,10 +2260,13 @@ def resolve_cv_n_splits(y_train_array: np.ndarray, n_folds: int) -> int:
         unique_tr, counts_tr = np.unique(y_train_array, return_counts=True)  # Get unique classes and their counts
         min_class_count_tr = counts_tr.min() if counts_tr.size > 0 else 0  # Minimum class count in training set
 
-        n_splits = int(min(n_folds, len(y_train_array), min_class_count_tr))  # Effective splits bounded by folds, samples, and min class count
+        n_splits = int(
+            min(n_folds, len(y_train_array), min_class_count_tr)
+        )  # Effective splits bounded by folds, samples, and min class count
         if n_splits < 2:  # Verify sufficient splits for cross-validation
             raise ValueError(
-                f"Effective number of CV splits is {n_splits}; must be >= 2 and <= number of training samples and smallest class count"
+                f"Effective number of CV splits is {n_splits}; must be >= 2 and <= number of training samples and"
+                " smallest class count"
             )  # Raise on insufficient splits
 
         return n_splits  # Return the effective number of CV splits
@@ -1983,7 +2276,17 @@ def resolve_cv_n_splits(y_train_array: np.ndarray, n_folds: int) -> int:
         raise
 
 
-def run_cv_fold_loop(X_train_scaled: np.ndarray, y_train_array: np.ndarray, n_splits: int, n_features_to_select: Optional[int], step: int, estimator_name: str, random_state: int, csv_path: str, scaling_time_s: float) -> Tuple[list, list, list, float, float]:
+def run_cv_fold_loop(
+    X_train_scaled: np.ndarray,
+    y_train_array: np.ndarray,
+    n_splits: int,
+    n_features_to_select: Optional[int],
+    step: int,
+    estimator_name: str,
+    random_state: int,
+    csv_path: str,
+    scaling_time_s: float,
+) -> Tuple[list, list, list, float, float]:
     """
     Execute the stratified K-fold cross-validation loop and collect per-fold metrics, rankings, and timing.
 
@@ -2000,19 +2303,24 @@ def run_cv_fold_loop(X_train_scaled: np.ndarray, y_train_array: np.ndarray, n_sp
     """
 
     try:
-        skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=int(random_state))  # Initialize stratified K-fold splitter
+        skf = StratifiedKFold(
+            n_splits=n_splits, shuffle=True, random_state=int(random_state)
+        )  # Initialize stratified K-fold splitter
 
         fold_metrics = []  # List to collect per-fold metric tuples
         fold_rankings = []  # List to collect per-fold ranking arrays
         fold_supports = []  # List to collect per-fold support masks
         total_elapsed = 0.0  # Accumulator for training times across folds
-        total_feature_extraction = float(scaling_time_s)  # Accumulator for total feature extraction time (scaling + selector fits)
+        total_feature_extraction = float(
+            scaling_time_s
+        )  # Accumulator for total feature extraction time (scaling + selector fits)
 
         cv_started = time.monotonic()
-        for fold_idx, (train_idx, test_idx) in enumerate(skf.split(X_train_scaled, y_train_array), start=1):  # Iterate over each fold
+        for fold_idx, (train_idx, test_idx) in enumerate(
+            skf.split(X_train_scaled, y_train_array), start=1
+        ):  # Iterate over each fold
             runtime_progress.emit_progress_record(
-                f"[RFE][CV] {Path(csv_path).stem} | "
-                f"Fold {fold_idx}/{n_splits} | Status: Started"
+                f"[RFE][CV] {Path(csv_path).stem} | Fold {fold_idx}/{n_splits} | Status: Started"
             )
 
             X_train_fold = X_train_scaled[train_idx]  # Slice training data for this fold
@@ -2021,11 +2329,22 @@ def run_cv_fold_loop(X_train_scaled: np.ndarray, y_train_array: np.ndarray, n_sp
             y_test_fold = y_train_array[test_idx]  # Slice testing labels for this fold
 
             selector, model, feat_time = run_rfe_selector(
-                X_train_fold, y_train_fold, n_select=n_features_to_select or X_train_fold.shape[1], step=step, estimator_name=estimator_name, random_state=random_state
+                X_train_fold,
+                y_train_fold,
+                n_select=n_features_to_select or X_train_fold.shape[1],
+                step=step,
+                estimator_name=estimator_name,
+                random_state=random_state,
             )  # Fit RFE on this fold's training data and get selector fit time
 
             metrics_tuple = compute_rfe_metrics(
-                selector, X_train_fold, X_test_fold, y_train_fold, y_test_fold, random_state=random_state, estimator_name=estimator_name
+                selector,
+                X_train_fold,
+                X_test_fold,
+                y_train_fold,
+                y_test_fold,
+                random_state=random_state,
+                estimator_name=estimator_name,
             )  # Compute metrics for this fold (returns training and testing times)
             fold_metrics.append(metrics_tuple)  # Append per-fold metrics tuple
             fold_rankings.append(selector.ranking_)  # Append per-fold ranking array
@@ -2036,23 +2355,31 @@ def run_cv_fold_loop(X_train_scaled: np.ndarray, y_train_array: np.ndarray, n_sp
                 fold_idx, n_splits, elapsed=time.monotonic() - cv_started, unit="folds"
             )
             runtime_progress.emit_progress_record(
-                f"[RFE][CV] {Path(csv_path).stem} | {progress} | "
-                f"F1: {metrics_tuple[3]:.6f}"
+                f"[RFE][CV] {Path(csv_path).stem} | {progress} | F1: {metrics_tuple[3]:.6f}"
             )
 
             send_telegram_message(
                 TELEGRAM_BOT,
-                f"RFE: Finished fold {fold_idx}/{n_splits} for dataset {Path(csv_path).stem} with F1: {metrics_tuple[3]} in {calculate_execution_time(0, metrics_tuple[6])}"
+                f"RFE: Finished fold {fold_idx}/{n_splits} for dataset {Path(csv_path).stem} with F1:"
+                f" {metrics_tuple[3]} in {calculate_execution_time(0, metrics_tuple[6])}",
             )  # Notify fold completion via Telegram
 
-        return fold_metrics, fold_rankings, fold_supports, total_elapsed, total_feature_extraction  # Return collected fold results and timing
+        return (
+            fold_metrics,
+            fold_rankings,
+            fold_supports,
+            total_elapsed,
+            total_feature_extraction,
+        )  # Return collected fold results and timing
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
 
 
-def aggregate_cv_fold_results(fold_metrics: list, fold_rankings: list, fold_supports: list, feature_columns, n_splits: int) -> Tuple[np.ndarray, Dict[str, float], list, list]:
+def aggregate_cv_fold_results(
+    fold_metrics: list, fold_rankings: list, fold_supports: list, feature_columns, n_splits: int
+) -> Tuple[np.ndarray, Dict[str, float], list, list]:
     """
     Aggregate per-fold metrics, rankings, and support masks into mean metrics and majority-vote top features.
 
@@ -2075,7 +2402,9 @@ def aggregate_cv_fold_results(fold_metrics: list, fold_rankings: list, fold_supp
         supports_arr = np.vstack(fold_supports)  # Shape: (n_folds, n_features) stack support masks
         support_counts = supports_arr.sum(axis=0)  # Count how many folds selected each feature
         majority_threshold = (n_splits // 2) + 1  # Require strict majority to consider a feature selected
-        top_features = [f for f, c in zip(feature_columns, support_counts) if c >= majority_threshold]  # Select majority-chosen features
+        top_features = [
+            f for f, c in zip(feature_columns, support_counts) if c >= majority_threshold
+        ]  # Select majority-chosen features
 
         sorted_rfe_ranking = sorted(avg_rfe_ranking.items(), key=lambda x: x[1])  # Sort averaged rankings ascending
 
@@ -2086,7 +2415,17 @@ def aggregate_cv_fold_results(fold_metrics: list, fold_rankings: list, fold_supp
         raise
 
 
-def run_rfe_cv(csv_path, X_numeric, y_array, feature_columns, hyperparameters, n_features_to_select=None, step=1, estimator_name="random_forest", random_state=42):
+def run_rfe_cv(
+    csv_path,
+    X_numeric,
+    y_array,
+    feature_columns,
+    hyperparameters,
+    n_features_to_select=None,
+    step=1,
+    estimator_name="random_forest",
+    random_state=42,
+):
     """
     Handles RFE with stratified cross-validation.
 
@@ -2103,24 +2442,40 @@ def run_rfe_cv(csv_path, X_numeric, y_array, feature_columns, hyperparameters, n
     """
 
     try:
-        verbose_output(f"{BackgroundColors.GREEN}Starting RFE with Stratified K-Fold Cross-Validation...{Style.RESET_ALL}")
+        verbose_output(
+            f"{BackgroundColors.GREEN}Starting RFE with Stratified K-Fold Cross-Validation...{Style.RESET_ALL}"
+        )
 
-        X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled, scaling_time_s = split_and_scale_for_cv(X_numeric, y_array, random_state)  # Split dataset and scale training features
+        X_train_df, X_test_df, y_train_array, y_test_array, X_train_scaled, X_test_scaled, scaling_time_s = (
+            split_and_scale_for_cv(X_numeric, y_array, random_state)
+        )  # Split dataset and scale training features
 
         resolved_n = int(CONFIG.get("rfe", {}).get("cross_validation", {}).get("n_folds", 10))
         n_splits = resolve_cv_n_splits(y_train_array, resolved_n)  # Compute effective number of CV splits
 
         fold_metrics, fold_rankings, fold_supports, total_elapsed, total_feature_extraction = run_cv_fold_loop(
-            X_train_scaled, y_train_array, n_splits, n_features_to_select, step, estimator_name, random_state, csv_path, scaling_time_s
+            X_train_scaled,
+            y_train_array,
+            n_splits,
+            n_features_to_select,
+            step,
+            estimator_name,
+            random_state,
+            csv_path,
+            scaling_time_s,
         )  # Execute the stratified K-fold loop and collect per-fold results
 
         mean_metrics, avg_rfe_ranking, top_features, sorted_rfe_ranking = aggregate_cv_fold_results(
             fold_metrics, fold_rankings, fold_supports, feature_columns, n_splits
         )  # Aggregate per-fold metrics, rankings, and support masks into final results
 
-        final_model, scaler_full, top_features, loaded_hyperparams = get_final_model(csv_path, X_train_df, y_train_array, top_features, feature_columns)
+        final_model, scaler_full, top_features, loaded_hyperparams = get_final_model(
+            csv_path, X_train_df, y_train_array, top_features, feature_columns
+        )
 
-        eval_metrics = evaluate_exported_model(final_model, scaler_full, X_test_df, feature_columns, top_features, y_test_array)
+        eval_metrics = evaluate_exported_model(
+            final_model, scaler_full, X_test_df, feature_columns, top_features, y_test_array
+        )
 
         run_results = build_results_with_hyperparams(
             final_model,
@@ -2142,7 +2497,17 @@ def run_rfe_cv(csv_path, X_numeric, y_array, feature_columns, hyperparameters, n
 
         dashboard_result_path = save_rfe_results(csv_path, run_results)  # Save aggregated run results to CSV
         from utils.rfe_dashboard import publish_fold_observations
-        publish_fold_observations(dashboard_result_path, feature_columns, fold_metrics, fold_rankings, fold_supports, random_state, step, total_feature_extraction)  # Observe already computed folds.
+
+        publish_fold_observations(
+            dashboard_result_path,
+            feature_columns,
+            fold_metrics,
+            fold_rankings,
+            fold_supports,
+            random_state,
+            step,
+            total_feature_extraction,
+        )  # Observe already computed folds.
         print_run_summary(run_results)  # Concise terminal summary
     except Exception as e:
         print(str(e))
@@ -2150,7 +2515,9 @@ def run_rfe_cv(csv_path, X_numeric, y_array, feature_columns, hyperparameters, n
         raise
 
 
-def resolve_rfe_run_params(n_features_to_select: Optional[int], step: Optional[int], estimator_name: Optional[str], random_state: Optional[int]) -> Tuple[Optional[int], int, str, int]:
+def resolve_rfe_run_params(
+    n_features_to_select: Optional[int], step: Optional[int], estimator_name: Optional[str], random_state: Optional[int]
+) -> Tuple[Optional[int], int, str, int]:
     """
     Extract RFE execution parameters from the global CONFIG and apply CLI argument overrides.
 
@@ -2165,15 +2532,15 @@ def resolve_rfe_run_params(n_features_to_select: Optional[int], step: Optional[i
         rfe_cfg = CONFIG["rfe"]  # Access the validated RFE configuration block
 
         multi_cfg = rfe_cfg.get("multiprocessing", {})  # Extract multiprocessing config
-        n_jobs = int(multi_cfg.get("n_jobs", -1))  # Read configured n_jobs value
-        cpu_procs = int(multi_cfg.get("cpu_processes", 1))  # Read configured CPU process count
+        int(multi_cfg.get("n_jobs", -1))  # Read configured n_jobs value
+        int(multi_cfg.get("cpu_processes", 1))  # Read configured CPU process count
 
         cv_cfg = rfe_cfg.get("cross_validation", {})  # Extract cross-validation config
-        n_folds = int(cv_cfg.get("n_folds", 10))  # Read configured fold count
+        int(cv_cfg.get("n_folds", 10))  # Read configured fold count
 
         cache_cfg = rfe_cfg.get("caching", {})  # Extract caching config
-        caching_enabled = bool(cache_cfg.get("enabled", True))  # Read caching enabled flag
-        pickle_protocol = int(cache_cfg.get("pickle_protocol", 4))  # Read pickle protocol version
+        bool(cache_cfg.get("enabled", True))  # Read caching enabled flag
+        int(cache_cfg.get("pickle_protocol", 4))  # Read pickle protocol version
 
         sel_cfg = rfe_cfg.get("selection", {})  # Extract feature selection config
         cfg_n_select = sel_cfg.get("n_features_to_select")  # Read configured feature count
@@ -2183,12 +2550,23 @@ def resolve_rfe_run_params(n_features_to_select: Optional[int], step: Optional[i
         cfg_estimator = model_cfg.get("estimator", "random_forest")  # Read configured estimator name
         cfg_random_state = int(model_cfg.get("random_state", 42))  # Read configured random state
 
-        default_n_select = n_features_to_select if n_features_to_select is not None else cfg_n_select  # Prefer CLI override over config
+        default_n_select = (
+            n_features_to_select if n_features_to_select is not None else cfg_n_select
+        )  # Prefer CLI override over config
         default_step = step if step is not None else cfg_step  # Prefer CLI override over config
-        default_estimator = estimator_name if estimator_name is not None else cfg_estimator  # Prefer CLI override over config
-        default_random_state = int(random_state) if random_state is not None else cfg_random_state  # Prefer CLI override over config
+        default_estimator = (
+            estimator_name if estimator_name is not None else cfg_estimator
+        )  # Prefer CLI override over config
+        default_random_state = (
+            int(random_state) if random_state is not None else cfg_random_state
+        )  # Prefer CLI override over config
 
-        return default_n_select, default_step, default_estimator, default_random_state  # Return resolved execution parameters
+        return (
+            default_n_select,
+            default_step,
+            default_estimator,
+            default_random_state,
+        )  # Return resolved execution parameters
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2216,7 +2594,10 @@ def extract_numeric_features(X: pd.DataFrame) -> Optional[pd.DataFrame]:
             if coerced_cols:  # Verify if any columns were successfully coerced
                 X_numeric = pd.DataFrame(coerced_cols, index=X.index)  # Create DataFrame from coerced columns
             else:  # No columns could be coerced
-                print(f"{BackgroundColors.RED}No numeric features found after preprocessing. Cannot run RFE.{Style.RESET_ALL}")  # Log failure to find numeric features
+                print(
+                    f"{BackgroundColors.RED}No numeric features found after preprocessing. Cannot run"
+                    f" RFE.{Style.RESET_ALL}"
+                )  # Log failure to find numeric features
                 return None  # Return None to signal failure
 
         return X_numeric  # Return the numeric feature DataFrame
@@ -2239,10 +2620,11 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
     :param random_state: Optional override for random seed.
     :return: None.
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Starting RFE analysis on dataset: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Starting RFE analysis on dataset:"
+            f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
         )
 
         hyperparameters = {}
@@ -2312,11 +2694,11 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     try:
         return runtime_timing.to_seconds(obj)
     except Exception as e:
@@ -2333,11 +2715,9 @@ def calculate_execution_time(start_time, finish_time=None):
     :param finish_time: Optional finish time; if None, start_time is treated as the total duration.
     :return: Human-readable execution time string formatted as days, hours, minutes, and seconds.
     """
-    
+
     try:
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2350,7 +2730,7 @@ def play_sound():
 
     :return: None.
     """
-    
+
     try:
         current_os = platform.system()  # Get the current operating system
         if current_os == "Windows":  # If the current operating system is Windows
@@ -2361,11 +2741,14 @@ def play_sound():
                 os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
             else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                    f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                    f" it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+                f" Make sure the file exists.{Style.RESET_ALL}"
             )
     except Exception as e:
         print(str(e))
@@ -2386,31 +2769,56 @@ def main(n_features_to_select=None, step=None, estimator_name=None, random_state
     """
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
-    
+
     try:
         print(
-            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Recursive Feature Elimination (RFE){BackgroundColors.GREEN} program!{Style.RESET_ALL}"
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}Recursive Feature Elimination (RFE){BackgroundColors.GREEN}"
+            f" program!{Style.RESET_ALL}"
         )  # Output the welcome message
         start_time = datetime.datetime.now()  # Record program start time
         setup_telegram_bot()  # Initialize Telegram bot for progress notifications
 
-        dataset_to_use = csv_path or CONFIG.get("rfe", {}).get("execution", {}).get("dataset_path")  # Resolve dataset path from argument or config
+        dataset_to_use = csv_path or CONFIG.get("rfe", {}).get("execution", {}).get(
+            "dataset_path"
+        )  # Resolve dataset path from argument or config
         if not dataset_to_use:  # Raise if no dataset path was provided
-            raise ValueError("No dataset path provided. Use --dataset_path or set rfe.execution.dataset_path in config.")
+            raise ValueError(
+                "No dataset path provided. Use --dataset_path or set rfe.execution.dataset_path in config."
+            )
 
         dataset_name = os.path.splitext(os.path.basename(dataset_to_use))[0]  # Extract dataset name from file path
-        send_telegram_message(TELEGRAM_BOT, [f"Starting RFE Feature Selection on {dataset_name} at {start_time.strftime('%d/%m/%Y - %H:%M:%S')}"])  # Notify Telegram about program start
-        run_rfe(dataset_to_use, n_features_to_select=n_features_to_select, step=step, estimator_name=estimator_name, random_state=random_state)  # Execute RFE feature selection pipeline
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [f"Starting RFE Feature Selection on {dataset_name} at {start_time.strftime('%d/%m/%Y - %H:%M:%S')}"],
+        )  # Notify Telegram about program start
+        run_rfe(
+            dataset_to_use,
+            n_features_to_select=n_features_to_select,
+            step=step,
+            estimator_name=estimator_name,
+            random_state=random_state,
+        )  # Execute RFE feature selection pipeline
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Output the start and finish times
         print(
             f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
         )  # Output the end of the program message
-        
-        send_telegram_message(TELEGRAM_BOT, [f"RFE Feature Selection completed for {dataset_name}. Execution time: {calculate_execution_time(start_time, finish_time)}"])  # Send completion message
+
+        send_telegram_message(
+            TELEGRAM_BOT,
+            [
+                f"RFE Feature Selection completed for {dataset_name}. Execution time:"
+                f" {calculate_execution_time(start_time, finish_time)}"
+            ],
+        )  # Send completion message
 
         atexit.register(play_sound) if RUN_FUNCTIONS["Play Sound"] else None  # Register play_sound at exit if enabled
     except Exception as e:
@@ -2431,27 +2839,49 @@ if __name__ == "__main__":
         CLI_ARGS.update(cli)  # Update global CLI_ARGS with parsed values
         cfg, sources = get_config(cli)  # Merge configuration from defaults/file/CLI
         CONFIG.update(cfg)  # Populate global CONFIG with merged config
-        set_runtime_process_name(None, script_path=__file__, config=CONFIG)  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
+        set_runtime_process_name(
+            None, script_path=__file__, config=CONFIG
+        )  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
 
-        logger = Logger(f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Initialize file logger for this script
+        logger = Logger(
+            f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+        )  # Initialize file logger for this script
         runtime_logging.redirect_streams(logger, sys)
         setup_global_exception_hook()  # Install global exception hook that forwards to Telegram
 
-        dataset_arg = cli.get("dataset_path") or CONFIG.get("rfe", {}).get("execution", {}).get("dataset_path")  # Resolve dataset path from CLI or config
+        dataset_arg = cli.get("dataset_path") or CONFIG.get("rfe", {}).get("execution", {}).get(
+            "dataset_path"
+        )  # Resolve dataset path from CLI or config
         if dataset_arg is None:  # Validate required dataset argument presence
-            raise ValueError("dataset path must be provided via --dataset_path or config.rfe.execution.dataset_path")  # Raise if missing
+            raise ValueError(
+                "dataset path must be provided via --dataset_path or config.rfe.execution.dataset_path"
+            )  # Raise if missing
 
-        n_features = cli.get("n_features_to_select") if cli.get("n_features_to_select") is not None else None  # Extract optional n_features
+        n_features = (
+            cli.get("n_features_to_select") if cli.get("n_features_to_select") is not None else None
+        )  # Extract optional n_features
         step_arg = cli.get("step") if cli.get("step") is not None else None  # Extract optional step value
-        estimator_arg = cli.get("estimator") if cli.get("estimator") is not None else None  # Extract optional estimator override
-        rs_arg = cli.get("random_state") if cli.get("random_state") is not None else None  # Extract optional random state
+        estimator_arg = (
+            cli.get("estimator") if cli.get("estimator") is not None else None
+        )  # Extract optional estimator override
+        rs_arg = (
+            cli.get("random_state") if cli.get("random_state") is not None else None
+        )  # Extract optional random state
 
         try:  # Run main and handle user interrupts separately
-            main(n_features_to_select=n_features, step=step_arg, estimator_name=estimator_arg, random_state=rs_arg, csv_path=dataset_arg)  # Invoke main business logic
+            main(
+                n_features_to_select=n_features,
+                step=step_arg,
+                estimator_name=estimator_arg,
+                random_state=rs_arg,
+                csv_path=dataset_arg,
+            )  # Invoke main business logic
         except KeyboardInterrupt:  # Handle user-initiated interrupts with friendly notification
             try:  # Attempt graceful interrupt notification and cleanup
                 print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt
-                send_telegram_message(TELEGRAM_BOT, ["RFE execution interrupted by user (KeyboardInterrupt)"])  # Notify via Telegram about interrupt
+                send_telegram_message(
+                    TELEGRAM_BOT, ["RFE execution interrupted by user (KeyboardInterrupt)"]
+                )  # Notify via Telegram about interrupt
             except Exception:  # Ignore failures sending interrupt notification to avoid masking the interrupt
                 pass  # No-op on notification failure
             try:  # Best-effort logger flush/close during interrupt handling

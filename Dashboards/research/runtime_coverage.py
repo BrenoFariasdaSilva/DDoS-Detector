@@ -28,9 +28,7 @@ def runtime_coverage(plan, observations, plan_path, observation_path):
         or plan.get("plan_kind") != "runtime_stacking_plan"
     ):
         raise ValueError("Unsupported runtime plan schema")
-    family, run, mode = (
-        plan.get(key) for key in ("cache_family", "experiment_run", "execution_mode")
-    )
+    family, run, mode = (plan.get(key) for key in ("cache_family", "experiment_run", "execution_mode"))
     if (
         not isinstance(family, str)
         or not family
@@ -52,9 +50,7 @@ def runtime_coverage(plan, observations, plan_path, observation_path):
         raise ValueError("Plan records do not match declared runtime scope")
     if not {"cache_family", "execution_mode"}.issubset(observations.columns):
         raise ValueError("Observation report lacks scope metadata")
-    scoped = observations[
-        (observations.cache_family == family) & (observations.execution_mode == mode)
-    ]
+    scoped = observations[(observations.cache_family == family) & (observations.execution_mode == mode)]
     if scoped.empty:
         raise ValueError("No observations establish the declared runtime plan scope")
     result = coverage(records, scoped)

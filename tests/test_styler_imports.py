@@ -1,4 +1,5 @@
 """Catch lazy pandas Styler namespace failures before any training starts."""
+
 import ast
 from pathlib import Path
 import subprocess
@@ -10,7 +11,8 @@ AFFECTED = ('pca', 'rfe', 'genetic_algorithm', 'hyperparameters_optimization', '
 
 # Execute actual source definitions with relevant imports in a fresh process,
 # without unrelated ML dependencies that might accidentally preload Styler.
-PROBE = r'''
+PROBE = (
+    r'''
 import ast
 from pathlib import Path
 import sys
@@ -31,7 +33,9 @@ for node in tree.body:
         if any(alias.name == 'pandas' or alias.name.startswith('pandas.') for alias in node.names):
             imports.append(node)
     elif isinstance(node, ast.ImportFrom):
-        if (node.module == 'utils' and any(a.name == 'dataframe_reporting' for a in node.names)) or node.module in ('__future__', 'typing', 'pathlib', 'utils.table_images') or (node.module or '').startswith('pandas.'):
+        if (node.module == 'utils' and any(a.name == 'dataframe_reporting' for a in node.names)) or'''
+    r''' node.module in ('__future__', 'typing', 'pathlib', 'utils.table_images') or (node.module'''
+    r''' or '').startswith('pandas.'):
             imports.append(node)
 functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in
              ('row_style_for_zebra', 'apply_zebra_style', 'export_dataframe_image')]
@@ -51,6 +55,7 @@ with tempfile.TemporaryDirectory() as directory:
         namespace['export_dataframe_image'](styled, output)
     table_images._verify_png(output)
 '''
+)
 
 
 class StylerImportTests(unittest.TestCase):
@@ -64,14 +69,20 @@ class StylerImportTests(unittest.TestCase):
                 tree = ast.parse(path.read_text(encoding='utf-8'))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Attribute) and node.attr == 'Styler':
-                        self.assertNotIn(ast.unparse(node),
-                                         ('pd.io.formats.style.Styler', 'pandas.io.formats.style.Styler'))
+                        self.assertNotIn(
+                            ast.unparse(node), ('pd.io.formats.style.Styler', 'pandas.io.formats.style.Styler')
+                        )
 
     def test_each_affected_exporter_in_fresh_python(self):
         for name in AFFECTED:
             with self.subTest(module=name):
-                result = subprocess.run([sys.executable, '-c', PROBE, str(ROOT / f'{name}.py')],
-                                        cwd=ROOT, capture_output=True, text=True, timeout=120)
+                result = subprocess.run(
+                    [sys.executable, '-c', PROBE, str(ROOT / f'{name}.py')],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 

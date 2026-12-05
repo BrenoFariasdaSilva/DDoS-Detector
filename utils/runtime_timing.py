@@ -80,15 +80,11 @@ def format_estimated_finish_time_suffix(
 ) -> str:
     """Return the historical ETA suffix or an empty string for invalid ETA."""
     try:
-        if (
-            eta_seconds is None
-            or not math.isfinite(float(eta_seconds))
-            or float(eta_seconds) < 0
-        ):
+        if eta_seconds is None or not math.isfinite(float(eta_seconds)) or float(eta_seconds) < 0:
             return ""
-        finish_time = datetime_module.datetime.now(
-            zone_info(timezone_name)
-        ) + datetime_module.timedelta(seconds=float(eta_seconds))
+        finish_time = datetime_module.datetime.now(zone_info(timezone_name)) + datetime_module.timedelta(
+            seconds=float(eta_seconds)
+        )
         return f" | Estimated Finish Time: {finish_time.strftime('%Hh:%Mm-%d/%m/%Y')}"
     except Exception:
         return ""

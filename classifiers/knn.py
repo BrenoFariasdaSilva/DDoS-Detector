@@ -6,7 +6,6 @@ from sklearn.neighbors import KNeighborsClassifier
 
 from classifiers._knn_prediction import predict_knn as predict_exact
 
-
 __all__ = ["create", "from_stacking_config", "hpo_config", "predict_exact"]
 
 
@@ -39,8 +38,10 @@ def hpo_config(n_jobs: int) -> tuple[KNeighborsClassifier, dict[str, list[Any]]]
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
     return create(n_jobs=n_jobs, **clean_params)  # Create KNN instance

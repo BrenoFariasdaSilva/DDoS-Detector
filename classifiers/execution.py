@@ -3,6 +3,7 @@
 Concrete estimator objects are never wrapped or subclassed, so sklearn clone,
 model identity, native validation and serialized artifact types stay intact.
 """
+
 from collections.abc import Mapping
 from copy import deepcopy
 import multiprocessing
@@ -22,12 +23,11 @@ def hpo_owner_config(config: dict | None, *, exclusive: bool) -> dict:
     that scheduler; its actual exclusive/parallel state is supplied by callers.
     """
     source = config or {}
-    exclusive = (exclusive and threading.current_thread() is threading.main_thread()
-                 and multiprocessing.parent_process() is None)
-    settings = deepcopy(source.get("stacking", {}))
-    overrides = source.get("hyperparameters_optimization", {}).get(
-        "classifier_performance", {}
+    exclusive = (
+        exclusive and threading.current_thread() is threading.main_thread() and multiprocessing.parent_process() is None
     )
+    settings = deepcopy(source.get("stacking", {}))
+    overrides = source.get("hyperparameters_optimization", {}).get("classifier_performance", {})
     if not isinstance(overrides, Mapping):
         raise ValueError("HPO classifier_performance must be a mapping")
     allowed = {"knn_performance", "random_forest_performance", "gradient_boosting_performance"}
@@ -48,17 +48,29 @@ def hpo_owner_config(config: dict | None, *, exclusive: bool) -> dict:
 
 
 def predict_estimator(
-    model: Any, X: Any, config: dict | None = None, method: str = "predict", *,
+    model: Any,
+    X: Any,
+    config: dict | None = None,
+    method: str = "predict",
+    *,
     cancellation_check=None,
 ) -> Any:
     """Use the classifier's existing guarded exact path, or its native API."""
     if type(model) is GradientBoostingClassifier:
         return gradient_boosting.predict_exact(
-            model, X, config, method, cancellation_check=cancellation_check,
+            model,
+            X,
+            config,
+            method,
+            cancellation_check=cancellation_check,
         )
     if type(model) is RandomForestClassifier:
         return random_forest.predict_exact(
-            model, X, config, method, cancellation_check=cancellation_check,
+            model,
+            X,
+            config,
+            method,
+            cancellation_check=cancellation_check,
         )
     if type(model) is KNeighborsClassifier:
         return knn.predict_exact(model, X, config, method)
@@ -73,6 +85,7 @@ def fit_estimator(model, X, y, config=None, *, options=None, fit=None, audit=Non
     """
     options = dict(options or {})
     if fit is None:
+
         def fit(estimator, features, labels, fit_options):
             return estimator.fit(features, labels, **fit_options)
 
@@ -88,9 +101,8 @@ def fit_pipeline(pipeline, X, y, config=None, *, audit=None):
         return pipeline.fit(X, y)
 
     def fit(estimator, features, labels, options):
-        return pipeline.fit(features, labels, **{
-            f"{pipeline.steps[-1][0]}__{key}": value
-            for key, value in options.items()
-        })
+        return pipeline.fit(
+            features, labels, **{f"{pipeline.steps[-1][0]}__{key}": value for key, value in options.items()}
+        )
 
     return fit_estimator(model, X, y, config, fit=fit, audit=audit)

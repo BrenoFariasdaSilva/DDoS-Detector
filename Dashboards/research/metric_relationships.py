@@ -12,32 +12,17 @@ from Dashboards.research.metric_validation import metric_number
 
 def metric_relationships(frame, metrics, confidence=0.95):
     """Use pairwise complete valid rows; no implied causal or significance claims."""
-    if (
-        not 0.5 < confidence < 1
-        or not 1 <= len(metrics) <= 12
-        or not set(metrics).issubset(frame.columns)
-    ):
+    if not 0.5 < confidence < 1 or not 1 <= len(metrics) <= 12 or not set(metrics).issubset(frame.columns):
         raise ValueError("Invalid metric or confidence selection")
     data = pd.DataFrame(
-        {
-            metric: frame[metric]
-            .map(lambda value: metric_number(metric, value))
-            .astype(float)
-            for metric in metrics
-        }
+        {metric: frame[metric].map(lambda value: metric_number(metric, value)).astype(float) for metric in metrics}
     )
     summaries = []
     for metric in metrics:
         observed = data[metric].dropna()
         n = len(observed)
         mean = observed.mean() if n else None
-        half = (
-            float(
-                t.ppf((1 + confidence) / 2, n - 1) * observed.std(ddof=1) / math.sqrt(n)
-            )
-            if n > 1
-            else None
-        )
+        half = float(t.ppf((1 + confidence) / 2, n - 1) * observed.std(ddof=1) / math.sqrt(n)) if n > 1 else None
         summaries.append(
             {
                 "metric": metric,
@@ -69,7 +54,10 @@ def metric_relationships(frame, metrics, confidence=0.95):
             "metric",
             "mean",
             "scatter",
-            note="Student t intervals require independent observations and appropriate sampling; verify cohort and assumptions.",
+            note=(
+                "Student t intervals require independent observations and appropriate sampling; verify cohort and"
+                " assumptions."
+            ),
         ),
         Analysis(
             "Descriptive Pearson and Spearman correlations",

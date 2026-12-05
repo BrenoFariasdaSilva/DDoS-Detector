@@ -57,20 +57,35 @@ def verify_selected_features_exist(
 
     if missing and len(valid_features) > 0:  # If partial mismatch detected (some valid, some missing)
         # Print partial-missing warning header
-        print(f"{BackgroundColors.YELLOW}[WARNING] Missing features detected for {BackgroundColors.CYAN}{method_name}{BackgroundColors.YELLOW}:{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.YELLOW}[WARNING] Missing features detected for"
+            f" {BackgroundColors.CYAN}{method_name}{BackgroundColors.YELLOW}:{Style.RESET_ALL}"
+        )
         for m in missing:  # Iterate over each missing feature name
             print(f"  - {m}")  # Print individual missing feature name
         # Print valid-features continuation message
-        print(f"{BackgroundColors.GREEN}Proceeding with {BackgroundColors.CYAN}{len(valid_features)}{BackgroundColors.GREEN} valid features for {BackgroundColors.CYAN}{method_name}{BackgroundColors.GREEN}.{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.GREEN}Proceeding with"
+            f" {BackgroundColors.CYAN}{len(valid_features)}{BackgroundColors.GREEN} valid features for"
+            f" {BackgroundColors.CYAN}{method_name}{BackgroundColors.GREEN}.{Style.RESET_ALL}"
+        )
         return valid_features  # Return only the valid features mapped to original dataset column names
 
     if missing and len(valid_features) == 0:  # If all features are missing from dataset columns
         # Print all-missing warning
-        print(f"{BackgroundColors.RED}[WARNING] All selected features for {BackgroundColors.CYAN}{method_name}{BackgroundColors.RED} are missing from dataset columns.{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.RED}[WARNING] All selected features for"
+            f" {BackgroundColors.CYAN}{method_name}{BackgroundColors.RED} are missing from dataset"
+            f" columns.{Style.RESET_ALL}"
+        )
         for m in missing:  # Iterate over each missing feature name
             print(f"  - {m}")  # Print individual missing feature name
         # Print zero-valid fallback message
-        print(f"{BackgroundColors.YELLOW}Using 0 out of {BackgroundColors.CYAN}{len(selected_features)}{BackgroundColors.YELLOW} selected features for {BackgroundColors.CYAN}{method_name}{BackgroundColors.YELLOW}.{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.YELLOW}Using 0 out of"
+            f" {BackgroundColors.CYAN}{len(selected_features)}{BackgroundColors.YELLOW} selected features for"
+            f" {BackgroundColors.CYAN}{method_name}{BackgroundColors.YELLOW}.{Style.RESET_ALL}"
+        )
         # Raise to signal complete mismatch
         raise ValueError(f"All selected features for {method_name} are missing from dataset columns")
 
@@ -156,7 +171,9 @@ def assemble_feature_sets(
         feature_sets_config = {}  # Use empty dict as fallback
 
     # Validate source matrix before any feature selection.
-    feature_names = assert_predictive_feature_schema(feature_names, "assemble_feature_sets source", expected_width=X_train_scaled.shape[1])
+    feature_names = assert_predictive_feature_schema(
+        feature_names, "assemble_feature_sets source", expected_width=X_train_scaled.shape[1]
+    )
     # Retrieve explicit features list (empty list if not set or None)
     explicit_features = feature_sets_config.get("explicit_features", []) or []
     use_full = feature_sets_config.get("use_full", True)  # Toggle for full features strategy (default: enabled)
@@ -167,7 +184,9 @@ def assemble_feature_sets(
     use_extra_trees = feature_sets_config.get("use_extra_trees", True)
 
     verbose_output(
-        f"{BackgroundColors.GREEN}Feature strategies enabled: Full={use_full}, PCA={use_pca}, RFE={use_rfe}, GA={use_ga}, ExtraTrees={use_extra_trees}.{Style.RESET_ALL}", config=config
+        f"{BackgroundColors.GREEN}Feature strategies enabled: Full={use_full}, PCA={use_pca}, RFE={use_rfe},"
+        f" GA={use_ga}, ExtraTrees={use_extra_trees}.{Style.RESET_ALL}",
+        config=config,
     )  # Log which feature strategies are active for this evaluation
 
     feature_sets = {}  # Initialize empty feature sets dictionary
@@ -182,14 +201,19 @@ def assemble_feature_sets(
 
     if explicit_features:  # If explicit feature set is provided as an additive strategy
         verbose_output(
-            f"{BackgroundColors.GREEN}Explicit feature set enabled with {len(explicit_features)} feature(s).{Style.RESET_ALL}", config=config
+            f"{BackgroundColors.GREEN}Explicit feature set enabled with {len(explicit_features)}"
+            f" feature(s).{Style.RESET_ALL}",
+            config=config,
         )  # Log explicit feature set activation with feature count
 
         feature_names_list = list(feature_names)  # Normalize feature names to list for safe index lookup
         # Build sanitized-to-original column mapping for whitespace-agnostic comparison
         sanitized_col_map = {sanitize_feature_name(col): col for col in feature_names_list}
         verbose_output(
-            f"{BackgroundColors.GREEN}Sanitized column name mapping built with {BackgroundColors.CYAN}{len(sanitized_col_map)}{BackgroundColors.GREEN} entries for explicit feature comparison.{Style.RESET_ALL}", config=config
+            f"{BackgroundColors.GREEN}Sanitized column name mapping built with"
+            f" {BackgroundColors.CYAN}{len(sanitized_col_map)}{BackgroundColors.GREEN} entries for explicit feature"
+            f" comparison.{Style.RESET_ALL}",
+            config=config,
         )  # Log sanitized mapping size for diagnostics
 
         valid_explicit = []  # Accumulate valid explicit features mapped to original dataset column names
@@ -211,13 +235,22 @@ def assemble_feature_sets(
 
         if missing_explicit and valid_explicit:  # If PARTIAL mismatch detected (some valid, some missing)
             # Log missing explicit features as warning
-            print(f"{BackgroundColors.YELLOW}[WARNING] Explicit feature(s) not found in dataset columns and will be skipped: {BackgroundColors.CYAN}{missing_explicit}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] Explicit feature(s) not found in dataset columns and will be"
+                f" skipped: {BackgroundColors.CYAN}{missing_explicit}{Style.RESET_ALL}"
+            )
             # Log valid features proceeding with original column names
-            print(f"{BackgroundColors.GREEN}Proceeding with {BackgroundColors.CYAN}{len(valid_explicit)}{BackgroundColors.GREEN} valid explicit feature(s): {BackgroundColors.CYAN}{valid_explicit}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.GREEN}Proceeding with"
+                f" {BackgroundColors.CYAN}{len(valid_explicit)}{BackgroundColors.GREEN} valid explicit feature(s):"
+                f" {BackgroundColors.CYAN}{valid_explicit}{Style.RESET_ALL}"
+            )
 
         if valid_explicit:  # If at least one explicit feature resolved to a valid original dataset column
             verbose_output(
-                f"{BackgroundColors.GREEN}Resolved explicit features to original column names: {BackgroundColors.CYAN}{valid_explicit}{Style.RESET_ALL}", config=config
+                f"{BackgroundColors.GREEN}Resolved explicit features to original column names:"
+                f" {BackgroundColors.CYAN}{valid_explicit}{Style.RESET_ALL}",
+                config=config,
             )  # Log resolved original column names for diagnostics
             # Build order-insensitive feature identity for duplicate prevention
             explicit_signature = ("features", tuple(sorted(sanitize_feature_name(f) for f in valid_explicit)))
@@ -233,7 +266,10 @@ def assemble_feature_sets(
                 feature_signatures.add(explicit_signature)  # Register explicit feature identity after adding the mode
             else:  # Duplicate explicit feature set
                 # Report duplicate feature-set suppression
-                print(f"{BackgroundColors.YELLOW}[WARNING] Explicit Features skipped because it is equivalent to an existing feature-set mode.{Style.RESET_ALL}")
+                print(
+                    f"{BackgroundColors.YELLOW}[WARNING] Explicit Features skipped because it is equivalent to an"
+                    f" existing feature-set mode.{Style.RESET_ALL}"
+                )
 
     if use_pca:  # Compute PCA transformation only when PCA strategy is enabled
         try:  # Apply PCA transformation while preserving the remaining feature-set modes on failure
@@ -242,7 +278,10 @@ def assemble_feature_sets(
             )  # Apply PCA transformation if applicable
         except Exception as e:  # Skip PCA mode when transformation fails
             # Report PCA transformation failure
-            print(f"{BackgroundColors.YELLOW}[WARNING] PCA Components skipped because transformation failed for {BackgroundColors.CYAN}{file}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] PCA Components skipped because transformation failed for"
+                f" {BackgroundColors.CYAN}{file}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}"
+            )
             X_train_pca, X_test_pca = None, None  # Suppress PCA mode after failed transformation
     else:  # PCA strategy is disabled
         X_train_pca, X_test_pca = None, None  # Skip PCA transformation when strategy is disabled
@@ -258,7 +297,9 @@ def assemble_feature_sets(
 
     if use_extra_trees:  # Compute Extra Trees subset only when Extra Trees strategy is enabled
         # Get Extra Trees feature subset for training
-        X_train_extra_trees, extra_trees_actual_features = get_feature_subset(X_train_scaled, extra_trees_selected_features, feature_names)
+        X_train_extra_trees, extra_trees_actual_features = get_feature_subset(
+            X_train_scaled, extra_trees_selected_features, feature_names
+        )
         # Get Extra Trees feature subset for testing
         X_test_extra_trees, _ = get_feature_subset(X_test_scaled, extra_trees_selected_features, feature_names)
     else:  # Extra Trees strategy is disabled
@@ -284,19 +325,32 @@ def assemble_feature_sets(
             feature_signatures.add(ga_signature)  # Register GA feature identity
         else:  # Duplicate GA feature set
             # Report duplicate feature-set suppression
-            print(f"{BackgroundColors.YELLOW}[WARNING] GA Features skipped because it is equivalent to an existing feature-set mode.{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] GA Features skipped because it is equivalent to an existing"
+                f" feature-set mode.{Style.RESET_ALL}"
+            )
 
     # Include Extra Trees subset only when the artifact produced usable features
     if use_extra_trees and X_train_extra_trees is not None and X_train_extra_trees.shape[1] > 0:
         # Build order-insensitive Extra Trees feature identity
-        extra_trees_signature = ("features", tuple(sorted(sanitize_feature_name(f) for f in extra_trees_actual_features)))
+        extra_trees_signature = (
+            "features",
+            tuple(sorted(sanitize_feature_name(f) for f in extra_trees_actual_features)),
+        )
         if extra_trees_signature not in feature_signatures:  # Add Extra Trees only when it is semantically distinct
             # Extra Trees subset with actual selected names
-            feature_sets["Extra Trees Features"] = (X_train_extra_trees, X_test_extra_trees, extra_trees_actual_features)
+            feature_sets["Extra Trees Features"] = (
+                X_train_extra_trees,
+                X_test_extra_trees,
+                extra_trees_actual_features,
+            )
             feature_signatures.add(extra_trees_signature)  # Register Extra Trees feature identity
         else:  # Duplicate Extra Trees feature set
             # Report duplicate feature-set suppression
-            print(f"{BackgroundColors.YELLOW}[WARNING] Extra Trees Features skipped because it is equivalent to an existing feature-set mode.{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] Extra Trees Features skipped because it is equivalent to an"
+                f" existing feature-set mode.{Style.RESET_ALL}"
+            )
 
     # Include PCA components only when transformation produced both matrices
     if use_pca and X_train_pca is not None and X_test_pca is not None:
@@ -316,7 +370,10 @@ def assemble_feature_sets(
             feature_signatures.add(rfe_signature)  # Register RFE feature identity
         else:  # Duplicate RFE feature set
             # Report duplicate feature-set suppression
-            print(f"{BackgroundColors.YELLOW}[WARNING] RFE Features skipped because it is equivalent to an existing feature-set mode.{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.YELLOW}[WARNING] RFE Features skipped because it is equivalent to an existing"
+                f" feature-set mode.{Style.RESET_ALL}"
+            )
 
     feature_sets = {
         k: v for k, v in feature_sets.items() if v is not None
@@ -325,7 +382,9 @@ def assemble_feature_sets(
     feature_sets = dict(sorted(feature_sets.items(), key=lambda item: (item[0] != "Full Features", item[0])))
 
     verbose_output(
-        f"{BackgroundColors.GREEN}Feature strategy: Assembled {len(feature_sets)} set(s): {list(feature_sets.keys())}.{Style.RESET_ALL}", config=config
+        f"{BackgroundColors.GREEN}Feature strategy: Assembled {len(feature_sets)} set(s):"
+        f" {list(feature_sets.keys())}.{Style.RESET_ALL}",
+        config=config,
     )  # Log the final list of assembled feature sets
 
     return feature_sets  # Return the assembled and sorted feature sets dictionary

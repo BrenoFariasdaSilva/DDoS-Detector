@@ -14,9 +14,14 @@ def read_feature_process_status(status_state, *, FEATURE_PROCESS_STATUS_INDEX):
 
     with status_state["lock"]:  # Serialize snapshot reads with every multi-counter transition
         # Copy global counters into process-local metadata
-        global_status = {name: int(status_state["global"][index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()}
+        global_status = {
+            name: int(status_state["global"][index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()
+        }
         # Copy every feature-local counter under the same lock
-        feature_status = {feature_name: {name: int(values[index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()} for feature_name, values in status_state["features"].items()}
+        feature_status = {
+            feature_name: {name: int(values[index]) for name, index in FEATURE_PROCESS_STATUS_INDEX.items()}
+            for feature_name, values in status_state["features"].items()
+        }
     return {"global": global_status, "features": feature_status}  # Return only small plain status values
 
 
@@ -48,7 +53,9 @@ def transition_feature_process_status(
         # Validate both scopes before changing either
         if any(values[FEATURE_PROCESS_STATUS_INDEX[required_field]] <= 0 for values in counter_groups):
             # Surface duplicate or impossible transition atomically
-            raise RuntimeError(f"Cannot apply {event} to feature-process task outside {required_field}: {task.get('global_id')}")
+            raise RuntimeError(
+                f"Cannot apply {event} to feature-process task outside {required_field}: {task.get('global_id')}"
+            )
         for values in counter_groups:  # Apply identical lifecycle movement to global and feature-local counters
             if event == "started":  # Move one dequeued task from pending to running
                 values[FEATURE_PROCESS_STATUS_INDEX["pending"]] -= 1  # Remove one task from its pending queue
@@ -74,16 +81,23 @@ def transition_feature_process_status(
                 values[FEATURE_PROCESS_STATUS_INDEX["skipped"]] += 1  # Count skip without claiming success
             total = int(values[FEATURE_PROCESS_STATUS_INDEX["total"]])  # Read fixed plan total for invariant validation
             # Count every terminal and nonterminal task state
-            accounted = sum(int(values[FEATURE_PROCESS_STATUS_INDEX[name]]) for name in ("pending", "running", "completed", "failed", "skipped"))
+            accounted = sum(
+                int(values[FEATURE_PROCESS_STATUS_INDEX[name]])
+                for name in ("pending", "running", "completed", "failed", "skipped")
+            )
             if accounted != total:  # Require every generated task to occupy exactly one lifecycle state
                 # Surface lost or duplicated state immediately
                 raise RuntimeError(f"Feature-process status invariant failed: accounted={accounted}, total={total}")
             # Require completed to mean cached plus computed
-            if int(values[FEATURE_PROCESS_STATUS_INDEX["completed"]]) != int(values[FEATURE_PROCESS_STATUS_INDEX["cached"]]) + int(values[FEATURE_PROCESS_STATUS_INDEX["computed"]]):
+            if int(values[FEATURE_PROCESS_STATUS_INDEX["completed"]]) != int(
+                values[FEATURE_PROCESS_STATUS_INDEX["cached"]]
+            ) + int(values[FEATURE_PROCESS_STATUS_INDEX["computed"]]):
                 # Reject incorrect success accounting
                 raise RuntimeError("Feature-process completed counter diverged from cached plus computed")
         # Publish or clear exact active identity atomically with lifecycle counters
-        status_state["running_global_ids"][task["feature_set"]].value = int(task["global_id"]) if event == "started" else 0
+        status_state["running_global_ids"][task["feature_set"]].value = (
+            int(task["global_id"]) if event == "started" else 0
+        )
     # Return current authoritative snapshot after releasing transition lock
     return read_feature_process_status(status_state)
 
@@ -121,7 +135,9 @@ def reconcile_feature_process_status_after_failure(
         # Aggregate every nonconstant runtime field
         for field_name in ("cached", "pending", "running", "computed", "failed", "skipped", "completed"):
             # Restore exact global status from feature-local truth
-            global_values[FEATURE_PROCESS_STATUS_INDEX[field_name]] = sum(int(values[FEATURE_PROCESS_STATUS_INDEX[field_name]]) for values in status_state["features"].values())
+            global_values[FEATURE_PROCESS_STATUS_INDEX[field_name]] = sum(
+                int(values[FEATURE_PROCESS_STATUS_INDEX[field_name]]) for values in status_state["features"].values()
+            )
     return read_feature_process_status(status_state)  # Return reconciled terminal failure status
 
 
@@ -204,11 +220,29 @@ def create_feature_process_status(process_context, tasks, pending_by_feature):
         feature_total = sum(task["feature_set"] == feature_name for task in tasks)
         feature_pending = len(pending_by_feature[feature_name])  # Derive current feature-local pending queue size
         # Store synchronized feature-local counters without per-array locks
-        feature_values[feature_name] = process_context.Array("q", [feature_total, feature_total - feature_pending, feature_pending, 0, 0, 0, 0, feature_total - feature_pending], lock=False)
+        feature_values[feature_name] = process_context.Array(
+            "q",
+            [
+                feature_total,
+                feature_total - feature_pending,
+                feature_pending,
+                0,
+                0,
+                0,
+                0,
+                feature_total - feature_pending,
+            ],
+            lock=False,
+        )
         # Store one shared active Global ID under the common status lock
         running_global_ids[feature_name] = process_context.Value("q", 0, lock=False)
     # Return one-lock state suitable for spawn
-    return {"lock": process_context.RLock(), "global": process_context.Array("q", global_values, lock=False), "features": feature_values, "running_global_ids": running_global_ids}
+    return {
+        "lock": process_context.RLock(),
+        "global": process_context.Array("q", global_values, lock=False),
+        "features": feature_values,
+        "running_global_ids": running_global_ids,
+    }
 
 
 def format_feature_process_progress(task, status_state, pid, *, os, read_feature_process_status):
@@ -228,8 +262,22 @@ def format_feature_process_progress(task, status_state, pid, *, os, read_feature
     feature_status = status_snapshot["features"][task["feature_set"]]  # Resolve current feature-local execution status
     feature_label = task["worker_key"].upper()  # Use concise Full, GA, PCA, or RFE identity
     # Distinguish pending queue order from pre-start cache recovery
-    queue_position = f"{task['pending_queue_position']}/{task['pending_queue_total']}" if task.get("pending_queue_position") is not None else "cached"
+    queue_position = (
+        f"{task['pending_queue_position']}/{task['pending_queue_total']}"
+        if task.get("pending_queue_position") is not None
+        else "cached"
+    )
     # Resolve original canonical denominator for stable identity display.
     canonical_total = int(task.get("canonical_total", global_status["total"]))
     # Return complete dynamic status without fixed denominators
-    return f"[{feature_label} {feature_status['completed']}/{feature_status['total']} | Feature Cached {feature_status['cached']} | Feature Pending {feature_status['pending']} | Feature Running {feature_status['running']} | Feature Computed {feature_status['computed']} | Feature Failed {feature_status['failed']} | Feature Skipped {feature_status['skipped']} | Local ID {task['feature_local_position']}/{task['feature_local_total']} | Queue {queue_position} | Global ID {task['global_id']}/{canonical_total} | Completed {global_status['completed']}/{global_status['total']} | Cached {global_status['cached']} | Pending {global_status['pending']} | Running {global_status['running']} | Computed {global_status['computed']} | Failed {global_status['failed']} | Skipped {global_status['skipped']} | PID {process_id}]"
+    return (
+        f"[{feature_label} {feature_status['completed']}/{feature_status['total']} | Feature Cached"
+        f" {feature_status['cached']} | Feature Pending {feature_status['pending']} | Feature Running"
+        f" {feature_status['running']} | Feature Computed {feature_status['computed']} | Feature Failed"
+        f" {feature_status['failed']} | Feature Skipped {feature_status['skipped']} | Local ID"
+        f" {task['feature_local_position']}/{task['feature_local_total']} | Queue {queue_position} | Global ID"
+        f" {task['global_id']}/{canonical_total} | Completed {global_status['completed']}/{global_status['total']} |"
+        f" Cached {global_status['cached']} | Pending {global_status['pending']} | Running {global_status['running']} |"
+        f" Computed {global_status['computed']} | Failed {global_status['failed']} | Skipped {global_status['skipped']}"
+        f" | PID {process_id}]"
+    )

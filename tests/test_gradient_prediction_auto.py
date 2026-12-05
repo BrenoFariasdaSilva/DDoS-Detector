@@ -1,4 +1,5 @@
 """Exact prediction, configuration, cancellation, and actual dispatch coverage."""
+
 import ast
 import pickle
 import tempfile
@@ -17,8 +18,10 @@ from sklearn.ensemble import GradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import confusion_matrix, f1_score
 
 from utils.stacking.gradient_prediction import (
-    automatic_gradient_prediction_rows, gradient_prediction_rows,
-    predict_gradient_bounded, validate_gradient_prediction_rows,
+    automatic_gradient_prediction_rows,
+    gradient_prediction_rows,
+    predict_gradient_bounded,
+    validate_gradient_prediction_rows,
 )
 
 MODULE = 'utils.stacking.gradient_prediction'
@@ -34,30 +37,51 @@ def exact(a, b):
 
 class AutoPredictionTests(unittest.TestCase):
     def setUp(self):
-        self.X, self.y = make_classification(n_samples=203, n_features=68, n_informative=8,
-                                              n_classes=3, random_state=42)
+        self.X, self.y = make_classification(
+            n_samples=203, n_features=68, n_informative=8, n_classes=3, random_state=42
+        )
         self.X[:, 1] = self.X[:, 0]
         self.model = GradientBoostingClassifier(n_estimators=5, random_state=42).fit(self.X, self.y)
         self.query = np.tile(self.X, (4, 1))
         # Force small diagnostic blocks, without changing the actual kernel.
-        for name, value in (('_AUTO_WORKING_BYTES', 32768), ('_AUTO_MIN_ROWS', 16),
-                            ('_AUTO_MIN_QUERY_ROWS', 64), ('_AUTO_MIN_CLASSES', 2),
-                            ('_AUTO_MIN_STAGES', 1)):
+        for name, value in (
+            ('_AUTO_WORKING_BYTES', 32768),
+            ('_AUTO_MIN_ROWS', 16),
+            ('_AUTO_MIN_QUERY_ROWS', 64),
+            ('_AUTO_MIN_CLASSES', 2),
+            ('_AUTO_MIN_STAGES', 1),
+        ):
             mock = patch(f'{MODULE}.{name}', value)
             mock.start()
             self.addCleanup(mock.stop)
 
     def test_exact_methods_and_fitted_state(self):
-        for classes, loss, init in ((2, 'log_loss', None), (2, 'exponential', 'zero'),
-                                    (3, 'log_loss', None), (3, 'log_loss', 'zero')):
+        for classes, loss, init in (
+            (2, 'log_loss', None),
+            (2, 'exponential', 'zero'),
+            (3, 'log_loss', None),
+            (3, 'log_loss', 'zero'),
+        ):
             y = np.array([10, 20, 30])[self.y % classes]
             for seed in (42, 43):
-                m = GradientBoostingClassifier(n_estimators=7, max_depth=7, subsample=.8,
-                        learning_rate=.01, loss=loss, init=init, random_state=seed,
-                        n_iter_no_change=2).fit(self.X, y, sample_weight=np.linspace(.1, 2, len(y)))
+                m = GradientBoostingClassifier(
+                    n_estimators=7,
+                    max_depth=7,
+                    subsample=0.8,
+                    learning_rate=0.01,
+                    loss=loss,
+                    init=init,
+                    random_state=seed,
+                    n_iter_no_change=2,
+                ).fit(self.X, y, sample_weight=np.linspace(0.1, 2, len(y)))
                 before = pickle.dumps(m)
                 rng = pickle.dumps(np.random.get_state())
-                for query in (self.query, self.query.astype('float32'), np.asfortranarray(self.query), self.query[::-1]):
+                for query in (
+                    self.query,
+                    self.query.astype('float32'),
+                    np.asfortranarray(self.query),
+                    self.query[::-1],
+                ):
                     self.assertGreater(automatic_gradient_prediction_rows(m, query), 0)
                     for method in ('predict', 'predict_proba', 'decision_function'):
                         exact(getattr(m, method)(query), predict_gradient_bounded(m, query, 'auto', method))
@@ -77,18 +101,24 @@ class AutoPredictionTests(unittest.TestCase):
             exact(self.model.predict(query), predict_gradient_bounded(self.model, query, 'auto'))
             exact(self.query, query)
         calls = []
+
         def cancel():
             calls.append(None)
             if len(calls) == 2:
                 raise ValueError('cancelled')  # Must not be caught as validation failure.
+
         with self.assertRaisesRegex(ValueError, 'cancelled'):
             predict_gradient_bounded(self.model, self.query, 'auto', cancellation_check=cancel)
         self.assertEqual(len(calls), 2)
 
     def test_unsupported_and_invalid_input(self):
         custom = GradientBoostingClassifier(n_estimators=2, init=DummyClassifier(strategy='prior')).fit(self.X, self.y)
-        for model, query in ((self.model, csr_matrix(self.query)), (self.model, self.query[:1]),
-                             (self.model, pd.DataFrame(self.query)), (custom, self.query)):
+        for model, query in (
+            (self.model, csr_matrix(self.query)),
+            (self.model, self.query[:1]),
+            (self.model, pd.DataFrame(self.query)),
+            (custom, self.query),
+        ):
             with patch.object(model, 'predict', wraps=model.predict) as spy:
                 predict_gradient_bounded(model, query, 'auto')
                 spy.assert_called_once_with(query)
@@ -124,7 +154,10 @@ class AutoPredictionTests(unittest.TestCase):
         with patch.dict('os.environ', {}, clear=True):
             for config in (None, {}, {'stacking': {}}, {'stacking': {'gradient_boosting_performance': {}}}):
                 self.assertEqual(gradient_prediction_rows(config), 'auto')
-            self.assertEqual(gradient_prediction_rows({'stacking': {'gradient_boosting_performance': {'prediction_block_rows': 0}}}), 0)
+            self.assertEqual(
+                gradient_prediction_rows({'stacking': {'gradient_boosting_performance': {'prediction_block_rows': 0}}}),
+                0,
+            )
             self.assertEqual(gradient_prediction_rows(CONFIG), 'auto')
         with patch.dict('os.environ', {'DDOS_GB_PREDICTION_BLOCK_ROWS': '0'}):
             self.assertEqual(gradient_prediction_rows(CONFIG), 0)
@@ -135,10 +168,16 @@ class AutoPredictionTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         tree = ast.parse((root / 'stacking.py').read_text())
         defaults_tree = ast.parse((root / 'utils' / 'stacking' / 'defaults.py').read_text())
-        defaults = next(n for n in defaults_tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config')
-        settings = next(value for node in ast.walk(defaults) if isinstance(node, ast.Dict)
-                        for key, value in zip(node.keys, node.values)
-                        if isinstance(key, ast.Constant) and key.value == 'gradient_boosting_performance')
+        defaults = next(
+            n for n in defaults_tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config'
+        )
+        settings = next(
+            value
+            for node in ast.walk(defaults)
+            if isinstance(node, ast.Dict)
+            for key, value in zip(node.keys, node.values)
+            if isinstance(key, ast.Constant) and key.value == 'gradient_boosting_performance'
+        )
         self.assertEqual(ast.literal_eval(settings)['prediction_block_rows'], 'auto')
         for name in ('config.yaml', 'config.yaml.example'):
             config = yaml.safe_load((root / name).read_text())
@@ -146,12 +185,19 @@ class AutoPredictionTests(unittest.TestCase):
         merge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'merge_configs')
         stmts = next(n for n in ast.walk(merge) if isinstance(n, ast.Try)).body[2:5]
         code = compile(ast.Module(body=stmts, type_ignores=[]), '<merge GB settings>', 'exec')
-        for file_settings, cli_value, expected in (({}, None, 'auto'), ({'prediction_block_rows': 0}, None, 0),
-                ({'prediction_block_rows': 0}, 'auto', 'auto'), ({'prediction_block_rows': 'auto'}, 0, 0),
-                ({'prediction_block_rows': 'auto'}, 123, 123)):
+        for file_settings, cli_value, expected in (
+            ({}, None, 'auto'),
+            ({'prediction_block_rows': 0}, None, 0),
+            ({'prediction_block_rows': 0}, 'auto', 'auto'),
+            ({'prediction_block_rows': 'auto'}, 0, 0),
+            ({'prediction_block_rows': 'auto'}, 123, 123),
+        ):
             config = {'stacking': {'gradient_boosting_performance': file_settings.copy()}}
-            namespace = dict(config=config, cli_args=SimpleNamespace(gb_prediction_block_rows=cli_value),
-                             validate_gradient_prediction_rows=validate_gradient_prediction_rows)
+            namespace = dict(
+                config=config,
+                cli_args=SimpleNamespace(gb_prediction_block_rows=cli_value),
+                validate_gradient_prediction_rows=validate_gradient_prediction_rows,
+            )
             exec(code, namespace)
             self.assertEqual(config['stacking']['gradient_boosting_performance']['prediction_block_rows'], expected)
 
@@ -167,13 +213,27 @@ class AutoPredictionTests(unittest.TestCase):
     def test_actual_individual_dispatch(self):
         path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'individual_evaluation.py'
         tree = ast.parse(path.read_text())
-        function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier')
-        stmt = next(n for n in ast.walk(function) if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred')
+        function = next(
+            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_individual_classifier'
+        )
+        stmt = next(
+            n
+            for n in ast.walk(function)
+            if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'y_pred'
+        )
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
-        env = dict(model=self.model, X_test=self.query, config=CONFIG, np=np,
-                   GradientBoostingClassifier=GradientBoostingClassifier, RandomForestClassifier=RandomForestClassifier,
-                   predict_gradient_bounded=predict_gradient_bounded, gradient_prediction_rows=gradient_prediction_rows,
-                   check_rf_prediction_cancelled=lambda: None, precomputed_predictions=None)
+        env = dict(
+            model=self.model,
+            X_test=self.query,
+            config=CONFIG,
+            np=np,
+            GradientBoostingClassifier=GradientBoostingClassifier,
+            RandomForestClassifier=RandomForestClassifier,
+            predict_gradient_bounded=predict_gradient_bounded,
+            gradient_prediction_rows=gradient_prediction_rows,
+            check_rf_prediction_cancelled=lambda: None,
+            precomputed_predictions=None,
+        )
         env['_runtime'] = SimpleNamespace(**env)
         exec(code, env)
         exact(self.model.predict(self.query), env['y_pred'])
@@ -185,14 +245,29 @@ class AutoPredictionTests(unittest.TestCase):
     def test_actual_augmented_batch_dispatch(self):
         path = Path(__file__).resolve().parents[1] / 'utils' / 'stacking' / 'classifier_execution.py'
         tree = ast.parse(path.read_text())
-        function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_feature_process_augmented_task')
-        stmt = next(n for n in ast.walk(function) if isinstance(n, ast.If) and
-                    ast.unparse(n.test) == 'type(loaded_model) is _runtime.GradientBoostingClassifier')
+        function = next(
+            n
+            for n in tree.body
+            if isinstance(n, ast.FunctionDef) and n.name == 'evaluate_feature_process_augmented_task'
+        )
+        stmt = next(
+            n
+            for n in ast.walk(function)
+            if isinstance(n, ast.If)
+            and ast.unparse(n.test) == 'type(loaded_model) is _runtime.GradientBoostingClassifier'
+        )
         code = compile(ast.Module(body=[stmt], type_ignores=[]), str(path), 'exec')
-        env = dict(loaded_model=self.model, model_batch=self.query, process_payload={'config': CONFIG},
-                   task={'classifier_name': 'Gradient Boosting'}, GradientBoostingClassifier=GradientBoostingClassifier,
-                   predict_gradient_bounded=predict_gradient_bounded, gradient_prediction_rows=gradient_prediction_rows,
-                   feature_process_runtime_skip_requested=lambda *_: False, RuntimeSkipRequested=RuntimeError)
+        env = dict(
+            loaded_model=self.model,
+            model_batch=self.query,
+            process_payload={'config': CONFIG},
+            task={'classifier_name': 'Gradient Boosting'},
+            GradientBoostingClassifier=GradientBoostingClassifier,
+            predict_gradient_bounded=predict_gradient_bounded,
+            gradient_prediction_rows=gradient_prediction_rows,
+            feature_process_runtime_skip_requested=lambda *_: False,
+            RuntimeSkipRequested=RuntimeError,
+        )
         env["_runtime"] = SimpleNamespace(**env)
         exec(code, env)
         exact(self.model.predict(self.query), env['batch_predictions'])

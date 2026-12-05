@@ -6,8 +6,12 @@ from typing import Any
 
 
 def ensure_figure_min_4k_and_save(
-    pyplot: Any, fig: Any = None, path: Any = None,
-    dpi: float | None = None, /, **kwargs: Any,
+    pyplot: Any,
+    fig: Any = None,
+    path: Any = None,
+    dpi: float | None = None,
+    /,
+    **kwargs: Any,
 ) -> None:
     """Resize to at least 3840×2160 pixels and close after save attempts."""
     fig = fig or pyplot.gcf()

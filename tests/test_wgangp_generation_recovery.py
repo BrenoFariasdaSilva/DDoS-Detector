@@ -1,4 +1,5 @@
 """Regression tests for the V6.5.31 checkpoint-compatible generation recovery."""
+
 import copy
 import json
 import sys
@@ -14,7 +15,13 @@ import yaml
 from sklearn.preprocessing import LabelEncoder
 
 import wgangp as wg
-from utils.wgangp_generation_resume import GenerationJournal, adaptive_refill_limit, file_sha256, output_lock, recovery_draw_budget
+from utils.wgangp_generation_resume import (
+    GenerationJournal,
+    adaptive_refill_limit,
+    file_sha256,
+    output_lock,
+    recovery_draw_budget,
+)
 
 
 class GenerationRecoveryTests(unittest.TestCase):
@@ -39,8 +46,16 @@ class GenerationRecoveryTests(unittest.TestCase):
 
     def generate(self, labels, decoder, args=None, config=None):
         with patch.object(wg, 'decode_candidate_frame', side_effect=decoder):
-            return wg.generate_unique_decoded_samples(args or self.args, config or self.config, None,
-                self.device, np.asarray(labels, dtype=np.int64), self.scaler, self.encoder, ['x'])[0]
+            return wg.generate_unique_decoded_samples(
+                args or self.args,
+                config or self.config,
+                None,
+                self.device,
+                np.asarray(labels, dtype=np.int64),
+                self.scaler,
+                self.encoder,
+                ['x'],
+            )[0]
 
     def decoder(self, args, model, device, labels, scaler, encoder, features):
         values = torch.randint(0, 500, (len(labels),)).numpy().astype(np.float32)
@@ -57,8 +72,12 @@ class GenerationRecoveryTests(unittest.TestCase):
 
     def test_generation_budget_does_not_invalidate_checkpoint(self):
         before = wg.build_wgangp_provenance(self.args)
-        self.config['generation'].update(max_duplicate_refill_rounds=200, max_duplicate_draw_multiplier=10,
-             duplicate_refill_batch_rows=1000, quality_recovery_max_draw_rows_per_class=100_000_000)
+        self.config['generation'].update(
+            max_duplicate_refill_rounds=200,
+            max_duplicate_draw_multiplier=10,
+            duplicate_refill_batch_rows=1000,
+            quality_recovery_max_draw_rows_per_class=100_000_000,
+        )
         self.assertEqual(before, wg.build_wgangp_provenance(self.args))
 
     def test_checkpoint_auto_restores_effective_batch_and_rejects_mismatch(self):
@@ -130,7 +149,9 @@ class GenerationRecoveryTests(unittest.TestCase):
         wg.persist_checkpoint_training_duration(self.args)
         ckpt = {'epoch': 60, 'args': {'_last_training_time': 335534}}
         self.assertEqual(wg.checkpoint_training_duration(ckpt, path), 335535)
-        self.assertEqual(json.loads(path.with_suffix('.timing.json').read_text())['checkpoint_sha256'], file_sha256(path))
+        self.assertEqual(
+            json.loads(path.with_suffix('.timing.json').read_text())['checkpoint_sha256'], file_sha256(path)
+        )
         path.write_bytes(b'other checkpoint')
         self.assertEqual(wg.checkpoint_training_duration(ckpt, path), 335534)
 
@@ -142,12 +163,14 @@ class GenerationRecoveryTests(unittest.TestCase):
         reference = self.generate(labels, self.decoder, args=reference_args)
         wg.set_seed(42)
         calls = 0
+
         def fail(*args):
             nonlocal calls
             calls += 1
             if calls == 3:
                 raise RuntimeError('simulated interruption')
             return self.decoder(*args)
+
         with self.assertRaisesRegex(RuntimeError, 'simulated interruption'):
             self.generate(labels, fail)
         journal = self.args._unique_generation_journal_dir
@@ -163,21 +186,29 @@ class GenerationRecoveryTests(unittest.TestCase):
 
     def test_initial_population_is_committed_before_next_large_block(self):
         labels = np.zeros(70000, dtype=np.int64)
+
         def decode(args, model, device, labels, scaler, encoder, features):
             # Use a continuous deterministic stream to avoid artificial support exhaustion.
-            values = torch.arange(len(labels), dtype=torch.float32).numpy() + float(torch.randint(0, 100, (1,))) * 100000
+            values = (
+                torch.arange(len(labels), dtype=torch.float32).numpy() + float(torch.randint(0, 100, (1,))) * 100000
+            )
             return pd.DataFrame({'x': values, 'Label': encoder.inverse_transform(labels)})
+
         wg.set_seed(42)
         calls = 0
+
         def fail(*args):
             nonlocal calls
             calls += 1
             if calls == 2:
                 raise RuntimeError('interrupted initial population')
             return decode(*args)
+
         with self.assertRaisesRegex(RuntimeError, 'interrupted initial'):
             self.generate(labels, fail)
-        resumed = GenerationJournal(self.args.out_file, wg.generation_journal_identity(self.args, None, self.scaler, labels, ['x'], self.device))
+        resumed = GenerationJournal(
+            self.args.out_file, wg.generation_journal_identity(self.args, None, self.scaler, labels, ['x'], self.device)
+        )
         self.assertEqual(resumed.state['cursor'], 65536)
         self.assertEqual(resumed.state['counts'][0], 65536)
         del resumed
@@ -197,19 +228,36 @@ class GenerationRecoveryTests(unittest.TestCase):
         source = np.linspace(1, 200, len(labels), dtype=np.float32).reshape(-1, 1)
         self.scaler.fit_transform(source, labels)
         wg.set_seed(42)
-        generator = wg.Generator(latent_dim=8, feature_dim=self.scaler.model_feature_dim, n_classes=2,
-                                 hidden_dims=[16], embed_dim=4, n_resblocks=1)
+        generator = wg.Generator(
+            latent_dim=8,
+            feature_dim=self.scaler.model_feature_dim,
+            n_classes=2,
+            hidden_dims=[16],
+            embed_dim=4,
+            n_resblocks=1,
+        )
         path = self.root / 'source_generator_epoch60.pt'
-        torch.save({'epoch': 60, 'state_dict': generator.state_dict(), 'scaler': self.scaler,
-                    'label_encoder': self.encoder, 'feature_cols': ['x'], 'class_distribution': {0: 100, 1: 100},
-                    'args': {'epochs': 60, '_last_training_time': 335535},
-                    'provenance': wg.build_wgangp_provenance(self.args)}, path)
+        torch.save(
+            {
+                'epoch': 60,
+                'state_dict': generator.state_dict(),
+                'scaler': self.scaler,
+                'label_encoder': self.encoder,
+                'feature_cols': ['x'],
+                'class_distribution': {0: 100, 1: 100},
+                'args': {'epochs': 60, '_last_training_time': 335535},
+                'provenance': wg.build_wgangp_provenance(self.args),
+            },
+            path,
+        )
         self.args = wg.ConfigNamespace(self.config)
         self.args.checkpoint = str(path)
         self.args.out_file = str(self.root / 'samples.csv')
         self.args.gen_batch_size = 16
         self.assertEqual(self.args.batch_size, 64)
-        ckpt, _, scaler, encoder, features, distribution, device, _ = wg.normalize_args_and_load_checkpoint(self.args, self.config)
+        ckpt, _, scaler, encoder, features, distribution, device, _ = wg.normalize_args_and_load_checkpoint(
+            self.args, self.config
+        )
         self.assertEqual(self.args.latent_dim, 8)
         self.assertEqual(self.args.g_hidden, [16])
         self.assertEqual(self.args.batch_size, 256)
@@ -219,7 +267,9 @@ class GenerationRecoveryTests(unittest.TestCase):
         self.args.n_samples = 0.2
         wg.set_seed(42)
         _, requested, total = wg.compute_generation_counts_and_labels(self.args, self.config, distribution, encoder, 2)
-        result, _, _ = wg.generate_unique_decoded_samples(self.args, self.config, model, device, requested, scaler, encoder, features)
+        result, _, _ = wg.generate_unique_decoded_samples(
+            self.args, self.config, model, device, requested, scaler, encoder, features
+        )
         self.assertEqual(len(result), total)
         self.assertEqual(result.Label.value_counts().to_dict(), {'A': 20, 'B': 20})
         self.assertFalse(result.duplicated().any())
@@ -230,8 +280,10 @@ class GenerationRecoveryTests(unittest.TestCase):
         wg.set_seed(8)
         expected = self.generate(labels, self.decoder)
         wg.set_seed(8)
+
         def unexpected(*args):
             self.fail('Completed journal should not draw the first population again')
+
         pd.testing.assert_frame_equal(expected, self.generate(labels, unexpected))
 
     def test_adaptive_refill_can_exceed_configured_floor(self):
@@ -259,8 +311,12 @@ class GenerationRecoveryTests(unittest.TestCase):
 
     def test_stagnation_and_existing_output_protection(self):
         Path(self.args.out_file).write_text('existing output')
+
         def identical(args, model, device, labels, scaler, encoder, features):
-            return pd.DataFrame({'x': np.zeros(len(labels), dtype=np.float32), 'Label': encoder.inverse_transform(labels)})
+            return pd.DataFrame(
+                {'x': np.zeros(len(labels), dtype=np.float32), 'Label': encoder.inverse_transform(labels)}
+            )
+
         with self.assertRaisesRegex(RuntimeError, 'three successive'):
             self.generate(np.repeat([0, 1], [10, 10]), identical)
         self.assertEqual(Path(self.args.out_file).read_text(), 'existing output')
@@ -287,6 +343,7 @@ class GenerationRecoveryTests(unittest.TestCase):
         selected, hashes = journal.select(frame, wg.hash_canonical_decoded_rows(frame, ['x', 'Label']))
         journal.commit(selected, hashes, {'counts': {0: 1}})
         import pickle
+
         path = journal.blocks[0]
         with path.open('rb') as stream:
             header, payload = pickle.load(stream), pickle.load(stream)
@@ -306,16 +363,38 @@ class GenerationRecoveryTests(unittest.TestCase):
             pass
 
     def test_cli_and_yaml_defaults(self):
-        argv = ['wgangp.py', '--max-duplicate-refill-rounds', '90', '--max_duplicate_draw_multiplier', '6',
-            '--duplicate-refill-batch-rows', '123', '--quality-recovery-max-draw-rows-per-class', '60000000',
-            '--quality-recovery-max-draw-multiplier', '4', '--historical-training-time-s', '335534.02',
-            '--no-resume-unique-generation', '--no-quality-recovery-dynamic-draw-budget']
+        argv = [
+            'wgangp.py',
+            '--max-duplicate-refill-rounds',
+            '90',
+            '--max_duplicate_draw_multiplier',
+            '6',
+            '--duplicate-refill-batch-rows',
+            '123',
+            '--quality-recovery-max-draw-rows-per-class',
+            '60000000',
+            '--quality-recovery-max-draw-multiplier',
+            '4',
+            '--historical-training-time-s',
+            '335534.02',
+            '--no-resume-unique-generation',
+            '--no-quality-recovery-dynamic-draw-budget',
+        ]
         with patch.object(sys, 'argv', argv):
             generation = wg.args_to_config_overrides(wg.parse_args())['generation']
-        self.assertEqual(generation, {'max_duplicate_refill_rounds': 90, 'max_duplicate_draw_multiplier': 6.0,
-            'duplicate_refill_batch_rows': 123, 'quality_recovery_max_draw_rows_per_class': 60000000,
-            'quality_recovery_max_draw_multiplier': 4.0, 'historical_training_time_s': 335534.02,
-            'resume_unique_generation': False, 'quality_recovery_dynamic_draw_budget': False})
+        self.assertEqual(
+            generation,
+            {
+                'max_duplicate_refill_rounds': 90,
+                'max_duplicate_draw_multiplier': 6.0,
+                'duplicate_refill_batch_rows': 123,
+                'quality_recovery_max_draw_rows_per_class': 60000000,
+                'quality_recovery_max_draw_multiplier': 4.0,
+                'historical_training_time_s': 335534.02,
+                'resume_unique_generation': False,
+                'quality_recovery_dynamic_draw_budget': False,
+            },
+        )
         root = Path(__file__).resolve().parents[1]
         for file in ('config.yaml', 'config.yaml.example'):
             loaded = yaml.safe_load((root / file).read_text())['generation']

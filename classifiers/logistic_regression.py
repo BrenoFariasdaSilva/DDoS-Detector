@@ -36,8 +36,12 @@ def hpo_config(n_jobs: int) -> tuple[LogisticRegression, dict[str, list[Any]]]:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
-    return create(random_state=automl_random_state, n_jobs=n_jobs, **clean_params)  # Create LR instance with parallel jobs
+    return create(
+        random_state=automl_random_state, n_jobs=n_jobs, **clean_params
+    )  # Create LR instance with parallel jobs

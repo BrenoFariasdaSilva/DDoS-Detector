@@ -53,7 +53,9 @@ def init_telegram_progress(args, config, start_epoch, *, _runtime):
     :return: Tuple of (telegram_enabled, next_notify, progress_pct)
     """
 
-    telegram_cfg = config.get("telegram", {}) if isinstance(config, dict) else {}  # Retrieve telegram config dict from merged config
+    telegram_cfg = (
+        config.get("telegram", {}) if isinstance(config, dict) else {}
+    )  # Retrieve telegram config dict from merged config
     telegram_enabled = bool(telegram_cfg.get("enabled", True))  # Whether telegram notifications are enabled
     try:  # Parse progress_pct from config, ensuring valid integer percentage between 1 and 100
         progress_pct = int(telegram_cfg.get("progress_pct", 10) or 10)  # Percentage step for notifications (default 10)
@@ -93,14 +95,16 @@ def create_epoch_progress_bar(dataloader, args, epoch, *, _runtime):
         file=_runtime.sys.stdout,  # Use stdout before Logger redirection
         mininterval=0.2 if interactive else 2.0,  # Keep terminal responsive and detached logging bounded.
         ncols=None,  # Auto-detect terminal width
-        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]"  # Custom format
+        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}]",  # Custom format
     )  # Create tqdm progress bar for epoch batches
     total_steps = len(dataloader)  # Number of batches per epoch (explicit total for logging)
 
     return pbar, total_steps  # Return progress bar and batch count
 
 
-def send_epoch_telegram_notifications(args, telegram_enabled, epoch, next_notify, progress_pct, training_start_time, file_progress_prefix, *, _runtime):
+def send_epoch_telegram_notifications(
+    args, telegram_enabled, epoch, next_notify, progress_pct, training_start_time, file_progress_prefix, *, _runtime
+):
     """
     Send telegram progress notifications when epoch completion crosses percentage thresholds.
 
@@ -120,10 +124,16 @@ def send_epoch_telegram_notifications(args, telegram_enabled, epoch, next_notify
             percent = completed_epochs * 100 // int(args.epochs)
             if next_notify <= 100 and percent >= next_notify:
                 elapsed_seconds = max(0.0, _runtime.training_elapsed_clock() - training_start_time)
-                prefix = file_progress_prefix if file_progress_prefix is not None else getattr(args, "file_progress_prefix", f"{_runtime.BackgroundColors.CYAN}[1/1]{_runtime.Style.RESET_ALL}")
+                prefix = (
+                    file_progress_prefix
+                    if file_progress_prefix is not None
+                    else getattr(
+                        args, "file_progress_prefix", f"{_runtime.BackgroundColors.CYAN}[1/1]{_runtime.Style.RESET_ALL}"
+                    )
+                )
                 msg = (
-                    f"{prefix} WGAN-GP training progress: {percent}% "
-                    f"({completed_epochs}/{args.epochs} epochs) on {_runtime.Path(args.csv_path).name if args.csv_path else 'unknown file'}"
+                    f"{prefix} WGAN-GP training progress: {percent}% ({completed_epochs}/{args.epochs} epochs) on"
+                    f" {_runtime.Path(args.csv_path).name if args.csv_path else 'unknown file'}"
                     + _runtime.format_training_progress_timing(args, completed_epochs, 1, elapsed_seconds)
                 )
                 _runtime.send_telegram_message(_runtime.TELEGRAM_BOT, msg)
@@ -133,7 +143,7 @@ def send_epoch_telegram_notifications(args, telegram_enabled, epoch, next_notify
                     while next_notify <= percent:
                         next_notify += progress_pct
                     next_notify = min(100, next_notify)  # Always notify at completion.
-    except Exception as _err:  # Catch any notification errors and continue training
+    except Exception:  # Catch any notification errors and continue training
         pass  # Intentionally ignore notification failures to not interrupt training
 
     return next_notify  # Return updated notification threshold
@@ -159,12 +169,24 @@ def compute_and_store_final_timing(args, training_start_time, file_start_time, *
         if cumulative is None:
             print("[TIMING] Previous checkpoint has no historical duration; total training time is unknown")
         file_elapsed = max(0.0, now - file_start_time)  # Calculate file processing elapsed seconds
-        args._last_file_time = _runtime.ceil_seconds(file_elapsed)  # Store file elapsed as upward-rounded integer seconds for console reporting
+        args._last_file_time = _runtime.ceil_seconds(
+            file_elapsed
+        )  # Store file elapsed as upward-rounded integer seconds for console reporting
         total_label = "unknown" if cumulative is None else f"{cumulative:.2f}s"
-        print(f"{_runtime.BackgroundColors.GREEN}Training finished! Session training elapsed: {_runtime.BackgroundColors.CYAN}{training_elapsed:.2f}s{_runtime.Style.RESET_ALL} | Recorded total training elapsed: {total_label}")
-        print(f"{_runtime.BackgroundColors.GREEN}File processing elapsed: {_runtime.BackgroundColors.CYAN}{file_elapsed:.2f}s{_runtime.Style.RESET_ALL}")  # Print per-file elapsed message
+        print(
+            f"{_runtime.BackgroundColors.GREEN}Training finished! Session training elapsed:"
+            f" {_runtime.BackgroundColors.CYAN}{training_elapsed:.2f}s{_runtime.Style.RESET_ALL} | Recorded total"
+            f" training elapsed: {total_label}"
+        )
+        print(
+            f"{_runtime.BackgroundColors.GREEN}File processing elapsed:"
+            f" {_runtime.BackgroundColors.CYAN}{file_elapsed:.2f}s{_runtime.Style.RESET_ALL}"
+        )  # Print per-file elapsed message
     except Exception as _tt:  # If timing calculation fails, warn but do not interrupt
-        print(f"{_runtime.BackgroundColors.YELLOW}Warning: failed to compute final training/file elapsed times: {_tt}{_runtime.Style.RESET_ALL}")  # Warn on failure
+        print(
+            f"{_runtime.BackgroundColors.YELLOW}Warning: failed to compute final training/file elapsed times:"
+            f" {_tt}{_runtime.Style.RESET_ALL}"
+        )  # Warn on failure
         args._last_training_time = ""  # Ensure attribute exists even on failure
         args._last_file_time = ""  # Ensure attribute exists even on failure
 
@@ -181,7 +203,10 @@ def generate_training_plots(args, config, metrics_history, file_progress_prefix,
     """
 
     if len(metrics_history["steps"]) > 0:  # If metrics were collected
-        print(f"{file_progress_prefix} {_runtime.BackgroundColors.GREEN}Generating training metrics plots...{_runtime.Style.RESET_ALL}")  # Print plotting message with prefix
+        print(
+            f"{file_progress_prefix} {_runtime.BackgroundColors.GREEN}Generating training metrics"
+            f" plots...{_runtime.Style.RESET_ALL}"
+        )  # Print plotting message with prefix
         if args.csv_path:  # If CSV path is provided
             csv_path_obj = _runtime.Path(args.csv_path)  # Create Path object from csv_path
             config_paths = config.get("paths", {})  # Read paths
@@ -192,7 +217,11 @@ def generate_training_plots(args, config, metrics_history, file_progress_prefix,
             original_out_dir = args.out_dir  # Save original out_dir
             args.out_dir = str(plot_dir)  # Set out_dir to Data_Augmentation
             temp_metrics = metrics_history.copy()  # Copy metrics
-            _runtime.plot_training_metrics(temp_metrics, str(plot_dir), plot_filename, config)  # Create and save plots with config
+            _runtime.plot_training_metrics(
+                temp_metrics, str(plot_dir), plot_filename, config
+            )  # Create and save plots with config
             args.out_dir = original_out_dir  # Restore original out_dir
         else:  # No CSV path, use default out_dir
-            _runtime.plot_training_metrics(metrics_history, args.out_dir, "training_metrics.png", config)  # Create and save plots with config
+            _runtime.plot_training_metrics(
+                metrics_history, args.out_dir, "training_metrics.png", config
+            )  # Create and save plots with config

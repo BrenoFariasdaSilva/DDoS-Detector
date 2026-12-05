@@ -13,13 +13,43 @@ from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking import run_metrics, statistics_analysis as analysis
 
 PLOT_METRICS = ("weighted_f1_score", "accuracy", "elapsed_time_s")
-PAIR_FIELDS = ("experiment_run", "cache_family", "dataset", "execution_mode", "cv_method", "n_samples_test",
-               "attack_scope", "baseline", "candidate", "baseline_identity", "candidate_identity")
-PAIR_METADATA = ("feature_set", "model_name", "hyperparameter_mode", "experiment_mode", "augmentation_ratio",
-                 "n_samples_train", "n_features", "features_list", "hyperparameters", "Hardware")
+PAIR_FIELDS = (
+    "experiment_run",
+    "cache_family",
+    "dataset",
+    "execution_mode",
+    "cv_method",
+    "n_samples_test",
+    "attack_scope",
+    "baseline",
+    "candidate",
+    "baseline_identity",
+    "candidate_identity",
+)
+PAIR_METADATA = (
+    "feature_set",
+    "model_name",
+    "hyperparameter_mode",
+    "experiment_mode",
+    "augmentation_ratio",
+    "n_samples_train",
+    "n_features",
+    "features_list",
+    "hyperparameters",
+    "Hardware",
+)
 SOURCE_FIELDS = ("cache_family", "experiment_run", "source", "status", "rows", "error")
-SUMMARY_STATS = ("Sample Count", "Mean", "Standard Deviation", "95% CI Lower", "95% CI Upper", "Best",
-                 "Best Run", "Worst", "Worst Run")
+SUMMARY_STATS = (
+    "Sample Count",
+    "Mean",
+    "Standard Deviation",
+    "95% CI Lower",
+    "95% CI Upper",
+    "Best",
+    "Best Run",
+    "Worst",
+    "Worst Run",
+)
 
 
 def safe_directory(root: Path, name: str) -> Path:
@@ -47,8 +77,7 @@ def save_figure(figure: Any, path: Path) -> None:
         figure.clear()
 
 
-def plot_metrics(path: Path, rows: list[dict], title: str, *, paired: bool = False,
-                 across: bool = False) -> None:
+def plot_metrics(path: Path, rows: list[dict], title: str, *, paired: bool = False, across: bool = False) -> None:
     """Plot every finite observation or exact-configuration mean; no global pyplot state."""
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -73,7 +102,7 @@ def plot_metrics(path: Path, rows: list[dict], title: str, *, paired: bool = Fal
             if value is not None:
                 points.append((x, value, row))
         if points:
-            axis.scatter([p[0] for p in points], [p[1] for p in points], s=12, alpha=.45)
+            axis.scatter([p[0] for p in points], [p[1] for p in points], s=12, alpha=0.45)
             if across:
                 intervals = []
                 for x, _, row in points:
@@ -82,15 +111,20 @@ def plot_metrics(path: Path, rows: list[dict], title: str, *, paired: bool = Fal
                     if lower is not None and upper is not None:
                         intervals.append((x, lower, upper))
                 if intervals:
-                    axis.vlines([p[0] for p in intervals], [p[1] for p in intervals],
-                                [p[2] for p in intervals], alpha=.25, linewidth=.7)
+                    axis.vlines(
+                        [p[0] for p in intervals],
+                        [p[1] for p in intervals],
+                        [p[2] for p in intervals],
+                        alpha=0.25,
+                        linewidth=0.7,
+                    )
         else:
-            axis.text(.5, .5, "No valid observations", ha="center", va="center", transform=axis.transAxes)
+            axis.text(0.5, 0.5, "No valid observations", ha="center", va="center", transform=axis.transAxes)
         if paired:
-            axis.axhline(0, color="black", linewidth=.7)
+            axis.axhline(0, color="black", linewidth=0.7)
         axis.set_ylabel(f"{'Δ ' if paired else ''}{labels[metric]}")
         axis.set_xlabel("Configuration index (see CSV)" if across else "Experiment run")
-        axis.grid(axis="y", alpha=.2)
+        axis.grid(axis="y", alpha=0.2)
     save_figure(figure, path)
 
 
@@ -103,16 +137,17 @@ def plot_contrasts(path: Path, pairs: list[dict]) -> None:
     FigureCanvasAgg(figure)
     axes = figure.subplots(2, 1)
     for axis, metric in zip(axes, PLOT_METRICS[:2]):
-        points = [(pair["contrast_index"], pair[f"delta_{metric}"]) for pair in pairs
-                  if pair[f"delta_{metric}"] is not None]
+        points = [
+            (pair["contrast_index"], pair[f"delta_{metric}"]) for pair in pairs if pair[f"delta_{metric}"] is not None
+        ]
         if points:
-            axis.scatter([x for x, _ in points], [y for _, y in points], s=15, alpha=.45)
+            axis.scatter([x for x, _ in points], [y for _, y in points], s=15, alpha=0.45)
         else:
-            axis.text(.5, .5, "No matched observations", ha="center", va="center", transform=axis.transAxes)
-        axis.axhline(0, color="black", linewidth=.7)
+            axis.text(0.5, 0.5, "No matched observations", ha="center", va="center", transform=axis.transAxes)
+        axis.axhline(0, color="black", linewidth=0.7)
         axis.set_xlabel("Contrast index (see Contrasts.csv)")
         axis.set_ylabel(f"Δ {metric}")
-        axis.grid(axis="y", alpha=.2)
+        axis.grid(axis="y", alpha=0.2)
     figure.suptitle("Matched contrasts: candidate minus baseline (one point per pair/run)")
     save_figure(figure, path)
 
@@ -121,8 +156,10 @@ def clean_metric_groups(groups: dict) -> dict:
     """Exclude invalid metric values from statistics while retaining raw source rows."""
     result = {}
     for key, group in groups.items():
-        run_rows = {run: {**row, **{metric: analysis.metric_value(row, metric) for metric in analysis.METRICS}}
-                    for run, row in group["run_rows"].items()}
+        run_rows = {
+            run: {**row, **{metric: analysis.metric_value(row, metric) for metric in analysis.METRICS}}
+            for run, row in group["run_rows"].items()
+        }
         result[key] = {**group, "run_rows": run_rows}
     return result
 
@@ -132,9 +169,18 @@ def coverage_rows(rows: list[dict]) -> list[dict]:
     groups = defaultdict(list)
     for row in rows:
         groups[(row["cache_family"], row["experiment_run"])].append(row)
-    return [dict(cache_family=family, experiment_run=run, observations=len(members),
-                 **{f"valid_{metric}": sum(analysis.metric_value(row, metric) is not None for row in members)
-                    for metric in analysis.METRICS}) for (family, run), members in sorted(groups.items())]
+    return [
+        dict(
+            cache_family=family,
+            experiment_run=run,
+            observations=len(members),
+            **{
+                f"valid_{metric}": sum(analysis.metric_value(row, metric) is not None for row in members)
+                for metric in analysis.METRICS
+            },
+        )
+        for (family, run), members in sorted(groups.items())
+    ]
 
 
 def file_digest(path: Path) -> str:
@@ -148,9 +194,10 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
     manifest = root / "Manifest.csv"
     started = datetime.now(timezone.utc).isoformat()
     manifest_header = ["status", "snapshot_started_utc", "file", "rows", "sha256"]
-    run_metrics.write_rows_atomically(manifest, manifest_header, [{"status": "incomplete",
-                                                                  "snapshot_started_utc": started}])
-    files = []
+    run_metrics.write_rows_atomically(
+        manifest, manifest_header, [{"status": "incomplete", "snapshot_started_utc": started}]
+    )
+    files: list[tuple[Path, int | str]] = []
 
     def csv_output(directory: Path, name: str, header: list[str], rows: list[dict]) -> None:
         path = directory / name
@@ -163,13 +210,15 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
         files.append((path, ""))
 
     rows = analysis.observations(groups)
-    fields = sorted(set(run_metrics.EXPERIMENT_CONFIGURATION_COLUMNS) | set(analysis.METRICS) |
-                    {column for row in rows for column in row} - {"cache_family", "experiment_run", "cache_identity"})
+    fields = sorted(
+        set(run_metrics.EXPERIMENT_CONFIGURATION_COLUMNS)
+        | set(analysis.METRICS)
+        | {column for row in rows for column in row} - {"cache_family", "experiment_run", "cache_identity"}
+    )
     raw_header = ["cache_family", "experiment_run", "cache_identity", *fields]
     within = safe_directory(root, "Within_Runs")
     csv_output(within, "Observations.csv", raw_header, rows)
-    csv_output(within, "Classifier_Rankings.csv", [*raw_header, "cohort_rank", "cohort_size"],
-               analysis.rankings(rows))
+    csv_output(within, "Classifier_Rankings.csv", [*raw_header, "cohort_rank", "cohort_size"], analysis.rankings(rows))
     graph_output(within, "Observed_Metrics.png", plot_metrics, rows, "Cached observations by run")
 
     across = safe_directory(root, "Across_Runs")
@@ -177,26 +226,56 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
     summaries = run_metrics.build_summary_rows(clean_metric_groups(repeated), minimum_runs=1, include_family=True)
     for index, summary in enumerate(summaries, 1):
         summary["configuration_index"] = index
-    csv_output(across, run_metrics.RUN_METRICS_FILENAME,
-               ["configuration_index", "cache_family", *run_metrics.build_run_metrics_header()], summaries)
-    graph_output(across, "Configuration_Means.png", plot_metrics, summaries,
-                 "Resume-identity configuration means and available 95% t intervals", across=True)
+    csv_output(
+        across,
+        run_metrics.RUN_METRICS_FILENAME,
+        ["configuration_index", "cache_family", *run_metrics.build_run_metrics_header()],
+        summaries,
+    )
+    graph_output(
+        across,
+        "Configuration_Means.png",
+        plot_metrics,
+        summaries,
+        "Resume-identity configuration means and available 95% t intervals",
+        across=True,
+    )
 
     run_pairs = analysis.run_deltas(repeated)
-    csv_output(across, "Run_Deltas.csv",
-               ["cache_family", "dataset", "cache_identity", "model", "classifier_type", "cv_method",
-                "n_samples_test", "baseline_run", "experiment_run",
-                *(f"{prefix}_{metric}" for metric in analysis.METRICS
-                  for prefix in ("baseline", "candidate", "delta"))], run_pairs)
-    graph_output(across, "Run_Deltas.png", plot_metrics, run_pairs,
-                 "Same configuration: later run minus earlier run", paired=True)
+    csv_output(
+        across,
+        "Run_Deltas.csv",
+        [
+            "cache_family",
+            "dataset",
+            "cache_identity",
+            "model",
+            "classifier_type",
+            "cv_method",
+            "n_samples_test",
+            "baseline_run",
+            "experiment_run",
+            *(f"{prefix}_{metric}" for metric in analysis.METRICS for prefix in ("baseline", "candidate", "delta")),
+        ],
+        run_pairs,
+    )
+    graph_output(
+        across,
+        "Run_Deltas.png",
+        plot_metrics,
+        run_pairs,
+        "Same configuration: later run minus earlier run",
+        paired=True,
+    )
 
     pair_counts = {}
-    pair_header = [*PAIR_FIELDS, "contrast_index", *(f"{side}_{name}" for name in PAIR_METADATA
-                                                     for side in ("baseline", "candidate")),
-                   *(f"same_{field}" for field in ("features_list", "hyperparameters", "n_samples_train", "Hardware")),
-                   *(f"{prefix}_{metric}" for metric in analysis.METRICS
-                     for prefix in ("baseline", "candidate", "delta"))]
+    pair_header = [
+        *PAIR_FIELDS,
+        "contrast_index",
+        *(f"{side}_{name}" for name in PAIR_METADATA for side in ("baseline", "candidate")),
+        *(f"same_{field}" for field in ("features_list", "hyperparameters", "n_samples_train", "Hardware")),
+        *(f"{prefix}_{metric}" for metric in analysis.METRICS for prefix in ("baseline", "candidate", "delta")),
+    ]
     summary_header = [*PAIR_FIELDS[1:], "metric", "matched_runs", *SUMMARY_STATS]
     for dimension in analysis.DIMENSIONS:
         directory = safe_directory(root, dimension)
@@ -208,27 +287,54 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
             pair["contrast_index"] = indices[(pair["baseline"], pair["candidate"])]
         csv_output(directory, "Matched_Pairs.csv", pair_header, pairs)
         csv_output(directory, "Matched_Run_Summary.csv", summary_header, analysis.paired_summary(pairs))
-        csv_output(directory, "Contrasts.csv", ["contrast_index", "baseline", "candidate"],
-                   [dict(contrast_index=index, baseline=level[0], candidate=level[1])
-                    for level, index in indices.items()])
-        graph_output(directory, "Matched_Deltas_By_Run.png", plot_metrics, pairs,
-                     f"{dimension.replace('_', ' ')}: candidate minus baseline", paired=True)
+        csv_output(
+            directory,
+            "Contrasts.csv",
+            ["contrast_index", "baseline", "candidate"],
+            [dict(contrast_index=index, baseline=level[0], candidate=level[1]) for level, index in indices.items()],
+        )
+        graph_output(
+            directory,
+            "Matched_Deltas_By_Run.png",
+            plot_metrics,
+            pairs,
+            f"{dimension.replace('_', ' ')}: candidate minus baseline",
+            paired=True,
+        )
         graph_output(directory, "Matched_Contrasts.png", plot_contrasts, pairs)
 
     coverage = safe_directory(root, "Coverage")
     csv_output(coverage, "Sources.csv", list(SOURCE_FIELDS), sources)
-    csv_output(coverage, "Run_Coverage.csv", ["cache_family", "experiment_run", "observations",
-                                             *(f"valid_{metric}" for metric in analysis.METRICS)],
-               coverage_rows(rows))
-    manifest_rows = [dict(status="complete", snapshot_started_utc=started, file=str(path.relative_to(root)),
-                          rows=count, sha256=file_digest(path)) for path, count in files]
+    csv_output(
+        coverage,
+        "Run_Coverage.csv",
+        ["cache_family", "experiment_run", "observations", *(f"valid_{metric}" for metric in analysis.METRICS)],
+        coverage_rows(rows),
+    )
+    manifest_rows = [
+        dict(
+            status="complete",
+            snapshot_started_utc=started,
+            file=str(path.relative_to(root)),
+            rows=count,
+            sha256=file_digest(path),
+        )
+        for path, count in files
+    ]
     run_metrics.write_rows_atomically(manifest, manifest_header, manifest_rows)
-    return {"path": str(root), "rows": len(rows), "configurations": len(summaries), "pairs": pair_counts,
-            "files": len(files) + 1, "logical_runs": len({(s["cache_family"], s["experiment_run"]) for s in sources})}
+    return {
+        "path": str(root),
+        "rows": len(rows),
+        "configurations": len(summaries),
+        "pairs": pair_counts,
+        "files": len(files) + 1,
+        "logical_runs": len({(s["cache_family"], s["experiment_run"]) for s in sources}),
+    }
 
 
-def refresh_cache_statistics(cache_path: str, config: dict, identity_builder: Callable, reader: Callable,
-                             merger: Callable, lock: Callable) -> dict:
+def refresh_cache_statistics(
+    cache_path: str, config: dict, identity_builder: Callable, reader: Callable, merger: Callable, lock: Callable
+) -> dict:
     """Read all cache families/runs with shared locks and serialize report refreshes."""
     directory = Path(cache_path).resolve().parent
     root = run_metrics.statistics_root(directory, config)
@@ -238,7 +344,8 @@ def refresh_cache_statistics(cache_path: str, config: dict, identity_builder: Ca
     if (root / "Manifest.csv.lock").is_symlink():
         raise ValueError("Unsafe statistics manifest lock")
     with lock(str(root / "Manifest.csv"), exclusive=True):
-        sources = []
-        groups = run_metrics.group_logical_cache_runs(directory, config, identity_builder, reader, merger, lock,
-                                                      on_source=sources.append)
+        sources: list[dict] = []
+        groups = run_metrics.group_logical_cache_runs(
+            directory, config, identity_builder, reader, merger, lock, on_source=sources.append
+        )
         return publish_statistics(root, groups, sources)

@@ -49,13 +49,14 @@ Assumptions & Notes:
     - Report is overwritten on each run.
     - Sound notifications disabled on Windows.
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
-
 
 
 import ast  # For parsing Python code
@@ -72,7 +73,10 @@ from typing import Any, Dict, List  # For type hints
 PROJECT_ROOT = str(Path(__file__).resolve().parent.parent)  # Project root directory
 if PROJECT_ROOT not in sys.path:  # Add project root to sys.path
     sys.path.insert(0, PROJECT_ROOT)  # Insert at the beginning of sys.path
-from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both terminal and file
+from Logger import (  # noqa: E402 - CLI/path bootstrap
+    Logger,
+    SAO_PAULO_TIMEZONE_NAME,
+)  # For logging output to both terminal and file  # noqa: E402 - direct-script path bootstrap
 
 
 # Macros:
@@ -102,7 +106,9 @@ IGNORE_DIRS = {  # Directories to ignore
 }
 
 # Logger Setup:
-logger = Logger(f"../Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
+logger = Logger(
+    f"../Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+)  # Create a Logger instance
 sys.stdout = logger  # Redirect stdout to the logger
 sys.stderr = logger  # Redirect stderr to the logger
 
@@ -135,7 +141,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param: None
         :return: None
         """
-        
+
         self.container_stack: List[Dict[str, Any]] = []  # Stack to track current container (function/class)
         self.nested_imports: List[Dict[str, Any]] = []  # List to store detected nested imports
 
@@ -148,7 +154,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param module: The module name for from imports, None for regular imports
         :return: None
         """
-        
+
         container = self.container_stack[-1] if self.container_stack else None  # Get the current container
         entry = {
             "lineno": getattr(node, "lineno", None),  # Line number of the import
@@ -166,7 +172,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param node: The FunctionDef AST node
         :return: None
         """
-        
+
         self.container_stack.append({"type": "function", "name": node.name})  # Push function to stack
         self.generic_visit(node)  # Visit child nodes
         self.container_stack.pop()  # Pop function from stack
@@ -178,7 +184,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param node: The AsyncFunctionDef AST node
         :return: None
         """
-        
+
         self.container_stack.append({"type": "async_function", "name": node.name})  # Push async function to stack
         self.generic_visit(node)  # Visit child nodes
         self.container_stack.pop()  # Pop async function from stack
@@ -190,7 +196,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param node: The ClassDef AST node
         :return: None
         """
-        
+
         self.container_stack.append({"type": "class", "name": node.name})  # Push class to stack
         self.generic_visit(node)  # Visit child nodes
         self.container_stack.pop()  # Pop class from stack
@@ -202,7 +208,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param node: The Import AST node
         :return: None
         """
-        
+
         if self.container_stack:  # If inside a container
             names = [alias.name for alias in node.names]  # Extract imported names
             self.record_import(node, names, module=None)  # Record the nested import
@@ -214,7 +220,7 @@ class ImportPlacementVisitor(ast.NodeVisitor):
         :param node: The ImportFrom AST node
         :return: None
         """
-        
+
         if self.container_stack:  # If inside a container
             module = node.module  # Get the module name
             names = [alias.name for alias in node.names]  # Extract imported names
@@ -246,7 +252,7 @@ def is_ignored(path: str) -> bool:
     :param path: The file path to verify
     :return: True if the path contains any ignored directory, False otherwise
     """
-    
+
     parts = set(Path(path).parts)  # Get the path parts as a set
     return bool(parts.intersection(IGNORE_DIRS))  # Verifies if any part intersects with ignored directories
 
@@ -258,24 +264,28 @@ def collect_python_files(root_dir: str) -> List[str]:
     :param root_dir: The root directory to scan
     :return: A sorted list of Python file paths
     """
-    
-    verbose_output(true_string=f"{BackgroundColors.GREEN}Collecting Python files under: {BackgroundColors.CYAN}{root_dir}{Style.RESET_ALL}")  # Output the verbose message
-    
+
+    verbose_output(
+        true_string=(
+            f"{BackgroundColors.GREEN}Collecting Python files under: {BackgroundColors.CYAN}{root_dir}{Style.RESET_ALL}"
+        )
+    )  # Output the verbose message
+
     py_files: List[str] = []  # Initialize list for Python files
     for dirpath, dirnames, filenames in os.walk(root_dir):  # Walk through the directory tree
         dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS]  # Modify dirnames in place to skip ignored dirs
-        
+
         for fname in filenames:  # Iterate over filenames in current directory
             if not fname.endswith(".py"):  # Skip non-Python files
                 continue  # Continue to next file
-            
+
             full = os.path.join(dirpath, fname)  # Construct full file path
-            
+
             if not os.path.isfile(full) or is_ignored(full):  # Skip if not a file or in ignored path
                 continue  # Continue to next file
-            
+
             py_files.append(full)  # Add valid Python file to list
-            
+
     return sorted(py_files)  # Return sorted list of Python files
 
 
@@ -286,23 +296,25 @@ def analyze_file(path: str) -> List[Dict[str, Any]]:
     :param path: The path to the Python file
     :return: A list of nested import entries
     """
-    
-    verbose_output(true_string=f"{BackgroundColors.GREEN}Analyzing file: {BackgroundColors.CYAN}{path}{Style.RESET_ALL}")  # Output the verbose message
-    
+
+    verbose_output(
+        true_string=f"{BackgroundColors.GREEN}Analyzing file: {BackgroundColors.CYAN}{path}{Style.RESET_ALL}"
+    )  # Output the verbose message
+
     try:  # Try to read the file
         with open(path, "r", encoding="utf-8") as fh:  # Open file for reading with UTF-8 encoding
             src = fh.read()  # Read the entire source code
     except Exception:
         return []  # Return empty list if file cannot be read
-    
+
     try:  # Parse the source code into an AST tree
         tree = ast.parse(src, filename=path)  # Parse the source code into an AST tree
     except SyntaxError:
         return []  # Return empty list if syntax error in file
-    
+
     visitor = ImportPlacementVisitor()  # Create an instance of the visitor
     visitor.visit(tree)  # Visit the AST tree to detect nested imports
-    
+
     return visitor.nested_imports  # Return the list of nested imports found
 
 
@@ -314,11 +326,13 @@ def write_report(report: Dict[str, Any], out_path: str):
     :param out_path: The output file path
     :return: None
     """
-    
-    verbose_output(true_string=f"{BackgroundColors.GREEN}Writing report to: {BackgroundColors.CYAN}{out_path}{Style.RESET_ALL}")  # Output the verbose message
-    
+
+    verbose_output(
+        true_string=f"{BackgroundColors.GREEN}Writing report to: {BackgroundColors.CYAN}{out_path}{Style.RESET_ALL}"
+    )  # Output the verbose message
+
     os.makedirs(os.path.dirname(out_path), exist_ok=True)  # Ensure the output directory exists
-    
+
     with open(out_path, "w", encoding="utf-8") as fh:  # Open file for writing with UTF-8 encoding
         json.dump(report, fh, indent=4)  # Write the report as formatted JSON
 
@@ -326,11 +340,11 @@ def write_report(report: Dict[str, Any], out_path: str):
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     if obj is None:  # None can't be converted
         return None  # Signal failure to convert
     if isinstance(obj, (int, float)):  # Already numeric (seconds or timestamp)
@@ -418,10 +432,19 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
             corrected = os.path.join(current_path, stripped_part)  # Build corrected path
             try:  # Attempt to rename entry
                 os.rename(resolved, corrected)  # Rename entry to stripped version
-                verbose_output(true_string=f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} -> {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}")  # Log rename
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.GREEN}Renamed: {BackgroundColors.CYAN}{resolved}{BackgroundColors.GREEN} ->"
+                        f" {BackgroundColors.CYAN}{corrected}{Style.RESET_ALL}"
+                    )
+                )  # Log rename
                 resolved = corrected  # Update resolved path after rename
             except Exception:  # Handle rename failure
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to rename: {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
 
         return resolved  # Return resolved path
     except Exception:  # Catch unexpected errors
@@ -437,10 +460,17 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     try:  # Wrap full function logic to ensure safe execution
-        verbose_output(true_string=f"{BackgroundColors.GREEN}Resolving full trailing space path for: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log start
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.GREEN}Resolving full trailing space path for:"
+                f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log start
 
         if not isinstance(filepath, str) or not filepath:  # Verify filepath validity
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}")  # Log invalid input
+            verbose_output(
+                true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping resolution.{Style.RESET_ALL}"
+            )  # Log invalid input
             return filepath  # Return original
 
         filepath = os.path.expanduser(filepath)  # Expand ~ to user directory
@@ -461,9 +491,16 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
                 continue  # Continue iteration
 
             try:  # Attempt to list current directory
-                entries = os.listdir(current_path) if os.path.isdir(current_path) else []  # List current directory entries
+                entries = (
+                    os.listdir(current_path) if os.path.isdir(current_path) else []
+                )  # List current directory entries
             except Exception:  # Handle failure to list directory contents
-                verbose_output(true_string=f"{BackgroundColors.RED}Failed to list directory: {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}")  # Log failure
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.RED}Failed to list directory:"
+                        f" {BackgroundColors.CYAN}{current_path}{Style.RESET_ALL}"
+                    )
+                )  # Log failure
                 return filepath  # Return original
 
             stripped_part = part.strip()  # Normalize current part
@@ -472,20 +509,30 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
             for entry in entries:  # Iterate directory entries
                 try:  # Attempt safe comparison for each entry
                     if entry.strip() == stripped_part:  # Compare stripped names
-                        current_path = resolve_entry_with_trailing_space(current_path, entry, stripped_part)  # Resolve entry and update current path
+                        current_path = resolve_entry_with_trailing_space(
+                            current_path, entry, stripped_part
+                        )  # Resolve entry and update current path
                         match_found = True  # Mark match
                         break  # Stop searching
                 except Exception:  # Handle any unexpected error during comparison
                     continue  # Continue on error
 
             if not match_found:  # If no match found for this segment
-                verbose_output(true_string=f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}")  # Log miss
+                verbose_output(
+                    true_string=(
+                        f"{BackgroundColors.YELLOW}No match for segment: {BackgroundColors.CYAN}{part}{Style.RESET_ALL}"
+                    )
+                )  # Log miss
                 return filepath  # Return original
 
         return current_path  # Return fully resolved path
 
     except Exception:  # Catch unexpected errors to maintain stability
-        verbose_output(true_string=f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}")  # Log error
+        verbose_output(
+            true_string=(
+                f"{BackgroundColors.RED}Error resolving full path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            )
+        )  # Log error
         return filepath  # Return original
 
 
@@ -499,11 +546,19 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path: {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Verifying if the file or folder exists at the path:"
+            f" {BackgroundColors.CYAN}{filepath}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
-        if not isinstance(filepath, str) or not filepath.strip():  # Verify for non-string or empty/whitespace-only input   
-            verbose_output(true_string=f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence verification.{Style.RESET_ALL}")  # Log invalid input
+
+        if (
+            not isinstance(filepath, str) or not filepath.strip()
+        ):  # Verify for non-string or empty/whitespace-only input
+            verbose_output(
+                true_string=(
+                    f"{BackgroundColors.YELLOW}Invalid filepath provided, skipping existence"
+                    f" verification.{Style.RESET_ALL}"
+                )
+            )  # Log invalid input
             return False  # Return False for invalid input
 
         if os.path.exists(filepath):  # Fast path: original input exists
@@ -545,15 +600,23 @@ def verify_filepath_exists(filepath):
         except Exception:
             pass  # Ignore resolution errors
 
-        for path_variant in (candidate, repo_candidate, cwd_candidate):  # Attempt trailing-space resolution on all variants
+        for path_variant in (
+            candidate,
+            repo_candidate,
+            cwd_candidate,
+        ):  # Attempt trailing-space resolution on all variants
             try:  # Attempt to resolve trailing space issues across path components for this variant
-                resolved = resolve_full_trailing_space_path(path_variant)  # Resolve trailing space issues across path components
+                resolved = resolve_full_trailing_space_path(
+                    path_variant
+                )  # Resolve trailing space issues across path components
                 if resolved != path_variant and os.path.exists(resolved):  # Verify resolved path exists
                     verbose_output(
-                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch: {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} -> {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
+                        f"{BackgroundColors.YELLOW}Resolved trailing space mismatch:"
+                        f" {BackgroundColors.CYAN}{path_variant}{BackgroundColors.YELLOW} ->"
+                        f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
                     )  # Log successful resolution
                     return True  # Return True if corrected path exists
-            except Exception:  # Catch any exception during trailing space resolution   
+            except Exception:  # Catch any exception during trailing space resolution
                 continue  # Continue safely on error
 
         return False  # Not found after all resolution strategies
@@ -579,11 +642,14 @@ def play_sound():
             os.system(f"{SOUND_COMMANDS[current_os]} {SOUND_FILE}")  # Play the sound
         else:  # If the platform.system() is not in the SOUND_COMMANDS dictionary
             print(
-                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                f" {BackgroundColors.CYAN}SOUND_COMMANDS dictionary{BackgroundColors.RED}. Please add"
+                f" it!{Style.RESET_ALL}"
             )
     else:  # If the sound file does not exist
         print(
-            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+            f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{SOUND_FILE}{BackgroundColors.RED} not found."
+            f" Make sure the file exists.{Style.RESET_ALL}"
         )
 
 
@@ -596,7 +662,8 @@ def main():
     """
 
     print(
-        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Imports Placement Verifier{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+        f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+        f" {BackgroundColors.CYAN}Imports Placement Verifier{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
         end="\n\n",
     )  # Output the welcome message
 
@@ -604,25 +671,33 @@ def main():
 
     files = collect_python_files(PROJECT_ROOT)  # Collect all Python files under the project root
     report: Dict[str, Any] = {}  # Initialize the report dictionary
-    
+
     for current_file in files:  # Iterate over each Python file
         nested = analyze_file(current_file)  # Analyze the file for nested imports
-        
+
         if nested:  # If nested imports were found
-            rel = os.path.relpath(current_file, PROJECT_ROOT).replace("\\", "/")  # Get relative path and normalize separators
+            rel = os.path.relpath(current_file, PROJECT_ROOT).replace(
+                "\\", "/"
+            )  # Get relative path and normalize separators
             report[rel] = nested  # Add to report
             verbose_output(true_string=f"Found {len(nested)} nested import(s) in: {rel}")
-        
+
     write_report(report, OUTPUT_FILE)  # Write the report to the output file
-    
+
     if report:  # If there are nested imports in the report
-        print(f"{BackgroundColors.YELLOW}Nested imports detected in {len(report)} file(s). Report: {BackgroundColors.CYAN}{OUTPUT_FILE}{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.YELLOW}Nested imports detected in {len(report)} file(s). Report:"
+            f" {BackgroundColors.CYAN}{OUTPUT_FILE}{Style.RESET_ALL}"
+        )
     else:  # If there are no nested imports in the report
         print(f"{BackgroundColors.GREEN}No nested imports detected.{Style.RESET_ALL}")
 
     finish_time = datetime.datetime.now()  # Get the finish time of the program
     print(
-        f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+        f"{BackgroundColors.GREEN}Start time:"
+        f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time:"
+        f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+        f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
     )  # Output the start and finish times
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"

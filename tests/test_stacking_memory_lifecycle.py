@@ -21,9 +21,7 @@ class StackingMemoryLifecycleTests(unittest.TestCase):
             random_state=42,
             stratify=labels.to_numpy(),
         )
-        metadata = pd.DataFrame(
-            {"source_file": ["fixture"] * len(labels), "row_order": np.arange(len(labels))}
-        )
+        metadata = pd.DataFrame({"source_file": ["fixture"] * len(labels), "row_order": np.arange(len(labels))})
 
         for dtype in (np.float32, np.float64, np.int64):
             values = (rng.normal(size=(len(labels), 5)) * 100).astype(dtype)
@@ -33,9 +31,11 @@ class StackingMemoryLifecycleTests(unittest.TestCase):
             encoder = LabelEncoder().fit(labels.to_numpy()[train])
 
             for row_metadata in (None, metadata):
-                with self.subTest(dtype=dtype, metadata=row_metadata is not None), mock.patch.object(
-                    stacking, "write_memory_phase_event"
-                ), mock.patch.object(stacking, "verbose_output"):
+                with (
+                    self.subTest(dtype=dtype, metadata=row_metadata is not None),
+                    mock.patch.object(stacking, "write_memory_phase_event"),
+                    mock.patch.object(stacking, "verbose_output"),
+                ):
                     result = stacking.scale_and_split(
                         pd.DataFrame(values),
                         labels,
@@ -48,9 +48,7 @@ class StackingMemoryLifecycleTests(unittest.TestCase):
                 np.testing.assert_array_equal(result[2], encoder.transform(labels.to_numpy()[train]))
                 np.testing.assert_array_equal(result[3], encoder.transform(labels.to_numpy()[test]))
                 for attribute in ("mean_", "var_", "scale_"):
-                    np.testing.assert_array_equal(
-                        getattr(result[4], attribute), getattr(reference_scaler, attribute)
-                    )
+                    np.testing.assert_array_equal(getattr(result[4], attribute), getattr(reference_scaler, attribute))
                 if row_metadata is not None:
                     pd.testing.assert_frame_equal(result[6], metadata.iloc[train].reset_index(drop=True))
                     pd.testing.assert_frame_equal(result[7], metadata.iloc[test].reset_index(drop=True))
@@ -66,9 +64,7 @@ class StackingMemoryLifecycleTests(unittest.TestCase):
                 "label": ["a", "b", "c"] * 10,
             }
         )
-        with mock.patch.object(stacking, "write_memory_phase_event"), mock.patch.object(
-            stacking, "verbose_output"
-        ):
+        with mock.patch.object(stacking, "write_memory_phase_event"), mock.patch.object(stacking, "verbose_output"):
             without_metadata = stacking.prepare_evaluation_data_splits(
                 frame.copy(), config={"evaluation": {"random_state": 42}}, include_lstm_metadata=False
             )

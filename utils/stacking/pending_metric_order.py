@@ -16,12 +16,21 @@ from utils.stacking.pending_sort import PendingSortPolicy
 
 Task = dict[str, Any]
 IdentityBuilder = Callable[[dict, dict, bool], tuple | None]
+TaskIdentityBuilder = Callable[[dict, dict, bool], tuple]
 RunParser = Callable[[Any], int]
 ORIGINAL = "original_only"
 AUGMENTED = "original_training_augmented_training"
 IDENTITY_FIELDS = {
-    "dataset", "execution_mode", "data_source", "experiment_mode", "augmentation_ratio",
-    "attack_types_combined", "hyperparameters_enabled", "feature_set", "model_name", "experiment_run",
+    "dataset",
+    "execution_mode",
+    "data_source",
+    "experiment_mode",
+    "augmentation_ratio",
+    "attack_types_combined",
+    "hyperparameters_enabled",
+    "feature_set",
+    "model_name",
+    "experiment_run",
 }
 
 
@@ -41,8 +50,14 @@ class ComparableIdentity:
 
     def scope(self) -> tuple[str, ...]:
         """Match a classifier, dataset, attack scope, feature and HP mode."""
-        return (self.dataset, self.execution_mode, self.attack_scope,
-                self.hyperparameter_mode, self.feature_set, self.classifier)
+        return (
+            self.dataset,
+            self.execution_mode,
+            self.attack_scope,
+            self.hyperparameter_mode,
+            self.feature_set,
+            self.classifier,
+        )
 
     def supported(self) -> bool:
         """Exclude old synthetic-test modes and inconsistent source labels."""
@@ -100,8 +115,7 @@ class Evidence:
 
     def value(self, name: str) -> float | None:
         """Return the selected metric from the same result row."""
-        return {"weighted_f1_score": self.f1, "accuracy": self.accuracy,
-                "elapsed_time_s": self.elapsed}[name]
+        return {"weighted_f1_score": self.f1, "accuracy": self.accuracy, "elapsed_time_s": self.elapsed}[name]
 
 
 def evidence_key(evidence: Evidence, policy: PendingSortPolicy) -> tuple:
@@ -114,8 +128,13 @@ def evidence_key(evidence: Evidence, policy: PendingSortPolicy) -> tuple:
 
 
 def build_evidence_index(
-    cache: Mapping, payload: dict, run: int, policy: PendingSortPolicy,
-    *, result_identity: IdentityBuilder, parse_run: RunParser,
+    cache: Mapping,
+    payload: dict,
+    run: int,
+    policy: PendingSortPolicy,
+    *,
+    result_identity: IdentityBuilder,
+    parse_run: RunParser,
 ) -> dict[tuple, list[Evidence]]:
     """Index eligible rows once; missing or foreign run metadata is rejected."""
     index = defaultdict(list)
@@ -139,8 +158,12 @@ def build_evidence_index(
                 continue
             elapsed = finite_number(row.get("elapsed_time_s"))
             evidence = Evidence(
-                identity, features, train_count, test_count,
-                quality_score(row.get("weighted_f1_score")), quality_score(row.get("accuracy")),
+                identity,
+                features,
+                train_count,
+                test_count,
+                quality_score(row.get("weighted_f1_score")),
+                quality_score(row.get("accuracy")),
                 elapsed if elapsed is not None and elapsed > 0 else None,
             )
             # A missing primary quality metric cannot provide a valid priority.
@@ -153,8 +176,12 @@ def build_evidence_index(
 
 
 def select_evidence(
-    task: Task, identity: ComparableIdentity, index: Mapping[tuple, Sequence[Evidence]],
-    policy: PendingSortPolicy, *, is_lstm: Callable[[str], bool],
+    task: Task,
+    identity: ComparableIdentity,
+    index: Mapping[tuple, Sequence[Evidence]],
+    policy: PendingSortPolicy,
+    *,
+    is_lstm: Callable[[str], bool],
 ) -> tuple[Evidence | None, str]:
     """Prefer exact ratio, same training mode, then the other supported mode.
 
@@ -192,15 +219,30 @@ def select_evidence(
 
 def group_key(task: Task) -> tuple:
     """Preserve the scheduler's phase, feature and HP ownership boundaries."""
-    return (task["experiment_run"], task["execution_mode"], task["dataset"], task["feature_set"],
-            task["data_source_label"], task["experiment_mode"], task["augmentation_ratio"],
-            task["hyperparameters_enabled"])
+    return (
+        task["experiment_run"],
+        task["execution_mode"],
+        task["dataset"],
+        task["feature_set"],
+        task["data_source_label"],
+        task["experiment_mode"],
+        task["augmentation_ratio"],
+        task["hyperparameters_enabled"],
+    )
 
 
 def sort_pending_queues(
-    queues: dict, cache: Mapping, payload: dict, run: int, policy: PendingSortPolicy,
-    *, task_identity: IdentityBuilder, result_identity: IdentityBuilder,
-    parse_run: RunParser, is_lstm: Callable[[str], bool], log: Callable[[str], None] = print,
+    queues: dict,
+    cache: Mapping,
+    payload: dict,
+    run: int,
+    policy: PendingSortPolicy,
+    *,
+    task_identity: TaskIdentityBuilder,
+    result_identity: IdentityBuilder,
+    parse_run: RunParser,
+    is_lstm: Callable[[str], bool],
+    log: Callable[[str], None] = print,
 ) -> None:
     """Sort only contiguous comparable pending groups, preserving task objects.
 
@@ -215,7 +257,7 @@ def sort_pending_queues(
     index = build_evidence_index(cache, payload, run, policy, result_identity=result_identity, parse_run=parse_run)
     estimated = missing = 0
     for queue_name, tasks in queues.items():
-        reordered = []
+        reordered: list[Task] = []
         for _, group in groupby(tasks, key=group_key):
             ranked = []
             for task in group:
@@ -223,8 +265,11 @@ def sort_pending_queues(
                 identity = ComparableIdentity(*raw_identity)
                 evidence, source = select_evidence(task, identity, index, policy, is_lstm=is_lstm)
                 # Stacking must remain last regardless of its quality metrics.
-                key = (task["classifier_name"] == "StackingClassifier", evidence is None,
-                       evidence_key(evidence, policy) if evidence is not None else ())
+                key = (
+                    task["classifier_name"] == "StackingClassifier",
+                    evidence is None,
+                    evidence_key(evidence, policy) if evidence is not None else (),
+                )
                 ranked.append((key, task, evidence, source))
                 estimated += evidence is not None
                 missing += evidence is None
@@ -236,22 +281,38 @@ def sort_pending_queues(
                 for _, task, evidence, source in ranked:
                     details = "missing"
                     if evidence is not None:
-                        details = (f"F1={evidence.f1}, ACC={evidence.accuracy}, "
-                                   f"elapsed={evidence.elapsed}, {source}, evidence_ratio={evidence.identity.ratio}")
+                        details = (
+                            f"F1={evidence.f1}, ACC={evidence.accuracy}, "
+                            f"elapsed={evidence.elapsed}, {source}, evidence_ratio={evidence.identity.ratio}"
+                        )
                     entries.append(f"{task['classifier_name']} (ID={task['global_id']}; {details})")
-                log(f"[PENDING METRIC SORT] Run={run} | Feature={first['feature_set']} | "
+                log(
+                    f"[PENDING METRIC SORT] Run={run} | Feature={first['feature_set']} | "
                     f"HP={first['hyperparameters_enabled']} | Ratio={first['augmentation_ratio']} | "
-                    + " -> ".join(entries))
+                    + " -> ".join(entries)
+                )
         queues[queue_name] = reordered
     criteria = ", ".join(f"{name}:{direction}" for name, direction in policy.criteria)
-    log(f"[PENDING METRIC SORT] Run={run} | Scope=current_run | Criteria={criteria} | "
-        f"With evidence={estimated} | Without evidence={missing} | Snapshot=run startup")
+    log(
+        f"[PENDING METRIC SORT] Run={run} | Scope=current_run | Criteria={criteria} | "
+        f"With evidence={estimated} | Without evidence={missing} | Snapshot=run startup"
+    )
 
 
 def reorder_sequential_plan(
-    plan: list[tuple], metadata: Mapping, sample_count: int, cache: dict, payload: dict,
-    run: int, global_ids: dict, canonical_total: int, *, build_plan: Callable,
-    cache_result: Callable, sort_queues: Callable, log: Callable[[str], None] = print,
+    plan: list[tuple],
+    metadata: Mapping,
+    sample_count: int,
+    cache: dict,
+    payload: dict,
+    run: int,
+    global_ids: dict,
+    canonical_total: int,
+    *,
+    build_plan: Callable,
+    cache_result: Callable,
+    sort_queues: Callable,
+    log: Callable[[str], None] = print,
 ) -> list[tuple]:
     """Rank only cache-miss slots in the sequential plan; retain all identities.
 
@@ -265,8 +326,14 @@ def reorder_sequential_plan(
     if not supported:
         return list(plan)
     tasks = build_plan(
-        [item for _, item in supported], metadata, sample_count, payload["file"],
-        payload["execution_mode"], run, global_ids, canonical_total,
+        [item for _, item in supported],
+        metadata,
+        sample_count,
+        payload["file"],
+        payload["execution_mode"],
+        run,
+        global_ids,
+        canonical_total,
     )
     positions = []
     pending = []
@@ -278,8 +345,12 @@ def reorder_sequential_plan(
     sort_queues(queues, cache, payload)
     result = list(plan)
     for position, task in zip(positions, queues["sequential"], strict=True):
-        result[position] = (task["feature_set"], task["hyperparameters_enabled"],
-                            task["augmentation_ratio"], task["classifier_name"])
+        result[position] = (
+            task["feature_set"],
+            task["hyperparameters_enabled"],
+            task["augmentation_ratio"],
+            task["classifier_name"],
+        )
     return result
 
 

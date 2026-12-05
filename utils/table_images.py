@@ -3,6 +3,7 @@
 All browser downloads belong to the active Python environment. Installation and
 health checks are shared by Make, direct CLI entry points and lazy exporters.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -13,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from typing import Any
+from typing import Any, cast
 
 from filelock import FileLock
 
@@ -45,9 +46,15 @@ def _run(command: list[str], timeout: float) -> None:
     """Bound external operations; preserve the useful tail of failure output."""
     try:
         result = subprocess.run(
-            command, env=_environment(), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            errors="replace", timeout=timeout, check=False,
+            command,
+            env=_environment(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"{command[1:]}: {exc}") from exc
@@ -71,8 +78,7 @@ def _ensure_package() -> None:
         if sys.prefix == sys.base_prefix:
             raise RuntimeError("Playwright is unavailable; use the project's virtual environment")
     _log("Installing/repairing Playwright in the active virtual environment")
-    _run([sys.executable, "-m", "pip", "install", "--no-user", "--force-reinstall",
-          _package_requirement()], 300)
+    _run([sys.executable, "-m", "pip", "install", "--no-user", "--force-reinstall", _package_requirement()], 300)
 
 
 def _install_chromium() -> None:
@@ -130,9 +136,20 @@ def _browser_render(html: Path, output: Path, timeout_ms: int, backend: str) -> 
 
 
 def _browser_subprocess(html: Path, output: Path, timeout_ms: int, backend: str) -> None:
-    _run([sys.executable, str(_SCRIPT), "--render", str(html), str(output),
-          "--timeout-ms", str(timeout_ms), "--backend", backend],
-         max(30, timeout_ms / 1000 * 3 + 15))
+    _run(
+        [
+            sys.executable,
+            str(_SCRIPT),
+            "--render",
+            str(html),
+            str(output),
+            "--timeout-ms",
+            str(timeout_ms),
+            "--backend",
+            backend,
+        ],
+        max(30, timeout_ms / 1000 * 3 + 15),
+    )
     _verify_png(output)
 
 
@@ -188,7 +205,7 @@ def _native_render(html: Path, output: Path) -> None:
     Use the Styler HTML (not reconstructed numeric values), including its headers,
     index, formatting, and spans. CSS-specific decoration is not guaranteed.
     """
-    from bs4 import BeautifulSoup
+    from bs4 import BeautifulSoup, Tag
     from PIL import Image, ImageDraw, ImageFont
 
     table = BeautifulSoup(html.read_text(encoding="utf-8"), "html.parser").find("table")
@@ -202,11 +219,12 @@ def _native_render(html: Path, output: Path) -> None:
         if row.find_parent("thead") is not None:
             headers.add(r)
         col = 0
-        for cell in row.find_all(["th", "td"], recursive=False):
+        for cell_node in row.find_all(["th", "td"], recursive=False):
+            cell = cast(Tag, cell_node)
             while (r, col) in occupied:
                 col += 1
-            rowspan = int(cell.get("rowspan", 1))
-            colspan = int(cell.get("colspan", 1))
+            rowspan = int(cast(str, cell.get("rowspan", "1")))
+            colspan = int(cast(str, cell.get("colspan", "1")))
             for rr in range(r, r + rowspan):
                 for cc in range(col, col + colspan):
                     occupied[rr, cc] = ""
@@ -218,6 +236,7 @@ def _native_render(html: Path, output: Path) -> None:
     width = max(c for _, c in occupied) + 1
     # Matplotlib ships DejaVu Sans even on minimal/headless systems.
     import matplotlib
+
     font = ImageFont.truetype(str(Path(matplotlib.get_data_path()) / "fonts/ttf/DejaVuSans.ttf"), 14)
     pad = 8
     line_height = 20
@@ -244,16 +263,17 @@ def _native_render(html: Path, output: Path) -> None:
         return lines or [""]
 
     cells = [[wrap(occupied.get((r, c), "")) for c in range(width)] for r in range(height)]
-    widths = [max(48, int(max(font.getlength(line) for row in cells for line in row[c]) + 2 * pad + 1))
-              for c in range(width)]
+    widths = [
+        max(48, int(max(font.getlength(line) for row in cells for line in row[c]) + 2 * pad + 1)) for c in range(width)
+    ]
     heights = [max(len(lines) for lines in row) * line_height + 2 * pad for row in cells]
     image = Image.new("RGB", (sum(widths) + 1, sum(heights) + 1), "white")
     draw = ImageDraw.Draw(image)
     y = 0
-    for r, row in enumerate(cells):
+    for r, rendered_row in enumerate(cells):
         x = 0
         fill = "#dbe3ed" if r in headers else ("#f1f1f1" if r % 2 else "white")
-        for c, lines in enumerate(row):
+        for c, lines in enumerate(rendered_row):
             draw.rectangle((x, y, x + widths[c], y + heights[r]), fill=fill, outline="#d0d0d0")
             for i, line in enumerate(lines):
                 draw.text((x + pad, y + pad + i * line_height), line, fill="#202020", font=font)
@@ -268,7 +288,9 @@ def _probe_native() -> None:
     with tempfile.TemporaryDirectory(prefix="ddos-native-probe-") as directory:
         html = Path(directory) / "table.html"
         png = Path(directory) / "table.png"
-        html.write_text("<table><thead><tr><th>Ready</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>", encoding="utf-8")
+        html.write_text(
+            "<table><thead><tr><th>Ready</th></tr></thead><tbody><tr><td>1</td></tr></tbody></table>", encoding="utf-8"
+        )
         _native_render(html, png)
 
 
@@ -311,18 +333,22 @@ def render_table_image(styled_df: Any, output_path: str | Path, *, timeout_ms: i
         raise TypeError("Expected a pandas DataFrame or Styler")
     # No silent pandas Styler truncation, and preserve the supplied CSS/formatters.
     import pandas as pd
+
     if isinstance(styled_df, pd.DataFrame):
         styled_df = styled_df.style
     data = styled_df.data
     with pd.option_context("styler.render.max_elements", max(1, int(data.size))):
         markup = styled_df.to_html(max_rows=len(data), max_columns=len(data.columns))
-    markup = ("<!doctype html><html><head><meta charset='utf-8'>"
-              "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">"
-              "<style>body{margin:0;background:white;font:14px Arial,sans-serif}"
-              "table{border-collapse:collapse;background:white;width:max-content}"
-              "th,td{padding:6px 9px;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere;max-width:650px}"
-              "thead th{background:#e5e7eb;border-bottom:1px solid #aaa}</style></head><body>"
-              + markup + "</body></html>")
+    markup = (
+        "<!doctype html><html><head><meta charset='utf-8'><meta http-equiv='Content-Security-Policy'"
+        " content=\"default-src 'none'; style-src 'unsafe-inline'; img-src"
+        " data:\"><style>body{margin:0;background:white;font:14px"
+        " Arial,sans-serif}table{border-collapse:collapse;background:white;width:max-content}th,td{padding:6px"
+        " 9px;text-align:right;white-space:pre-wrap;overflow-wrap:anywhere;max-width:650px}thead"
+        " th{background:#e5e7eb;border-bottom:1px solid #aaa}</style></head><body>"
+        + markup
+        + "</body></html>"
+    )
     with tempfile.TemporaryDirectory(prefix=".ddos-table-", dir=target.parent) as directory:
         html = Path(directory) / "table.html"
         png = Path(directory) / "table.png"

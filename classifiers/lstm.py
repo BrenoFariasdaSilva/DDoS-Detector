@@ -62,15 +62,21 @@ def from_stacking_config(config: dict[str, Any]) -> LSTMClassifier:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
     lstm_defaults = dict(config.get("models", {}).get("lstm", {}))  # Copy configured LSTM defaults
     lstm_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
     lstm_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
-    lstm_defaults["group_fields"] = tuple(lstm_defaults.get("group_fields", ()))  # Normalize YAML list grouping fields for estimator construction
-    lstm_defaults["classifier_hidden_dims"] = tuple(lstm_defaults.get("classifier_hidden_dims", (64,)))  # Normalize YAML list head dimensions for estimator construction
+    lstm_defaults["group_fields"] = tuple(
+        lstm_defaults.get("group_fields", ())
+    )  # Normalize YAML list grouping fields for estimator construction
+    lstm_defaults["classifier_hidden_dims"] = tuple(
+        lstm_defaults.get("classifier_hidden_dims", (64,))
+    )  # Normalize YAML list head dimensions for estimator construction
     lstm_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed
     return create(**lstm_defaults)  # Create sklearn-compatible supervised LSTM sequence instance
 
@@ -79,19 +85,49 @@ def extract_lstm_row_metadata(df: pd.DataFrame, source_file: str = "single_file"
     """Return source_file and row_order metadata aligned to the supplied cleaned frame."""
 
     if LSTM_SOURCE_FILE_COLUMN in df.columns and LSTM_ROW_ORDER_COLUMN in df.columns:
-        return pd.DataFrame({"source_file": df[LSTM_SOURCE_FILE_COLUMN].astype(str).to_numpy(copy=False), "row_order": df[LSTM_ROW_ORDER_COLUMN].to_numpy(copy=False)}, index=df.index)
+        return pd.DataFrame(
+            {
+                "source_file": df[LSTM_SOURCE_FILE_COLUMN].astype(str).to_numpy(copy=False),
+                "row_order": df[LSTM_ROW_ORDER_COLUMN].to_numpy(copy=False),
+            },
+            index=df.index,
+        )
     return pd.DataFrame({"source_file": str(source_file), "row_order": df.index.to_numpy(copy=True)}, index=df.index)
 
 
-def prepare_lstm_sequence_evaluation_inputs(model: Any, X_train: Any, y_train: Any, X_test: Any, y_test: Any, train_metadata: Optional[pd.DataFrame], test_metadata: Optional[pd.DataFrame]) -> tuple[Any, Any, Any, Any, dict]:
+def prepare_lstm_sequence_evaluation_inputs(
+    model: Any,
+    X_train: Any,
+    y_train: Any,
+    X_test: Any,
+    y_test: Any,
+    train_metadata: Optional[pd.DataFrame],
+    test_metadata: Optional[pd.DataFrame],
+) -> tuple[Any, Any, Any, Any, dict]:
     """Build verified LSTM train and test windows and enable the estimator trust flag."""
 
     if train_metadata is None or test_metadata is None:
-        raise LSTMSequenceMetadataError("LSTM combination lacks train/test row metadata required for source-local chronological windows")
+        raise LSTMSequenceMetadataError(
+            "LSTM combination lacks train/test row metadata required for source-local chronological windows"
+        )
     X_train_seq, y_train_seq, train_sequence_metadata = window_partition(model, X_train, y_train, train_metadata)
     X_test_seq, y_test_seq, test_sequence_metadata = window_partition(model, X_test, y_test, test_metadata)
-    model.set_params(trusted_sequence_input=True, chronological_field="row_order", group_fields=("source_file",), sequence_source_row_count=train_sequence_metadata["sequence_source_row_count"], discarded_prefix_rows=train_sequence_metadata["discarded_prefix_rows"], mixed_label_windows=train_sequence_metadata["mixed_label_windows"], skipped_groups=train_sequence_metadata["skipped_groups"])
-    return X_train_seq, y_train_seq, X_test_seq, y_test_seq, {"train": train_sequence_metadata, "test": test_sequence_metadata}
+    model.set_params(
+        trusted_sequence_input=True,
+        chronological_field="row_order",
+        group_fields=("source_file",),
+        sequence_source_row_count=train_sequence_metadata["sequence_source_row_count"],
+        discarded_prefix_rows=train_sequence_metadata["discarded_prefix_rows"],
+        mixed_label_windows=train_sequence_metadata["mixed_label_windows"],
+        skipped_groups=train_sequence_metadata["skipped_groups"],
+    )
+    return (
+        X_train_seq,
+        y_train_seq,
+        X_test_seq,
+        y_test_seq,
+        {"train": train_sequence_metadata, "test": test_sequence_metadata},
+    )
 
 
 def window_partition(model: Any, X: Any, y: Any, metadata: pd.DataFrame):
@@ -99,7 +135,11 @@ def window_partition(model: Any, X: Any, y: Any, metadata: pd.DataFrame):
     params = model.get_params(deep=False) if hasattr(model, "get_params") else {}
     length = int(params.get("sequence_length", 8))
     return build_lstm_sequence_windows(
-        X, y, metadata, length, int(params.get("sequence_stride", 1)),
+        X,
+        y,
+        metadata,
+        length,
+        int(params.get("sequence_stride", 1)),
         int(params.get("minimum_group_length", length)),
         str(params.get("label_strategy", "final_timestep")),
         str(params.get("mixed_label_window_policy", "keep")),

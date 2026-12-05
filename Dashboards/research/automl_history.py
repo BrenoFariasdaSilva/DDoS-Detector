@@ -19,9 +19,7 @@ def search_history_analyses(frame):
         raise ValueError("Unknown Optuna trial state")
     scores, valid = valid_metric(data.value)
     data["value"] = scores.where(valid)
-    data["duration_s"] = data.duration_s.map(
-        lambda value: metric_number("duration_s", value)
-    )
+    data["duration_s"] = data.duration_s.map(lambda value: metric_number("duration_s", value))
     completed = data.loc[data.state.eq("COMPLETE") & data.value.notna()].copy()
     completed["best_recorded_objective"] = completed.value.cummax()
     output = [
@@ -37,7 +35,10 @@ def search_history_analyses(frame):
             "trial_number",
             "best_recorded_objective",
             "line",
-            note="Optuna COMPLETE denotes the recorded study state, not proof of successful model evaluation; legacy objectives may return zero on failure.",
+            note=(
+                "Optuna COMPLETE denotes the recorded study state, not proof of successful model evaluation; legacy"
+                " objectives may return zero on failure."
+            ),
         ),
         Analysis(
             "AutoML recorded trial duration",

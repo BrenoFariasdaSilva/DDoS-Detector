@@ -71,12 +71,7 @@ def watcher_analyses(content, filename):
             for key in SAMPLE_METRICS:
                 value = metric_number(key, record.get(key))
                 if value is not None and (
-                    value < 0
-                    or (
-                        key.startswith("system_")
-                        and key.endswith("percent")
-                        and value > 100
-                    )
+                    value < 0 or (key.startswith("system_") and key.endswith("percent") and value > 100)
                 ):
                     value = None
                 row[key] = value
@@ -96,7 +91,8 @@ def watcher_analyses(content, filename):
                 "phase",
                 "scatter",
                 "event_outcome",
-                "These are historical phase events; a start is not proof of a currently running process, and metrics completion is not cache persistence.",
+                "These are historical phase events; a start is not proof of a currently running process, and metrics"
+                " completion is not cache persistence.",
             ),
             Analysis("All recorded watcher events", frame),
         ]
@@ -111,7 +107,10 @@ def watcher_analyses(content, filename):
                     "timestamp",
                     key,
                     "scatter",
-                    note="Main target process samples; CPU can exceed 100% on multicore systems. RSS is not total unique process-tree memory.",
+                    note=(
+                        "Main target process samples; CPU can exceed 100% on multicore systems. RSS is not total unique"
+                        " process-tree memory."
+                    ),
                 )
             )
     return output

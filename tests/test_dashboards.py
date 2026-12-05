@@ -198,17 +198,11 @@ def test_archive_audit(tmp_path):
     assert not report["errors"]
 
 
-TOP_FEATURES_PATH = (
-    "CICDDoS2019/01-12/Stacking/Datasets_CICDDoS2019_01_12_top_features_Run_1.csv"
-)
+TOP_FEATURES_PATH = "CICDDoS2019/01-12/Stacking/Datasets_CICDDoS2019_01_12_top_features_Run_1.csv"
 
 
 def test_stacking_unnamed_feature_index():
-    content = (
-        b",RandomForestClassifier,LSTM,total\n"
-        b"Flow Duration,4,3,7\n"
-        b"Total Fwd Packets,3,2,5\n"
-    )
+    content = b",RandomForestClassifier,LSTM,total\nFlow Duration,4,3,7\nTotal Fwd Packets,3,2,5\n"
 
     table = parse_artifact_table(content, TOP_FEATURES_PATH)
 

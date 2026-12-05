@@ -1,4 +1,5 @@
 """Exercise the actual stacking factory, cloning and progress integration."""
+
 import unittest
 from unittest.mock import patch
 
@@ -12,10 +13,19 @@ import resnet18
 
 class ResNet18StackingIntegrationTests(unittest.TestCase):
     def test_model_factory_and_progress_fit(self):
-        config = {'stacking': {'enabled_classifiers': ['ResNet18']},
-                  'models': {'resnet18': {'device': 'cpu', 'epochs': 2,
-                      'batch_size': 16, 'initial_channels': 4,
-                      'stage_widths': [4, 8, 8, 8]}}, 'evaluation': {'n_jobs': 1}}
+        config = {
+            'stacking': {'enabled_classifiers': ['ResNet18']},
+            'models': {
+                'resnet18': {
+                    'device': 'cpu',
+                    'epochs': 2,
+                    'batch_size': 16,
+                    'initial_channels': 4,
+                    'stage_widths': [4, 8, 8, 8],
+                }
+            },
+            'evaluation': {'n_jobs': 1},
+        }
         models = stacking.get_models(config)
         self.assertEqual(list(models), ['ResNet18'])
         model = models['ResNet18']
@@ -25,8 +35,7 @@ class ResNet18StackingIntegrationTests(unittest.TestCase):
         y = np.arange(len(x)) % 2
         expected.fit(x, y)
         with patch.object(resnet18, 'gather_feature_rows', wraps=resnet18.gather_feature_rows) as gather:
-            result = stacking.fit_classifier_with_progress(model, x, y, 'Full Features',
-                                                           'ResNet18', config=config)
+            result = stacking.fit_classifier_with_progress(model, x, y, 'Full Features', 'ResNet18', config=config)
         self.assertIs(result, model)
         self.assertGreater(gather.call_count, 0)
         self.assertFalse(hasattr(model, 'progress_callback'))

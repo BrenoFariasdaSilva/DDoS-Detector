@@ -3,6 +3,7 @@
 Only files created by the current execution are opened. These are not persistent
 result caches and must never be used to authorize recovery of classifier metrics.
 """
+
 from pathlib import Path
 import shutil
 
@@ -18,8 +19,7 @@ def source_signatures(paths):
     for path in paths:
         resolved = Path(path).resolve(strict=True)
         stat = resolved.stat()
-        signatures.append((str(resolved), stat.st_dev, stat.st_ino, stat.st_size,
-                           stat.st_mtime_ns, stat.st_ctime_ns))
+        signatures.append((str(resolved), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
     return tuple(signatures)
 
 
@@ -35,6 +35,7 @@ class CombinedDatasetSession:
     copy-on-write mappings. Pandas dtypes, index, labels and row order are retained.
     The directory is created/tracked/removed by stacking's existing spill owner.
     """
+
     def __init__(self, frame, paths, directory, expected_signatures=None, distribution=None):
         self.directory = Path(directory)
         self.sample_count = len(frame)
@@ -44,8 +45,7 @@ class CombinedDatasetSession:
         self.distribution = distribution
         self.original_path = self.directory / 'original.joblib'
         self.paths = tuple(paths)
-        self.signatures = (source_signatures(self.paths) if expected_signatures is None
-                           else expected_signatures)
+        self.signatures = source_signatures(self.paths) if expected_signatures is None else expected_signatures
         self.synthetic = None
         self.synthetic_paths = None
         self.synthetic_signatures = None
@@ -105,6 +105,7 @@ class CombinedRunSplits:
     serialized once. Numeric arrays reopen as private copy-on-write mappings,
     so closing or modifying one group's arrays cannot affect a later group.
     """
+
     def __init__(self, session, run, seed, numeric_columns, include_metadata):
         self.session = session
         self.run = run
@@ -171,8 +172,9 @@ class CombinedRunSplits:
             train = test = None
             try:
                 positions, labels = select()
-                train = merge_scaled_training(original_train, source.matrix, positions, scaler,
-                                              self.ratio_directory / 'train.dat', chunk_rows)
+                train = merge_scaled_training(
+                    original_train, source.matrix, positions, scaler, self.ratio_directory / 'train.dat', chunk_rows
+                )
                 del positions
                 test = copy_matrix(original_test, self.ratio_directory / 'test.dat', chunk_rows=chunk_rows)
                 dump(labels, self.ratio_directory / 'synthetic-labels.joblib', compress=0)

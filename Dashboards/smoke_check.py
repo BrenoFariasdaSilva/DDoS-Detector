@@ -3,6 +3,7 @@
 import os
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from Dashboards.profiles import PROFILES
 from Dashboards.fixtures import create_fixtures
@@ -10,15 +11,22 @@ from Dashboards.fixtures import create_fixtures
 
 def main() -> None:
     """Verify startup and all registered producer pages."""
+    import atexit
+
     from streamlit.testing.v1 import AppTest
+    from streamlit.testing.v1.app_test import TMP_DIR
+
+    # Streamlit owns this shared directory until all AppTest runs finish.
+    atexit.register(TMP_DIR.cleanup)
 
     application = Path(__file__).with_name("app.py")
 
-    with tempfile.TemporaryDirectory() as temporary:
+    with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ):
         root = Path(temporary)
 
         create_fixtures(root)
 
+        os.environ.pop("DDOS_DASHBOARD_CONFIG", None)
         os.environ["DDOS_RESULTS_ROOT"] = str(root)
         os.environ["DDOS_EXPLAINABILITY_ROOT"] = str(root / "Explainability")
         os.environ["DDOS_MEMORY_WATCH_ROOT"] = str(root / "Memory_Watch")
@@ -47,9 +55,7 @@ def main() -> None:
                             # AppTest uses actual option values when the widget supplies objects.
                             # The default selection already exercises the producer data.
                             if not option:
-                                raise AssertionError(
-                                    f"Empty artifact option for {page}"
-                                )
+                                raise AssertionError(f"Empty artifact option for {page}")
 
         print("All dashboard navigation smoke checks passed.")
 

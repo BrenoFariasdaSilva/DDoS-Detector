@@ -35,11 +35,7 @@ def prepare_workspace_state(state, pages, datasets):
 
 def stage_workspace_restore(state, value, pages, datasets):
     """Keep restoration outside widget state until the next complete run."""
-    if (
-        state.get(_HYDRATED, False)
-        or not isinstance(value, dict)
-        or value.get("kind") != "restore"
-    ):
+    if state.get(_HYDRATED, False) or not isinstance(value, dict) or value.get("kind") != "restore":
         return False
     if not state.get(_CHANGED, False):
         state[_PENDING] = valid_preferences(value.get("preferences"), pages, datasets)

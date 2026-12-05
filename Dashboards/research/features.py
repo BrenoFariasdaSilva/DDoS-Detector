@@ -30,14 +30,9 @@ def feature_sets(frame, raw=None):
                 fields = (
                     ("dataset", "timestamp")
                     if column == "top_features"
-                    else ("run_id", "pop_size")
-                    if column == "features_list"
-                    else ()
+                    else ("run_id", "pop_size") if column == "features_list" else ()
                 )
-                if fields and all(
-                    key in row and pd.notna(row[key]) and str(row[key]).strip()
-                    for key in fields
-                ):
+                if fields and all(key in row and pd.notna(row[key]) and str(row[key]).strip() for key in fields):
                     context = tuple((key, str(row[key])) for key in fields)
                     # Extra identity evidence is retained when present.
                     context += tuple(
@@ -71,9 +66,7 @@ def ranked_selections(frame):
         )
         if key in frame
     ]
-    groups = (
-        frame.groupby(keys, dropna=False, sort=False) if keys else [("artifact", frame)]
-    )
+    groups = frame.groupby(keys, dropna=False, sort=False) if keys else [("artifact", frame)]
     result = {}
     for index, (_, group) in enumerate(groups):
         flags = group.selected.astype(str).str.casefold()
@@ -113,9 +106,7 @@ def feature_analyses(frame, raw=None):
     selections = feature_sets(frame, raw)
     result = []
     if selections:
-        counts = pd.Series(
-            [feature for names in selections.values() for feature in sorted(names)]
-        ).value_counts()
+        counts = pd.Series([feature for names in selections.values() for feature in sorted(names)]).value_counts()
         frequency = counts.rename_axis("feature").reset_index(name="selections")
         frequency["frequency"] = frequency.selections / len(selections)
         result.append(
@@ -128,9 +119,7 @@ def feature_analyses(frame, raw=None):
             )
         )
         if len(selections) <= 200:
-            result.append(
-                Analysis("Feature selection agreement", agreement(selections))
-            )
+            result.append(Analysis("Feature selection agreement", agreement(selections)))
     rankings = []
     for index, row in frame.iterrows():
         ranks = payload(row.get("rfe_ranking"))

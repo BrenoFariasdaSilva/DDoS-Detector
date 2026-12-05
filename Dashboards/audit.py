@@ -13,10 +13,10 @@ from Dashboards.readers import MAX_BYTES, parse_artifact_table
 
 def audit_archive(path: Path) -> dict:
     """Classify archive members and parse bounded result CSV samples."""
-    counts = collections.Counter()
-    validated = collections.Counter()
+    counts: collections.Counter[str] = collections.Counter()
+    validated: collections.Counter[str] = collections.Counter()
     errors = []
-    coverage = collections.Counter()
+    coverage: collections.Counter[str] = collections.Counter()
     remaining = 64 * 1024 * 1024
 
     with zipfile.ZipFile(path) as archive:
@@ -53,9 +53,7 @@ def audit_archive(path: Path) -> dict:
 
                 if kind == "csv":
                     table = parse_artifact_table(content, member.filename)
-                    coverage[
-                        f"{producer}/{kind}/{'preview' if table.truncated else 'syntax-validated'}"
-                    ] += 1
+                    coverage[f"{producer}/{kind}/{'preview' if table.truncated else 'syntax-validated'}"] += 1
                     validated[producer] += 1
                 else:
                     json.loads(content.decode("utf-8-sig"))

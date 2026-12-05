@@ -22,14 +22,30 @@ def cache_row(run, ratio, score, model='RF'):
     mode = 'original_training_augmented_training' if ratio else 'original_only'
     source = f'TrainingAugmented@{int(ratio * 100)}%' if ratio else 'Original'
     identity = ['separate_files', source, mode, str(ratio), 'None', 'default', 'Full Features', model]
-    return dict(experiment_run=run, identity=json.dumps(identity), dataset='dataset', execution_mode='separate_files',
-                cv_method='split', n_samples_test=100, model_name=model, model=model, classifier_type='Individual',
-                feature_set='Full Features', experiment_mode=mode, augmentation_ratio=ratio, hyperparameter_mode='Default Hyperparameters', Hardware='CPU | Cores: 12 | RAM: 62 GB | OS: Linux',
-                weighted_f1_score=score, accuracy=score, elapsed_time_s=10)
+    return dict(
+        experiment_run=run,
+        identity=json.dumps(identity),
+        dataset='dataset',
+        execution_mode='separate_files',
+        cv_method='split',
+        n_samples_test=100,
+        model_name=model,
+        model=model,
+        classifier_type='Individual',
+        feature_set='Full Features',
+        experiment_mode=mode,
+        augmentation_ratio=ratio,
+        hyperparameter_mode='Default Hyperparameters',
+        Hardware='CPU | Cores: 12 | RAM: 62 GB | OS: Linux',
+        weighted_f1_score=score,
+        accuracy=score,
+        elapsed_time_s=10,
+    )
 
 
 def callbacks():
     """Use explicit collaborators to exercise real discovery, report and file output."""
+
     def reader(path, **kwargs):
         frame = pd.read_csv(path)
         if not (frame.experiment_run == kwargs['expected_experiment_run']).all():
@@ -47,11 +63,11 @@ def test_reports_use_all_cached_runs_and_do_not_touch_cache(tmp_path):
     cache.mkdir(parents=True)
     for run in (1, 7):
         path = cache / f'CACHE-data_Run_{run}.csv'
-        pd.DataFrame([cache_row(run, 0., .8), cache_row(run, .5, .9)]).to_csv(path, index=False)
+        pd.DataFrame([cache_row(run, 0.0, 0.8), cache_row(run, 0.5, 0.9)]).to_csv(path, index=False)
     # Another cache family, including an invalid primary with a recoverable backup.
     path = cache / 'CACHE-other_Run_2.csv'
     path.write_text('invalid')
-    pd.DataFrame([cache_row(2, 0., .7, 'LR')]).to_csv(str(path) + '.bak', index=False)
+    pd.DataFrame([cache_row(2, 0.0, 0.7, 'LR')]).to_csv(str(path) + '.bak', index=False)
     before = {p.name: p.read_bytes() for p in cache.iterdir()}
     result = export.refresh_cache_statistics(str(path), {}, *callbacks())
     root = Path(result['path'])
@@ -67,23 +83,37 @@ def test_reports_use_all_cached_runs_and_do_not_touch_cache(tmp_path):
     from Dashboards.research.identity import canonical_observations
     from Dashboards.research.runtime_coverage import runtime_coverage
     from Dashboards.research.hardware import normalize_hardware
-    observations = next(item for item in discover(tmp_path).artifacts if item.path.endswith("/Within_Runs/Observations.csv"))
+
+    observations = next(
+        item for item in discover(tmp_path).artifacts if item.path.endswith("/Within_Runs/Observations.csv")
+    )
     manifest = "Stacking/Statistics/Manifest.csv"
     table = parse_artifact_table(verified_member(tmp_path, manifest, observations.path), observations.path)
     frame = pd.DataFrame(table.rows, columns=table.columns)
     assert len(canonical_observations(frame)) == 5
     record = rows[0]
     identity = json.loads(record["cache_identity"])
-    plan_record = dict(cache_family=record["cache_family"], experiment_run=int(record["experiment_run"]), cache_identity=identity)
-    plan = dict(schema_version=1, plan_kind="runtime_stacking_plan", cache_family=record["cache_family"], experiment_run=int(record["experiment_run"]), execution_mode=identity[0], records=[plan_record])
-    assert runtime_coverage(plan, frame, "Stacking/Dashboard_Plans/p.plan_meta.json", observations.path).status.tolist() == ["completed"]
+    plan_record = dict(
+        cache_family=record["cache_family"], experiment_run=int(record["experiment_run"]), cache_identity=identity
+    )
+    plan = dict(
+        schema_version=1,
+        plan_kind="runtime_stacking_plan",
+        cache_family=record["cache_family"],
+        experiment_run=int(record["experiment_run"]),
+        execution_mode=identity[0],
+        records=[plan_record],
+    )
+    assert runtime_coverage(
+        plan, frame, "Stacking/Dashboard_Plans/p.plan_meta.json", observations.path
+    ).status.tolist() == ["completed"]
     assert normalize_hardware("CPU | Cores: 12 | RAM: 62 GB | OS: Linux")["cores"] == 12
     assert {row['experiment_run'] for row in rows} == {'1', '2', '7'}
     assert len(read_csv(root / 'Across_Runs' / 'Run_Metrics.csv')) == 3
     assert len(read_csv(root / 'Across_Runs' / 'Run_Deltas.csv')) == 2
     pairs = read_csv(root / 'Augmentation' / 'Matched_Pairs.csv')
     assert {r['experiment_run'] for r in pairs} == {'1', '7'}
-    assert all(float(r['delta_weighted_f1_score']) == pytest.approx(.1) for r in pairs)
+    assert all(float(r['delta_weighted_f1_score']) == pytest.approx(0.1) for r in pairs)
     sources = read_csv(root / 'Coverage' / 'Sources.csv')
     assert any(r['status'] == 'invalid' for r in sources)
     manifest = read_csv(root / 'Manifest.csv')

@@ -22,10 +22,14 @@ def calculate_generated_count_from_ratio(original_count, ratio, *, _runtime):
 
     if not 0.0 <= ratio_float <= 1.0:  # Preserve percentage-mode semantics.
         raise ValueError("Percentage generation ratios must be within [0.0, 1.0]")  # Refuse unsupported ratios.
-    return int(_runtime.math.floor(original_count_int * ratio_float))  # Allocate the requested share without inventing samples for zero ratios.
+    return int(
+        _runtime.math.floor(original_count_int * ratio_float)
+    )  # Allocate the requested share without inventing samples for zero ratios.
 
 
-def distribute_generated_counts_by_ratio(class_distribution, total_preprocessed, target_n, small_class_threshold, small_class_min_samples, *, _runtime):
+def distribute_generated_counts_by_ratio(
+    class_distribution, total_preprocessed, target_n, small_class_threshold, small_class_min_samples, *, _runtime
+):
     """
     Allocate deterministic per-class synthetic counts that sum to the target.
 
@@ -39,16 +43,22 @@ def distribute_generated_counts_by_ratio(class_distribution, total_preprocessed,
 
     target_n_int = max(0, int(target_n))  # Normalize target count to a non-negative integer
     total_preprocessed_int = max(1, int(total_preprocessed))  # Normalize denominator for proportional allocation
-    class_items = [(label, max(0, int(count))) for label, count in class_distribution.items()]  # Normalize class counts for deterministic allocation
+    class_items = [
+        (label, max(0, int(count))) for label, count in class_distribution.items()
+    ]  # Normalize class counts for deterministic allocation
 
     if target_n_int == 0 or not class_items:  # Return zero allocation when no samples can be produced
         return {label: 0 for label, _count in class_items}  # Preserve labels while assigning zero synthetic rows
 
     base_counts = {label: 0 for label, _count in class_items}  # Initialize exact per-class allocation
-    small_labels = [label for label, count in class_items if count < small_class_threshold]  # Identify classes eligible for a small-class floor
+    small_labels = [
+        label for label, count in class_items if count < small_class_threshold
+    ]  # Identify classes eligible for a small-class floor
     minimum_total = len(small_labels) * max(0, int(small_class_min_samples))  # Compute total floor demand
 
-    if small_labels and 0 < minimum_total <= target_n_int:  # Apply small-class floors only when the requested target can support them
+    if (
+        small_labels and 0 < minimum_total <= target_n_int
+    ):  # Apply small-class floors only when the requested target can support them
         for label in small_labels:  # Iterate over eligible small classes
             base_counts[label] = max(0, int(small_class_min_samples))  # Assign the configured small-class floor
 
@@ -57,12 +67,18 @@ def distribute_generated_counts_by_ratio(class_distribution, total_preprocessed,
     if remaining <= 0:  # Return floor allocation when it exactly consumes the target
         return base_counts  # Preserve exact target total after feasible floors
 
-    raw_targets = {label: (count / total_preprocessed_int) * target_n_int for label, count in class_items}  # Compute proportional target shares
-    residual_weights = {label: max(0.0, raw_targets[label] - base_counts[label]) for label, _count in class_items}  # Compute allocation weights after floors
+    raw_targets = {
+        label: (count / total_preprocessed_int) * target_n_int for label, count in class_items
+    }  # Compute proportional target shares
+    residual_weights = {
+        label: max(0.0, raw_targets[label] - base_counts[label]) for label, _count in class_items
+    }  # Compute allocation weights after floors
     residual_weight_total = sum(residual_weights.values())  # Sum residual weights for proportional allocation
 
     if residual_weight_total <= 0.0:  # Fallback when floors exceed proportional raw shares
-        residual_weights = {label: float(count) for label, count in class_items}  # Use source class counts as fallback weights
+        residual_weights = {
+            label: float(count) for label, count in class_items
+        }  # Use source class counts as fallback weights
         residual_weight_total = sum(residual_weights.values())  # Recompute fallback weight total
 
     if residual_weight_total <= 0.0:  # Handle degenerate all-zero class counts
@@ -78,10 +94,14 @@ def distribute_generated_counts_by_ratio(class_distribution, total_preprocessed,
         floor_remaining = int(_runtime.math.floor(raw_remaining))  # Round residual allocation down deterministically
         base_counts[label] += floor_remaining  # Add integer residual allocation to class total
         allocated_remaining += floor_remaining  # Accumulate allocated residual rows
-        fractional_parts.append((raw_remaining - floor_remaining, str(label), label))  # Store fractional part with stable tie-breaker
+        fractional_parts.append(
+            (raw_remaining - floor_remaining, str(label), label)
+        )  # Store fractional part with stable tie-breaker
 
     rows_left = remaining - allocated_remaining  # Compute rows left after floor allocation
-    fractional_parts.sort(key=lambda item: (-item[0], item[1]))  # Sort by largest remainder and stable label representation
+    fractional_parts.sort(
+        key=lambda item: (-item[0], item[1])
+    )  # Sort by largest remainder and stable label representation
 
     for index in range(rows_left):  # Distribute remaining rows by largest fractional remainder
         label = fractional_parts[index % len(fractional_parts)][2]  # Select class label for the remaining row
@@ -135,12 +155,18 @@ def compute_expected_samples_for_percentage(percent, args, config=None, *, _runt
         if class_dist is None:  # If still undetermined
             return None  # Cannot compute expected value safely
 
-        if getattr(args, "label", None) is not None:  # Respect an explicitly requested class during expected-count planning.
+        if (
+            getattr(args, "label", None) is not None
+        ):  # Respect an explicitly requested class during expected-count planning.
             requested_label = int(args.label)  # Normalize selected class identity.
             if requested_label not in class_dist:  # Reject a missing selected class.
                 return None  # Avoid accepting an unrelated output as complete.
-            return _runtime.calculate_generated_count_from_ratio(int(class_dist[requested_label]), percent)  # Use only the selected preprocessed class.
-        return sum(_runtime.calculate_generated_count_from_ratio(int(count), percent) for count in class_dist.values())  # Match the production per-class allocation exactly.
+            return _runtime.calculate_generated_count_from_ratio(
+                int(class_dist[requested_label]), percent
+            )  # Use only the selected preprocessed class.
+        return sum(
+            _runtime.calculate_generated_count_from_ratio(int(count), percent) for count in class_dist.values()
+        )  # Match the production per-class allocation exactly.
 
     except Exception as e:
         print(str(e))
@@ -159,9 +185,11 @@ def resolve_expected_sample_count(args, config, *, _runtime):
 
     try:  # Safely resolve requested n_samples
         requested = _runtime.safe_float(
-            getattr(args, "n_samples", None)
-            if getattr(args, "n_samples", None) is not None
-            else config.get("generation", {}).get("n_samples", 1.0),
+            (
+                getattr(args, "n_samples", None)
+                if getattr(args, "n_samples", None) is not None
+                else config.get("generation", {}).get("n_samples", 1.0)
+            ),
             config.get("generation", {}).get("n_samples", 1.0),
         )  # Resolve requested n_samples safely
     except Exception:  # Fallback on resolution failure
@@ -189,28 +217,51 @@ def compute_generation_counts_and_labels(args, config, class_distribution, label
     :return: Tuple of (n_per_class, labels, n).
     """
 
-    small_class_threshold = int(config.get("generation", {}).get("small_class_threshold", 100))  # noqa: F841 - preserve legacy configuration coercion
-    small_class_min_samples = int(config.get("generation", {}).get("small_class_min_samples", 10))  # noqa: F841 - preserve legacy configuration coercion
+    int(
+        config.get("generation", {}).get("small_class_threshold", 100)
+    )  # noqa: F841 - preserve legacy configuration coercion
+    int(
+        config.get("generation", {}).get("small_class_min_samples", 10)
+    )  # noqa: F841 - preserve legacy configuration coercion
     n_per_class = None  # Initialize per-class count dictionary
-    args._last_selected_original_preprocessed_num_samples = None  # Reset the percentage denominator before choosing the generation classes.
+    args._last_selected_original_preprocessed_num_samples = (
+        None  # Reset the percentage denominator before choosing the generation classes.
+    )
     if args.n_samples <= 1.0:  # Percentage mode: generate percentage of original dataset size (1.0 == 100%)
         if class_distribution is None:  # If class distribution not available
             raise RuntimeError(
                 "Percentage-based generation requires class_distribution in checkpoint or --csv_path to calculate it."
             )  # Raise error when class distribution missing
 
-        total_preprocessed = int(sum(class_distribution.values()))  # Define the actual usable source population after GAN preprocessing.
-        args._last_original_preprocessed_num_samples = total_preprocessed  # Persist the correct source denominator for generated_ratio and output metadata.
+        total_preprocessed = int(
+            sum(class_distribution.values())
+        )  # Define the actual usable source population after GAN preprocessing.
+        args._last_original_preprocessed_num_samples = (
+            total_preprocessed  # Persist the correct source denominator for generated_ratio and output metadata.
+        )
         if args.label is not None:  # Keep percentage generation class-specific when one class is selected.
             if args.label not in class_distribution:  # Verify the requested encoded class exists.
-                raise ValueError(f"Label {args.label} not found in training data class distribution")  # Refuse missing conditioning labels.
-            selected_counts = {args.label: class_distribution[args.label]}  # Restrict the source denominator to the chosen class.
+                raise ValueError(
+                    f"Label {args.label} not found in training data class distribution"
+                )  # Refuse missing conditioning labels.
+            selected_counts = {
+                args.label: class_distribution[args.label]
+            }  # Restrict the source denominator to the chosen class.
         else:  # Generate the requested ratio independently for every available class.
             selected_counts = class_distribution  # Preserve the generator checkpoint's class distribution.
-        args._last_selected_original_preprocessed_num_samples = int(sum(selected_counts.values()))  # Preserve the selected usable population as the notification denominator.
-        n_per_class = {label: _runtime.calculate_generated_count_from_ratio(int(count), args.n_samples) for label, count in selected_counts.items()}  # Apply the requested ratio to each preprocessed class independently.
+        args._last_selected_original_preprocessed_num_samples = int(
+            sum(selected_counts.values())
+        )  # Preserve the selected usable population as the notification denominator.
+        n_per_class = {
+            label: _runtime.calculate_generated_count_from_ratio(int(count), args.n_samples)
+            for label, count in selected_counts.items()
+        }  # Apply the requested ratio to each preprocessed class independently.
         target_n = sum(n_per_class.values())  # Resolve exact total after deterministic per-class rounding.
-        print(f"{_runtime.BackgroundColors.CYAN}Generating {args.n_samples*100:.1f}% per original preprocessed class ({target_n} of {sum(int(count) for count in selected_counts.values())} usable source rows){_runtime.Style.RESET_ALL}")  # Report per-class rather than raw-file ratio semantics.
+        print(
+            f"{_runtime.BackgroundColors.CYAN}Generating {args.n_samples*100:.1f}% per original preprocessed class"
+            f" ({target_n} of {sum(int(count) for count in selected_counts.values())} usable source"
+            f" rows){_runtime.Style.RESET_ALL}"
+        )  # Report per-class rather than raw-file ratio semantics.
 
         labels = []  # List to build label array
         for label, count in n_per_class.items():  # For each class
@@ -218,15 +269,24 @@ def compute_generation_counts_and_labels(args, config, class_distribution, label
         labels = _runtime.np.array(labels, dtype=_runtime.np.int64)  # Convert to numpy int64 array
         n = len(labels)  # Total number of samples equals target_n
 
-        print(f"{_runtime.BackgroundColors.GREEN}Total samples to generate: {_runtime.BackgroundColors.CYAN}{n}{_runtime.Style.RESET_ALL}")  # Print total sample count
+        print(
+            f"{_runtime.BackgroundColors.GREEN}Total samples to generate:"
+            f" {_runtime.BackgroundColors.CYAN}{n}{_runtime.Style.RESET_ALL}"
+        )  # Print total sample count
         for label, count in n_per_class.items():  # Print per-class breakdown
             class_name = label_encoder.inverse_transform([label])[0]  # Get human-readable class name
-            print(f"{_runtime.BackgroundColors.GREEN}  - Class '{class_name}': {_runtime.BackgroundColors.CYAN}{count}{_runtime.BackgroundColors.GREEN} samples{_runtime.Style.RESET_ALL}")  # Print per-class count
+            print(
+                f"{_runtime.BackgroundColors.GREEN}  - Class '{class_name}':"
+                f" {_runtime.BackgroundColors.CYAN}{count}{_runtime.BackgroundColors.GREEN}"
+                f" samples{_runtime.Style.RESET_ALL}"
+            )  # Print per-class count
     else:  # Absolute count mode: generate exact number of samples
         n = int(args.n_samples)  # Convert to integer
         print(f"{_runtime.BackgroundColors.CYAN}Generating {n} samples (absolute count){_runtime.Style.RESET_ALL}")
         if args.label is not None:  # If a specific label is requested
             labels = _runtime.np.array([args.label] * n, dtype=_runtime.np.int64)  # Create array of repeated label
         else:  # No specific label, sample uniformly across all classes
-            labels = _runtime.np.random.randint(0, n_classes, size=(n,), dtype=_runtime.np.int64)  # Sample labels uniformly
+            labels = _runtime.np.random.randint(
+                0, n_classes, size=(n,), dtype=_runtime.np.int64
+            )  # Sample labels uniformly
     return (n_per_class, labels, n)  # Return per-class counts, label array, and total count

@@ -68,9 +68,7 @@ def test_complete_observation_snapshot_cache_isolated(monkeypatch):
     snapshot._cached_canonical_bytes.cache_clear()
     first = snapshot.complete_observation_frame(content, "Observations.csv")
     first.loc[0, "dataset"] = "changed"
-    assert snapshot.complete_observation_frame(
-        content, "Observations.csv"
-    ).dataset.tolist() == ["D"]
+    assert snapshot.complete_observation_frame(content, "Observations.csv").dataset.tolist() == ["D"]
     assert snapshot._cached_canonical_bytes.cache_info().hits == 1
     monkeypatch.setattr(snapshot, "MAX_OBSERVATIONS", 1)
     snapshot._cached_canonical_bytes.cache_clear()
@@ -78,9 +76,7 @@ def test_complete_observation_snapshot_cache_isolated(monkeypatch):
     import pytest
 
     with pytest.raises(ValueError, match="row budget"):
-        snapshot.complete_observation_frame(
-            stream.getvalue().encode(), "Observations.csv"
-        )
+        snapshot.complete_observation_frame(stream.getvalue().encode(), "Observations.csv")
 
 
 def test_native_automl_export_through_discovery(tmp_path):
@@ -103,9 +99,7 @@ def test_native_automl_export_through_discovery(tmp_path):
         Path=Path,
         os=os,
         pd=pd,
-        generate_csv_and_image=lambda frame, path, **kwargs: frame.to_csv(
-            path, index=False
-        ),
+        generate_csv_and_image=lambda frame, path, **kwargs: frame.to_csv(path, index=False),
         BackgroundColors=SimpleNamespace(GREEN="", RED="", YELLOW="", CYAN=""),
         Style=SimpleNamespace(RESET_ALL=""),
     )
@@ -117,9 +111,7 @@ def test_native_automl_export_through_discovery(tmp_path):
             duration=timedelta(seconds=2),
             params={"model_name": "RF"},
         )
-        for i, (value, state) in enumerate(
-            [(0.7, "COMPLETE"), (0.8, "COMPLETE"), (None, "FAIL")]
-        )
+        for i, (value, state) in enumerate([(0.7, "COMPLETE"), (0.8, "COMPLETE"), (None, "FAIL")])
     ]
     export_automl_search_history(
         SimpleNamespace(trials=trials),
@@ -175,9 +167,7 @@ def test_parallel_coordinates_reject_excessive_cardinality():
 
     from Dashboards.research.parallel import parallel_dimensions
 
-    frame = pd.DataFrame(
-        {"param: depth": [str(i) for i in range(51)], "f1_score": [0.5] * 51}
-    )
+    frame = pd.DataFrame({"param: depth": [str(i) for i in range(51)], "f1_score": [0.5] * 51})
     with pytest.raises(ValueError, match="Too many parameter levels"):
         parallel_dimensions(frame)
 
@@ -200,9 +190,7 @@ def test_explicit_ranking_variability_and_size():
     )
     b = a.assign(extra_trees_importance=[0.6, 0.4])
     result = importance_stability({"a": a, "b": b})
-    assert result[0].frame.set_index("feature_name").loc["a", "mean"] == pytest.approx(
-        0.7
-    )
+    assert result[0].frame.set_index("feature_name").loc["a", "mean"] == pytest.approx(0.7)
     assert result[2].frame.spearman.iloc[0] == pytest.approx(1)
     with pytest.raises(ValueError, match="universes"):
         importance_stability({"a": a, "b": b.assign(feature_name=["a", "c"])})
@@ -240,9 +228,7 @@ def test_coordinator_journal_uses_native_task_and_cache_identity(tmp_path):
     import json
     from utils.stacking.coordinator_journal import CoordinatorJournal
 
-    cache = (
-        tmp_path / "Stacking/Cache_Results" / "D-Stacking_Classifiers_Results_Run_1.csv"
-    )
+    cache = tmp_path / "Stacking/Cache_Results" / "D-Stacking_Classifiers_Results_Run_1.csv"
     cache.parent.mkdir(parents=True)
     identity = [
         "combined_files",
@@ -275,15 +261,10 @@ def test_coordinator_journal_uses_native_task_and_cache_identity(tmp_path):
     }
     journal = CoordinatorJournal(runtime, payload, {1: task}, "execution")
     assert journal.record_status({"status": "running", "global_id": 1, "pid": 123})
-    assert journal.record_status(
-        {"status": "progress", "global_id": 1, "event": "computed", "pid": 123}
-    )
+    assert journal.record_status({"status": "progress", "global_id": 1, "event": "computed", "pid": 123})
     assert not journal.record_status({"status": "training_eta", "global_id": 1})
     events = sorted(
-        (
-            json.loads(path.read_text())
-            for path in tmp_path.rglob("*.lifecycle_meta.json")
-        ),
+        (json.loads(path.read_text()) for path in tmp_path.rglob("*.lifecycle_meta.json")),
         key=lambda row: row["sequence"],
     )
     assert [row["state"] for row in events] == ["dequeued", "computed"]
@@ -351,9 +332,7 @@ def test_conversion_source_and_tabular_integrity(tmp_path):
         target,
         source_metadata=metadata,
     )
-    event = json.loads((tmp_path / "output.txt.conversion_meta.json").read_text())[
-        "conversion_events"
-    ][0]
+    event = json.loads((tmp_path / "output.txt.conversion_meta.json").read_text())["conversion_events"][0]
     assert event["output_verification"] == "txt_verified"
     assert event["source_size_bytes"] == source.stat().st_size
     assert event["rows_preserved_after_cleaning"]
@@ -491,16 +470,13 @@ def test_publication_bundle_hashes_exact_analytical_rows():
     from Dashboards.research.exports import publication_bundle
     from Dashboards.research.contracts import Analysis
 
-    payload = publication_bundle(
-        Analysis("Test", pd.DataFrame({"x": [1, 2]})), "source.csv"
-    )
+    payload = publication_bundle(Analysis("Test", pd.DataFrame({"x": [1, 2]})), "source.csv")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
         assert manifest["analytical_rows"] == 2
         assert manifest["source_context"] == "source.csv"
         assert all(
-            hashlib.sha256(archive.read(name)).hexdigest() == digest
-            for name, digest in manifest["files"].items()
+            hashlib.sha256(archive.read(name)).hexdigest() == digest for name, digest in manifest["files"].items()
         )
 
 
@@ -569,10 +545,7 @@ def test_bounded_synthetic_output_and_fresh_evaluation_observations(tmp_path):
             "n_samples_test": 10,
         },
     )
-    records = [
-        json.loads(path.read_text())
-        for path in tmp_path.rglob("*.synthetic_*_meta.json")
-    ]
+    records = [json.loads(path.read_text()) for path in tmp_path.rglob("*.synthetic_*_meta.json")]
     assert len(records) == 2 and records[0]["source"] == records[1]["source"]
     source.write_text("changed")
     assert stable_source_observation(snapshot, [source]) is None
@@ -612,9 +585,7 @@ def test_synthetic_utility_joins_digest_not_filename():
         == []
     )
     with pytest.raises(ValueError, match="ambiguous"):
-        utility_analyses(
-            {"a": quality, "b": {**quality, "event_id": "q2"}}, {"e": result}
-        )
+        utility_analyses({"a": quality, "b": {**quality, "event_id": "q2"}}, {"e": result})
 
 
 def test_ga_evolution_preserves_generation_events():
@@ -640,9 +611,7 @@ def test_ga_evolution_preserves_generation_events():
             },
         ],
     }
-    result = generation_evolution(
-        {"one": raw, "two": {**raw, "generation": 2, "event_id": "e2"}}
-    )
+    result = generation_evolution({"one": raw, "two": {**raw, "generation": 2, "event_id": "e2"}})
     assert result[0].frame.generation.tolist() == [1, 2]
     assert result[1].frame.selected_fraction.tolist() == [1.0, 0.5, 1.0, 0.5]
 
@@ -783,13 +752,9 @@ def test_publication_bundle_neutralizes_spreadsheet_formulas():
     from Dashboards.research.contracts import Analysis
     from Dashboards.research.exports import publication_bundle
 
-    payload = publication_bundle(
-        Analysis("T", pd.DataFrame({"text": ["=2+2", "normal"]})), "test"
-    )
+    payload = publication_bundle(Analysis("T", pd.DataFrame({"text": ["=2+2", "normal"]})), "test")
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-        rows = list(
-            csv.reader(io.StringIO(archive.read("analysis.csv").decode("utf-8-sig")))
-        )
+        rows = list(csv.reader(io.StringIO(archive.read("analysis.csv").decode("utf-8-sig"))))
         assert rows == [["text"], ["'=2+2"], ["normal"]]
 
 

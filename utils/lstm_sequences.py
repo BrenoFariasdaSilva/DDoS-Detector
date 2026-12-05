@@ -1,9 +1,11 @@
 """
 Build verified partition-local sequence windows for LSTM inputs.
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -19,7 +21,16 @@ class LSTMSequenceMetadataError(ValueError):
     """Raised when row metadata is insufficient for safe LSTM windowing."""
 
 
-def build_lstm_sequence_windows(features: Any, labels: Any, row_metadata: pd.DataFrame, sequence_length: int, sequence_stride: int = 1, minimum_group_length: Optional[int] = None, label_strategy: str = "final_timestep", mixed_label_window_policy: str = "keep") -> tuple[np.ndarray, np.ndarray, dict]:
+def build_lstm_sequence_windows(
+    features: Any,
+    labels: Any,
+    row_metadata: pd.DataFrame,
+    sequence_length: int,
+    sequence_stride: int = 1,
+    minimum_group_length: Optional[int] = None,
+    label_strategy: str = "final_timestep",
+    mixed_label_window_policy: str = "keep",
+) -> tuple[np.ndarray, np.ndarray, dict]:
     """
     Convert one already-split partition into source-local chronological windows.
 
@@ -66,13 +77,15 @@ def build_lstm_sequence_windows(features: Any, labels: Any, row_metadata: pd.Dat
     discarded_prefix_rows = 0
 
     for _, group in metadata.groupby("source_file", sort=False):
-        ordered_positions = group.sort_values("row_order", kind="mergesort")["partition_position"].to_numpy(dtype=np.int64)
+        ordered_positions = group.sort_values("row_order", kind="mergesort")["partition_position"].to_numpy(
+            dtype=np.int64
+        )
         if ordered_positions.shape[0] < min_group:
             skipped_groups += 1
             discarded_prefix_rows += int(ordered_positions.shape[0])
             continue
         for start in range(0, ordered_positions.shape[0] - seq_len + 1, stride):
-            window_positions = ordered_positions[start:start + seq_len]
+            window_positions = ordered_positions[start : start + seq_len]
             window_labels = y[window_positions]
             if not np.all(window_labels == window_labels[-1]):
                 mixed_windows += 1
@@ -84,7 +97,9 @@ def build_lstm_sequence_windows(features: Any, labels: Any, row_metadata: pd.Dat
             sequence_labels.append(window_labels[-1])
 
     if not sequences:
-        raise LSTMSequenceMetadataError("LSTM sequence builder produced no windows; check source grouping and sequence_length")
+        raise LSTMSequenceMetadataError(
+            "LSTM sequence builder produced no windows; check source grouping and sequence_length"
+        )
 
     sequence_features = np.asarray(sequences, dtype=X.dtype)
     sequence_targets = np.asarray(sequence_labels, dtype=y.dtype)

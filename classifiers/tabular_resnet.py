@@ -36,11 +36,15 @@ def from_stacking_config(config: dict[str, Any]) -> TabularResNetClassifier:
 
 
 def from_automl_params(
-    clean_params: dict[str, Any], config: dict[str, Any],
-    automl_random_state: int, n_jobs: int,
+    clean_params: dict[str, Any],
+    config: dict[str, Any],
+    automl_random_state: int,
+    n_jobs: int,
 ):
     """Construct this AutoML trial with the established workflow defaults."""
-    resnet_defaults = dict(config.get("models", {}).get("tabular_resnet", {}))  # Copy configured Tabular ResNet defaults
+    resnet_defaults = dict(
+        config.get("models", {}).get("tabular_resnet", {})
+    )  # Copy configured Tabular ResNet defaults
     resnet_defaults.pop("search_space", None)  # Remove search metadata before estimator construction
     resnet_defaults.update(clean_params)  # Apply bounded trial parameters over configured defaults
     resnet_defaults["random_state"] = automl_random_state  # Use the active deterministic AutoML seed

@@ -14,7 +14,9 @@ import training_progress
 
 def all_enabled_config():
     config = stacking.get_default_config()
-    config["stacking"]["enabled_classifiers"] = list(stacking.load_config_file("config.yaml")["stacking"]["enabled_classifiers"])
+    config["stacking"]["enabled_classifiers"] = list(
+        stacking.load_config_file("config.yaml")["stacking"]["enabled_classifiers"]
+    )
     config["evaluation"]["n_jobs"] = 1
     return config
 
@@ -30,7 +32,9 @@ class ClassifierETAAuditTests(unittest.TestCase):
         for name in stacking.get_automl_search_spaces(self.config):
             if name not in models:
                 models[name] = stacking.create_model_from_params(name, {}, self.config)
-        models["StackingClassifier"] = stacking.build_evaluation_stacking_model({"KNN": models["KNN"], "Decision Tree": models["Decision Tree"]}, self.config)
+        models["StackingClassifier"] = stacking.build_evaluation_stacking_model(
+            {"KNN": models["KNN"], "Decision Tree": models["Decision Tree"]}, self.config
+        )
         return models
 
     def test_every_supported_classifier_has_eta_classification(self):
@@ -48,7 +52,15 @@ class ClassifierETAAuditTests(unittest.TestCase):
 
     def test_eta_calculator_edges(self):
         output = io.StringIO()
-        progress = training_progress.TrainingProgress("PCA Components", "XGBoost", lambda seconds: f"{int(seconds)}s", output_stream=output, total_units=4, unit_label="Round", report_interval_seconds=10.0)
+        progress = training_progress.TrainingProgress(
+            "PCA Components",
+            "XGBoost",
+            lambda seconds: f"{int(seconds)}s",
+            output_stream=output,
+            total_units=4,
+            unit_label="Round",
+            report_interval_seconds=10.0,
+        )
         with unittest.mock.patch.object(training_progress.time, "monotonic", side_effect=[100.0, 110.0, 120.0, 130.0]):
             with progress:
                 progress.report_unit(0)
@@ -79,7 +91,9 @@ class ClassifierETAAuditTests(unittest.TestCase):
                 observed.set_params(**({"n_estimators": 3} if "n_estimators" in observed.get_params() else {}))
                 baseline.fit(self.X, self.y)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    stacking.fit_classifier_with_progress(observed, self.X, self.y, "Full Features", name, config=config)
+                    stacking.fit_classifier_with_progress(
+                        observed, self.X, self.y, "Full Features", name, config=config
+                    )
                 prediction_input = self.X
 
                 if name == "LightGBM":

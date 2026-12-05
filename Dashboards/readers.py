@@ -131,7 +131,7 @@ def parse_table(
 
     header = validated_header(reader, allow_feature_index=allow_feature_index)
 
-    rows = []
+    rows: list[tuple[str, ...]] = []
     truncated = False
 
     for row in reader:
@@ -156,18 +156,10 @@ def is_top_features_report(relative: str) -> bool:
     directories = {part.casefold() for part in path.parts[:-1]}
     prefix, marker, run = path.name.casefold().rpartition("_top_features_run_")
 
-    return bool(
-        "stacking" in directories
-        and prefix
-        and marker
-        and run.endswith(".csv")
-        and run[:-4].isdigit()
-    )
+    return bool("stacking" in directories and prefix and marker and run.endswith(".csv") and run[:-4].isdigit())
 
 
-def parse_artifact_table(
-    content: bytes, relative: str, *, max_rows: int = MAX_ROWS
-) -> Table:
+def parse_artifact_table(content: bytes, relative: str, *, max_rows: int = MAX_ROWS) -> Table:
     """Parse a persisted CSV using its explicitly supported schema."""
     return parse_table(
         content,
@@ -202,9 +194,6 @@ def json_records(value: Any) -> list[dict]:
         if arrays and len(lengths) == 1:
             count = min(next(iter(lengths)), MAX_ROWS)
 
-            return [
-                {key: item[index] for key, item in arrays.items()}
-                for index in range(count)
-            ]
+            return [{key: item[index] for key, item in arrays.items()} for index in range(count)]
 
     return []

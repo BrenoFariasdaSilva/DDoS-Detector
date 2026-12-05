@@ -3,6 +3,7 @@
 Logger ownership, creation options and background monitor lifecycle remain
 with entry points. No logging or Telegram side effects occur on import.
 """
+
 from __future__ import annotations
 
 import os
@@ -11,8 +12,9 @@ from pathlib import Path
 from typing import Any
 
 
-def emit_verbose(verbose: Any, true_string: Any, false_string: Any, output: Callable[..., Any], *,
-                 truthy_messages: bool = False) -> None:
+def emit_verbose(
+    verbose: Any, true_string: Any, false_string: Any, output: Callable[..., Any], *, truthy_messages: bool = False
+) -> None:
     """Emit the selected message, preserving the legacy RFE truthiness policy."""
     if truthy_messages:
         if verbose:

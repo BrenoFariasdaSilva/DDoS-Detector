@@ -22,9 +22,7 @@ def projected_page(content, relative, columns, page=1, page_size=1000):
     ):
         raise ArtifactError("Invalid projected page request")
     reader = csv.reader(io.StringIO(content.decode("utf-8-sig")), strict=True)
-    header = validated_header(
-        reader, allow_feature_index=is_top_features_report(relative)
-    )
+    header = validated_header(reader, allow_feature_index=is_top_features_report(relative))
     if not set(columns).issubset(header):
         raise ArtifactError("Unknown projected column")
     positions = [header.index(column) for column in columns]

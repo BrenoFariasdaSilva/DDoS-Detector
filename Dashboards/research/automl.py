@@ -37,9 +37,7 @@ def automl_analyses(frame, raw=None):
     records = []
     for identity, config in configs:
         learners = config.get("base_learners")
-        if isinstance(learners, list) and all(
-            isinstance(name, str) for name in learners
-        ):
+        if isinstance(learners, list) and all(isinstance(name, str) for name in learners):
             records.extend(
                 {
                     "observation": identity,

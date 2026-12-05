@@ -33,9 +33,7 @@ def repeated_pareto_analyses(frame, raw=None):
             if len(paired) < 2:
                 continue
             runs = tuple(sorted(run for run, _, _ in paired))
-            summary = calculate_metric_statistics(
-                [(run, score) for run, _, score in paired], "higher"
-            )
+            summary = calculate_metric_statistics([(run, score) for run, _, score in paired], "higher")
             cohorts[(scope[1:], runs)].append(
                 {
                     "configuration": row["cache_identity"],
@@ -59,7 +57,8 @@ def repeated_pareto_analyses(frame, raw=None):
                     "mean_quality",
                     "scatter",
                     "pareto_optimal",
-                    "Identical observed run coverage; confidence intervals do not establish dominance under uncertainty.",
+                    "Identical observed run coverage; confidence intervals do not establish dominance under"
+                    " uncertainty.",
                 )
             )
     return output
