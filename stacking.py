@@ -2489,6 +2489,7 @@ def merge_configs(defaults, file_config, cli_args):
             config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
                 config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
             )  # Parse allowlist rules once before datasets load.
+            resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
             return config  # Return merged config
 
         cli_config.apply_execution_overrides(config, cli_args)
@@ -2541,6 +2542,7 @@ def merge_configs(defaults, file_config, cli_args):
         config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
             config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
         )  # Parse allowlist rules once before datasets load.
+        resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
         return config  # Return final merged configuration
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs

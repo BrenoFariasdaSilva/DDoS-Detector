@@ -7,6 +7,14 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+CLI_POLICY_FIELDS = {
+    'auto_restart_on_oom': 'enabled',
+    'oom_max_restart_attempts': 'max_restart_attempts',
+    'oom_restart_delay': 'restart_delay_seconds',
+    'oom_restart_backoff_factor': 'backoff_factor',
+    'oom_restart_max_delay': 'max_restart_delay_seconds',
+}
+
 
 @dataclass(frozen=True)
 class RestartPolicy:
@@ -53,35 +61,55 @@ def resolve_restart_policy(config: dict, script: str, cli: argparse.Namespace | 
     specific = script_config.get('oom_recovery', {})
     if not isinstance(shared, dict) or not isinstance(specific, dict):
         raise ValueError('OOM recovery sections must be mappings')
-    values: dict[str, Any] = {**shared, **specific}
+    values: dict[str, Any] = dict(shared)
     if script == 'stacking' and 'auto_restart_on_oom' in script_config:
         values['enabled'] = script_config['auto_restart_on_oom']
     if script == 'stacking' and 'oom_max_restart_attempts' in script_config:
         values['max_restart_attempts'] = script_config['oom_max_restart_attempts']
+    values.update(specific)
     if cli is not None:
-        overrides = {
-            'auto_restart_on_oom': 'enabled',
-            'oom_max_restart_attempts': 'max_restart_attempts',
-            'oom_restart_delay': 'restart_delay_seconds',
-            'oom_restart_backoff_factor': 'backoff_factor',
-            'oom_restart_max_delay': 'max_restart_delay_seconds',
-        }
         values.update(
             {
                 target: getattr(cli, source)
-                for source, target in overrides.items()
+                for source, target in CLI_POLICY_FIELDS.items()
                 if getattr(cli, source, None) is not None
             }
         )
     return RestartPolicy(**values)
 
 
+def apply_oom_cli_overrides(config: dict, script: str, cli: argparse.Namespace) -> None:
+    """Persist explicit CLI choices for a script's existing config pipeline."""
+    overrides = {
+        target: getattr(cli, source)
+        for source, target in CLI_POLICY_FIELDS.items()
+        if getattr(cli, source, None) is not None
+    }
+    if overrides:
+        script_config = config.setdefault(script, {})
+        script_config.setdefault('oom_recovery', {}).update(overrides)
+        if script == 'stacking' and 'enabled' in overrides:
+            script_config['auto_restart_on_oom'] = overrides['enabled']
+
+
 def add_oom_recovery_arguments(parser: argparse.ArgumentParser) -> None:
     """Register the same optional recovery controls on script parsers."""
     enabled = parser.add_mutually_exclusive_group()
-    enabled.add_argument('--auto-restart-on-oom', action='store_true', dest='auto_restart_on_oom', default=None)
-    enabled.add_argument('--no-auto-restart-on-oom', action='store_false', dest='auto_restart_on_oom', default=None)
-    parser.add_argument('--oom-max-restart-attempts', type=int)
-    parser.add_argument('--oom-restart-delay', type=float)
-    parser.add_argument('--oom-restart-backoff-factor', type=float)
-    parser.add_argument('--oom-restart-max-delay', type=float)
+    enabled.add_argument(
+        '--auto-restart-on-oom',
+        action='store_true',
+        dest='auto_restart_on_oom',
+        default=None,
+        help='Enable automatic recovery after confirmed OOM',
+    )
+    enabled.add_argument(
+        '--no-auto-restart-on-oom',
+        action='store_false',
+        dest='auto_restart_on_oom',
+        default=None,
+        help='Disable automatic OOM recovery',
+    )
+    parser.add_argument('--oom-max-restart-attempts', type=int, help='Maximum automatic OOM restarts')
+    parser.add_argument('--oom-restart-delay', type=float, help='Initial restart delay in seconds')
+    parser.add_argument('--oom-restart-backoff-factor', type=float, help='Multiplier for successive restart delays')
+    parser.add_argument('--oom-restart-max-delay', type=float, help='Maximum restart delay in seconds')
