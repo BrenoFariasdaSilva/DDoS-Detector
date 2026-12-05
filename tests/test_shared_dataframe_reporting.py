@@ -49,6 +49,13 @@ def test_optional_render(rows, enabled, count):
         warn.assert_called_once_with(failure)
 
 
+def test_optional_render_propagates_allocation_failure():
+    warn = Mock()
+    with pytest.raises(MemoryError, match='image allocation'):
+        report.maybe_render([1], True, Mock(side_effect=MemoryError('image allocation')), warn)
+    warn.assert_not_called()
+
+
 @pytest.mark.parametrize('options', [{}, {'encoding': 'utf-8', 'quoting': 1}])
 @pytest.mark.parametrize('rows', [0, 2, 100, 101])
 def test_shared_csv_and_image_preserve_exact_serialization(tmp_path, options, rows):

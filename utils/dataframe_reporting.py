@@ -72,6 +72,10 @@ def maybe_render(frame: Any, visualizable: Any, render: Callable[[], Any], warn:
         try:
             render()
         except Exception as error:
+            from utils.oom_supervisor import is_memory_exhaustion
+
+            if is_memory_exhaustion(error):
+                raise
             warn(error)
 
 
