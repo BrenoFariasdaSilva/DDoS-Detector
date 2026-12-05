@@ -1,9 +1,9 @@
 name: GA execution regression
 on:
   push:
-    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py', 'tests/test_ga_performance.py', 'tests/test_ga_execution.py', 'Scripts/benchmark_ga_execution.py', 'requirements.txt', '.github/workflows/ga-execution.yml']
+    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py', 'utils/ga_legacy_raw_v3.json.gz', 'tests/test_ga_performance.py', 'tests/test_ga_execution.py', 'tests/test_ga_semantic_identity.py', 'Scripts/benchmark_ga_execution.py', 'requirements.txt', 'requirements-dev.txt', '.github/workflows/ga-execution.yml']
   pull_request:
-    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py', 'tests/test_ga_performance.py', 'tests/test_ga_execution.py', 'Scripts/benchmark_ga_execution.py', 'requirements.txt', '.github/workflows/ga-execution.yml']
+    paths: ['genetic_algorithm.py', 'utils/ga_execution.py', 'utils/ga_performance.py', 'utils/ga_legacy_raw_v3.json.gz', 'tests/test_ga_performance.py', 'tests/test_ga_execution.py', 'tests/test_ga_semantic_identity.py', 'Scripts/benchmark_ga_execution.py', 'requirements.txt', 'requirements-dev.txt', '.github/workflows/ga-execution.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
         run: |
           python -m venv venv
           venv/bin/python -c 'from pathlib import Path; names={"numpy","pandas","scikit-learn","scipy","joblib","threadpoolctl","deap","matplotlib","seaborn","colorama","python-dotenv","python-telegram-bot","httpx","pyyaml","psutil","tqdm","setproctitle","filelock","jinja2","pillow"}; Path("venv/ga-requirements.txt").write_text("\n".join(line for line in Path("requirements.txt").read_text().splitlines() if line.split("==",1)[0].lower() in names)+"\n")'
-          venv/bin/python -m pip install --no-user -c requirements.txt -r venv/ga-requirements.txt
+          venv/bin/python -m pip install --no-user -c requirements.txt -c requirements-dev.txt -r venv/ga-requirements.txt pytest
       - name: Verify full module import and regression tests
         env:
           MPLBACKEND: Agg
@@ -29,3 +29,4 @@ jobs:
         run: |
           venv/bin/python -W error -c 'import genetic_algorithm'
           venv/bin/python -W error -m unittest discover -s tests -p 'test_ga*.py' -v
+          venv/bin/python -W error -m pytest -q tests/test_ga_semantic_identity.py
