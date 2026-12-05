@@ -75,6 +75,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 from utils import notification_context
 from utils import dataframe_reporting
 from utils import runtime_logging
+from utils.atomic_file import atomic_write
 import arff as liac_arff  # For loading ARFF files
 import argparse  # For parsing runtime process-name overrides
 import atexit  # For registering a function to run at exit
@@ -1131,7 +1132,7 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, **to_csv_kwargs):
     """
     try:
         df = run_metadata.annotate_hardware(df)
-        df.to_csv(csv_path, **to_csv_kwargs)  # Save DataFrame to CSV with original kwargs
+        atomic_write(csv_path, lambda staged: df.to_csv(staged, **to_csv_kwargs))  # Publish only a complete CSV
         dataframe_reporting.maybe_render(
             df,
             is_visualizable,
