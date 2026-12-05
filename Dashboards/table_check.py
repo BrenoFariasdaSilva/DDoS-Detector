@@ -1,6 +1,7 @@
 """Exercise actual Streamlit table widgets independently of scientific dependencies."""
 
 from Dashboards.table_view import table_prefix
+from Dashboards.smoke_check import app_test_context
 
 
 def main() -> None:
@@ -13,7 +14,8 @@ def main() -> None:
     # Streamlit owns this shared directory until all AppTest runs finish.
     atexit.register(TMP_DIR.cleanup)
 
-    app = AppTest.from_string("""import pandas as pd
+    with app_test_context(__file__):
+        app = AppTest.from_string("""import pandas as pd
 from Dashboards.table_view import interactive_table
 frame = pd.DataFrame({"model": ["RF" if i % 2 else "LR" for i in range(120)],
                       "score": [str(i) for i in range(120)],

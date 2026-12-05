@@ -55,3 +55,28 @@ def test_apptest_checker_shutdown_resources(tmp_path):
         assert result.returncode == 0, result.stdout + result.stderr
         assert "ResourceWarning" not in result.stderr, result.stderr
         assert "Traceback" not in result.stderr, result.stderr
+        assert "WARNING" not in result.stderr, result.stderr
+        assert "missing ScriptRunContext" not in result.stderr, result.stderr
+
+
+def test_apptest_context_restores_nested_and_failed_checks():
+    """A standalone check must return the thread's original session context."""
+    import threading
+
+    import pytest
+
+    pytest.importorskip("streamlit")
+    from streamlit.runtime.scriptrunner_utils.script_run_context import SCRIPT_RUN_CONTEXT_ATTR_NAME
+    from Dashboards.smoke_check import app_test_context
+
+    thread = threading.current_thread()
+    original = getattr(thread, SCRIPT_RUN_CONTEXT_ATTR_NAME, None)
+    with app_test_context(__file__):
+        outer = getattr(thread, SCRIPT_RUN_CONTEXT_ATTR_NAME)
+        assert outer is not original
+        with pytest.raises(RuntimeError, match="injected failure"):
+            with app_test_context(__file__):
+                assert getattr(thread, SCRIPT_RUN_CONTEXT_ATTR_NAME) is not outer
+                raise RuntimeError("injected failure")
+        assert getattr(thread, SCRIPT_RUN_CONTEXT_ATTR_NAME) is outer
+    assert getattr(thread, SCRIPT_RUN_CONTEXT_ATTR_NAME, None) is original
