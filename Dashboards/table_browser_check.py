@@ -6,6 +6,8 @@ import re
 
 def check_inventory_table(browser, url):
     """Search the native Data Sources table and verify its downloaded rows."""
+    from playwright.sync_api import expect
+
     context = browser.new_context(accept_downloads=True)
     try:
         page = context.new_page()
@@ -15,7 +17,10 @@ def check_inventory_table(browser, url):
         sidebar.get_by_role("combobox").first.click()
         page.get_by_role("option", name="Data Sources", exact=True).click()
         page.get_by_role("heading", name="Data Sources", exact=True).wait_for(timeout=30000)
-        page.get_by_text("Table controls", exact=True).click()
+        controls = page.get_by_text("Table controls", exact=True)
+        # Streamlit keeps the previous page mounted until its rerun finishes.
+        expect(controls).to_have_count(1, timeout=30000)
+        controls.click()
         search = page.get_by_test_id("stTextInput").filter(has_text="Search table").get_by_role("textbox")
         search.fill("Other/Converted/data.csv")
         search.press("Enter")
