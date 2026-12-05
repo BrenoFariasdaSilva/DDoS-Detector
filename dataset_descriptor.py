@@ -67,6 +67,7 @@ from utils import label_detection
 from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
+from utils.atomic_file import atomic_write
 import argparse  # For parsing CLI arguments
 import atexit  # For playing a sound when the program finishes
 from utils import runtime_timing
@@ -3812,7 +3813,7 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
         if not isinstance(csv_path, str) or not csv_path:  # Verify csv_path is a non-empty string
             raise ValueError("csv_path must be a non-empty string")  # Raise when csv_path is missing or invalid
         df = run_metadata.annotate_hardware(df)
-        df.to_csv(csv_path, index=False)  # Persist DataFrame to CSV without index
+        atomic_write(csv_path, lambda staged: df.to_csv(staged, index=False))  # Publish only a complete CSV
         img_ext = (
             (config or {}).get("dataset_descriptor", {}).get("table_image_format", "png")
         )  # Resolve table image format from config with png fallback
