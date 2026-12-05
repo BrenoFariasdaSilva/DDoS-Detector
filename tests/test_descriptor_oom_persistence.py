@@ -1,5 +1,10 @@
 """A killed descriptor must leave the last complete report available."""
 
+import os
+from pathlib import Path
+import subprocess
+import sys
+
 import pandas as pd
 import numpy as np
 import pytest
@@ -61,3 +66,96 @@ def test_descriptor_propagates_allocation_failure_from_table_image(tmp_path, mon
     monkeypatch.setattr(descriptor, "generate_table_image_from_dataframe", fail_image)
     with pytest.raises(MemoryError, match="simulated OOM"):
         descriptor.generate_csv_and_image(pd.DataFrame({"new": [1]}), str(tmp_path / "report.csv"))
+
+
+def test_descriptor_reuses_only_matching_complete_report_bundle(tmp_path, monkeypatch):
+    source = tmp_path / "input.csv"
+    source.write_text("value\n1\n", encoding="utf-8")
+    report = tmp_path / "Dataset_Description" / "_description.csv"
+    plot = tmp_path / "plot.png"
+    calls = []
+
+    def make_report(_input, _extension, _low_memory, _output_name, _config, artifacts):
+        calls.append(1)
+        report.parent.mkdir(exist_ok=True)
+        report.write_text("value\n1\n", encoding="utf-8")
+        plot.write_bytes(b"complete plot")
+        artifacts.append(plot)
+        return True
+
+    monkeypatch.setattr(descriptor, "_generate_dataset_report_unlocked", make_report)
+    monkeypatch.setenv(descriptor.SUPERVISED_ENV, "1")
+    monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "0")
+    assert descriptor.generate_dataset_report(str(source))
+    monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "1")
+    assert descriptor.generate_dataset_report(str(source))
+    assert len(calls) == 1
+    plot.write_bytes(b"corrupt")
+    assert descriptor.generate_dataset_report(str(source))
+    assert len(calls) == 2
+    source.write_text("value\n2\n", encoding="utf-8")
+    assert descriptor.generate_dataset_report(str(source))
+    assert len(calls) == 3
+
+
+def test_descriptor_reuses_real_report_and_summary_after_retry(tmp_path, monkeypatch):
+    source = tmp_path / "input.csv"
+    source.write_text("feature,Label\n1,Normal\n2,Attack\n3,Normal\n4,Attack\n", encoding="utf-8")
+    config = descriptor.get_default_config()
+    config["execution"]["verbose"] = False
+    monkeypatch.setattr(descriptor, "generate_tsne_plot", lambda *_args, **_kwargs: (None, None))
+    monkeypatch.setattr(descriptor, "generate_table_image_from_dataframe", lambda *_args, **_kwargs: None)
+    monkeypatch.setenv(descriptor.SUPERVISED_ENV, "1")
+    monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "0")
+    assert descriptor.generate_dataset_report(str(source), config=config)
+    report = tmp_path / "Dataset_Description" / "_description.csv"
+    summary = tmp_path / "Dataset_Description" / "preprocessing_summary.csv"
+    before = (report.read_bytes(), summary.read_bytes())
+
+    def repeated_load(*_args, **_kwargs):
+        raise AssertionError("completed report was recomputed")
+
+    monkeypatch.setattr(descriptor, "resolve_dataset_loader", repeated_load)
+    monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "1")
+    assert descriptor.generate_dataset_report(str(source), config=config)
+    assert (report.read_bytes(), summary.read_bytes()) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX primary-process supervision only")
+def test_descriptor_retries_confirmed_python_allocation_failure(tmp_path):
+    repository = Path(__file__).resolve().parents[1]
+    source = (repository / "dataset_descriptor.py").read_text(encoding="utf-8")
+    bootstrap = "        preflight_table_images()  # Verify image output before expensive computation.\n"
+    entry = "        cli_args_dict = parse_cli_args()  # Parse CLI arguments and load configuration as dict\n"
+    assert source.count(bootstrap) == source.count(entry) == 1
+    source = source.replace(bootstrap, "        pass\n")
+    source = source.replace(
+        entry,
+        '        with open(os.environ["DESCRIPTOR_TEST_ATTEMPTS"], "a") as output:\n'
+        '            output.write(os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] + "\\n")\n'
+        '        if os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] == "0":\n'
+        '            raise MemoryError("synthetic descriptor allocation failure")\n'
+        '        return\n',
+    )
+    source = source.replace(
+        "setup_global_exception_hook()  # Install global exception handler to catch unhandled exceptions\n",
+        "send_exception_via_telegram = lambda *args, **kwargs: None\n",
+    )
+    script = tmp_path / "dataset_descriptor.py"
+    script.write_text(source, encoding="utf-8")
+    config = tmp_path / "config.yaml"
+    config.write_text("execution:\n  oom_recovery:\n    restart_delay_seconds: 0\n    max_restart_attempts: 1\n")
+    attempts = tmp_path / "attempts.txt"
+    environment = os.environ.copy()
+    environment["DESCRIPTOR_TEST_ATTEMPTS"] = str(attempts)
+    environment["PYTHONPATH"] = str(repository)
+    result = subprocess.run(
+        [sys.executable, str(script), "--config", str(config)],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert attempts.read_text() == "0\n1\n"

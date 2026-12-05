@@ -61,6 +61,11 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "dataset_descriptor")
+
 
 from utils import notification_context
 from utils import label_detection
@@ -68,7 +73,15 @@ from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
 from utils.atomic_file import atomic_write
-from utils.oom_supervisor import is_memory_exhaustion
+from utils.oom_artifact import (
+    bundle_completed_matches,
+    file_sha256,
+    output_lock,
+    publish_bundle_completion,
+)
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion, is_memory_exhaustion
 import argparse  # For parsing CLI arguments
 import atexit  # For playing a sound when the program finishes
 from utils import runtime_timing
@@ -80,6 +93,8 @@ from utils.table_images import (
 )  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import gc  # For explicit garbage collection
+import hashlib
+import json
 import math  # For ceiling division in batch count computation
 import matplotlib.pyplot as plt  # For plotting t-SNE results
 import multiprocessing as mp  # For explicit process and semaphore resource finalization
@@ -260,6 +275,7 @@ def parse_cli_args(argv=None) -> dict:
         "--batch_threshold_gb", dest="batch_threshold_gb", type=float, default=None
     )  # Threshold in GB above which batched loading is activated
     parser.add_argument("--config", dest="config", default="config.yaml")
+    add_oom_recovery_arguments(parser)
     args, _ = parser.parse_known_args(argv)  # Parse known args and discard unknown entries
     set_runtime_process_name(
         args.process_name, script_path=__file__
@@ -362,7 +378,9 @@ def init_runtime(config: dict):
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve logs directory from config with default
     os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if it does not exist
     logger = Logger(
-        os.path.join(logs_dir, f"{Path(__file__).stem}.log"), clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+        os.path.join(logs_dir, f"{Path(__file__).stem}.log"),
+        clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+        timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
     )  # Initialize a fresh logger for this run
 
     runtime = {
@@ -3268,7 +3286,7 @@ def reorder_report_columns(report_df: "pd.DataFrame") -> "pd.DataFrame":
         raise  # Re-raise to preserve original failure semantics
 
 
-def write_report(report_rows, base_dir, output_filename, config: dict | None = None):
+def write_report(report_rows, base_dir, output_filename, config: dict | None = None, artifacts=None):
     """
     Write the report rows to a CSV file.
 
@@ -3289,7 +3307,7 @@ def write_report(report_rows, base_dir, output_filename, config: dict | None = N
         results_dir = os.path.join(base_dir, results_subdir)
         os.makedirs(results_dir, exist_ok=True)
         report_csv_path = os.path.join(results_dir, output_filename)
-        generate_csv_and_image(report_df, report_csv_path, config=cfg)
+        generate_csv_and_image(report_df, report_csv_path, config=cfg, artifacts=artifacts)
         del report_df  # Release report DataFrame immediately after saving to reduce post-write memory retention
         gc.collect()  # Trigger garbage collection after releasing the report DataFrame
         pass  # No-op here; preprocessing summary is handled by the caller
@@ -3554,7 +3572,9 @@ def build_preprocessing_summary_dataframe(metrics_list):
         raise  # Re-raise to preserve original failure semantics
 
 
-def save_preprocessing_summary_csv(df, base_dir, filename="preprocessing_summary.csv", config: dict | None = None):
+def save_preprocessing_summary_csv(
+    df, base_dir, filename="preprocessing_summary.csv", config: dict | None = None, artifacts=None
+):
     """
     Save the preprocessing summary DataFrame to the results directory for the given base_dir.
 
@@ -3572,7 +3592,7 @@ def save_preprocessing_summary_csv(df, base_dir, filename="preprocessing_summary
         if not verify_filepath_exists(results_dir):
             os.makedirs(results_dir, exist_ok=True)
         out_path = os.path.join(results_dir, filename)
-        generate_csv_and_image(df, out_path, config=cfg)
+        generate_csv_and_image(df, out_path, config=cfg, artifacts=artifacts)
         return out_path
     except Exception as e:  # Preserve exception handling style
         print(str(e))  # Print error to terminal for server logs
@@ -3806,7 +3826,7 @@ def generate_table_image_from_dataframe(df, output_path, config: dict | None = N
         raise  # Re-raise any exception to caller
 
 
-def generate_csv_and_image(df, csv_path, config: dict | None = None):
+def generate_csv_and_image(df, csv_path, config: dict | None = None, artifacts=None):
     """
     Save a DataFrame to CSV and generate a corresponding PNG table image next to it.
 
@@ -3821,6 +3841,8 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
             raise ValueError("csv_path must be a non-empty string")  # Raise when csv_path is missing or invalid
         df = run_metadata.annotate_hardware(df)
         atomic_write(csv_path, lambda staged: df.to_csv(staged, index=False))  # Publish only a complete CSV
+        if artifacts is not None:
+            artifacts.append(Path(csv_path))
         img_ext = (
             (config or {}).get("dataset_descriptor", {}).get("table_image_format", "png")
         )  # Resolve table image format from config with png fallback
@@ -3828,6 +3850,8 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
         if len(df) <= 100:  # Generate image only when DataFrame size is within the safe row limit
             try:  # Guard image rendering to preserve the already-written CSV on PNG export failure
                 generate_table_image_from_dataframe(df, image_path, config=config)  # Generate image from DataFrame
+                if artifacts is not None and Path(image_path).is_file():
+                    artifacts.append(Path(image_path))
             except Exception as e:  # Contain PNG export failure locally to avoid aborting the pipeline
                 if is_memory_exhaustion(e):
                     raise
@@ -3841,7 +3865,7 @@ def generate_csv_and_image(df, csv_path, config: dict | None = None):
         raise  # Re-raise to preserve original failure semantics
 
 
-def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, output_filename, config):
+def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, output_filename, config, artifacts=None):
     """
     Number report rows, write the report CSV, generate the preprocessing summary, and return the success flag.
 
@@ -3858,7 +3882,7 @@ def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, outp
     for i, row in enumerate(report_rows, start=1):  # Assign sequential row numbers starting at 1
         row["#"] = i  # Embed the counter directly into each row dict before writing
     write_report(
-        report_rows, base_dir, output_filename, config=config
+        report_rows, base_dir, output_filename, config=config, artifacts=artifacts
     )  # Persist all numbered rows as the main report CSV
     try:  # Generate the preprocessing summary separately to avoid aborting the main report on failure
         if preprocessing_metrics:  # Only generate a summary when per-file metrics were successfully collected
@@ -3866,7 +3890,7 @@ def finalize_and_write_report(report_rows, preprocessing_metrics, base_dir, outp
                 preprocessing_metrics
             )  # Build a DataFrame from the accumulated metrics list
             out_path = save_preprocessing_summary_csv(
-                pre_df, base_dir, config=config
+                pre_df, base_dir, config=config, artifacts=artifacts
             )  # Save the summary CSV to the results directory
             print(
                 f"{BackgroundColors.GREEN}Saved preprocessing summary to"
@@ -4052,8 +4076,55 @@ def append_preprocessing_metrics_safe(filepath, info, preprocessing_metrics, fil
         )  # Warn without breaking the progress bar
 
 
+def _descriptor_report_identity(config, input_files, output, low_memory):
+    """Bind one report to its inputs, effective settings, output and source code."""
+    digest = hashlib.sha256()
+    digest.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
+    digest.update(str(output.resolve()).encode("utf-8"))
+    digest.update(str(low_memory).encode("utf-8"))
+    digest.update(bytes.fromhex(file_sha256(Path(__file__).resolve())))
+    for filename in input_files:
+        source = Path(filename).resolve()
+        digest.update(str(source).encode("utf-8"))
+        digest.update(bytes.fromhex(file_sha256(source)))
+    return digest.hexdigest()
+
+
 def generate_dataset_report(
     input_path, file_extension=".csv", low_memory=None, output_filename: str | None = None, config: dict | None = None
+):
+    """Reuse only a complete report bundle with matching source bytes and settings."""
+    if os.environ.get(SUPERVISED_ENV) != "1":
+        return _generate_dataset_report_unlocked(input_path, file_extension, low_memory, output_filename, config)
+    cfg = config or get_default_config()
+    files, base_dir = collect_report_input_files(input_path, file_extension, cfg)
+    if not files:
+        return _generate_dataset_report_unlocked(input_path, file_extension, low_memory, output_filename, config)
+    name = resolve_output_filename(output_filename, cfg)
+    report = Path(base_dir) / cfg.get("paths", {}).get("dataset_description_subdir", "Dataset_Description") / name
+    with output_lock(report):
+        identity = _descriptor_report_identity(cfg, files, report, low_memory)
+        if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0 and bundle_completed_matches(report, identity):
+            print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
+            return True
+        artifacts: list[Path] = []
+        success = _generate_dataset_report_unlocked(
+            input_path, file_extension, low_memory, output_filename, cfg, artifacts
+        )
+        if success:
+            if _descriptor_report_identity(cfg, files, report, low_memory) != identity:
+                raise RuntimeError("dataset descriptor inputs changed during analysis")
+            publish_bundle_completion(report, identity, artifacts)
+        return success
+
+
+def _generate_dataset_report_unlocked(
+    input_path,
+    file_extension=".csv",
+    low_memory=None,
+    output_filename: str | None = None,
+    config: dict | None = None,
+    artifacts: list[Path] | None = None,
 ):
     """
     Generate a CSV report for the specified input path.
@@ -4201,9 +4272,20 @@ def generate_dataset_report(
                 pass  # Continue without cleanup on delete failure
             gc.collect()  # Force garbage collection to reclaim memory released by deleting the dataset
 
-        return finalize_and_write_report(
-            report_rows, preprocessing_metrics, base_dir, output_filename, config
+        success = finalize_and_write_report(
+            report_rows, preprocessing_metrics, base_dir, output_filename, config, artifacts
         )  # Number rows, write report, generate preprocessing summary, and return success flag
+        if success and artifacts is not None:
+            plot_subdir = cfg.get("paths", {}).get("data_separability_subdir", "Data_Separability")
+            for row in report_rows:
+                plots = row.get("t-SNE Plot")
+                if not isinstance(plots, tuple):
+                    continue
+                source = Path(base_dir) / str(row["Dataset Name"])
+                for plot in plots:
+                    if plot:
+                        artifacts.append(source.parent / plot_subdir / str(plot))
+        return success
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -4696,4 +4778,5 @@ if __name__ == "__main__":
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message
         except Exception:  # If sending the notification fails, print traceback to stderr
             traceback.print_exc()  # Print full traceback to stderr as final fallback
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise to avoid silent failure and preserve original crash behavior
