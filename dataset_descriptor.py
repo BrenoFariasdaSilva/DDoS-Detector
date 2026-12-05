@@ -4036,7 +4036,7 @@ def enrich_file_info_with_metadata(
     )  # Generate t-SNE plot using the already-loaded DataFrame to avoid rereading from disk
     info["t-SNE Plot"] = tsne_file if tsne_file else "None"  # Add t-SNE plot filename or "None"
     if os.environ.get(SUPERVISED_ENV) == "1" and tsne_file == (None, None):
-        plot_dir = Path(filepath).resolve().parent / tsne_out_subdir
+        plot_dir = Path(os.path.abspath(filepath)).parent / tsne_out_subdir
         info["_oom_plot_incomplete"] = any(
             (plot_dir / f"TSNE_{dimension}D_{Path(filepath).stem}.png").exists() for dimension in (2, 3)
         )

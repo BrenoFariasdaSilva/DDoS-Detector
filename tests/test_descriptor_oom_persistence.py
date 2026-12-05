@@ -192,9 +192,17 @@ def test_descriptor_skips_plot_without_numeric_data_in_supervised_mode(tmp_path,
     assert descriptor.generate_tsne_plot(str(tmp_path / "input.csv"), raise_on_failure=True) == (None, None)
 
 
-def test_descriptor_preserves_old_plots_without_certifying_them(tmp_path, monkeypatch):
+@pytest.mark.parametrize("symlink", [False, True])
+def test_descriptor_preserves_old_plots_without_certifying_them(tmp_path, monkeypatch, symlink):
     source = tmp_path / "input.csv"
-    source.write_text("feature,Label\n1,Normal\n2,Attack\n3,Normal\n4,Attack\n", encoding="utf-8")
+    if symlink:
+        actual = tmp_path / "actual"
+        actual.mkdir()
+        actual_source = actual / "input.csv"
+        actual_source.write_text("feature,Label\n1,Normal\n2,Attack\n3,Normal\n4,Attack\n", encoding="utf-8")
+        source.symlink_to(actual_source)
+    else:
+        source.write_text("feature,Label\n1,Normal\n2,Attack\n3,Normal\n4,Attack\n", encoding="utf-8")
     plot_dir = tmp_path / "Data_Separability"
     plot_dir.mkdir()
     old = [plot_dir / f"TSNE_{dimension}D_input.png" for dimension in (2, 3)]
