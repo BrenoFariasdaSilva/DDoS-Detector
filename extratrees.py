@@ -30,12 +30,17 @@ from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
 from utils import run_metadata
-from utils.artifact_integrity import sha256_stream
+from utils.oom_artifact import (
+    completed_matches as completed_result_matches,
+    completion_path,
+    file_sha256,
+    output_lock as result_output_lock,
+    publish_completion,
+)
 from utils.oom_policy import add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import argparse  # Parse command-line overrides
-from contextlib import contextmanager
 import datetime  # Build timestamp metadata
 import hashlib
 import json  # Serialize configuration metadata
@@ -673,42 +678,6 @@ def recovery_identity(config: dict, csv_path: str) -> str:
         digest.update(path_bytes)
         digest.update(bytes.fromhex(file_sha256(path)))
     return digest.hexdigest()
-
-
-def file_sha256(path: Path) -> str:
-    """Hash a potentially large artifact without loading it into memory."""
-    with path.open("rb") as input_file:
-        return sha256_stream(input_file)
-
-
-def completed_result_matches(csv_output: Path, identity: str) -> bool:
-    """Reuse only a completed output with a matching identity and byte digest."""
-    manifest_path = csv_output.with_suffix(csv_output.suffix + ".oom-complete.json")
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("identity") != identity:
-            return False
-        return file_sha256(csv_output) == manifest.get("sha256")
-    except (FileNotFoundError, OSError, ValueError, AttributeError):
-        return False
-
-
-@contextmanager
-def result_output_lock(csv_output: Path):
-    """Serialize validation and publication for runs targeting one result."""
-    csv_output.parent.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        yield
-        return
-    import fcntl
-
-    lock_path = csv_output.with_suffix(csv_output.suffix + ".oom.lock")
-    with lock_path.open("a+b") as lock_file:
-        fcntl.flock(lock_file, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
 def resolve_common_columns(csv_files: list[Path], low_memory: bool) -> list[str]:
@@ -1351,7 +1320,6 @@ def save_results(results: pd.DataFrame, csv_output: Path, identity: str | None =
     """
 
     csv_output.parent.mkdir(parents=True, exist_ok=True)  # Create output directory
-    manifest_path = csv_output.with_suffix(csv_output.suffix + ".oom-complete.json")
     print(
         f"{BackgroundColors.GREEN}[EXPORT] Writing ranked Extra Trees CSV to"
         f" {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
@@ -1366,15 +1334,9 @@ def save_results(results: pd.DataFrame, csv_output: Path, identity: str | None =
     finally:
         temporary_path.unlink(missing_ok=True)
     if identity is not None:
-        manifest = {"identity": identity, "sha256": file_sha256(csv_output)}
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=csv_output.parent, prefix=manifest_path.name + ".", delete=False
-        ) as temporary_manifest:
-            json.dump(manifest, temporary_manifest, sort_keys=True)
-            staged_manifest = Path(temporary_manifest.name)
-        os.replace(staged_manifest, manifest_path)
+        publish_completion(csv_output, identity)
     else:
-        manifest_path.unlink(missing_ok=True)
+        completion_path(csv_output).unlink(missing_ok=True)
     print(
         f"{BackgroundColors.GREEN}[EXPORT] CSV saved successfully with"
         f" {BackgroundColors.CYAN}{len(results)}{BackgroundColors.GREEN} ranked feature row(s).{Style.RESET_ALL}"
