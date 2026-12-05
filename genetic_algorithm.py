@@ -8906,6 +8906,9 @@ def run_population_sweep(
     (F1-Score) on the training dataset using 10-fold Stratified Cross-Validation.
     For each population size, it runs the GA multiple times to verify for divergence.
 
+    Only matching fitness caches and checkpoints are resumed. Other identities remain
+    on disk while a fresh cache is created; reuse requires a verified migration.
+
     :param dataset_name: Name of the dataset being processed.
     :param csv_path: Path to the CSV dataset.
     :param n_generations: Number of generations to run the GA for each population size.
@@ -9015,8 +9018,9 @@ def run_population_sweep(
                 if CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]:
                     db_path = state_dir / f"fitness-{GA_FITNESS_ID}.sqlite3"
                     if not db_path.exists() and not migration and any(state_dir.glob("fitness-*.sqlite3")):
-                        raise RuntimeError(
-                            "Other GA fitness identities exist: explicit migration or a new results directory required"
+                        print(
+                            f"[GA] Starting a fresh fitness cache: {db_path}. Other fitness identities and their "
+                            "checkpoints are preserved and will not be reused without verified migration."
                         )
                     GA_STORE = FitnessStore(db_path)
                 with tempfile.TemporaryDirectory(prefix="ga-worker-", dir=state_dir) as scratch:

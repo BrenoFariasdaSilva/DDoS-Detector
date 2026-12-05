@@ -9,6 +9,7 @@ import pickle
 import random
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from unittest.mock import Mock, patch
 
 from filelock import FileLock
@@ -328,3 +329,126 @@ def test_fitness_store_closes_failed_initialization():
         with pytest.raises(sqlite3.DatabaseError, match="injected"):
             FitnessStore("unused")
     connection.close.assert_called_once()
+
+
+@pytest.mark.parametrize("matching_cache", [False, True])
+@pytest.mark.parametrize("resume,caching", [(True, True), (False, True), (True, False)])
+def test_sweep_preserves_unrelated_identities_and_opens_only_matching_cache(
+    tmp_path, capsys, matching_cache, resume, caching
+):
+    """Exercise real startup and cleanup without running an expensive population sweep."""
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["execution"]["resume_progress"] = resume
+    config["genetic_algorithm"]["caching"]["enabled"] = caching
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
+    csv_path = tmp_path / "dataset.csv"
+    csv_path.write_text("feature,label\n1,0\n2,1\n", encoding="utf-8")
+    data = (np.array([[1.0], [2.0]]), np.array([[3.0]]), np.array([0, 1]), np.array([1]), ["feature"])
+    state = tmp_path / config["genetic_algorithm"]["progress"]["state_dir_name"]
+    state.mkdir()
+    mask = (1,)
+    metrics = (0.9, 0.9, 0.9, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    unrelated = state / "fitness-unrelated.sqlite3"
+    store = FitnessStore(unrelated)
+    store.put(mask, metrics)
+    store.close()
+    checkpoint = state / "unrelated_gen.pkl"
+    checkpoint.write_bytes(b"unrelated checkpoint must not be loaded")
+    originals = {path: path.read_bytes() for path in (unrelated, checkpoint)}
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(ga, "CONFIG", config))
+        stack.enter_context(patch.object(ga, "GA_STORE", None))
+        stack.enter_context(patch.object(ga, "log_sweep_start", return_value=1))
+        stack.enter_context(patch.object(ga, "prepare_sweep_data", return_value=data))
+        stack.enter_context(patch.object(ga, "ga_recovery_source", return_value=(None, None, None)))
+        stack.enter_context(patch.object(ga, "send_exception_via_telegram"))
+        fitness_id, _ = ga.ga_sweep_identity(data, csv_path)
+        current = state / f"fitness-{fitness_id}.sqlite3"
+        if matching_cache:
+            store = FitnessStore(current)
+            store.put(mask, metrics)
+            store.close()
+
+        def reached_evaluation(*args):
+            if resume and caching:
+                assert ga.GA_STORE is not None
+                assert ga.GA_STORE.get(mask) == (metrics if matching_cache else None)
+                ga.GA_STORE.put(mask, metrics)
+            else:
+                assert ga.GA_STORE is None
+            raise RuntimeError("test sweep boundary")
+
+        stack.enter_context(patch.object(ga, "create_sweep_results_and_pool", side_effect=reached_evaluation))
+        with pytest.raises(RuntimeError, match="test sweep boundary"):
+            ga.run_population_sweep("dataset", str(csv_path), n_generations=2, min_pop=2, max_pop=2, runs=1)
+        output = capsys.readouterr().out
+        assert ("Starting a fresh fitness cache" in output) == (resume and caching and not matching_cache)
+        if resume and caching and not matching_cache:
+            assert str(current) in output
+            assert "will not be reused without verified migration" in output
+        assert ga.GA_STORE is ga.GA_FITNESS_ID is ga.GA_RUN_ID is None
+        with FileLock(str(state / "ga-sweep.lock"), timeout=0):
+            if resume and caching:
+                store = FitnessStore(current)
+                try:
+                    assert store.get(mask) == metrics
+                finally:
+                    store.close()
+            else:
+                assert current.exists() == matching_cache
+    for path, original in originals.items():
+        assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("candidate", [False, True])
+def test_sweep_automatically_migrates_verified_raw_cache(tmp_path, capsys, candidate):
+    """Keep real recovery discovery and migration wired into sweep startup."""
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
+    config["genetic_algorithm"]["multiprocessing"]["performance_candidate"] = candidate
+    csv_path = tmp_path / "dataset.csv"
+    csv_path.write_text("feature,label\n1,0\n2,1\n", encoding="utf-8")
+    data = (np.array([[1.0], [2.0]]), np.array([[3.0]]), np.array([0, 1]), np.array([1]), ["feature"])
+    state = tmp_path / config["genetic_algorithm"]["progress"]["state_dir_name"]
+    state.mkdir()
+    metrics = (0.9, 0.9, 0.9, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(ga, "CONFIG", config))
+        stack.enter_context(patch.object(ga, "GA_STORE", None))
+        stack.enter_context(patch.object(ga, "log_sweep_start", return_value=1))
+        stack.enter_context(patch.object(ga, "prepare_sweep_data", return_value=data))
+        stack.enter_context(patch.object(ga, "send_exception_via_telegram"))
+        _, old_software, kind = ga.ga_recovery_source()
+        assert kind == "raw-v3"
+        old_fitness, _ = ga.ga_sweep_identity(data, csv_path, old_software)
+        if candidate:
+            old_fitness = ga.identity(old_fitness, "performance-candidate-v1")
+        old_path = state / f"fitness-{old_fitness}.sqlite3"
+        store = FitnessStore(old_path)
+        store.put((1,), metrics)
+        store.close()
+        original = old_path.read_bytes()
+        current_fitness, _ = ga.ga_sweep_identity(data, csv_path)
+        assert current_fitness != old_fitness
+
+        def reached_evaluation(*args):
+            assert ga.GA_FITNESS_ID == current_fitness
+            assert ga.GA_STORE is not None
+            assert ga.GA_STORE.get((1,)) == metrics
+            assert (state / f"migration-{ga.GA_RUN_ID}.pkl").is_file()
+            raise RuntimeError("test sweep boundary")
+
+        stack.enter_context(patch.object(ga, "create_sweep_results_and_pool", side_effect=reached_evaluation))
+        with pytest.raises(RuntimeError, match="test sweep boundary"):
+            ga.run_population_sweep("dataset", str(csv_path), n_generations=2, min_pop=2, max_pop=2, runs=1)
+        assert ga.GA_STORE is ga.GA_FITNESS_ID is ga.GA_RUN_ID is None
+        output = capsys.readouterr().out
+        assert "Migrated 1 cached masks and 0 checkpoints from raw-v3" in output
+        assert "Starting a fresh fitness cache" not in output
+        assert old_path.read_bytes() == original
