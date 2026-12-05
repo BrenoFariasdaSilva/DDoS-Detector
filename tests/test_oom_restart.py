@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from utils import oom_restart
+from utils.stacking import oom_recovery
 
 
 def test_cgroup_baseline_and_fresh_delta():
@@ -35,7 +36,7 @@ def test_launch_command_prefers_valid_private_environment(tmp_path):
 def test_skip_transform_preserves_make_args_and_detects_duplicates():
     command = 'make stacking-full ARGS="--config local.yaml --run 2" DETACH=1'
     canonicalize = str
-    transformed = oom_restart.transform_command_with_skip_rule(
+    transformed = oom_recovery.transform_command_with_skip_rule(
         command,
         'full&knn&default&0',
         ['pca&svm&default&0'],
@@ -50,7 +51,7 @@ def test_skip_transform_preserves_make_args_and_detects_duplicates():
     assert transformed['updated_command'].startswith('make stacking-full ARGS="--config local.yaml --run 2 ')
     assert transformed['updated_command'].endswith('" DETACH=1')
 
-    duplicate = oom_restart.transform_command_with_skip_rule(
+    duplicate = oom_recovery.transform_command_with_skip_rule(
         command,
         'full&knn&default&0',
         [],

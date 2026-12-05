@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import Mock, patch
 import weakref
 
-from utils.oom_restart import build_exact_oom_skip_rule, schedule_detached_restart
+from utils.oom_restart import schedule_detached_restart
+from utils.stacking.oom_recovery import build_exact_oom_skip_rule
 from utils.skip_combinations import build_alias_lookup, compile_only_combination_rules, parse_skip_combination_rule
 
 PRODUCTION_SKIP = (
