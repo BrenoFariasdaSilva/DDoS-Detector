@@ -1,0 +1,168 @@
+"""Lightweight parent process for restarting a computation after OOM."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Callable
+
+from utils.oom_policy import RestartPolicy
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, capture_oom_baseline, next_restart_attempt, oom_kill_delta
+
+SUPERVISED_ENV = 'DDOS_DETECTOR_OOM_SUPERVISED'
+EXECUTION_ID_ENV = 'DDOS_DETECTOR_OOM_EXECUTION_ID'
+MEMORY_ERROR_EXIT = 86
+OOM_MARKER_ENV = 'DDOS_DETECTOR_OOM_MARKER'
+
+
+class _Cancelled(Exception):
+    """Signal an operator cancellation to the supervisor loop."""
+
+
+def is_memory_exhaustion(exc: BaseException) -> bool:
+    """Recognize typed Python and PyTorch allocation failures only."""
+    if isinstance(exc, MemoryError):
+        return True
+    torch = sys.modules.get('torch')
+    torch_oom = getattr(getattr(torch, 'cuda', None), 'OutOfMemoryError', None)
+    return isinstance(torch_oom, type) and isinstance(exc, torch_oom)
+
+
+def run_with_oom_status(work: Callable[[], object]) -> object:
+    """Return a distinct status for an allocation failure in a supervised child."""
+    try:
+        return work()
+    except Exception as exc:
+        if not is_memory_exhaustion(exc):
+            raise
+        marker = os.environ.get(OOM_MARKER_ENV)
+        if not marker or os.environ.get(SUPERVISED_ENV) != '1':
+            raise
+        Path(marker).write_bytes(b'oom')
+        print('[OOM RECOVERY] Memory allocation failed', file=sys.stderr, flush=True)
+        raise SystemExit(MEMORY_ERROR_EXIT) from exc
+
+
+def _terminate_child_group(child: subprocess.Popen) -> None:
+    """Release a failed child and any surviving workers before retrying."""
+    if os.name != 'nt':
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(child.pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                return  # The direct child is reaped; this host denies group probes.
+            time.sleep(0.05)
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        return
+    if child.poll() is not None:
+        return
+    child.terminate()
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
+def supervise(argv: list[str], cwd: str, policy: RestartPolicy) -> int:
+    """Run one lightweight supervisor with bounded retries and exact argv replay."""
+    if not argv or not os.path.isdir(cwd):
+        raise ValueError('invalid supervised execution context')
+    if not policy.enabled or os.environ.get(SUPERVISED_ENV) == '1':
+        raise ValueError('OOM supervision is disabled or already active')
+    if os.name == 'nt':
+        raise RuntimeError('primary-process supervision requires POSIX process-group cleanup')
+    execution_id = uuid.uuid4().hex
+    attempts = 0
+    child: subprocess.Popen | None = None
+    cancel_status = 0
+    critical = False
+    marker_directory = tempfile.TemporaryDirectory(prefix='ddos-oom-')
+    marker = Path(marker_directory.name) / 'confirmed'
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+    previous_sigint = signal.getsignal(signal.SIGINT)
+
+    def cancel(signum: int, _frame: object) -> None:
+        nonlocal cancel_status
+        cancel_status = 128 + signum
+        if not critical:
+            raise _Cancelled
+
+    def release_child() -> None:
+        nonlocal child, critical
+        critical = True
+        try:
+            finished, child = child, None
+            if finished is not None:
+                _terminate_child_group(finished)
+        finally:
+            critical = False
+
+    signal.signal(signal.SIGTERM, cancel)
+    signal.signal(signal.SIGINT, cancel)
+    try:
+        while True:
+            if cancel_status:
+                raise _Cancelled
+            marker.unlink(missing_ok=True)
+            baseline = capture_oom_baseline()
+            env = os.environ.copy()
+            env[SUPERVISED_ENV] = '1'
+            env[EXECUTION_ID_ENV] = execution_id
+            env[AUTO_RESTART_ATTEMPT_ENV] = str(attempts)
+            env[OOM_MARKER_ENV] = str(marker)
+            child = None  # Defer cancellation until a just-launched process has a handle.
+            critical = True
+            try:
+                child = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=os.name != 'nt')
+            finally:
+                critical = False
+            if cancel_status:
+                raise _Cancelled
+            status = child.wait()
+            if status == 0:
+                release_child()
+                return cancel_status or 0
+            memory_oom = status == MEMORY_ERROR_EXIT and marker.exists() and marker.read_bytes() == b'oom'
+            confirmed = memory_oom or (status == -signal.SIGKILL and oom_kill_delta(baseline)['confirmed'])
+            if not confirmed:
+                release_child()
+                return cancel_status or (status if status > 0 else 128 - status)
+            release_child()  # The old group must never be targeted during backoff.
+            if cancel_status:
+                raise _Cancelled
+            attempt = next_restart_attempt(str(attempts), policy.max_restart_attempts)
+            if attempt is None:
+                print('[OOM RECOVERY] Retry limit exhausted', file=sys.stderr, flush=True)
+                return status if status > 0 else 128 - status
+            print(f'[OOM RECOVERY] Restart {attempt}/{policy.max_restart_attempts}', file=sys.stderr, flush=True)
+            time.sleep(policy.delay_for(attempt))
+            attempts = attempt
+    except (KeyboardInterrupt, _Cancelled) as exc:
+        release_child()
+        return cancel_status or (130 if isinstance(exc, KeyboardInterrupt) else 143)
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        signal.signal(signal.SIGINT, previous_sigint)
+        marker_directory.cleanup()
