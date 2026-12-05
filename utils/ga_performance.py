@@ -1,4 +1,5 @@
 """Opt-in GA compute primitives. No evolutionary or scientific parameters."""
+
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 import json
@@ -23,8 +24,11 @@ def ordered_tree_probabilities(model, X, classes, jobs=1, buffer_bytes=64 * 1024
     def add(tree, probabilities):
         result[:, np.searchsorted(classes, tree.classes_)] += probabilities
 
-    supported = (type(model) is RandomForestClassifier and model.n_outputs_ == 1
-                 and all(type(tree) is DecisionTreeClassifier for tree in trees))
+    supported = (
+        type(model) is RandomForestClassifier
+        and model.n_outputs_ == 1
+        and all(type(tree) is DecisionTreeClassifier for tree in trees)
+    )
     # Conservative allowance for returned probabilities and per-tree dense input
     # conversion; extra internal sklearn workspaces are not a hard RAM guarantee.
     per_tree = max(1, X.shape[0] * (8 * len(classes) + 4 * X.shape[1]))
@@ -35,7 +39,7 @@ def ordered_tree_probabilities(model, X, classes, jobs=1, buffer_bytes=64 * 1024
     else:
         with ThreadPoolExecutor(max_workers=width) as pool:
             for start in range(0, len(trees), width):
-                chunk = trees[start:start + width]
+                chunk = trees[start : start + width]
                 futures = [pool.submit(tree.predict_proba, X) for tree in chunk]
                 for tree, future in zip(chunk, futures):
                     add(tree, future.result())
@@ -111,7 +115,11 @@ def reserved_results(executor, masks, evaluate, budget, slots, report=None, *, q
 def cpu_quota_limit(available):
     """Best-effort Linux cgroup-v2 cap, including ancestor quotas."""
     try:
-        relative = next(line.split(':', 2)[2] for line in Path('/proc/self/cgroup').read_text().splitlines() if line.startswith('0::'))
+        relative = next(
+            line.split(':', 2)[2]
+            for line in Path('/proc/self/cgroup').read_text().splitlines()
+            if line.startswith('0::')
+        )
         root = Path('/sys/fs/cgroup')
         path = root / relative.lstrip('/')
         if not path.is_dir():
@@ -132,6 +140,7 @@ def cpu_quota_limit(available):
 def write_shared_splits(folder, X, y, folds):
     """Publish a private sweep-local immutable split set, one fold at a time."""
     from sklearn.model_selection import StratifiedKFold
+
     folder = Path(folder)
     folder.mkdir()
     entries = []
@@ -140,10 +149,11 @@ def write_shared_splits(folder, X, y, folds):
         for name, a in (('train', train), ('val', val)):
             filename = f'{i}-{name}.npy'
             np.save(folder / filename, a, allow_pickle=False)
-            pair.append({'name': filename, 'shape': list(a.shape), 'dtype': a.dtype.str,
-                         'digest': array_digest(a)})
+            pair.append({'name': filename, 'shape': list(a.shape), 'dtype': a.dtype.str, 'digest': array_digest(a)})
         entries.append(pair)
-    (folder / 'metadata.json').write_text(json.dumps({'folds': folds, 'y': array_digest(y), 'entries': entries}), encoding='utf-8')
+    (folder / 'metadata.json').write_text(
+        json.dumps({'folds': folds, 'y': array_digest(y), 'entries': entries}), encoding='utf-8'
+    )
     return sum((folder / e['name']).stat().st_size for pair in entries for e in pair)
 
 
@@ -162,8 +172,13 @@ def load_shared_splits(folder, y, folds):
             if e['name'] != filename:
                 raise RuntimeError('invalid GA CV split path')
             a = np.load(folder / filename, mmap_mode='r', allow_pickle=False)
-            if (list(a.shape) != e['shape'] or a.dtype.str != e['dtype'] or a.ndim != 1
-                    or a.dtype.kind not in 'iu' or array_digest(a) != e['digest']):
+            if (
+                list(a.shape) != e['shape']
+                or a.dtype.str != e['dtype']
+                or a.ndim != 1
+                or a.dtype.kind not in 'iu'
+                or array_digest(a) != e['digest']
+            ):
                 raise RuntimeError('invalid GA CV split array')
             arrays.append(a)
         if sum(len(a) for a in arrays) != len(y):
@@ -178,6 +193,7 @@ def fit_with_reserved_jobs(model, X, y, jobs):
         return model.fit(X, y)
     from joblib import parallel_backend
     from threadpoolctl import threadpool_limits
+
     original = model.n_jobs
     try:
         model.n_jobs = jobs

@@ -24,17 +24,17 @@ Configuration:
     1. Configuration file (config.yaml or .env) - PRIMARY method
     2. Command-line arguments - Override config file values
     3. Programmatic execution - Pass config dictionary to run_genetic_algorithm()
-    
+
     Configuration priority: CLI args > config file > defaults
     See config.yaml.example and CONFIGURATION_GUIDE.md for details.
 
 Usage:
     CLI with configuration file:
         python genetic_algorithm.py --config config.yaml --csv-path ./data.csv
-    
+
     CLI with arguments only:
         python genetic_algorithm.py --runs 10 --n-generations 300 --verbose
-    
+
     Programmatic execution:
         from genetic_algorithm import run_genetic_algorithm, get_default_config
         config = get_default_config()
@@ -50,9 +50,11 @@ Dependencies:
     Python >= 3.9 and: pandas, numpy, scikit-learn, deap, tqdm, matplotlib,
     seaborn, colorama, pyyaml. Optional: psutil, python-telegram-bot, python-dotenv.
 """
+
 if __name__ in {"__main__", "__mp_main__"}:
     try:
         from setproctitle import setproctitle
+
         setproctitle(f"DDoS-{__file__.rsplit('/', 1)[-1].rsplit('.', 1)[0]}")
     except ImportError:
         pass
@@ -73,10 +75,13 @@ from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
 from utils import run_metadata
-from utils.table_images import preflight_table_images, render_table_image  # Shared venv-local browser setup and PNG export
+from utils.table_images import (
+    preflight_table_images,
+    render_table_image,
+)  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For file pattern matching
-import hashlib  # For generating state identifiers
+import hashlib  # noqa: F401 - retained for the module's historical import namespace
 import json  # For structured JSON output and parsing
 import matplotlib.pyplot as plt  # For plotting graphs
 from concurrent.futures import ProcessPoolExecutor
@@ -84,10 +89,32 @@ from importlib.metadata import version as package_version
 import tempfile
 from threadpoolctl import threadpool_limits
 from utils.ga_dashboard import publish_generation
-from utils.ga_performance import ordered_tree_probabilities, reserved_results, write_shared_splits, load_shared_splits, cpu_quota_limit, fit_with_reserved_jobs
-from utils.ga_execution import (FitnessStore, array_digest, atomic_pickle, evaluate_batch, file_digest, identity,
-                                hybrid_jobs, migrate_v2_recovery, run_state_id, verified_v2_sources, verified_hybrid_sources, read_hybrid_manifest, verify_snapshot_file,
-                                semantic_sources, legacy_raw_v3_sources, RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS)
+from utils.ga_performance import (
+    ordered_tree_probabilities,
+    reserved_results,
+    write_shared_splits,
+    load_shared_splits,
+    cpu_quota_limit,
+    fit_with_reserved_jobs,
+)
+from utils.ga_execution import (
+    FitnessStore,
+    array_digest,
+    atomic_pickle,
+    evaluate_batch,
+    file_digest,
+    identity,
+    hybrid_jobs,
+    migrate_v2_recovery,
+    run_state_id,
+    verified_v2_sources,
+    verified_hybrid_sources,
+    read_hybrid_manifest,
+    verify_snapshot_file,
+    semantic_sources,
+    legacy_raw_v3_sources,
+    RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS,
+)
 import multiprocessing  # For parallel fitness evaluation
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
@@ -123,10 +150,18 @@ from sklearn.metrics import (  # For model evaluation
 )
 from sklearn.model_selection import StratifiedKFold, train_test_split  # For splitting the dataset and cross-validation
 from sklearn.preprocessing import StandardScaler  # For feature scaling
-from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook  # For Telegram notifications
+from telegram_bot import (
+    TelegramBot,
+    send_exception_via_telegram,
+    send_telegram_message,
+    setup_global_exception_hook,
+)  # For Telegram notifications
 from utils.runtime_progress import DurableTqdm as tqdm  # For progress bars
 from typing import Any, Callable, Union, cast  # For type hints
-from utils.process_name import resolve_runtime_process_name, set_runtime_process_name  # Apply optional htop-visible process identities.
+from utils.process_name import (
+    resolve_runtime_process_name,
+    set_runtime_process_name,
+)  # Apply optional htop-visible process identities.
 
 psutil = (
     __import__("psutil") if __import__("importlib").util.find_spec("psutil") else None
@@ -187,10 +222,13 @@ def init_pool_process_name(runtime_process_name=None):
     """
 
     if runtime_process_name is not None:  # Re-apply only when the parent resolved an exact runtime title.
-        set_runtime_process_name(runtime_process_name)  # Prevent pool workers from showing generic import-time titles in htop.
+        set_runtime_process_name(
+            runtime_process_name
+        )  # Prevent pool workers from showing generic import-time titles in htop.
+
 
 # Fitness Cache:
-fitness_cache = {}  # Cache for fitness results to avoid re-evaluating same feature masks
+fitness_cache = {}  # type: dict[tuple[int, ...], tuple[float, ...]]
 fitness_cache_lock = threading.Lock()  # Thread lock for fitness cache
 
 # Thread Locks for Global Variables:
@@ -222,8 +260,12 @@ def parse_cli_args():
 
         parser.add_argument("--verbose", action="store_true", help="Enable verbose output")  # Verbose flag
         parser.add_argument("--runs", type=int, help="Number of GA runs")  # Number of runs
-        parser.add_argument("--skip-train", action="store_true", help="Skip training if model exists")  # Skip training flag
-        parser.add_argument("--no-resume", action="store_true", help="Disable progress resumption")  # Disable resume flag
+        parser.add_argument(
+            "--skip-train", action="store_true", help="Skip training if model exists"
+        )  # Skip training flag
+        parser.add_argument(
+            "--no-resume", action="store_true", help="Disable progress resumption"
+        )  # Disable resume flag
         parser.add_argument("--no-sound", action="store_true", help="Disable sound notification")  # Disable sound flag
 
         parser.add_argument("--n-generations", type=int, help="Number of GA generations")  # Generations argument
@@ -234,16 +276,30 @@ def parse_cli_args():
 
         parser.add_argument("--cv-folds", type=int, help="Number of cross-validation folds")  # CV folds argument
 
-        parser.add_argument("--early-stop-acc", type=float, help="Early stop accuracy threshold")  # Early stop threshold
+        parser.add_argument(
+            "--early-stop-acc", type=float, help="Early stop accuracy threshold"
+        )  # Early stop threshold
         parser.add_argument("--early-stop-folds", type=int, help="Early stop folds")  # Early stop folds
         parser.add_argument("--early-stop-gens", type=int, help="Early stop generations")  # Early stop generations
 
         parser.add_argument("--n-jobs", type=int, help="Number of parallel jobs (-1 for all)")  # N jobs argument
         parser.add_argument("--cpu-processes", type=int, help="Initial CPU processes")  # CPU processes argument
-        parser.add_argument("--hybrid-cpu-budget", type=int, help="Total RF job budget across concurrent GA masks; reallocate between folds")
-        parser.add_argument("--ga-performance-candidate", action="store_true", help="Opt in to experimental GA performance execution; validate before production")
-        parser.add_argument("--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)")
-        parser.add_argument("--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress")
+        parser.add_argument(
+            "--hybrid-cpu-budget",
+            type=int,
+            help="Total RF job budget across concurrent GA masks; reallocate between folds",
+        )
+        parser.add_argument(
+            "--ga-performance-candidate",
+            action="store_true",
+            help="Opt in to experimental GA performance execution; validate before production",
+        )
+        parser.add_argument(
+            "--migrate-ga-hybrid-from", help="Stopped approved hybrid recovery snapshot (after validation)"
+        )
+        parser.add_argument(
+            "--migrate-ga-v2-from", help="Stopped v2 recovery backup containing source snapshots and ga_progress"
+        )
 
         parser.add_argument(
             "--telegram-progress-pct",
@@ -255,12 +311,24 @@ def parse_cli_args():
         parser.add_argument("--monitor-interval", type=int, help="Monitor interval in seconds")  # Monitor interval
 
         parser.add_argument("--config", type=str, help="Path to configuration file (YAML or .env)")  # Config file path
-        parser.add_argument("--process-name", type=str, default=None, help="Process title displayed by htop and similar tools")  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument("--results_dir", type=str, help="Override results directory for GA exports (overrides genetic_algorithm.export.results_dir)")
-        parser.add_argument("--results_filename", type=str, help="Override results filename for GA exports (overrides genetic_algorithm.export.results_filename)")
+        parser.add_argument(
+            "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
+        )  # Allow concurrent runs to have distinct operating-system identities.
+        parser.add_argument(
+            "--results_dir",
+            type=str,
+            help="Override results directory for GA exports (overrides genetic_algorithm.export.results_dir)",
+        )
+        parser.add_argument(
+            "--results_filename",
+            type=str,
+            help="Override results filename for GA exports (overrides genetic_algorithm.export.results_filename)",
+        )
 
         cli_args = parser.parse_args()  # Parse the genetic-algorithm arguments.
-        set_runtime_process_name(cli_args.process_name, script_path=__file__)  # Apply the generated htop identity before configuration and logging initialization.
+        set_runtime_process_name(
+            cli_args.process_name, script_path=__file__
+        )  # Apply the generated htop identity before configuration and logging initialization.
         return cli_args  # Return the parsed arguments after runtime naming.
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -378,9 +446,15 @@ def build_resource_monitor_defaults():
 
 def resolve_n_jobs(log=False):
     """Choose RF training jobs without changing prediction accumulation order."""
-    if CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate") and GA_RESERVED_JOBS is not None:
+    if (
+        CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate")
+        and GA_RESERVED_JOBS is not None
+    ):
         return GA_RESERVED_JOBS
-    if CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate") and GA_RESERVED_SLOT is not None:
+    if (
+        CONFIG.get("genetic_algorithm", {}).get("multiprocessing", {}).get("performance_candidate")
+        and GA_RESERVED_SLOT is not None
+    ):
         return int(GA_QUOTAS[GA_RESERVED_SLOT])
     if GA_HYBRID_TARGET is not None:
         # Target only decreases while a batch is running. Previously started
@@ -402,40 +476,40 @@ def get_default_config():
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return {
-        "execution": {
-            "verbose": False,  # Set to True to output verbose messages
-            "skip_train_if_model_exists": False,  # If True, try loading exported models instead of retraining
-            "runs": 5,  # Number of runs for Genetic Algorithm analysis
-            "resume_progress": True,  # When True, attempt to resume progress from saved state files
-            "progress_save_interval": 10,  # Legacy setting: GA now checkpoints every generation
-            "play_sound": True,  # Set to True to play a sound when the program finishes
-        },
-        "telegram": {
-            "enabled": True,  # Enable Telegram progress notifications
-            "progress_pct": 10,  # Send Telegram updates every N percent of total generations (default 10%)
-        },
-        "dataset": {
-            "files_to_ignore": [],  # List of files to ignore during processing
-            "test_size": 0.2,  # Test set size for train-test split
-            "min_test_fraction": 0.05,  # Minimum acceptable test fraction
-            "max_test_fraction": 0.50,  # Maximum acceptable test fraction
-            "remove_zero_variance": True,  # Remove zero-variance features during preprocessing
-        },
-        "genetic_algorithm": build_genetic_algorithm_defaults(),  # Default genetic algorithm configuration — includes early_stop, cross_validation, multiprocessing, resource_monitor, model, caching, progress, export
-        
-        "sound": {
-            "commands": {  # The commands to play a sound for each operating system
-                "Darwin": "afplay",
-                "Linux": "aplay",
-                "Windows": "start",
+            "execution": {
+                "verbose": False,  # Set to True to output verbose messages
+                "skip_train_if_model_exists": False,  # If True, try loading exported models instead of retraining
+                "runs": 5,  # Number of runs for Genetic Algorithm analysis
+                "resume_progress": True,  # When True, attempt to resume progress from saved state files
+                "progress_save_interval": 10,  # Legacy setting: GA now checkpoints every generation
+                "play_sound": True,  # Set to True to play a sound when the program finishes
             },
-            "file": "./.assets/Sounds/NotificationSound.wav",  # The path to the sound file
-        },
-        "paths": {
-            "datasets_dir": None,  # Directory containing datasets (None for auto-detect)
-            "output_dir": "Feature_Analysis",  # Output directory for results
-            "logs_dir": "./Logs",  # Directory for log files
-        },
+            "telegram": {
+                "enabled": True,  # Enable Telegram progress notifications
+                "progress_pct": 10,  # Send Telegram updates every N percent of total generations (default 10%)
+            },
+            "dataset": {
+                "files_to_ignore": [],  # List of files to ignore during processing
+                "test_size": 0.2,  # Test set size for train-test split
+                "min_test_fraction": 0.05,  # Minimum acceptable test fraction
+                "max_test_fraction": 0.50,  # Maximum acceptable test fraction
+                "remove_zero_variance": True,  # Remove zero-variance features during preprocessing
+            },
+            # Includes early stop, CV, multiprocessing, monitoring, model, cache, progress, and export defaults.
+            "genetic_algorithm": build_genetic_algorithm_defaults(),
+            "sound": {
+                "commands": {  # The commands to play a sound for each operating system
+                    "Darwin": "afplay",
+                    "Linux": "aplay",
+                    "Windows": "start",
+                },
+                "file": "./.assets/Sounds/NotificationSound.wav",  # The path to the sound file
+            },
+            "paths": {
+                "datasets_dir": None,  # Directory containing datasets (None for auto-detect)
+                "output_dir": "Feature_Analysis",  # Output directory for results
+                "logs_dir": "./Logs",  # Directory for log files
+            },
         }  # Return the default configuration dictionary
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -469,7 +543,9 @@ def load_config_file(config_path=None):
                 elif config_path.endswith(".env"):  # If .env file
                     return dotenv_values(config_path)  # Load and return .env content
         except Exception as e:  # If loading fails
-            print(f"{BackgroundColors.YELLOW}Warning: Failed to load config from {config_path}: {e}{Style.RESET_ALL}")  # Output warning
+            print(
+                f"{BackgroundColors.YELLOW}Warning: Failed to load config from {config_path}: {e}{Style.RESET_ALL}"
+            )  # Output warning
             return {}  # Return empty dictionary
 
         return {}  # Return empty dictionary as fallback
@@ -584,19 +660,25 @@ def apply_cli_infrastructure_overrides(config, cli_args):
 
     try:
         if cli_args.early_stop_acc is not None:  # If early stop accuracy specified
-            config["genetic_algorithm"]["early_stop"]["acc_threshold"] = cli_args.early_stop_acc  # Override early stop threshold
+            config["genetic_algorithm"]["early_stop"][
+                "acc_threshold"
+            ] = cli_args.early_stop_acc  # Override early stop threshold
 
         if cli_args.early_stop_folds is not None:  # If early stop folds specified
             config["genetic_algorithm"]["early_stop"]["folds"] = cli_args.early_stop_folds  # Override early stop folds
 
         if cli_args.early_stop_gens is not None:  # If early stop generations specified
-            config["genetic_algorithm"]["early_stop"]["generations"] = cli_args.early_stop_gens  # Override early stop generations
+            config["genetic_algorithm"]["early_stop"][
+                "generations"
+            ] = cli_args.early_stop_gens  # Override early stop generations
 
         if cli_args.n_jobs is not None:  # If n jobs specified
             config["genetic_algorithm"]["multiprocessing"]["n_jobs"] = cli_args.n_jobs  # Override n jobs
 
         if cli_args.cpu_processes is not None:  # If CPU processes specified
-            config["genetic_algorithm"]["multiprocessing"]["cpu_processes"] = cli_args.cpu_processes  # Override CPU processes
+            config["genetic_algorithm"]["multiprocessing"][
+                "cpu_processes"
+            ] = cli_args.cpu_processes  # Override CPU processes
 
         if getattr(cli_args, "hybrid_cpu_budget", None) is not None:
             config["genetic_algorithm"]["multiprocessing"]["hybrid_cpu_budget"] = cli_args.hybrid_cpu_budget
@@ -611,18 +693,32 @@ def apply_cli_infrastructure_overrides(config, cli_args):
             config["genetic_algorithm"]["resource_monitor"]["enabled"] = False  # Disable resource monitor
 
         if cli_args.monitor_interval is not None:  # If monitor interval specified
-            config["genetic_algorithm"]["resource_monitor"]["interval_seconds"] = cli_args.monitor_interval  # Override monitor interval
+            config["genetic_algorithm"]["resource_monitor"][
+                "interval_seconds"
+            ] = cli_args.monitor_interval  # Override monitor interval
 
-        if hasattr(cli_args, "telegram_progress_pct") and cli_args.telegram_progress_pct is not None:  # If Telegram progress percent override provided
+        if (
+            hasattr(cli_args, "telegram_progress_pct") and cli_args.telegram_progress_pct is not None
+        ):  # If Telegram progress percent override provided
             try:  # Try to parse Telegram progress percentage
-                config["telegram"]["progress_pct"] = int(cli_args.telegram_progress_pct)  # Override Telegram notification threshold
+                config["telegram"]["progress_pct"] = int(
+                    cli_args.telegram_progress_pct
+                )  # Override Telegram notification threshold
             except Exception:  # If parsing fails
                 pass  # Keep existing value
 
-        if hasattr(cli_args, "results_dir") and cli_args.results_dir is not None:  # If results directory override provided
-            config.setdefault("genetic_algorithm", {}).setdefault("export", {})["results_dir"] = cli_args.results_dir  # Override GA export results directory
-        if hasattr(cli_args, "results_filename") and cli_args.results_filename is not None:  # If results filename override provided
-            config.setdefault("genetic_algorithm", {}).setdefault("export", {})["results_filename"] = cli_args.results_filename  # Override GA export results filename
+        if (
+            hasattr(cli_args, "results_dir") and cli_args.results_dir is not None
+        ):  # If results directory override provided
+            config.setdefault("genetic_algorithm", {}).setdefault("export", {})[
+                "results_dir"
+            ] = cli_args.results_dir  # Override GA export results directory
+        if (
+            hasattr(cli_args, "results_filename") and cli_args.results_filename is not None
+        ):  # If results filename override provided
+            config.setdefault("genetic_algorithm", {}).setdefault("export", {})[
+                "results_filename"
+            ] = cli_args.results_filename  # Override GA export results filename
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -643,9 +739,15 @@ def merge_configs(defaults, file_config, cli_args):
     try:  # Wrap full function logic to ensure production-safe monitoring
         config = deep_merge_dicts(defaults, file_config)  # Start with defaults, merge file config
 
-        apply_cli_execution_overrides(config, cli_args)  # Apply verbose, runs, skip_train, no_resume, no_sound overrides
-        apply_cli_ga_and_dataset_overrides(config, cli_args)  # Apply files_to_ignore, test_size, GA params, cv_folds overrides
-        apply_cli_infrastructure_overrides(config, cli_args)  # Apply early_stop, multiprocessing, monitor, telegram, results overrides
+        apply_cli_execution_overrides(
+            config, cli_args
+        )  # Apply verbose, runs, skip_train, no_resume, no_sound overrides
+        apply_cli_ga_and_dataset_overrides(
+            config, cli_args
+        )  # Apply files_to_ignore, test_size, GA params, cv_folds overrides
+        apply_cli_infrastructure_overrides(
+            config, cli_args
+        )  # Apply early_stop, multiprocessing, monitor, telegram, results overrides
 
         return config  # Return merged configuration
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -691,7 +793,9 @@ def initialize_logger(config):
         logs_dir = config["paths"]["logs_dir"]  # Get logs directory from config
         log_file = f"{logs_dir}/{Path(__file__).stem}.log"  # Construct log file path
 
-        logger_instance = Logger(log_file, clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create logger instance
+        logger_instance = Logger(
+            log_file, clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+        )  # Create logger instance
         runtime_logging.redirect_streams(logger_instance, sys)
 
         return logger_instance  # Return logger instance
@@ -711,9 +815,11 @@ def verbose_output(true_string="", false_string=""):
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        global CONFIG  # Access global configuration
+        global CONFIG  # noqa: F824 - retain the established global declaration
 
-        verbose = CONFIG.get("execution", {}).get("verbose", False) if CONFIG else False  # Get verbose setting from config
+        verbose = (
+            CONFIG.get("execution", {}).get("verbose", False) if CONFIG else False
+        )  # Get verbose setting from config
 
         runtime_logging.emit_verbose(verbose, true_string, false_string, print)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -743,7 +849,7 @@ def setup_telegram_bot():
 
     :return: None.
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
@@ -755,9 +861,13 @@ def setup_telegram_bot():
 
         try:  # Try to initialize the Telegram bot
             TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
-            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)
+            notification_context.publish_device_context(
+                telegram_module, __file__, system_name=platform.system, basename=os.path.basename
+            )
         except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to initialize Telegram bot: {str(e)}{Style.RESET_ALL}")  # Report initialization failure to terminal
+            print(
+                f"{BackgroundColors.RED}Failed to initialize Telegram bot: {str(e)}{Style.RESET_ALL}"
+            )  # Report initialization failure to terminal
             TELEGRAM_BOT = None  # Set to None if initialization fails
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         notification_context.report_exception(e, send_exception_via_telegram)
@@ -775,8 +885,12 @@ def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_pa
     """
 
     return dataset_paths.resolve_entry_with_trailing_space(
-        current_path, entry, stripped_part, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        current_path,
+        entry,
+        stripped_part,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
     )
 
 
@@ -789,8 +903,10 @@ def resolve_full_trailing_space_path(filepath: str) -> str:
     """
 
     return dataset_paths.resolve_full_trailing_space_path(
-        filepath, verbose_output=verbose_output,
-        colors=BackgroundColors, style=Style,
+        filepath,
+        verbose_output=verbose_output,
+        colors=BackgroundColors,
+        style=Style,
         resolve_entry_with_trailing_space=resolve_entry_with_trailing_space,
     )
 
@@ -805,8 +921,11 @@ def verify_filepath_exists(filepath):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         return dataset_paths.verify_filepath_exists(
-            filepath, source_file=__file__, verbose_output=verbose_output,
-            colors=BackgroundColors, style=Style,
+            filepath,
+            source_file=__file__,
+            verbose_output=verbose_output,
+            colors=BackgroundColors,
+            style=Style,
             resolve_full_trailing_space_path=resolve_full_trailing_space_path,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -822,31 +941,40 @@ def load_exported_artifacts(csv_path):
     :param csv_path: original dataset path used to name exported artifacts
     :return: (model, scaler, features, params) or None if not found
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Attempting to load exported model artifacts for dataset: {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Attempting to load exported model artifacts for dataset:"
+            f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
         )  # Output the verbose message
-        
+
         ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
         ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm")
         if os.path.isabs(ga_results_dir_raw):
             ga_results_dir_resolved = os.path.abspath(os.path.expanduser(ga_results_dir_raw))
         else:
-            ga_results_dir_resolved = os.path.abspath(os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw)))
+            ga_results_dir_resolved = os.path.abspath(
+                os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
+            )
         models_dir = os.path.join(ga_results_dir_resolved, "Models")  # Construct path to models directory
         if not os.path.isdir(models_dir):  # Verify if models directory exists
             return None  # Return None if directory doesn't exist
-        base_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(os.path.basename(csv_path))[0])  # Sanitize dataset basename for filename
+        base_name = re.sub(
+            r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(os.path.basename(csv_path))[0]
+        )  # Sanitize dataset basename for filename
         pattern = os.path.join(models_dir, f"GA-{base_name}-*-model.joblib")  # Build glob pattern to find model files
         candidates = glob.glob(pattern)  # Search for matching model files
         if not candidates:  # Verify if any models were found
             return None  # Return None if no models found
         latest_model = max(candidates, key=os.path.getmtime)  # Select most recently modified model file
         scaler_path = latest_model.replace("-model.joblib", "-scaler.joblib")  # Derive scaler file path from model path
-        features_path = latest_model.replace("-model.joblib", "-features.json")  # Derive features file path from model path
+        features_path = latest_model.replace(
+            "-model.joblib", "-features.json"
+        )  # Derive features file path from model path
         params_path = latest_model.replace("-model.joblib", "-params.json")  # Derive params file path from model path
-        if not (verify_filepath_exists(scaler_path) and verify_filepath_exists(features_path)):  # Verify both scaler and features files exist
+        if not (
+            verify_filepath_exists(scaler_path) and verify_filepath_exists(features_path)
+        ):  # Verify both scaler and features files exist
             return None  # Return None if required files are missing
         try:  # Attempt to load all model artifacts
             model = load(latest_model)  # Load trained model from joblib file
@@ -880,22 +1008,35 @@ def get_files_to_process(directory_path, file_extension=".csv"):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Getting all {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files in the directory: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Getting all {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files"
+            f" in the directory: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}"
         )  # Output the verbose message
 
         verify_filepath_exists(directory_path)  # Verify if the directory exists
 
         if not os.path.isdir(directory_path):  # If the path is not a directory
             verbose_output(
-                f"{BackgroundColors.RED}The specified path is not a directory: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}The specified path is not a directory:"
+                f" {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}"
             )  # Output the verbose message
             return []  # Return an empty list
 
         return file_discovery.discover_files(
-            directory_path, file_extension, None,
-            lambda filename, item_path: any((ignore and (ignore == filename or ignore == item_path) for ignore in CONFIG['dataset']['files_to_ignore'])),
-            lambda filename: verbose_output(f'{BackgroundColors.YELLOW}Ignoring file {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} listed in FILES_TO_IGNORE{Style.RESET_ALL}'),
-            lambda filename: None, filesystem=os,
+            directory_path,
+            file_extension,
+            None,
+            lambda filename, item_path: any(
+                (
+                    ignore and (ignore == filename or ignore == item_path)
+                    for ignore in CONFIG['dataset']['files_to_ignore']
+                )
+            ),
+            lambda filename: verbose_output(
+                f'{BackgroundColors.YELLOW}Ignoring file {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW}'
+                f' listed in FILES_TO_IGNORE{Style.RESET_ALL}'
+            ),
+            lambda filename: None,
+            filesystem=os,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -913,7 +1054,8 @@ def get_dataset_name(input_path):
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
-            f"{BackgroundColors.GREEN}Extracting dataset name from CSV path: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Extracting dataset name from CSV path:"
+            f" {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}"
         )
         return run_metadata.get_dataset_name(input_path)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -994,7 +1136,9 @@ def compute_memory_bound(reserve_mem_frac):
         try:  # Try to compute memory-based bound
             vm = psutil.virtual_memory()  # Get virtual memory statistics
             avail = int(vm.available)  # Available memory in bytes
-            my_rss = max(1, int(psutil.Process().memory_info().rss))  # Current process RSS in bytes (per-worker estimate)
+            my_rss = max(
+                1, int(psutil.Process().memory_info().rss)
+            )  # Current process RSS in bytes (per-worker estimate)
             usable = int(avail * (1.0 - float(reserve_mem_frac)))  # Memory usable after reserving fraction
             return max(1, usable // my_rss)  # Return memory-based maximum number of workers
         except Exception:  # On any error while obtaining memory info
@@ -1044,10 +1188,16 @@ def compute_optimal_processes(reserve_cpu_frac=0.15, reserve_mem_frac=0.15, min_
 
         try:  # Try to output verbose message and a visible print for auditing
             print(
-                f"{BackgroundColors.GREEN}Optimal worker suggestion: {candidate} (total_cpus={total_cpus}, reserved={reserved}, cpu_bound={cpu_bound}, mem_bound={mem_bound}){Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Optimal worker suggestion: {candidate} (total_cpus={total_cpus},"
+                f" reserved={reserved}, cpu_bound={cpu_bound}, mem_bound={mem_bound}){Style.RESET_ALL}"
             )  # Verbose output
             print(
-                f"{BackgroundColors.GREEN}[Resource Monitor] Using {BackgroundColors.CYAN}{candidate}{BackgroundColors.GREEN} worker(s), cpu={BackgroundColors.CYAN}{total_cpus}{BackgroundColors.GREEN}, reserved={BackgroundColors.CYAN}{reserved}{BackgroundColors.GREEN}, cpu_bound={BackgroundColors.CYAN}{cpu_bound}{BackgroundColors.GREEN}, mem_bound={BackgroundColors.CYAN}{mem_bound}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}[Resource Monitor] Using"
+                f" {BackgroundColors.CYAN}{candidate}{BackgroundColors.GREEN} worker(s),"
+                f" cpu={BackgroundColors.CYAN}{total_cpus}{BackgroundColors.GREEN},"
+                f" reserved={BackgroundColors.CYAN}{reserved}{BackgroundColors.GREEN},"
+                f" cpu_bound={BackgroundColors.CYAN}{cpu_bound}{BackgroundColors.GREEN},"
+                f" mem_bound={BackgroundColors.CYAN}{mem_bound}{Style.RESET_ALL}"
             )  # Visible runtime message
         except Exception:  # Do not fail on any print errors
             pass  # Silently ignore printing failures
@@ -1080,7 +1230,7 @@ def monitor(
     """
 
     try:  # Wrap full function logic to ensure production-safe monitoring
-        global CPU_PROCESSES, RESOURCE_MONITOR_UPDATED_FOR_CURRENT_FILE, RESOURCE_MONITOR_LAST_FILE
+        global CPU_PROCESSES, RESOURCE_MONITOR_UPDATED_FOR_CURRENT_FILE, RESOURCE_MONITOR_LAST_FILE  # noqa: F824
 
         while True:  # Infinite monitoring loop
             try:  # Verify if update conditions are met
@@ -1200,7 +1350,8 @@ def signal_new_file(file_path):
     """
 
     try:  # Wrap full function logic to ensure production-safe execution
-        global RESOURCE_MONITOR_LAST_FILE, RESOURCE_MONITOR_UPDATED_FOR_CURRENT_FILE, GA_GENERATIONS_COMPLETED  # Use global variables
+        # Shared monitor state is updated together under the lock.
+        global RESOURCE_MONITOR_LAST_FILE, RESOURCE_MONITOR_UPDATED_FOR_CURRENT_FILE, GA_GENERATIONS_COMPLETED
         try:  # Try to signal the new file
             with global_state_lock:  # Thread-safe global variable updates
                 RESOURCE_MONITOR_LAST_FILE = file_path  # Update the last file being processed
@@ -1214,7 +1365,9 @@ def signal_new_file(file_path):
         raise  # Re-raise to preserve original failure semantics
 
 
-def build_progress_bar_description(dataset_name, csv_path, pop_size, max_pop, gen, n_generations, run, runs, progress_state):
+def build_progress_bar_description(
+    dataset_name, csv_path, pop_size, max_pop, gen, n_generations, run, runs, progress_state
+):
     """
     Build the formatted description string for a tqdm progress bar.
 
@@ -1235,7 +1388,9 @@ def build_progress_bar_description(dataset_name, csv_path, pop_size, max_pop, ge
 
     try:
         run_str = (
-            f"{BackgroundColors.GREEN}Run {BackgroundColors.CYAN}{run}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{runs}{BackgroundColors.GREEN}"
+            f"{BackgroundColors.GREEN}Run"
+            f" {BackgroundColors.CYAN}{run}{BackgroundColors.GREEN}/"
+            f"{BackgroundColors.CYAN}{runs}{BackgroundColors.GREEN}"
             if run is not None and runs is not None
             else None
         )  # Format run counter string if both run and runs are provided
@@ -1245,20 +1400,29 @@ def build_progress_bar_description(dataset_name, csv_path, pop_size, max_pop, ge
         if (
             parent_dir.lower() != (dataset_name or "").lower()
         ):  # If parent directory differs from dataset_name (case-insensitive)
-            csv_filename = f"{BackgroundColors.CYAN}{parent_dir}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{csv_basename}"  # Include parent directory
+            csv_filename = (  # Include parent directory
+                f"{BackgroundColors.CYAN}{parent_dir}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{csv_basename}"
+            )
         else:  # If parent directory is same as dataset_name
             csv_filename = csv_basename  # Use only basename
 
         if run_str:  # If run string is provided
-            base = f"{BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} Dataset - {BackgroundColors.CYAN}{csv_filename}{BackgroundColors.GREEN}: {run_str}{Style.RESET_ALL}"  # Base description with run info
+            base = (  # Base description with run info
+                f"{BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} Dataset -"
+                f" {BackgroundColors.CYAN}{csv_filename}{BackgroundColors.GREEN}: {run_str}{Style.RESET_ALL}"
+            )
         else:  # If no run string
-            base = f"{BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} Dataset - {BackgroundColors.CYAN}{csv_filename}{Style.RESET_ALL}"  # Base description without run info
+            base = (  # Base description without run info
+                f"{BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} Dataset -"
+                f" {BackgroundColors.CYAN}{csv_filename}{Style.RESET_ALL}"
+            )
 
         details = []  # List to hold detail strings (pop, gen)
         if pop_size is not None:  # If population size is provided
             if max_pop is not None:  # If maximum population size is also provided
                 details.append(
-                    f"{BackgroundColors.GREEN}Pop {BackgroundColors.CYAN}{pop_size}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{max_pop}"
+                    f"{BackgroundColors.GREEN}Pop"
+                    f" {BackgroundColors.CYAN}{pop_size}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{max_pop}"
                 )  # Show current/max population
             else:  # If only current population size is provided
                 details.append(
@@ -1267,7 +1431,8 @@ def build_progress_bar_description(dataset_name, csv_path, pop_size, max_pop, ge
 
         if gen is not None and n_generations is not None:  # If generation and total generations are provided
             details.append(
-                f"{BackgroundColors.GREEN}Gen {BackgroundColors.CYAN}{gen}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{n_generations}"
+                f"{BackgroundColors.GREEN}Gen"
+                f" {BackgroundColors.CYAN}{gen}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{n_generations}"
             )  # Show current/total generations
         elif gen is not None:  # If only generation is provided
             details.append(f"{BackgroundColors.GREEN}Gen {BackgroundColors.CYAN}{gen}")  # Show current generation only
@@ -1285,7 +1450,12 @@ def build_progress_bar_description(dataset_name, csv_path, pop_size, max_pop, ge
             try:  # Try to extract iteration info
                 current_it = int(progress_state.get("current_it", 0))  # Current iteration
                 total_it = int(progress_state.get("total_it", 0))  # Total iterations
-                desc = f"{desc} [{BackgroundColors.CYAN}{current_it}{BackgroundColors.GREEN}/{BackgroundColors.CYAN}{total_it}{BackgroundColors.GREEN} iterations]{Style.RESET_ALL}"  # Append iteration info
+                desc = (  # Append iteration info
+                    f"{desc}"
+                    f" [{BackgroundColors.CYAN}{current_it}{BackgroundColors.GREEN}/"
+                    f"{BackgroundColors.CYAN}{total_it}{BackgroundColors.GREEN}"
+                    f" iterations]{Style.RESET_ALL}"
+                )
             except Exception:  # Silently ignore iteration info extraction failures
                 pass  # Do nothing
 
@@ -1347,18 +1517,17 @@ def clear_fitness_cache():
 
     :return: None
     """
-    
-    try:  # Wrap full function logic to ensure production-safe execution
-        verbose_output(
-            f"{BackgroundColors.GREEN}Clearing fitness cache...{Style.RESET_ALL}"
-        )
 
-        global fitness_cache  # Use the global fitness_cache variable
-        
+    try:  # Wrap full function logic to ensure production-safe execution
+        verbose_output(f"{BackgroundColors.GREEN}Clearing fitness cache...{Style.RESET_ALL}")
+
+        global fitness_cache  # noqa: F824 - retain the established global declaration
+
         with fitness_cache_lock:  # Thread-safe cache clearing
             fitness_cache.clear()  # Clear the fitness cache
             verbose_output(
-                f"{BackgroundColors.GREEN}Fitness cache cleared ({BackgroundColors.CYAN}memory leak prevention{BackgroundColors.GREEN}).{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Fitness cache cleared ({BackgroundColors.CYAN}memory leak"
+                f" prevention{BackgroundColors.GREEN}).{Style.RESET_ALL}"
             )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1401,7 +1570,11 @@ def load_dataset(csv_path):
 
         df = pd.read_csv(csv_path, low_memory=False)  # Load the dataset
 
-        df = dataset_readers.validate_tabular_columns(df, f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}", normalize=normalize_feature_name)
+        df = dataset_readers.validate_tabular_columns(
+            df,
+            f"{BackgroundColors.RED}CSV must have at least 1 feature and 1 target.{Style.RESET_ALL}",
+            normalize=normalize_feature_name,
+        )
         if df is None:
             return None
 
@@ -1424,14 +1597,22 @@ def print_loaded_artifacts_info(csv_path, features, params):
 
     try:  # Wrap full function logic to ensure production-safe execution
         dataset_stem = Path(csv_path).stem  # Extract dataset name from path
-        print(f"{BackgroundColors.GREEN}Loaded exported model and scaler for {BackgroundColors.CYAN}{dataset_stem}{Style.RESET_ALL}")  # Notify successful load
-        
+        print(
+            f"{BackgroundColors.GREEN}Loaded exported model and scaler for"
+            f" {BackgroundColors.CYAN}{dataset_stem}{Style.RESET_ALL}"
+        )  # Notify successful load
+
         feature_count = len(features)  # Count number of features
-        print(f"{BackgroundColors.GREEN}Selected features ({feature_count}): {BackgroundColors.CYAN}{features}{Style.RESET_ALL}")  # Display feature list
-        
+        print(
+            f"{BackgroundColors.GREEN}Selected features ({feature_count}):"
+            f" {BackgroundColors.CYAN}{features}{Style.RESET_ALL}"
+        )  # Display feature list
+
         if params is not None:  # Verify if parameters were loaded
             params_json = json.dumps(params, default=str)  # Serialize parameters to JSON string
-            print(f"{BackgroundColors.GREEN}Model parameters: {BackgroundColors.CYAN}{params_json}{Style.RESET_ALL}")  # Display model configuration
+            print(
+                f"{BackgroundColors.GREEN}Model parameters: {BackgroundColors.CYAN}{params_json}{Style.RESET_ALL}"
+            )  # Display model configuration
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -1453,26 +1634,35 @@ def prepare_test_data_for_loaded_model(csv_path, features):
         if df is None:  # Verify if loading failed
             return None  # Exit early on load failure
 
-        cleaned_df = preprocess_dataframe(df, remove_zero_variance=CONFIG["dataset"]["remove_zero_variance"])  # Clean and preprocess the dataframe
+        cleaned_df = preprocess_dataframe(
+            df, remove_zero_variance=CONFIG["dataset"]["remove_zero_variance"]
+        )  # Clean and preprocess the dataframe
         if cleaned_df is None or cleaned_df.empty:  # Verify if preprocessing failed or resulted in empty data
             return None  # Exit early on preprocessing failure
 
-        split_data = split_dataset(cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest)  # Split into train/test sets
+        split_data = split_dataset(
+            cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest
+        )  # Split into train/test sets
         if split_data is None or split_data[0] is None:  # Verify if splitting failed
             return None  # Exit early on split failure
 
         if isinstance(split_data, (list, tuple)) and len(split_data) == 6:
             X_train, X_test, y_train, y_test, feature_names, _scaling_time = split_data
         else:
-            print(f"{BackgroundColors.RED}Unexpected split_dataset output format. Expected 6 elements but got {len(split_data) if isinstance(split_data, (list, tuple)) else 'non-list/tuple'}{Style.RESET_ALL}")
+            print(
+                f"{BackgroundColors.RED}Unexpected split_dataset output format. Expected 6 elements but got"
+                f" {len(split_data) if isinstance(split_data, (list, tuple)) else 'non-list/tuple'}{Style.RESET_ALL}"
+            )
             return None  # Exit early on unexpected split format
-        
-        sel_indices = [i for i, f in enumerate(feature_names) if f in features]  # Map loaded feature names to column indices
+
+        sel_indices = [
+            i for i, f in enumerate(feature_names) if f in features
+        ]  # Map loaded feature names to column indices
         if not sel_indices:  # Verify if no matching features were found
             return None  # Exit early if feature mapping failed
 
         X_test_sel = X_test[:, sel_indices]  # Select only the relevant feature columns from test data
-        
+
         return (X_test_sel, y_test)  # Return selected test data and labels
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1493,18 +1683,34 @@ def evaluate_and_display_loaded_model(model, X_test_sel, y_test):
     try:  # Wrap full function logic to ensure production-safe execution
         try:  # Wrap evaluation in exception handler
             eval_m, testing_time = evaluate_final_on_test(model, X_test_sel, y_test)  # Compute test metrics
-            
+
             if eval_m and eval_m[0] is not None:  # Verify if evaluation returned valid metrics
-                print(f"\n{BackgroundColors.GREEN}Test Metrics (loaded model):{Style.RESET_ALL}")  # Print metrics header
-                print(f"   {BackgroundColors.GREEN}Accuracy:  {BackgroundColors.CYAN}{eval_m[0]}{Style.RESET_ALL}")  # Display full-precision accuracy
-                print(f"   {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{eval_m[1]}{Style.RESET_ALL}")  # Display full-precision precision
-                print(f"   {BackgroundColors.GREEN}Recall:    {BackgroundColors.CYAN}{eval_m[2]}{Style.RESET_ALL}")  # Display full-precision recall
-                print(f"   {BackgroundColors.GREEN}F1-Score:  {BackgroundColors.CYAN}{eval_m[3]}{Style.RESET_ALL}")  # Display full-precision F1 score
-                print(f"   {BackgroundColors.GREEN}FPR:       {BackgroundColors.CYAN}{eval_m[4]}{Style.RESET_ALL}")  # Display full-precision false positive rate
-                print(f"   {BackgroundColors.GREEN}FNR:       {BackgroundColors.CYAN}{eval_m[5]}{Style.RESET_ALL}")  # Display full-precision false negative rate
-        
+                print(
+                    f"\n{BackgroundColors.GREEN}Test Metrics (loaded model):{Style.RESET_ALL}"
+                )  # Print metrics header
+                print(
+                    f"   {BackgroundColors.GREEN}Accuracy:  {BackgroundColors.CYAN}{eval_m[0]}{Style.RESET_ALL}"
+                )  # Display full-precision accuracy
+                print(
+                    f"   {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{eval_m[1]}{Style.RESET_ALL}"
+                )  # Display full-precision precision
+                print(
+                    f"   {BackgroundColors.GREEN}Recall:    {BackgroundColors.CYAN}{eval_m[2]}{Style.RESET_ALL}"
+                )  # Display full-precision recall
+                print(
+                    f"   {BackgroundColors.GREEN}F1-Score:  {BackgroundColors.CYAN}{eval_m[3]}{Style.RESET_ALL}"
+                )  # Display full-precision F1 score
+                print(
+                    f"   {BackgroundColors.GREEN}FPR:       {BackgroundColors.CYAN}{eval_m[4]}{Style.RESET_ALL}"
+                )  # Display full-precision false positive rate
+                print(
+                    f"   {BackgroundColors.GREEN}FNR:       {BackgroundColors.CYAN}{eval_m[5]}{Style.RESET_ALL}"
+                )  # Display full-precision false negative rate
+
         except Exception as e:  # Catch any evaluation errors
-            print(f"{BackgroundColors.YELLOW}Could not evaluate loaded model: {e}{Style.RESET_ALL}")  # Display error message
+            print(
+                f"{BackgroundColors.YELLOW}Could not evaluate loaded model: {e}{Style.RESET_ALL}"
+            )  # Display error message
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -1525,14 +1731,16 @@ def handle_skip_train_if_model_exists(csv_path):
             return False  # Signal that normal GA training should proceed
 
         model, scaler, features, params = loaded  # Unpack loaded artifacts
-        
+
         print_loaded_artifacts_info(csv_path, features, params)  # Display loaded model information
-        
-        test_data = prepare_test_data_for_loaded_model(csv_path, features)  # Execute dataset pipeline and select features
+
+        test_data = prepare_test_data_for_loaded_model(
+            csv_path, features
+        )  # Execute dataset pipeline and select features
         if test_data is not None:  # Verify if dataset preparation succeeded
             X_test_sel, y_test = test_data  # Unpack test data
             evaluate_and_display_loaded_model(model, X_test_sel, y_test)  # Evaluate and display metrics
-        
+
         return True  # Signal that artifacts were loaded and caller should return early
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1548,7 +1756,7 @@ def sanitize_feature_names(columns):
     :param columns: pandas Index or list of column names
     :return: list of sanitized column names
     """
-    
+
     try:  # Wrap full function logic to ensure production-safe execution
         return feature_names.sanitize_feature_names(columns)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -1570,9 +1778,9 @@ def preprocess_dataframe(df, remove_zero_variance=True):
     try:  # Wrap full function logic to ensure production-safe execution
         if remove_zero_variance:  # If remove_zero_variance is set to True
             verbose_output(
-                f"{BackgroundColors.GREEN}Preprocessing DataFrame: "
-                f"{BackgroundColors.CYAN}normalizing and sanitizing column names, removing NaN/infinite rows, and dropping zero-variance numeric features"
-                f"{BackgroundColors.GREEN}.{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Preprocessing DataFrame: {BackgroundColors.CYAN}normalizing and sanitizing"
+                " column names, removing NaN/infinite rows, and dropping zero-variance numeric"
+                f" features{BackgroundColors.GREEN}.{Style.RESET_ALL}"
             )
         else:  # If remove_zero_variance is set to False
             verbose_output(
@@ -1610,16 +1818,28 @@ def cache_preprocessed_data(result, cache_file, csv_path):
 
     try:  # Wrap full function logic to ensure production-safe execution
         if not isinstance(result, (tuple, list)):  # Verify result is a tuple or list before unpacking
-            raise ValueError(f"Expected tuple or list from preprocessing, got {type(result).__name__}")  # Raise with clear message
+            raise ValueError(
+                f"Expected tuple or list from preprocessing, got {type(result).__name__}"
+            )  # Raise with clear message
 
         if len(result) < 5:  # Verify result contains at least the 5 required elements
-            raise ValueError(f"Preprocessing result has {len(result)} element(s), expected at least 5")  # Raise with clear message
+            raise ValueError(
+                f"Preprocessing result has {len(result)} element(s), expected at least 5"
+            )  # Raise with clear message
 
         safe_result = result[:6]  # Include scaling duration when present
         X_train_scaled, X_test_scaled, y_train_np, y_test_np, X_columns = safe_result[:5]  # Unpack arrays and names
 
-        if X_train_scaled is None or X_test_scaled is None or y_train_np is None or y_test_np is None or X_columns is None:  # Verify none of the 5 required elements are None
-            raise ValueError("One or more preprocessed elements are None; cache data cannot be safely written")  # Fail before dereferencing missing arrays
+        if (
+            X_train_scaled is None
+            or X_test_scaled is None
+            or y_train_np is None
+            or y_test_np is None
+            or X_columns is None
+        ):  # Verify none of the 5 required elements are None
+            raise ValueError(
+                "One or more preprocessed elements are None; cache data cannot be safely written"
+            )  # Fail before dereferencing missing arrays
 
         estimated_size = (
             X_train_scaled.nbytes
@@ -1632,7 +1852,9 @@ def cache_preprocessed_data(result, cache_file, csv_path):
         total, used, free = shutil.disk_usage(cache_dir)  # Get disk usage information
         if free < estimated_size * 1.1:  # 10% Margin
             print(
-                f"{BackgroundColors.YELLOW}Warning: Insufficient disk space for caching ({estimated_size / (1024**3):.2f} GB needed, {free / (1024**3):.2f} GB free). Skipping cache save.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: Insufficient disk space for caching"
+                f" ({estimated_size / (1024**3):.2f} GB needed, {free / (1024**3):.2f} GB free). Skipping cache"
+                f" save.{Style.RESET_ALL}"
             )  # Output warning message
             return  # Return without saving
         else:  # If there is enough space
@@ -1646,7 +1868,8 @@ def cache_preprocessed_data(result, cache_file, csv_path):
             if csv_size > 0:  # If CSV size is available
                 reduction = (csv_size - pickle_size) / csv_size * 100  # Calculate reduction percentage
                 print(
-                    f"{BackgroundColors.GREEN}Size comparison: CSV {csv_size / (1024**3):.2f} GB, Pickle {pickle_size / (1024**3):.2f} GB. Reduction: {reduction:.1f}%{Style.RESET_ALL}"
+                    f"{BackgroundColors.GREEN}Size comparison: CSV {csv_size / (1024**3):.2f} GB, Pickle"
+                    f" {pickle_size / (1024**3):.2f} GB. Reduction: {reduction:.1f}%{Style.RESET_ALL}"
                 )  # Output size comparison
             else:  # If CSV size is not available
                 print(
@@ -1671,15 +1894,17 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
     try:  # Wrap full function logic to ensure production-safe execution
         min_test_frac = CONFIG["dataset"]["min_test_fraction"]  # Get min test fraction from config
         max_test_frac = CONFIG["dataset"]["max_test_fraction"]  # Get max test fraction from config
-        
+
         if not (min_test_frac <= test_size <= max_test_frac):  # Validate test_size and clamp if out of bounds
             print(
-                f"{BackgroundColors.YELLOW}Warning: test_size={test_size} outside valid range [{min_test_frac}, {max_test_frac}]. Clamping to valid range.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: test_size={test_size} outside valid range [{min_test_frac},"
+                f" {max_test_frac}]. Clamping to valid range.{Style.RESET_ALL}"
             )
             test_size = max(min_test_frac, min(max_test_frac, test_size))  # Clamp test_size to valid range
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Splitting dataset into training and testing sets with test size = {test_size}.{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Splitting dataset into training and testing sets with test size ="
+            f" {test_size}.{Style.RESET_ALL}"
         )  # Output the verbose message
 
         source_digest = source_digest or file_digest(csv_path)
@@ -1748,7 +1973,14 @@ def split_dataset(df, csv_path, test_size=0.2, source_digest=None):
         y_train_np = np.array(y_train)  # Convert y_train and y_test to numpy arrays for fast indexing
         y_test_np = np.array(y_test)  # Convert y_train and y_test to numpy arrays for fast indexing
 
-        result = X_train_scaled, X_test_scaled, y_train_np, y_test_np, X.columns, round(float(scaling_time), 6)  # Prepare result tuple (include scaling time)
+        result = (
+            X_train_scaled,
+            X_test_scaled,
+            y_train_np,
+            y_test_np,
+            X.columns,
+            round(float(scaling_time), 6),
+        )  # Prepare result tuple (include scaling time)
         if file_digest(csv_path) != source_digest:
             raise RuntimeError("Source CSV changed during preprocessing")
         cache_preprocessed_data(result, cache_file, csv_path)  # Cache the preprocessed data with size comparison
@@ -1773,20 +2005,38 @@ def print_ga_parameters(min_pop, max_pop, n_generations, feature_count, runs):
 
     try:  # Wrap full function logic to ensure production-safe execution
         print(f"{BackgroundColors.GREEN}Genetic Algorithm Parameters:{Style.RESET_ALL}")
-        print(f"  {BackgroundColors.GREEN}Population sizes: {BackgroundColors.CYAN}{min_pop} to {max_pop}{Style.RESET_ALL}")
+        print(
+            f"  {BackgroundColors.GREEN}Population sizes: {BackgroundColors.CYAN}{min_pop} to"
+            f" {max_pop}{Style.RESET_ALL}"
+        )
         print(f"  {BackgroundColors.GREEN}Generations per run: {BackgroundColors.CYAN}{n_generations}{Style.RESET_ALL}")
         print(f"  {BackgroundColors.GREEN}Number of features: {BackgroundColors.CYAN}{feature_count}{Style.RESET_ALL}")
         print(f"  {BackgroundColors.GREEN}Number of runs: {BackgroundColors.CYAN}{runs}{Style.RESET_ALL}")
-        print(f"  {BackgroundColors.GREEN}Crossover probability: {BackgroundColors.CYAN}{CONFIG['genetic_algorithm']['cxpb']}{Style.RESET_ALL}")
-        print(f"  {BackgroundColors.GREEN}Mutation probability (individual): {BackgroundColors.CYAN}{CONFIG['genetic_algorithm']['mutpb']}{Style.RESET_ALL}")
-        print(f"  {BackgroundColors.GREEN}Mutation per-bit probability: {BackgroundColors.CYAN}0.05; selection: NSGA-II{Style.RESET_ALL}")
         print(
-            f"  {BackgroundColors.GREEN}Fitness evaluation: {BackgroundColors.CYAN}{CONFIG['genetic_algorithm']['cross_validation']['n_folds']}-fold Stratified CV on training set{Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Crossover probability:"
+            f" {BackgroundColors.CYAN}{CONFIG['genetic_algorithm']['cxpb']}{Style.RESET_ALL}"
         )
         print(
-            f"  {BackgroundColors.GREEN}Base estimator: {BackgroundColors.CYAN}RandomForestClassifier (n_estimators=100, n_jobs={resolve_n_jobs(log=False)}){Style.RESET_ALL}"
+            f"  {BackgroundColors.GREEN}Mutation probability (individual):"
+            f" {BackgroundColors.CYAN}{CONFIG['genetic_algorithm']['mutpb']}{Style.RESET_ALL}"
         )
-        print(f"  {BackgroundColors.GREEN}Optimization goal: {BackgroundColors.CYAN}Maximize F1-Score while minimizing model complexity (number of features){Style.RESET_ALL}")
+        print(
+            f"  {BackgroundColors.GREEN}Mutation per-bit probability: {BackgroundColors.CYAN}0.05; selection:"
+            f" NSGA-II{Style.RESET_ALL}"
+        )
+        print(
+            f"  {BackgroundColors.GREEN}Fitness evaluation:"
+            f" {BackgroundColors.CYAN}{CONFIG['genetic_algorithm']['cross_validation']['n_folds']}-fold Stratified CV"
+            f" on training set{Style.RESET_ALL}"
+        )
+        print(
+            f"  {BackgroundColors.GREEN}Base estimator: {BackgroundColors.CYAN}RandomForestClassifier"
+            f" (n_estimators=100, n_jobs={resolve_n_jobs(log=False)}){Style.RESET_ALL}"
+        )
+        print(
+            f"  {BackgroundColors.GREEN}Optimization goal: {BackgroundColors.CYAN}Maximize F1-Score while minimizing"
+            f" model complexity (number of features){Style.RESET_ALL}"
+        )
         print("")  # Empty line for spacing
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -1817,25 +2067,31 @@ def prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, 
         if df is None:  # If loading failed
             return None  # Exit early
 
-        cleaned_df = preprocess_dataframe(df, remove_zero_variance=CONFIG["dataset"]["remove_zero_variance"])  # Preprocess dataset
+        cleaned_df = preprocess_dataframe(
+            df, remove_zero_variance=CONFIG["dataset"]["remove_zero_variance"]
+        )  # Preprocess dataset
 
         if cleaned_df is None or cleaned_df.empty:  # If preprocessing failed or dataset is empty
             print(f"{BackgroundColors.RED}Dataset empty after preprocessing. Exiting.{Style.RESET_ALL}")
             return None  # Exit early
 
-        split_res = split_dataset(cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest)  # Split dataset (may include scaling time)
+        split_res = split_dataset(
+            cleaned_df, csv_path, test_size=CONFIG["dataset"]["test_size"], source_digest=source_digest
+        )  # Split dataset (may include scaling time)
         if split_res is None or split_res[0] is None:  # If splitting failed
             return None  # Exit early
         if isinstance(split_res, (list, tuple)) and len(split_res) == 6:
-            X_train, X_test, y_train, y_test, feature_names, split_scaling_time = split_res
+            X_train, X_test, y_train, y_test, feature_names, split_scaling_time = split_res  # noqa: F841
         else:
             X_train, X_test, y_train, y_test, feature_names = split_res
-            split_scaling_time = None
+            split_scaling_time = None  # noqa: F841
         if X_train is None:  # If splitting failed
             return None  # Exit early
 
         (
-            print_ga_parameters(min_pop, max_pop, n_generations, len(feature_names) if feature_names is not None else 0, runs)
+            print_ga_parameters(
+                min_pop, max_pop, n_generations, len(feature_names) if feature_names is not None else 0, runs
+            )
             if CONFIG.get("execution", {}).get("verbose", False)
             else None
         )  # Print GA parameters if verbose
@@ -1843,7 +2099,8 @@ def prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, 
         train_count = len(y_train) if y_train is not None else 0  # Count training samples
         test_count = len(y_test) if y_test is not None else 0  # Count testing samples
         verbose_output(
-            f"  {BackgroundColors.GREEN}Dataset: {BackgroundColors.CYAN}{dataset_name} - {train_count} training / {test_count} testing  (80/20){Style.RESET_ALL}\n"
+            f"  {BackgroundColors.GREEN}Dataset: {BackgroundColors.CYAN}{dataset_name} - {train_count} training /"
+            f" {test_count} testing  (80/20){Style.RESET_ALL}\n"
         )
 
         return X_train, X_test, y_train, y_test, feature_names  # Return prepared data
@@ -1895,15 +2152,29 @@ def compute_progress_state(min_pop, max_pop, n_generations, runs, progress_bar, 
 
 
 def ga_identity_for_sources(sources):
-    return identity(*sources, sys.version, platform.system(), platform.machine(),
-                    {name: package_version(name) for name in ("numpy", "pandas", "scikit-learn", "scipy", "deap", "joblib", "threadpoolctl")})
+    return identity(
+        *sources,
+        sys.version,
+        platform.system(),
+        platform.machine(),
+        {
+            name: package_version(name)
+            for name in ("numpy", "pandas", "scikit-learn", "scipy", "deap", "joblib", "threadpoolctl")
+        },
+    )
 
 
 @lru_cache(maxsize=1)
 def ga_software_identity():
-    return ga_identity_for_sources(semantic_sources((Path(__file__).read_text(encoding="utf-8"),
-                    Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
-                    Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8"))))
+    return ga_identity_for_sources(
+        semantic_sources(
+            (
+                Path(__file__).read_text(encoding="utf-8"),
+                Path(__file__).with_name("utils").joinpath("ga_execution.py").read_text(encoding="utf-8"),
+                Path(__file__).with_name("utils").joinpath("ga_performance.py").read_text(encoding="utf-8"),
+            )
+        )
+    )
 
 
 def ga_v2_software_identity(backup):
@@ -1919,16 +2190,30 @@ def ga_recovery_source():
         return hybrid, ga_identity_for_sources(verified_hybrid_sources(hybrid)), "hybrid"
     if v2:
         return v2, ga_v2_software_identity(v2), "v2"
-    current = tuple(Path(name).read_text(encoding="utf-8") for name in (
-        __file__, Path(__file__).with_name("utils") / "ga_execution.py",
-        Path(__file__).with_name("utils") / "ga_performance.py",
-    ))
+    current = tuple(
+        Path(name).read_text(encoding="utf-8")
+        for name in (
+            __file__,
+            Path(__file__).with_name("utils") / "ga_execution.py",
+            Path(__file__).with_name("utils") / "ga_performance.py",
+        )
+    )
     if semantic_sources(current) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS:
         return Path("."), ga_identity_for_sources(legacy_raw_v3_sources()), "raw-v3"
     return None, None, None
 
 
-def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybrid_budget=None, hybrid_target=None, shared_splits=None, quotas=None):
+def ga_worker_init(
+    config,
+    runtime_name,
+    x_path,
+    y_path,
+    expected_software,
+    hybrid_budget=None,
+    hybrid_target=None,
+    shared_splits=None,
+    quotas=None,
+):
     global CONFIG, GA_WORKER_DATA, GA_ACTIVE_WORKERS, GA_WORKER_LIMIT, GA_CV_SPLITS
     global GA_HYBRID_BUDGET, GA_HYBRID_TARGET, GA_QUOTAS
     GA_QUOTAS = quotas
@@ -1939,8 +2224,11 @@ def ga_worker_init(config, runtime_name, x_path, y_path, expected_software, hybr
     GA_HYBRID_BUDGET, GA_HYBRID_TARGET = hybrid_budget, hybrid_target
     GA_WORKER_LIMIT = threadpool_limits(limits=1)
     GA_WORKER_DATA = (np.load(x_path, mmap_mode="r"), np.load(y_path, mmap_mode="r"))
-    GA_CV_SPLITS = (load_shared_splits(shared_splits, GA_WORKER_DATA[1],
-                    CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"]) if shared_splits else None)
+    GA_CV_SPLITS = (
+        load_shared_splits(shared_splits, GA_WORKER_DATA[1], CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"])
+        if shared_splits
+        else None
+    )
     init_pool_process_name(runtime_name)
 
 
@@ -1953,6 +2241,7 @@ def ga_worker_evaluate(mask, reserved_jobs=None):
     try:
         if reserved_jobs is not None:
             from joblib import parallel_backend
+
             with parallel_backend("threading"):
                 return evaluate_feature_mask(mask, *GA_WORKER_DATA)
         return evaluate_feature_mask(mask, *GA_WORKER_DATA)
@@ -1965,9 +2254,16 @@ def ga_sweep_identity(data, csv_path, software=None):
     X_train, X_test, y_train, y_test, features = data
     ga = CONFIG["genetic_algorithm"]
     # Exclude scheduling/logging options: same fixed estimator seed and CV calculation.
-    fitness_id = identity(software or ga_software_identity(), file_digest(csv_path),
-                          list(features), array_digest(X_train), array_digest(y_train),
-                          ga["cross_validation"], ga["early_stop"]["acc_threshold"], ga["early_stop"]["folds"])
+    fitness_id = identity(
+        software or ga_software_identity(),
+        file_digest(csv_path),
+        list(features),
+        array_digest(X_train),
+        array_digest(y_train),
+        ga["cross_validation"],
+        ga["early_stop"]["acc_threshold"],
+        ga["early_stop"]["folds"],
+    )
     if software is None and ga["multiprocessing"].get("performance_candidate"):
         fitness_id = identity(fitness_id, "performance-candidate-v1")
     run_id = identity(fitness_id, array_digest(X_test), array_digest(y_test), ga["early_stop"]["generations"])
@@ -2012,7 +2308,9 @@ def state_file_paths(output_dir, state_id):
     """
 
     try:  # Wrap full function logic to ensure production-safe execution
-        state_dir = os.path.join(output_dir, CONFIG["genetic_algorithm"]["progress"]["state_dir_name"])  # Construct the state directory path
+        state_dir = os.path.join(
+            output_dir, CONFIG["genetic_algorithm"]["progress"]["state_dir_name"]
+        )  # Construct the state directory path
         try:  # Try to create the state directory if it doesn't exist
             os.makedirs(state_dir, exist_ok=True)  # Create the directory, ignoring if it already exists
         except Exception:  # If directory creation fails
@@ -2034,7 +2332,9 @@ def load_run_result(output_dir, state_id):
         return pickle.load(stream)
 
 
-def load_cached_run_if_any(output_dir, csv_path, pop_size, n_generations, cxpb, mutpb, run, folds, y_train=None, y_test=None):
+def load_cached_run_if_any(
+    output_dir, csv_path, pop_size, n_generations, cxpb, mutpb, run, folds, y_train=None, y_test=None
+):
     state_id = compute_state_id(csv_path or "", pop_size, n_generations, cxpb, mutpb, run, folds)
     if CONFIG["execution"]["resume_progress"] and state_id:
         previous = load_run_result(output_dir, state_id)
@@ -2052,10 +2352,10 @@ def attr_bool() -> int:
 
     :return: 0 or 1.
     """
-    
+
     return random.randint(0, 1)  # Return random 0 or 1 for binary gene
-        
-        
+
+
 def setup_genetic_algorithm(n_features, population_size=None, pool=None):
     """
     Setup DEAP Genetic Algorithm: creator, toolbox, population, and Hall of Fame.
@@ -2066,13 +2366,14 @@ def setup_genetic_algorithm(n_features, population_size=None, pool=None):
     :param pool: Optional existing multiprocessing.Pool to reuse (avoids creating a new one)
     :return: toolbox, population, hall_of_fame
     """
-    
+
     try:
         if population_size is None:  # If population_size is not provided
             population_size = max(n_features // 4, 10)  # Default to 1/4 of n_features, but at least 10
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Setting up Genetic Algorithm with {n_features} features and population size {population_size}.{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Setting up Genetic Algorithm with {n_features} features and population size"
+            f" {population_size}.{Style.RESET_ALL}"
         )  # Output the verbose message
 
         if not hasattr(creator, "FitnessMulti"):  # If FitnessMulti class doesn't exist in creator
@@ -2084,21 +2385,29 @@ def setup_genetic_algorithm(n_features, population_size=None, pool=None):
         FitnessMulti = getattr(creator, "FitnessMulti")  # Get FitnessMulti from creator namespace safely
 
         if not hasattr(creator, "Individual"):  # If Individual class doesn't exist in creator
-            creator.create("Individual", list, fitness=FitnessMulti)  # Create Individual as list with FitnessMulti attribute
+            creator.create(
+                "Individual", list, fitness=FitnessMulti
+            )  # Create Individual as list with FitnessMulti attribute
         Individual = getattr(creator, "Individual")  # Get Individual from creator namespace safely
 
         toolbox: Any = base.Toolbox()  # Toolbox (typed Any to avoid analyzer confusion)
 
         toolbox.register("attr_bool", random.randint, 0, 1)  # Register binary attribute generator in toolbox
 
-        individual_factory: Callable[[], Any] = partial(tools.initRepeat, Individual, attr_bool, n_features)  # Individual factory and registration
+        individual_factory: Callable[[], Any] = partial(
+            tools.initRepeat, Individual, attr_bool, n_features
+        )  # Individual factory and registration
         toolbox.register("individual", individual_factory)  # Register individual factory in toolbox
 
-        toolbox.register("population", tools.initRepeat, list, individual_factory)  # Population factory and registration
+        toolbox.register(
+            "population", tools.initRepeat, list, individual_factory
+        )  # Population factory and registration
 
         toolbox.register("mate", tools.cxTwoPoint)  # Crossover operator
         toolbox.register("mutate", tools.mutFlipBit, indpb=0.05)  # Mutation operator
-        toolbox.register("select", tools.selNSGA2)  # Selection operator using NSGA-II for multi-objective Pareto-based optimization
+        toolbox.register(
+            "select", tools.selNSGA2
+        )  # Selection operator using NSGA-II for multi-objective Pareto-based optimization
 
         # The sweep owns the executor; no hidden pool in standalone setup.
         toolbox.ga_executor = pool
@@ -2120,12 +2429,14 @@ def instantiate_estimator(estimator_cls=None):
     :param estimator_cls: Class of the estimator to instantiate (or None)
     :return: instantiated estimator
     """
-    
+
     try:
         n_jobs_config = resolve_n_jobs()  # Get n_jobs from config with default -1
 
         if estimator_cls is None:  # If no estimator class provided by caller
-            return RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=n_jobs_config)  # Return default RandomForest
+            return RandomForestClassifier(
+                n_estimators=100, random_state=42, n_jobs=n_jobs_config
+            )  # Return default RandomForest
 
         try:  # Try instantiating the provided estimator class
             try:  # Try to construct with n_jobs parameter when supported
@@ -2133,7 +2444,9 @@ def instantiate_estimator(estimator_cls=None):
             except TypeError:  # If provided class doesn't accept n_jobs
                 return estimator_cls()  # Instantiate using no-arg constructor
         except Exception:  # If instantiation fails for any other reason
-            return RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=n_jobs_config)  # Fallback to RandomForest
+            return RandomForestClassifier(
+                n_estimators=100, random_state=42, n_jobs=n_jobs_config
+            )  # Fallback to RandomForest
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2152,15 +2465,21 @@ def compute_fpr_fnr_from_labels(y_true, y_pred):
     try:
         y_true_arr = np.asarray(y_true)  # Convert true labels to numpy array for robust numeric operations
         y_pred_arr = np.asarray(y_pred)  # Convert predicted labels to numpy array for robust numeric operations
-        labels_union = np.unique(np.concatenate((y_true_arr, y_pred_arr)))  # Build full class space from true and predicted labels
+        labels_union = np.unique(
+            np.concatenate((y_true_arr, y_pred_arr))
+        )  # Build full class space from true and predicted labels
 
         if labels_union.size == 2:  # Use direct binary confusion-matrix computation when exactly two classes exist
-            tn, fp, fn, tp = confusion_matrix(y_true_arr, y_pred_arr, labels=labels_union).ravel()  # Compute binary confusion-matrix terms
+            tn, fp, fn, tp = confusion_matrix(
+                y_true_arr, y_pred_arr, labels=labels_union
+            ).ravel()  # Compute binary confusion-matrix terms
             fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0  # Compute binary false positive rate with denominator guard
             fnr = fn / (fn + tp) if (fn + tp) > 0 else 0.0  # Compute binary false negative rate with denominator guard
             return float(fpr), float(fnr)  # Return binary FPR/FNR as floats
 
-        cm = confusion_matrix(y_true_arr, y_pred_arr, labels=labels_union)  # Compute multiclass confusion matrix over full class space
+        cm = confusion_matrix(
+            y_true_arr, y_pred_arr, labels=labels_union
+        )  # Compute multiclass confusion matrix over full class space
         supports = cm.sum(axis=1).astype(float)  # Extract per-class support for weighted aggregation
 
         fpr_per_class = []  # Collect per-class one-vs-rest false positive rates
@@ -2176,8 +2495,12 @@ def compute_fpr_fnr_from_labels(y_true, y_pred):
             fpr_per_class.append(fpr_i)  # Save per-class FPR for weighted mean
             fnr_per_class.append(fnr_i)  # Save per-class FNR for weighted mean
 
-        fpr = float(np.average(fpr_per_class, weights=supports)) if len(fpr_per_class) > 0 else 0.0  # Compute support-weighted multiclass FPR
-        fnr = float(np.average(fnr_per_class, weights=supports)) if len(fnr_per_class) > 0 else 0.0  # Compute support-weighted multiclass FNR
+        fpr = (
+            float(np.average(fpr_per_class, weights=supports)) if len(fpr_per_class) > 0 else 0.0
+        )  # Compute support-weighted multiclass FPR
+        fnr = (
+            float(np.average(fnr_per_class, weights=supports)) if len(fnr_per_class) > 0 else 0.0
+        )  # Compute support-weighted multiclass FNR
 
         return fpr, fnr  # Return multiclass FPR/FNR as floats
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -2197,7 +2520,9 @@ def compute_fold_metrics(y_true, y_pred):
 
     try:
         acc = accuracy_score(y_true, y_pred)  # Calculate accuracy metric
-        prec = precision_score(y_true, y_pred, average="weighted", zero_division=cast(Any, 0))  # Calculate weighted precision
+        prec = precision_score(
+            y_true, y_pred, average="weighted", zero_division=cast(Any, 0)
+        )  # Calculate weighted precision
         rec = recall_score(y_true, y_pred, average="weighted", zero_division=cast(Any, 0))  # Calculate weighted recall
         f1 = f1_score(y_true, y_pred, average="weighted", zero_division=cast(Any, 0))  # Calculate weighted F1-score
         fpr, fnr = compute_fpr_fnr_from_labels(y_true, y_pred)  # Compute robust FPR/FNR for binary and multiclass folds
@@ -2229,16 +2554,24 @@ def safe_cv_predict(model, X_val, y_train_np):
             return all_classes[np.argmax(proba_sum, axis=1)]
         n_samples = X_val.shape[0]  # Number of validation samples for probability matrix allocation
         n_all_classes = len(all_classes)  # Total number of unique classes for probability matrix width
-        proba_sum = np.zeros((n_samples, n_all_classes), dtype=np.float64)  # Pre-allocate aligned probability accumulation matrix
+        proba_sum = np.zeros(
+            (n_samples, n_all_classes), dtype=np.float64
+        )  # Pre-allocate aligned probability accumulation matrix
 
         for tree in model.estimators_:  # Iterate each tree to accumulate class-aligned probabilities
-            tree_proba = tree.predict_proba(X_val)  # Obtain per-tree probability array (may have fewer columns than full class space)
+            tree_proba = tree.predict_proba(
+                X_val
+            )  # Obtain per-tree probability array (may have fewer columns than full class space)
             tree_classes = tree.classes_  # Retrieve the class labels this specific tree was trained on
-            col_idx = np.searchsorted(all_classes, tree_classes)  # Map each tree class to its index in the full class space
+            col_idx = np.searchsorted(
+                all_classes, tree_classes
+            )  # Map each tree class to its index in the full class space
             proba_sum[:, col_idx] += tree_proba  # Accumulate aligned tree probabilities into the full-class matrix
 
         proba_sum /= len(model.estimators_)  # Normalize accumulated probabilities by total number of trees
-        return all_classes[np.argmax(proba_sum, axis=1)]  # Return predicted class labels via argmax over aligned probabilities
+        return all_classes[
+            np.argmax(proba_sum, axis=1)
+        ]  # Return predicted class labels via argmax over aligned probabilities
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2264,7 +2597,9 @@ def run_cv_fold_loop(X_train_sel, y_train_np, splits, estimator_cls, n_cv_folds)
     """
 
     try:
-        metrics = np.empty((n_cv_folds, 6), dtype=float)  # Pre-allocate metrics array for each fold: [acc, prec, rec, f1, fpr, fnr]
+        metrics = np.empty(
+            (n_cv_folds, 6), dtype=float
+        )  # Pre-allocate metrics array for each fold: [acc, prec, rec, f1, fpr, fnr]
         fold_count = 0  # Track how many folds actually ran
         early_stop_triggered = False  # Flag for early stopping
         for fold_idx, (train_idx, val_idx) in enumerate(splits):  # For each fold
@@ -2272,16 +2607,25 @@ def run_cv_fold_loop(X_train_sel, y_train_np, splits, estimator_cls, n_cv_folds)
             y_train_fold = y_train_np[train_idx]  # Get training fold labels
             y_val_fold = y_train_np[val_idx]  # Get validation fold labels
             model.fit(X_train_sel[train_idx], y_train_fold)  # Fit the model on the training fold
-            y_pred = safe_cv_predict(model, X_train_sel[val_idx], y_train_np)  # Predict on the validation fold using class-aligned safe prediction
-            acc, prec, rec, f1, fpr, fnr = compute_fold_metrics(y_val_fold, y_pred)  # Compute all six classification metrics for this CV fold
+            y_pred = safe_cv_predict(
+                model, X_train_sel[val_idx], y_train_np
+            )  # Predict on the validation fold using class-aligned safe prediction
+            acc, prec, rec, f1, fpr, fnr = compute_fold_metrics(
+                y_val_fold, y_pred
+            )  # Compute all six classification metrics for this CV fold
             metrics[fold_count] = [acc, prec, rec, f1, fpr, fnr]  # Write metrics directly to pre-allocated array
             fold_count += 1  # Increment fold counter
             if (
-                fold_idx < CONFIG["genetic_algorithm"]["early_stop"]["folds"] and acc < CONFIG["genetic_algorithm"]["early_stop"]["acc_threshold"]
+                fold_idx < CONFIG["genetic_algorithm"]["early_stop"]["folds"]
+                and acc < CONFIG["genetic_algorithm"]["early_stop"]["acc_threshold"]
             ):  # Early stopping: If accuracy is below threshold in first few folds, break
                 early_stop_triggered = True  # Set flag
                 break  # Stop evaluating further folds for this individual
-        return metrics, fold_count, early_stop_triggered  # Return metrics array, completed fold count, and early-stop flag
+        return (
+            metrics,
+            fold_count,
+            early_stop_triggered,
+        )  # Return metrics array, completed fold count, and early-stop flag
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2314,8 +2658,24 @@ def evaluate_feature_mask_holdout(X_train_sel, y_train, estimator_cls, mask_tupl
         if hasattr(model, "n_jobs"):
             model.n_jobs = 1  # Keep probability accumulation in original serial order.
         y_pred = model.predict(X_val_fold)  # Predict on validation fold (NOT test set)
-        acc, prec, rec, f1, fpr, fnr = compute_fold_metrics(y_val_fold, y_pred)  # Compute all six classification metrics for holdout validation
-        result = acc, prec, rec, f1, fpr, fnr, 0, 0, 0, 0, 0, 0, num_features_selected  # Validation metrics as CV, placeholder test values, with feature count
+        acc, prec, rec, f1, fpr, fnr = compute_fold_metrics(
+            y_val_fold, y_pred
+        )  # Compute all six classification metrics for holdout validation
+        result = (
+            acc,
+            prec,
+            rec,
+            f1,
+            fpr,
+            fnr,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            num_features_selected,
+        )  # Validation metrics as CV, placeholder test values, with feature count
         if estimator_cls is None and (GA_FITNESS_ID is not None or GA_WORKER_DATA is not None):
             with fitness_cache_lock:
                 fitness_cache[mask_tuple] = result
@@ -2333,32 +2693,54 @@ def evaluate_feature_mask(
     estimator_cls=None,
 ):
     """
-    Evaluate the fitness of a feature mask (binary vector indicating selected features) using N_CV_FOLDS-fold Stratified Cross-Validation
+    Evaluate a feature mask using N_CV_FOLDS-fold Stratified Cross-Validation
+    (the binary vector indicates selected features).
     on the training set only (não combina train+test para evitar data leakage).
 
     :param feature_mask: A list representing the feature mask (binary selection vector for feature selection).
     :param X_train: Training feature set.
     :param y_train: Training target variable.
     :param estimator_cls: Classifier class to use (default: RandomForestClassifier).
-    :return: Tuple containing CV accuracy, precision, recall, F1-score, FPR, FNR, test accuracy, precision, recall, F1-score, FPR, FNR
+    :return: Tuple containing CV and test accuracy, precision, recall, F1-score,
+        FPR, and FNR values.
     """
-    
+
     try:
         num_features_selected = sum(feature_mask)  # Count number of selected features for multi-objective optimization
 
         if num_features_selected == 0:  # If no features are selected
-            return 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, num_features_selected  # Return worst possible scores for CV and test, with feature count
+            return (
+                0,
+                0,
+                0,
+                0,
+                1,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                1,
+                num_features_selected,
+            )  # Return worst possible scores for CV and test, with feature count
 
         mask_tuple = tuple(feature_mask)  # Convert feature mask to tuple for hashing
-        
+
         with fitness_cache_lock:  # Thread-safe cache access
-            if estimator_cls is None and (GA_FITNESS_ID is not None or GA_WORKER_DATA is not None) and mask_tuple in fitness_cache:  # Scoped standard RF cache only
+            if (
+                estimator_cls is None
+                and (GA_FITNESS_ID is not None or GA_WORKER_DATA is not None)
+                and mask_tuple in fitness_cache
+            ):  # Scoped standard RF cache only
                 return fitness_cache[mask_tuple]  # Return cached result
 
         mask = np.array(feature_mask, dtype=bool)  # Create boolean mask from feature mask
         X_train_sel = X_train[:, mask]  # Select features based on the mask
 
-        n_cv_folds = CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)  # Use configurable constant
+        n_cv_folds = (
+            CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)
+        )  # Use configurable constant
 
         try:  # Try to create StratifiedKFold splits
             skf = StratifiedKFold(n_splits=n_cv_folds, shuffle=True, random_state=42)  # n_cv_folds-fold Stratified CV
@@ -2374,32 +2756,67 @@ def evaluate_feature_mask(
                 splits = list(skf.split(X_train_sel, y_train))
         except Exception as e:  # If StratifiedKFold fails (e.g., too few samples per class)
             print(
-                f"{BackgroundColors.YELLOW}Warning: StratifiedKFold failed ({type(e).__name__}: {str(e)}), using simple holdout validation on training data only.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Warning: StratifiedKFold failed ({type(e).__name__}: {str(e)}), using simple"
+                f" holdout validation on training data only.{Style.RESET_ALL}"
             )  # Output warning message
-            return evaluate_feature_mask_holdout(X_train_sel, y_train, estimator_cls, mask_tuple, num_features_selected)  # Delegate to holdout fallback evaluation
+            return evaluate_feature_mask_holdout(
+                X_train_sel, y_train, estimator_cls, mask_tuple, num_features_selected
+            )  # Delegate to holdout fallback evaluation
 
         y_train_np = np.array(y_train)  # Convert y_train to numpy array for fast indexing
 
-        metrics, fold_count, early_stop_triggered = run_cv_fold_loop(X_train_sel, y_train_np, splits, estimator_cls, n_cv_folds)  # Execute CV fold loop with early stopping
+        metrics, fold_count, early_stop_triggered = run_cv_fold_loop(
+            X_train_sel, y_train_np, splits, estimator_cls, n_cv_folds
+        )  # Execute CV fold loop with early stopping
 
         if early_stop_triggered:  # When early stopping triggers, return worst-case fitness
-            result = 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, num_features_selected  # Worst possible scores with feature count
+            result = (
+                0,
+                0,
+                0,
+                0,
+                1,
+                1,
+                0,
+                0,
+                0,
+                0,
+                1,
+                1,
+                num_features_selected,
+            )  # Worst possible scores with feature count
             if estimator_cls is None and (GA_FITNESS_ID is not None or GA_WORKER_DATA is not None):
                 with fitness_cache_lock:
                     fitness_cache[mask_tuple] = result
             return result  # Return the worst-case result due to early stopping
 
-        means = np.mean(metrics[:fold_count], axis=0) if fold_count > 0 else np.zeros(6)  # Calculate means for completed folds only
+        means = (
+            np.mean(metrics[:fold_count], axis=0) if fold_count > 0 else np.zeros(6)
+        )  # Calculate means for completed folds only
         acc, prec, rec, f1, fpr, fnr = means  # Unpack mean metrics
 
         test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr = 0, 0, 0, 0, 0, 0  # Placeholder test metrics
 
-        result = acc, prec, rec, f1, fpr, fnr, test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr, num_features_selected  # Prepare result tuple with feature count
-        
+        result = (
+            acc,
+            prec,
+            rec,
+            f1,
+            fpr,
+            fnr,
+            test_acc,
+            test_prec,
+            test_rec,
+            test_f1,
+            test_fpr,
+            test_fnr,
+            num_features_selected,
+        )  # Prepare result tuple with feature count
+
         if estimator_cls is None and (GA_FITNESS_ID is not None or GA_WORKER_DATA is not None):
             with fitness_cache_lock:
                 fitness_cache[mask_tuple] = result
-        
+
         return result  # Return vectorized average metrics with feature count for multi-objective optimization
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -2415,12 +2832,15 @@ def ga_fitness(feature_mask, fitness_func):
     :param fitness_func: Partial function for evaluation.
     :return: Tuple with (F1-score, -num_features) for multi-objective optimization (maximize F1, minimize features)
     """
-    
+
     try:
         evaluation_result = fitness_func(feature_mask)  # Evaluate feature mask to get full metrics tuple
         f1_score = evaluation_result[3]  # Extract F1-score (index 3 in metrics tuple)
         num_features = evaluation_result[12]  # Extract number of selected features (index 12 in extended metrics tuple)
-        return (f1_score, -num_features)  # Return multi-objective fitness: maximize F1-score, minimize feature count (via negative)
+        return (
+            f1_score,
+            -num_features,
+        )  # Return multi-objective fitness: maximize F1-score, minimize feature count (via negative)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2457,7 +2877,7 @@ def evaluate_feature_mask_with_test(feature_mask, X_train, y_train, X_test, y_te
     :return: 12-element tuple: (cv_acc, cv_prec, cv_rec, cv_f1, cv_fpr, cv_fnr,
              test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr)
     """
-    
+
     try:
         if sum(feature_mask) == 0:  # If no features are selected
             return 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1  # Return worst possible scores
@@ -2481,12 +2901,33 @@ def evaluate_feature_mask_with_test(feature_mask, X_train, y_train, X_test, y_te
         y_pred_test = model.predict(X_test_sel)  # Predict on test set
 
         test_acc = accuracy_score(y_test, y_pred_test)  # Calculate test accuracy
-        test_prec = precision_score(y_test, y_pred_test, average="weighted", zero_division=cast(Any, 0))  # Calculate test precision
-        test_rec = recall_score(y_test, y_pred_test, average="weighted", zero_division=cast(Any, 0))  # Calculate test recall
-        test_f1 = f1_score(y_test, y_pred_test, average="weighted", zero_division=cast(Any, 0))  # Calculate test F1-score
-        test_fpr, test_fnr = compute_fpr_fnr_from_labels(y_test, y_pred_test)  # Compute robust test FPR/FNR for binary and multiclass predictions
+        test_prec = precision_score(
+            y_test, y_pred_test, average="weighted", zero_division=cast(Any, 0)
+        )  # Calculate test precision
+        test_rec = recall_score(
+            y_test, y_pred_test, average="weighted", zero_division=cast(Any, 0)
+        )  # Calculate test recall
+        test_f1 = f1_score(
+            y_test, y_pred_test, average="weighted", zero_division=cast(Any, 0)
+        )  # Calculate test F1-score
+        test_fpr, test_fnr = compute_fpr_fnr_from_labels(
+            y_test, y_pred_test
+        )  # Compute robust test FPR/FNR for binary and multiclass predictions
 
-        return cv_acc, cv_prec, cv_rec, cv_f1, cv_fpr, cv_fnr, test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr  # Return combined CV and test metrics
+        return (
+            cv_acc,
+            cv_prec,
+            cv_rec,
+            cv_f1,
+            cv_fpr,
+            cv_fnr,
+            test_acc,
+            test_prec,
+            test_rec,
+            test_f1,
+            test_fpr,
+            test_fnr,
+        )  # Return combined CV and test metrics
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2509,7 +2950,7 @@ def recreate_population_from_lists(toolbox, pop_lists):
     :param pop_lists: iterable of bit-lists
     :return: list of individuals or empty list on error
     """
-    
+
     try:
         population = []  # Initialize an empty list for the population
         try:  # Attempt to recreate the population
@@ -2537,12 +2978,14 @@ def load_and_apply_generation_state(toolbox, population, output_dir, state_id, r
     payload = load_generation_state(output_dir, state_id)
     if payload is None:
         return 1, {}
+
     def restore(saved):
         bits, fitness = saved
         individual = creator.Individual(bits)
         if fitness:
             individual.fitness.values = fitness
         return individual
+
     population[:] = [restore(saved) for saved in payload["population"]]
     if hof is not None:
         hof.clear()
@@ -2557,12 +3000,18 @@ def load_and_apply_generation_state(toolbox, population, output_dir, state_id, r
 
 def save_generation_state(output_dir, state_id, gen, population, hof_best, history_data):
     path, _ = state_file_paths(output_dir, state_id)
+
     def pack(ind):
         return list(ind), tuple(ind.fitness.values)
-    payload = {"gen": int(gen), "population": [pack(ind) for ind in population],
-               "hof": pack(hof_best) if hof_best is not None else None,
-               "history": history_data, "random_state": random.getstate(),
-               "numpy_state": np.random.get_state()}
+
+    payload = {
+        "gen": int(gen),
+        "population": [pack(ind) for ind in population],
+        "hof": pack(hof_best) if hof_best is not None else None,
+        "history": history_data,
+        "random_state": random.getstate(),
+        "numpy_state": np.random.get_state(),
+    }
     atomic_pickle(path, payload, CONFIG["genetic_algorithm"]["caching"]["pickle_protocol"])
 
 
@@ -2580,14 +3029,20 @@ def compute_population_aggregate_metrics(population):
 
     try:
         try:  # Track population average F1 score
-            valid_f1_scores = [ind.fitness.values[0] for ind in population if ind.fitness.valid and len(ind.fitness.values) > 0]  # Extract valid F1 scores from population
+            valid_f1_scores = [
+                ind.fitness.values[0] for ind in population if ind.fitness.valid and len(ind.fitness.values) > 0
+            ]  # Extract valid F1 scores from population
             avg_f1 = sum(valid_f1_scores) / len(valid_f1_scores) if valid_f1_scores else 0.0  # Calculate average F1
         except Exception:  # If calculation fails
             avg_f1 = 0.0  # Default to zero
 
         try:  # Track population average feature count
-            valid_feature_counts = [-ind.fitness.values[1] for ind in population if ind.fitness.valid and len(ind.fitness.values) > 1]  # Extract valid feature counts (negate second objective)
-            avg_features = sum(valid_feature_counts) / len(valid_feature_counts) if valid_feature_counts else 0.0  # Calculate average feature count
+            valid_feature_counts = [
+                -ind.fitness.values[1] for ind in population if ind.fitness.valid and len(ind.fitness.values) > 1
+            ]  # Extract valid feature counts (negate second objective)
+            avg_features = (
+                sum(valid_feature_counts) / len(valid_feature_counts) if valid_feature_counts else 0.0
+            )  # Calculate average feature count
         except Exception:  # If calculation fails
             avg_features = 0.0  # Default to zero
 
@@ -2668,7 +3123,9 @@ def update_generation_histories(
         except Exception:  # If tracking fails
             best_features_history.append(0)  # Record zero
 
-        avg_f1, avg_features, pareto_size, hypervolume, diversity = compute_population_aggregate_metrics(population)  # Compute all population-level aggregate metrics for this generation
+        avg_f1, avg_features, pareto_size, hypervolume, diversity = compute_population_aggregate_metrics(
+            population
+        )  # Compute all population-level aggregate metrics for this generation
         avg_f1_history.append(avg_f1)  # Record population average F1-score
         avg_features_history.append(avg_features)  # Record population average feature count
         pareto_size_history.append(pareto_size)  # Record Pareto front size
@@ -2694,11 +3151,17 @@ def resolve_ga_output_dir(csv_path):
 
     try:
         ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})  # Read GA export configuration section
-        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm")  # Use configured dir or default subdirectory
+        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join(
+            "Feature_Analysis", "Genetic_Algorithm"
+        )  # Use configured dir or default subdirectory
         if os.path.isabs(ga_results_dir_raw):  # If results dir is an absolute path
             return os.path.abspath(os.path.expanduser(ga_results_dir_raw))  # Normalize and return the absolute path
-        base_dir = os.path.dirname(csv_path) if csv_path else "."  # Use dataset directory as base for relative path resolution
-        return os.path.abspath(os.path.expanduser(os.path.join(base_dir, ga_results_dir_raw)))  # Resolve relative path against dataset directory
+        base_dir = (
+            os.path.dirname(csv_path) if csv_path else "."
+        )  # Use dataset directory as base for relative path resolution
+        return os.path.abspath(
+            os.path.expanduser(os.path.join(base_dir, ga_results_dir_raw))
+        )  # Resolve relative path against dataset directory
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -2727,14 +3190,30 @@ def initialize_ga_history_lists(loaded_history):
         pareto_size_history = hist.get("pareto_size", [])  # Pareto front size per generation
         hypervolume_history = hist.get("hypervolume", [])  # Hypervolume metric per generation
         diversity_history = hist.get("diversity", [])  # Population diversity per generation
-        return fitness_history, best_features_history, avg_f1_history, avg_features_history, pareto_size_history, hypervolume_history, diversity_history  # Return all seven history lists as a tuple
+        return (
+            fitness_history,
+            best_features_history,
+            avg_f1_history,
+            avg_features_history,
+            pareto_size_history,
+            hypervolume_history,
+            diversity_history,
+        )  # Return all seven history lists as a tuple
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
 
 
-def build_ga_history_data_dict(fitness_history, best_features_history, avg_f1_history, avg_features_history, pareto_size_history, hypervolume_history, diversity_history):
+def build_ga_history_data_dict(
+    fitness_history,
+    best_features_history,
+    avg_f1_history,
+    avg_features_history,
+    pareto_size_history,
+    hypervolume_history,
+    diversity_history,
+):
     """
     Build the consolidated per-generation history dictionary used for state persistence
     and downstream plot generation.
@@ -2766,7 +3245,9 @@ def build_ga_history_data_dict(fitness_history, best_features_history, avg_f1_hi
         raise  # Re-raise to preserve original failure semantics
 
 
-def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, runs=None, gen=None, n_generations=None, pop_size=None):
+def evaluate_feature_masks_verbose(
+    invalid_feature_masks, toolbox, run=None, runs=None, gen=None, n_generations=None, pop_size=None
+):
     """Common evaluation path for both logging modes; completion order is not GA order."""
     global GA_BATCH_ACTIVE
     verbose = CONFIG.get("execution", {}).get("verbose", False)
@@ -2777,6 +3258,7 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
     computed_unique = 0
     batch_start = time.perf_counter()
     with tqdm(total=total, desc=context + " Evaluating masks", unit="mask", disable=not verbose, leave=False) as bar:
+
         def cached(mask):
             if GA_FITNESS_ID is None:
                 return None  # No cross-batch reuse without a verified sweep identity.
@@ -2799,47 +3281,84 @@ def evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=None, run
             recovered_count += count if recovered else 0
             bar.update(count)
             if verbose:
-                print(f"{context}[MASKS {completed_count}/{total}] "
-                      f"{'Recovered' if recovered else 'Computed'} mask={''.join(map(str, mask))} "
-                      f"fitness={fit[0]} selected_features={-fit[1]} requests={count}", flush=True)
+                print(
+                    f"{context}[MASKS {completed_count}/{total}] "
+                    f"{'Recovered' if recovered else 'Computed'} mask={''.join(map(str, mask))} "
+                    f"fitness={fit[0]} selected_features={-fit[1]} requests={count}",
+                    flush=True,
+                )
 
         executor = getattr(toolbox, "ga_executor", None)
         evaluator = ga_worker_evaluate if executor is not None else toolbox.ga_metrics
         target = getattr(executor, "ga_hybrid_target", None)
         budget = getattr(executor, "ga_hybrid_budget", None)
+
         def pending_changed(remaining):
             active = min(GA_ACTIVE_WORKERS, remaining)
             previous = target.value
             target.value = active
             if previous != active and active:
-                print(f"{context} Hybrid: {active} active-mask slots, up to {hybrid_jobs(budget, active)} RF jobs per next fit, {remaining} uncached remaining", flush=True)
+                print(
+                    f"{context} Hybrid: {active} active-mask slots, up to {hybrid_jobs(budget, active)} RF jobs per"
+                    f" next fit, {remaining} uncached remaining",
+                    flush=True,
+                )
 
         reservation = None
         if getattr(executor, "ga_reserved_budget", None) is not None:
-            def reservation(masks):
+
+            def reservation(masks):  # noqa: F811 - replaces the empty reservation sentinel
                 def report(action, mask, jobs, total):
                     if verbose:
-                        print(f"{context} CPU {action}: mask={''.join(map(str, mask))} jobs={jobs} reserved={total}/{budget}", flush=True)
-                return reserved_results(executor, masks, evaluator, budget, GA_ACTIVE_WORKERS, report,
-                                        quotas=executor.ga_quotas)
+                        print(
+                            f"{context} CPU {action}: mask={''.join(map(str, mask))} jobs={jobs}"
+                            f" reserved={total}/{budget}",
+                            flush=True,
+                        )
+
+                return reserved_results(
+                    executor, masks, evaluator, budget, GA_ACTIVE_WORKERS, report, quotas=executor.ga_quotas
+                )
+
         if GA_BATCH_ACTIVE:
             raise RuntimeError("Concurrent GA batches are unsupported")
         GA_BATCH_ACTIVE = True
         try:
-            results = evaluate_batch(invalid_feature_masks, evaluator, cached, save, completed, executor,
-                                     pending_changed if target is not None and reservation is None else None,
-                                     reserved=reservation)
+            results = evaluate_batch(
+                invalid_feature_masks,
+                evaluator,
+                cached,
+                save,
+                completed,
+                executor,
+                pending_changed if target is not None and reservation is None else None,
+                reserved=reservation,
+            )
         finally:
             GA_BATCH_ACTIVE = False
-    print(f"{context} completed={total}, recovered={recovered_count}, unique={len(set(map(tuple, invalid_feature_masks)))}, "
-          f"new_unique={computed_unique}, batch_seconds={time.perf_counter() - batch_start:.3f}", flush=True)
-    toolbox.dashboard_batch = {"requested_masks": total, "completed_mask_requests": completed_count, "recovered_mask_requests": recovered_count, "computed_unique_masks": computed_unique, "unique_masks": len(set(map(tuple, invalid_feature_masks))), "batch_seconds": time.perf_counter() - batch_start}
+    print(
+        f"{context} completed={total}, recovered={recovered_count},"
+        f" unique={len(set(map(tuple, invalid_feature_masks)))}, new_unique={computed_unique},"
+        f" batch_seconds={time.perf_counter() - batch_start:.3f}",
+        flush=True,
+    )
+    toolbox.dashboard_batch = {
+        "requested_masks": total,
+        "completed_mask_requests": completed_count,
+        "recovered_mask_requests": recovered_count,
+        "computed_unique_masks": computed_unique,
+        "unique_masks": len(set(map(tuple, invalid_feature_masks))),
+        "batch_seconds": time.perf_counter() - batch_start,
+    }
     return results
 
 
-def create_and_evaluate_offspring(population, toolbox, cxpb, mutpb, run=None, runs=None, gen=None, n_generations=None, pop_size=None):
+def create_and_evaluate_offspring(
+    population, toolbox, cxpb, mutpb, run=None, runs=None, gen=None, n_generations=None, pop_size=None
+):
     """
-    Apply crossover and mutation to produce offspring, then evaluate feature masks (binary selection vectors) with invalid fitness.
+    Apply crossover and mutation to produce offspring, then evaluate feature
+    masks (binary selection vectors) with invalid fitness.
 
     :param population: Current population used as the basis for offspring.
     :param toolbox: DEAP toolbox with registered operators.
@@ -2856,20 +3375,45 @@ def create_and_evaluate_offspring(population, toolbox, cxpb, mutpb, run=None, ru
     try:
         offspring = algorithms.varAnd(population, toolbox, cxpb=cxpb, mutpb=mutpb)  # Apply crossover and mutation
 
-        invalid_feature_masks = [feature_mask for feature_mask in offspring if not feature_mask.fitness.valid]  # Filter to only feature masks needing evaluation
+        invalid_feature_masks = [
+            feature_mask for feature_mask in offspring if not feature_mask.fitness.valid
+        ]  # Filter to only feature masks needing evaluation
 
         if invalid_feature_masks:  # If there are feature masks to evaluate
             run_label = f"{run}" if run is not None else "?"  # Format run index for structured evaluation log label
             runs_label = f"{runs}" if runs is not None else "?"  # Format total runs for structured evaluation log label
-            gen_label = f"{gen}" if gen is not None else "?"  # Format generation index for structured evaluation log label
-            gens_label = f"{n_generations}" if n_generations is not None else "?"  # Format total generations for structured evaluation log label
-            pop_label = f"{pop_size}" if pop_size is not None else "?"  # Format population size for structured evaluation log label
-            n_invalid = len(invalid_feature_masks)  # Number of feature masks requiring fitness evaluation this generation
-            verbose_output(f"[GA][RUN {run_label}/{runs_label}][GEN {gen_label}/{gens_label}][POP {pop_label}][MASKS {n_invalid}/{n_invalid}] Evaluating feature masks batch | config: generations={gens_label}, runs={runs_label}, pop_size={pop_label}", "")  # Emit structured evaluation batch log with GA configuration snapshot when verbose is enabled
+            gen_label = (
+                f"{gen}" if gen is not None else "?"
+            )  # Format generation index for structured evaluation log label
+            gens_label = (
+                f"{n_generations}" if n_generations is not None else "?"
+            )  # Format total generations for structured evaluation log label
+            pop_label = (
+                f"{pop_size}" if pop_size is not None else "?"
+            )  # Format population size for structured evaluation log label
+            n_invalid = len(
+                invalid_feature_masks
+            )  # Number of feature masks requiring fitness evaluation this generation
+            verbose_output(
+                f"[GA][RUN {run_label}/{runs_label}][GEN {gen_label}/{gens_label}][POP {pop_label}][MASKS"
+                f" {n_invalid}/{n_invalid}] Evaluating feature masks batch | config: generations={gens_label},"
+                f" runs={runs_label}, pop_size={pop_label}",
+                "",
+            )  # Emit structured evaluation batch log with GA configuration snapshot when verbose is enabled
 
-            invalid_fits = evaluate_feature_masks_verbose(invalid_feature_masks, toolbox, run=run, runs=runs, gen=gen, n_generations=n_generations, pop_size=pop_size)
+            invalid_fits = evaluate_feature_masks_verbose(
+                invalid_feature_masks,
+                toolbox,
+                run=run,
+                runs=runs,
+                gen=gen,
+                n_generations=n_generations,
+                pop_size=pop_size,
+            )
 
-            for feature_mask, fit in zip(invalid_feature_masks, invalid_fits):  # Assign fitness to evaluated feature masks
+            for feature_mask, fit in zip(
+                invalid_feature_masks, invalid_fits
+            ):  # Assign fitness to evaluated feature masks
                 feature_mask.fitness.values = fit  # Set the fitness value
 
         return offspring, len(invalid_feature_masks)  # Return offspring and count of evaluated feature masks
@@ -2892,14 +3436,17 @@ def evaluate_early_stop(current_best_f1, best_fitness, gens_without_improvement,
     """
 
     try:
-        if best_fitness is None or (current_best_f1 is not None and current_best_f1 > best_fitness):  # If new best fitness found
+        if best_fitness is None or (
+            current_best_f1 is not None and current_best_f1 > best_fitness
+        ):  # If new best fitness found
             return current_best_f1, 0, False  # Update best, reset counter, continue
 
         gens_without_improvement += 1  # Increment stagnation counter
 
         if gens_without_improvement >= early_stop_gens:  # Verify early-stop condition
             print(
-                f"{BackgroundColors.YELLOW}Early stopping: No improvement in best fitness for {early_stop_gens} generations. Stopping at generation {gen}.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Early stopping: No improvement in best fitness for {early_stop_gens}"
+                f" generations. Stopping at generation {gen}.{Style.RESET_ALL}"
             )  # Print early stopping message
             return best_fitness, gens_without_improvement, True  # Signal loop termination
 
@@ -2910,7 +3457,9 @@ def evaluate_early_stop(current_best_f1, best_fitness, gens_without_improvement,
         raise  # Re-raise to preserve original failure semantics
 
 
-def evaluate_telegram_progress_milestone(gen, n_generations, telegram_enabled, show_progress, telegram_progress_pct, last_telegram_block):
+def evaluate_telegram_progress_milestone(
+    gen, n_generations, telegram_enabled, show_progress, telegram_progress_pct, last_telegram_block
+):
     """
     Determine whether a Telegram progress notification should be sent for the current generation.
 
@@ -2925,9 +3474,13 @@ def evaluate_telegram_progress_milestone(gen, n_generations, telegram_enabled, s
 
     try:
         should_send = False  # Initialize flag for Telegram progress notification
-        if telegram_enabled and show_progress and telegram_progress_pct > 0:  # Only evaluate if Telegram notifications are active and percent threshold is set
+        if (
+            telegram_enabled and show_progress and telegram_progress_pct > 0
+        ):  # Only evaluate if Telegram notifications are active and percent threshold is set
             try:  # Try to determine if a percent milestone was reached
-                current_pct = (gen * 100) // max(1, int(n_generations))  # Compute current generation progress percentage (0-100)
+                current_pct = (gen * 100) // max(
+                    1, int(n_generations)
+                )  # Compute current generation progress percentage (0-100)
                 current_block = current_pct // telegram_progress_pct  # Map progress to discrete notification block
                 if current_block > last_telegram_block:  # Verify if a new notification block was entered
                     should_send = True  # Trigger Telegram notification for this milestone
@@ -2941,7 +3494,9 @@ def evaluate_telegram_progress_milestone(gen, n_generations, telegram_enabled, s
         raise  # Re-raise to preserve original failure semantics
 
 
-def setup_ga_loop_state(toolbox, population, X_train, y_train, csv_path, pop_size, n_generations, cxpb, mutpb, run, hof=None):
+def setup_ga_loop_state(
+    toolbox, population, X_train, y_train, csv_path, pop_size, n_generations, cxpb, mutpb, run, hof=None
+):
     """
     Register the GA fitness evaluator, read early-stop and fold configuration, resolve the output
     directory, compute a deterministic state ID, optionally restore a generation checkpoint, and
@@ -2968,10 +3523,16 @@ def setup_ga_loop_state(toolbox, population, X_train, y_train, csv_path, pop_siz
             evaluate_feature_mask, X_train=X_train, y_train=y_train
         )  # Partial function for feature mask evaluation
         toolbox.ga_metrics = fitness_func
-        toolbox.register("evaluate", partial(ga_fitness, fitness_func=fitness_func))  # Register the global fitness function
+        toolbox.register(
+            "evaluate", partial(ga_fitness, fitness_func=fitness_func)
+        )  # Register the global fitness function
 
-        early_stop_gens = CONFIG.get("genetic_algorithm", {}).get("early_stop", {}).get("generations", 10)  # Read configured early-stop patience from config
-        folds = CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)  # Read configured number of CV folds from config
+        early_stop_gens = (
+            CONFIG.get("genetic_algorithm", {}).get("early_stop", {}).get("generations", 10)
+        )  # Read configured early-stop patience from config
+        folds = (
+            CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)
+        )  # Read configured number of CV folds from config
 
         output_dir = resolve_ga_output_dir(csv_path)  # Resolve canonical GA output directory from configuration
         state_id = compute_state_id(
@@ -2983,7 +3544,17 @@ def setup_ga_loop_state(toolbox, population, X_train, y_train, csv_path, pop_siz
             toolbox, population, output_dir, state_id, run=run, hof=hof
         )  # Load and apply saved generation state if available, updating start generation and history
 
-        fitness_history, best_features_history, avg_f1_history, avg_features_history, pareto_size_history, hypervolume_history, diversity_history = initialize_ga_history_lists(loaded_history)  # Initialize seven per-generation history lists from loaded state (or empty)
+        (
+            fitness_history,
+            best_features_history,
+            avg_f1_history,
+            avg_features_history,
+            pareto_size_history,
+            hypervolume_history,
+            diversity_history,
+        ) = initialize_ga_history_lists(
+            loaded_history
+        )  # Initialize seven per-generation history lists from loaded state (or empty)
 
         return (
             folds,
@@ -3025,7 +3596,9 @@ def build_generation_iteration_params(start_gen, n_generations, show_progress):
             if show_progress
             else range(start_gen, n_generations + 1)
         )  # Create generation range with progress bar if show_progress is enabled, otherwise use plain range
-        telegram_cfg = CONFIG.get("telegram", {}) if isinstance(CONFIG, dict) else {}  # Read Telegram progress notification settings from config
+        telegram_cfg = (
+            CONFIG.get("telegram", {}) if isinstance(CONFIG, dict) else {}
+        )  # Read Telegram progress notification settings from config
         telegram_enabled = bool(telegram_cfg.get("enabled", True))  # Read Telegram enabled flag from config
         try:  # Try to parse Telegram progress percentage threshold
             telegram_progress_pct = int(telegram_cfg.get("progress_pct", 10))  # Integer percent between notifications
@@ -3033,7 +3606,12 @@ def build_generation_iteration_params(start_gen, n_generations, show_progress):
             telegram_progress_pct = 10  # Fallback to 10% intervals
         last_telegram_block = -1  # Track last percentage block notified so we don't repeat
 
-        return gen_range, telegram_enabled, telegram_progress_pct, last_telegram_block  # Return generation range and Telegram config values
+        return (
+            gen_range,
+            telegram_enabled,
+            telegram_progress_pct,
+            last_telegram_block,
+        )  # Return generation range and Telegram config values
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -3076,11 +3654,15 @@ def apply_offspring_progress_update(
     :return: None
     """
 
-    if not (progress_state and isinstance(progress_state, dict)):  # Only proceed when a valid progress state dict was provided
+    if not (
+        progress_state and isinstance(progress_state, dict)
+    ):  # Only proceed when a valid progress state dict was provided
         return  # Skip update if no valid progress state
 
     try:  # Try to update progress state
-        progress_state["current_it"] = int(progress_state.get("current_it", 0)) + n_evaluated * folds  # Increment iteration counter by evaluations performed
+        progress_state["current_it"] = (
+            int(progress_state.get("current_it", 0)) + n_evaluated * folds
+        )  # Increment iteration counter by evaluations performed
         (
             update_progress_bar(
                 progress_bar,
@@ -3163,7 +3745,15 @@ def persist_generation_state_if_needed(
     """
 
     if CONFIG["execution"]["resume_progress"] and state_id:
-        history = build_ga_history_data_dict(fitness_history, best_features_history, avg_f1_history, avg_features_history, pareto_size_history, hypervolume_history, diversity_history)
+        history = build_ga_history_data_dict(
+            fitness_history,
+            best_features_history,
+            avg_f1_history,
+            avg_features_history,
+            pareto_size_history,
+            hypervolume_history,
+            diversity_history,
+        )
         save_generation_state(output_dir, state_id, gen, population, hof[0] if hof else None, history)
 
 
@@ -3209,7 +3799,9 @@ def update_population_selection_and_hof(population, offspring, toolbox, hof):
     :return: None
     """
 
-    population[:] = toolbox.select(offspring, k=len(population))  # Replace population with NSGA-II-selected next generation in-place
+    population[:] = toolbox.select(
+        offspring, k=len(population)
+    )  # Replace population with NSGA-II-selected next generation in-place
     hof.update(population)  # Update the Hall of Fame with potentially new best individual from the current generation
     enforce_hof_elitism(population, hof)  # Guarantee the best Hall-of-Fame individual is present in the new population
 
@@ -3268,16 +3860,32 @@ def evolve_population_one_generation(
     :return: Tuple of (current_best_fitness_f1, current_best_num_features) extracted from the updated HOF.
     """
 
-    offspring, n_evaluated = create_and_evaluate_offspring(population, toolbox, cxpb, mutpb, run=run, runs=runs, gen=gen, n_generations=n_generations, pop_size=pop_size)  # Apply crossover, mutation, and evaluate offspring fitness with structured GA context
+    offspring, n_evaluated = create_and_evaluate_offspring(
+        population, toolbox, cxpb, mutpb, run=run, runs=runs, gen=gen, n_generations=n_generations, pop_size=pop_size
+    )  # Apply crossover, mutation, and evaluate offspring fitness with structured GA context
 
     apply_offspring_progress_update(
-        progress_state, n_evaluated, folds, progress_bar,
-        dataset_name, csv_path, pop_size, max_pop, gen, n_generations, run, runs,
+        progress_state,
+        n_evaluated,
+        folds,
+        progress_bar,
+        dataset_name,
+        csv_path,
+        pop_size,
+        max_pop,
+        gen,
+        n_generations,
+        run,
+        runs,
     )  # Increment progress_state iteration counter and refresh progress bar after evaluation
 
-    update_population_selection_and_hof(population, offspring, toolbox, hof)  # Select next generation, update HOF, and enforce elitism in one step
+    update_population_selection_and_hof(
+        population, offspring, toolbox, hof
+    )  # Select next generation, update HOF, and enforce elitism in one step
 
-    current_best_fitness_f1, current_best_num_features = compute_current_best_fitness_values(hof)  # Extract F1-score and feature count from the leading HOF individual
+    current_best_fitness_f1, current_best_num_features = compute_current_best_fitness_values(
+        hof
+    )  # Extract F1-score and feature count from the leading HOF individual
 
     update_generation_histories(
         population,
@@ -3292,7 +3900,10 @@ def evolve_population_one_generation(
         diversity_history,
     )  # Append all per-generation metrics to their respective history lists
 
-    return current_best_fitness_f1, current_best_num_features  # Return best F1-score and feature count from the updated HOF
+    return (
+        current_best_fitness_f1,
+        current_best_num_features,
+    )  # Return best F1-score and feature count from the updated HOF
 
 
 def finalize_generation_and_notify(
@@ -3354,12 +3965,15 @@ def finalize_generation_and_notify(
     send_telegram_message(
         TELEGRAM_BOT,
         [
-            f"Pop Size {pop_size}: Generation {gen}/{n_generations}, Best F1-Score: {best_fitness}, Features: {int(current_best_num_features) if current_best_num_features is not None else 'N/A'}"
+            f"Pop Size {pop_size}: Generation {gen}/{n_generations}, Best F1-Score: {best_fitness}, Features:"
+            f" {int(current_best_num_features) if current_best_num_features is not None else 'N/A'}"
         ],
         should_send,
     )  # Send periodic updates to Telegram with multi-objective fitness values at configured percent milestones
 
-    gens_ran = update_global_generation_count(gen)  # Record completed generation count in gens_ran and the global counter
+    gens_ran = update_global_generation_count(
+        gen
+    )  # Record completed generation count in gens_ran and the global counter
     gens_ran = gen if gens_ran == 0 else gens_ran  # Preserve gens_ran when the loop did not execute any generation
 
     return gens_ran, last_telegram_block  # Return updated generation counter and last Telegram notification block
@@ -3410,13 +4024,19 @@ def run_genetic_algorithm_loop(
     try:
         run_label = f"{run}" if run is not None else "?"  # Format run index for global GA context log label
         runs_label = f"{runs}" if runs is not None else "?"  # Format total runs for global GA context log label
-        pop_label = f"{pop_size}" if pop_size is not None else "?"  # Format population size for global GA context log label
-        feature_count_label = f"{X_train.shape[1]}" if X_train is not None and hasattr(X_train, "shape") else "?"  # Extract feature count from training data shape when available
+        pop_label = (
+            f"{pop_size}" if pop_size is not None else "?"
+        )  # Format population size for global GA context log label
+        feature_count_label = (
+            f"{X_train.shape[1]}" if X_train is not None and hasattr(X_train, "shape") else "?"
+        )  # Extract feature count from training data shape when available
         verbose_output(
             f"{BackgroundColors.GREEN}Running Genetic Algorithm for {n_generations} generations.{Style.RESET_ALL}"
         )  # Output the verbose run start message
         verbose_output(
-            f"[GA][RUN {run_label}/{runs_label}] GA context | dataset={dataset_name or 'N/A'}, features={feature_count_label}, pop_size={pop_label}, generations={n_generations}, runs={runs_label}, masks_per_gen~={pop_label}"
+            f"[GA][RUN {run_label}/{runs_label}] GA context | dataset={dataset_name or 'N/A'},"
+            f" features={feature_count_label}, pop_size={pop_label}, generations={n_generations}, runs={runs_label},"
+            f" masks_per_gen~={pop_label}"
         )  # Emit structured global GA context header once per run with all available configuration parameters
 
         (
@@ -3474,11 +4094,29 @@ def run_genetic_algorithm_loop(
             )  # Update progress bar if provided
 
             current_best_fitness_f1, current_best_num_features = evolve_population_one_generation(
-                population, toolbox, hof, cxpb, mutpb,
-                progress_state, folds, progress_bar,
-                dataset_name, csv_path, pop_size, max_pop, gen, n_generations, run, runs,
-                fitness_history, best_features_history, avg_f1_history, avg_features_history,
-                pareto_size_history, hypervolume_history, diversity_history,
+                population,
+                toolbox,
+                hof,
+                cxpb,
+                mutpb,
+                progress_state,
+                folds,
+                progress_bar,
+                dataset_name,
+                csv_path,
+                pop_size,
+                max_pop,
+                gen,
+                n_generations,
+                run,
+                runs,
+                fitness_history,
+                best_features_history,
+                avg_f1_history,
+                avg_features_history,
+                pareto_size_history,
+                hypervolume_history,
+                diversity_history,
             )  # Apply crossover, mutation, evaluation, selection, HOF update, and history recording for one generation
 
             best_fitness, gens_without_improvement, should_stop = evaluate_early_stop(
@@ -3486,9 +4124,19 @@ def run_genetic_algorithm_loop(
             )  # Evaluate early-stop condition and update best fitness tracking
 
             persist_generation_state_if_needed(
-                output_dir, state_id, gen, n_generations, population, hof,
-                fitness_history, best_features_history, avg_f1_history, avg_features_history,
-                pareto_size_history, hypervolume_history, diversity_history,
+                output_dir,
+                state_id,
+                gen,
+                n_generations,
+                population,
+                hof,
+                fitness_history,
+                best_features_history,
+                avg_f1_history,
+                avg_features_history,
+                pareto_size_history,
+                hypervolume_history,
+                diversity_history,
             )
             publish_generation(output_dir, state_id, gen, n_generations, run, population, toolbox.dashboard_batch)
             if should_stop:  # If early stopping was triggered
@@ -3498,15 +4146,39 @@ def run_genetic_algorithm_loop(
                 break  # Stop the loop early
 
             gens_ran, last_telegram_block = finalize_generation_and_notify(
-                gen, n_generations, gens_ran, last_telegram_block, best_fitness,
-                current_best_fitness_f1, current_best_num_features,
-                telegram_enabled, show_progress, telegram_progress_pct, pop_size,
-                output_dir, state_id, population, hof,
-                fitness_history, best_features_history, avg_f1_history,
-                avg_features_history, pareto_size_history, hypervolume_history, diversity_history,
+                gen,
+                n_generations,
+                gens_ran,
+                last_telegram_block,
+                best_fitness,
+                current_best_fitness_f1,
+                current_best_num_features,
+                telegram_enabled,
+                show_progress,
+                telegram_progress_pct,
+                pop_size,
+                output_dir,
+                state_id,
+                population,
+                hof,
+                fitness_history,
+                best_features_history,
+                avg_f1_history,
+                avg_features_history,
+                pareto_size_history,
+                hypervolume_history,
+                diversity_history,
             )  # Send Telegram notification, update completed generation counter, and persist GA state to disk
 
-        history_data = build_ga_history_data_dict(fitness_history, best_features_history, avg_f1_history, avg_features_history, pareto_size_history, hypervolume_history, diversity_history)  # Build consolidated history dictionary for plotting
+        history_data = build_ga_history_data_dict(
+            fitness_history,
+            best_features_history,
+            avg_f1_history,
+            avg_features_history,
+            pareto_size_history,
+            hypervolume_history,
+            diversity_history,
+        )  # Build consolidated history dictionary for plotting
 
         return hof[0], gens_ran, history_data  # Return the best individual, gens ran and comprehensive history data
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -3530,7 +4202,7 @@ def adjust_progress_for_early_stop(progress_state, n_generations, pop_size, gens
     :param folds: number of CV folds (classifier instantiations per evaluation).
     :return: None (mutates "progress_state" in-place)
     """
-    
+
     try:
         if not (progress_state and isinstance(progress_state, dict)):  # Validate progress_state
             return  # Nothing to do if invalid
@@ -3538,7 +4210,9 @@ def adjust_progress_for_early_stop(progress_state, n_generations, pop_size, gens
         try:  # Each generation evaluates pop_size individuals
             planned_evals = int(n_generations) * int(pop_size)  # Planned evaluations: generations * pop_size
             actual_evals = int(gens_ran) * int(pop_size)  # Actual evaluations: generations run * pop_size
-            saved_evals = max(0, planned_evals - actual_evals)  # Number of individual evaluations saved by early stopping
+            saved_evals = max(
+                0, planned_evals - actual_evals
+            )  # Number of individual evaluations saved by early stopping
             progress_state["total_it"] = max(
                 0, int(progress_state.get("total_it", 0)) - saved_evals * folds
             )  # Reduce total iterations by saved evaluations * folds
@@ -3564,19 +4238,21 @@ def safe_filename(name):
     :param name: The string to be sanitized.
     :return: A sanitized string safe for use as a filename.
     """
-    
+
     try:
         if not name:  # Handle empty/None input
             return "unnamed"  # Return a default name for empty input
-        
+
         sanitized = re.sub(r'[\\/*?:"<>|]', "_", str(name))  # Replace invalid filename characters with underscores
-        
+
         max_len = 200  # Conservative limit leaving room for extensions
         if len(sanitized) > max_len:  # Truncate if too long to avoid filesystem issues
             sanitized = sanitized[:max_len]  # Truncate to max_len characters
-        
-        sanitized = sanitized.strip(". ")  # Remove leading/trailing dots and spaces which can cause issues on some filesystems
-        
+
+        sanitized = sanitized.strip(
+            ". "
+        )  # Remove leading/trailing dots and spaces which can cause issues on some filesystems
+
         return sanitized if sanitized else "unnamed"  # Ensure we don't return an empty string
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -3591,7 +4267,7 @@ def extract_pareto_front(population):
     :param population: List of DEAP individuals with multi-objective fitness values
     :param: List of non-dominated individuals forming the Pareto front
     """
-    
+
     try:
         if not population:  # If population is empty
             return []  # Return empty list
@@ -3605,7 +4281,9 @@ def extract_pareto_front(population):
                 for other in population:  # Compare candidate with all other individuals
                     if not other.fitness.valid or candidate is other:  # Skip invalid or same individual
                         continue  # Move to next individual
-                    if tools.emo.isDominated(candidate.fitness.values, other.fitness.values):  # Verify if candidate is dominated by other
+                    if tools.emo.isDominated(
+                        candidate.fitness.values, other.fitness.values
+                    ):  # Verify if candidate is dominated by other
                         is_dominated = True  # Set dominated flag
                         break  # Stop checking
                 if not is_dominated:  # If candidate is not dominated
@@ -3628,7 +4306,7 @@ def calculate_hypervolume(pareto_front, reference_point=(0.0, -100.0)):
     :param reference_point: Reference point (f1_min, -num_features_max) for hypervolume calculation
     :return: Hypervolume value as float, or 0.0 if calculation fails
     """
-    
+
     try:
         if not pareto_front:  # If Pareto front is empty
             return 0.0  # Return zero hypervolume
@@ -3642,7 +4320,9 @@ def calculate_hypervolume(pareto_front, reference_point=(0.0, -100.0)):
             if len(points) < 1:  # If no valid points
                 return 0.0  # Return zero hypervolume
 
-            points = sorted(points, key=lambda p: p[0], reverse=True)  # Sort points by F1 score descending for sweep algorithm
+            points = sorted(
+                points, key=lambda p: p[0], reverse=True
+            )  # Sort points by F1 score descending for sweep algorithm
             hypervolume = 0.0  # Initialize hypervolume accumulator
             prev_f1 = reference_point[0]  # Initialize previous F1 from reference point
 
@@ -3669,7 +4349,7 @@ def calculate_population_diversity(population):
     :param population: List of DEAP individuals (binary feature masks)
     :return: Average Hamming distance as float, or 0.0 if calculation fails
     """
-    
+
     try:
         if not population or len(population) < 2:  # If population too small
             return 0.0  # Return zero diversity
@@ -3715,9 +4395,13 @@ def ensure_figure_min_4k_and_save(fig=None, path=None, dpi=None, **kwargs):
 
     width_inch, height_inch = fig.get_size_inches()  # Get current figure size in inches
 
-    if width_inch * effective_dpi < 3840 or height_inch * effective_dpi < 2160:  # Verify if either dimension is below 4k
+    if (
+        width_inch * effective_dpi < 3840 or height_inch * effective_dpi < 2160
+    ):  # Verify if either dimension is below 4k
         new_w = max(width_inch, 3840.0 / effective_dpi)  # Compute required width in inches to reach 4k at effective DPI
-        new_h = max(height_inch, 2160.0 / effective_dpi)  # Compute required height in inches to reach 4k at effective DPI
+        new_h = max(
+            height_inch, 2160.0 / effective_dpi
+        )  # Compute required height in inches to reach 4k at effective DPI
         fig.set_size_inches(new_w, new_h)  # Resize figure in inches while preserving DPI
 
     save_kwargs = dict(kwargs)  # Prepare keyword args for saving
@@ -3727,7 +4411,9 @@ def ensure_figure_min_4k_and_save(fig=None, path=None, dpi=None, **kwargs):
 
     resolved_fig = fig  # Ensure we close the exact figure used (don't rely on plt.gcf())
     if path is None:  # Verify that a valid path argument was provided
-        raise ValueError("path must be provided to save the figure")  # Raise explicit error when path is missing to avoid passing None to savefig
+        raise ValueError(
+            "path must be provided to save the figure"
+        )  # Raise explicit error when path is missing to avoid passing None to savefig
     try:  # Attempt to save the figure with the provided path and kwargs
         resolved_fig.savefig(path, **save_kwargs)  # Save the figure to disk using provided kwargs
     finally:  # Ensure we close the figure to free memory resources
@@ -3748,16 +4434,20 @@ def plot_ga_convergence(
     :param dataset_name: Optional dataset name for title/filename
     :return: Path to saved image
     """
-    
+
     try:
         ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
         ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm")
         if os.path.isabs(ga_results_dir_raw):
             output_dir = os.path.abspath(os.path.expanduser(ga_results_dir_raw))
         else:
-            output_dir = os.path.abspath(os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw)))
+            output_dir = os.path.abspath(
+                os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
+            )
         os.makedirs(output_dir, exist_ok=True)  # Ensure base output directory exists
-        convergence_dir = os.path.join(output_dir, "Convergence")  # Subdirectory dedicated to convergence plot PNG files
+        convergence_dir = os.path.join(
+            output_dir, "Convergence"
+        )  # Subdirectory dedicated to convergence plot PNG files
         os.makedirs(convergence_dir, exist_ok=True)  # Ensure convergence subdirectory exists before writing any file
 
         base_dataset_name = (
@@ -3765,29 +4455,39 @@ def plot_ga_convergence(
             if not dataset_name
             else safe_filename(dataset_name)
         )  # Base name of the dataset
-        gens_part = f"gens{int(n_generations)}" if n_generations is not None else "gensNA"  # Format generations part for filename
+        gens_part = (
+            f"gens{int(n_generations)}" if n_generations is not None else "gensNA"
+        )  # Format generations part for filename
         cx_part = f"cx{int(cxpb*100)}"  # Format crossover probability as percentage for filename
         mut_part = f"mut{int(mutpb*100)}"  # Format mutation probability as percentage for filename
         fig_path = os.path.join(
-            convergence_dir, f"{base_dataset_name}_run{run}_pop{pop_size}_{gens_part}_{cx_part}_{mut_part}_convergence.png"
+            convergence_dir,
+            f"{base_dataset_name}_run{run}_pop{pop_size}_{gens_part}_{cx_part}_{mut_part}_convergence.png",
         )  # Path to save the convergence figure inside the Convergence subdirectory
 
         try:  # Try to plot and save the figure
             plt.figure(figsize=(8, 4))  # Create a matplotlib figure with 8x4 dimensions
             gens = list(range(1, len(fitness_history) + 1))  # Generate list of generation numbers starting from 1
-            plt.plot(gens, fitness_history, marker="o", linestyle="-", color="#1f77b4")  # Plot fitness history with blue line and circle markers
+            plt.plot(
+                gens, fitness_history, marker="o", linestyle="-", color="#1f77b4"
+            )  # Plot fitness history with blue line and circle markers
             plt.xlabel("Generation")  # Set X-axis label
             plt.ylabel("Best F1-Score")  # Set Y-axis label
-            plt.title(f"GA Convergence - {base_dataset_name} (run={run}, pop={pop_size}, cx={cxpb}, mut={mutpb})")  # Set plot title with run parameters
+            plt.title(
+                f"GA Convergence - {base_dataset_name} (run={run}, pop={pop_size}, cx={cxpb}, mut={mutpb})"
+            )  # Set plot title with run parameters
             plt.grid(True, linestyle="--", alpha=0.5)  # Add dashed grid with 50% transparency
             plt.tight_layout()  # Adjust subplot parameters for tight layout
-            ensure_figure_min_4k_and_save(fig=plt.gcf(), path=fig_path, dpi=300)  # Save figure to file with 150 DPI resolution
+            ensure_figure_min_4k_and_save(
+                fig=plt.gcf(), path=fig_path, dpi=300
+            )  # Save figure to file with 150 DPI resolution
             plt.close()  # Close plot to free memory resources
             verbose_output(
-                f"{BackgroundColors.GREEN}Saved GA convergence plot to {BackgroundColors.CYAN}{fig_path}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Saved GA convergence plot to"
+                f" {BackgroundColors.CYAN}{fig_path}{Style.RESET_ALL}"
             )  # Notify user
             return fig_path  # Return the path to the saved figure
-        except Exception as e:  # If any error occurs during plotting
+        except Exception as e:  # noqa: F841 - preserve the exception binding
             try:  # Try to close the plot if open
                 plt.close()  # Close the plot to free memory
             except Exception:  # Ignore errors during plot closing
@@ -3799,7 +4499,9 @@ def plot_ga_convergence(
         raise  # Re-raise to preserve original failure semantics
 
 
-def save_single_convergence_plot(generations, history, ylabel, title_text, filename, plot_output_dir, marker, color, markersize):
+def save_single_convergence_plot(
+    generations, history, ylabel, title_text, filename, plot_output_dir, marker, color, markersize
+):
     """
     Generate and save a single-axis convergence plot for one GA metric history.
 
@@ -3817,7 +4519,9 @@ def save_single_convergence_plot(generations, history, ylabel, title_text, filen
 
     try:
         plt.figure(figsize=(10, 6))  # Create figure with 10x6 dimensions
-        plt.plot(generations, history, marker=marker, linestyle="-", color=color, linewidth=2, markersize=markersize)  # Plot metric history with specified style
+        plt.plot(
+            generations, history, marker=marker, linestyle="-", color=color, linewidth=2, markersize=markersize
+        )  # Plot metric history with specified style
         plt.xlabel("Generation", fontsize=12)  # Set X-axis label
         plt.ylabel(ylabel, fontsize=12)  # Set Y-axis label
         plt.title(title_text, fontsize=14)  # Set plot title
@@ -3833,7 +4537,9 @@ def save_single_convergence_plot(generations, history, ylabel, title_text, filen
         raise  # Re-raise to preserve original failure semantics
 
 
-def generate_multi_objective_convergence_plot(generations, best_f1_history, best_features_history, base_dataset_name, run, pop_size, plot_output_dir):
+def generate_multi_objective_convergence_plot(
+    generations, best_f1_history, best_features_history, base_dataset_name, run, pop_size, plot_output_dir
+):
     """
     Generate a dual-axis convergence plot combining best F1-score and feature-count evolution.
 
@@ -3856,21 +4562,43 @@ def generate_multi_objective_convergence_plot(generations, best_f1_history, best
         try:  # Try to create dual-axis multi-objective plot
             fig, ax1 = plt.subplots(figsize=(10, 6))  # Create figure with primary axis
             ax2 = ax1.twinx()  # Create secondary Y-axis
-            line1 = ax1.plot(generations[: len(best_f1_history)], best_f1_history, marker="o", linestyle="-", color="#1f77b4", linewidth=2, markersize=4, label="Best F1-Score")  # Plot F1 on primary axis
-            line2 = ax2.plot(generations[: len(best_features_history)], best_features_history, marker="s", linestyle="--", color="#ff7f0e", linewidth=2, markersize=4, label="Feature Count")  # Plot features on secondary axis
+            line1 = ax1.plot(
+                generations[: len(best_f1_history)],
+                best_f1_history,
+                marker="o",
+                linestyle="-",
+                color="#1f77b4",
+                linewidth=2,
+                markersize=4,
+                label="Best F1-Score",
+            )  # Plot F1 on primary axis
+            line2 = ax2.plot(
+                generations[: len(best_features_history)],
+                best_features_history,
+                marker="s",
+                linestyle="--",
+                color="#ff7f0e",
+                linewidth=2,
+                markersize=4,
+                label="Feature Count",
+            )  # Plot features on secondary axis
             ax1.set_xlabel("Generation", fontsize=12)  # Set X-axis label
             ax1.set_ylabel("Best F1-Score", fontsize=12, color="#1f77b4")  # Set primary Y-axis label
             ax2.set_ylabel("Number of Selected Features", fontsize=12, color="#ff7f0e")  # Set secondary Y-axis label
             ax1.tick_params(axis="y", labelcolor="#1f77b4")  # Color primary Y-axis ticks
             ax2.tick_params(axis="y", labelcolor="#ff7f0e")  # Color secondary Y-axis ticks
             lines = line1 + line2  # Combine lines for legend
-            labels = [str(l.get_label()) for l in lines]  # Extract labels as strings
+            labels = [str(l.get_label()) for l in lines]  # noqa: E741 - label objects
             ax1.legend(lines, labels, loc="best")  # Add combined legend
-            plt.title(f"Multi-Objective Convergence\n{base_dataset_name} (run={run}, pop={pop_size})", fontsize=14)  # Set plot title
+            plt.title(
+                f"Multi-Objective Convergence\n{base_dataset_name} (run={run}, pop={pop_size})", fontsize=14
+            )  # Set plot title
             ax1.grid(True, linestyle="--", alpha=0.5)  # Add grid
             plt.tight_layout()  # Adjust layout
             plot_path = os.path.join(plot_output_dir, "08_multi_objective_convergence.png")  # Define plot path
-            ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure at minimum 4K resolution
+            ensure_figure_min_4k_and_save(
+                fig=plt.gcf(), path=plot_path, dpi=300
+            )  # Save figure at minimum 4K resolution
             plt.close()  # Close plot to free memory
             return plot_path  # Return saved plot path on success
         except Exception:  # If plotting fails
@@ -3918,12 +4646,19 @@ def generate_metric_convergence_plot_safe(
         return  # Nothing to plot; return immediately
 
     try:  # Try to create convergence plot
-        saved_plots.append(save_single_convergence_plot(
-            generations[: len(history_list)], history_list,
-            ylabel,
-            title,
-            filename, plot_output_dir, marker, color, markersize,
-        ))  # Generate, save, and record the convergence plot path
+        saved_plots.append(
+            save_single_convergence_plot(
+                generations[: len(history_list)],
+                history_list,
+                ylabel,
+                title,
+                filename,
+                plot_output_dir,
+                marker,
+                color,
+                markersize,
+            )
+        )  # Generate, save, and record the convergence plot path
     except Exception:  # If plotting fails
         plt.close()  # Close plot to free memory
 
@@ -3955,49 +4690,100 @@ def generate_individual_convergence_plots(history_data, generations, base_datase
         diversity_history = history_data.get("diversity", [])  # Diversity per generation
 
         generate_metric_convergence_plot_safe(
-            generations, best_f1_history, "Best F1-Score",
+            generations,
+            best_f1_history,
+            "Best F1-Score",
             f"Best F1-Score Convergence\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "01_best_f1_convergence.png", plot_output_dir, "o", "#1f77b4", 4, saved_plots,
+            "01_best_f1_convergence.png",
+            plot_output_dir,
+            "o",
+            "#1f77b4",
+            4,
+            saved_plots,
         )  # Generate best F1-score convergence plot if history available
 
         generate_metric_convergence_plot_safe(
-            generations, best_features_history, "Number of Selected Features",
+            generations,
+            best_features_history,
+            "Number of Selected Features",
             f"Feature Count Evolution\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "02_feature_count_evolution.png", plot_output_dir, "s", "#ff7f0e", 4, saved_plots,
+            "02_feature_count_evolution.png",
+            plot_output_dir,
+            "s",
+            "#ff7f0e",
+            4,
+            saved_plots,
         )  # Generate feature count evolution plot if history available
 
         generate_metric_convergence_plot_safe(
-            generations, pareto_size_history, "Pareto Front Size",
+            generations,
+            pareto_size_history,
+            "Pareto Front Size",
             f"Pareto Front Size Evolution\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "03_pareto_front_size.png", plot_output_dir, "^", "#2ca02c", 4, saved_plots,
+            "03_pareto_front_size.png",
+            plot_output_dir,
+            "^",
+            "#2ca02c",
+            4,
+            saved_plots,
         )  # Generate Pareto front size evolution plot if history available
 
         generate_metric_convergence_plot_safe(
-            generations, avg_f1_history, "Population Average F1-Score",
+            generations,
+            avg_f1_history,
+            "Population Average F1-Score",
             f"Population Average F1-Score\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "04_avg_f1_evolution.png", plot_output_dir, "d", "#d62728", 4, saved_plots,
+            "04_avg_f1_evolution.png",
+            plot_output_dir,
+            "d",
+            "#d62728",
+            4,
+            saved_plots,
         )  # Generate population average F1-score plot if history available
 
         generate_metric_convergence_plot_safe(
-            generations, avg_features_history, "Population Average Feature Count",
+            generations,
+            avg_features_history,
+            "Population Average Feature Count",
             f"Population Average Feature Count\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "05_avg_feature_count_evolution.png", plot_output_dir, "v", "#9467bd", 4, saved_plots,
+            "05_avg_feature_count_evolution.png",
+            plot_output_dir,
+            "v",
+            "#9467bd",
+            4,
+            saved_plots,
         )  # Generate population average feature count plot if history available
 
         generate_metric_convergence_plot_safe(
-            generations, hypervolume_history, "Hypervolume",
+            generations,
+            hypervolume_history,
+            "Hypervolume",
             f"Hypervolume Evolution (Pareto Quality)\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "06_hypervolume_evolution.png", plot_output_dir, "*", "#8c564b", 6, saved_plots,
+            "06_hypervolume_evolution.png",
+            plot_output_dir,
+            "*",
+            "#8c564b",
+            6,
+            saved_plots,
         )  # Generate hypervolume evolution plot if history available
 
         generate_metric_convergence_plot_safe(
-            generations, diversity_history, "Population Diversity (Avg Hamming Distance)",
+            generations,
+            diversity_history,
+            "Population Diversity (Avg Hamming Distance)",
             f"Population Diversity Evolution\n{base_dataset_name} (run={run}, pop={pop_size})",
-            "07_diversity_evolution.png", plot_output_dir, "p", "#e377c2", 4, saved_plots,
+            "07_diversity_evolution.png",
+            plot_output_dir,
+            "p",
+            "#e377c2",
+            4,
+            saved_plots,
         )  # Generate population diversity evolution plot if history available
 
         if best_f1_history and best_features_history:  # If both histories exist
-            plot_path = generate_multi_objective_convergence_plot(generations, best_f1_history, best_features_history, base_dataset_name, run, pop_size, plot_output_dir)  # Generate dual-axis multi-objective convergence plot
+            plot_path = generate_multi_objective_convergence_plot(
+                generations, best_f1_history, best_features_history, base_dataset_name, run, pop_size, plot_output_dir
+            )  # Generate dual-axis multi-objective convergence plot
             if plot_path:  # If plot was saved successfully
                 saved_plots.append(plot_path)  # Add saved plot path to list
 
@@ -4021,7 +4807,9 @@ def generate_convergence_plots(
     """
     Generate comprehensive convergence and progress visualization plots for a single GA run.
 
-    :param history_data: Dict containing all tracking histories (best_f1, best_features, avg_f1, avg_features, pareto_size, hypervolume, diversity)
+    :param history_data: Dict containing all seven tracking histories:
+        best_f1, best_features, avg_f1, avg_features, pareto_size, hypervolume,
+        and diversity.
     :param csv_path: Path to the dataset CSV (used to determine output directory)
     :param pop_size: Population size used in this run
     :param run: Run index (1-based)
@@ -4031,7 +4819,7 @@ def generate_convergence_plots(
     :param mutpb: Mutation probability
     :return: List of paths to all saved plots
     """
-    
+
     try:
         output_dir = resolve_ga_output_dir(csv_path)  # Resolve canonical GA output directory from configuration
         os.makedirs(output_dir, exist_ok=True)  # Ensure base directory exists
@@ -4042,7 +4830,9 @@ def generate_convergence_plots(
             else safe_filename(dataset_name)
         )  # Sanitized base name of the dataset
 
-        gens_part = f"gens{int(n_generations)}" if n_generations is not None else "gensNA"  # Format generations for filename
+        gens_part = (
+            f"gens{int(n_generations)}" if n_generations is not None else "gensNA"
+        )  # Format generations for filename
         cx_part = f"cx{int(cxpb*100)}"  # Format crossover probability as percentage
         mut_part = f"mut{int(mutpb*100)}"  # Format mutation probability as percentage
         run_id = f"{base_dataset_name}_run{run}_pop{pop_size}_{gens_part}_{cx_part}_{mut_part}"  # Unique run identifier
@@ -4073,14 +4863,29 @@ def generate_convergence_plots(
 
             try:
                 from utils.dashboard_metadata import publish_metadata
+
                 history_payload = {
                     key: [float(value) for value in history_data.get(key, [])]
-                    for key in ("best_f1", "best_features", "avg_f1", "avg_features", "pareto_size", "hypervolume", "diversity")
+                    for key in (
+                        "best_f1",
+                        "best_features",
+                        "avg_f1",
+                        "avg_features",
+                        "pareto_size",
+                        "hypervolume",
+                        "diversity",
+                    )
                 }
-                if not publish_metadata(os.path.join(plot_output_dir, "generation_history.json"), {
-                    "schema_version": 1, "run": run, "population_size": pop_size,
-                    "dataset": base_dataset_name, "history_data": history_payload,
-                }):
+                if not publish_metadata(
+                    os.path.join(plot_output_dir, "generation_history.json"),
+                    {
+                        "schema_version": 1,
+                        "run": run,
+                        "population_size": pop_size,
+                        "dataset": base_dataset_name,
+                        "history_data": history_payload,
+                    },
+                ):
                     print("[DASHBOARD] GA generation metadata could not be written.")
             except (TypeError, ValueError, OverflowError, OSError):
                 print("[DASHBOARD] GA generation metadata could not be serialized.")
@@ -4091,7 +4896,8 @@ def generate_convergence_plots(
 
             if saved_plots:  # If any plots were saved
                 verbose_output(
-                    f"{BackgroundColors.GREEN}Generated {len(saved_plots)} convergence plots in {BackgroundColors.CYAN}{plot_output_dir}{Style.RESET_ALL}"
+                    f"{BackgroundColors.GREEN}Generated {len(saved_plots)} convergence plots in"
+                    f" {BackgroundColors.CYAN}{plot_output_dir}{Style.RESET_ALL}"
                 )  # Notify user
 
             return saved_plots  # Return list of saved plot paths
@@ -4113,7 +4919,9 @@ def generate_convergence_plots(
 
 def save_run_result(output_dir, state_id, result):
     _, path = state_file_paths(output_dir, state_id)
-    payload = dict(result, best_ind=list(result["best_ind"]), random_state=random.getstate(), numpy_state=np.random.get_state())
+    payload = dict(
+        result, best_ind=list(result["best_ind"]), random_state=random.getstate(), numpy_state=np.random.get_state()
+    )
     atomic_pickle(path, payload, CONFIG["genetic_algorithm"]["caching"]["pickle_protocol"])
 
 
@@ -4146,12 +4954,28 @@ def dispatch_convergence_plots(history_data, csv_path, pop_size, run, dataset_na
         try:  # Try to generate comprehensive convergence plots (if function is available)
             if 'generate_convergence_plots' in globals():  # Verify plotting function is available in module scope
                 generate_convergence_plots(
-                    history_data, csv_path, pop_size, run, dataset_name, n_generations=n_generations, cxpb=cxpb, mutpb=mutpb
+                    history_data,
+                    csv_path,
+                    pop_size,
+                    run,
+                    dataset_name,
+                    n_generations=n_generations,
+                    cxpb=cxpb,
+                    mutpb=mutpb,
                 )  # Generate all convergence and progress plots for this run
-            best_f1_history = history_data.get("best_f1", []) if isinstance(history_data, dict) else []  # Extract best F1 per generation for simple convergence curve
+            best_f1_history = (
+                history_data.get("best_f1", []) if isinstance(history_data, dict) else []
+            )  # Extract best F1 per generation for simple convergence curve
             if best_f1_history:  # Verify fitness history is non-empty before plotting
                 plot_ga_convergence(
-                    csv_path, pop_size, run, best_f1_history, dataset_name=dataset_name, n_generations=n_generations, cxpb=cxpb, mutpb=mutpb
+                    csv_path,
+                    pop_size,
+                    run,
+                    best_f1_history,
+                    dataset_name=dataset_name,
+                    n_generations=n_generations,
+                    cxpb=cxpb,
+                    mutpb=mutpb,
                 )  # Generate and save the simple best-F1 convergence plot for this run
         except Exception as e:  # On any plotting error
             verbose_output(
@@ -4231,7 +5055,9 @@ def execute_ga_setup_and_loop(
     """
 
     try:
-        toolbox, population, hof = setup_genetic_algorithm(feature_count, pop_size, pool=shared_pool)  # Setup GA components, reusing shared pool
+        toolbox, population, hof = setup_genetic_algorithm(
+            feature_count, pop_size, pool=shared_pool
+        )  # Setup GA components, reusing shared pool
         best_ind, gens_ran, history_data = run_genetic_algorithm_loop(
             toolbox=toolbox,
             population=population,
@@ -4345,7 +5171,23 @@ def cache_iteration_result_if_resumable(output_dir, state_id, result):
         cleanup_state_for_id(output_dir, state_id)
 
 
-def finalize_and_cache_iteration_result(best_ind, feature_names, metrics, iteration_start_time, history_data, gens_ran, csv_path, pop_size, run, dataset_name, n_generations, cxpb, mutpb, output_dir, state_id):
+def finalize_and_cache_iteration_result(
+    best_ind,
+    feature_names,
+    metrics,
+    iteration_start_time,
+    history_data,
+    gens_ran,
+    csv_path,
+    pop_size,
+    run,
+    dataset_name,
+    n_generations,
+    cxpb,
+    mutpb,
+    output_dir,
+    state_id,
+):
     """
     Build the final result dictionary from the iteration's best individual, dispatch plots, persist it, and return it.
 
@@ -4367,12 +5209,22 @@ def finalize_and_cache_iteration_result(best_ind, feature_names, metrics, iterat
     :return: Standardized result dictionary for this GA iteration.
     """
 
-    best_features = extract_selected_features(best_ind, feature_names)  # Extract the names of features selected by the best individual
+    best_features = extract_selected_features(
+        best_ind, feature_names
+    )  # Extract the names of features selected by the best individual
     iteration_elapsed_time = time.perf_counter() - iteration_start_time  # Compute total elapsed time for the iteration
-    metrics_with_iteration_time = metrics + (iteration_elapsed_time,)  # Append total iteration time as the 7th metric element
-    dispatch_convergence_plots(history_data, csv_path, pop_size, run, dataset_name, n_generations, cxpb, mutpb)  # Generate and save convergence plots for this run
-    result = build_ga_run_result_dict(best_ind, metrics_with_iteration_time, best_features, history_data, gens_ran)  # Build the standardized result dictionary for this GA iteration
-    cache_iteration_result_if_resumable(output_dir, state_id, result)  # Persist result and remove checkpoint files when resume-progress is enabled
+    metrics_with_iteration_time = metrics + (
+        iteration_elapsed_time,
+    )  # Append total iteration time as the 7th metric element
+    dispatch_convergence_plots(
+        history_data, csv_path, pop_size, run, dataset_name, n_generations, cxpb, mutpb
+    )  # Generate and save convergence plots for this run
+    result = build_ga_run_result_dict(
+        best_ind, metrics_with_iteration_time, best_features, history_data, gens_ran
+    )  # Build the standardized result dictionary for this GA iteration
+    cache_iteration_result_if_resumable(
+        output_dir, state_id, result
+    )  # Persist result and remove checkpoint files when resume-progress is enabled
     return result  # Return the completed result dictionary to the caller
 
 
@@ -4418,7 +5270,7 @@ def run_single_ga_iteration(
     :param folds: Number of CV folds.
     :return: Dict with best_ind, metrics, best_features or None if failed.
     """
-    
+
     try:
         iteration_start_time = time.perf_counter()  # Start tracking total iteration time
 
@@ -4448,22 +5300,61 @@ def run_single_ga_iteration(
             return cached  # Return cached result immediately
 
         best_ind, gens_ran, history_data = execute_ga_setup_and_loop(
-            feature_count, pop_size, shared_pool,
-            X_train, y_train, n_generations, cxpb, mutpb,
-            progress_bar, dataset_name, csv_path, max_pop, run, runs, progress_state,
+            feature_count,
+            pop_size,
+            shared_pool,
+            X_train,
+            y_train,
+            n_generations,
+            cxpb,
+            mutpb,
+            progress_bar,
+            dataset_name,
+            csv_path,
+            max_pop,
+            run,
+            runs,
+            progress_state,
         )  # Set up GA components and run the full generation loop
 
         if best_ind is None:  # If GA failed
             return None  # Exit early
 
-        metrics = evaluate_feature_mask_with_test(best_ind, X_train, y_train, X_test, y_test)  # Evaluate best feature mask with full test metrics
+        metrics = evaluate_feature_mask_with_test(
+            best_ind, X_train, y_train, X_test, y_test
+        )  # Evaluate best feature mask with full test metrics
 
         finalize_iteration_progress(
-            progress_state, n_generations, pop_size, gens_ran, folds,
-            progress_bar, dataset_name, csv_path, max_pop, run, runs,
+            progress_state,
+            n_generations,
+            pop_size,
+            gens_ran,
+            folds,
+            progress_bar,
+            dataset_name,
+            csv_path,
+            max_pop,
+            run,
+            runs,
         )  # Adjust progress for early stopping and refresh progress bar
 
-        result = finalize_and_cache_iteration_result(best_ind, feature_names, metrics, iteration_start_time, history_data, gens_ran, csv_path, pop_size, run, dataset_name, n_generations, cxpb, mutpb, output_dir, state_id)  # Build, cache, and return the final iteration result
+        result = finalize_and_cache_iteration_result(
+            best_ind,
+            feature_names,
+            metrics,
+            iteration_start_time,
+            history_data,
+            gens_ran,
+            csv_path,
+            pop_size,
+            run,
+            dataset_name,
+            n_generations,
+            cxpb,
+            mutpb,
+            output_dir,
+            state_id,
+        )  # Build, cache, and return the final iteration result
 
         return result  # Return results
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -4482,7 +5373,7 @@ def aggregate_sweep_results(results, min_pop, max_pop, dataset_name):
     :param dataset_name: Dataset name.
     :return: Tuple (best_score, best_result, best_metrics, results_dict).
     """
-    
+
     try:
         best_score = -1  # Initialize best score
         best_result = None  # Initialize best result
@@ -4510,23 +5401,31 @@ def aggregate_sweep_results(results, min_pop, max_pop, dataset_name):
                 best_result = (pop_size, runs_list, common_features)  # Update best result
 
             print(
-                f"{BackgroundColors.GREEN}Pop {BackgroundColors.CYAN}{pop_size}{BackgroundColors.GREEN}: AVG F1 {BackgroundColors.GREEN}{f1_avg}{BackgroundColors.GREEN}, Common Features {BackgroundColors.CYAN}{len(common_features)}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Pop {BackgroundColors.CYAN}{pop_size}{BackgroundColors.GREEN}: AVG F1"
+                f" {BackgroundColors.GREEN}{f1_avg}{BackgroundColors.GREEN}, Common Features"
+                f" {BackgroundColors.CYAN}{len(common_features)}{Style.RESET_ALL}"
             )  # Print summary
             for i, run_data in enumerate(runs_list):  # For each run
                 unique = set(run_data["best_features"]) - common_features  # Unique features
                 print(
-                    f"  {BackgroundColors.GREEN}Run {BackgroundColors.CYAN}{i+1}{BackgroundColors.GREEN}: {BackgroundColors.GREEN}unique features {BackgroundColors.CYAN}{len(unique)}{Style.RESET_ALL}"
+                    f"  {BackgroundColors.GREEN}Run {BackgroundColors.CYAN}{i+1}{BackgroundColors.GREEN}:"
+                    f" {BackgroundColors.GREEN}unique features {BackgroundColors.CYAN}{len(unique)}{Style.RESET_ALL}"
                 )  # Print unique features count
 
-            send_telegram_message(TELEGRAM_BOT, [
-                f"Completed {len(runs_list)} runs for population size {pop_size} on {dataset_name} -> AVG F1-Score: {f1_avg}"
-            ])  # Send progress message
+            send_telegram_message(
+                TELEGRAM_BOT,
+                [
+                    f"Completed {len(runs_list)} runs for population size {pop_size} on {dataset_name} -> AVG F1-Score:"
+                    f" {f1_avg}"
+                ],
+            )  # Send progress message
 
         return best_score, best_result, best_metrics, results  # Return aggregated results
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
+
 
 def compute_convergence_generation(history_f1, threshold_pct=0.95):
     """
@@ -4536,7 +5435,7 @@ def compute_convergence_generation(history_f1, threshold_pct=0.95):
     :param threshold_pct: Percentage of best score to consider as convergence (default: 0.95 = 95%)
     :return: Generation number where convergence was reached, or len(history_f1) if never reached
     """
-    
+
     try:
         if not history_f1:  # If no history data
             return 0  # Return 0 as fallback
@@ -4567,7 +5466,7 @@ def aggregate_run_metrics(run_result):
     :param run_result: Dict containing run results (best_ind, metrics, best_features, history_data, gens_ran)
     :return: Dict with aggregated metrics or None if data unavailable
     """
-    
+
     try:
         if not run_result:  # If no result provided
             return None  # Return None
@@ -4579,7 +5478,9 @@ def aggregate_run_metrics(run_result):
 
             best_f1_final = metrics[3] if len(metrics) > 3 else 0.0  # Final F1 score from test evaluation
             n_features = len(run_result.get("best_features", []))  # Number of selected features in best individual
-            best_features_list = list(run_result.get("best_features", []))  # Extract selected feature names list from best individual
+            best_features_list = list(
+                run_result.get("best_features", [])
+            )  # Extract selected feature names list from best individual
 
             if isinstance(history_data, dict):  # If history data is available as dict
                 best_f1_history = history_data.get("best_f1", [])  # Best F1 per generation
@@ -4591,19 +5492,23 @@ def aggregate_run_metrics(run_result):
                 diversity_history = history_data.get("diversity", [])  # Diversity per generation
             else:  # If history data not available or wrong format
                 best_f1_history = []  # Empty list
-                best_features_history = []  # Empty list
+                best_features_history = []  # noqa: F841 - retain the history unpacking layout
                 avg_f1_history = []  # Empty list
                 avg_features_history = []  # Empty list
                 pareto_size_history = []  # Empty list
                 hypervolume_history = []  # Empty list
-                diversity_history = []  # Empty list
+                diversity_history = []  # noqa: F841 - retain the history unpacking layout
 
             avg_population_f1 = np.mean(avg_f1_history) if avg_f1_history else 0.0  # Mean of population averages
             avg_feature_count = np.mean(avg_features_history) if avg_features_history else 0.0  # Mean of feature counts
             pareto_size_final = pareto_size_history[-1] if pareto_size_history else 0  # Final Pareto front size
             hypervolume_final = hypervolume_history[-1] if hypervolume_history else 0.0  # Final hypervolume
-            convergence_gen = compute_convergence_generation(best_f1_history, threshold_pct=0.95)  # Generation reaching 95% of best
-            convergence_gen_safe = int(convergence_gen) if convergence_gen is not None else 0  # Ensure int type; default 0 when None
+            convergence_gen = compute_convergence_generation(
+                best_f1_history, threshold_pct=0.95
+            )  # Generation reaching 95% of best
+            convergence_gen_safe = (
+                int(convergence_gen) if convergence_gen is not None else 0
+            )  # Ensure int type; default 0 when None
 
             return {
                 "best_f1_final": float(best_f1_final),  # Final best F1 score
@@ -4615,7 +5520,7 @@ def aggregate_run_metrics(run_result):
                 "hypervolume_final": float(hypervolume_final),  # Final hypervolume metric
                 "convergence_gen": int(convergence_gen_safe),  # Generation reaching convergence (0 if unknown)
                 "gens_executed": int(gens_ran),  # Total generations actually executed
-                }  # Return aggregated metrics dict
+            }  # Return aggregated metrics dict
 
         except Exception:  # If any processing fails
             return None  # Return None
@@ -4648,18 +5553,30 @@ def compute_common_and_unique_features(comparison_rows: list, all_feature_sets: 
             set.intersection(*all_feature_sets) if len(all_feature_sets) > 1 else set(all_feature_sets[0])
         )  # Compute intersection of all run feature sets for this dataset
 
-        common_features_str = ",".join(sorted(common_features_set))  # Format the intersection as sorted comma-separated string
+        common_features_str = ",".join(
+            sorted(common_features_set)
+        )  # Format the intersection as sorted comma-separated string
 
         for idx, row in enumerate(comparison_rows):  # Iterate each row to compute per-run unique features
-            run_feature_set = all_feature_sets[idx] if idx < len(all_feature_sets) else set()  # Safely retrieve corresponding feature set
+            run_feature_set = (
+                all_feature_sets[idx] if idx < len(all_feature_sets) else set()
+            )  # Safely retrieve corresponding feature set
 
-            other_sets = [all_feature_sets[j] for j in range(len(all_feature_sets)) if j != idx]  # Build list of other runs' feature sets
+            other_sets = [
+                all_feature_sets[j] for j in range(len(all_feature_sets)) if j != idx
+            ]  # Build list of other runs' feature sets
 
-            union_others = set.union(*other_sets) if other_sets else set()  # Compute union of other runs or empty set when none exist
+            union_others = (
+                set.union(*other_sets) if other_sets else set()
+            )  # Compute union of other runs or empty set when none exist
 
-            unique_features_set = run_feature_set - union_others  # Subtract union of others to get features exclusive to this run
+            unique_features_set = (
+                run_feature_set - union_others
+            )  # Subtract union of others to get features exclusive to this run
 
-            unique_features_str = ",".join(sorted(unique_features_set))  # Format unique features as sorted comma-separated string
+            unique_features_str = ",".join(
+                sorted(unique_features_set)
+            )  # Format unique features as sorted comma-separated string
 
             row["common_features"] = common_features_str  # Assign same common features string to every row
             row["unique_features"] = unique_features_str  # Assign unique features string specific to this run
@@ -4706,7 +5623,9 @@ def build_comparison_rows(results_dict, min_pop, max_pop, dataset_name, cxpb, mu
                 if aggregated is None:  # Skip runs with failed aggregation
                     continue  # Skip this run
 
-                features_list_str = "[" + ",".join(aggregated["best_features_list"]) + "]"  # Format selected features as CSV-safe bracketed string
+                features_list_str = (
+                    "[" + ",".join(aggregated["best_features_list"]) + "]"
+                )  # Format selected features as CSV-safe bracketed string
                 row = {
                     "dataset": dataset_name,  # Dataset name
                     "run_id": run_idx,  # Run identifier (1-based)
@@ -4725,9 +5644,13 @@ def build_comparison_rows(results_dict, min_pop, max_pop, dataset_name, cxpb, mu
                     "convergence_gen": aggregated["convergence_gen"],  # Convergence generation
                 }  # Build row dict with schema column order
                 comparison_rows.append(row)  # Add row to comparison list
-                all_feature_sets.append(set(aggregated["best_features_list"]))  # Collect feature set for cross-run overlap computation
+                all_feature_sets.append(
+                    set(aggregated["best_features_list"])
+                )  # Collect feature set for cross-run overlap computation
 
-        comparison_rows = compute_common_and_unique_features(comparison_rows, all_feature_sets)  # Verify compute and append common/unique columns
+        comparison_rows = compute_common_and_unique_features(
+            comparison_rows, all_feature_sets
+        )  # Verify compute and append common/unique columns
 
         return comparison_rows  # Return collected comparison rows
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -4749,14 +5672,33 @@ def print_comparison_table_summary(df_comparison, dataset_name, min_pop, max_pop
 
     try:
         print(f"\n{BackgroundColors.GREEN}{'='*80}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Multi-Run Comparison Summary for {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.GREEN}Multi-Run Comparison Summary for"
+            f" {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
+        )
         print(f"{BackgroundColors.GREEN}{'='*80}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Total Runs Analyzed: {BackgroundColors.CYAN}{len(df_comparison)}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Population Sizes: {BackgroundColors.CYAN}{min_pop} - {max_pop}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Mean Best F1: {BackgroundColors.CYAN}{df_comparison['best_f1_final'].mean():.4f}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Std Best F1: {BackgroundColors.CYAN}{df_comparison['best_f1_final'].std():.4f}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Mean Final Features: {BackgroundColors.CYAN}{df_comparison['n_features'].mean():.2f}{Style.RESET_ALL}")
-        print(f"{BackgroundColors.GREEN}Mean Convergence Gen: {BackgroundColors.CYAN}{df_comparison['convergence_gen'].mean():.1f}{Style.RESET_ALL}")
+        print(
+            f"{BackgroundColors.GREEN}Total Runs Analyzed: {BackgroundColors.CYAN}{len(df_comparison)}{Style.RESET_ALL}"
+        )
+        print(
+            f"{BackgroundColors.GREEN}Population Sizes: {BackgroundColors.CYAN}{min_pop} - {max_pop}{Style.RESET_ALL}"
+        )
+        print(
+            f"{BackgroundColors.GREEN}Mean Best F1:"
+            f" {BackgroundColors.CYAN}{df_comparison['best_f1_final'].mean():.4f}{Style.RESET_ALL}"
+        )
+        print(
+            f"{BackgroundColors.GREEN}Std Best F1:"
+            f" {BackgroundColors.CYAN}{df_comparison['best_f1_final'].std():.4f}{Style.RESET_ALL}"
+        )
+        print(
+            f"{BackgroundColors.GREEN}Mean Final Features:"
+            f" {BackgroundColors.CYAN}{df_comparison['n_features'].mean():.2f}{Style.RESET_ALL}"
+        )
+        print(
+            f"{BackgroundColors.GREEN}Mean Convergence Gen:"
+            f" {BackgroundColors.CYAN}{df_comparison['convergence_gen'].mean():.1f}{Style.RESET_ALL}"
+        )
         print(f"{BackgroundColors.GREEN}{'='*80}{Style.RESET_ALL}\n")
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -4778,23 +5720,30 @@ def generate_run_comparison_table(results_dict, csv_path, dataset_name, min_pop,
     :param mutpb: Mutation probability used
     :return: Path to the saved comparison CSV file, or None if generation failed
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Generating multi-run comparison table for {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Generating multi-run comparison table for"
+            f" {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
         )  # Log generation start
 
         try:  # Attempt to generate comparison table
             ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})
-            ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm")
+            ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join(
+                "Feature_Analysis", "Genetic_Algorithm"
+            )
             if os.path.isabs(ga_results_dir_raw):
                 output_dir = os.path.abspath(os.path.expanduser(ga_results_dir_raw))
             else:
-                output_dir = os.path.abspath(os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw)))
+                output_dir = os.path.abspath(
+                    os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
+                )
             comparison_dir = os.path.join(output_dir, "ga_run_comparisons")  # Subdirectory for comparison tables
             os.makedirs(comparison_dir, exist_ok=True)  # Ensure directory exists
 
-            comparison_rows = build_comparison_rows(results_dict, min_pop, max_pop, dataset_name, cxpb, mutpb, n_generations)  # Build comparison data rows for all population sizes and runs
+            comparison_rows = build_comparison_rows(
+                results_dict, min_pop, max_pop, dataset_name, cxpb, mutpb, n_generations
+            )  # Build comparison data rows for all population sizes and runs
 
             if not comparison_rows:  # If no rows generated
                 verbose_output(
@@ -4804,23 +5753,50 @@ def generate_run_comparison_table(results_dict, csv_path, dataset_name, min_pop,
 
             df_comparison = pd.DataFrame(comparison_rows)  # Create DataFrame from rows
 
-            csv_column_order = ["dataset", "run_id", "pop_size", "n_generations", "gens_executed", "cxpb", "mutpb", "best_f1_final", "avg_population_f1", "n_features", "avg_feature_count", "features_list", "pareto_size_final", "hypervolume_final", "convergence_gen", "common_features", "unique_features"]  # Define required CSV column order including cross-run feature analysis columns
-            df_comparison = df_comparison.reindex(columns=csv_column_order)  # Enforce exact column order for output schema
+            csv_column_order = [
+                "dataset",
+                "run_id",
+                "pop_size",
+                "n_generations",
+                "gens_executed",
+                "cxpb",
+                "mutpb",
+                "best_f1_final",
+                "avg_population_f1",
+                "n_features",
+                "avg_feature_count",
+                "features_list",
+                "pareto_size_final",
+                "hypervolume_final",
+                "convergence_gen",
+                "common_features",
+                "unique_features",
+            ]  # Define required CSV column order including cross-run feature analysis columns
+            df_comparison = df_comparison.reindex(
+                columns=csv_column_order
+            )  # Enforce exact column order for output schema
 
-            df_comparison = df_comparison.sort_values(["pop_size", "run_id"]).reset_index(drop=True)  # Sort and reset index
+            df_comparison = df_comparison.sort_values(["pop_size", "run_id"]).reset_index(
+                drop=True
+            )  # Sort and reset index
 
             base_dataset_name = safe_filename(os.path.splitext(os.path.basename(csv_path))[0])  # Sanitized dataset name
             comparison_filename = f"{base_dataset_name}_multi_run_comparison.csv"  # Deterministic filename
             comparison_path = os.path.join(comparison_dir, comparison_filename)  # Full path
 
             df_comparison = run_metadata.annotate_hardware(df_comparison, column="Report_Hardware")
-            generate_csv_and_image(df_comparison, comparison_path, is_visualizable=True)  # Save CSV and generate PNG image
+            generate_csv_and_image(
+                df_comparison, comparison_path, is_visualizable=True
+            )  # Save CSV and generate PNG image
 
             verbose_output(
-                f"{BackgroundColors.GREEN}Saved multi-run comparison table to {BackgroundColors.CYAN}{comparison_path}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Saved multi-run comparison table to"
+                f" {BackgroundColors.CYAN}{comparison_path}{Style.RESET_ALL}"
             )  # Log success
 
-            print_comparison_table_summary(df_comparison, dataset_name, min_pop, max_pop)  # Print formatted summary statistics for the comparison table
+            print_comparison_table_summary(
+                df_comparison, dataset_name, min_pop, max_pop
+            )  # Print formatted summary statistics for the comparison table
 
             return comparison_path  # Return path to saved file
 
@@ -4890,7 +5866,9 @@ def plot_comparison_overlay_f1(all_runs_data, comparison_dir, base_dataset_name,
     try:
         plt.figure(figsize=(12, 7))  # Create figure with larger dimensions
         cmap = plt.cm.get_cmap('tab10' if total_runs <= 10 else 'tab20')  # Get colormap based on number of runs
-        colors = [cmap(i / min(total_runs, 20 if total_runs > 10 else 10)) for i in range(total_runs)]  # Generate color list
+        colors = [
+            cmap(i / min(total_runs, 20 if total_runs > 10 else 10)) for i in range(total_runs)
+        ]  # Generate color list
 
         for idx, run_data in enumerate(all_runs_data):  # For each run
             best_f1_history = run_data["history_data"].get("best_f1", [])  # Get best F1 history
@@ -4901,7 +5879,9 @@ def plot_comparison_overlay_f1(all_runs_data, comparison_dir, base_dataset_name,
             color = colors[idx % len(colors)]  # Select color from palette
             label = f"Pop{run_data['pop_size']}_Run{run_data['run_id']}"  # Create label
 
-            plt.plot(generations, best_f1_history, linestyle="-", color=color, linewidth=1.5, alpha=0.7, label=label)  # Plot run
+            plt.plot(
+                generations, best_f1_history, linestyle="-", color=color, linewidth=1.5, alpha=0.7, label=label
+            )  # Plot run
 
         plt.xlabel("Generation", fontsize=12)  # Set X-axis label
         plt.ylabel("Best F1-Score", fontsize=12)  # Set Y-axis label
@@ -4938,12 +5918,28 @@ def plot_comparison_distributions(all_runs_data, comparison_dir, base_dataset_na
             final_f1_scores = [run["final_f1"] for run in all_runs_data]  # Extract final F1 scores
 
             plt.figure(figsize=(10, 6))  # Create figure
-            plt.hist(final_f1_scores, bins=min(20, max(5, total_runs // 2)), color="#2ca02c", alpha=0.7, edgecolor="black")  # Plot histogram
-            plt.axvline(float(np.mean(final_f1_scores)), color="red", linestyle="--", linewidth=2, label=f"Mean: {np.mean(final_f1_scores):.4f}")  # Add mean line
-            plt.axvline(float(np.median(final_f1_scores)), color="blue", linestyle="--", linewidth=2, label=f"Median: {np.median(final_f1_scores):.4f}")  # Add median line
+            plt.hist(
+                final_f1_scores, bins=min(20, max(5, total_runs // 2)), color="#2ca02c", alpha=0.7, edgecolor="black"
+            )  # Plot histogram
+            plt.axvline(
+                float(np.mean(final_f1_scores)),
+                color="red",
+                linestyle="--",
+                linewidth=2,
+                label=f"Mean: {np.mean(final_f1_scores):.4f}",
+            )  # Add mean line
+            plt.axvline(
+                float(np.median(final_f1_scores)),
+                color="blue",
+                linestyle="--",
+                linewidth=2,
+                label=f"Median: {np.median(final_f1_scores):.4f}",
+            )  # Add median line
             plt.xlabel("Final Best F1-Score", fontsize=12)  # Set X-axis label
             plt.ylabel("Frequency", fontsize=12)  # Set Y-axis label
-            plt.title(f"Distribution of Final Best F1-Scores\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+            plt.title(
+                f"Distribution of Final Best F1-Scores\n{dataset_name} ({total_runs} runs)", fontsize=14
+            )  # Set plot title
             plt.legend(loc="best")  # Add legend
             plt.grid(True, linestyle="--", alpha=0.3, axis="y")  # Add Y-axis grid
             plt.tight_layout()  # Adjust layout
@@ -4958,12 +5954,28 @@ def plot_comparison_distributions(all_runs_data, comparison_dir, base_dataset_na
             final_features = [run["final_features"] for run in all_runs_data]  # Extract final feature counts
 
             plt.figure(figsize=(10, 6))  # Create figure
-            plt.hist(final_features, bins=min(20, max(5, total_runs // 2)), color="#ff7f0e", alpha=0.7, edgecolor="black")  # Plot histogram
-            plt.axvline(float(np.mean(final_features)), color="red", linestyle="--", linewidth=2, label=f"Mean: {np.mean(final_features):.1f}")  # Add mean line
-            plt.axvline(float(np.median(final_features)), color="blue", linestyle="--", linewidth=2, label=f"Median: {np.median(final_features):.0f}")  # Add median line
+            plt.hist(
+                final_features, bins=min(20, max(5, total_runs // 2)), color="#ff7f0e", alpha=0.7, edgecolor="black"
+            )  # Plot histogram
+            plt.axvline(
+                float(np.mean(final_features)),
+                color="red",
+                linestyle="--",
+                linewidth=2,
+                label=f"Mean: {np.mean(final_features):.1f}",
+            )  # Add mean line
+            plt.axvline(
+                float(np.median(final_features)),
+                color="blue",
+                linestyle="--",
+                linewidth=2,
+                label=f"Median: {np.median(final_features):.0f}",
+            )  # Add median line
             plt.xlabel("Final Feature Count", fontsize=12)  # Set X-axis label
             plt.ylabel("Frequency", fontsize=12)  # Set Y-axis label
-            plt.title(f"Distribution of Final Feature Counts\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+            plt.title(
+                f"Distribution of Final Feature Counts\n{dataset_name} ({total_runs} runs)", fontsize=14
+            )  # Set plot title
             plt.legend(loc="best")  # Add legend
             plt.grid(True, linestyle="--", alpha=0.3, axis="y")  # Add Y-axis grid
             plt.tight_layout()  # Adjust layout
@@ -4983,16 +5995,38 @@ def plot_comparison_distributions(all_runs_data, comparison_dir, base_dataset_na
 
             if final_hypervolumes:  # If any hypervolume data collected
                 plt.figure(figsize=(10, 6))  # Create figure
-                plt.hist(final_hypervolumes, bins=min(20, max(5, len(final_hypervolumes) // 2)), color="#8c564b", alpha=0.7, edgecolor="black")  # Plot histogram
-                plt.axvline(float(np.mean(final_hypervolumes)), color="red", linestyle="--", linewidth=2, label=f"Mean: {np.mean(final_hypervolumes):.4f}")  # Add mean line
-                plt.axvline(float(np.median(final_hypervolumes)), color="blue", linestyle="--", linewidth=2, label=f"Median: {np.median(final_hypervolumes):.4f}")  # Add median line
+                plt.hist(
+                    final_hypervolumes,
+                    bins=min(20, max(5, len(final_hypervolumes) // 2)),
+                    color="#8c564b",
+                    alpha=0.7,
+                    edgecolor="black",
+                )  # Plot histogram
+                plt.axvline(
+                    float(np.mean(final_hypervolumes)),
+                    color="red",
+                    linestyle="--",
+                    linewidth=2,
+                    label=f"Mean: {np.mean(final_hypervolumes):.4f}",
+                )  # Add mean line
+                plt.axvline(
+                    float(np.median(final_hypervolumes)),
+                    color="blue",
+                    linestyle="--",
+                    linewidth=2,
+                    label=f"Median: {np.median(final_hypervolumes):.4f}",
+                )  # Add median line
                 plt.xlabel("Final Hypervolume", fontsize=12)  # Set X-axis label
                 plt.ylabel("Frequency", fontsize=12)  # Set Y-axis label
-                plt.title(f"Distribution of Final Hypervolume\n{dataset_name} ({len(final_hypervolumes)} runs)", fontsize=14)  # Set plot title
+                plt.title(
+                    f"Distribution of Final Hypervolume\n{dataset_name} ({len(final_hypervolumes)} runs)", fontsize=14
+                )  # Set plot title
                 plt.legend(loc="best")  # Add legend
                 plt.grid(True, linestyle="--", alpha=0.3, axis="y")  # Add Y-axis grid
                 plt.tight_layout()  # Adjust layout
-                plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_dist_final_hypervolume.png")  # Define plot path
+                plot_path = os.path.join(
+                    comparison_dir, f"{base_dataset_name}_dist_final_hypervolume.png"
+                )  # Define plot path
                 ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure
                 plt.close()  # Close plot
                 saved.append(plot_path)  # Add to saved plots list
@@ -5008,7 +6042,8 @@ def plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_nam
     """
     Generate per-run bar charts for final F1-scores, feature counts, and hypervolumes.
 
-    :param all_runs_data: List of run data dictionaries with final_f1, final_features, pop_size, run_id, and history_data.
+    :param all_runs_data: Run dictionaries with final_f1, final_features,
+        pop_size, run_id, and history_data.
     :param comparison_dir: Output directory for comparison plots.
     :param base_dataset_name: Sanitized dataset name for filename construction.
     :param dataset_name: Display name of the dataset for plot titles.
@@ -5024,11 +6059,17 @@ def plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_nam
             final_f1_scores = [run["final_f1"] for run in all_runs_data]  # Extract final F1 scores
 
             plt.figure(figsize=(max(12, total_runs * 0.4), 6))  # Create figure with width scaled to number of runs
-            bars = plt.bar(range(len(run_labels)), final_f1_scores, color="#1f77b4", alpha=0.7, edgecolor="black")  # Create bar chart
+            bars = plt.bar(
+                range(len(run_labels)), final_f1_scores, color="#1f77b4", alpha=0.7, edgecolor="black"
+            )  # Create bar chart
 
             sorted_f1 = sorted(final_f1_scores)  # Sort F1 scores
-            threshold_high = sorted_f1[int(0.75 * len(sorted_f1))] if len(sorted_f1) > 4 else max(sorted_f1)  # Top 25% threshold
-            threshold_low = sorted_f1[int(0.25 * len(sorted_f1))] if len(sorted_f1) > 4 else min(sorted_f1)  # Bottom 25% threshold
+            threshold_high = (
+                sorted_f1[int(0.75 * len(sorted_f1))] if len(sorted_f1) > 4 else max(sorted_f1)
+            )  # Top 25% threshold
+            threshold_low = (
+                sorted_f1[int(0.25 * len(sorted_f1))] if len(sorted_f1) > 4 else min(sorted_f1)
+            )  # Bottom 25% threshold
 
             for idx, (bar, f1) in enumerate(zip(bars, final_f1_scores)):  # For each bar
                 if f1 >= threshold_high:  # If in top 25%
@@ -5039,7 +6080,9 @@ def plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_nam
             plt.xlabel("Run ID", fontsize=12)  # Set X-axis label
             plt.ylabel("Final Best F1-Score", fontsize=12)  # Set Y-axis label
             plt.title(f"Final Best F1-Score per Run\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
-            plt.xticks(range(len(run_labels)), run_labels, rotation=45, ha="right", fontsize=8)  # Set X-axis ticks with rotation
+            plt.xticks(
+                range(len(run_labels)), run_labels, rotation=45, ha="right", fontsize=8
+            )  # Set X-axis ticks with rotation
             plt.grid(True, linestyle="--", alpha=0.3, axis="y")  # Add Y-axis grid
             plt.tight_layout()  # Adjust layout
             plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_bar_final_f1.png")  # Define plot path
@@ -5054,11 +6097,15 @@ def plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_nam
             final_features = [run["final_features"] for run in all_runs_data]  # Extract final feature counts
 
             plt.figure(figsize=(max(12, total_runs * 0.4), 6))  # Create figure with width scaled to number of runs
-            plt.bar(range(len(run_labels)), final_features, color="#ff7f0e", alpha=0.7, edgecolor="black")  # Create bar chart
+            plt.bar(
+                range(len(run_labels)), final_features, color="#ff7f0e", alpha=0.7, edgecolor="black"
+            )  # Create bar chart
             plt.xlabel("Run ID", fontsize=12)  # Set X-axis label
             plt.ylabel("Final Feature Count", fontsize=12)  # Set Y-axis label
             plt.title(f"Final Feature Count per Run\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
-            plt.xticks(range(len(run_labels)), run_labels, rotation=45, ha="right", fontsize=8)  # Set X-axis ticks with rotation
+            plt.xticks(
+                range(len(run_labels)), run_labels, rotation=45, ha="right", fontsize=8
+            )  # Set X-axis ticks with rotation
             plt.grid(True, linestyle="--", alpha=0.3, axis="y")  # Add Y-axis grid
             plt.tight_layout()  # Adjust layout
             plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_bar_final_features.png")  # Define plot path
@@ -5073,24 +6120,34 @@ def plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_nam
             for run in all_runs_data:  # For each run
                 hv_history = run["history_data"].get("hypervolume", [])  # Get hypervolume history
                 if hv_history:  # If hypervolume data exists
-                    run_info_with_hv.append({
-                        "label": f"P{run['pop_size']}_R{run['run_id']}",  # Run label
-                        "hypervolume": hv_history[-1],  # Final hypervolume
-                    })  # Add to list
+                    run_info_with_hv.append(
+                        {
+                            "label": f"P{run['pop_size']}_R{run['run_id']}",  # Run label
+                            "hypervolume": hv_history[-1],  # Final hypervolume
+                        }
+                    )  # Add to list
 
             if run_info_with_hv:  # If any runs have hypervolume data
                 run_labels_hv = [r["label"] for r in run_info_with_hv]  # Extract labels
                 hypervolumes = [r["hypervolume"] for r in run_info_with_hv]  # Extract hypervolumes
 
                 plt.figure(figsize=(max(12, len(run_labels_hv) * 0.4), 6))  # Create figure
-                plt.bar(range(len(run_labels_hv)), hypervolumes, color="#8c564b", alpha=0.7, edgecolor="black")  # Create bar chart
+                plt.bar(
+                    range(len(run_labels_hv)), hypervolumes, color="#8c564b", alpha=0.7, edgecolor="black"
+                )  # Create bar chart
                 plt.xlabel("Run ID", fontsize=12)  # Set X-axis label
                 plt.ylabel("Final Hypervolume", fontsize=12)  # Set Y-axis label
-                plt.title(f"Final Hypervolume per Run\n{dataset_name} ({len(run_labels_hv)} runs)", fontsize=14)  # Set plot title
-                plt.xticks(range(len(run_labels_hv)), run_labels_hv, rotation=45, ha="right", fontsize=8)  # Set X-axis ticks
+                plt.title(
+                    f"Final Hypervolume per Run\n{dataset_name} ({len(run_labels_hv)} runs)", fontsize=14
+                )  # Set plot title
+                plt.xticks(
+                    range(len(run_labels_hv)), run_labels_hv, rotation=45, ha="right", fontsize=8
+                )  # Set X-axis ticks
                 plt.grid(True, linestyle="--", alpha=0.3, axis="y")  # Add Y-axis grid
                 plt.tight_layout()  # Adjust layout
-                plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_bar_final_hypervolume.png")  # Define plot path
+                plot_path = os.path.join(
+                    comparison_dir, f"{base_dataset_name}_bar_final_hypervolume.png"
+                )  # Define plot path
                 ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure
                 plt.close()  # Close plot
                 saved.append(plot_path)  # Add to saved plots list
@@ -5141,10 +6198,15 @@ def plot_comparison_aggregated_convergence(all_runs_data, comparison_dir, base_d
 
         plt.figure(figsize=(12, 7))  # Create figure
         plt.plot(generations, mean_f1, color="#1f77b4", linewidth=2.5, label="Mean Best F1")  # Plot mean
-        plt.fill_between(generations, mean_f1 - std_f1, mean_f1 + std_f1, color="#1f77b4", alpha=0.2, label="± 1 Std Dev")  # Fill std dev region
+        plt.fill_between(
+            generations, mean_f1 - std_f1, mean_f1 + std_f1, color="#1f77b4", alpha=0.2, label="± 1 Std Dev"
+        )  # Fill std dev region
         plt.xlabel("Generation", fontsize=12)  # Set X-axis label
         plt.ylabel("Best F1-Score", fontsize=12)  # Set Y-axis label
-        plt.title(f"Aggregated Best F1-Score Convergence (Mean ± Std Dev)\n{dataset_name} ({len(all_f1_histories)} runs)", fontsize=14)  # Set plot title
+        plt.title(
+            f"Aggregated Best F1-Score Convergence (Mean ± Std Dev)\n{dataset_name} ({len(all_f1_histories)} runs)",
+            fontsize=14,
+        )  # Set plot title
         plt.legend(loc="best", fontsize=10)  # Add legend
         plt.grid(True, linestyle="--", alpha=0.3)  # Add grid
         plt.tight_layout()  # Adjust layout
@@ -5157,7 +6219,9 @@ def plot_comparison_aggregated_convergence(all_runs_data, comparison_dir, base_d
         return None  # Return None on failure
 
 
-def plot_comparison_scatter_and_correlations(all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs):
+def plot_comparison_scatter_and_correlations(
+    all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs
+):
     """
     Generate scatter plot of F1 vs features and correlation heatmap across runs.
 
@@ -5178,14 +6242,27 @@ def plot_comparison_scatter_and_correlations(all_runs_data, comparison_dir, base
             colors_pop = [run["pop_size"] for run in all_runs_data]  # Extract population sizes for coloring
 
             plt.figure(figsize=(10, 7))  # Create figure
-            scatter = plt.scatter(final_features, final_f1_scores, c=colors_pop, cmap="viridis", s=100, alpha=0.6, edgecolors="black", linewidth=1)  # Create scatter plot
+            scatter = plt.scatter(
+                final_features,
+                final_f1_scores,
+                c=colors_pop,
+                cmap="viridis",
+                s=100,
+                alpha=0.6,
+                edgecolors="black",
+                linewidth=1,
+            )  # Create scatter plot
             plt.colorbar(scatter, label="Population Size")  # Add colorbar
             plt.xlabel("Final Feature Count", fontsize=12)  # Set X-axis label
             plt.ylabel("Final Best F1-Score", fontsize=12)  # Set Y-axis label
-            plt.title(f"Best F1-Score vs Feature Count\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+            plt.title(
+                f"Best F1-Score vs Feature Count\n{dataset_name} ({total_runs} runs)", fontsize=14
+            )  # Set plot title
             plt.grid(True, linestyle="--", alpha=0.3)  # Add grid
             plt.tight_layout()  # Adjust layout
-            plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_scatter_f1_vs_features.png")  # Define plot path
+            plot_path = os.path.join(
+                comparison_dir, f"{base_dataset_name}_scatter_f1_vs_features.png"
+            )  # Define plot path
             ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure
             plt.close()  # Close plot
             saved.append(plot_path)  # Add to saved plots list
@@ -5214,10 +6291,24 @@ def plot_comparison_scatter_and_correlations(all_runs_data, comparison_dir, base
                 correlation_matrix = df_metrics.corr()  # Compute correlation matrix
 
                 plt.figure(figsize=(8, 6))  # Create figure
-                sns.heatmap(correlation_matrix, annot=True, cmap="coolwarm", center=0, vmin=-1, vmax=1, square=True, linewidths=1, cbar_kws={"shrink": 0.8})  # Create heatmap
-                plt.title(f"Metric Correlation Heatmap\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+                sns.heatmap(
+                    correlation_matrix,
+                    annot=True,
+                    cmap="coolwarm",
+                    center=0,
+                    vmin=-1,
+                    vmax=1,
+                    square=True,
+                    linewidths=1,
+                    cbar_kws={"shrink": 0.8},
+                )  # Create heatmap
+                plt.title(
+                    f"Metric Correlation Heatmap\n{dataset_name} ({total_runs} runs)", fontsize=14
+                )  # Set plot title
                 plt.tight_layout()  # Adjust layout
-                plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_correlation_heatmap.png")  # Define plot path
+                plot_path = os.path.join(
+                    comparison_dir, f"{base_dataset_name}_correlation_heatmap.png"
+                )  # Define plot path
                 ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure
                 plt.close()  # Close plot
                 saved.append(plot_path)  # Add to saved plots list
@@ -5254,7 +6345,12 @@ def plot_comparison_boxplot_by_pop(all_runs_data, comparison_dir, base_dataset_n
 
         plt.figure(figsize=(10, 6))  # Create figure
         box_positions = list(range(1, len(f1_by_pop) + 1))  # Create box positions
-        plt.boxplot(list(f1_by_pop.values()), positions=box_positions, patch_artist=True, boxprops=dict(facecolor="#1f77b4", alpha=0.7))  # Create boxplot
+        plt.boxplot(
+            list(f1_by_pop.values()),
+            positions=box_positions,
+            patch_artist=True,
+            boxprops=dict(facecolor="#1f77b4", alpha=0.7),
+        )  # Create boxplot
         plt.xticks(box_positions, [f"Pop {p}" for p in f1_by_pop.keys()], fontsize=10)  # Set X-axis tick labels
         plt.xlabel("Population Size", fontsize=12)  # Set X-axis label
         plt.ylabel("Final Best F1-Score", fontsize=12)  # Set Y-axis label
@@ -5284,19 +6380,26 @@ def print_comparison_plots_summary(saved_plots, comparison_dir):
             return  # Nothing to report
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Generated {len(saved_plots)} multi-run comparison plots in {BackgroundColors.CYAN}{comparison_dir}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Generated {len(saved_plots)} multi-run comparison plots in"
+            f" {BackgroundColors.CYAN}{comparison_dir}{Style.RESET_ALL}"
         )  # Notify user
         print(f"\n{BackgroundColors.GREEN}{'='*80}{Style.RESET_ALL}")  # Print top separator line
         print(f"{BackgroundColors.GREEN}Multi-Run Visualization Summary{Style.RESET_ALL}")  # Print summary header
         print(f"{BackgroundColors.GREEN}{'='*80}{Style.RESET_ALL}")  # Print middle separator line
-        print(f"{BackgroundColors.GREEN}Total Plots Generated: {BackgroundColors.CYAN}{len(saved_plots)}{Style.RESET_ALL}")  # Print plot count
-        print(f"{BackgroundColors.GREEN}Output Directory: {BackgroundColors.CYAN}{comparison_dir}{Style.RESET_ALL}")  # Print output directory
+        print(
+            f"{BackgroundColors.GREEN}Total Plots Generated: {BackgroundColors.CYAN}{len(saved_plots)}{Style.RESET_ALL}"
+        )  # Print plot count
+        print(
+            f"{BackgroundColors.GREEN}Output Directory: {BackgroundColors.CYAN}{comparison_dir}{Style.RESET_ALL}"
+        )  # Print output directory
         print(f"{BackgroundColors.GREEN}{'='*80}{Style.RESET_ALL}\n")  # Print bottom separator line
     except Exception:  # If printing fails
         pass  # Silently ignore summary output failures
 
 
-def generate_multi_run_comparison_plots(results_dict, csv_path, dataset_name, min_pop, max_pop, n_generations, cxpb, mutpb):
+def generate_multi_run_comparison_plots(
+    results_dict, csv_path, dataset_name, min_pop, max_pop, n_generations, cxpb, mutpb
+):
     """
     Generate comprehensive multi-run comparison visualization plots.
 
@@ -5313,21 +6416,26 @@ def generate_multi_run_comparison_plots(results_dict, csv_path, dataset_name, mi
     :param mutpb: Mutation probability used
     :return: List of paths to all saved comparison plots
     """
-    
+
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Generating multi-run comparison plots for {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Generating multi-run comparison plots for"
+            f" {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
         )  # Log generation start
 
         try:  # Attempt to generate all comparison plots
             output_dir = resolve_ga_output_dir(csv_path)  # Resolve canonical GA output directory from configuration
-            comparison_dir = os.path.join(output_dir, "ga_run_comparisons", "multi_run_plots")  # Subdirectory for comparison plots
+            comparison_dir = os.path.join(
+                output_dir, "ga_run_comparisons", "multi_run_plots"
+            )  # Subdirectory for comparison plots
             os.makedirs(comparison_dir, exist_ok=True)  # Ensure directory exists
 
             base_dataset_name = safe_filename(os.path.splitext(os.path.basename(csv_path))[0])  # Sanitized dataset name
             saved_plots = []  # List to track all saved plot paths
 
-            all_runs_data = collect_all_runs_data(results_dict, min_pop, max_pop)  # Collect per-run history and metrics from sweep results
+            all_runs_data = collect_all_runs_data(
+                results_dict, min_pop, max_pop
+            )  # Collect per-run history and metrics from sweep results
 
             if not all_runs_data:  # If no run data available
                 verbose_output(
@@ -5337,24 +6445,41 @@ def generate_multi_run_comparison_plots(results_dict, csv_path, dataset_name, mi
 
             total_runs = len(all_runs_data)  # Count total runs
             verbose_output(
-                f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{total_runs}{BackgroundColors.GREEN} runs for comparison visualization{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Processing {BackgroundColors.CYAN}{total_runs}{BackgroundColors.GREEN} runs"
+                f" for comparison visualization{Style.RESET_ALL}"
             )  # Log run count
 
-            overlay_path = plot_comparison_overlay_f1(all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs)  # Generate overlay F1-score convergence plot
+            overlay_path = plot_comparison_overlay_f1(
+                all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs
+            )  # Generate overlay F1-score convergence plot
             if overlay_path:  # If overlay plot was saved successfully
                 saved_plots.append(overlay_path)  # Add overlay plot to saved list
 
-            saved_plots.extend(plot_comparison_distributions(all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs))  # Generate and collect distribution histogram plots
+            saved_plots.extend(
+                plot_comparison_distributions(
+                    all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs
+                )
+            )  # Generate and collect distribution histogram plots
 
-            saved_plots.extend(plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs))  # Generate and collect per-run bar chart plots
+            saved_plots.extend(
+                plot_comparison_per_run_bars(all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs)
+            )  # Generate and collect per-run bar chart plots
 
-            agg_path = plot_comparison_aggregated_convergence(all_runs_data, comparison_dir, base_dataset_name, dataset_name)  # Generate aggregated convergence plot
+            agg_path = plot_comparison_aggregated_convergence(
+                all_runs_data, comparison_dir, base_dataset_name, dataset_name
+            )  # Generate aggregated convergence plot
             if agg_path:  # If aggregated convergence plot was saved successfully
                 saved_plots.append(agg_path)  # Add aggregated plot to saved list
 
-            saved_plots.extend(plot_comparison_scatter_and_correlations(all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs))  # Generate and collect scatter and correlation plots
+            saved_plots.extend(
+                plot_comparison_scatter_and_correlations(
+                    all_runs_data, comparison_dir, base_dataset_name, dataset_name, total_runs
+                )
+            )  # Generate and collect scatter and correlation plots
 
-            boxplot_path = plot_comparison_boxplot_by_pop(all_runs_data, comparison_dir, base_dataset_name, dataset_name, min_pop, max_pop)  # Generate boxplot by population size
+            boxplot_path = plot_comparison_boxplot_by_pop(
+                all_runs_data, comparison_dir, base_dataset_name, dataset_name, min_pop, max_pop
+            )  # Generate boxplot by population size
             if boxplot_path:  # If boxplot was saved successfully
                 saved_plots.append(boxplot_path)  # Add boxplot to saved list
 
@@ -5385,11 +6510,14 @@ def compute_feature_usage_counts(results_dict: dict, min_pop: int, max_pop: int,
     :param min_pop: Minimum population size in the sweep.
     :param max_pop: Maximum population size in the sweep.
     :param feature_names: Complete list of all feature names in the dataset.
-    :return: Tuple (feature_run_counts, total_runs) where feature_run_counts maps feature name to number of runs using it.
+    :return: Tuple (feature_run_counts, total_runs), with feature names mapped
+        to the number of runs using them.
     """
 
     try:
-        feature_run_counts = {fname: 0 for fname in (feature_names if feature_names is not None else [])}  # Initialize counts to zero for every dataset feature
+        feature_run_counts = {
+            fname: 0 for fname in (feature_names if feature_names is not None else [])
+        }  # Initialize counts to zero for every dataset feature
         total_runs = 0  # Initialize counter for total valid runs processed
 
         for pop_size in range(min_pop, max_pop + 1):  # Iterate over all population sizes in sweep
@@ -5405,7 +6533,9 @@ def compute_feature_usage_counts(results_dict: dict, min_pop: int, max_pop: int,
                 total_runs += 1  # Increment valid run counter
 
                 best_features = run_result.get("best_features", [])  # Extract list of features selected in this run
-                best_features_safe = best_features if best_features is not None else []  # Guard against None to prevent iteration errors
+                best_features_safe = (
+                    best_features if best_features is not None else []
+                )  # Guard against None to prevent iteration errors
 
                 for feature in best_features_safe:  # Iterate over each feature selected in this run
                     if feature in feature_run_counts:  # Update count for a known dataset feature
@@ -5420,7 +6550,9 @@ def compute_feature_usage_counts(results_dict: dict, min_pop: int, max_pop: int,
         raise  # Re-raise to preserve original failure semantics
 
 
-def plot_feature_usage_top10(feature_run_counts: dict, total_runs: int, comparison_dir: str, base_dataset_name: str, dataset_name: str) -> str | None:
+def plot_feature_usage_top10(
+    feature_run_counts: dict, total_runs: int, comparison_dir: str, base_dataset_name: str, dataset_name: str
+) -> str | None:
     """
     Generate a horizontal bar chart of the top 10 most frequently selected features.
 
@@ -5436,7 +6568,9 @@ def plot_feature_usage_top10(feature_run_counts: dict, total_runs: int, comparis
         if not feature_run_counts or total_runs == 0:  # Verify that data is available before plotting
             return None  # Return None when no data is present
 
-        features_sorted = sorted(feature_run_counts, key=lambda f: feature_run_counts[f], reverse=True)  # Sort all features descending by usage count
+        features_sorted = sorted(
+            feature_run_counts, key=lambda f: feature_run_counts[f], reverse=True
+        )  # Sort all features descending by usage count
         top_features = features_sorted[:10]  # Select at most 10 highest-usage features
         top_counts = [feature_run_counts[f] for f in top_features]  # Extract counts for top features
         top_pcts = [(c / total_runs) * 100 for c in top_counts]  # Compute usage percentage for each top feature
@@ -5445,24 +6579,37 @@ def plot_feature_usage_top10(feature_run_counts: dict, total_runs: int, comparis
         fig, ax = plt.subplots(figsize=(14, fig_height))  # Create figure with dynamic height
 
         y_pos = list(range(len(top_features)))  # Generate y-axis positions for bars
-        bars = ax.barh(y_pos, top_pcts, color="#1f77b4", alpha=0.85, edgecolor="black", linewidth=0.5)  # Draw horizontal bars
+        bars = ax.barh(
+            y_pos, top_pcts, color="#1f77b4", alpha=0.85, edgecolor="black", linewidth=0.5
+        )  # Draw horizontal bars
 
         ax.set_yticks(y_pos)  # Set y-axis tick positions
         ax.set_yticklabels(top_features, fontsize=10)  # Set feature names as y-axis labels
         ax.invert_yaxis()  # Invert so highest usage appears at the top
 
         for bar, count, pct in zip(bars, top_counts, top_pcts):  # Annotate each bar with percentage and count labels
-            ax.text(bar.get_width() + 0.5, bar.get_y() + bar.get_height() / 2, f"{pct:.2f}% ({count}/{total_runs})", va="center", ha="left", fontsize=9)  # Place label just right of bar tip
+            ax.text(
+                bar.get_width() + 0.5,
+                bar.get_y() + bar.get_height() / 2,
+                f"{pct:.2f}% ({count}/{total_runs})",
+                va="center",
+                ha="left",
+                fontsize=9,
+            )  # Place label just right of bar tip
 
         ax.set_xlabel("Percentage of Runs Using Feature (%)", fontsize=12)  # Set X-axis label
         ax.set_ylabel("Feature", fontsize=12)  # Set Y-axis label
-        ax.set_title(f"Top 10 Most Frequently Selected Features\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+        ax.set_title(
+            f"Top 10 Most Frequently Selected Features\n{dataset_name} ({total_runs} runs)", fontsize=14
+        )  # Set plot title
         ax.set_xlim(0, 115)  # Extend X limit to leave space for bar labels
         ax.grid(True, linestyle="--", alpha=0.3, axis="x")  # Add X-axis grid lines
 
         plt.tight_layout()  # Adjust layout to prevent clipping
 
-        plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_feature_usage_top10.png")  # Construct full output path
+        plot_path = os.path.join(
+            comparison_dir, f"{base_dataset_name}_feature_usage_top10.png"
+        )  # Construct full output path
         ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure at minimum 4K resolution
         plt.close()  # Close figure to free memory
 
@@ -5472,7 +6619,9 @@ def plot_feature_usage_top10(feature_run_counts: dict, total_runs: int, comparis
         return None  # Return None on failure
 
 
-def plot_feature_usage_used_only(feature_run_counts: dict, total_runs: int, comparison_dir: str, base_dataset_name: str, dataset_name: str) -> str | None:
+def plot_feature_usage_used_only(
+    feature_run_counts: dict, total_runs: int, comparison_dir: str, base_dataset_name: str, dataset_name: str
+) -> str | None:
     """
     Generate a horizontal bar chart of all features selected in at least one GA run.
 
@@ -5493,7 +6642,9 @@ def plot_feature_usage_used_only(feature_run_counts: dict, total_runs: int, comp
         if not used_features:  # Verify that at least one feature was used across runs
             return None  # Return None when no features were used
 
-        features_sorted = sorted(used_features, key=lambda f: used_features[f], reverse=True)  # Sort used features descending by usage count
+        features_sorted = sorted(
+            used_features, key=lambda f: used_features[f], reverse=True
+        )  # Sort used features descending by usage count
         counts_sorted = [used_features[f] for f in features_sorted]  # Extract counts in sorted order
         pcts_sorted = [(c / total_runs) * 100 for c in counts_sorted]  # Compute usage percentages in sorted order
 
@@ -5501,24 +6652,41 @@ def plot_feature_usage_used_only(feature_run_counts: dict, total_runs: int, comp
         fig, ax = plt.subplots(figsize=(14, fig_height))  # Create figure with dynamic height
 
         y_pos = list(range(len(features_sorted)))  # Generate y-axis positions for bars
-        bars = ax.barh(y_pos, pcts_sorted, color="#2ca02c", alpha=0.85, edgecolor="black", linewidth=0.5)  # Draw horizontal bars
+        bars = ax.barh(
+            y_pos, pcts_sorted, color="#2ca02c", alpha=0.85, edgecolor="black", linewidth=0.5
+        )  # Draw horizontal bars
 
         ax.set_yticks(y_pos)  # Set y-axis tick positions
-        ax.set_yticklabels(features_sorted, fontsize=max(5, min(10, int(200 / max(len(features_sorted), 1)))))  # Set feature name labels with size adaptive to count
+        ax.set_yticklabels(
+            features_sorted, fontsize=max(5, min(10, int(200 / max(len(features_sorted), 1))))
+        )  # Set feature name labels with size adaptive to count
         ax.invert_yaxis()  # Invert so highest usage appears at the top
 
-        for bar, count, pct in zip(bars, counts_sorted, pcts_sorted):  # Annotate each bar with percentage and count labels
-            ax.text(bar.get_width() + 0.5, bar.get_y() + bar.get_height() / 2, f"{pct:.2f}% ({count}/{total_runs})", va="center", ha="left", fontsize=max(5, min(9, int(180 / max(len(features_sorted), 1)))))  # Place label just right of bar tip with adaptive font size
+        for bar, count, pct in zip(
+            bars, counts_sorted, pcts_sorted
+        ):  # Annotate each bar with percentage and count labels
+            ax.text(
+                bar.get_width() + 0.5,
+                bar.get_y() + bar.get_height() / 2,
+                f"{pct:.2f}% ({count}/{total_runs})",
+                va="center",
+                ha="left",
+                fontsize=max(5, min(9, int(180 / max(len(features_sorted), 1)))),
+            )  # Place label just right of bar tip with adaptive font size
 
         ax.set_xlabel("Percentage of Runs Using Feature (%)", fontsize=12)  # Set X-axis label
         ax.set_ylabel("Feature", fontsize=12)  # Set Y-axis label
-        ax.set_title(f"Feature Usage Across Runs (Used At Least Once)\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+        ax.set_title(
+            f"Feature Usage Across Runs (Used At Least Once)\n{dataset_name} ({total_runs} runs)", fontsize=14
+        )  # Set plot title
         ax.set_xlim(0, 115)  # Extend X limit to leave space for bar labels
         ax.grid(True, linestyle="--", alpha=0.3, axis="x")  # Add X-axis grid lines
 
         plt.tight_layout()  # Adjust layout to prevent clipping
 
-        plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_feature_usage_used_only.png")  # Construct full output path
+        plot_path = os.path.join(
+            comparison_dir, f"{base_dataset_name}_feature_usage_used_only.png"
+        )  # Construct full output path
         ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure at minimum 4K resolution
         plt.close()  # Close figure to free memory
 
@@ -5528,7 +6696,14 @@ def plot_feature_usage_used_only(feature_run_counts: dict, total_runs: int, comp
         return None  # Return None on failure
 
 
-def plot_feature_usage_all_features(feature_run_counts: dict, total_runs: int, feature_names: list, comparison_dir: str, base_dataset_name: str, dataset_name: str) -> str | None:
+def plot_feature_usage_all_features(
+    feature_run_counts: dict,
+    total_runs: int,
+    feature_names: list,
+    comparison_dir: str,
+    base_dataset_name: str,
+    dataset_name: str,
+) -> str | None:
     """
     Generate a horizontal bar chart of all dataset features including those never selected.
 
@@ -5542,38 +6717,63 @@ def plot_feature_usage_all_features(feature_run_counts: dict, total_runs: int, f
     """
 
     try:
-        if feature_names is None or len(feature_names) == 0 or total_runs == 0:  # Verify that feature names and runs are available
+        if (
+            feature_names is None or len(feature_names) == 0 or total_runs == 0
+        ):  # Verify that feature names and runs are available
             return None  # Return None when required data is missing
 
-        all_counts = {f: feature_run_counts.get(f, 0) for f in feature_names}  # Build counts dict ensuring every dataset feature is present
+        all_counts = {
+            f: feature_run_counts.get(f, 0) for f in feature_names
+        }  # Build counts dict ensuring every dataset feature is present
 
-        features_sorted = sorted(all_counts, key=lambda f: all_counts[f], reverse=True)  # Sort all features descending by usage count
+        features_sorted = sorted(
+            all_counts, key=lambda f: all_counts[f], reverse=True
+        )  # Sort all features descending by usage count
         counts_sorted = [all_counts[f] for f in features_sorted]  # Extract counts in sorted order
         pcts_sorted = [(c / total_runs) * 100 for c in counts_sorted]  # Compute usage percentages in sorted order
 
         fig_height = max(6, len(features_sorted) * 0.35)  # Compute dynamic figure height based on feature count
         fig, ax = plt.subplots(figsize=(14, fig_height))  # Create figure with dynamic height
 
-        bar_colors = ["#d62728" if c == 0 else "#1f77b4" for c in counts_sorted]  # Assign red to unused features and blue to used features
+        bar_colors = [
+            "#d62728" if c == 0 else "#1f77b4" for c in counts_sorted
+        ]  # Assign red to unused features and blue to used features
         y_pos = list(range(len(features_sorted)))  # Generate y-axis positions for bars
-        bars = ax.barh(y_pos, pcts_sorted, color=bar_colors, alpha=0.85, edgecolor="black", linewidth=0.5)  # Draw horizontal bars with per-bar colors
+        bars = ax.barh(
+            y_pos, pcts_sorted, color=bar_colors, alpha=0.85, edgecolor="black", linewidth=0.5
+        )  # Draw horizontal bars with per-bar colors
 
         ax.set_yticks(y_pos)  # Set y-axis tick positions
-        ax.set_yticklabels(features_sorted, fontsize=max(5, min(10, int(200 / max(len(features_sorted), 1)))))  # Set feature name labels with size adaptive to count
+        ax.set_yticklabels(
+            features_sorted, fontsize=max(5, min(10, int(200 / max(len(features_sorted), 1))))
+        )  # Set feature name labels with size adaptive to count
         ax.invert_yaxis()  # Invert so highest usage appears at the top
 
-        for bar, count, pct in zip(bars, counts_sorted, pcts_sorted):  # Annotate each bar with percentage and count labels
-            ax.text(bar.get_width() + 0.5, bar.get_y() + bar.get_height() / 2, f"{pct:.2f}% ({count}/{total_runs})", va="center", ha="left", fontsize=max(5, min(9, int(180 / max(len(features_sorted), 1)))))  # Place label just right of bar tip with adaptive font size
+        for bar, count, pct in zip(
+            bars, counts_sorted, pcts_sorted
+        ):  # Annotate each bar with percentage and count labels
+            ax.text(
+                bar.get_width() + 0.5,
+                bar.get_y() + bar.get_height() / 2,
+                f"{pct:.2f}% ({count}/{total_runs})",
+                va="center",
+                ha="left",
+                fontsize=max(5, min(9, int(180 / max(len(features_sorted), 1)))),
+            )  # Place label just right of bar tip with adaptive font size
 
         ax.set_xlabel("Percentage of Runs Using Feature (%)", fontsize=12)  # Set X-axis label
         ax.set_ylabel("Feature", fontsize=12)  # Set Y-axis label
-        ax.set_title(f"Feature Usage Across Runs (All Features)\n{dataset_name} ({total_runs} runs)", fontsize=14)  # Set plot title
+        ax.set_title(
+            f"Feature Usage Across Runs (All Features)\n{dataset_name} ({total_runs} runs)", fontsize=14
+        )  # Set plot title
         ax.set_xlim(0, 115)  # Extend X limit to leave space for bar labels
         ax.grid(True, linestyle="--", alpha=0.3, axis="x")  # Add X-axis grid lines
 
         plt.tight_layout()  # Adjust layout to prevent clipping
 
-        plot_path = os.path.join(comparison_dir, f"{base_dataset_name}_feature_usage_all_features.png")  # Construct full output path
+        plot_path = os.path.join(
+            comparison_dir, f"{base_dataset_name}_feature_usage_all_features.png"
+        )  # Construct full output path
         ensure_figure_min_4k_and_save(fig=plt.gcf(), path=plot_path, dpi=300)  # Save figure at minimum 4K resolution
         plt.close()  # Close figure to free memory
 
@@ -5583,7 +6783,9 @@ def plot_feature_usage_all_features(feature_run_counts: dict, total_runs: int, f
         return None  # Return None on failure
 
 
-def generate_feature_usage_charts(results_dict: dict, csv_path: str, dataset_name: str, min_pop: int, max_pop: int, feature_names: list) -> list:
+def generate_feature_usage_charts(
+    results_dict: dict, csv_path: str, dataset_name: str, min_pop: int, max_pop: int, feature_names: list
+) -> list:
     """
     Generate all three feature usage frequency horizontal bar charts for a completed GA sweep.
 
@@ -5598,18 +6800,25 @@ def generate_feature_usage_charts(results_dict: dict, csv_path: str, dataset_nam
 
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Generating feature usage charts for {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Generating feature usage charts for"
+            f" {BackgroundColors.CYAN}{dataset_name}{Style.RESET_ALL}"
         )  # Log generation start
 
         try:  # Attempt to generate all feature usage charts
             output_dir = resolve_ga_output_dir(csv_path)  # Resolve canonical GA output directory from configuration
-            comparison_dir = os.path.join(output_dir, "ga_run_comparisons", "multi_run_plots")  # Reuse the same directory as other multi-run plots
+            comparison_dir = os.path.join(
+                output_dir, "ga_run_comparisons", "multi_run_plots"
+            )  # Reuse the same directory as other multi-run plots
             os.makedirs(comparison_dir, exist_ok=True)  # Ensure directory exists
 
-            base_dataset_name = safe_filename(os.path.splitext(os.path.basename(csv_path))[0])  # Sanitized dataset name for filenames
+            base_dataset_name = safe_filename(
+                os.path.splitext(os.path.basename(csv_path))[0]
+            )  # Sanitized dataset name for filenames
             saved_plots = []  # List to track all saved feature usage plot paths
 
-            feature_run_counts, total_runs = compute_feature_usage_counts(results_dict, min_pop, max_pop, feature_names)  # Compute per-feature usage counts across all runs
+            feature_run_counts, total_runs = compute_feature_usage_counts(
+                results_dict, min_pop, max_pop, feature_names
+            )  # Compute per-feature usage counts across all runs
 
             if total_runs == 0:  # Verify that at least one run completed before plotting
                 verbose_output(
@@ -5617,20 +6826,27 @@ def generate_feature_usage_charts(results_dict: dict, csv_path: str, dataset_nam
                 )  # Log warning when no runs are available
                 return []  # Return empty list when no data is available
 
-            top10_path = plot_feature_usage_top10(feature_run_counts, total_runs, comparison_dir, base_dataset_name, dataset_name)  # Generate top-10 usage chart
+            top10_path = plot_feature_usage_top10(
+                feature_run_counts, total_runs, comparison_dir, base_dataset_name, dataset_name
+            )  # Generate top-10 usage chart
             if top10_path:  # Verify plot was saved successfully
                 saved_plots.append(top10_path)  # Add top-10 plot path to saved list
 
-            used_only_path = plot_feature_usage_used_only(feature_run_counts, total_runs, comparison_dir, base_dataset_name, dataset_name)  # Generate used-only usage chart
+            used_only_path = plot_feature_usage_used_only(
+                feature_run_counts, total_runs, comparison_dir, base_dataset_name, dataset_name
+            )  # Generate used-only usage chart
             if used_only_path:  # Verify plot was saved successfully
                 saved_plots.append(used_only_path)  # Add used-only plot path to saved list
 
-            all_features_path = plot_feature_usage_all_features(feature_run_counts, total_runs, feature_names, comparison_dir, base_dataset_name, dataset_name)  # Generate all-features usage chart
+            all_features_path = plot_feature_usage_all_features(
+                feature_run_counts, total_runs, feature_names, comparison_dir, base_dataset_name, dataset_name
+            )  # Generate all-features usage chart
             if all_features_path:  # Verify plot was saved successfully
                 saved_plots.append(all_features_path)  # Add all-features plot path to saved list
 
             verbose_output(
-                f"{BackgroundColors.GREEN}Saved {BackgroundColors.CYAN}{len(saved_plots)}{BackgroundColors.GREEN} feature usage chart(s) to {BackgroundColors.CYAN}{comparison_dir}{Style.RESET_ALL}"
+                f"{BackgroundColors.GREEN}Saved {BackgroundColors.CYAN}{len(saved_plots)}{BackgroundColors.GREEN}"
+                f" feature usage chart(s) to {BackgroundColors.CYAN}{comparison_dir}{Style.RESET_ALL}"
             )  # Log success with count and directory
 
             return saved_plots  # Return list of saved plot paths
@@ -5657,31 +6873,59 @@ def print_metrics(metrics):
     :param metrics: Dictionary or tuple containing evaluation metrics.
     :return: None
     """
-    
+
     try:
         if not metrics:  # If metrics is None or empty
             return  # Do nothing
 
-        cv_acc, cv_prec, cv_rec, cv_f1, cv_fpr, cv_fnr, test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr = metrics[:12] if len(metrics) >= 12 else metrics  # Unpack first 12 metrics (backward compatible)
+        cv_acc, cv_prec, cv_rec, cv_f1, cv_fpr, cv_fnr, test_acc, test_prec, test_rec, test_f1, test_fpr, test_fnr = (
+            metrics[:12] if len(metrics) >= 12 else metrics
+        )  # Unpack first 12 metrics (backward compatible)
         num_features = metrics[12] if len(metrics) > 12 else 0  # Extract number of selected features if present
         print(
-            f"\n{BackgroundColors.GREEN}CV Performance Metrics for the Random Forest Classifier using the best feature subset ({int(num_features)} features):{Style.RESET_ALL}"
+            f"\n{BackgroundColors.GREEN}CV Performance Metrics for the Random Forest Classifier using the best feature"
+            f" subset ({int(num_features)} features):{Style.RESET_ALL}"
         )
-        print(f"   {BackgroundColors.GREEN}Accuracy: {BackgroundColors.CYAN}{cv_acc}{Style.RESET_ALL}")  # Output full-precision CV accuracy
-        print(f"   {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{cv_prec}{Style.RESET_ALL}")  # Output full-precision CV precision
-        print(f"   {BackgroundColors.GREEN}Recall: {BackgroundColors.CYAN}{cv_rec}{Style.RESET_ALL}")  # Output full-precision CV recall
-        print(f"   {BackgroundColors.GREEN}F1-Score: {BackgroundColors.CYAN}{cv_f1}{Style.RESET_ALL}")  # Output full-precision CV F1 score
-        print(f"   {BackgroundColors.GREEN}False Positive Rate (FPR): {BackgroundColors.CYAN}{cv_fpr}{Style.RESET_ALL}")  # Output full-precision CV false positive rate
-        print(f"   {BackgroundColors.GREEN}False Negative Rate (FNR): {BackgroundColors.CYAN}{cv_fnr}{Style.RESET_ALL}")  # Output full-precision CV false negative rate
         print(
-            f"\n{BackgroundColors.GREEN}Test Performance Metrics for the Random Forest Classifier using the best feature subset ({int(num_features)} features):{Style.RESET_ALL}"
+            f"   {BackgroundColors.GREEN}Accuracy: {BackgroundColors.CYAN}{cv_acc}{Style.RESET_ALL}"
+        )  # Output full-precision CV accuracy
+        print(
+            f"   {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{cv_prec}{Style.RESET_ALL}"
+        )  # Output full-precision CV precision
+        print(
+            f"   {BackgroundColors.GREEN}Recall: {BackgroundColors.CYAN}{cv_rec}{Style.RESET_ALL}"
+        )  # Output full-precision CV recall
+        print(
+            f"   {BackgroundColors.GREEN}F1-Score: {BackgroundColors.CYAN}{cv_f1}{Style.RESET_ALL}"
+        )  # Output full-precision CV F1 score
+        print(
+            f"   {BackgroundColors.GREEN}False Positive Rate (FPR): {BackgroundColors.CYAN}{cv_fpr}{Style.RESET_ALL}"
+        )  # Output full-precision CV false positive rate
+        print(
+            f"   {BackgroundColors.GREEN}False Negative Rate (FNR): {BackgroundColors.CYAN}{cv_fnr}{Style.RESET_ALL}"
+        )  # Output full-precision CV false negative rate
+        print(
+            f"\n{BackgroundColors.GREEN}Test Performance Metrics for the Random Forest Classifier using the best"
+            f" feature subset ({int(num_features)} features):{Style.RESET_ALL}"
         )
-        print(f"   {BackgroundColors.GREEN}Accuracy: {BackgroundColors.CYAN}{test_acc}{Style.RESET_ALL}")  # Output full-precision test accuracy
-        print(f"   {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{test_prec}{Style.RESET_ALL}")  # Output full-precision test precision
-        print(f"   {BackgroundColors.GREEN}Recall: {BackgroundColors.CYAN}{test_rec}{Style.RESET_ALL}")  # Output full-precision test recall
-        print(f"   {BackgroundColors.GREEN}F1-Score: {BackgroundColors.CYAN}{test_f1}{Style.RESET_ALL}")  # Output full-precision test F1 score
-        print(f"   {BackgroundColors.GREEN}False Positive Rate (FPR): {BackgroundColors.CYAN}{test_fpr}{Style.RESET_ALL}")  # Output full-precision test false positive rate
-        print(f"   {BackgroundColors.GREEN}False Negative Rate (FNR): {BackgroundColors.CYAN}{test_fnr}{Style.RESET_ALL}")  # Output full-precision test false negative rate
+        print(
+            f"   {BackgroundColors.GREEN}Accuracy: {BackgroundColors.CYAN}{test_acc}{Style.RESET_ALL}"
+        )  # Output full-precision test accuracy
+        print(
+            f"   {BackgroundColors.GREEN}Precision: {BackgroundColors.CYAN}{test_prec}{Style.RESET_ALL}"
+        )  # Output full-precision test precision
+        print(
+            f"   {BackgroundColors.GREEN}Recall: {BackgroundColors.CYAN}{test_rec}{Style.RESET_ALL}"
+        )  # Output full-precision test recall
+        print(
+            f"   {BackgroundColors.GREEN}F1-Score: {BackgroundColors.CYAN}{test_f1}{Style.RESET_ALL}"
+        )  # Output full-precision test F1 score
+        print(
+            f"   {BackgroundColors.GREEN}False Positive Rate (FPR): {BackgroundColors.CYAN}{test_fpr}{Style.RESET_ALL}"
+        )  # Output full-precision test false positive rate
+        print(
+            f"   {BackgroundColors.GREEN}False Negative Rate (FNR): {BackgroundColors.CYAN}{test_fnr}{Style.RESET_ALL}"
+        )  # Output full-precision test false negative rate
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -5708,7 +6952,9 @@ def compute_union_features_across_runs(runs_list):
         if runs_list:  # Only attempt work when runs_list is truthy
             union_set = set()  # Initialize an empty set to collect unique names
             for r in runs_list:  # Iterate every run dict in the provided list
-                union_set.update(r.get("best_features", []) or [])  # Add features from this run to the set, using empty list if key is missing or falsy
+                union_set.update(
+                    r.get("best_features", []) or []
+                )  # Add features from this run to the set, using empty list if key is missing or falsy
             union_feats_local = sorted(list(union_set))  # Produce a stable, sorted list
         return union_feats_local  # Return the computed union list
     except Exception:
@@ -5743,7 +6989,8 @@ def parse_rfe_ranking_from_json(json_path):
                         return first["ranking"]  # Use ranking
         except Exception as e:  # If parsing JSON fails
             print(
-                f"{BackgroundColors.YELLOW}Failed to parse RFE JSON summary: {str(e)}. Skipping RFE ranking extraction.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Failed to parse RFE JSON summary: {str(e)}. Skipping RFE ranking"
+                f" extraction.{Style.RESET_ALL}"
             )  # Warn user
             return {}  # Return empty dict to signal attempted but failed
 
@@ -5782,7 +7029,8 @@ def parse_rfe_ranking_from_csv(csv_path_runs):
                                 pass  # Do nothing
         except Exception as e:  # If reading CSV fails
             print(
-                f"{BackgroundColors.YELLOW}Failed to parse RFE CSV summary: {str(e)}. Skipping RFE ranking extraction.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Failed to parse RFE CSV summary: {str(e)}. Skipping RFE ranking"
+                f" extraction.{Style.RESET_ALL}"
             )  # Warn user
 
         return None  # CSV existed but no ranking found
@@ -5817,7 +7065,8 @@ def parse_rfe_ranking_from_txt(legacy_txt):
                     rfe_ranking[feat] = rank  # Store ranking
         except Exception as e:  # If parsing fails
             print(
-                f"{BackgroundColors.YELLOW}Failed to parse legacy RFE TXT: {str(e)}. Returning empty ranking.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}Failed to parse legacy RFE TXT: {str(e)}. Returning empty"
+                f" ranking.{Style.RESET_ALL}"
             )  # Notify user
 
         return rfe_ranking  # Return the RFE rankings dictionary
@@ -5834,7 +7083,7 @@ def extract_rfe_ranking(csv_path):
     :param csv_path: Path to the original CSV file for saving outputs.
     :return: Dictionary of feature names and their RFE rankings.
     """
-    
+
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Extracting RFE rankings from results file.{Style.RESET_ALL}"
@@ -5850,7 +7099,9 @@ def extract_rfe_ranking(csv_path):
             resolved_rfe_dir = os.path.abspath(os.path.expanduser(os.path.join(dir_path or ".", rfe_results_dir_raw)))
         json_path = os.path.join(resolved_rfe_dir, "RFE_Summary.json")  # Path to new JSON summary
         csv_path_runs = os.path.join(resolved_rfe_dir, "RFE_Runs_Summary.csv")  # Path to runs summary CSV
-        legacy_txt = os.path.join(resolved_rfe_dir, "RFE_results_RandomForestClassifier.txt")  # Legacy TXT path (fallback)
+        legacy_txt = os.path.join(
+            resolved_rfe_dir, "RFE_results_RandomForestClassifier.txt"
+        )  # Legacy TXT path (fallback)
 
         json_result = parse_rfe_ranking_from_json(json_path)  # Attempt to extract ranking from JSON summary
         if json_result is not None:  # If JSON parsing returned a result (even empty dict means file was found)
@@ -5862,7 +7113,8 @@ def extract_rfe_ranking(csv_path):
 
         if not verify_filepath_exists(legacy_txt):  # If no legacy file either
             print(
-                f"{BackgroundColors.YELLOW}RFE results not found (tried JSON/CSV/TXT). Skipping RFE ranking extraction.{Style.RESET_ALL}"
+                f"{BackgroundColors.YELLOW}RFE results not found (tried JSON/CSV/TXT). Skipping RFE ranking"
+                f" extraction.{Style.RESET_ALL}"
             )  # Notify user
             return rfe_ranking  # Return empty dictionary
 
@@ -5881,7 +7133,7 @@ def extract_elapsed_from_metrics(metrics, index=6):
     :param index: Index within the tuple where elapsed time is expected (default 6)
     :return: elapsed value (float) if available, otherwise None
     """
-    
+
     try:
         if not metrics:  # If metrics is None or falsy
             return None  # Return None
@@ -5952,7 +7204,7 @@ def build_base_row(
 def truncate_value(value):
     """
     Format a numeric value to 4 decimal places, or return None if not possible.
-    
+
     :param value: Numeric value
     :return: Formatted string or None
     """
@@ -5979,7 +7231,9 @@ def normalize_elapsed_column_df(df):
             "elapsed_time" in df.columns and "elapsed_time_s" not in df.columns
         ):  # If legacy column present and new column missing
             df["elapsed_time_s"] = df["elapsed_time"]  # Copy legacy elapsed_time into the new elapsed_time_s column
-            df.drop(columns=["elapsed_time"], inplace=True)  # Remove the legacy elapsed_time column to avoid duplication
+            df.drop(
+                columns=["elapsed_time"], inplace=True
+            )  # Remove the legacy elapsed_time column to avoid duplication
         return df  # Return DataFrame with normalized elapsed time column
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6072,7 +7326,9 @@ def populate_hardware_column(df, column_name="hardware"):
 
     try:
         return run_metadata.annotate_hardware(
-            df, column=column_name, specifications_provider=get_hardware_specifications,
+            df,
+            column=column_name,
+            specifications_provider=get_hardware_specifications,
         )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6134,7 +7390,9 @@ def sort_run_index_first(df_combined):
     """
 
     try:
-        df_combined["run_index_sort"] = df_combined["run_index"].apply(run_index_sort)  # Create temporary numeric sort key
+        df_combined["run_index_sort"] = df_combined["run_index"].apply(
+            run_index_sort
+        )  # Create temporary numeric sort key
         df_combined.sort_values(
             by=["dataset", "dataset_path", "run_index_sort"], inplace=True, ascending=[True, True, True]
         )  # Sort by dataset, path, then run order
@@ -6161,27 +7419,46 @@ def merge_and_sort_with_existing_csv(df_new, csv_out, results_cols):
     """
 
     try:
-        if verify_filepath_exists(csv_out):  # If the consolidated CSV already exists, we need to merge with existing data
+        if verify_filepath_exists(
+            csv_out
+        ):  # If the consolidated CSV already exists, we need to merge with existing data
             df_existing = pd.read_csv(csv_out, dtype=str)  # Read existing CSV as strings to avoid type issues
             _, hardware_column = run_metadata.result_hardware_header(results_cols or list(df_new.columns), "hardware")
             df_existing = run_metadata.align_hardware_column(df_existing, hardware_column)
-            if "timestamp" not in df_existing.columns:  # If the existing CSV is missing the "timestamp" column, add it with a default value based on file modification time
+            # Use the file modification time when an existing CSV lacks a timestamp.
+            if "timestamp" not in df_existing.columns:
                 print(
-                    f"{BackgroundColors.YELLOW}Warning: Existing CSV missing 'timestamp' column. Adding default timestamps.{Style.RESET_ALL}"
+                    f"{BackgroundColors.YELLOW}Warning: Existing CSV missing 'timestamp' column. Adding default"
+                    f" timestamps.{Style.RESET_ALL}"
                 )  # Warn user about missing timestamp
                 mtime = os.path.getmtime(csv_out)  # Get file modification time
-                back_ts = datetime.datetime.fromtimestamp(mtime).strftime("%Y-%m-%d_%H_%M_%S")  # Format timestamp based on file modification time
+                back_ts = datetime.datetime.fromtimestamp(mtime).strftime(
+                    "%Y-%m-%d_%H_%M_%S"
+                )  # Format timestamp based on file modification time
                 df_existing["timestamp"] = back_ts  # Add the timestamp column with the default value
-            for c in results_cols or []:  # Ensure all expected columns are present in the existing DataFrame, adding any missing ones with None values
+            # Add missing result columns before concatenating rows.
+            for c in results_cols or []:
                 if c not in df_existing.columns:  # If an expected column is missing
                     df_existing[c] = None  # Add the missing column with None values
-            df_combined = pd.concat([df_existing[results_cols or []], df_new], ignore_index=True, sort=False)  # Combine existing and new DataFrames, ensuring column order
+            df_combined = pd.concat(
+                [df_existing[results_cols or []], df_new], ignore_index=True, sort=False
+            )  # Combine existing and new DataFrames, ensuring column order
             try:  # Try to sort by timestamp if the column exists and is properly formatted
-                df_combined["timestamp_dt"] = pd.to_datetime(df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce")  # Parse timestamp into datetime, coercing errors to NaT
-                df_combined = cast(Any, df_combined).sort_values(by="timestamp_dt", ascending=False)  # Sort by the parsed datetime column in descending order (newest first)
-                df_combined = df_combined.drop(columns=["timestamp_dt"])  # Remove the temporary datetime column after sorting
-            except Exception:  # If sorting by timestamp fails (e.g., due to parsing issues), fall back to sorting by timestamp string
-                df_combined = cast(Any, df_combined).sort_values(by="timestamp", ascending=False)  # Sort by timestamp as a string (may not be perfectly chronological if formatting is inconsistent)
+                df_combined["timestamp_dt"] = pd.to_datetime(
+                    df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce"
+                )  # Parse timestamp into datetime, coercing errors to NaT
+                df_combined = cast(Any, df_combined).sort_values(
+                    by="timestamp_dt", ascending=False
+                )  # Sort by the parsed datetime column in descending order (newest first)
+                df_combined = df_combined.drop(
+                    columns=["timestamp_dt"]
+                )  # Remove the temporary datetime column after sorting
+            except (
+                Exception
+            ):  # If sorting by timestamp fails (e.g., due to parsing issues), fall back to sorting by timestamp string
+                df_combined = cast(Any, df_combined).sort_values(
+                    by="timestamp", ascending=False
+                )  # Sort by timestamp as a string (may not be perfectly chronological if formatting is inconsistent)
             return df_combined.reset_index(drop=True)  # Reset index after sorting and return
         return df_new  # No existing CSV, use the new DataFrame directly
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -6210,37 +7487,53 @@ def write_consolidated_csv(rows, output_dir):
 
                 df_new = pd.DataFrame(rows)  # Create DataFrame from provided rows
 
-                df_new = normalize_elapsed_column_df(df_new)  # Normalize legacy elapsed_time to elapsed_time_s in new rows
+                df_new = normalize_elapsed_column_df(
+                    df_new
+                )  # Normalize legacy elapsed_time to elapsed_time_s in new rows
 
                 results_cols = CONFIG.get("genetic_algorithm", {}).get("export", {}).get("results_csv_columns")
                 results_filename = CONFIG.get("genetic_algorithm", {}).get("export", {}).get("results_filename")
                 if not isinstance(results_filename, str) or not results_filename:
-                    raise ValueError("genetic_algorithm.export.results_filename must be set and non-empty in configuration")
+                    raise ValueError(
+                        "genetic_algorithm.export.results_filename must be set and non-empty in configuration"
+                    )
                 if not results_filename.lower().endswith('.csv'):
                     raise ValueError("genetic_algorithm.export.results_filename must end with .csv")
                 csv_out = os.path.join(output_dir, results_filename)  # Build path for consolidated CSV
 
                 results_cols, hardware_column = run_metadata.result_hardware_header(
-                    results_cols or list(df_new.columns), "hardware",
+                    results_cols or list(df_new.columns),
+                    "hardware",
                 )
                 df_new = run_metadata.align_hardware_column(df_new, hardware_column)
                 df_new = populate_hardware_column(df_new, column_name=hardware_column)
                 df_out = merge_and_sort_with_existing_csv(df_new, csv_out, results_cols)  # Preserve historical hardware
 
-                df_out = ensure_expected_columns(df_out, results_cols or [])  # Add any missing expected columns with None values
+                df_out = ensure_expected_columns(
+                    df_out, results_cols or []
+                )  # Add any missing expected columns with None values
 
                 df_out = df_out.loc[:, results_cols or list(df_out.columns)]  # Reorder columns into the canonical order
 
                 for col in df_out.columns:  # Iterate over all columns
                     col_l = col.lower()  # Lowercase column name for case-insensitive verification
-                    if "time" in col_l or "elapsed" in col_l or col in ("hardware", "timestamp"):  # Skip time-related and special columns
-                        df_out[col] = cast(pd.Series, df_out[col]).apply(lambda v: int(v) if pd.notnull(v) and str(v).isdigit() else v)  # Convert time-related columns to int if possible
-                    if any(m in col_l for m in ("accuracy", "precision", "recall", "f1", "fpr", "fnr", "auc", "roc")):  # Verify if column holds a classification metric that must preserve full precision
+                    if (
+                        "time" in col_l or "elapsed" in col_l or col in ("hardware", "timestamp")
+                    ):  # Skip time-related and special columns
+                        df_out[col] = cast(pd.Series, df_out[col]).apply(
+                            lambda v: int(v) if pd.notnull(v) and str(v).isdigit() else v
+                        )  # Convert time-related columns to int if possible
+                    if any(
+                        m in col_l for m in ("accuracy", "precision", "recall", "f1", "fpr", "fnr", "auc", "roc")
+                    ):  # Verify if column holds a classification metric that must preserve full precision
                         continue  # Preserve full-precision classification metric column without truncation
 
-                generate_csv_and_image(cast(pd.DataFrame, df_out), csv_out, is_visualizable=True)  # Persist consolidated CSV and generate PNG image
+                generate_csv_and_image(
+                    cast(pd.DataFrame, df_out), csv_out, is_visualizable=True
+                )  # Persist consolidated CSV and generate PNG image
                 print(
-                    f"\n{BackgroundColors.GREEN}Genetic Algorithm consolidated results saved to {BackgroundColors.CYAN}{csv_out}{Style.RESET_ALL}"
+                    f"\n{BackgroundColors.GREEN}Genetic Algorithm consolidated results saved to"
+                    f" {BackgroundColors.CYAN}{csv_out}{Style.RESET_ALL}"
                 )  # Notify user of success
             except Exception as e:  # On any error during the write process
                 print(
@@ -6265,9 +7558,14 @@ def determine_best_features_and_ranking(best_ind, feature_names, csv_path):
     """
 
     try:
-        best_feats = [f for f, bit in zip(feature_names if feature_names is not None else [], best_ind) if bit == 1]  # Build list of features selected by the binary mask
+        best_feats = [
+            f for f, bit in zip(feature_names if feature_names is not None else [], best_ind) if bit == 1
+        ]  # Build list of features selected by the binary mask
         ranking = extract_rfe_ranking(csv_path)  # Try to extract an existing RFE ranking for additional metadata
-        print(f"\n{BackgroundColors.GREEN}Best features subset found: {BackgroundColors.CYAN}{best_feats}{Style.RESET_ALL}")  # Verbose output for user
+        print(
+            f"\n{BackgroundColors.GREEN}Best features subset found:"
+            f" {BackgroundColors.CYAN}{best_feats}{Style.RESET_ALL}"
+        )  # Verbose output for user
         return best_feats, ranking  # Return selected features list and ranking dictionary
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6288,7 +7586,9 @@ def determine_rf_metrics(metrics_in):
 
     try:
         if metrics_in is not None:  # Verify if metrics are provided
-            return metrics_in[:12] if len(metrics_in) >= 12 else None  # Only keep first 12 values if available (cv metrics + test metrics)
+            return (
+                metrics_in[:12] if len(metrics_in) >= 12 else None
+            )  # Only keep first 12 values if available (cv metrics + test metrics)
         return None  # Return None if no metrics provided
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6311,8 +7611,12 @@ def maybe_evaluate_on_test(rf_m, best_ind_local, X, y, X_test, y_test):
     """
 
     try:
-        if rf_m is None and X_test is not None and y_test is not None:  # Only perform evaluation if metrics are missing and a test set is available
-            return evaluate_feature_mask(best_ind_local, X, y, X_test)  # Evaluate feature mask on test set to generate metrics
+        if (
+            rf_m is None and X_test is not None and y_test is not None
+        ):  # Only perform evaluation if metrics are missing and a test set is available
+            return evaluate_feature_mask(
+                best_ind_local, X, y, X_test
+            )  # Evaluate feature mask on test set to generate metrics
         return rf_m  # Return existing metrics if already available
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6329,24 +7633,46 @@ def construct_model_artifact_paths(csv_path):
     """
 
     try:
-        ga_results_resolved = resolve_ga_output_dir(csv_path)  # Resolve canonical GA output directory from configuration
+        ga_results_resolved = resolve_ga_output_dir(
+            csv_path
+        )  # Resolve canonical GA output directory from configuration
         models_dir_local = os.path.join(ga_results_resolved, "Models")  # Build models subdirectory path
         os.makedirs(models_dir_local, exist_ok=True)  # Create models directory if it doesn't exist
         ts = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")  # Generate timestamp string for filenames
-        base_name_local = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(os.path.basename(csv_path))[0])  # Sanitize dataset name for use in filename
-        model_path_local = os.path.join(models_dir_local, f"GA-{base_name_local}-{ts}-model.joblib")  # Construct full path for model file
-        scaler_path_local = os.path.join(models_dir_local, f"GA-{base_name_local}-{ts}-scaler.joblib")  # Construct full path for scaler file
-        features_path_local = os.path.join(models_dir_local, f"GA-{base_name_local}-{ts}-features.json")  # Construct full path for features file
-        params_path_local = os.path.join(models_dir_local, f"GA-{base_name_local}-{ts}-params.json")  # Construct full path for params file
+        base_name_local = re.sub(
+            r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(os.path.basename(csv_path))[0]
+        )  # Sanitize dataset name for use in filename
+        model_path_local = os.path.join(
+            models_dir_local, f"GA-{base_name_local}-{ts}-model.joblib"
+        )  # Construct full path for model file
+        scaler_path_local = os.path.join(
+            models_dir_local, f"GA-{base_name_local}-{ts}-scaler.joblib"
+        )  # Construct full path for scaler file
+        features_path_local = os.path.join(
+            models_dir_local, f"GA-{base_name_local}-{ts}-features.json"
+        )  # Construct full path for features file
+        params_path_local = os.path.join(
+            models_dir_local, f"GA-{base_name_local}-{ts}-params.json"
+        )  # Construct full path for params file
 
-        return models_dir_local, ts, base_name_local, model_path_local, scaler_path_local, features_path_local, params_path_local  # Return all artifact paths
+        return (
+            models_dir_local,
+            ts,
+            base_name_local,
+            model_path_local,
+            scaler_path_local,
+            features_path_local,
+            params_path_local,
+        )  # Return all artifact paths
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
 
 
-def prepare_output_paths_and_base(csv_path, rf_metrics, best_pop_size, n_generations, rfe_ranking, y, y_test, cxpb, mutpb):
+def prepare_output_paths_and_base(
+    csv_path, rf_metrics, best_pop_size, n_generations, rfe_ranking, y, y_test, cxpb, mutpb
+):
     """
     Prepare filesystem paths and base CSV row metadata for the GA run.
 
@@ -6374,7 +7700,9 @@ def prepare_output_paths_and_base(csv_path, rf_metrics, best_pop_size, n_generat
         n_train_local = len(y) if y is not None else None  # Compute counts and test fraction
         n_test_local = len(y_test) if y_test is not None else None  # Compute test sample count
         test_frac_local = None  # Initialize test fraction as None
-        if n_train_local is not None and n_test_local is not None and (n_train_local + n_test_local) > 0:  # Verify both counts are valid
+        if (
+            n_train_local is not None and n_test_local is not None and (n_train_local + n_test_local) > 0
+        ):  # Verify both counts are valid
             test_frac_local = float(n_test_local) / float(n_train_local + n_test_local)  # Calculate test set fraction
 
         elapsed_base = extract_elapsed_from_metrics(rf_metrics)  # Extract elapsed seconds from RF metrics (if present)
@@ -6391,8 +7719,20 @@ def prepare_output_paths_and_base(csv_path, rf_metrics, best_pop_size, n_generat
             mutpb=mutpb,
         )
 
-        ga_export = CONFIG.get("genetic_algorithm", {}).get("export", {})  # Read GA export configuration (kept for reference/logging)
-        models_dir_local, ts, base_name_local, model_path_local, scaler_path_local, features_path_local, params_path_local = construct_model_artifact_paths(csv_path)  # Create timestamped models directory and build all artifact file paths
+        ga_export = CONFIG.get("genetic_algorithm", {}).get(  # noqa: F841
+            "export", {}
+        )  # Read GA export configuration (kept for reference/logging)
+        (
+            models_dir_local,
+            ts,
+            base_name_local,
+            model_path_local,
+            scaler_path_local,
+            features_path_local,
+            params_path_local,
+        ) = construct_model_artifact_paths(
+            csv_path
+        )  # Create timestamped models directory and build all artifact file paths
 
         return (  # Return all computed paths and metadata as a tuple
             n_train_local,
@@ -6414,7 +7754,17 @@ def prepare_output_paths_and_base(csv_path, rf_metrics, best_pop_size, n_generat
         raise  # Re-raise to preserve original failure semantics
 
 
-def train_and_save_final_model(best_feats_local, X, y, feature_names, X_test, model_path_local, scaler_path_local, features_path_local, params_path_local):
+def train_and_save_final_model(
+    best_feats_local,
+    X,
+    y,
+    feature_names,
+    X_test,
+    model_path_local,
+    scaler_path_local,
+    features_path_local,
+    params_path_local,
+):
     """
     Train a RandomForestClassifier on the selected feature subset, persist the
     trained model, scaler, selected-features list and model parameters.
@@ -6432,19 +7782,31 @@ def train_and_save_final_model(best_feats_local, X, y, feature_names, X_test, mo
     """
 
     try:
-        df_features_local = prepare_feature_dataframe(X, feature_names)  # Convert feature matrix to DataFrame with column names
+        df_features_local = prepare_feature_dataframe(
+            X, feature_names
+        )  # Convert feature matrix to DataFrame with column names
         scaler_local = StandardScaler()  # Initialize standard scaler for feature normalization
         start_scale_local = time.perf_counter()  # Record scaling start time
-        X_scaled_local = scaler_local.fit_transform(df_features_local.values)  # Fit scaler on features and transform to normalized values
+        X_scaled_local = scaler_local.fit_transform(
+            df_features_local.values
+        )  # Fit scaler on features and transform to normalized values
         scaling_time_local = time.perf_counter() - start_scale_local  # Calculate feature scaling duration
         try:  # Attach scaling time to scaler_local using setattr to avoid Pylance attribute warning
             setattr(scaler_local, "_scaling_time", round(float(scaling_time_local), 6))  # Store scaling time on scaler
         except Exception:  # If setting attribute fails, continue without raising
             pass  # Preserve prior silent failure behavior
-        sel_indices_local = [i for i, f in enumerate(feature_names) if f in best_feats_local]  # Get indices of selected features
-        X_final_local = X_scaled_local[:, sel_indices_local] if sel_indices_local else X_scaled_local  # Select only chosen feature columns from scaled data
-        X_test_selected_local = X_test[:, sel_indices_local] if sel_indices_local and X_test is not None else X_test  # Select same feature columns from test data
-        model_local = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=resolve_n_jobs(log=False))  # Instantiate Random Forest classifier with 100 trees (silent resolver)
+        sel_indices_local = [
+            i for i, f in enumerate(feature_names) if f in best_feats_local
+        ]  # Get indices of selected features
+        X_final_local = (
+            X_scaled_local[:, sel_indices_local] if sel_indices_local else X_scaled_local
+        )  # Select only chosen feature columns from scaled data
+        X_test_selected_local = (
+            X_test[:, sel_indices_local] if sel_indices_local and X_test is not None else X_test
+        )  # Select same feature columns from test data
+        model_local = RandomForestClassifier(
+            n_estimators=100, random_state=42, n_jobs=resolve_n_jobs(log=False)
+        )  # Instantiate Random Forest classifier with 100 trees (silent resolver)
         start_train_local = time.perf_counter()  # Record training start time
         fit_final_rf(model_local, X_final_local, y)  # Train model on selected features
         training_time_local = time.perf_counter() - start_train_local  # Calculate training duration
@@ -6457,11 +7819,23 @@ def train_and_save_final_model(best_feats_local, X, y, feature_names, X_test, mo
         with open(params_path_local, "w", encoding="utf-8") as ph:  # Open params file for writing
             json.dump(model_params_local, ph, default=str)  # Write model parameters as JSON with string fallback
 
-        print(f"{BackgroundColors.GREEN}Saved final model to {BackgroundColors.CYAN}{model_path_local}{Style.RESET_ALL}")  # Notify user of saved model path
-        print(f"{BackgroundColors.GREEN}Saved scaler to {BackgroundColors.CYAN}{scaler_path_local}{Style.RESET_ALL}")  # Notify user of saved scaler path
-        print(f"{BackgroundColors.GREEN}Saved params to {BackgroundColors.CYAN}{params_path_local}{Style.RESET_ALL}")  # Notify user of saved params path
+        print(
+            f"{BackgroundColors.GREEN}Saved final model to {BackgroundColors.CYAN}{model_path_local}{Style.RESET_ALL}"
+        )  # Notify user of saved model path
+        print(
+            f"{BackgroundColors.GREEN}Saved scaler to {BackgroundColors.CYAN}{scaler_path_local}{Style.RESET_ALL}"
+        )  # Notify user of saved scaler path
+        print(
+            f"{BackgroundColors.GREEN}Saved params to {BackgroundColors.CYAN}{params_path_local}{Style.RESET_ALL}"
+        )  # Notify user of saved params path
 
-        return model_local, model_params_local, training_time_local, X_test_selected_local, round(float(scaling_time_local), 6)  # Return trained model, params, timing and selected test features
+        return (
+            model_local,
+            model_params_local,
+            training_time_local,
+            X_test_selected_local,
+            round(float(scaling_time_local), 6),
+        )  # Return trained model, params, timing and selected test features
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -6488,18 +7862,32 @@ def evaluate_final_on_test(model_local, X_test_selected_local, y_test):
             start_test_local = time.perf_counter()  # Record testing start time
             y_pred_local = model_local.predict(X_test_selected_local)  # Generate predictions on test set
             acc_local = accuracy_score(y_test, y_pred_local)  # Calculate accuracy metric
-            prec_local = precision_score(y_test, y_pred_local, average="weighted", zero_division=cast(Any, 0))  # Calculate weighted precision metric
-            rec_local = recall_score(y_test, y_pred_local, average="weighted", zero_division=cast(Any, 0))  # Calculate weighted recall metric
-            f1_local = f1_score(y_test, y_pred_local, average="weighted", zero_division=cast(Any, 0))  # Calculate weighted F1 score
+            prec_local = precision_score(
+                y_test, y_pred_local, average="weighted", zero_division=cast(Any, 0)
+            )  # Calculate weighted precision metric
+            rec_local = recall_score(
+                y_test, y_pred_local, average="weighted", zero_division=cast(Any, 0)
+            )  # Calculate weighted recall metric
+            f1_local = f1_score(
+                y_test, y_pred_local, average="weighted", zero_division=cast(Any, 0)
+            )  # Calculate weighted F1 score
             if len(np.unique(y_test)) == 2:  # Verify if binary classification problem
                 cm_local = confusion_matrix(y_test, y_pred_local)  # Generate confusion matrix for binary classification
                 if cm_local.shape == (2, 2):  # Verify if standard 2x2 binary confusion matrix
-                    tn_local, fp_local, fn_local, tp_local = cm_local.ravel()  # Extract true negatives, false positives, false negatives, true positives
-                    fpr_local = fp_local / (fp_local + tn_local) if (fp_local + tn_local) > 0 else 0  # Calculate false positive rate
-                    fnr_local = fn_local / (fn_local + tp_local) if (fn_local + tp_local) > 0 else 0  # Calculate false negative rate
+                    tn_local, fp_local, fn_local, tp_local = (
+                        cm_local.ravel()
+                    )  # Extract true negatives, false positives, false negatives, true positives
+                    fpr_local = (
+                        fp_local / (fp_local + tn_local) if (fp_local + tn_local) > 0 else 0
+                    )  # Calculate false positive rate
+                    fnr_local = (
+                        fn_local / (fn_local + tp_local) if (fn_local + tp_local) > 0 else 0
+                    )  # Calculate false negative rate
                 else:  # Handle non-standard confusion matrix shape
                     total_local = cm_local.sum() if cm_local.size > 0 else 1  # Calculate total predictions
-                    fpr_local = float(cm_local.sum() - np.trace(cm_local)) / float(total_local) if total_local > 0 else 0  # Estimate FPR from matrix
+                    fpr_local = (
+                        float(cm_local.sum() - np.trace(cm_local)) / float(total_local) if total_local > 0 else 0
+                    )  # Estimate FPR from matrix
                     fnr_local = fpr_local  # Use FPR as FNR estimate
             else:  # Handle multi-class classification
                 cm_local = confusion_matrix(y_test, y_pred_local)  # Generate confusion matrix for multi-class
@@ -6511,17 +7899,35 @@ def evaluate_final_on_test(model_local, X_test_selected_local, y_test):
                     fn_l = cm_local[i_local, :].sum() - tp_l  # Calculate false negatives for class i
                     fp_l = cm_local[:, i_local].sum() - tp_l  # Calculate false positives for class i
                     tn_l = cm_local.sum() - (tp_l + fp_l + fn_l)  # Calculate true negatives for class i
-                    denom_fnr_l = (tp_l + fn_l) if (tp_l + fn_l) > 0 else 1  # Calculate FNR denominator with zero protection
-                    denom_fpr_l = (fp_l + tn_l) if (fp_l + tn_l) > 0 else 1  # Calculate FPR denominator with zero protection
+                    denom_fnr_l = (
+                        (tp_l + fn_l) if (tp_l + fn_l) > 0 else 1
+                    )  # Calculate FNR denominator with zero protection
+                    denom_fpr_l = (
+                        (fp_l + tn_l) if (fp_l + tn_l) > 0 else 1
+                    )  # Calculate FPR denominator with zero protection
                     fnr_i_l = fn_l / denom_fnr_l  # Calculate false negative rate for class i
                     fpr_i_l = fp_l / denom_fpr_l  # Calculate false positive rate for class i
                     fprs_local.append((fpr_i_l, supports_local[i_local]))  # Store FPR with class support
                     fnrs_local.append((fnr_i_l, supports_local[i_local]))  # Store FNR with class support
-                total_support_local = float(supports_local.sum()) if supports_local.sum() > 0 else 1.0  # Calculate total support across all classes
-                fpr_local = float(sum(v * s for v, s in fprs_local) / total_support_local)  # Calculate weighted average FPR
-                fnr_local = float(sum(v * s for v, s in fnrs_local) / total_support_local)  # Calculate weighted average FNR
+                total_support_local = (
+                    float(supports_local.sum()) if supports_local.sum() > 0 else 1.0
+                )  # Calculate total support across all classes
+                fpr_local = float(
+                    sum(v * s for v, s in fprs_local) / total_support_local
+                )  # Calculate weighted average FPR
+                fnr_local = float(
+                    sum(v * s for v, s in fnrs_local) / total_support_local
+                )  # Calculate weighted average FNR
             testing_time_local = time.perf_counter() - start_test_local  # Calculate testing duration
-            eval_m = (acc_local, prec_local, rec_local, f1_local, fpr_local, fnr_local, testing_time_local)  # Package all metrics into tuple
+            eval_m = (
+                acc_local,
+                prec_local,
+                rec_local,
+                f1_local,
+                fpr_local,
+                fnr_local,
+                testing_time_local,
+            )  # Package all metrics into tuple
         except Exception:  # Catch any evaluation errors
             eval_m = (None, None, None, None, None, None, None)  # Return tuple of None values on error
         return eval_m, testing_time_local  # Return metrics tuple and testing time
@@ -6573,7 +7979,11 @@ def build_and_write_run_results(
     """
 
     try:
-        cv_method_local = "StratifiedKFold(n_splits=10)" if n_generations is not None or best_pop_size is not None else "train_test_split"  # Determine CV method used based on GA execution
+        cv_method_local = (
+            "StratifiedKFold(n_splits=10)"
+            if n_generations is not None or best_pop_size is not None
+            else "train_test_split"
+        )  # Determine CV method used based on GA execution
 
         run_row = {  # Build consolidated run row dictionary
             "timestamp": ts,  # Timestamp of model training
@@ -6581,29 +7991,67 @@ def build_and_write_run_results(
             "run_index": "best",  # Run index indicating best result
             "model": model_local.__class__.__name__,  # Model class name
             "dataset": os.path.relpath(csv_path),  # Relative path to dataset
-            "hyperparameters": json.dumps(model_params_local, default=str) if model_params_local is not None else None,  # JSON-encoded model hyperparameters
+            "hyperparameters": (
+                json.dumps(model_params_local, default=str) if model_params_local is not None else None
+            ),  # JSON-encoded model hyperparameters
             "cv_method": cv_method_local,  # Cross-validation method used
-            "train_test_split": f"{1-test_frac_local:.0%}/{test_frac_local:.0%}" if test_frac_local is not None else "80/20",  # Train/test ratio as percentage string
+            "train_test_split": (
+                f"{1-test_frac_local:.0%}/{test_frac_local:.0%}" if test_frac_local is not None else "80/20"
+            ),  # Train/test ratio as percentage string
             "scaling": "StandardScaler",  # Scaler applied to training features
-            "cv_accuracy": rf_metrics_local[0] if rf_metrics_local and len(rf_metrics_local) > 0 else None,  # Cross-validation accuracy score
-            "cv_precision": rf_metrics_local[1] if rf_metrics_local and len(rf_metrics_local) > 1 else None,  # Cross-validation precision score
-            "cv_recall": rf_metrics_local[2] if rf_metrics_local and len(rf_metrics_local) > 2 else None,  # Cross-validation recall score
-            "cv_f1_score": rf_metrics_local[3] if rf_metrics_local and len(rf_metrics_local) > 3 else None,  # Cross-validation F1 score
-            "cv_fpr": rf_metrics_local[4] if rf_metrics_local and len(rf_metrics_local) > 4 else None,  # Cross-validation false positive rate
-            "cv_fnr": rf_metrics_local[5] if rf_metrics_local and len(rf_metrics_local) > 5 else None,  # Cross-validation false negative rate
-            "test_accuracy": rf_metrics_local[6] if rf_metrics_local and len(rf_metrics_local) > 6 else None,  # Test set accuracy score
-            "test_precision": rf_metrics_local[7] if rf_metrics_local and len(rf_metrics_local) > 7 else None,  # Test set precision score
-            "test_recall": rf_metrics_local[8] if rf_metrics_local and len(rf_metrics_local) > 8 else None,  # Test set recall score
-            "test_f1_score": rf_metrics_local[9] if rf_metrics_local and len(rf_metrics_local) > 9 else None,  # Test set F1 score
-            "test_fpr": rf_metrics_local[10] if rf_metrics_local and len(rf_metrics_local) > 10 else None,  # Test set false positive rate
-            "test_fnr": rf_metrics_local[11] if rf_metrics_local and len(rf_metrics_local) > 11 else None,  # Test set false negative rate
-            "feature_extraction_time_s": round(float(feature_extraction_time_s), 6) if feature_extraction_time_s is not None else None,  # Time spent on feature scaling in seconds
-            "training_time_s": round(float(training_time_local), 6) if training_time_local is not None else None,  # Model training duration in seconds
-            "testing_time_s": round(float(testing_time_local), 6) if testing_time_local is not None else None,  # Model testing duration in seconds
-            "elapsed_run_time": round(float(elapsed_run_time), 6) if elapsed_run_time is not None else None,  # Total GA run elapsed time in seconds
+            "cv_accuracy": (
+                rf_metrics_local[0] if rf_metrics_local and len(rf_metrics_local) > 0 else None
+            ),  # Cross-validation accuracy score
+            "cv_precision": (
+                rf_metrics_local[1] if rf_metrics_local and len(rf_metrics_local) > 1 else None
+            ),  # Cross-validation precision score
+            "cv_recall": (
+                rf_metrics_local[2] if rf_metrics_local and len(rf_metrics_local) > 2 else None
+            ),  # Cross-validation recall score
+            "cv_f1_score": (
+                rf_metrics_local[3] if rf_metrics_local and len(rf_metrics_local) > 3 else None
+            ),  # Cross-validation F1 score
+            "cv_fpr": (
+                rf_metrics_local[4] if rf_metrics_local and len(rf_metrics_local) > 4 else None
+            ),  # Cross-validation false positive rate
+            "cv_fnr": (
+                rf_metrics_local[5] if rf_metrics_local and len(rf_metrics_local) > 5 else None
+            ),  # Cross-validation false negative rate
+            "test_accuracy": (
+                rf_metrics_local[6] if rf_metrics_local and len(rf_metrics_local) > 6 else None
+            ),  # Test set accuracy score
+            "test_precision": (
+                rf_metrics_local[7] if rf_metrics_local and len(rf_metrics_local) > 7 else None
+            ),  # Test set precision score
+            "test_recall": (
+                rf_metrics_local[8] if rf_metrics_local and len(rf_metrics_local) > 8 else None
+            ),  # Test set recall score
+            "test_f1_score": (
+                rf_metrics_local[9] if rf_metrics_local and len(rf_metrics_local) > 9 else None
+            ),  # Test set F1 score
+            "test_fpr": (
+                rf_metrics_local[10] if rf_metrics_local and len(rf_metrics_local) > 10 else None
+            ),  # Test set false positive rate
+            "test_fnr": (
+                rf_metrics_local[11] if rf_metrics_local and len(rf_metrics_local) > 11 else None
+            ),  # Test set false negative rate
+            "feature_extraction_time_s": (
+                round(float(feature_extraction_time_s), 6) if feature_extraction_time_s is not None else None
+            ),  # Time spent on feature scaling in seconds
+            "training_time_s": (
+                round(float(training_time_local), 6) if training_time_local is not None else None
+            ),  # Model training duration in seconds
+            "testing_time_s": (
+                round(float(testing_time_local), 6) if testing_time_local is not None else None
+            ),  # Model testing duration in seconds
+            "elapsed_run_time": (
+                round(float(elapsed_run_time), 6) if elapsed_run_time is not None else None
+            ),  # Total GA run elapsed time in seconds
             "hardware": run_metadata.current_hardware(get_hardware_specifications),  # Capture the new run host
             "best_features": json.dumps(best_features),  # JSON-encoded list of selected feature names
-            "union_features_across_runs": json.dumps(union_features_across_runs) if union_features_across_runs is not None else None,  # JSON-encoded union of features across all runs
+            "union_features_across_runs": (
+                json.dumps(union_features_across_runs) if union_features_across_runs is not None else None
+            ),  # JSON-encoded union of features across all runs
             "rfe_ranking": json.dumps(rfe_ranking),  # JSON-encoded RFE ranking dictionary
         }
 
@@ -6633,7 +8081,9 @@ def prepare_output_dir_and_feature_extraction_time(csv_path, final_scaling_time)
         os.makedirs(output_dir, exist_ok=True)  # Create the directory if it doesn't exist
 
         try:  # Try to round the feature extraction time
-            feature_extraction_time_s = round(float(final_scaling_time), 6) if final_scaling_time is not None else None  # Round scaling time to 6 decimal places
+            feature_extraction_time_s = (
+                round(float(final_scaling_time), 6) if final_scaling_time is not None else None
+            )  # Round scaling time to 6 decimal places
         except Exception:  # On conversion failure
             feature_extraction_time_s = None  # Default to None
 
@@ -6697,7 +8147,9 @@ def build_save_results_metadata(
             "n_generations": n_generations,  # Number of GA generations
             "best_pop_size": best_pop_size,  # Best population size
             "runs_list": runs_list,  # Per-run results list
-            "elapsed_time_s": int(round(elapsed_for_base)) if elapsed_for_base is not None else None,  # Elapsed time in integer seconds
+            "elapsed_time_s": (
+                int(round(elapsed_for_base)) if elapsed_for_base is not None else None
+            ),  # Elapsed time in integer seconds
             "model_path": model_path,  # Path to saved model artifact
             "scaler_path": scaler_path,  # Path to saved scaler artifact
             "features_path": features_path,  # Path to saved features JSON
@@ -6724,9 +8176,13 @@ def resolve_ga_best_metrics(best_ind, feature_names, csv_path, metrics, X, y, X_
     :return: Tuple of (best_features, rfe_ranking, rf_metrics).
     """
 
-    best_features, rfe_ranking = determine_best_features_and_ranking(best_ind, feature_names, csv_path)  # Extract selected feature names and their RFE ranking from the best individual
+    best_features, rfe_ranking = determine_best_features_and_ranking(
+        best_ind, feature_names, csv_path
+    )  # Extract selected feature names and their RFE ranking from the best individual
     rf_metrics = determine_rf_metrics(metrics)  # Normalize the provided metrics to the expected 12-element slice
-    rf_metrics = maybe_evaluate_on_test(rf_metrics, best_ind, X, y, X_test, y_test)  # Re-evaluate best individual on the test set when precomputed metrics are absent
+    rf_metrics = maybe_evaluate_on_test(
+        rf_metrics, best_ind, X, y, X_test, y_test
+    )  # Re-evaluate best individual on the test set when precomputed metrics are absent
     return best_features, rfe_ranking, rf_metrics  # Return extracted features, ranking, and final metrics as a tuple
 
 
@@ -6757,20 +8213,33 @@ def run_model_training_and_evaluation(
     :param features_path: File path where the selected features JSON artifact is persisted.
     :param params_path: File path where the model hyperparameters JSON artifact is persisted.
     :param csv_path: Dataset CSV path used to derive the output directory location.
-    :return: Tuple of (model_local, model_params, training_time_s, X_test_selected, eval_metrics, testing_time_s, output_dir, feature_extraction_time_s).
+    :return: Tuple of model_local, model_params, training_time_s,
+        X_test_selected, eval_metrics, testing_time_s, output_dir, and
+        feature_extraction_time_s.
     """
 
     model_local, model_params, training_time_s, X_test_selected, final_scaling_time = train_and_save_final_model(
         best_features, X, y, feature_names, X_test, model_path, scaler_path, features_path, params_path
     )  # Train final Random Forest on selected features and persist artifacts
 
-    eval_metrics, testing_time_s = evaluate_final_on_test(model_local, X_test_selected, y_test)  # Evaluate trained model on held-out test set
+    eval_metrics, testing_time_s = evaluate_final_on_test(
+        model_local, X_test_selected, y_test
+    )  # Evaluate trained model on held-out test set
 
     output_dir, feature_extraction_time_s = prepare_output_dir_and_feature_extraction_time(
         csv_path, final_scaling_time
     )  # Resolve output directory, create it if needed, and convert scaling time to seconds
 
-    return model_local, model_params, training_time_s, X_test_selected, eval_metrics, testing_time_s, output_dir, feature_extraction_time_s  # Return all training pipeline outputs for downstream persistence
+    return (
+        model_local,
+        model_params,
+        training_time_s,
+        X_test_selected,
+        eval_metrics,
+        testing_time_s,
+        output_dir,
+        feature_extraction_time_s,
+    )  # Return all training pipeline outputs for downstream persistence
 
 
 def save_results(
@@ -6828,7 +8297,9 @@ def save_results(
     """
 
     try:
-        best_features, rfe_ranking, rf_metrics = resolve_ga_best_metrics(best_ind, feature_names, csv_path, metrics, X, y, X_test, y_test)  # Extract features, ranking, and normalized metrics in one step
+        best_features, rfe_ranking, rf_metrics = resolve_ga_best_metrics(
+            best_ind, feature_names, csv_path, metrics, X, y, X_test, y_test
+        )  # Extract features, ranking, and normalized metrics in one step
 
         (
             n_train,
@@ -6843,11 +8314,31 @@ def save_results(
             scaler_path,
             features_path,
             params_path,
-        ) = prepare_output_paths_and_base(csv_path, rf_metrics, best_pop_size, n_generations, rfe_ranking, y, y_test, cxpb, mutpb)  # Prepare all output paths and base row metadata
+        ) = prepare_output_paths_and_base(
+            csv_path, rf_metrics, best_pop_size, n_generations, rfe_ranking, y, y_test, cxpb, mutpb
+        )  # Prepare all output paths and base row metadata
 
-        model_local, model_params, training_time_s, X_test_selected, eval_metrics, testing_time_s, output_dir, feature_extraction_time_s = run_model_training_and_evaluation(
-            best_features, X, y, feature_names, X_test, y_test,
-            model_path, scaler_path, features_path, params_path, csv_path,
+        (
+            model_local,
+            model_params,
+            training_time_s,
+            X_test_selected,
+            eval_metrics,
+            testing_time_s,
+            output_dir,
+            feature_extraction_time_s,
+        ) = run_model_training_and_evaluation(
+            best_features,
+            X,
+            y,
+            feature_names,
+            X_test,
+            y_test,
+            model_path,
+            scaler_path,
+            features_path,
+            params_path,
+            csv_path,
         )  # Train final model on selected features, evaluate on test set, and prepare output directory
 
         build_and_write_run_results(
@@ -6870,9 +8361,21 @@ def save_results(
         )  # Build and persist the consolidated run row to the GA results CSV
 
         return build_save_results_metadata(
-            best_features, rf_metrics, output_dir, rfe_ranking,
-            n_train, n_test, test_frac, n_generations, best_pop_size, runs_list,
-            elapsed_for_base, model_path, scaler_path, features_path, params_path,
+            best_features,
+            rf_metrics,
+            output_dir,
+            rfe_ranking,
+            n_train,
+            n_test,
+            test_frac,
+            n_generations,
+            best_pop_size,
+            runs_list,
+            elapsed_for_base,
+            model_path,
+            scaler_path,
+            features_path,
+            params_path,
         )  # Assemble and return the standardised save_results metadata dictionary
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6892,7 +8395,9 @@ def prepare_feature_dataframe(X, feature_names):
     try:
         if not isinstance(X, pd.DataFrame):  # If X is not a pandas DataFrame
             try:  # Try to create a DataFrame with original feature names
-                df_features = pd.DataFrame(X, columns=pd.Index(list(feature_names)))  # Create DataFrame with original feature names
+                df_features = pd.DataFrame(
+                    X, columns=pd.Index(list(feature_names))
+                )  # Create DataFrame with original feature names
             except Exception:  # If creating DataFrame with original feature names fails
                 df_features = pd.DataFrame(X)  # Create DataFrame without original feature names
                 df_features.columns = [f"feature_{i}" for i in range(df_features.shape[1])]  # Generic feature names
@@ -6926,12 +8431,18 @@ def analyze_top_features(df, y, top_features, csv_path="."):
         base_dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Base name of the dataset
 
         ga_export_cfg = CONFIG.get("genetic_algorithm", {}).get("export", {})  # Read GA export configuration
-        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join("Feature_Analysis", "Genetic_Algorithm", "Classes_Distribution", base_dataset_name)  # Resolve output dir from config or use default
+        ga_results_dir_raw = ga_export_cfg.get("results_dir") or os.path.join(
+            "Feature_Analysis", "Genetic_Algorithm", "Classes_Distribution", base_dataset_name
+        )  # Resolve output dir from config or use default
 
         if os.path.isabs(ga_results_dir_raw):  # If results dir is absolute, use it directly
-            output_dir = os.path.abspath(os.path.expanduser(ga_results_dir_raw))  # Normalize absolute output directory path
+            output_dir = os.path.abspath(
+                os.path.expanduser(ga_results_dir_raw)
+            )  # Normalize absolute output directory path
         else:  # If results dir is relative, resolve it relative to csv_path
-            output_dir = os.path.abspath(os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw)))  # Resolve to absolute path relative to dataset
+            output_dir = os.path.abspath(
+                os.path.expanduser(os.path.join(os.path.dirname(csv_path) or ".", ga_results_dir_raw))
+            )  # Resolve to absolute path relative to dataset
         os.makedirs(output_dir, exist_ok=True)  # Create the directory if it doesn't exist
 
         summary = df_analysis.groupby("Target")[top_features].agg(
@@ -6941,9 +8452,12 @@ def analyze_top_features(df, y, top_features, csv_path="."):
 
         summary_csv_path = f"{output_dir}/{base_dataset_name}_feature_summary.csv"  # Path to save the summary CSV
         summary = run_metadata.annotate_hardware(summary)
-        generate_csv_and_image(summary, summary_csv_path, is_visualizable=True)  # Save summary CSV and generate PNG image
+        generate_csv_and_image(
+            summary, summary_csv_path, is_visualizable=True
+        )  # Save summary CSV and generate PNG image
         print(
-            f"\n{BackgroundColors.GREEN}Features summary saved to {BackgroundColors.CYAN}{summary_csv_path}{Style.RESET_ALL}"
+            f"\n{BackgroundColors.GREEN}Features summary saved to"
+            f" {BackgroundColors.CYAN}{summary_csv_path}{Style.RESET_ALL}"
         )  # Notify user
 
         for feature in top_features:  # For each top feature
@@ -6953,7 +8467,9 @@ def analyze_top_features(df, y, top_features, csv_path="."):
             plt.xlabel("Traffic Type")  # X-axis label
             plt.ylabel(feature)  # Y-axis label
             plt.tight_layout()  # Adjust layout
-            ensure_figure_min_4k_and_save(fig=plt.gcf(), path=f"{output_dir}/{base_dataset_name}-{safe_filename(feature)}.png")  # Save the plot
+            ensure_figure_min_4k_and_save(
+                fig=plt.gcf(), path=f"{output_dir}/{base_dataset_name}-{safe_filename(feature)}.png"
+            )  # Save the plot
             plt.close()  # Close the plot to free memory
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -6975,10 +8491,13 @@ def analyze_results(saved_info, X, y, feature_names, csv_path):
 
     try:
         verbose_output(
-            f"{BackgroundColors.GREEN}Analyzing saved results from Genetic Algorithm feature selection.{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Analyzing saved results from Genetic Algorithm feature"
+            f" selection.{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        best_features = saved_info.get("best_features", []) if isinstance(saved_info, dict) else []  # Extract best features
+        best_features = (
+            saved_info.get("best_features", []) if isinstance(saved_info, dict) else []
+        )  # Extract best features
         if not best_features:  # Nothing to analyze
             return  # Exit early
 
@@ -7003,7 +8522,20 @@ def analyze_results(saved_info, X, y, feature_names, csv_path):
         raise  # Re-raise to preserve original failure semantics
 
 
-def finalize_sweep_best_result(best_result, best_metrics, feature_names, X_train, y_train, X_test, y_test, csv_path, n_generations, cxpb, mutpb, elapsed_run_time):
+def finalize_sweep_best_result(
+    best_result,
+    best_metrics,
+    feature_names,
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    csv_path,
+    n_generations,
+    cxpb,
+    mutpb,
+    elapsed_run_time,
+):
     """
     Process the best result from a population sweep: print summary, save results, and analyze.
 
@@ -7028,14 +8560,19 @@ def finalize_sweep_best_result(best_result, best_metrics, feature_names, X_train
             f"\n{BackgroundColors.GREEN}Best population size: {BackgroundColors.CYAN}{best_pop_size}{Style.RESET_ALL}"
         )  # Print best population size
         print(
-            f"{BackgroundColors.GREEN}Common features across runs: {BackgroundColors.CYAN}{len(common_features)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Common features across runs:"
+            f" {BackgroundColors.CYAN}{len(common_features)}{Style.RESET_ALL}"
         )  # Print common feature count
-        print_metrics(best_metrics) if CONFIG.get("execution", {}).get("verbose", False) else None  # Print metrics if VERBOSE is enabled
+        (
+            print_metrics(best_metrics) if CONFIG.get("execution", {}).get("verbose", False) else None
+        )  # Print metrics if VERBOSE is enabled
         best_run = max(runs_list, key=lambda r: r["metrics"][3])  # Select the run with the best F1-Score
         best_ind = best_run["best_ind"]  # Get the best individual from the best run
         best_metrics = best_run["metrics"]  # Get the metrics from the best run
 
-        union_feats = compute_union_features_across_runs(runs_list)  # Compute the union of features across all runs for this population size
+        union_feats = compute_union_features_across_runs(
+            runs_list
+        )  # Compute the union of features across all runs for this population size
 
         saved = save_results(
             best_ind,
@@ -7079,14 +8616,19 @@ def log_sweep_start(dataset_name, min_pop, max_pop, n_generations, runs):
             runs = CONFIG.get("execution", {}).get("runs", 5)  # Default to configured runs or 5
 
         verbose_output(
-            f"{BackgroundColors.GREEN}Starting population sweep for dataset {BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} from size {BackgroundColors.CYAN}{min_pop}{BackgroundColors.GREEN} to {BackgroundColors.CYAN}{max_pop}{BackgroundColors.GREEN}, running {BackgroundColors.CYAN}{n_generations}{BackgroundColors.GREEN} generations and {BackgroundColors.CYAN}{runs}{BackgroundColors.GREEN} runs each.{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Starting population sweep for dataset"
+            f" {BackgroundColors.CYAN}{dataset_name}{BackgroundColors.GREEN} from size"
+            f" {BackgroundColors.CYAN}{min_pop}{BackgroundColors.GREEN} to"
+            f" {BackgroundColors.CYAN}{max_pop}{BackgroundColors.GREEN}, running"
+            f" {BackgroundColors.CYAN}{n_generations}{BackgroundColors.GREEN} generations and"
+            f" {BackgroundColors.CYAN}{runs}{BackgroundColors.GREEN} runs each.{Style.RESET_ALL}"
         )  # Log start message with sweep configuration details
 
         clear_fitness_cache()  # Clear any existing fitness cache to ensure fresh evaluations for the sweep
 
-        send_telegram_message(TELEGRAM_BOT, [
-            f"Starting population sweep for dataset {dataset_name} from size {min_pop} to {max_pop}"
-        ])  # Send start notification to Telegram
+        send_telegram_message(
+            TELEGRAM_BOT, [f"Starting population sweep for dataset {dataset_name} from size {min_pop} to {max_pop}"]
+        )  # Send start notification to Telegram
 
         return runs  # Return resolved run count for use in sweep
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -7117,7 +8659,11 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     if candidate and (budget is None or CONFIG["genetic_algorithm"]["multiprocessing"].get("n_jobs") != 1):
         raise ValueError("GA performance candidate requires an explicit hybrid CPU budget and --n-jobs 1")
     GA_ACTIVE_WORKERS = min(requested or available, available, max_pop, budget or available)
-    print(f"[GA] Mask workers={GA_ACTIVE_WORKERS}, RF n_jobs={resolve_n_jobs()}, verbose={CONFIG['execution']['verbose']}, hybrid_budget={budget}", flush=True)
+    print(
+        f"[GA] Mask workers={GA_ACTIVE_WORKERS}, RF n_jobs={resolve_n_jobs()},"
+        f" verbose={CONFIG['execution']['verbose']}, hybrid_budget={budget}",
+        flush=True,
+    )
     if GA_ACTIVE_WORKERS == 1 and budget is None:
         return results, None
     x_path, y_path = Path(scratch) / "X.npy", Path(scratch) / "y.npy"
@@ -7128,8 +8674,9 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
         # Private directory per executor, including repeated benchmark invocations.
         split_folder = Path(tempfile.mkdtemp(prefix="cv-", dir=scratch)) / "indices"
         try:
-            split_bytes = write_shared_splits(split_folder, data[0], data[2],
-                                               CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"])
+            split_bytes = write_shared_splits(
+                split_folder, data[0], data[2], CONFIG["genetic_algorithm"]["cross_validation"]["n_folds"]
+            )
         except ValueError:
             # Preserve the existing per-mask split failure/holdout behavior.
             print("[GA] Shared CV preparation unavailable; retaining per-mask fallback", flush=True)
@@ -7144,9 +8691,22 @@ def create_sweep_results_and_pool(min_pop, max_pop, data, scratch):
     manager = ctx.Manager() if candidate else None
     try:
         quotas = manager.dict() if manager is not None else None
-        executor = ProcessPoolExecutor(max_workers=GA_ACTIVE_WORKERS,
-            mp_context=ctx, initializer=ga_worker_init,
-            initargs=(CONFIG, CURRENT_RUNTIME_PROCESS_NAME, str(x_path), str(y_path), ga_software_identity(), budget, target, shared_splits, quotas))
+        executor = ProcessPoolExecutor(
+            max_workers=GA_ACTIVE_WORKERS,
+            mp_context=ctx,
+            initializer=ga_worker_init,
+            initargs=(
+                CONFIG,
+                CURRENT_RUNTIME_PROCESS_NAME,
+                str(x_path),
+                str(y_path),
+                ga_software_identity(),
+                budget,
+                target,
+                shared_splits,
+                quotas,
+            ),
+        )
     except BaseException:
         if manager is not None:
             manager.shutdown()
@@ -7210,9 +8770,9 @@ def execute_sweep_iteration_loop(
     try:
         for run in range(runs):  # For each run
             for pop_size in range(min_pop, max_pop + 1):  # For each population size
-                send_telegram_message(TELEGRAM_BOT, [
-                    f"Starting Run {run + 1}/{runs} - population size {pop_size}/{max_pop}"
-                ])  # Send start message for this run and population size
+                send_telegram_message(
+                    TELEGRAM_BOT, [f"Starting Run {run + 1}/{runs} - population size {pop_size}/{max_pop}"]
+                )  # Send start message for this run and population size
                 start_pop_time = time.perf_counter()  # Start timing this population size iteration
                 result = run_single_ga_iteration(
                     X_train,
@@ -7234,19 +8794,29 @@ def execute_sweep_iteration_loop(
                     folds,
                     shared_pool=shared_pool,
                 )  # Run GA iteration for this (run, pop_size) combination
-                elapsed_pop_time = time.perf_counter() - start_pop_time  # Calculate elapsed time for this population size
+                elapsed_pop_time = (
+                    time.perf_counter() - start_pop_time
+                )  # Calculate elapsed time for this population size
 
                 if result:  # If result is valid
                     results[pop_size]["runs"].append(result)  # Append result to runs list
 
-                f1_score = result.get("metrics", [None] * 4)[3] if result else None  # Extract F1-Score from metrics if available
-                f1_msg = f" - F1: {f1_score:.4f}" if f1_score is not None else ""  # Prepare F1 score message if available
+                f1_score = (
+                    result.get("metrics", [None] * 4)[3] if result else None
+                )  # Extract F1-Score from metrics if available
+                f1_msg = (
+                    f" - F1: {f1_score:.4f}" if f1_score is not None else ""
+                )  # Prepare F1 score message if available
                 if result:
-                    print(f"[GA][RUN {run + 1}/{runs}][POP {pop_size}] run_complete "
-                          f"generations={result.get('gens_ran', 0)}, session_seconds={elapsed_pop_time:.3f}{f1_msg}", flush=True)
+                    print(
+                        f"[GA][RUN {run + 1}/{runs}][POP {pop_size}] run_complete "
+                        f"generations={result.get('gens_ran', 0)}, session_seconds={elapsed_pop_time:.3f}{f1_msg}",
+                        flush=True,
+                    )
                 send_telegram_message(
                     TELEGRAM_BOT,
-                    f"Completed run {run + 1}/{runs} - population size {pop_size}/{max_pop} {f1_msg} in {calculate_execution_time(elapsed_pop_time)}"
+                    f"Completed run {run + 1}/{runs} - population size {pop_size}/{max_pop} {f1_msg} in"
+                    f" {calculate_execution_time(elapsed_pop_time)}",
                 )  # Send completion message for this run and population size
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -7262,7 +8832,9 @@ def close_shared_pool_safely(shared_pool):
             manager.shutdown()
 
 
-def generate_sweep_visualization_artifacts(results, csv_path, dataset_name, min_pop, max_pop, n_generations, cxpb, mutpb, feature_names):
+def generate_sweep_visualization_artifacts(
+    results, csv_path, dataset_name, min_pop, max_pop, n_generations, cxpb, mutpb, feature_names
+):
     """
     Generate the full suite of post-sweep visualisation outputs.
 
@@ -7302,7 +8874,9 @@ def generate_sweep_visualization_artifacts(results, csv_path, dataset_name, min_
             )  # Log warning but continue
 
         try:  # Attempt to generate feature usage charts
-            generate_feature_usage_charts(results, csv_path, dataset_name, min_pop, max_pop, feature_names)  # Generate horizontal bar charts showing feature usage frequency across all GA runs
+            generate_feature_usage_charts(
+                results, csv_path, dataset_name, min_pop, max_pop, feature_names
+            )  # Generate horizontal bar charts showing feature usage frequency across all GA runs
         except Exception as e:  # If feature usage chart generation fails
             verbose_output(
                 f"{BackgroundColors.YELLOW}Skipping feature usage charts due to error: {e}{Style.RESET_ALL}"
@@ -7345,7 +8919,9 @@ def run_population_sweep(
     """
 
     try:
-        runs = log_sweep_start(dataset_name, min_pop, max_pop, n_generations, runs)  # Resolve run count, log start, clear cache, send Telegram start notification
+        runs = log_sweep_start(
+            dataset_name, min_pop, max_pop, n_generations, runs
+        )  # Resolve run count, log start, clear cache, send Telegram start notification
 
         source_digest = file_digest(csv_path)
         data = prepare_sweep_data(csv_path, dataset_name, min_pop, max_pop, n_generations, runs)  # Prepare dataset
@@ -7354,7 +8930,9 @@ def run_population_sweep(
 
         X_train, X_test, y_train, y_test, feature_names = data  # Unpack prepared data
 
-        folds = CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)  # Use configured constant for CV folds
+        folds = (
+            CONFIG.get("genetic_algorithm", {}).get("cross_validation", {}).get("n_folds", 10)
+        )  # Use configured constant for CV folds
 
         progress_state = compute_progress_state(
             min_pop, max_pop, n_generations, runs, progress_bar, folds=folds
@@ -7371,6 +8949,7 @@ def run_population_sweep(
         start_run_time = time.perf_counter()
         # Use an exclusive sweep lock: prevent concurrent coordinators overwriting the same checkpoints.
         from filelock import FileLock
+
         try:
             with FileLock(str(state_dir / "ga-sweep.lock"), timeout=0):
                 migration, old_software, migration_kind = ga_recovery_source()
@@ -7378,14 +8957,23 @@ def run_population_sweep(
                     old_fitness, old_run_base = ga_sweep_identity(data, csv_path, old_software)
                     if CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate"):
                         old_fitness = identity(old_fitness, "performance-candidate-v1")
-                        old_run_base = identity(old_fitness, array_digest(data[1]), array_digest(data[3]),
-                                                CONFIG["genetic_algorithm"]["early_stop"]["generations"])
+                        old_run_base = identity(
+                            old_fitness,
+                            array_digest(data[1]),
+                            array_digest(data[3]),
+                            CONFIG["genetic_algorithm"]["early_stop"]["generations"],
+                        )
                     old_run_id = identity(old_run_base, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
-                    old_states = (state_dir / (run_state_id(old_run_id, csv_path, pop, n_generations,
-                                                           cxpb, mutpb, run, folds) + suffix)
-                                  for pop in range(min_pop, max_pop + 1) for run in range(1, runs + 1)
-                                  for suffix in ("_gen.pkl", "_run.pkl"))
-                    if (state_dir / f"fitness-{old_fitness}.sqlite3").exists() or any(path.is_file() for path in old_states):
+                    old_states = (
+                        state_dir
+                        / (run_state_id(old_run_id, csv_path, pop, n_generations, cxpb, mutpb, run, folds) + suffix)
+                        for pop in range(min_pop, max_pop + 1)
+                        for run in range(1, runs + 1)
+                        for suffix in ("_gen.pkl", "_run.pkl")
+                    )
+                    if (state_dir / f"fitness-{old_fitness}.sqlite3").exists() or any(
+                        path.is_file() for path in old_states
+                    ):
                         migration = state_dir.parent
                     else:
                         migration = None
@@ -7395,27 +8983,64 @@ def run_population_sweep(
                     ):
                         raise RuntimeError("GA migration requires resume and caching to be enabled")
                     old_fitness, old_run = ga_sweep_identity(data, csv_path, old_software)
-                    if migration_kind == "raw-v3" and CONFIG["genetic_algorithm"]["multiprocessing"].get("performance_candidate"):
+                    if migration_kind == "raw-v3" and CONFIG["genetic_algorithm"]["multiprocessing"].get(
+                        "performance_candidate"
+                    ):
                         old_fitness = identity(old_fitness, "performance-candidate-v1")
-                        old_run = identity(old_fitness, array_digest(data[1]), array_digest(data[3]),
-                                              CONFIG["genetic_algorithm"]["early_stop"]["generations"])
+                        old_run = identity(
+                            old_fitness,
+                            array_digest(data[1]),
+                            array_digest(data[3]),
+                            CONFIG["genetic_algorithm"]["early_stop"]["generations"],
+                        )
                     old_run = identity(old_run, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
-                    migrate_v2_recovery(migration, state_dir, old_fitness, GA_FITNESS_ID, old_run, GA_RUN_ID,
-                                        csv_path, min_pop, max_pop, n_generations, cxpb, mutpb, runs, folds, len(feature_names),
-                                        migration_kind=migration_kind)
+                    migrate_v2_recovery(
+                        migration,
+                        state_dir,
+                        old_fitness,
+                        GA_FITNESS_ID,
+                        old_run,
+                        GA_RUN_ID,
+                        csv_path,
+                        min_pop,
+                        max_pop,
+                        n_generations,
+                        cxpb,
+                        mutpb,
+                        runs,
+                        folds,
+                        len(feature_names),
+                        migration_kind=migration_kind,
+                    )
                 if CONFIG["execution"]["resume_progress"] and CONFIG["genetic_algorithm"]["caching"]["enabled"]:
                     db_path = state_dir / f"fitness-{GA_FITNESS_ID}.sqlite3"
                     if not db_path.exists() and not migration and any(state_dir.glob("fitness-*.sqlite3")):
-                        raise RuntimeError("Other GA fitness identities exist: explicit migration or a new results directory required")
+                        raise RuntimeError(
+                            "Other GA fitness identities exist: explicit migration or a new results directory required"
+                        )
                     GA_STORE = FitnessStore(db_path)
                 with tempfile.TemporaryDirectory(prefix="ga-worker-", dir=state_dir) as scratch:
                     results, shared_pool = create_sweep_results_and_pool(min_pop, max_pop, data, scratch)
                     try:
                         execute_sweep_iteration_loop(
-                            runs, min_pop, max_pop, n_generations, cxpb, mutpb,
-                            X_train, y_train, X_test, y_test, feature_names,
-                            dataset_name, csv_path, folds, progress_bar, progress_state,
-                            shared_pool, results,
+                            runs,
+                            min_pop,
+                            max_pop,
+                            n_generations,
+                            cxpb,
+                            mutpb,
+                            X_train,
+                            y_train,
+                            X_test,
+                            y_test,
+                            feature_names,
+                            dataset_name,
+                            csv_path,
+                            folds,
+                            progress_bar,
+                            progress_state,
+                            shared_pool,
+                            results,
                         )
                     finally:
                         close_shared_pool_safely(shared_pool)
@@ -7428,17 +9053,31 @@ def run_population_sweep(
                     results, csv_path, dataset_name, min_pop, max_pop, n_generations, cxpb, mutpb, feature_names
                 )  # Generate comparison table, multi-run comparison plots, and feature usage charts
 
-                elapsed_run_time = time.perf_counter() - start_run_time  # Calculate elapsed time for the entire run process
+                elapsed_run_time = (
+                    time.perf_counter() - start_run_time
+                )  # Calculate elapsed time for the entire run process
 
                 if best_result:  # If a best result was found
                     finalize_sweep_best_result(
-                        best_result, best_metrics, feature_names, X_train, y_train, X_test, y_test,
-                        csv_path, n_generations, cxpb, mutpb, elapsed_run_time,
+                        best_result,
+                        best_metrics,
+                        feature_names,
+                        X_train,
+                        y_train,
+                        X_test,
+                        y_test,
+                        csv_path,
+                        n_generations,
+                        cxpb,
+                        mutpb,
+                        elapsed_run_time,
                     )  # Process best result: print summary, save results, and run analysis
                 else:  # If no valid result was found
                     print(f"{BackgroundColors.RED}No valid results found during the sweep.{Style.RESET_ALL}")
 
-                send_telegram_message(TELEGRAM_BOT, [f"Population sweep completed for {dataset_name}"])  # Send completion message
+                send_telegram_message(
+                    TELEGRAM_BOT, [f"Population sweep completed for {dataset_name}"]
+                )  # Send completion message
 
                 return results  # Return the results dictionary
         finally:
@@ -7447,7 +9086,6 @@ def run_population_sweep(
             GA_STORE = None
             GA_FITNESS_ID = GA_RUN_ID = GA_CV_SPLITS = GA_ACTIVE_WORKERS = GA_COORDINATOR_BUDGET = None
             fitness_cache.clear()
-
 
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -7458,11 +9096,11 @@ def run_population_sweep(
 def to_seconds(obj):
     """
     Converts various time-like objects to seconds.
-    
+
     :param obj: The object to convert (can be int, float, timedelta, datetime, etc.)
     :return: The equivalent time in seconds as a float, or None if conversion fails
     """
-    
+
     try:
         return runtime_timing.to_seconds(obj)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -7481,13 +9119,12 @@ def calculate_execution_time(start_time, finish_time=None):
     """
 
     try:
-        return runtime_timing.calculate_execution_time(
-            start_time, finish_time, convert=to_seconds
-        )
+        return runtime_timing.calculate_execution_time(start_time, finish_time, convert=to_seconds)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
+
 
 def row_style_for_zebra(row):
     """
@@ -7507,7 +9144,7 @@ def apply_zebra_style(df: pd.DataFrame) -> Styler:
     :param df: Input DataFrame to style
     :return: pandas Styler with zebra row background colors applied
     """
-    
+
     try:
         return dataframe_reporting.style_frame(df, row_style_for_zebra, bordered=True)
     except Exception as e:
@@ -7560,9 +9197,12 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
         csv_p = dataframe_reporting.prepare_output_path(csv_path, check_writable=True, always_mkdir=True, filesystem=os)
         df.to_csv(str(csv_p), index=False)  # Persist DataFrame to CSV preserving column order and content
         dataframe_reporting.maybe_render(
-            df, is_visualizable,
+            df,
+            is_visualizable,
             lambda: generate_table_image_from_dataframe(df, csv_p.with_suffix(".png")),
-            lambda error: print(f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {csv_p.name}: {error}{Style.RESET_ALL}"),
+            lambda error: print(
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {csv_p.name}: {error}{Style.RESET_ALL}"
+            ),
         )
     except Exception:
         raise  # Propagate exceptions to caller
@@ -7582,15 +9222,20 @@ def play_sound():
 
         sound_file = CONFIG["sound"]["file"]  # Get sound file from config
         if verify_filepath_exists(sound_file):  # If the sound file exists
-            if current_os in CONFIG["sound"]["commands"]:  # If the platform.system() is in the sound commands dictionary
+            if (
+                current_os in CONFIG["sound"]["commands"]
+            ):  # If the platform.system() is in the sound commands dictionary
                 os.system(f"{CONFIG['sound']['commands'][current_os]} {sound_file}")  # Play the sound
             else:  # If the platform.system() is not in the sound commands dictionary
                 print(
-                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the {BackgroundColors.CYAN}sound commands dictionary{BackgroundColors.RED}. Please add it!{Style.RESET_ALL}"
+                    f"{BackgroundColors.RED}The {BackgroundColors.CYAN}{current_os}{BackgroundColors.RED} is not in the"
+                    f" {BackgroundColors.CYAN}sound commands dictionary{BackgroundColors.RED}. Please add"
+                    f" it!{Style.RESET_ALL}"
                 )
         else:  # If the sound file does not exist
             print(
-                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found. Make sure the file exists.{Style.RESET_ALL}"
+                f"{BackgroundColors.RED}Sound file {BackgroundColors.CYAN}{sound_file}{BackgroundColors.RED} not found."
+                f" Make sure the file exists.{Style.RESET_ALL}"
             )
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
@@ -7651,10 +9296,21 @@ def extract_ga_run_parameters(csv_path):
         cxpb = CONFIG.get("genetic_algorithm", {}).get("cxpb", 0.5)  # Get crossover probability from config
         mutpb = CONFIG.get("genetic_algorithm", {}).get("mutpb", 0.01)  # Get mutation probability from config
         runs = CONFIG.get("execution", {}).get("runs", 5)  # Get number of runs from config
-        skip_train = CONFIG.get("execution", {}).get("skip_train_if_model_exists", False)  # Get skip train flag from config
+        skip_train = CONFIG.get("execution", {}).get(
+            "skip_train_if_model_exists", False
+        )  # Get skip train flag from config
         dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Extract dataset name from path
 
-        return n_generations, min_pop, max_pop, cxpb, mutpb, runs, skip_train, dataset_name  # Return all GA run parameters
+        return (
+            n_generations,
+            min_pop,
+            max_pop,
+            cxpb,
+            mutpb,
+            runs,
+            skip_train,
+            dataset_name,
+        )  # Return all GA run parameters
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -7673,7 +9329,9 @@ def log_ga_run_start(dataset_name):
 
     try:
         print(
-            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the {BackgroundColors.CYAN}Genetic Algorithm Feature Selection{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
+            f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
+            f" {BackgroundColors.CYAN}Genetic Algorithm Feature Selection{BackgroundColors.GREEN}"
+            f" program!{Style.RESET_ALL}",
             end="\n\n",
         )  # Print welcome message
 
@@ -7683,7 +9341,10 @@ def log_ga_run_start(dataset_name):
 
         send_telegram_message(
             TELEGRAM_BOT,
-            [f"Starting Genetic Algorithm Feature Selection for {dataset_name} at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"]
+            [
+                f"Starting Genetic Algorithm Feature Selection for {dataset_name} at"
+                f" {start_time.strftime('%Y-%m-%d %H:%M:%S')}"
+            ],
         )  # Send start message
 
         return start_time  # Return recorded start time for elapsed-time computation
@@ -7704,14 +9365,24 @@ def start_resource_monitor_if_enabled():
     """
 
     try:
-        if CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("enabled", True):  # If resource monitor enabled
+        if (
+            CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("enabled", True)
+        ):  # If resource monitor enabled
             start_resource_monitor_safe(
-                interval_seconds=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("interval_seconds", 30),
-                reserve_cpu_frac=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("reserve_cpu_frac", 0.15),
-                reserve_mem_frac=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("reserve_mem_frac", 0.15),
+                interval_seconds=CONFIG.get("genetic_algorithm", {})
+                .get("resource_monitor", {})
+                .get("interval_seconds", 30),
+                reserve_cpu_frac=CONFIG.get("genetic_algorithm", {})
+                .get("resource_monitor", {})
+                .get("reserve_cpu_frac", 0.15),
+                reserve_mem_frac=CONFIG.get("genetic_algorithm", {})
+                .get("resource_monitor", {})
+                .get("reserve_mem_frac", 0.15),
                 min_procs=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("min_procs", 1),
                 max_procs=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("max_procs", None),
-                min_gens_before_update=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("min_gens_before_update", 10),
+                min_gens_before_update=CONFIG.get("genetic_algorithm", {})
+                .get("resource_monitor", {})
+                .get("min_gens_before_update", 10),
                 daemon=CONFIG.get("genetic_algorithm", {}).get("resource_monitor", {}).get("daemon", True),
             )  # Start resource monitor thread with configured parameters
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -7737,19 +9408,30 @@ def finalize_ga_run(dataset_name, start_time, sweep_results):
     try:
         verbose = CONFIG.get("execution", {}).get("verbose", False)  # Read verbose flag from config
         if verbose and sweep_results:  # If verbose mode is on and results exist
-            print(f"\n{BackgroundColors.GREEN}Detailed sweep results by population size:{Style.RESET_ALL}")  # Print header
+            print(
+                f"\n{BackgroundColors.GREEN}Detailed sweep results by population size:{Style.RESET_ALL}"
+            )  # Print header
             for pop_size, features in sweep_results.items():  # Iterate results by population size
                 print(f"  Pop {pop_size}: {len(features)} features -> {features}")  # Print per-population details
 
         finish_time = datetime.datetime.now()  # Record finish time
         print(
-            f"{BackgroundColors.GREEN}Start time: {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish time: {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
+            f"{BackgroundColors.GREEN}Start time:"
+            f" {BackgroundColors.CYAN}{start_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Finish"
+            " time:"
+            f" {BackgroundColors.CYAN}{finish_time.strftime('%d/%m/%Y - %H:%M:%S')}\n{BackgroundColors.GREEN}Execution"
+            f" time: {BackgroundColors.CYAN}{calculate_execution_time(start_time, finish_time)}{Style.RESET_ALL}"
         )  # Print start, finish, and elapsed execution time
-        print(f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}")  # Print completion banner
+        print(
+            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"
+        )  # Print completion banner
 
         send_telegram_message(
             TELEGRAM_BOT,
-            [f"Genetic Algorithm feature selection completed for {dataset_name}. Execution time: {calculate_execution_time(start_time, finish_time)}"]
+            [
+                f"Genetic Algorithm feature selection completed for {dataset_name}. Execution time:"
+                f" {calculate_execution_time(start_time, finish_time)}"
+            ],
         )  # Send completion message with total execution time
 
         if CONFIG.get("execution", {}).get("play_sound", True):  # If sound enabled
@@ -7773,9 +9455,13 @@ def run_genetic_algorithm(config=None, csv_path=None):
     try:
         csv_path = initialize_run_ga_config(config, csv_path)  # Resolve CONFIG, CPU_PROCESSES, and csv_path defaults
 
-        n_generations, min_pop, max_pop, cxpb, mutpb, runs, skip_train, dataset_name = extract_ga_run_parameters(csv_path)  # Read all GA run parameters from CONFIG
+        n_generations, min_pop, max_pop, cxpb, mutpb, runs, skip_train, dataset_name = extract_ga_run_parameters(
+            csv_path
+        )  # Read all GA run parameters from CONFIG
 
-        start_time = log_ga_run_start(dataset_name)  # Print welcome banner, init Telegram, send start notification, record start time
+        start_time = log_ga_run_start(
+            dataset_name
+        )  # Print welcome banner, init Telegram, send start notification, record start time
 
         if skip_train:  # If skip training enabled
             should_return = handle_skip_train_if_model_exists(csv_path)  # Try loading existing model
@@ -7796,7 +9482,9 @@ def run_genetic_algorithm(config=None, csv_path=None):
             progress_bar=None,
         )  # Execute population sweep across configured population size range and run count
 
-        finalize_ga_run(dataset_name, start_time, sweep_results)  # Print timing, log verbose results, send completion notification, register sound callback
+        finalize_ga_run(
+            dataset_name, start_time, sweep_results
+        )  # Print timing, log verbose results, send completion notification, register sound callback
 
         return sweep_results  # Return sweep results
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
@@ -7819,17 +9507,27 @@ def main():
 
         cli_args = parse_cli_args()  # Parse command-line arguments
 
-        CONFIG = initialize_config(config_path=cli_args.config if hasattr(cli_args, "config") else None, cli_args=cli_args)  # Initialize merged configuration
-        set_runtime_process_name(getattr(cli_args, "process_name", None), script_path=__file__, config=CONFIG)  # Re-apply with merged config so config.yaml can override only when CLI omitted the process name.
-        CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(getattr(cli_args, "process_name", None), script_path=__file__, config=CONFIG)  # Preserve one exact resolved runtime title for child workers.
+        CONFIG = initialize_config(
+            config_path=cli_args.config if hasattr(cli_args, "config") else None, cli_args=cli_args
+        )  # Initialize merged configuration
+        set_runtime_process_name(
+            getattr(cli_args, "process_name", None), script_path=__file__, config=CONFIG
+        )  # Re-apply with merged config so config.yaml can override only when CLI omitted the process name.
+        CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(
+            getattr(cli_args, "process_name", None), script_path=__file__, config=CONFIG
+        )  # Preserve one exact resolved runtime title for child workers.
 
         logger = initialize_logger(CONFIG)  # Initialize logger with configuration
 
         global CPU_PROCESSES  # Declare global CPU_PROCESSES
         with global_state_lock:  # Thread-safe initialization
-            CPU_PROCESSES = CONFIG["genetic_algorithm"]["multiprocessing"]["cpu_processes"]  # Set initial CPU processes from config
+            CPU_PROCESSES = CONFIG["genetic_algorithm"]["multiprocessing"][
+                "cpu_processes"
+            ]  # Set initial CPU processes from config
 
-        if hasattr(cli_args, "csv_path") and cli_args.csv_path:  # If CSV path provided via CLI, use it; otherwise, use config or default
+        if (
+            hasattr(cli_args, "csv_path") and cli_args.csv_path
+        ):  # If CSV path provided via CLI, use it; otherwise, use config or default
             csv_path = cli_args.csv_path  # Use CSV path from CLI arguments if provided
         else:  # If no CSV path provided via CLI, verify config and then default
             csv_path = CONFIG.get("paths", {}).get("csv_path")  # Use CSV path from config if available
@@ -7855,11 +9553,15 @@ if __name__ == "__main__":
     except KeyboardInterrupt:  # User-initiated interrupt
         try:  # Attempt friendly shutdown notification on interrupt
             print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt
-            send_telegram_message(TELEGRAM_BOT, ["Genetic Algorithm execution interrupted by user (KeyboardInterrupt)"])  # Notify via Telegram
+            send_telegram_message(
+                TELEGRAM_BOT, ["Genetic Algorithm execution interrupted by user (KeyboardInterrupt)"]
+            )  # Notify via Telegram
         except Exception:  # Ignore notification failures during interrupt handling
             pass  # Continue to cleanup even if notification fails
         try:  # Attempt to flush/close logger for clean logs on interrupt
-            if "logger" in globals() and globals().get("logger") is not None:  # Verify logger existence to avoid attribute errors
+            if (
+                "logger" in globals() and globals().get("logger") is not None
+            ):  # Verify logger existence to avoid attribute errors
                 try:  # Try flushing and closing logger
                     globals()["logger"].flush()  # Flush logger buffer
                     globals()["logger"].close()  # Close logger handle

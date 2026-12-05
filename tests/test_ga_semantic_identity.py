@@ -42,7 +42,10 @@ def test_semantic_identity_and_verified_legacy_archive():
     assert semantic_sources(changed) == RAW_V3_SEMANTIC_DIGESTS
     changed[2] = changed[2].replace("result /= len(trees)", "result /= (len(trees) + 1)")
     assert semantic_sources(changed) != RAW_V3_SEMANTIC_DIGESTS
-    with patch("utils.ga_execution.gzip.open", return_value=io.StringIO(json.dumps({**dict(zip(GA_SOURCE_NAMES, originals)), GA_SOURCE_NAMES[0]: "unknown"}))):
+    with patch(
+        "utils.ga_execution.gzip.open",
+        return_value=io.StringIO(json.dumps({**dict(zip(GA_SOURCE_NAMES, originals)), GA_SOURCE_NAMES[0]: "unknown"})),
+    ):
         with pytest.raises(RuntimeError, match="legacy source digest"):
             legacy_raw_v3_sources()
 
@@ -65,18 +68,28 @@ def test_raw_migration_recovers_rows_states_and_survives_interruption(tmp_path):
     numpy_rng = np.random.RandomState(73).get_state()
     history = {key: [0.7, 0.75] for key in ga_execution.HISTORY_KEYS}
     history["best_f1"][0] = np.nan
-    generation = {"gen": 2, "population": [([1, 0], (0.75, -1)), ([0, 1], (0.7, -1))],
-                  "hof": ([1, 0], (0.75, -1)), "random_state": rng, "numpy_state": numpy_rng,
-                  "history": history}
-    complete = {"gens_ran": 4, "best_ind": [1, 0], "metrics": metrics,
-                "best_features": ["a"], "history_data": {key: [0.7] * 4 for key in ga_execution.HISTORY_KEYS},
-                "random_state": rng, "numpy_state": numpy_rng}
+    generation = {
+        "gen": 2,
+        "population": [([1, 0], (0.75, -1)), ([0, 1], (0.7, -1))],
+        "hof": ([1, 0], (0.75, -1)),
+        "random_state": rng,
+        "numpy_state": numpy_rng,
+        "history": history,
+    }
+    complete = {
+        "gens_ran": 4,
+        "best_ind": [1, 0],
+        "metrics": metrics,
+        "best_features": ["a"],
+        "history_data": {key: [0.7] * 4 for key in ga_execution.HISTORY_KEYS},
+        "random_state": rng,
+        "numpy_state": numpy_rng,
+    }
     complete["history_data"]["best_f1"][0] = np.nan
     for suffix, payload in (("_gen.pkl", generation), ("_run.pkl", complete)):
         atomic_pickle(state / (old_id + suffix), payload)
     originals = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in state.iterdir()}
-    params = (tmp_path, state, old_fitness, new_fitness, old_run, new_run,
-              csv_path, 2, 2, 4, 0.5, 0.01, 1, 2, 2)
+    params = (tmp_path, state, old_fitness, new_fitness, old_run, new_run, csv_path, 2, 2, 4, 0.5, 0.01, 1, 2, 2)
     publish = ga_execution._publish_copy
     calls = 0
 
@@ -101,13 +114,20 @@ def test_raw_migration_recovers_rows_states_and_survives_interruption(tmp_path):
     for suffix in ("_gen.pkl", "_run.pkl"):
         assert (state / (new_id + suffix)).read_bytes() == (state / (old_id + suffix)).read_bytes()
     assert pickle.loads((state / (new_id + "_gen.pkl")).read_bytes())["random_state"] == rng
-    np.testing.assert_array_equal(pickle.loads((state / (new_id + "_gen.pkl")).read_bytes())["numpy_state"][1], numpy_rng[1])
+    np.testing.assert_array_equal(
+        pickle.loads((state / (new_id + "_gen.pkl")).read_bytes())["numpy_state"][1], numpy_rng[1]
+    )
     assert pickle.loads((state / (new_id + "_run.pkl")).read_bytes())["metrics"] == metrics
     new_store = FitnessStore(state / f"fitness-{new_fitness}.sqlite3")
     try:
         assert new_store.get((1, 0)) == metrics
-        assert evaluate_batch([(1, 0)], lambda _: pytest.fail("fitness recomputed"), new_store.get,
-                              lambda *_: pytest.fail("fitness overwritten"), lambda *_: None) == [(0.75, -1)]
+        assert evaluate_batch(
+            [(1, 0)],
+            lambda _: pytest.fail("fitness recomputed"),
+            new_store.get,
+            lambda *_: pytest.fail("fitness overwritten"),
+            lambda *_: None,
+        ) == [(0.75, -1)]
     finally:
         new_store.close()
     for name, digest in originals.items():
@@ -115,13 +135,27 @@ def test_raw_migration_recovers_rows_states_and_survives_interruption(tmp_path):
     migrate()
     with pytest.raises(RuntimeError, match="Invalid hybrid"):
         ga_execution.validate_hybrid_checkpoint(state / (new_id + "_gen.pkl"), 2, 4, 2)
-    assert ga_execution.validate_hybrid_checkpoint(state / (new_id + "_gen.pkl"), 2, 4, 2,
-                                                   allow_nan_history=True) == 2
-    assert ga_execution.validate_hybrid_checkpoint(state / (new_id + "_run.pkl"), 2, 4, 2,
-                                                   allow_nan_history=True) == 4
+    assert ga_execution.validate_hybrid_checkpoint(state / (new_id + "_gen.pkl"), 2, 4, 2, allow_nan_history=True) == 2
+    assert ga_execution.validate_hybrid_checkpoint(state / (new_id + "_run.pkl"), 2, 4, 2, allow_nan_history=True) == 4
     with pytest.raises(RuntimeError, match="No matching raw-v3 generation/run checkpoints"):
-        migrate_v2_recovery(tmp_path, state, "unknown", "unapproved", "unknown-run", "unapproved-run",
-                            csv_path, 2, 2, 4, 0.5, 0.01, 1, 2, 2, migration_kind="raw-v3")
+        migrate_v2_recovery(
+            tmp_path,
+            state,
+            "unknown",
+            "unapproved",
+            "unknown-run",
+            "unapproved-run",
+            csv_path,
+            2,
+            2,
+            4,
+            0.5,
+            0.01,
+            1,
+            2,
+            2,
+            migration_kind="raw-v3",
+        )
     assert not (state / "fitness-unapproved.sqlite3").exists()
 
 
@@ -133,20 +167,28 @@ def test_raw_checkpoint_only_and_empty_hof_are_preserved(tmp_path):
     new_id = run_state_id("new-run", csv_path, 2, 4, 0.5, 0.01, 1, 2)
     history = {key: [0.0, 0.0] for key in ga_execution.HISTORY_KEYS}
     history["best_f1"] = [np.nan, np.nan]
-    payload = {"gen": 2, "population": [([1, 0], ()), ([0, 1], ())], "hof": None,
-               "history": history, "random_state": random.Random(9).getstate(),
-               "numpy_state": np.random.RandomState(9).get_state()}
+    payload = {
+        "gen": 2,
+        "population": [([1, 0], ()), ([0, 1], ())],
+        "hof": None,
+        "history": history,
+        "random_state": random.Random(9).getstate(),
+        "numpy_state": np.random.RandomState(9).get_state(),
+    }
     source = state / (old_id + "_gen.pkl")
     atomic_pickle(source, payload)
     with pytest.raises(RuntimeError, match="Invalid hybrid"):
         ga_execution.validate_hybrid_checkpoint(source, 2, 4, 2)
-    params = (tmp_path, state, "old-fit", "new-fit", "old-run", "new-run",
-              csv_path, 2, 2, 4, 0.5, 0.01, 1, 2, 2)
+    params = (tmp_path, state, "old-fit", "new-fit", "old-run", "new-run", csv_path, 2, 2, 4, 0.5, 0.01, 1, 2, 2)
     migrate_v2_recovery(*params, migration_kind="raw-v3")
     target = state / (new_id + "_gen.pkl")
     assert target.read_bytes() == source.read_bytes()
-    assert ga_execution.validate_hybrid_checkpoint(target, 2, 4, 2,
-                                                   allow_nan_history=True, allow_incomplete_population=True) == 2
+    assert (
+        ga_execution.validate_hybrid_checkpoint(
+            target, 2, 4, 2, allow_nan_history=True, allow_incomplete_population=True
+        )
+        == 2
+    )
     assert not (state / "fitness-new-fit.sqlite3").exists()
     migrate_v2_recovery(*params, migration_kind="raw-v3")
 
@@ -164,23 +206,33 @@ def test_actual_legacy_software_and_sweep_identities(candidate, tmp_path):
         assert (migration, recognized, kind) == (Path("."), old_software, "raw-v3")
         csv_path = tmp_path / "dataset.csv"
         csv_path.write_text("feature,label\n1,0\n2,1\n", encoding="utf-8")
-        data = (np.array([[1.0], [2.0]]), np.array([[3.0]]),
-                np.array([0, 1]), np.array([1]), ["feature"])
-        base = ga.identity(old_software, ga.file_digest(csv_path), ["feature"],
-                           ga.array_digest(data[0]), ga.array_digest(data[2]),
-                           config["genetic_algorithm"]["cross_validation"],
-                           config["genetic_algorithm"]["early_stop"]["acc_threshold"],
-                           config["genetic_algorithm"]["early_stop"]["folds"])
+        data = (np.array([[1.0], [2.0]]), np.array([[3.0]]), np.array([0, 1]), np.array([1]), ["feature"])
+        base = ga.identity(
+            old_software,
+            ga.file_digest(csv_path),
+            ["feature"],
+            ga.array_digest(data[0]),
+            ga.array_digest(data[2]),
+            config["genetic_algorithm"]["cross_validation"],
+            config["genetic_algorithm"]["early_stop"]["acc_threshold"],
+            config["genetic_algorithm"]["early_stop"]["folds"],
+        )
         expected = ga.identity(base, "performance-candidate-v1") if candidate else base
         assert ga.ga_sweep_identity(data, csv_path)[0] != expected
         if candidate:
-            assert ga.identity(ga.ga_sweep_identity(data, csv_path, old_software)[0],
-                               "performance-candidate-v1") == expected
+            assert (
+                ga.identity(ga.ga_sweep_identity(data, csv_path, old_software)[0], "performance-candidate-v1")
+                == expected
+            )
         else:
             assert ga.ga_sweep_identity(data, csv_path, old_software)[0] == expected
         current_fitness, current_run_base = ga.ga_sweep_identity(data, csv_path)
-        old_run_base = ga.identity(expected, ga.array_digest(data[1]), ga.array_digest(data[3]),
-                                   config["genetic_algorithm"]["early_stop"]["generations"])
+        old_run_base = ga.identity(
+            expected,
+            ga.array_digest(data[1]),
+            ga.array_digest(data[3]),
+            config["genetic_algorithm"]["early_stop"]["generations"],
+        )
         old_run = ga.identity(old_run_base, 2, 2, 4, 0.5, 0.01)
         new_run = ga.identity(current_run_base, 2, 2, 4, 0.5, 0.01)
         state = tmp_path / "ga_progress"
@@ -193,13 +245,34 @@ def test_actual_legacy_software_and_sweep_identities(candidate, tmp_path):
         folds = config["genetic_algorithm"]["cross_validation"]["n_folds"]
         old_state_id = run_state_id(old_run, csv_path, 2, 4, 0.5, 0.01, 1, folds)
         new_state_id = run_state_id(new_run, csv_path, 2, 4, 0.5, 0.01, 1, folds)
-        complete = {"gens_ran": 4, "best_ind": [1], "metrics": fitness, "best_features": ["feature"],
-                    "history_data": {key: [0.75] * 4 for key in ga_execution.HISTORY_KEYS},
-                    "random_state": random.Random(7).getstate(),
-                    "numpy_state": np.random.RandomState(7).get_state()}
+        complete = {
+            "gens_ran": 4,
+            "best_ind": [1],
+            "metrics": fitness,
+            "best_features": ["feature"],
+            "history_data": {key: [0.75] * 4 for key in ga_execution.HISTORY_KEYS},
+            "random_state": random.Random(7).getstate(),
+            "numpy_state": np.random.RandomState(7).get_state(),
+        }
         atomic_pickle(state / (old_state_id + "_run.pkl"), complete)
-        migrate_v2_recovery(tmp_path, state, expected, current_fitness, old_run, new_run,
-                            csv_path, 2, 2, 4, 0.5, 0.01, 1, folds, 1, migration_kind="raw-v3")
+        migrate_v2_recovery(
+            tmp_path,
+            state,
+            expected,
+            current_fitness,
+            old_run,
+            new_run,
+            csv_path,
+            2,
+            2,
+            4,
+            0.5,
+            0.01,
+            1,
+            folds,
+            1,
+            migration_kind="raw-v3",
+        )
         assert (state / (new_state_id + "_run.pkl")).read_bytes() == (state / (old_state_id + "_run.pkl")).read_bytes()
         store = FitnessStore(state / f"fitness-{current_fitness}.sqlite3")
         try:
@@ -220,8 +293,23 @@ def test_raw_sqlite_wal_pages_survive_snapshot_and_checkpoint(tmp_path):
         connection.execute("INSERT INTO fitness VALUES (?, ?)", ("10", json.dumps(metrics)))
         connection.commit()
         assert (state / "fitness-old.sqlite3-wal").exists()
-        params = (tmp_path, state, "old", "new", "old-run", "new-run",
-                  tmp_path / "data.csv", 2, 2, 4, 0.5, 0.01, 1, 2, 2)
+        params = (
+            tmp_path,
+            state,
+            "old",
+            "new",
+            "old-run",
+            "new-run",
+            tmp_path / "data.csv",
+            2,
+            2,
+            4,
+            0.5,
+            0.01,
+            1,
+            2,
+            2,
+        )
         migrate_v2_recovery(*params, migration_kind="raw-v3")
     finally:
         connection.close()

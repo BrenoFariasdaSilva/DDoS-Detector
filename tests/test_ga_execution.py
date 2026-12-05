@@ -481,15 +481,32 @@ class GAIntegrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'interrupt'):
                     run()
             csv_path = str(self.folder / 'test.csv')
-            state_dir = Path(ga.resolve_ga_output_dir(csv_path)) / ga.CONFIG['genetic_algorithm']['progress']['state_dir_name']
+            state_dir = (
+                Path(ga.resolve_ga_output_dir(csv_path)) / ga.CONFIG['genetic_algorithm']['progress']['state_dir_name']
+            )
             old_state = run_state_id('test-run', csv_path, 6, 5, 0.5, 0.01, 1, 10)
             self.assertTrue((state_dir / (old_state + '_gen.pkl')).is_file())
             old_store = FitnessStore(state_dir / 'fitness-test-fitness.sqlite3')
             old_store.put((1, 0, 0, 0), metrics((1, 0, 0, 0)))
             old_store.close()
-            migrate_v2_recovery(state_dir.parent, state_dir, 'test-fitness', 'migrated-fitness',
-                                'test-run', 'migrated-run', csv_path, 6, 6, 5, 0.5, 0.01, 1, 10, 4,
-                                migration_kind='raw-v3')
+            migrate_v2_recovery(
+                state_dir.parent,
+                state_dir,
+                'test-fitness',
+                'migrated-fitness',
+                'test-run',
+                'migrated-run',
+                csv_path,
+                6,
+                6,
+                5,
+                0.5,
+                0.01,
+                1,
+                10,
+                4,
+                migration_kind='raw-v3',
+            )
             ga.GA_RUN_ID = 'migrated-run'
             ga.GA_FITNESS_ID = 'migrated-fitness'
             ga.fitness_cache.clear()
