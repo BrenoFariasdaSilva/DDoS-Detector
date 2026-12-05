@@ -27,7 +27,11 @@ def observed_conversion(
     status = "failed"
     try:
         with output_lock(path):
-            if completion_identity is not None and completed_matches(path, completion_identity):
+            if (
+                completion_identity is not None
+                and completed_matches(path, completion_identity)
+                and (completion_allowed is None or completion_allowed())
+            ):
                 status = "reused"
                 return
 

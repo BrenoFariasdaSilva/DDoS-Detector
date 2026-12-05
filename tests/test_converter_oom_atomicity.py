@@ -82,3 +82,38 @@ def test_in_place_cleaning_keeps_source_when_interrupted(tmp_path, monkeypatch):
         converter.process_single_input_file(1, params)
     assert source.read_text() == 'feature,Label\n1,0\n'
     assert sorted(path.name for path in tmp_path.iterdir()) == ['input.csv']
+
+
+def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
+    import dataset_converter as converter
+
+    source = tmp_path / 'input.csv'
+    source.write_text('feature,Label\n1,0\n2,1\n')
+    monkeypatch.setattr(converter, 'DEFAULTS', converter.get_default_config())
+    monkeypatch.setattr(converter, 'VERBOSE', False, raising=False)
+    monkeypatch.setattr(converter, 'send_telegram_message', lambda *args, **kwargs: None)
+    monkeypatch.setattr(converter, 'send_exception_via_telegram', lambda *args, **kwargs: None)
+    monkeypatch.setattr(converter, 'resolve_destination_directory', lambda *args: str(tmp_path))
+    monkeypatch.setattr(converter, 'resolve_output_file_formats', lambda formats: formats)
+    monkeypatch.setenv(converter.SUPERVISED_ENV, '1')
+    params = {
+        'input_path': str(source),
+        'input_directory': str(tmp_path),
+        'output_directory': 'in-place',
+        'formats_list': ['txt'],
+        'len_dataset_files': 1,
+        'pbar': None,
+    }
+    converter.process_single_input_file(1, params)
+    target = tmp_path / 'input.txt'
+    original = target.read_bytes()
+    marker = target.with_suffix('.txt.oom-complete.json')
+    assert marker.exists()
+    original_clean = converter.clean_file
+    monkeypatch.setattr(converter, 'clean_file', lambda *args: pytest.fail('verified conversion repeated'))
+    converter.process_single_input_file(1, params)
+    assert target.read_bytes() == original
+    target.write_text('partial')
+    monkeypatch.setattr(converter, 'clean_file', original_clean)
+    converter.process_single_input_file(1, params)
+    assert target.read_bytes() == original
