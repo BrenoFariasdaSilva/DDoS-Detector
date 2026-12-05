@@ -511,6 +511,7 @@ from utils.oom_restart import (  # noqa: E402, F401
     schedule_detached_restart as schedule_detached_restart,  # noqa: F401 - shared runtime namespace dependency
     # shared runtime namespace dependency
 )  # Import focused OOM restart planning utilities.
+from utils.oom_policy import resolve_restart_policy  # noqa: E402, F401 - live runtime namespace
 from utils.stacking.oom_recovery import (  # noqa: E402, F401
     build_exact_oom_skip_rule as build_exact_oom_skip_rule,
     transform_argv_with_skip_rule as transform_argv_with_skip_rule,

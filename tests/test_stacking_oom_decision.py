@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from utils.oom_restart import next_restart_attempt
+from utils.oom_policy import resolve_restart_policy
 from utils.stacking import runtime_recovery
 
 
@@ -29,6 +30,7 @@ def _runtime(confirmed=True):
         ),
         schedule_detached_restart=Mock(return_value={'pid': 123, 'attempt': 1}),
         next_restart_attempt=next_restart_attempt,
+        resolve_restart_policy=resolve_restart_policy,
         AUTO_RESTART_ATTEMPT_ENV='DDOS_DETECTOR_AUTO_RESTART_ATTEMPT',
         os=__import__('os'),
     )
@@ -78,6 +80,7 @@ def test_confirmed_worker_oom_schedules_once(monkeypatch, capsys):
         ['python', 'stacking.py', '--skip-combination', 'full&knn&default&0'],
         '/repo',
         1,
+        10.0,
     )
     assert '[OOM RESTART] Restart scheduled: Yes' in capsys.readouterr().out
 

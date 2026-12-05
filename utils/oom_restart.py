@@ -10,6 +10,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 import json
+import math
 import os
 import sys
 import time
@@ -128,13 +129,13 @@ def oom_kill_delta(baseline: Optional[dict], current: Optional[dict] = None) -> 
     }  # Return confirmation summary.
 
 
-def schedule_detached_restart(argv: list[str], cwd: str, attempt: int) -> dict:
+def schedule_detached_restart(argv: list[str], cwd: str, attempt: int, delay_seconds: float = 0) -> dict:
     """Start a lightweight waiter that replays an exact argument vector."""
-    if not argv or not Path(cwd).is_dir() or attempt < 1:
+    if not argv or not Path(cwd).is_dir() or attempt < 1 or not math.isfinite(delay_seconds) or delay_seconds < 0:
         raise ValueError("invalid restart context")
     env = os.environ.copy()
     env[AUTO_RESTART_ATTEMPT_ENV] = str(attempt)
-    env[RESTART_PAYLOAD_ENV] = json.dumps({"argv": argv, "parent_pid": os.getpid()})
+    env[RESTART_PAYLOAD_ENV] = json.dumps({"argv": argv, "parent_pid": os.getpid(), "delay_seconds": delay_seconds})
     process = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve())],
         cwd=cwd,
@@ -162,6 +163,7 @@ def _run_waiter() -> None:
         raise ValueError("invalid coordinator PID")
     while os.getppid() == parent_pid:
         time.sleep(0.2)
+    time.sleep(payload["delay_seconds"])
     os.execvpe(argv[0], argv, os.environ)
 
 

@@ -88,11 +88,12 @@ def test_restart_launcher_carries_argv_without_shell(tmp_path):
         patch.object(oom_restart.subprocess, 'Popen', return_value=process) as popen,
         patch.object(oom_restart.Thread, 'start'),
     ):
-        result = oom_restart.schedule_detached_restart(argv, str(tmp_path), 2)
+        result = oom_restart.schedule_detached_restart(argv, str(tmp_path), 2, 1.5)
     assert result == {'scheduled': True, 'pid': 123, 'attempt': 2}
     args, kwargs = popen.call_args
     assert args[0] == [sys.executable, str(Path(oom_restart.__file__).resolve())]
     assert json.loads(kwargs['env'][oom_restart.RESTART_PAYLOAD_ENV])['argv'] == argv
+    assert json.loads(kwargs['env'][oom_restart.RESTART_PAYLOAD_ENV])['delay_seconds'] == 1.5
     assert kwargs['env'][oom_restart.AUTO_RESTART_ATTEMPT_ENV] == '2'
     assert kwargs['cwd'] == str(tmp_path)
     assert 'stdout' not in kwargs and 'stderr' not in kwargs
