@@ -1226,10 +1226,10 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
             "%Y_%m_%d-%H_%M_%S"
         )  # Timestamp for filenames (YYYY_MM_DD-HH_MM_SS)
         base_name = safe_filename(Path(csv_path).stem)  # Safe base name from dataset path
-        model_path = f"{models_dir}RFE-{base_name}-{timestamp}-model.joblib"  # Model file path
-        scaler_path = f"{models_dir}RFE-{base_name}-{timestamp}-scaler.joblib"  # Scaler file path
-        features_path = f"{models_dir}RFE-{base_name}-{timestamp}-features.json"  # Selected features file path
-        params_path = f"{models_dir}RFE-{base_name}-{timestamp}-params.json"  # Hyperparameters file path
+        model_path = os.path.join(models_dir, f"RFE-{base_name}-{timestamp}-model.joblib")
+        scaler_path = os.path.join(models_dir, f"RFE-{base_name}-{timestamp}-scaler.joblib")
+        features_path = os.path.join(models_dir, f"RFE-{base_name}-{timestamp}-features.json")
+        params_path = os.path.join(models_dir, f"RFE-{base_name}-{timestamp}-params.json")
         dump(final_model, model_path)  # Save trained model to disk
         dump(scaler_full, scaler_path)  # Save fitted scaler to disk
 
@@ -1830,12 +1830,12 @@ def load_exported_artifacts(csv_path):
             )
         models_dir = os.path.join(resolved_dir_local, "Models")
 
-        if not os.path.isdir(models_dir):
-            return None  # No models directory
-
         base_name = safe_filename(Path(csv_path).stem)  # Safe base name
         pattern = os.path.join(models_dir, f"RFE-{base_name}-*-model.joblib")  # Glob pattern for RFE model files
         candidates = glob.glob(pattern)  # Find matching model files
+        candidates.extend(
+            glob.glob(os.path.join(resolved_dir_local, f"ModelsRFE-{base_name}-*-model.joblib"))
+        )  # Include files written beside Models by older versions with a missing path separator.
         if not candidates:
             return None  # No exported models found
 
