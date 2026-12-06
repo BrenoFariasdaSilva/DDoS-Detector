@@ -51,6 +51,11 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "rfe")
+
 
 from utils import notification_context
 from utils import dataset_preprocessing
@@ -59,6 +64,9 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging, runtime_progress
 from utils import configuration
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import exit_if_memory_exhaustion
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For CSV quoting options
@@ -288,6 +296,7 @@ def parse_cli_args() -> Dict[str, Any]:
             default=None,
             help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)",
         )  # Results filename override
+        add_oom_recovery_arguments(parser)
         args = parser.parse_args()  # Parse all arguments from sys.argv
         set_runtime_process_name(
             args.process_name, script_path=__file__
@@ -2845,7 +2854,9 @@ if __name__ == "__main__":
         )  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
 
         logger = Logger(
-            f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+            f"./Logs/{Path(__file__).stem}.log",
+            clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+            timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
         )  # Initialize file logger for this script
         runtime_logging.redirect_streams(logger, sys)
         setup_global_exception_hook()  # Install global exception hook that forwards to Telegram
@@ -2907,4 +2918,5 @@ if __name__ == "__main__":
                 logger.close()  # Close the logger file handle
         except Exception:  # Ignore logger cleanup errors to avoid masking the primary failure
             pass  # No-op on cleanup failure
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise the original exception to preserve non-zero exit code and behavior
