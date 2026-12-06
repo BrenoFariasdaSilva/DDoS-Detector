@@ -79,10 +79,10 @@ def publish_bundle_completion(output: Path, identity: str, artifacts: list[Path]
     """Publish one completion record after all required outputs exist."""
     paths = {str(path.resolve()): file_sha256(path) for path in [output, *artifacts]}
     record = {'schema_version': 2, 'identity': identity, 'artifacts': paths}
-    atomic_write(
-        completion_path(output),
-        lambda staged: Path(staged).write_text(json.dumps(record, sort_keys=True), encoding='utf-8'),
-    )
+    def write_record(staged: str) -> None:
+        Path(staged).write_text(json.dumps(record, sort_keys=True), encoding='utf-8')
+
+    atomic_write(completion_path(output), write_record)
 
 
 @contextmanager
