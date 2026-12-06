@@ -1,6 +1,8 @@
 """A failed PCA result export must remain an unfinished operation."""
 
 import pytest
+import pandas as pd
+from types import SimpleNamespace
 
 
 def test_pca_csv_write_failure_is_not_reported_as_completed(tmp_path, monkeypatch):
@@ -23,3 +25,181 @@ def test_pca_csv_write_failure_is_not_reported_as_completed(tmp_path, monkeypatc
             'input.csv', [{'n_components': 2}], {'export': {'results_csv_columns': ['n_components', 'hardware']}}
         )
     assert not csv_output.exists()
+
+
+def test_pca_retry_reuses_verified_component_and_does_not_duplicate_report_rows(tmp_path, monkeypatch):
+    import pca
+    from utils.oom_artifact import completion_path
+    from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+
+    source = tmp_path / "input.csv"
+    source.write_text("feature,label\n1,0\n2,1\n", encoding="utf-8")
+    report = tmp_path / "results.csv"
+    report.write_text("timestamp,n_components,hardware\nold,1,cpu\n", encoding="utf-8")
+    config = {
+        "export": {
+            "results_dir": str(tmp_path),
+            "results_filename": "results.csv",
+            "results_csv_columns": ["timestamp", "n_components", "hardware"],
+        }
+    }
+    monkeypatch.setattr(pca, "cfg", config, raising=False)
+    monkeypatch.setattr(pca, "PCA_RECOVERY_IDENTITY", "known-run")
+    monkeypatch.setattr(pca, "PCA_RECOVERY_DIR", str(tmp_path / ".oom_recovery"))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_INPUT", str(source))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_INPUT_SHA", pca.file_sha256(source))
+    source_stat = source.stat()
+    monkeypatch.setattr(
+        pca, "PCA_RECOVERY_INPUT_STAT", (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns)
+    )
+    monkeypatch.setattr(pca, "PCA_RECOVERY_CSV_PATH", str(source))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_RUN_FILE", None)
+    monkeypatch.setattr(pca, "PCA_RECOVERY_RUN_TAG", "run-tag")
+    monkeypatch.setattr(pca, "build_result_rows", lambda *_: [{"timestamp": "new", "n_components": 2}])
+    monkeypatch.setattr(pca, "populate_hardware_column", lambda frame, **kwargs: frame.assign(hardware="cpu"))
+    monkeypatch.setattr(pca, "generate_csv_and_image", lambda frame, path, **kwargs: frame.to_csv(path, index=False))
+    monkeypatch.setattr(pca, "save_pca_model_artifacts", lambda *args: None)
+    monkeypatch.setattr(pca, "send_exception_via_telegram", lambda *args: None)
+
+    monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "0")
+    pca._pca_prepare_run_file()
+    result = {"n_components": 2, "cv_f1_score": 0.8}
+    pca._pca_save_checkpoint(result)
+    pca.save_pca_results(str(source), [result], config)
+    assert pd.read_csv(report).n_components.tolist() == [1, 2]
+
+    monkeypatch.setattr(pca, "PCA_RECOVERY_RUN_TAG", "other-run")
+    monkeypatch.setattr(pca, "build_result_rows", lambda *_: [{"timestamp": "new", "n_components": 3}])
+    pca.save_pca_results(str(source), [{"n_components": 3}], config)
+    monkeypatch.setattr(pca, "PCA_RECOVERY_RUN_TAG", "run-tag")
+    monkeypatch.setattr(pca, "build_result_rows", lambda *_: [{"timestamp": "new", "n_components": 2}])
+    monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "1")
+    pca._pca_prepare_run_file()
+    assert pca._pca_load_checkpoint(2) == result
+    pca.save_pca_results(str(source), [result], config)
+    assert sorted(pd.read_csv(report).n_components.tolist()) == [1, 2, 3]
+
+    checkpoint = pca._pca_checkpoint(2)
+    orphan = checkpoint.with_name(f".{checkpoint.stem}.abcdefgh{checkpoint.suffix}")
+    orphan.write_bytes(b"partial")
+    assert pca._pca_load_checkpoint(2) == result
+    assert not orphan.exists()
+    checkpoint.write_bytes(b"corrupt")
+    assert pca._pca_load_checkpoint(2) is None
+    completion_path(checkpoint).unlink()
+
+
+def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch):
+    import pca
+    from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+    from utils.oom_supervisor import SUPERVISED_ENV
+
+    source = tmp_path / "input.csv"
+    source.write_text("a,b,label\n1,2,0\n3,4,1\n", encoding="utf-8")
+    config = {"export": {"results_dir": str(tmp_path), "results_filename": "results.csv"}}
+    monkeypatch.setattr(pca, "cfg", config, raising=False)
+    monkeypatch.setattr(pca, "SKIP_TRAIN_IF_MODEL_EXISTS", False)
+    monkeypatch.setattr(pca, "CROSS_N_FOLDS", 2)
+    monkeypatch.setattr(pca, "CPU_PROCESSES", 1)
+    monkeypatch.setattr(pca, "N_JOBS", 1)
+    monkeypatch.setattr(
+        pca, "load_and_prepare_pca_dataset", lambda *_: (pd.DataFrame({"a": [1], "b": [2], "c": [3]}), [0])
+    )
+    monkeypatch.setattr(pca, "validate_and_filter_components", lambda values, count: values)
+    monkeypatch.setattr(pca, "scale_and_split", lambda *args, **kwargs: (None, None, None, None, SimpleNamespace()))
+    monkeypatch.setattr(pca, "print_pca_configuration", lambda *_: None)
+    monkeypatch.setattr(pca, "print_best_pca_configuration", lambda *_: None)
+    saved = []
+    monkeypatch.setattr(pca, "save_pca_results", lambda *args: saved.append(args[1]))
+    monkeypatch.setattr(pca, "send_exception_via_telegram", lambda *args: None)
+    monkeypatch.setenv(SUPERVISED_ENV, "1")
+    calls = []
+
+    def evaluate(_train, _labels, _test, _test_labels, components, _scaler, _seed):
+        calls.append(list(components))
+        for component in components:
+            if component == 3 and len(calls) == 1:
+                raise MemoryError("simulated second component failure")
+            pca._pca_save_checkpoint({"n_components": component, "cv_f1_score": 0.8})
+        return [{"n_components": component, "cv_f1_score": 0.8} for component in components]
+
+    monkeypatch.setattr(pca, "execute_pca_sequential", evaluate)
+    monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "0")
+    with pytest.raises(MemoryError):
+        pca.run_pca_analysis(str(source), [2, 3], parallel=False)
+
+    monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "1")
+    pca.run_pca_analysis(str(source), [2, 3], parallel=False)
+    assert calls == [[2, 3], [3]]
+    assert [result["n_components"] for result in saved[0]] == [2, 3]
+
+    source.write_text("a,b,label\n5,6,0\n7,8,1\n", encoding="utf-8")
+    pca.run_pca_analysis(str(source), [2, 3], parallel=False)
+    assert calls[-1] == [2, 3]
+
+
+def test_pca_does_not_certify_data_changed_during_load(tmp_path, monkeypatch):
+    import pca
+    from utils.oom_supervisor import SUPERVISED_ENV
+
+    source = tmp_path / "input.csv"
+    source.write_text("a,b,label\n1,2,0\n", encoding="utf-8")
+    monkeypatch.setattr(pca, "SKIP_TRAIN_IF_MODEL_EXISTS", False)
+    monkeypatch.setenv(SUPERVISED_ENV, "1")
+    monkeypatch.setattr(pca, "send_exception_via_telegram", lambda *args: None)
+
+    def load_then_change(_path, _remove_zero_variance):
+        source.write_text("a,b,label\n9,8,1\n", encoding="utf-8")
+        return pd.DataFrame({"a": [1], "b": [2]}), [0]
+
+    monkeypatch.setattr(pca, "load_and_prepare_pca_dataset", load_then_change)
+    with pytest.raises(RuntimeError, match="changed while loading"):
+        pca.run_pca_analysis(str(source), [1], parallel=False)
+
+
+def test_pca_recovery_preserves_unreadable_historical_report(tmp_path, monkeypatch):
+    import pca
+    from utils.oom_supervisor import SUPERVISED_ENV
+
+    report = tmp_path / "results.csv"
+    report.write_bytes(b"not,a,valid,report\n\xff")
+    monkeypatch.setenv(SUPERVISED_ENV, "1")
+    monkeypatch.setattr(pca, "send_exception_via_telegram", lambda *args: None)
+    before = report.read_bytes()
+    with pytest.raises(UnicodeDecodeError):
+        pca.merge_or_create_results_df(
+            str(report), pd.DataFrame([{"timestamp": "new", "n_components": 2}]), ["timestamp", "n_components"]
+        )
+    assert report.read_bytes() == before
+
+
+def test_pca_checkpoint_restores_fitted_estimators(tmp_path, monkeypatch):
+    import numpy as np
+    from sklearn.decomposition import PCA
+    from sklearn.ensemble import RandomForestClassifier
+    import pca
+
+    source = tmp_path / "input.csv"
+    source.write_text("a,b,label\n1,2,0\n3,4,1\n", encoding="utf-8")
+    source_stat = source.stat()
+    monkeypatch.setattr(pca, "PCA_RECOVERY_IDENTITY", "fitted-run")
+    monkeypatch.setattr(pca, "PCA_RECOVERY_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_INPUT", str(source))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_CSV_PATH", str(source))
+    monkeypatch.setattr(
+        pca, "PCA_RECOVERY_INPUT_STAT", (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns)
+    )
+    features = np.array([[1.0, 2.0], [2.0, 1.0], [3.0, 4.0], [4.0, 3.0]])
+    labels = np.array([0, 0, 1, 1])
+    transformer = PCA(n_components=1).fit(features)
+    model = RandomForestClassifier(n_estimators=2, random_state=7, n_jobs=1).fit(
+        transformer.transform(features), labels
+    )
+    pca._pca_save_checkpoint({"n_components": 1, "pca_object": transformer, "trained_classifier": model})
+
+    recovered = pca._pca_load_checkpoint(1)
+    assert recovered is not None
+    assert (
+        recovered["trained_classifier"].predict(recovered["pca_object"].transform(features)).tolist()
+        == model.predict(transformer.transform(features)).tolist()
+    )

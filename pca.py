@@ -67,12 +67,15 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.atomic_file import atomic_write, cleanup_staged
+from utils.oom_artifact import completed_matches, file_sha256, output_lock, publish_completion
 from utils.oom_policy import add_oom_recovery_arguments
-from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
-from utils.oom_supervisor import exit_if_memory_exhaustion
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, capture_oom_baseline, oom_kill_delta
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion, is_memory_exhaustion
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import concurrent.futures  # For parallel execution
+from concurrent.futures.process import BrokenProcessPool
 from utils import runtime_timing
 from utils import dataset_paths
 from utils import numeric_formatting
@@ -83,6 +86,7 @@ from utils.table_images import (
 )  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For file pattern matching
+import hashlib
 import json  # For serializing hyperparameters and other metadata
 import numpy as np  # For numerical operations
 import os  # For file and directory operations
@@ -144,6 +148,104 @@ class BackgroundColors:  # Colors for the terminal
 cfg: dict[str, Any]  # Assigned by main before PCA execution.
 VERBOSE = None
 SKIP_TRAIN_IF_MODEL_EXISTS = None
+PCA_RECOVERY_IDENTITY = None
+PCA_RECOVERY_DIR = None
+PCA_RECOVERY_INPUT = None
+PCA_RECOVERY_INPUT_SHA = None
+PCA_RECOVERY_INPUT_STAT = None
+PCA_RECOVERY_CSV_PATH = None
+PCA_RECOVERY_RUN_FILE = None
+PCA_RECOVERY_RUN_TAG = None
+
+
+def _pca_recovery_identity(
+    csv_path, n_components, parallel, max_workers, random_state, scale_data, remove_zero_variance, dataset_sha256=None
+):
+    """Bind reusable component results to exact input bytes and numerical settings."""
+    source = Path(csv_path).resolve()
+    payload = {
+        "dataset": str(source),
+        "dataset_sha256": dataset_sha256 if dataset_sha256 is not None else file_sha256(source),
+        "script_sha256": file_sha256(Path(__file__)),
+        "config": globals().get("cfg"),
+        "n_components": n_components,
+        "parallel": parallel,
+        "max_workers": max_workers,
+        "random_state": random_state,
+        "scale_data": scale_data,
+        "remove_zero_variance": remove_zero_variance,
+        "cv_folds": CROSS_N_FOLDS,
+        "cpu_processes": CPU_PROCESSES,
+        "n_jobs": N_JOBS,
+        "supervisor": (os.getppid(), psutil.Process(os.getppid()).create_time()),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _pca_checkpoint(n_components):
+    assert PCA_RECOVERY_DIR is not None and PCA_RECOVERY_IDENTITY is not None
+    return Path(PCA_RECOVERY_DIR) / f"{PCA_RECOVERY_IDENTITY}-{n_components}.pkl"
+
+
+def _pca_load_checkpoint(n_components):
+    assert PCA_RECOVERY_IDENTITY is not None
+    checkpoint = _pca_checkpoint(n_components)
+    with output_lock(checkpoint):
+        cleanup_staged(checkpoint)
+        if not completed_matches(checkpoint, PCA_RECOVERY_IDENTITY):
+            return None
+        try:
+            with checkpoint.open("rb") as stream:
+                result = pickle.load(stream)
+            if not isinstance(result, dict) or result.get("n_components") != n_components:
+                return None
+            return result
+        except (OSError, ValueError, pickle.UnpicklingError, EOFError):
+            return None
+
+
+def _pca_save_checkpoint(result):
+    assert PCA_RECOVERY_INPUT is not None and PCA_RECOVERY_IDENTITY is not None
+    assert PCA_RECOVERY_CSV_PATH is not None
+    source = Path(PCA_RECOVERY_CSV_PATH).resolve()
+    source_stat = source.stat()
+    if (
+        str(source) != PCA_RECOVERY_INPUT
+        or (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns) != PCA_RECOVERY_INPUT_STAT
+    ):
+        raise RuntimeError("PCA input changed during evaluation")
+    checkpoint = _pca_checkpoint(result["n_components"])
+    with output_lock(checkpoint):
+        cleanup_staged(checkpoint)
+
+        def write_result(staged):
+            with open(staged, "wb") as stream:
+                pickle.dump(result, stream, protocol=4)
+
+        atomic_write(checkpoint, write_result)
+        publish_completion(checkpoint, PCA_RECOVERY_IDENTITY)
+
+
+def _pca_prepare_run_file():
+    """Keep one stable run timestamp across automatic retries."""
+    global PCA_RECOVERY_RUN_FILE
+    assert PCA_RECOVERY_DIR is not None and PCA_RECOVERY_IDENTITY is not None
+    PCA_RECOVERY_RUN_FILE = Path(PCA_RECOVERY_DIR) / f"{PCA_RECOVERY_IDENTITY}.run"
+    with output_lock(PCA_RECOVERY_RUN_FILE):
+        cleanup_staged(PCA_RECOVERY_RUN_FILE)
+        if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
+            if completed_matches(PCA_RECOVERY_RUN_FILE, PCA_RECOVERY_IDENTITY):
+                return
+            if list(Path(PCA_RECOVERY_DIR).glob(f"{PCA_RECOVERY_IDENTITY}-*.pkl")):
+                raise RuntimeError("PCA run record is missing or changed")
+
+        def write_record(staged):
+            Path(staged).write_bytes(b"")
+
+        atomic_write(PCA_RECOVERY_RUN_FILE, write_record)
+        publish_completion(PCA_RECOVERY_RUN_FILE, PCA_RECOVERY_IDENTITY)
+
+
 CSV_FILE = None
 N_JOBS = None
 CROSS_N_FOLDS = None
@@ -1859,7 +1961,9 @@ def merge_or_create_results_df(csv_output: str, comparison_df: pd.DataFrame, hea
                 )  # Concatenate existing and new rows
                 try:
                     df_combined["timestamp_dt"] = pd.to_datetime(
-                        df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce"
+                        df_combined["timestamp"].astype(str).str.slice(0, 19),
+                        format="%Y-%m-%d_%H_%M_%S",
+                        errors="coerce",
                     )  # Parse timestamps for sorting
                     df_combined = cast(Any, df_combined).sort_values(
                         by="timestamp_dt", ascending=False
@@ -1874,6 +1978,8 @@ def merge_or_create_results_df(csv_output: str, comparison_df: pd.DataFrame, hea
             except run_metadata.HardwareSchemaError:
                 raise  # Never discard historical results with ambiguous hardware aliases.
             except Exception:
+                if os.environ.get(SUPERVISED_ENV) == "1":
+                    raise  # A recovery run must never replace unreadable historical results.
                 return comparison_df  # Return new rows only when existing CSV read fails
 
         return comparison_df  # Return new rows only when no prior CSV exists
@@ -1941,8 +2047,14 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                 pca_file = f"{models_dir}/PCA-{base_name}-{n_comp}c-{timestamp}.pkl"  # Build the PCA artifact filename
                 try:
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
-                    with open(pca_file, "wb") as f:  # Open file for binary write
-                        pickle.dump(pca_obj, f, protocol=int(proto))  # Dump PCA object using validated protocol
+
+                    def write_pca(staged):
+                        with open(staged, "wb") as stream:
+                            pickle.dump(pca_obj, stream, protocol=int(proto))
+
+                    with output_lock(Path(pca_file)):
+                        cleanup_staged(pca_file)
+                        atomic_write(pca_file, write_pca)
                     verbose_output(
                         f"{BackgroundColors.GREEN}PCA object saved to"
                         f" {BackgroundColors.CYAN}{pca_file}{Style.RESET_ALL}"
@@ -1968,6 +2080,7 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     print(
                         f"{BackgroundColors.RED}Failed to save PCA object: {e}{Style.RESET_ALL}"
                     )  # Log PCA save failure
+                    raise
 
             scaler = results.get("scaler")  # Retrieve the scaler if present
             if scaler is not None:  # Only save when a scaler exists
@@ -1976,7 +2089,13 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                 )
                 try:
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
-                    dump(scaler, scaler_path, protocol=int(proto))  # Dump scaler using validated protocol
+
+                    def write_scaler(staged):
+                        dump(scaler, staged, protocol=int(proto))
+
+                    with output_lock(Path(scaler_path)):
+                        cleanup_staged(scaler_path)
+                        atomic_write(scaler_path, write_scaler)
                     verbose_output(
                         f"{BackgroundColors.GREEN}Scaler saved to {BackgroundColors.CYAN}{scaler_path}{Style.RESET_ALL}"
                     )  # Log successful scaler save
@@ -1984,6 +2103,7 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     print(
                         f"{BackgroundColors.RED}Failed to save scaler: {e}{Style.RESET_ALL}"
                     )  # Log scaler save failure
+                    raise
 
             clf = results.get("trained_classifier")  # Retrieve the trained classifier if present
             if clf is not None:  # Only save when a classifier exists
@@ -1992,7 +2112,13 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                 )
                 try:
                     proto = resolve_pickle_protocol(cfg)  # Resolve pickle protocol from config
-                    dump(clf, model_path, protocol=int(proto))  # Dump classifier with validated protocol
+
+                    def write_model(staged):
+                        dump(clf, staged, protocol=int(proto))
+
+                    with output_lock(Path(model_path)):
+                        cleanup_staged(model_path)
+                        atomic_write(model_path, write_model)
                     verbose_output(
                         f"{BackgroundColors.GREEN}Trained classifier saved to"
                         f" {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}"
@@ -2001,6 +2127,7 @@ def save_pca_model_artifacts(all_results: list, models_dir: str, base_name: str,
                     print(
                         f"{BackgroundColors.RED}Failed to save classifier: {e}{Style.RESET_ALL}"
                     )  # Log classifier save failure
+                    raise
     except Exception as e:
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -2031,6 +2158,9 @@ def save_pca_results(csv_path, all_results, cfg=None):
         )  # Log the export target path
 
         rows = build_result_rows(all_results, csv_path)  # Build normalized row dicts from all result entries
+        if PCA_RECOVERY_RUN_TAG is not None:
+            for row in rows:
+                row["timestamp"] = PCA_RECOVERY_RUN_TAG
         comparison_df = pd.DataFrame(rows)  # Create DataFrame from rows
 
         header = None  # Initialize header to None before attempting lookup
@@ -2040,27 +2170,36 @@ def save_pca_results(csv_path, all_results, cfg=None):
             raise ValueError(
                 "PCA results CSV header is missing from configuration: pca.export.results_csv_columns"
             )  # Raise on missing header
+        if PCA_RECOVERY_RUN_TAG is not None and "timestamp" not in header:
+            raise ValueError("PCA OOM recovery requires a timestamp column in the results CSV")
 
         header, hardware_column = run_metadata.result_hardware_header(header, "hardware")
         comparison_df = populate_hardware_column(comparison_df, column_name=hardware_column)
-        df_out = merge_or_create_results_df(csv_output, comparison_df, header)  # Preserve historical hardware
-
-        try:
-            df_out = df_out.reindex(columns=header)  # Reorder columns to match the configured header
-        except Exception:
-            pass  # Preserve original silent-failure behavior on reindex error
-
-        try:  # Attempt to save the CSV
-            generate_csv_and_image(df_out, csv_output, is_visualizable=True)  # Save CSV and generate PNG image
-            print(
-                f"{BackgroundColors.GREEN}PCA results saved to {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
-            )  # Log successful save
-        except Exception as e:  # Handle exceptions during file saving
-            print(f"{BackgroundColors.RED}Failed to save PCA CSV: {e}{Style.RESET_ALL}")  # Log file save failure
-            raise  # A missing result cannot be marked as a completed PCA run.
+        with output_lock(Path(csv_output)):
+            cleanup_staged(csv_output)
+            df_out = merge_or_create_results_df(csv_output, comparison_df, header)
+            if PCA_RECOVERY_RUN_TAG is not None:
+                df_out = df_out[df_out["timestamp"].astype(str) != PCA_RECOVERY_RUN_TAG]
+                df_out = pd.concat([df_out, comparison_df], ignore_index=True)
+            try:
+                df_out = df_out.reindex(columns=header)
+            except Exception:
+                pass
+            try:  # Attempt to save the CSV
+                generate_csv_and_image(df_out, csv_output, is_visualizable=True)
+                print(
+                    f"{BackgroundColors.GREEN}PCA results saved to {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
+                )
+            except Exception as e:
+                print(f"{BackgroundColors.RED}Failed to save PCA CSV: {e}{Style.RESET_ALL}")
+                raise
 
         models_dir = os.path.join(resolved_dir, "Models")  # Build the models subdirectory path
-        timestamp = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")  # Generate timestamp for artifact filenames
+        timestamp = datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")
+        if PCA_RECOVERY_RUN_FILE is not None:
+            assert PCA_RECOVERY_IDENTITY is not None
+            run_time = PCA_RECOVERY_RUN_FILE.stat().st_mtime_ns
+            timestamp = f"oom-{PCA_RECOVERY_IDENTITY[:12]}-{run_time}"
         base_name = Path(csv_path).stem  # Extract the base name from the dataset path
 
         save_pca_model_artifacts(
@@ -2231,6 +2370,8 @@ def execute_pca_parallel(
 
         results_map = {}  # Map to store results by n_components
         future_to_ncomp = {}  # Map each future to its n_components value
+        oom_baseline = capture_oom_baseline()
+        memory_failure = None
 
         with concurrent.futures.ProcessPoolExecutor(
             max_workers=workers, initializer=set_runtime_process_name, initargs=(CURRENT_RUNTIME_PROCESS_NAME,)
@@ -2270,20 +2411,33 @@ def execute_pca_parallel(
                     )  # Update progress bar description
                     try:  # Get the result from the future
                         res = fut.result()  # Get the result
+                        if PCA_RECOVERY_IDENTITY is not None:
+                            _pca_save_checkpoint(res)
                         results_map[res["n_components"]] = res  # Store result in the map
                         print_pca_results(res) if VERBOSE else None  # Print results if verbose
                     except Exception as e:  # Handle exceptions from worker processes
+                        if is_memory_exhaustion(e) or (
+                            isinstance(e, BrokenProcessPool) and oom_kill_delta(oom_baseline)["confirmed"]
+                        ):
+                            memory_failure = (
+                                e if is_memory_exhaustion(e) else MemoryError("PCA worker OOM kill confirmed")
+                            )
+                            continue
                         print(f"{BackgroundColors.RED}Error in worker: {e}{Style.RESET_ALL}")  # Log worker error
                     finally:  # Update the progress bar
                         pbar.update(1)  # Update progress bar
             finally:  # Ensure progress bar is closed
                 pbar.close()  # Close the progress bar
+            if memory_failure is not None:
+                raise memory_failure
 
         for n in n_components_list:  # Collect results in the original order
             if n in results_map:  # Verify if result exists for this n_components
                 all_results.append(results_map[n])  # Append to all_results
         executed_parallel = True  # Mark parallel execution as successful
     except Exception as e:  # Handle exceptions during parallel execution
+        if is_memory_exhaustion(e):
+            raise
         print(
             f"{BackgroundColors.YELLOW}Parallel execution failed: {e}. Falling back to sequential"
             f" execution.{Style.RESET_ALL}"
@@ -2333,6 +2487,8 @@ def execute_pca_sequential(
             scaling_time=scaling_time_val,
             random_state=random_state,
         )  # Apply PCA and evaluate (single worker)
+        if PCA_RECOVERY_IDENTITY is not None:
+            _pca_save_checkpoint(results)
         time.perf_counter() - comp_start  # Compute elapsed duration
         send_telegram_message(
             TELEGRAM_BOT,
@@ -2421,15 +2577,29 @@ def run_pca_analysis(
         models_dir = os.path.join(resolved_models_base, "Models")  # Build the models directory path
         base_name = Path(csv_path).stem  # Extract base filename stem from dataset path
 
-        if SKIP_TRAIN_IF_MODEL_EXISTS:  # Verify if skip-training flag is enabled
+        if SKIP_TRAIN_IF_MODEL_EXISTS and os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0":
             if should_skip_existing_models(
                 n_components_list, models_dir, base_name
             ):  # Verify if any exported model already exists
                 return  # Skip all training when at least one model is found
 
+        supervised = os.environ.get(SUPERVISED_ENV) == "1"
+        input_path = Path(csv_path).resolve() if supervised else None
+        before_stat = input_path.stat() if input_path is not None else None
+        input_digest = file_sha256(input_path) if input_path is not None else None
         result = load_and_prepare_pca_dataset(csv_path, remove_zero_variance)  # Load and preprocess the dataset
         if result is None:  # Verify if dataset loading failed
             return {}  # Return empty dictionary on load failure
+        if input_path is not None:
+            assert before_stat is not None
+            loaded_stat = input_path.stat()
+            if (
+                Path(csv_path).resolve() != input_path
+                or (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+                != (loaded_stat.st_size, loaded_stat.st_mtime_ns, loaded_stat.st_ctime_ns)
+                or file_sha256(input_path) != input_digest
+            ):
+                raise RuntimeError("PCA input changed while loading dataset")
 
         X, y = result  # Unpack the feature matrix and target vector
 
@@ -2444,7 +2614,48 @@ def run_pca_analysis(
             )  # Log the empty component list error
             return  # Exit the function
 
-        print_pca_configuration(n_components_list)  # Print PCA configuration summary to terminal
+        global PCA_RECOVERY_IDENTITY, PCA_RECOVERY_DIR, PCA_RECOVERY_INPUT, PCA_RECOVERY_INPUT_SHA
+        global PCA_RECOVERY_INPUT_STAT, PCA_RECOVERY_CSV_PATH, PCA_RECOVERY_RUN_FILE, PCA_RECOVERY_RUN_TAG
+        requested_components = list(n_components_list)
+        completed = {}
+        if supervised:
+            assert input_path is not None and before_stat is not None and input_digest is not None
+            PCA_RECOVERY_IDENTITY = _pca_recovery_identity(
+                csv_path,
+                requested_components,
+                parallel,
+                max_workers,
+                random_state,
+                scale_data,
+                remove_zero_variance,
+                dataset_sha256=input_digest,
+            )
+            PCA_RECOVERY_DIR = os.path.join(resolved_models_base, ".oom_recovery")
+            PCA_RECOVERY_INPUT = str(input_path)
+            PCA_RECOVERY_CSV_PATH = csv_path
+            PCA_RECOVERY_INPUT_SHA = input_digest
+            PCA_RECOVERY_INPUT_STAT = (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+            start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
+            PCA_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{PCA_RECOVERY_IDENTITY[:16]}"
+            _pca_prepare_run_file()
+            if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
+                for n_components in requested_components:
+                    result = _pca_load_checkpoint(n_components)
+                    if result is not None:
+                        completed[n_components] = result
+                        print(f"[OOM RECOVERY] Reusing completed PCA component: {n_components}")
+                n_components_list = [n for n in requested_components if n not in completed]
+        else:
+            PCA_RECOVERY_IDENTITY = None
+            PCA_RECOVERY_DIR = None
+            PCA_RECOVERY_INPUT = None
+            PCA_RECOVERY_INPUT_SHA = None
+            PCA_RECOVERY_INPUT_STAT = None
+            PCA_RECOVERY_CSV_PATH = None
+            PCA_RECOVERY_RUN_FILE = None
+            PCA_RECOVERY_RUN_TAG = None
+
+        print_pca_configuration(requested_components)  # Print PCA configuration summary to terminal
 
         X_train, X_test, y_train, y_test, scaler = scale_and_split(
             X, y, random_state=random_state, scale_data=scale_data
@@ -2453,11 +2664,10 @@ def run_pca_analysis(
         all_results = []  # List to store all results
         executed_parallel = False  # Flag to track if parallel execution was successful
 
-        if (
-            parallel and len(n_components_list) > 1
-        ):  # Verify if parallel execution is enabled and multiple configurations exist
+        if parallel and len(requested_components) > 1 and n_components_list:
+            original_workers = max_workers or min(len(requested_components), os.cpu_count() or 1)
             parallel_results, executed_parallel = execute_pca_parallel(
-                X_train, y_train, X_test, y_test, n_components_list, scaler, max_workers, random_state
+                X_train, y_train, X_test, y_test, n_components_list, scaler, original_workers, random_state
             )  # Run parallel execution
             all_results.extend(parallel_results)  # Collect parallel results
 
@@ -2465,6 +2675,11 @@ def run_pca_analysis(
             all_results = execute_pca_sequential(
                 X_train, y_train, X_test, y_test, n_components_list, scaler, random_state
             )  # Fall back to sequential execution
+
+        results_by_component = {result["n_components"]: result for result in [*completed.values(), *all_results]}
+        all_results = [results_by_component[n] for n in requested_components if n in results_by_component]
+        if os.environ.get(SUPERVISED_ENV) == "1" and len(all_results) != len(requested_components):
+            raise RuntimeError("PCA execution did not complete every requested component")
 
         if not all_results:  # Verify if no results were collected
             print(
@@ -2478,6 +2693,8 @@ def run_pca_analysis(
         if columns is not None:
             for result in all_results:
                 result["dashboard_feature_names"] = [str(name) for name in columns]
+        if PCA_RECOVERY_INPUT is not None and file_sha256(Path(PCA_RECOVERY_INPUT)) != PCA_RECOVERY_INPUT_SHA:
+            raise RuntimeError("PCA input changed before result export")
         save_pca_results(csv_path, all_results, cfg)  # Save all results to files (header from config)
 
         print_best_pca_configuration(all_results)  # Print the best configuration found
@@ -2485,6 +2702,15 @@ def run_pca_analysis(
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+    finally:
+        PCA_RECOVERY_IDENTITY = None
+        PCA_RECOVERY_DIR = None
+        PCA_RECOVERY_INPUT = None
+        PCA_RECOVERY_INPUT_SHA = None
+        PCA_RECOVERY_INPUT_STAT = None
+        PCA_RECOVERY_CSV_PATH = None
+        PCA_RECOVERY_RUN_FILE = None
+        PCA_RECOVERY_RUN_TAG = None
 
 
 def to_seconds(obj):
