@@ -54,6 +54,11 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "pca")
+
 
 from utils import notification_context
 from utils import dataset_preprocessing
@@ -62,6 +67,9 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import exit_if_memory_exhaustion
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import concurrent.futures  # For parallel execution
@@ -361,6 +369,7 @@ def parse_cli_args() -> dict:
             default=None,
             help="Override results filename for PCA exports (overrides config.pca.export.results_filename)",
         )  # Results filename override
+        add_oom_recovery_arguments(parser)
 
         args = parser.parse_args()  # Parse all CLI arguments
         set_runtime_process_name(
@@ -2574,7 +2583,8 @@ def main():
         os.makedirs(logs_dir, exist_ok=True)  # Create logs directory if missing
         logger = Logger(
             f"{logs_dir}/{Path(__file__).stem}.log",
-            clean=app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True,
+            clean=(app_cfg.get("logging", {}).get("clean", True) if isinstance(app_cfg, dict) else True)
+            and os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
             timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
         )  # Initialize Logger for file and stdout capture
         runtime_logging.redirect_streams(logger, sys)
@@ -2748,4 +2758,5 @@ if __name__ == "__main__":
                     pass  # Continue after best-effort cleanup
         except Exception:  # Ignore any logger cleanup failures
             pass  # Continue to re-raise after best-effort cleanup
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise exception to preserve exit semantics
