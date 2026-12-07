@@ -18,7 +18,9 @@ METRICS = (
 )
 
 
-def publish_fold_observations(result_path, features, metrics, ranks, supports, seed, step, extraction_seconds):
+def publish_fold_observations(
+    result_path, features, metrics, ranks, supports, seed, step, extraction_seconds, event_id=None
+):
     """Preserve existing fold outputs; no additional selector fits or predictions."""
     try:
         features = [str(name) for name in features]
@@ -53,7 +55,9 @@ def publish_fold_observations(result_path, features, metrics, ranks, supports, s
                     "support": [int(value) for value in support],
                 }
             )
-        event = uuid4().hex
+        event = event_id if event_id is not None else uuid4().hex
+        if not isinstance(event, str) or len(event) != 32 or any(ch not in "0123456789abcdef" for ch in event):
+            return False
         path = Path(result_path)
         return publish_metadata(
             path.with_name(f"{path.stem}.{event}.rfe_folds_meta.json"),
