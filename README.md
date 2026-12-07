@@ -364,12 +364,25 @@ venv/bin/python -m pytest -ra -W error
 
 The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`; `make dashboards` prepares its runtime requirements and launches Streamlit. For dashboard validation, use that environment's Python to install the test dependencies and Chromium:
 
+The local dashboard starts at `http://127.0.0.1:8517/DDoS-Detector/`. If that port is occupied, it tries the next port in sequence and prints the selected URL. The server binds only to `127.0.0.1`. Use `DASHBOARD_PORT`, `DASHBOARD_BASE_URL_PATH`, `DASHBOARD_AUTO_PORT=false`, and `DASHBOARD_MAX_PORT_ATTEMPTS` to configure launch behavior. For example:
+
+```bash
+make dashboards DASHBOARD_PORT=9000 DASHBOARD_BASE_URL_PATH=DDoS-Research
+make dashboards DASHBOARD_HEADLESS=true
+make dashboards DASHBOARD_PORT=8501 DASHBOARD_BASE_URL_PATH= DASHBOARD_AUTO_PORT=false
+```
+
+The sidebar appearance choice is stored per browser profile and origin alongside dashboard and dataset choices. A new port has a separate browser storage origin, so preferences from port 8501 or a previous fallback port must be selected again on first visit.
+The native dataframe header uses one dark blue color in both appearances because Streamlit renders that header in a canvas; table cells follow the selected appearance. The sidebar selector controls the dashboard appearance, and the native Streamlit appearance menu is hidden to avoid conflicting choices.
+
 ```bash
 python -m pip install -c requirements.txt -r requirements-dashboard.txt -r requirements-dev.txt
 python -m playwright install chromium
 ```
 
 The constraints keep shared scientific and rendering dependencies on the repository's pinned versions. Run headless, figure, table, smoke and browser checks as `python -W error -m Dashboards.headless_check`, `Dashboards.figure_check`, `Dashboards.table_check`, `Dashboards.smoke_check` and `Dashboards.browser_check --output <temporary-directory>` respectively. These checks use temporary fixtures rather than training workloads.
+
+To inspect existing experiment results in the browser without copying them, run `python -m Dashboards.browser_check --results-root Datasets --output <temporary-directory-outside-repository>`. Browser screenshots and logs contain result metadata; keep the output outside the repository.
 
 Download supported benchmark datasets:
 
