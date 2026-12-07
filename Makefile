@@ -52,7 +52,6 @@ else \
 	else \
 		ACTIVE_LOG_FILE="$(LOG_DIR)/$$(basename "$$1" .py).log"; \
 	fi; \
-	: > "$$ACTIVE_LOG_FILE"; \
 	nohup "$(PYTHON)" -u "$$@" </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1 & \
 	ACTIVE_PID=$$!; \
 	sleep 2; \

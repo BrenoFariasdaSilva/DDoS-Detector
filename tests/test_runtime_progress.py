@@ -1,6 +1,7 @@
 """Regression coverage for detached output and exact progress counts."""
 
 import io
+import os
 from datetime import datetime, timezone
 from unittest.mock import patch
 
@@ -50,6 +51,16 @@ def test_logger_has_timestamp_and_no_terminal_controls(tmp_path):
     assert "\r" not in path.read_bytes().decode() and "\x1b" not in text
     assert "2/2" in text
     assert all(line.startswith("03/12/2026 - 10h00m00s: ") for line in text.splitlines() if line)
+
+
+def test_supervised_logger_preserves_existing_diagnostics(tmp_path):
+    path = tmp_path / "run.log"
+    path.write_text("supervisor started\n", encoding="utf-8")
+    with patch.dict(os.environ, {"DDOS_DETECTOR_OOM_SUPERVISED": "1"}):
+        logger = Logger(str(path), clean=True)
+        logger.write("child started\n")
+        logger.close()
+    assert path.read_text(encoding="utf-8") == "supervisor started\nchild started\n"
 
 
 def test_recovery_eta_excludes_cached_trials():
