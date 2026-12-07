@@ -83,6 +83,11 @@ html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"],
   background: var(--ddos-sidebar) !important; color: var(--ddos-text) !important;
 }
 [data-testid="stSidebar"] {border-right: 1px solid var(--ddos-border);}
+[data-testid="stExpandSidebarButton"] [data-testid="stIconMaterial"],
+[data-testid="stCollapseSidebarButton"] [data-testid="stIconMaterial"] {
+  color: var(--ddos-text) !important;
+  -webkit-text-fill-color: var(--ddos-text) !important;
+}
 [data-testid="stApp"] :is(h1,h2,h3,h4,p,label,li),
 [data-testid="stApp"] [data-testid="stMarkdownContainer"] {
   color: var(--ddos-text);

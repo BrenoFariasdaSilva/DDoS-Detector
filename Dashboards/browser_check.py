@@ -166,6 +166,24 @@ def main():
                                         path=args.output / f"research-{mode_index:02d}-{appearance.lower()}.png",
                                         full_page=True,
                                     )
+                    dashboard = page.get_by_test_id("stSidebar").get_by_role("combobox").first
+                    dashboard.click()
+                    page.get_by_role("option", name="Overview", exact=True).click()
+                    page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(timeout=30000)
+                    for appearance, foreground in (("Light", "rgb(20, 40, 61)"), ("Dark", "rgb(241, 247, 255)")):
+                        page.get_by_test_id("stSidebar").get_by_text(appearance, exact=True).click()
+                        page.set_viewport_size({"width": 390, "height": 844})
+                        icon = page.get_by_test_id("stExpandSidebarButton").get_by_test_id("stIconMaterial")
+                        icon.wait_for(timeout=30000)
+                        page.wait_for_function(
+                            """color => getComputedStyle(document.querySelector(
+                                '[data-testid="stExpandSidebarButton"] [data-testid="stIconMaterial"]'
+                            )).color === color""",
+                            arg=foreground,
+                        )
+                        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                        page.screenshot(path=args.output / f"mobile-overview-{appearance.lower()}.png", full_page=True)
+                        page.set_viewport_size({"width": 1500, "height": 1000})
                     browser.close()
             finally:
                 server.terminate()
