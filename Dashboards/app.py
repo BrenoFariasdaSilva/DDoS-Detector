@@ -14,9 +14,12 @@ from Dashboards.profiles import PROFILES
 from Dashboards.preferences import (
     PAGE_KEY,
     DATASET_KEY,
+    APPEARANCE_KEY,
     workspace_preferences,
     mark_workspace_changed,
+    mark_appearance_changed,
 )
+from Dashboards.theme import theme_css
 from Dashboards.sections import artifact_section
 from Dashboards.table_view import interactive_table
 from Dashboards.research.workspace import research_workspace
@@ -48,10 +51,8 @@ def main() -> None:
     """Render the currently selected dashboard."""
     root = Path(os.environ.get("DDOS_RESULTS_ROOT", "./Datasets")).expanduser().resolve()
 
-    st.title("DDoS-Detector — Experiment Analytics")
-    st.caption("Read-only scientific experiment results")
-
     if not root.is_dir():
+        st.html(theme_css("System"))
         st.error("Configured results directory does not exist.")
         return
 
@@ -66,6 +67,7 @@ def main() -> None:
             os.environ.get("DDOS_MEMORY_WATCH_ROOT", "./Logs/Memory_Watch"),
         )
     except (OSError, ValueError) as error:
+        st.html(theme_css("System"))
         st.error(str(error))
         return
 
@@ -87,17 +89,35 @@ def main() -> None:
     try:
         settings = load_config()
     except (OSError, ValueError) as error:
+        st.html(theme_css("System"))
         st.error(f"Invalid dashboard configuration: {error}")
         return
     pages = [name for name in pages if name not in settings.hidden_pages]
     if not pages:
+        st.html(theme_css("System"))
         st.error("No dashboard pages enabled.")
         return
     datasets = ["All datasets", *sorted({item.dataset for item in inventory.artifacts})]
     with st.sidebar:
         workspace_preferences(pages, datasets)
+        st.segmented_control(
+            "Appearance",
+            ("System", "Light", "Dark"),
+            key=APPEARANCE_KEY,
+            on_change=mark_appearance_changed,
+        )
+    st.html(theme_css(st.session_state[APPEARANCE_KEY]))
+    if st.session_state.get(PAGE_KEY) == "Overview":
+        st.html(
+            '<div class="ddos-hero"><div class="ddos-eyebrow">Scientific research workspace</div>'
+            '<h1>DDoS-Detector — Experiment Analytics</h1>'
+            '<p>Explore experiment results, compare models, and inspect feature selection, '
+            'optimization, and synthetic-data analyses.</p></div>'
+        )
+    else:
+        st.title("DDoS-Detector — Experiment Analytics")
+        st.caption("Read-only scientific experiment results")
     page = st.sidebar.selectbox("Dashboard", pages, key=PAGE_KEY, on_change=mark_workspace_changed)
-    st.sidebar.caption("Appearance: choose System, Light, or Dark in the top-right menu.")
     st.session_state["research_plot_rows"] = settings.max_plot_rows
 
     dataset = st.sidebar.selectbox("Dataset scope", datasets, key=DATASET_KEY, on_change=mark_workspace_changed)
