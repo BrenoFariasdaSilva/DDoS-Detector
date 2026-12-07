@@ -26,10 +26,14 @@ def _bootstrap():
 def test_wgangp_oom_gate_uses_existing_recovery_switches(tmp_path):
     _, _, allowed = _bootstrap()
     assert allowed({}, ["--mode", "train"])
-    assert not allowed({}, [])
-    assert not allowed({}, ["--mode", "gen"])
+    assert allowed({}, [])
+    assert allowed({}, ["--mode", "gen"])
     assert not allowed({}, ["--mode", "train", "--from_scratch"])
     assert not allowed({"wgangp": {"from_scratch": True}}, ["--mode", "train"])
+    assert allowed({"wgangp": {"from_scratch": True}}, ["--mode", "gen"])
+    assert not allowed({"generation": {"resume_unique_generation": False}}, ["--mode", "gen"])
+    assert not allowed({}, ["--mode", "both", "--no-resume-unique-generation"])
+    assert allowed({"generation": {"resume_unique_generation": False}}, ["--mode", "gen", "--resume-unique-generation"])
     assert not allowed({}, ["--config", str(tmp_path / "missing.yaml")])
 
 
@@ -37,7 +41,7 @@ def test_wgangp_bootstrap_uses_example_config_fallback(tmp_path, monkeypatch):
     script_path, branch, _ = _bootstrap()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", [str(script_path)])
-    (tmp_path / "config.yaml.example").write_text("wgangp:\n  mode: train\n  from_scratch: true\n", encoding="utf-8")
+    (tmp_path / "config.yaml.example").write_text("generation:\n  resume_unique_generation: false\n", encoding="utf-8")
     with patch("utils.oom_supervisor.capture_execution_context", side_effect=AssertionError("supervised")):
         exec(
             compile(ast.Module(body=[branch], type_ignores=[]), str(script_path), "exec"),

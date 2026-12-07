@@ -78,16 +78,30 @@ if __name__ == "__main__":
         parser.add_argument("--config")
         parser.add_argument("--mode", choices=("train", "gen", "both"))
         parser.add_argument("--from_scratch", action="store_true")
+        parser.add_argument(
+            "--resume-unique-generation",
+            dest="resume_unique_generation",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+        )
         parsed, _ = parser.parse_known_args(arguments)
         if parsed.config and not Path(parsed.config).is_file():
             return False
         wgangp_config = config.get("wgangp", {})
-        if not isinstance(wgangp_config, dict):
+        generation = config.get("generation", {})
+        if not isinstance(wgangp_config, dict) or not isinstance(generation, dict):
             return False
         mode = parsed.mode or wgangp_config.get("mode", "both")
-        if mode != "train":
+        if mode not in {"train", "gen", "both"}:
             return False
-        return not parsed.from_scratch and not wgangp_config.get("from_scratch", False)
+        if mode in {"train", "both"} and (parsed.from_scratch or wgangp_config.get("from_scratch", False)):
+            return False
+        resume_generation = (
+            parsed.resume_unique_generation
+            if parsed.resume_unique_generation is not None
+            else generation.get("resume_unique_generation", True)
+        )
+        return mode == "train" or resume_generation is True
 
     try:
         maybe_supervise(
