@@ -1,5 +1,6 @@
 """Exercise the lightweight supervisor with isolated child processes."""
 
+import json
 import os
 import signal
 import subprocess
@@ -24,7 +25,7 @@ from utils.oom_supervisor import (
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='POSIX process-group supervision only')
 
 
-def test_supervisor_retries_only_the_failed_child(tmp_path):
+def test_supervisor_retries_only_the_failed_child(tmp_path, capsys):
     script = tmp_path / 'worker script.py'
     script.write_text(
         'import os, pathlib, sys\n'
@@ -39,6 +40,22 @@ def test_supervisor_retries_only_the_failed_child(tmp_path):
     policy = RestartPolicy(max_restart_attempts=2, restart_delay_seconds=0)
     assert supervise([sys.executable, str(script), str(output)], str(tmp_path), policy) == 0
     assert output.read_text() == '0\n1\n'
+    events = [
+        json.loads(line.removeprefix('[OOM RECOVERY] '))
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith('[OOM RECOVERY] {')
+    ]
+    assert [event['event'] for event in events] == [
+        'started',
+        'confirmed_oom',
+        'restart_scheduled',
+        'restart_started',
+        'recovered',
+    ]
+    assert events[1]['evidence'] == 'typed_allocation_failure'
+    assert events[1]['exit_status'] == 86
+    assert events[2]['next_attempt'] == 1
+    assert len({event['execution_id'] for event in events}) == 1
 
 
 def test_supervisor_stops_at_limit_without_repeating_unrelated_failures(tmp_path):
@@ -288,7 +305,7 @@ def test_sigterm_interrupts_backoff_without_restarting(tmp_path):
             controller.wait()
 
 
-def test_signal_during_cleanup_preserves_cleanup_and_cancel_status(tmp_path):
+def test_signal_during_cleanup_preserves_cleanup_and_cancel_status(tmp_path, capsys):
     def cancel_during_cleanup(_child):
         os.kill(os.getpid(), signal.SIGTERM)
 
@@ -296,6 +313,14 @@ def test_signal_during_cleanup_preserves_cleanup_and_cancel_status(tmp_path):
         status = supervise([sys.executable, '-c', 'pass'], str(tmp_path), RestartPolicy())
     assert status == 143
     cleanup.assert_called_once()
+    events = [
+        json.loads(line.removeprefix('[OOM RECOVERY] '))['event']
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith('[OOM RECOVERY] {')
+    ]
+    assert events[-1] == 'cancelled'
+    assert 'completed' not in events
+    assert 'recovered' not in events
 
 
 @pytest.mark.parametrize('status', [0, 7])

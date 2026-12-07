@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import signal
@@ -125,7 +126,9 @@ def maybe_supervise(
     context = capture_execution_context(script_path)
     if not context.get('ok'):
         raise ValueError(str(context.get('reason')))
-    raise SystemExit(supervise(context['argv'], context['cwd'], policy, launch_allowed=launch_allowed))
+    raise SystemExit(
+        supervise(context['argv'], context['cwd'], policy, launch_allowed=launch_allowed, script_name=script_name)
+    )
 
 
 def _terminate_child_group(child: subprocess.Popen) -> None:
@@ -164,8 +167,41 @@ def _terminate_child_group(child: subprocess.Popen) -> None:
         child.wait()
 
 
+def _memory_diagnostics(paths: object) -> dict[str, object]:
+    """Capture bounded Linux memory counters without retaining process secrets."""
+    result: dict[str, object] = {}
+    try:
+        values = {}
+        for line in Path('/proc/meminfo').read_text(encoding='ascii').splitlines():
+            name, _, value = line.partition(':')
+            if name in {'MemAvailable', 'SwapFree', 'SwapTotal'}:
+                values[name] = value.strip()
+        if values:
+            result['host'] = values
+    except OSError:
+        pass
+    if isinstance(paths, dict):
+        cgroups = {}
+        for directory in paths:
+            values = {}
+            for name in ('memory.current', 'memory.max', 'memory.swap.current', 'memory.swap.max'):
+                try:
+                    values[name] = (Path(directory) / name).read_text(encoding='ascii').strip()
+                except OSError:
+                    continue
+            if values:
+                cgroups[directory] = values
+        if cgroups:
+            result['cgroup'] = cgroups
+    return result
+
+
 def supervise(
-    argv: list[str], cwd: str, policy: RestartPolicy, launch_allowed: Callable[[], bool] | None = None
+    argv: list[str],
+    cwd: str,
+    policy: RestartPolicy,
+    launch_allowed: Callable[[], bool] | None = None,
+    script_name: str | None = None,
 ) -> int:
     """Run one lightweight supervisor with bounded retries and exact argv replay."""
     if not argv or not os.path.isdir(cwd):
@@ -183,6 +219,18 @@ def supervise(
     marker = Path(marker_directory.name) / 'confirmed'
     previous_sigterm = signal.getsignal(signal.SIGTERM)
     previous_sigint = signal.getsignal(signal.SIGINT)
+    script = script_name or Path(argv[1] if len(argv) > 1 else argv[0]).stem
+
+    def report(event: str, **fields: object) -> None:
+        payload = {
+            'event': event,
+            'script': script,
+            'execution_id': execution_id,
+            'attempt': attempts,
+            'max_attempts': policy.max_restart_attempts,
+            **fields,
+        }
+        print('[OOM RECOVERY] ' + json.dumps(payload, sort_keys=True, default=str), file=sys.stderr, flush=True)
 
     def cancel(signum: int, _frame: object) -> None:
         nonlocal cancel_status
@@ -207,7 +255,7 @@ def supervise(
             if cancel_status:
                 raise _Cancelled
             if launch_allowed is not None and not launch_allowed():
-                print('[OOM RECOVERY] Configuration changed; refusing to launch', file=sys.stderr, flush=True)
+                report('launch_refused', reason='configuration_or_script_changed')
                 return 78
             marker.unlink(missing_ok=True)
             baseline = capture_oom_baseline()
@@ -220,31 +268,56 @@ def supervise(
             critical = True
             try:
                 child = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=os.name != 'nt')
+            except OSError as error:
+                report('restart_failed' if attempts else 'launch_failed', reason=str(error))
+                raise
             finally:
                 critical = False
+            report('started' if attempts == 0 else 'restart_started', child_pid=child.pid)
             if cancel_status:
                 raise _Cancelled
             status = child.wait()
             if status == 0:
+                completed_pid = child.pid
                 release_child()
+                if cancel_status:
+                    report('cancelled', exit_status=cancel_status)
+                    return cancel_status
+                report('completed' if attempts == 0 else 'recovered', child_pid=completed_pid)
                 return cancel_status or 0
             memory_oom = status == MEMORY_ERROR_EXIT and marker.exists() and marker.read_bytes() == b'oom'
-            confirmed = memory_oom or (status == -signal.SIGKILL and oom_kill_delta(baseline)['confirmed'])
+            cgroup_evidence = oom_kill_delta(baseline) if status == -signal.SIGKILL else {}
+            confirmed = memory_oom or bool(cgroup_evidence.get('confirmed'))
+            evidence = 'typed_allocation_failure' if memory_oom else 'cgroup_oom_kill' if confirmed else 'none'
+            report(
+                'confirmed_oom' if confirmed else 'unrecoverable_failure',
+                child_pid=child.pid,
+                exit_status=status,
+                termination_signal=-status if status < 0 else None,
+                evidence=evidence,
+                cgroup_oom=cgroup_evidence,
+                memory=_memory_diagnostics(baseline),
+            )
             if not confirmed:
                 release_child()
+                if cancel_status:
+                    report('cancelled', exit_status=cancel_status)
+                    return cancel_status
                 return cancel_status or (status if status > 0 else 128 - status)
             release_child()  # The old group must never be targeted during backoff.
             if cancel_status:
                 raise _Cancelled
             attempt = next_restart_attempt(str(attempts), policy.max_restart_attempts)
             if attempt is None:
-                print('[OOM RECOVERY] Retry limit exhausted', file=sys.stderr, flush=True)
+                report('retry_exhausted', exit_status=status)
                 return status if status > 0 else 128 - status
-            print(f'[OOM RECOVERY] Restart {attempt}/{policy.max_restart_attempts}', file=sys.stderr, flush=True)
-            time.sleep(policy.delay_for(attempt))
+            delay = policy.delay_for(attempt)
+            report('restart_scheduled', next_attempt=attempt, delay_seconds=delay)
+            time.sleep(delay)
             attempts = attempt
     except (KeyboardInterrupt, _Cancelled) as exc:
         release_child()
+        report('cancelled', exit_status=cancel_status or 130)
         return cancel_status or (130 if isinstance(exc, KeyboardInterrupt) else 143)
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
