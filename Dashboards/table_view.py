@@ -69,6 +69,7 @@ def interactive_table(
     by the calling view and are never changed by this function.
     """
     import streamlit as st
+    from Dashboards.theme import THEMES
 
     data = table_columns(frame)
     columns = list(data.columns)
@@ -157,9 +158,14 @@ def interactive_table(
         page_frame = matched.loc[:, visible].iloc[(page - 1) * size : page * size]
         # Recreate grid when query/page/visibility changes so client-only sorting
         # cannot silently override a newly requested global order.
-        grid_signature = repr((signature, page, visible)).encode("utf-8")
+        appearance = st.session_state.get("resolved_theme", "light")
+        grid_signature = repr((signature, page, visible, appearance)).encode("utf-8")
         grid_key = prefix + "grid-" + hashlib.sha256(grid_signature).hexdigest()
-        st.dataframe(page_frame, width="stretch", hide_index=True, key=grid_key)
+        colors = THEMES[appearance]
+        styled = page_frame.style.set_properties(
+            **{"background-color": colors.surface, "color": colors.text}  # type: ignore[arg-type]
+        )
+        st.dataframe(styled, width="stretch", hide_index=True, key=grid_key)
     st.caption(
         "Click grid column headers to sort the current page; use Sort entire table by "
         "to sort across pages. Native grid-only sorting and menu changes are not "
