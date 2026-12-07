@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from Dashboards.theme import plotly_chart
 
 
 @dataclass(frozen=True)
@@ -354,6 +355,7 @@ def render_producer_charts(
     frame: pd.DataFrame,
     numeric: dict[str, pd.Series],
     producer: str,
+    key: str,
 ) -> None:
     """Render schema-aware observations without pooling artifacts."""
     choices = available_charts(
@@ -371,7 +373,7 @@ def render_producer_charts(
         "Research visualization",
         choices,
         format_func=lambda item: item.title,
-        key="producer-specific-chart",
+        key=f"producer-specific-chart:{key}",
     )
 
     data = frame.head(5000).copy()
@@ -399,7 +401,7 @@ def render_producer_charts(
         title=spec.title,
     )
 
-    st.plotly_chart(
+    plotly_chart(
         figure,
         width="stretch",
         key="producer-specific-plot",

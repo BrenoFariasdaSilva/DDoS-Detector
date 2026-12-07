@@ -280,7 +280,10 @@ clean:
 # Independent experiment results dashboard.
 DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-dashboard
 DASHBOARD_RESULTS_ROOT ?= $(CURDIR)/Datasets
-DASHBOARD_PORT ?= 8501
+DASHBOARD_PORT ?= 8517
+DASHBOARD_BASE_URL_PATH ?= DDoS-Detector
+DASHBOARD_AUTO_PORT ?= true
+DASHBOARD_MAX_PORT_ATTEMPTS ?= 100
 DASHBOARD_HEADLESS ?= false
 DASHBOARD_FILE_WATCHER ?= poll
 
@@ -295,10 +298,14 @@ dashboard-dependencies:
 
 dashboards: export DDOS_RESULTS_ROOT := $(DASHBOARD_RESULTS_ROOT)
 dashboards: export PYTHONPATH := $(CURDIR)
+dashboards: export DASHBOARD_PORT := $(DASHBOARD_PORT)
+dashboards: export DASHBOARD_BASE_URL_PATH := $(DASHBOARD_BASE_URL_PATH)
+dashboards: export DASHBOARD_AUTO_PORT := $(DASHBOARD_AUTO_PORT)
+dashboards: export DASHBOARD_MAX_PORT_ATTEMPTS := $(DASHBOARD_MAX_PORT_ATTEMPTS)
+dashboards: export DASHBOARD_HEADLESS := $(DASHBOARD_HEADLESS)
+dashboards: export DASHBOARD_FILE_WATCHER := $(DASHBOARD_FILE_WATCHER)
 dashboards: dashboard-dependencies
-	@echo "Starting DDoS-Detector Results Dashboard..."
-	@echo "URL: http://127.0.0.1:$(DASHBOARD_PORT)"
-	@"$(DASHBOARD_PYTHON)" -m streamlit run Dashboards/app.py --server.address=127.0.0.1 --server.port=$(DASHBOARD_PORT) --server.headless=$(DASHBOARD_HEADLESS) --server.showEmailPrompt=false --browser.serverAddress=127.0.0.1 --browser.serverPort=$(DASHBOARD_PORT) --browser.gatherUsageStats=false --logger.hideWelcomeMessage=true --server.fileWatcherType=$(DASHBOARD_FILE_WATCHER)
+	@"$(DASHBOARD_PYTHON)" -m Dashboards.launcher
 
 # Backward-compatible launcher alias.
 dashboard: dashboards

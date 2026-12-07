@@ -12,6 +12,7 @@ from Dashboards.research.contracts import Analysis
 from Dashboards.research.exports import figure_bytes, latex_table, publication_bundle
 from Dashboards.research.pagination import plot_sample
 from Dashboards.table_view import interactive_table
+from Dashboards.theme import plotly_chart
 
 
 def render_analyses(analyses: list[Analysis], key: str) -> None:
@@ -98,7 +99,7 @@ def render_analyses(analyses: list[Analysis], key: str) -> None:
                 **errors,
             )
         if figure is not None:
-            st.plotly_chart(figure, theme="streamlit", width="stretch", key=f"plot-{key}")
+            plotly_chart(figure, width="stretch", key=f"plot-{key}")
             with st.expander("Publication figure export"):
                 format_name = st.selectbox("Figure format", ["png", "svg", "pdf"], key=f"format-{key}")
                 if st.button("Prepare static figure", key=f"prepare-{key}"):

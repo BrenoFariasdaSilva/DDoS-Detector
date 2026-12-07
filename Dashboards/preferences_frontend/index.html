@@ -7,6 +7,7 @@
     "use strict";
     const key = "ddos-detector:workspace:v1";
     const origin = window.location.origin;
+    const system = matchMedia("(prefers-color-scheme: dark)");
     const send = (type, fields) => window.parent.postMessage(
         {isStreamlitMessage: true, type, ...fields}, origin);
     let restored = false;
@@ -19,15 +20,21 @@
             let preferences = {};
             try { preferences = JSON.parse(localStorage.getItem(key) || "{}"); }
             catch (_) { /* Storage is optional. */ }
-            send("streamlit:setComponentValue", {value: {kind: "restore", preferences}, dataType: "json"});
+            send("streamlit:setComponentValue", {value: {
+                kind: "restore", preferences,
+                resolved_theme: system.matches ? "dark" : "light"
+            }, dataType: "json"});
         } else if (args.mode === "write") {
-            const {workspace_page, workspace_dataset} = args.preferences || {};
+            const {workspace_page, workspace_dataset, appearance} = args.preferences || {};
             if (typeof workspace_page === "string" && typeof workspace_dataset === "string") {
-                try { localStorage.setItem(key, JSON.stringify({workspace_page, workspace_dataset})); }
+                try { localStorage.setItem(key, JSON.stringify({workspace_page, workspace_dataset, appearance})); }
                 catch (_) { /* Storage is optional. */ }
             }
         }
     });
+    system.addEventListener("change", () => send("streamlit:setComponentValue", {value: {
+        kind: "system", resolved_theme: system.matches ? "dark" : "light"
+    }, dataType: "json"}));
     send("streamlit:componentReady", {apiVersion: 1});
     send("streamlit:setFrameHeight", {height: 0});
 })();
