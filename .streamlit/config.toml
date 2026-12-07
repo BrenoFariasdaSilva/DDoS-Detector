@@ -1,0 +1,5 @@
+[theme]
+# Streamlit paints dataframe headers in a native canvas, outside app CSS.
+# This shared palette color remains legible in both browser-local appearances.
+dataframeHeaderBackgroundColor = "#304A63"
+dataframeHeaderTextColor = "#F1F7FF"
