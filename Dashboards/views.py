@@ -20,6 +20,7 @@ from Dashboards.research.render import render_analyses
 from Dashboards.sqlite_reader import read_fitness
 from Dashboards.table_cache import cached_table
 from Dashboards.table_view import interactive_table
+from Dashboards.theme import plotly_chart
 from Dashboards.readers import (
     json_records,
     read_bytes,
@@ -74,7 +75,7 @@ def overview(artifacts: list[Artifact], *, key="overview") -> None:
     left, right = st.columns(2)
 
     with left:
-        st.plotly_chart(
+        plotly_chart(
             px.bar(
                 by_producer,
                 x="producer",
@@ -85,7 +86,7 @@ def overview(artifacts: list[Artifact], *, key="overview") -> None:
         )
 
     with right:
-        st.plotly_chart(
+        plotly_chart(
             px.bar(
                 by_producer,
                 x="producer",
@@ -117,13 +118,13 @@ def converter_view(artifacts: list[Artifact], *, key="converter") -> None:
     left, right = st.columns(2)
 
     with left:
-        st.plotly_chart(
+        plotly_chart(
             px.bar(summary, x="format", y="files", title="File formats"),
             width="stretch",
         )
 
     with right:
-        st.plotly_chart(
+        plotly_chart(
             px.bar(
                 summary,
                 x="format",
@@ -185,7 +186,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
         return
 
     numeric = numeric_series(frame)
-    render_producer_charts(frame, numeric, producer)
+    render_producer_charts(frame, numeric, producer, key)
 
     if numeric:
         preferred = [name for name in profile.metrics if name in numeric]
@@ -223,7 +224,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
         left, right = st.columns(2)
 
         with left:
-            st.plotly_chart(
+            plotly_chart(
                 px.histogram(
                     plot,
                     x=metric,
@@ -233,7 +234,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
             )
 
         with right:
-            st.plotly_chart(
+            plotly_chart(
                 px.box(
                     plot,
                     y=metric,
@@ -263,7 +264,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
                 )
             )
 
-            st.plotly_chart(
+            plotly_chart(
                 px.bar(
                     grouped,
                     x=group,
@@ -293,7 +294,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
                 [name for name in choices if name != metric],
             )
 
-            st.plotly_chart(
+            plotly_chart(
                 px.scatter(
                     plot,
                     x=second,
@@ -303,7 +304,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
                 width="stretch",
             )
 
-            st.plotly_chart(
+            plotly_chart(
                 px.scatter(
                     plot,
                     x=metric,
@@ -332,7 +333,7 @@ def table_dashboard(frame: pd.DataFrame, producer: str, *, key: str, filtered=Fa
             st.subheader("Ordered observations")
             x_axis = st.selectbox("Order by", ordering)
 
-            st.plotly_chart(
+            plotly_chart(
                 px.scatter(
                     plot,
                     x=x_axis,
