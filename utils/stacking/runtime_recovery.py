@@ -48,17 +48,19 @@ class RuntimeRecoveryRuntime(Protocol):
     hashlib: Any
     mark_feature_process_runtime_skip: Callable[..., Any]
     normalize_plan_augmentation_ratio: Any
+    next_restart_attempt: Any
     oom_kill_delta: Any
     os: Any
     parse_skip_command: Any
     platform: Any
     psutil: Any
     resolve_runtime_skip_command_target: Callable[..., Any]
+    resolve_restart_policy: Any
     schedule_detached_restart: Any
     send_telegram_message: Any
     signal: Any
     traceback: Any
-    transform_command_with_skip_rule: Any
+    transform_argv_with_skip_rule: Any
 
 
 def describe_process_exit_signal(
@@ -424,12 +426,15 @@ def schedule_oom_restart_if_needed(
     :return: OOM restart decision metadata.
     """
 
-    config = (
-        process_payload.get("config", {}) if isinstance(process_payload, dict) else {}
-    )  # Read runtime config from coordinator payload.
-    enabled = (
-        bool(config.get("stacking", {}).get("auto_restart_on_oom", True)) if isinstance(config, dict) else True
-    )  # Resolve config toggle.
+    config = process_payload.get("config", {}) if isinstance(process_payload, dict) else {}
+    config = config if isinstance(config, dict) else {}
+    try:
+        policy = _runtime.resolve_restart_policy(config, "stacking")
+        policy_error = None
+    except ValueError as exc:
+        policy = None
+        policy_error = str(exc)
+    enabled = bool(policy and policy.enabled)
     decision: dict[str, object] = {
         "confirmed_oom": "No",
         "generated_skip_rule": "unavailable",
@@ -447,7 +452,9 @@ def schedule_oom_restart_if_needed(
     }  # Start complete decision payload.
     exitcode = failure.get("exitcode")  # Read exact process exit code.
     signal_name = failure.get("signal_name")  # Read resolved signal name.
-    if not enabled:  # Respect disabled auto-restart setting.
+    if policy_error:
+        decision["restart_reason"] = policy_error
+    elif not enabled:  # Respect disabled auto-restart setting.
         decision["restart_reason"] = "automatic OOM restart disabled"  # Store no-restart reason.
     elif _runtime.OOM_RESTART_SCHEDULED:  # Prevent duplicate scheduling from repeated failure paths.
         decision["restart_reason"] = "restart already scheduled by this coordinator"  # Store no-restart reason.
@@ -492,13 +499,19 @@ def schedule_oom_restart_if_needed(
                     else {"ok": False, "reason": "launch command not captured"}
                 )  # Read pre-worker command recovery.
                 decision["command_source"] = command_result.get("source")  # Store command source.
-                if not command_result.get("ok"):  # Abort when no exact command is available.
+                restart_argv = command_result.get("argv")
+                restart_cwd = command_result.get("cwd")
+                if (
+                    not command_result.get("ok")
+                    or not isinstance(restart_argv, list)
+                    or not isinstance(restart_cwd, str)
+                ):  # Abort when no exact execution context is available.
                     decision["restart_reason"] = (
                         command_result.get("reason") or "launch command unavailable"
                     )  # Store command failure reason.
                 else:  # Transform recovered command.
-                    transform = _runtime.transform_command_with_skip_rule(
-                        str(command_result["command"]),
+                    transform = _runtime.transform_argv_with_skip_rule(
+                        list(restart_argv),
                         generated_rule,
                         (
                             list(config.get("stacking", {}).get("skip_combinations", []))
@@ -517,26 +530,27 @@ def schedule_oom_restart_if_needed(
                     if not transform.get("ok"):  # Abort unsafe or duplicate transformation.
                         decision["restart_reason"] = transform.get("reason")  # Store transform reason.
                     else:  # Schedule detached restart.
-                        repository_root = str(
-                            _runtime.Path(_runtime.__file__).resolve().parent
-                        )  # Resolve repository root from this script.
-                        attempt = (
-                            int(_runtime.os.environ.get(_runtime.AUTO_RESTART_ATTEMPT_ENV, "0") or "0") + 1
-                        )  # Increment restart attempt count.
-                        print(
-                            f"[OOM RESTART COMMAND ORIGINAL] {command_result['command']}"
-                        )  # Log original exact command locally once.
-                        print(
-                            f"[OOM RESTART COMMAND UPDATED] {transform['updated_command']}"
-                        )  # Log transformed exact command locally once.
-                        scheduled = _runtime.schedule_detached_restart(
-                            str(transform["updated_command"]), repository_root, attempt
-                        )  # Launch detached waiter.
-                        _runtime.OOM_RESTART_SCHEDULED = True  # Prevent duplicate scheduling by this coordinator.
-                        decision["restart_scheduled"] = "Yes"  # Report successful scheduling.
-                        decision["restart_reason"] = "scheduled"  # Store successful reason.
-                        decision["restart_attempt"] = scheduled.get("attempt")  # Store attempt number.
-                        decision["launcher_pid"] = scheduled.get("pid")  # Store detached launcher PID.
+                        assert policy is not None
+                        try:
+                            attempt = _runtime.next_restart_attempt(
+                                _runtime.os.environ.get(_runtime.AUTO_RESTART_ATTEMPT_ENV), policy.max_restart_attempts
+                            )
+                        except ValueError as exc:
+                            decision["restart_reason"] = str(exc)
+                        else:
+                            if attempt is None:
+                                decision["restart_reason"] = "maximum OOM restart attempts exhausted"
+                            else:
+                                scheduled = _runtime.schedule_detached_restart(
+                                    list(transform["updated_argv"]), restart_cwd, attempt, policy.delay_for(attempt)
+                                )  # Launch detached waiter.
+                                _runtime.OOM_RESTART_SCHEDULED = (
+                                    True  # Prevent duplicate scheduling by this coordinator.
+                                )
+                                decision["restart_scheduled"] = "Yes"  # Report successful scheduling.
+                                decision["restart_reason"] = "scheduled"  # Store successful reason.
+                                decision["restart_attempt"] = scheduled.get("attempt")  # Store attempt number.
+                                decision["launcher_pid"] = scheduled.get("pid")  # Store detached launcher PID.
     decision["updated_skip_count"] = (
         decision["updated_skip_count"]
         if decision["updated_skip_count"] is not None

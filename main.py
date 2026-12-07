@@ -71,13 +71,30 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "main")
+
 
 from utils import notification_context
 from utils import dataframe_reporting
 from utils import runtime_logging
+from utils.atomic_file import atomic_write
+from utils.oom_artifact import (
+    bundle_completed_matches,
+    completion_path,
+    file_sha256,
+    output_lock,
+    publish_bundle_completion,
+)
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import arff as liac_arff  # For loading ARFF files
 import argparse  # For parsing runtime process-name overrides
 import atexit  # For registering a function to run at exit
+from contextlib import nullcontext
 from utils import runtime_timing
 from utils import run_metadata
 from utils import dataset_paths
@@ -87,6 +104,8 @@ from utils.table_images import (
     render_table_image,
 )  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
+import hashlib
+import json
 import lightgbm as lgb  # For LightGBM model
 import numpy as np  # For numerical operations
 import os  # For running a command in the terminal
@@ -155,8 +174,13 @@ TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegr
 
 # Logger Setup:
 logger = Logger(
-    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+    f"./Logs/{Path(__file__).stem}.log",
+    clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+    timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
 )  # Create a Logger instance
+MAIN_INPUT_FILES: tuple[str, ...] = ()
+MAIN_INPUT_IDENTITY: str | None = None
+MAIN_LABEL_COLUMN: str | None = None
 runtime_logging.redirect_streams(logger, sys)
 
 # Constants
@@ -1090,10 +1114,19 @@ def export_dataframe_image(styled_df, output_path):
     :return: None
     """
     import os  # Local import to keep top-level imports minimal
+    from PIL import Image
 
     try:
         out_path = dataframe_reporting.prepare_output_path(output_path, check_writable=True, filesystem=os)
-        render_table_image(styled_df, out_path)
+
+        def verify_image(staged):
+            with Image.open(staged) as image:
+                image.verify()
+
+        def render(staged):
+            render_table_image(styled_df, staged)
+
+        atomic_write(out_path, render, validator=verify_image)
         return
     except Exception as e:
         print(str(e))
@@ -1119,7 +1152,7 @@ def generate_table_image_from_dataframe(df, csv_path):
         raise
 
 
-def generate_csv_and_image(df, csv_path, is_visualizable=True, **to_csv_kwargs):
+def generate_csv_and_image(df, csv_path, is_visualizable=True, image_artifacts=None, **to_csv_kwargs):
     """
     Save DataFrame to CSV and optionally generate a zebra-striped PNG image beside it.
 
@@ -1131,15 +1164,30 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, **to_csv_kwargs):
     """
     try:
         df = run_metadata.annotate_hardware(df)
-        df.to_csv(csv_path, **to_csv_kwargs)  # Save DataFrame to CSV with original kwargs
+        atomic_write(csv_path, lambda staged: df.to_csv(staged, **to_csv_kwargs))  # Publish only a complete CSV
+        if image_artifacts is not None and is_visualizable and len(df) > 100:
+            if Path(csv_path).with_suffix(".png").exists():
+                image_artifacts.append(None)  # Retain the old image without certifying it as current.
+
+        def render_image():
+            image_path = Path(csv_path).with_suffix(".png")
+            generate_table_image_from_dataframe(df, csv_path)
+            if image_artifacts is not None:
+                image_artifacts.append(image_path)
+
+        def warn_image(error):
+            if image_artifacts is not None:
+                image_artifacts.append(None)
+            print(
+                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}:"
+                f" {error}{Style.RESET_ALL}"
+            )
+
         dataframe_reporting.maybe_render(
             df,
             is_visualizable,
-            lambda: generate_table_image_from_dataframe(df, csv_path),
-            lambda error: print(
-                f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {Path(csv_path).name}:"
-                f" {error}{Style.RESET_ALL}"
-            ),
+            render_image,
+            warn_image,
         )
         return csv_path  # Return CSV path
     except Exception as e:
@@ -1148,7 +1196,7 @@ def generate_csv_and_image(df, csv_path, is_visualizable=True, **to_csv_kwargs):
         raise
 
 
-def save_results(report, metrics_df, results_dir, index, model_name, feat_extraction_method=""):
+def save_results(report, metrics_df, results_dir, index, model_name, feat_extraction_method="", image_artifacts=None):
     """
     Saves the classification report and extended metrics to disk.
 
@@ -1177,11 +1225,17 @@ def save_results(report, metrics_df, results_dir, index, model_name, feat_extrac
             pd.DataFrame(report).transpose(),
             f"{filename_base}-Classification_report.csv",
             is_visualizable=True,
+            image_artifacts=image_artifacts,
             float_format="%.4f",
             index_label="Class",
         )  # Save classification report and generate PNG
         generate_csv_and_image(
-            metrics_df, f"{filename_base}-Extended_metrics.csv", is_visualizable=True, index=False, float_format="%.2f"
+            metrics_df,
+            f"{filename_base}-Extended_metrics.csv",
+            is_visualizable=True,
+            image_artifacts=image_artifacts,
+            index=False,
+            float_format="%.2f",
         )  # Save extended confusion matrix and generate PNG
     except Exception as e:
         print(str(e))
@@ -1481,6 +1535,7 @@ def train_evaluate_and_build_metrics(
     dataset_name,
     selected_features,
     return_metrics_only,
+    image_artifacts=None,
 ):
     """
     Train a model, evaluate it, optionally save results, and build the metrics dictionary.
@@ -1516,7 +1571,13 @@ def train_evaluate_and_build_metrics(
 
         if not return_metrics_only:  # Only save results to disk when full evaluation mode is active
             save_results(
-                report, metrics_df, results_dir, index, name, feat_extraction_method=feat_extraction_method
+                report,
+                metrics_df,
+                results_dir,
+                index,
+                name,
+                feat_extraction_method=feat_extraction_method,
+                image_artifacts=image_artifacts,
             )  # Persist classification report and extended metrics as CSV files
 
         avg_row = metrics_df.iloc[-1]  # Retrieve the aggregate metrics row (last row of metrics DataFrame)
@@ -1542,6 +1603,49 @@ def train_evaluate_and_build_metrics(
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+
+
+def _main_source_identity(paths):
+    """Bind a classifier run to the exact script and input file bytes."""
+    sources = []
+    for filename in paths:
+        path = Path(filename).expanduser().resolve()
+        sources.append((str(path), file_sha256(path) if path.is_file() else None))
+    payload = {"script": file_sha256(Path(__file__).resolve()), "sources": sources, "sample_size": SAMPLE_SIZE}
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _main_model_recovery(results_dir, index, name, suffix, model, selected_features, use_cv, metrics_only):
+    """Return an exact model identity and the files needed to prove completion."""
+    if os.environ.get(SUPERVISED_ENV) != "1" or MAIN_INPUT_IDENTITY is None:
+        return None, None, []
+    clean_name = name.replace(" ", "_").replace("(", "").replace(")", "")
+    stem = Path(results_dir) / f"{index:02d}-{clean_name}{suffix}"
+    mode = "cv" if use_cv else "baseline" if metrics_only else "evaluation"
+    record = Path(f"{stem}-{mode}-oom-metrics.json")
+    payload = {
+        "source": MAIN_INPUT_IDENTITY,
+        "model": type(model).__module__ + "." + type(model).__qualname__,
+        "parameters": model.get_params(deep=True),
+        "selected_features": selected_features,
+        "label_column": MAIN_LABEL_COLUMN,
+        "mode": mode,
+        "record": str(record.resolve()),
+    }
+    identity = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+    outputs = (
+        [Path(f"{stem}-Classification_report.csv"), Path(f"{stem}-Extended_metrics.csv")]
+        if mode == "evaluation"
+        else []
+    )
+    return record, identity, outputs
+
+
+def _main_json_value(value):
+    """Keep recovered numeric metrics numeric without silently stringifying them."""
+    if isinstance(value, np.generic):
+        return value.item()
+    raise TypeError(f"Unsupported classifier result value: {type(value).__name__}")
 
 
 def train_and_evaluate_models(
@@ -1599,31 +1703,67 @@ def train_and_evaluate_models(
 
         for index, (name, model) in enumerate(model_pbar, start=1):  # Iterate through each model with progress bar
             model_pbar.set_description(f"[{index}/{total_models}] {name}")  # Update progress bar description
-            send_telegram_message(
-                TELEGRAM_BOT, [f"Training model {index}/{total_models}: {name} for dataset {dataset_name}"]
-            )  # Notify Telegram about the current model being trained
-            if use_cv:  # If cross-validation is to be used
-                mean_score, std_score = cross_validate_model(model, X_train, y_train)  # Perform cross-validation
-                # CV is not timed here.
-                tqdm.write(
-                    f"{BackgroundColors.GREEN}✓ {name} - F1: {mean_score} ± {std_score}{Style.RESET_ALL}"
-                )  # Output cross-validation results
-            else:  # If not using cross-validation
-                metrics_dict = train_evaluate_and_build_metrics(
-                    model,
-                    X_train,
-                    X_test,
-                    y_train,
-                    y_test,
-                    results_dir,
-                    index,
-                    name,
-                    feat_extraction_method,
-                    dataset_name,
-                    selected_features,
-                    return_metrics_only,
-                )  # Train, evaluate, save and build metrics entry for this model
-                model_metrics_list.append(metrics_dict)  # Append metrics dictionary to the list
+            record, identity, outputs = _main_model_recovery(
+                results_dir, index, name, feat_extraction_method, model, selected_features, use_cv, return_metrics_only
+            )
+            with output_lock(record) if record is not None else nullcontext():
+                if (
+                    record is not None
+                    and identity is not None
+                    and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
+                    and bundle_completed_matches(record, identity)
+                ):
+                    recovered = json.loads(record.read_text(encoding="utf-8"))
+                    if recovered.get("schema_version") != 1:
+                        raise ValueError(f"Invalid completed classifier result: {record}")
+                    if not use_cv:
+                        model_metrics_list.append(recovered["metrics"])
+                    print(f"[OOM RECOVERY] Reusing completed model: {dataset_name} / {name}")
+                    continue
+                if record is not None:
+                    completion_path(record).unlink(missing_ok=True)
+                send_telegram_message(
+                    TELEGRAM_BOT, [f"Training model {index}/{total_models}: {name} for dataset {dataset_name}"]
+                )  # Notify Telegram about the current model being trained
+                if use_cv:  # If cross-validation is to be used
+                    mean_score, std_score = cross_validate_model(model, X_train, y_train)  # Perform cross-validation
+                    tqdm.write(
+                        f"{BackgroundColors.GREEN}✓ {name} - F1: {mean_score} ± {std_score}{Style.RESET_ALL}"
+                    )  # Output cross-validation results
+                    result = {"cv_mean": float(mean_score), "cv_std": float(std_score)}
+                else:  # If not using cross-validation
+                    metrics_dict = train_evaluate_and_build_metrics(
+                        model,
+                        X_train,
+                        X_test,
+                        y_train,
+                        y_test,
+                        results_dir,
+                        index,
+                        name,
+                        feat_extraction_method,
+                        dataset_name,
+                        selected_features,
+                        return_metrics_only,
+                        outputs,
+                    )  # Train, evaluate, save and build metrics entry for this model
+                    model_metrics_list.append(metrics_dict)  # Append metrics dictionary to the list
+                    result = {"metrics": metrics_dict}
+                if record is not None and identity is not None:
+                    if _main_source_identity(MAIN_INPUT_FILES) != MAIN_INPUT_IDENTITY:
+                        raise RuntimeError("classifier inputs changed during evaluation")
+                    record_payload = {"schema_version": 1, **result}
+
+                    def write_record(staged):
+                        Path(staged).write_text(
+                            json.dumps(record_payload, sort_keys=True, default=_main_json_value), encoding="utf-8"
+                        )
+
+                    atomic_write(record, write_record)
+                    if all(artifact is not None for artifact in outputs):
+                        publish_bundle_completion(
+                            record, identity, [artifact for artifact in outputs if artifact is not None]
+                        )
 
         if not use_cv and not return_metrics_only:  # If not using cross-validation and not only returning metrics
             generate_overall_performance_summary(
@@ -2138,6 +2278,11 @@ def process_single_dataset_entry(
     if not verify_filepath_exists(testing_file_path):  # Verify test file
         testing_file_path = training_file_path  # Fallback to train file when test file is missing
 
+    if os.environ.get(SUPERVISED_ENV) == "1":
+        global MAIN_INPUT_FILES, MAIN_INPUT_IDENTITY
+        MAIN_INPUT_FILES = tuple(str(path) for path in [training_file_path, testing_file_path, *(feature_files or [])])
+        MAIN_INPUT_IDENTITY = _main_source_identity(MAIN_INPUT_FILES)
+
     features_to_use = None  # Reset feature list for this dataset entry
     features_file_used = None  # Reset last-used features file for this dataset entry
     features_to_use, features_file_used = load_and_merge_feature_files(
@@ -2154,6 +2299,9 @@ def process_single_dataset_entry(
 
     if label_col is None:  # If user provided empty input for the label column
         return None  # Signal caller to skip this dataset entry
+    if os.environ.get(SUPERVISED_ENV) == "1":
+        global MAIN_LABEL_COLUMN
+        MAIN_LABEL_COLUMN = str(label_col)
 
     baseline_scores = []  # Initialize baseline scores as empty list for datasets where comparison is disabled
     if (
@@ -2320,6 +2468,8 @@ if __name__ == "__main__":
         parser.add_argument(
             "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
         )  # Allow concurrent runs to have distinct operating-system identities.
+        parser.add_argument("--config", default=None, help="YAML path for the shared OOM recovery policy")
+        add_oom_recovery_arguments(parser)
         runtime_args = parser.parse_args()  # Parse the main script runtime options.
         set_runtime_process_name(
             runtime_args.process_name, script_path=__file__
@@ -2357,4 +2507,5 @@ if __name__ == "__main__":
                 logger.close()  # Close the log file handle
         except Exception:  # Ignore any logger cleanup failures
             pass  # Continue to re-raise after best-effort cleanup
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise exception to preserve exit semantics and non-zero exit code

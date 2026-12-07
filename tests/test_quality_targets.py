@@ -163,6 +163,7 @@ def test_detached_launcher_returns_while_fixture_is_running(tmp_path: Path) -> N
         encoding="utf-8",
     )
     log_file = tmp_path / "worker.log"
+    log_file.write_text("previous\n", encoding="utf-8")
     try:
         result = subprocess.run(
             [
@@ -186,13 +187,13 @@ def test_detached_launcher_returns_while_fixture_is_running(tmp_path: Path) -> N
             timeout=5,
         )
         assert result.returncode == 0, result.stderr
-        assert log_file.read_text(encoding="utf-8") == "ready\n"
+        assert log_file.read_text(encoding="utf-8") == "previous\nready\n"
     finally:
         release.touch()
     deadline = time.monotonic() + 3
     while "complete" not in log_file.read_text(encoding="utf-8") and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert log_file.read_text(encoding="utf-8") == "ready\ncomplete\n"
+    assert log_file.read_text(encoding="utf-8") == "previous\nready\ncomplete\n"
 
 
 @pytest.mark.skipif(MAKE is None, reason="GNU Make is required for Makefile integration checks")

@@ -3,6 +3,8 @@
 Keep the original argument defaults, precedence and validation order.
 """
 
+from utils.oom_policy import add_oom_recovery_arguments, apply_oom_cli_overrides
+
 
 def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):
     """Register pipeline, feature, cache, and memory options in legacy order."""
@@ -250,20 +252,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
             '--skip-combination; repeat for additional allowed combinations'
         ),
     )  # Add repeatable allowlist-rule CLI override.
-    oom_restart_group = parser.add_mutually_exclusive_group()  # Prevent contradictory OOM restart overrides.
-    oom_restart_group.add_argument(
-        '--auto-restart-on-oom',
-        dest='auto_restart_on_oom',
-        action='store_true',
-        help='Enable automatic exact-skip restart after confirmed persistent-worker OOM',
-    )  # Enable OOM restart recovery.
-    oom_restart_group.add_argument(
-        '--no-auto-restart-on-oom',
-        dest='auto_restart_on_oom',
-        action='store_false',
-        help='Disable automatic exact-skip restart after confirmed persistent-worker OOM',
-    )  # Disable OOM restart recovery.
-    parser.set_defaults(auto_restart_on_oom=None)  # Preserve YAML/default when neither OOM restart flag is supplied.
+    add_oom_recovery_arguments(parser)
     # Preserve absent-versus-explicit CLI semantics for pending runtime ordering
     pending_sort_group = parser.add_mutually_exclusive_group()
     pending_sort_group.add_argument(
@@ -544,10 +533,7 @@ def apply_resource_and_cache_overrides(
         # Replace YAML allowlist rules when CLI supplies any rule.
         config.setdefault("stacking", {})["only_combinations"] = list(cli_args.only_combination)
 
-    # OOM restart CLI override.
-    if hasattr(cli_args, "auto_restart_on_oom") and cli_args.auto_restart_on_oom is not None:
-        # Apply CLI OOM restart setting.
-        config.setdefault("stacking", {})["auto_restart_on_oom"] = bool(cli_args.auto_restart_on_oom)
+    apply_oom_cli_overrides(config, "stacking", cli_args)
 
     # Pending runtime sort CLI override
     if hasattr(cli_args, "sort_pending_by_elapsed_time") and cli_args.sort_pending_by_elapsed_time is not None:

@@ -58,6 +58,11 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "dataset_converter")
+
 
 from utils import notification_context
 from utils import dataset_readers
@@ -67,7 +72,9 @@ import arff  # Liac-arff, used to save ARFF files
 import argparse  # For parsing command-line arguments
 import atexit  # For playing a sound when the program finishes
 import datetime  # For timestamping
+import hashlib
 import io  # For in-memory file operations
+import json
 import numpy as np  # For NaN representation and numeric coercion
 import os  # For running commands in the terminal
 import pandas as pd  # For handling CSV and TXT file formats
@@ -83,6 +90,11 @@ from Logger import Logger, SAO_PAULO_TIMEZONE_NAME  # For logging output to both
 from pathlib import Path  # For handling file paths
 from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
+from utils.atomic_file import atomic_write
+from utils.oom_artifact import completed_matches, file_sha256, output_lock
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 from scapy.all import PcapReader  # For memory-efficient PCAP reading using Scapy
 from scipy.io import arff as scipy_arff  # Used to read ARFF files
 from telegram_bot import (
@@ -110,7 +122,7 @@ class BackgroundColors:  # Colors for the terminal
 
 
 # Execution Constants:
-VERBOSE: bool  # Assigned by initialize_defaults before conversion.
+VERBOSE: bool = False  # Safe default while the configuration loader runs.
 DEFAULTS = None  # Will hold the default configuration loaded from YAML or hardcoded defaults
 
 # Telegram Bot Setup:
@@ -118,7 +130,9 @@ TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegr
 
 # Logger Setup:
 logger = Logger(
-    f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+    f"./Logs/{Path(__file__).stem}.log",
+    clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+    timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
 )  # Create a Logger instance
 runtime_logging.redirect_streams(logger, sys)
 
@@ -194,7 +208,7 @@ def load_config_file(path: str = "config.yaml") -> dict:  # Load YAML config if 
     return {}  # Default empty dict when file not found
 
 
-def initialize_defaults() -> None:
+def initialize_defaults(config_path: str = "config.yaml") -> None:
     """
     Initialize DEFAULTS by loading defaults and merging with config.yaml.
 
@@ -205,7 +219,7 @@ def initialize_defaults() -> None:
         global DEFAULTS  # Declare that we will assign to the module-global DEFAULTS
 
         defaults = get_default_config()  # Load hard-coded default configuration
-        cfg = load_config_file()  # Load configuration from disk (config.yaml)
+        cfg = load_config_file(config_path)  # Load the selected configuration from disk.
 
         if cfg and isinstance(cfg, dict) and "dataset_converter" in cfg:  # Verify presence of dataset_converter section
             try:  # Attempt to merge nested dataset_converter values
@@ -307,6 +321,8 @@ def parse_cli_arguments():
         parser = argparse.ArgumentParser(
             description="Multi-Format Dataset Converter: convert ARFF/CSV/Parquet/TXT datasets"
         )  # Create the argument parser
+        parser.add_argument("--config", default=None, help="Path to YAML configuration")
+        add_oom_recovery_arguments(parser)
         parser.add_argument(
             "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
         )  # Allow concurrent runs to have distinct operating-system identities.
@@ -742,6 +758,7 @@ def get_dataset_files(directory=None):
                 continue  # Skip empty root entries safely
 
             for dirpath, dirs, files in os.walk(root):  # Walk the directory tree starting at root
+                dirs[:] = [directory for directory in dirs if directory != ".ddos-oom-work"]
                 if any(
                     ignore_word.lower() in dirpath.lower() for ignore_word in ignore_list
                 ):  # If the current path contains ignored directory names
@@ -814,6 +831,8 @@ def scan_immediate_subdirs_for_files(input_directory: str) -> list:
         if not os.path.isdir(input_directory):  # Verify the input path is a directory before exploring children
             return []  # Return empty list when input is not a directory
         for entry in os.listdir(input_directory):  # Iterate child entries to explore subdirectories
+            if entry == ".ddos-oom-work":
+                continue
             child = os.path.join(input_directory, entry)  # Build child path
             if os.path.isdir(child):  # Only consider child directories
                 child_files = get_dataset_files(child)  # Attempt recursive discovery in the child directory
@@ -2068,6 +2087,7 @@ def process_dataset_file(
             ext
         ):  # Verify the file has an allowed input format extension before any further work
             return  # Return early to the caller when unsupported extension
+        reclaim_clean_work_file(str(input_path))
 
         dest_dir = resolve_destination_directory(
             effective_input, input_path, effective_output_base
@@ -2076,14 +2096,13 @@ def process_dataset_file(
             os.path.normpath(str(dest_dir))
         )  # Normalize and convert destination directory to absolute path to avoid inconsistencies
 
+        source_identity = conversion_source_identity(str(input_path))
         needed_targets = []  # Initialize list of formats that actually require conversion for this file
         for fmt in formats_list:  # Iterate requested formats to detect missing outputs
             target_path = os.path.join(
                 dest_dir, f"{name}.{fmt}"
             )  # Compute full target path for candidate output format using normalized dest_dir
-            if not verify_filepath_exists(
-                target_path
-            ):  # Verify if the target output file is missing on disk using normalized path
+            if conversion_needed(target_path, source_identity):
                 needed_targets.append(fmt)  # Append format when output file does not exist and conversion is required
 
         if not needed_targets:  # Verify whether any conversion is required after existence verifies
@@ -2118,26 +2137,45 @@ def process_dataset_file(
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
-
-        df = load_dataset(
-            cleaned_path
-        )  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
+        df, updated_identity = load_prepared_dataset(str(input_path), cleaned_path, source_identity)
+        if updated_identity != source_identity:
+            needed_targets = formats_list
+        source_identity = updated_identity
         if "arff" in needed_targets:  # If ARFF format is required for output after verifies
-            observed_conversion(
-                convert_to_arff, df, os.path.join(str(dest_dir), f"{name}.arff"), source_metadata=source_metadata
+            record_conversion(
+                convert_to_arff,
+                df,
+                os.path.join(str(dest_dir), f"{name}.arff"),
+                source_metadata,
+                source_identity,
+                str(input_path),
             )  # Convert and save as ARFF format
         if "csv" in needed_targets:  # If CSV format is required for output after verifies
-            observed_conversion(
-                convert_to_csv, df, os.path.join(str(dest_dir), f"{name}.csv"), source_metadata=source_metadata
+            record_conversion(
+                convert_to_csv,
+                df,
+                os.path.join(str(dest_dir), f"{name}.csv"),
+                source_metadata,
+                source_identity,
+                str(input_path),
             )  # Convert and save as CSV format
         if "parquet" in needed_targets:  # If Parquet format is required for output after verifies
-            observed_conversion(
-                convert_to_parquet, df, os.path.join(str(dest_dir), f"{name}.parquet"), source_metadata=source_metadata
+            record_conversion(
+                convert_to_parquet,
+                df,
+                os.path.join(str(dest_dir), f"{name}.parquet"),
+                source_metadata,
+                source_identity,
+                str(input_path),
             )  # Convert and save as Parquet format
         if "txt" in needed_targets:  # If TXT format is required for output after verifies
-            observed_conversion(
-                convert_to_txt, df, os.path.join(str(dest_dir), f"{name}.txt"), source_metadata=source_metadata
+            record_conversion(
+                convert_to_txt,
+                df,
+                os.path.join(str(dest_dir), f"{name}.txt"),
+                source_metadata,
+                source_identity,
+                str(input_path),
             )  # Convert and save as TXT format
 
         output_paths_str = ", ".join(
@@ -2416,6 +2454,7 @@ def process_single_input_file(idx: int, params: dict) -> None:
 
         if not is_supported_extension(ext):  # Verify the file has an allowed input format extension before further work
             return  # Return early to the caller when unsupported extension
+        reclaim_clean_work_file(str(input_path))
 
         dest_dir = resolve_destination_directory(
             input_directory, input_path, output_directory
@@ -2424,14 +2463,13 @@ def process_single_input_file(idx: int, params: dict) -> None:
             os.path.normpath(str(dest_dir))
         )  # Normalize and convert destination directory to absolute path to avoid inconsistencies
 
+        source_identity = conversion_source_identity(str(input_path))
         needed_targets = []  # Initialize list for target formats that must be created for this file
         for fmt in formats_list:  # Iterate requested formats to verify if outputs already exist
             target_path = os.path.join(
                 dest_dir, f"{name}.{fmt}"
             )  # Build expected target path for each candidate format using normalized dest_dir
-            if not verify_filepath_exists(
-                target_path
-            ):  # Verify if the specific target file is missing on disk using normalized path
+            if conversion_needed(target_path, source_identity):
                 needed_targets.append(fmt)  # Add format to needed_targets when output file does not exist
 
         if not needed_targets:  # Verify whether any output formats actually need to be generated
@@ -2452,14 +2490,19 @@ def process_single_input_file(idx: int, params: dict) -> None:
             dest_dir, f"{name}{ext}"
         )  # Path for saving the cleaned file prior to conversion using normalized dest_dir
         source_metadata = inspect_source(input_path)  # Observe pre-cleaning source once.
-        clean_file(input_path, cleaned_path)  # Clean the file before conversion to normalize content
-
-        df = load_dataset(
-            cleaned_path
-        )  # Load the cleaned dataset into a DataFrame for conversion now that conversion is required
+        df, updated_identity = load_prepared_dataset(str(input_path), cleaned_path, source_identity)
+        if updated_identity != source_identity:
+            needed_targets = formats_list
+        source_identity = updated_identity
 
         perform_conversions(
-            df, needed_targets, dest_dir, name, source_metadata=source_metadata
+            df,
+            needed_targets,
+            dest_dir,
+            name,
+            source_metadata=source_metadata,
+            source_identity=source_identity,
+            input_path=str(input_path),
         )  # Perform only the conversions that were detected as necessary
         output_paths_str = ", ".join(
             os.path.relpath(os.path.join(str(dest_dir), f"{name}.{fmt}"), start=str(dest_dir)) for fmt in needed_targets
@@ -2567,8 +2610,115 @@ def create_destination_if_missing(dest_dir: str, dir_created: bool) -> bool:
         raise  # Re-raise to preserve original failure semantics
 
 
+def conversion_source_identity(input_path: str) -> str | None:
+    """Bind resumable conversions to source bytes, effective settings, and code."""
+    if os.environ.get(SUPERVISED_ENV) != "1":
+        return None
+    source = Path(input_path).resolve()
+    payload = {
+        "source": str(source),
+        "source_sha256": file_sha256(source),
+        "script_sha256": file_sha256(Path(__file__).resolve()),
+        "config": DEFAULTS,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def require_unchanged_source(input_path: str, expected_identity: str | None) -> None:
+    """Reject cleaned bytes when their source changed during preparation."""
+    if expected_identity is not None and conversion_source_identity(input_path) != expected_identity:
+        raise RuntimeError("conversion source changed during cleaning")
+
+
+def clean_with_identity(input_path: str, cleaned_path: str, expected_identity: str | None) -> str | None:
+    """Clean under the destination lock and bind output to the observed source."""
+    with output_lock(Path(cleaned_path)):
+        atomic_write(
+            cleaned_path,
+            lambda staged: clean_file(input_path, staged),
+            lambda _staged: require_unchanged_source(input_path, expected_identity),
+        )
+        updated_identity = conversion_source_identity(input_path)
+        if Path(cleaned_path).resolve() != Path(input_path).resolve() and updated_identity != expected_identity:
+            raise RuntimeError("conversion source changed during cleaning")
+        return updated_identity
+
+
+def clean_work_file(input_path: str) -> Path:
+    """Use one source-specific scratch file on the source filesystem."""
+    source = Path(input_path).resolve()
+    key = hashlib.sha256(str(source).encode("utf-8")).hexdigest()
+    return source.parent / ".ddos-oom-work" / key / f"cleaned{source.suffix}"
+
+
+def reclaim_clean_work_file(input_path: str) -> None:
+    """Remove a cleaned copy left by a killed earlier attempt."""
+    work_file = clean_work_file(input_path)
+    if work_file.exists():
+        with output_lock(Path(input_path).resolve()):
+            work_file.unlink(missing_ok=True)
+
+
+def load_prepared_dataset(input_path: str, cleaned_path: str, expected_identity: str | None):
+    """Prepare data without replacing an in-place source file."""
+    if Path(cleaned_path).resolve() != Path(input_path).resolve():
+        updated_identity = clean_with_identity(input_path, cleaned_path, expected_identity)
+        frame = load_dataset(cleaned_path)
+        require_unchanged_source(input_path, updated_identity)
+        return frame, updated_identity
+
+    with output_lock(Path(input_path).resolve()):
+        work_file = clean_work_file(input_path)
+        work_file.parent.mkdir(parents=True, exist_ok=True)
+        work_file.unlink(missing_ok=True)
+        try:
+            clean_file(input_path, str(work_file))
+            require_unchanged_source(input_path, expected_identity)
+            frame = load_dataset(str(work_file))
+            require_unchanged_source(input_path, expected_identity)
+            return frame, expected_identity
+        finally:
+            work_file.unlink(missing_ok=True)
+
+
+def conversion_target_identity(source_identity: str | None, target_path: str) -> str | None:
+    if source_identity is None:
+        return None
+    return hashlib.sha256(f"{source_identity}:{Path(target_path).resolve()}".encode("utf-8")).hexdigest()
+
+
+def conversion_needed(target_path: str, source_identity: str | None) -> bool:
+    identity = conversion_target_identity(source_identity, target_path)
+    return (
+        not completed_matches(Path(target_path), identity)
+        if identity is not None
+        else not verify_filepath_exists(target_path)
+    )
+
+
+def record_conversion(converter, frame, target_path: str, source_metadata, source_identity, input_path: str) -> None:
+    identity = conversion_target_identity(source_identity, target_path)
+    observed_conversion(
+        converter,
+        frame,
+        target_path,
+        source_metadata=source_metadata,
+        completion_identity=identity,
+        completion_allowed=(
+            (lambda: conversion_source_identity(input_path) == source_identity) if identity is not None else None
+        ),
+    )
+
+
 def perform_conversions(
-    df, formats_list: Optional[list], dest_dir: Optional[str], name: Optional[str], *, source_metadata=None
+    df,
+    formats_list: Optional[list],
+    dest_dir: Optional[str],
+    name: Optional[str],
+    *,
+    source_metadata=None,
+    source_identity=None,
+    input_path="",
 ) -> None:
     """
     Convert a DataFrame into the requested output formats and save to destination directory.
@@ -2596,29 +2746,49 @@ def perform_conversions(
         dir_created = create_destination_if_missing(
             dest_dir_str, dir_created
         )  # Verify and create destination directory lazily then update flag
-        observed_conversion(
-            convert_to_arff, df, os.path.join(dest_dir_str, f"{name_str}.arff"), source_metadata=source_metadata
+        record_conversion(
+            convert_to_arff,
+            df,
+            os.path.join(dest_dir_str, f"{name_str}.arff"),
+            source_metadata,
+            source_identity,
+            input_path,
         )  # Convert and save as ARFF format
     if "csv" in formats:  # If CSV format is requested for output
         dir_created = create_destination_if_missing(
             dest_dir_str, dir_created
         )  # Verify and create destination directory lazily then update flag
-        observed_conversion(
-            convert_to_csv, df, os.path.join(dest_dir_str, f"{name_str}.csv"), source_metadata=source_metadata
+        record_conversion(
+            convert_to_csv,
+            df,
+            os.path.join(dest_dir_str, f"{name_str}.csv"),
+            source_metadata,
+            source_identity,
+            input_path,
         )  # Convert and save as CSV format
     if "parquet" in formats:  # If Parquet format is requested for output
         dir_created = create_destination_if_missing(
             dest_dir_str, dir_created
         )  # Verify and create destination directory lazily then update flag
-        observed_conversion(
-            convert_to_parquet, df, os.path.join(dest_dir_str, f"{name_str}.parquet"), source_metadata=source_metadata
+        record_conversion(
+            convert_to_parquet,
+            df,
+            os.path.join(dest_dir_str, f"{name_str}.parquet"),
+            source_metadata,
+            source_identity,
+            input_path,
         )  # Convert and save as Parquet format
     if "txt" in formats:  # If TXT format is requested for output
         dir_created = create_destination_if_missing(
             dest_dir_str, dir_created
         )  # Verify and create destination directory lazily then update flag
-        observed_conversion(
-            convert_to_txt, df, os.path.join(dest_dir_str, f"{name_str}.txt"), source_metadata=source_metadata
+        record_conversion(
+            convert_to_txt,
+            df,
+            os.path.join(dest_dir_str, f"{name_str}.txt"),
+            source_metadata,
+            source_identity,
+            input_path,
         )  # Convert and save as TXT format
 
 
@@ -2744,7 +2914,12 @@ def main():
         )  # Output the Welcome message
         start_time = datetime.datetime.now()  # Get the start time of the program
 
-        initialize_defaults()  # Initialize DEFAULTS from get_default_config() and config.yaml
+        config_parser = argparse.ArgumentParser(add_help=False)
+        config_parser.add_argument("--config")
+        config_cli, _ = config_parser.parse_known_args()
+        initialize_defaults(
+            config_cli.config or "config.yaml"
+        )  # Resolve defaults from the same file as the supervisor.
         set_runtime_process_name(
             None, script_path=__file__, config=DEFAULTS
         )  # Apply config.yaml process name when present before CLI parsing can optionally override it.
@@ -2844,4 +3019,5 @@ if __name__ == "__main__":
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message
         except Exception:  # If sending the notification fails, print traceback to stderr
             traceback.print_exc()  # Print full traceback to stderr as final fallback
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise to avoid silent failure and preserve original crash behavior

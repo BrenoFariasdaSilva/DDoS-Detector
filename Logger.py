@@ -108,7 +108,9 @@ class Logger:
         self.logfile = open(
             logfile_path, "a+", encoding="utf-8"
         )  # Keep every process descriptor append-only so stale offsets cannot overwrite records
-        if clean:  # Reset prior run contents before concurrent writers exist
+        if (
+            clean and os.environ.get("DDOS_DETECTOR_OOM_SUPERVISED") != "1"
+        ):  # Preserve the supervisor's earlier records.
             self.logfile.seek(0)  # Position the initial coordinator descriptor for truncation
             self.logfile.truncate()  # Clear prior run contents while retaining append-only writes
         self._lockfile = None  # Keep a dedicated stable lock file on Windows

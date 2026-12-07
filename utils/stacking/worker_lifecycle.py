@@ -1059,8 +1059,8 @@ def run_persistent_feature_set_grid(
         "feature_metadata_by_name": feature_metadata_by_name,
         "runtime_process_name": _runtime.CURRENT_RUNTIME_PROCESS_NAME,
     }  # Build one matrix-free shared worker payload
-    process_payload["launch_command"] = _runtime.recover_launch_command(
-        str(_runtime.Path(_runtime.__file__).resolve().parent)
+    process_payload["launch_command"] = _runtime.capture_execution_context(
+        str(_runtime.Path(_runtime.__file__).resolve())
     )  # Capture exact launch command before workers start.
     process_payload["oom_kill_baseline"] = (
         _runtime.capture_oom_baseline()

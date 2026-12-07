@@ -11,6 +11,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from utils.atomic_file import atomic_write
+
 
 def column_stripes(row: Any) -> list[str]:
     """Alternate columns, preserving the legacy stacking/main CSS strings."""
@@ -70,6 +72,10 @@ def maybe_render(frame: Any, visualizable: Any, render: Callable[[], Any], warn:
         try:
             render()
         except Exception as error:
+            from utils.oom_supervisor import is_memory_exhaustion
+
+            if is_memory_exhaustion(error):
+                raise
             warn(error)
 
 
@@ -81,14 +87,14 @@ def write_csv_with_optional_image(
     warn: Callable[[Path, Exception], Any],
     *,
     filesystem: Any = os,
+    validator: Callable[[Path], None] | None = None,
     **csv_options: Any,
 ) -> None:
     """Write an index-free CSV, then optionally render its sibling PNG.
 
     Retain the original path checks, string-valued CSV path, caller-specific
     encoding/quoting, small-table limit, and warning-only image failure policy.
-    This is not an atomic writer: transactional callers must keep their own
-    durability and publication mechanisms.
+    CSV publication is atomic; optional PNG rendering retains caller policy.
     """
     path = prepare_output_path(
         output,
@@ -96,7 +102,7 @@ def write_csv_with_optional_image(
         always_mkdir=True,
         filesystem=filesystem,
     )
-    frame.to_csv(str(path), index=False, **csv_options)
+    atomic_write(path, lambda staged: frame.to_csv(staged, index=False, **csv_options), validator=validator)
     maybe_render(
         frame,
         visualizable,

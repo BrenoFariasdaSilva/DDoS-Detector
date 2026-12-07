@@ -30,6 +30,12 @@ execution: # Execution control and per-script overrides
   play_sound: true # Play sound notification when complete
   skip_train_if_model_exists: false # Skip training if model artifacts exist
   low_memory: false # Enable low memory mode for pandas operations
+  oom_recovery: # POSIX primary-process OOM supervisor; per-script oom_recovery and CLI can override
+    enabled: true # Confirmed OOM only; ordinary failures are not retried
+    max_restart_attempts: 3 # Additional launches after the initial run
+    restart_delay_seconds: 10 # Delay before the first retry
+    backoff_factor: 2.0 # Exponential delay multiplier
+    max_restart_delay_seconds: 300 # Delay cap in seconds
   runs: 10 # Number of GA runs per population size
   resume_progress: true # Resume from saved state files
   progress_save_interval: 10 # Save progress every N generations

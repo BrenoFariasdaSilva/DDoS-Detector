@@ -51,6 +51,11 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "rfe")
+
 
 from utils import notification_context
 from utils import dataset_preprocessing
@@ -59,6 +64,19 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging, runtime_progress
 from utils import configuration
+from utils.atomic_file import atomic_write, cleanup_staged
+from utils.oom_artifact import (
+    bundle_completed_matches,
+    completed_matches,
+    completion_path,
+    file_sha256,
+    output_lock,
+    publish_bundle_completion,
+    publish_completion,
+)
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For CSV quoting options
@@ -72,6 +90,7 @@ from utils.table_images import (
 )  # Shared venv-local browser setup and PNG export
 import datetime  # For timestamping
 import glob  # For finding exported model files
+import hashlib
 import json  # For saving lists and dicts as JSON strings
 import numpy as np  # For numerical operations
 import os  # For file and directory operations
@@ -127,6 +146,193 @@ CONFIG: Dict[str, Any] = {}
 CLI_ARGS: Dict[str, Any] = {}
 TELEGRAM_BOT = None
 logger = None
+RFE_RECOVERY_IDENTITY = None
+RFE_RECOVERY_DIR = None
+RFE_RECOVERY_SOURCE = None
+RFE_RECOVERY_SOURCE_SHA = None
+RFE_RECOVERY_SOURCE_STAT = None
+RFE_RECOVERY_RUN_TAG = None
+
+
+def _rfe_recovery_identity(source, source_digest, n_select, step, estimator, random_state):
+    payload = {
+        "dataset": str(source),
+        "dataset_sha256": source_digest,
+        "script_sha256": file_sha256(Path(__file__)),
+        "config": CONFIG,
+        "n_features_to_select": n_select,
+        "step": step,
+        "estimator": estimator,
+        "random_state": random_state,
+        "supervisor": (os.getppid(), psutil.Process(os.getppid()).create_time()),
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _rfe_assert_source_unchanged(csv_path, verify_bytes=False):
+    if RFE_RECOVERY_SOURCE is None:
+        return
+    source = Path(csv_path).resolve()
+    source_stat = source.stat()
+    if (
+        str(source) != RFE_RECOVERY_SOURCE
+        or (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns) != RFE_RECOVERY_SOURCE_STAT
+    ):
+        raise RuntimeError("RFE input changed during evaluation")
+    if verify_bytes and file_sha256(source) != RFE_RECOVERY_SOURCE_SHA:
+        raise RuntimeError("RFE input bytes changed during evaluation")
+
+
+def _rfe_fold_path(index):
+    assert RFE_RECOVERY_DIR is not None
+    return Path(RFE_RECOVERY_DIR) / f"fold-{index}.json"
+
+
+def _rfe_load_fold(index, n_splits, feature_count):
+    assert RFE_RECOVERY_IDENTITY is not None
+    path = _rfe_fold_path(index)
+    with output_lock(path):
+        cleanup_staged(path)
+        if not completed_matches(path, RFE_RECOVERY_IDENTITY):
+            return None
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if (
+                record.get("schema_version") != 1
+                or record.get("index") != index
+                or record.get("n_splits") != n_splits
+                or len(record.get("ranking", [])) != feature_count
+                or len(record.get("support", [])) != feature_count
+                or len(record.get("metrics", [])) != 8
+                or not all(np.isfinite(value) for value in record["metrics"])
+                or not all(0 <= value <= 1 for value in record["metrics"][:6])
+                or not all(value >= 0 for value in record["metrics"][6:])
+                or not all(isinstance(value, int) and value > 0 for value in record["ranking"])
+                or not all(value in (0, 1) for value in record["support"])
+                or not np.isfinite(record.get("feature_time", float("nan")))
+                or record["feature_time"] < 0
+            ):
+                return None
+            return record
+        except (OSError, ValueError, TypeError, AttributeError):
+            return None
+
+
+def _rfe_save_fold(csv_path, index, n_splits, metrics, ranking, support, feature_time):
+    assert RFE_RECOVERY_IDENTITY is not None
+    _rfe_assert_source_unchanged(csv_path)
+    path = _rfe_fold_path(index)
+    record = {
+        "schema_version": 1,
+        "index": index,
+        "n_splits": n_splits,
+        "metrics": [float(value) for value in metrics],
+        "ranking": np.asarray(ranking).astype(int).tolist(),
+        "support": np.asarray(support).astype(int).tolist(),
+        "feature_time": float(feature_time),
+    }
+    with output_lock(path):
+        cleanup_staged(path)
+
+        def write_record(staged):
+            Path(staged).write_text(json.dumps(record, allow_nan=False), encoding="utf-8")
+
+        atomic_write(path, write_record)
+        publish_completion(path, RFE_RECOVERY_IDENTITY)
+
+
+def _rfe_model_paths(csv_path):
+    cfg_source = CONFIG if isinstance(CONFIG, dict) and CONFIG else get_default_config()
+    rfe_cfg = cfg_source.get("rfe") if isinstance(cfg_source.get("rfe"), dict) else cfg_source
+    results_dir_raw = (rfe_cfg or {}).get("export", {}).get("results_dir") or os.path.join("Feature_Analysis", "RFE")
+    results_dir = (
+        Path(results_dir_raw).expanduser()
+        if os.path.isabs(results_dir_raw)
+        else Path(csv_path).parent / results_dir_raw
+    )
+    models_dir = results_dir.resolve() / "Models"
+    timestamp = (
+        f"oom-{RFE_RECOVERY_IDENTITY[:20]}"
+        if RFE_RECOVERY_IDENTITY is not None
+        else datetime.datetime.now().strftime("%Y_%m_%d-%H_%M_%S")
+    )
+    stem = f"RFE-{safe_filename(Path(csv_path).stem)}-{timestamp}"
+    return tuple(
+        models_dir / f"{stem}-{suffix}" for suffix in ("model.joblib", "scaler.joblib", "features.json", "params.json")
+    )
+
+
+def _rfe_publish_model_bundle(csv_path, model, scaler, features, params, origin="trained"):
+    """Write a fitted or explicitly reused model as one verified run-scoped bundle."""
+    if origin not in {"trained", "existing"}:
+        raise ValueError("invalid RFE model origin")
+    model_path, scaler_path, features_path, params_path = _rfe_model_paths(csv_path)
+    origin_path = model_path.with_suffix(model_path.suffix + ".origin.json")
+    with output_lock(model_path):
+        for path in (model_path, scaler_path, features_path, params_path, origin_path):
+            cleanup_staged(path)
+        completion_path(model_path).unlink(missing_ok=True)
+
+        def write_model(staged):
+            dump(model, staged)
+
+        def write_scaler(staged):
+            dump(scaler, staged)
+
+        def write_features(staged):
+            Path(staged).write_text(json.dumps(list(features)), encoding="utf-8")
+
+        def write_params(staged):
+            Path(staged).write_text(json.dumps(params, default=str), encoding="utf-8")
+
+        atomic_write(model_path, write_model)
+        atomic_write(scaler_path, write_scaler)
+        atomic_write(features_path, write_features)
+        atomic_write(params_path, write_params)
+        if RFE_RECOVERY_IDENTITY is not None:
+
+            def write_origin(staged):
+                Path(staged).write_text(json.dumps({"schema_version": 1, "origin": origin}), encoding="utf-8")
+
+            atomic_write(origin_path, write_origin)
+            _rfe_assert_source_unchanged(csv_path, verify_bytes=True)
+            publish_bundle_completion(
+                model_path, RFE_RECOVERY_IDENTITY, [scaler_path, features_path, params_path, origin_path]
+            )
+    return model_path, scaler_path, features_path, params_path
+
+
+def _rfe_load_verified_model(csv_path, top_features):
+    assert RFE_RECOVERY_IDENTITY is not None
+    model_path, scaler_path, features_path, params_path = _rfe_model_paths(csv_path)
+    origin_path = model_path.with_suffix(model_path.suffix + ".origin.json")
+    with output_lock(model_path):
+        for path in (model_path, scaler_path, features_path, params_path, origin_path):
+            cleanup_staged(path)
+        if not bundle_completed_matches(model_path, RFE_RECOVERY_IDENTITY):
+            return None
+        try:
+            manifest = json.loads(completion_path(model_path).read_text(encoding="utf-8"))
+            expected = {
+                str(path.resolve()) for path in (model_path, scaler_path, features_path, params_path, origin_path)
+            }
+            if set(manifest["artifacts"]) != expected:
+                return None
+            features = json.loads(features_path.read_text(encoding="utf-8"))
+            origin_record = json.loads(origin_path.read_text(encoding="utf-8"))
+            if origin_record.get("schema_version") != 1 or origin_record.get("origin") not in {"trained", "existing"}:
+                return None
+            if origin_record["origin"] == "trained" and features != list(top_features):
+                return None
+            if origin_record["origin"] == "existing" and not CONFIG.get("rfe", {}).get("execution", {}).get(
+                "skip_train_if_model_exists"
+            ):
+                return None
+            params = json.loads(params_path.read_text(encoding="utf-8"))
+            return load(model_path), load(scaler_path), features, params
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
 
 SOUND_COMMANDS = {
     "Darwin": "afplay",
@@ -288,6 +494,7 @@ def parse_cli_args() -> Dict[str, Any]:
             default=None,
             help="Override results filename for RFE exports (overrides config.rfe.export.results_filename)",
         )  # Results filename override
+        add_oom_recovery_arguments(parser)
         args = parser.parse_args()  # Parse all arguments from sys.argv
         set_runtime_process_name(
             args.process_name, script_path=__file__
@@ -1186,6 +1393,7 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
     """
 
     try:
+        _rfe_assert_source_unchanged(csv_path, verify_bytes=True)
         scaler_full = StandardScaler()  # Create a scaler for full-data training
         X_full_scaled = scaler_full.fit_transform(X_numeric.values)  # Scale all numeric features
         sel_indices = [i for i, f in enumerate(feature_columns) if f in top_features]  # Get indices for top features
@@ -1199,37 +1407,10 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
         )  # Instantiate final RF
         final_model.fit(X_final, y_array)  # Fit final model on entire dataset using selected features
 
-        cfg_source = CONFIG if isinstance(CONFIG, dict) and CONFIG else get_default_config()
-        rfe_cfg_local = cfg_source.get("rfe") if isinstance(cfg_source.get("rfe"), dict) else cfg_source
-        export_cfg_local = (rfe_cfg_local or {}).get("export", {})
-        results_dir_raw_local = export_cfg_local.get("results_dir") or os.path.join("Feature_Analysis", "RFE")
-        if os.path.isabs(results_dir_raw_local):
-            resolved_dir_local = os.path.abspath(os.path.expanduser(results_dir_raw_local))
-        else:
-            dataset_dir_local = os.path.dirname(csv_path) or "."
-            resolved_dir_local = os.path.abspath(
-                os.path.expanduser(os.path.join(dataset_dir_local, results_dir_raw_local))
-            )
-        models_dir = os.path.join(resolved_dir_local, "Models")
-
-        os.makedirs(models_dir, exist_ok=True)  # Ensure directory exists
-        timestamp = datetime.datetime.now().strftime(
-            "%Y_%m_%d-%H_%M_%S"
-        )  # Timestamp for filenames (YYYY_MM_DD-HH_MM_SS)
-        base_name = safe_filename(Path(csv_path).stem)  # Safe base name from dataset path
-        model_path = f"{models_dir}RFE-{base_name}-{timestamp}-model.joblib"  # Model file path
-        scaler_path = f"{models_dir}RFE-{base_name}-{timestamp}-scaler.joblib"  # Scaler file path
-        features_path = f"{models_dir}RFE-{base_name}-{timestamp}-features.json"  # Selected features file path
-        params_path = f"{models_dir}RFE-{base_name}-{timestamp}-params.json"  # Hyperparameters file path
-        dump(final_model, model_path)  # Save trained model to disk
-        dump(scaler_full, scaler_path)  # Save fitted scaler to disk
-
-        with open(features_path, "w", encoding="utf-8") as fh:  # Write selected features to json
-            fh.write(json.dumps(top_features))  # Save feature list as JSON
-
         model_params = final_model.get_params()  # Get hyperparameters from trained estimator
-        with open(params_path, "w", encoding="utf-8") as ph:  # Write params to json
-            ph.write(json.dumps(model_params, default=str))  # Save params as JSON (default=str for non-serializable)
+        model_path, scaler_path, features_path, params_path = _rfe_publish_model_bundle(
+            csv_path, final_model, scaler_full, top_features, model_params
+        )
 
         print(
             f"{BackgroundColors.GREEN}Saved final model to {BackgroundColors.CYAN}{model_path}{Style.RESET_ALL}"
@@ -1245,11 +1426,11 @@ def export_final_model(X_numeric, feature_columns, top_features, y_array, csv_pa
             final_model,
             scaler_full,
             top_features,
-            model_path,
-            scaler_path,
-            features_path,
+            str(model_path),
+            str(scaler_path),
+            str(features_path),
             model_params,
-            params_path,
+            str(params_path),
         )  # Return objects, paths and params
     except Exception as e:
         print(str(e))
@@ -1350,6 +1531,13 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
                 f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {path.name}: {error}{Style.RESET_ALL}"
             ),
             filesystem=os,
+            validator=(
+                lambda _staged: (
+                    _rfe_assert_source_unchanged(RFE_RECOVERY_SOURCE, verify_bytes=True)
+                    if RFE_RECOVERY_SOURCE is not None
+                    else None
+                )
+            ),
             encoding="utf-8",
             quoting=csv.QUOTE_ALL,
         )
@@ -1679,7 +1867,9 @@ def load_and_merge_results_csv(run_csv_path: str, df_new: pd.DataFrame, cols: li
 
                 try:  # Attempt timestamp-based sorting
                     df_combined["timestamp_dt"] = pd.to_datetime(
-                        df_combined["timestamp"], format="%Y-%m-%d_%H_%M_%S", errors="coerce"
+                        df_combined["timestamp"].astype(str).str.slice(0, 19),
+                        format="%Y-%m-%d_%H_%M_%S",
+                        errors="coerce",
                     )  # Parse timestamp for sorting
                     df_combined = cast(Any, df_combined).sort_values(
                         by="timestamp_dt", ascending=False
@@ -1694,6 +1884,8 @@ def load_and_merge_results_csv(run_csv_path: str, df_new: pd.DataFrame, cols: li
             except run_metadata.HardwareSchemaError:
                 raise  # Never discard historical results with ambiguous hardware aliases.
             except Exception:  # On any merge failure
+                if os.environ.get(SUPERVISED_ENV) == "1":
+                    raise
                 df_out = df_new  # Fall back to only new results
         else:  # No existing file: use only new results
             df_out = df_new  # Assign new results directly
@@ -1723,9 +1915,13 @@ def save_rfe_results(csv_path, run_results):
         for r in runs:
             cols = get_results_csv_columns(CONFIG if CONFIG else None)
             data = build_result_row(r, csv_path, cols)  # Build the complete row dict for this result
+            if RFE_RECOVERY_RUN_TAG is not None:
+                data["timestamp"] = RFE_RECOVERY_RUN_TAG
             rows.append(data)
 
         cols = get_results_csv_columns(CONFIG if CONFIG else None)
+        if RFE_RECOVERY_RUN_TAG is not None and "timestamp" not in cols:
+            raise ValueError("RFE OOM recovery requires a timestamp column in the results CSV")
         df_new = pd.DataFrame(rows, columns=pd.Index(cols))
 
         resolved_dir, run_csv_path = resolve_results_export_path(
@@ -1740,15 +1936,22 @@ def save_rfe_results(csv_path, run_results):
             CONFIG if CONFIG else None,
             column_name=hardware_column,
         )
-        df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)  # Preserve historical hardware
-
-        try:
-            generate_csv_and_image(df_out, run_csv_path, is_visualizable=True)  # Save CSV and generate PNG image
-            print(
-                f"{BackgroundColors.GREEN}Run results saved to {BackgroundColors.CYAN}{run_csv_path}{Style.RESET_ALL}"
-            )
-        except Exception as e:
-            print(f"{BackgroundColors.RED}Failed to save run results to CSV: {e}{Style.RESET_ALL}")
+        _rfe_assert_source_unchanged(csv_path, verify_bytes=True)
+        with output_lock(Path(run_csv_path)):
+            cleanup_staged(run_csv_path)
+            df_out = load_and_merge_results_csv(run_csv_path, df_new, cols)
+            if RFE_RECOVERY_RUN_TAG is not None:
+                df_out = df_out[df_out["timestamp"].astype(str) != RFE_RECOVERY_RUN_TAG]
+                df_out = pd.concat([df_out, df_new], ignore_index=True) if not df_out.empty else df_new.copy()
+            try:
+                generate_csv_and_image(df_out, run_csv_path, is_visualizable=True)
+                print(
+                    f"{BackgroundColors.GREEN}Run results saved to"
+                    f" {BackgroundColors.CYAN}{run_csv_path}{Style.RESET_ALL}"
+                )
+            except Exception as e:
+                print(f"{BackgroundColors.RED}Failed to save run results to CSV: {e}{Style.RESET_ALL}")
+                raise
 
         return run_csv_path
     except Exception as e:
@@ -1820,12 +2023,12 @@ def load_exported_artifacts(csv_path):
             )
         models_dir = os.path.join(resolved_dir_local, "Models")
 
-        if not os.path.isdir(models_dir):
-            return None  # No models directory
-
         base_name = safe_filename(Path(csv_path).stem)  # Safe base name
         pattern = os.path.join(models_dir, f"RFE-{base_name}-*-model.joblib")  # Glob pattern for RFE model files
         candidates = glob.glob(pattern)  # Find matching model files
+        candidates.extend(
+            glob.glob(os.path.join(resolved_dir_local, f"ModelsRFE-{base_name}-*-model.joblib"))
+        )  # Include files written beside Models by older versions with a missing path separator.
         if not candidates:
             return None  # No exported models found
 
@@ -1928,18 +2131,30 @@ def get_final_model(csv_path, X_train, y_train, top_features, feature_columns):
     """
 
     try:
+        if RFE_RECOVERY_IDENTITY is not None and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
+            _rfe_assert_source_unchanged(csv_path, verify_bytes=True)
+            recovered = _rfe_load_verified_model(csv_path, top_features)
+            if recovered is not None:
+                print("[OOM RECOVERY] Reusing verified RFE final model")
+                return recovered
         loaded_hyperparams = None
         skip_train = (
             CONFIG.get("rfe", {}).get("execution", {}).get("skip_train_if_model_exists")
             if isinstance(CONFIG, dict)
             else False
         )
+        if RFE_RECOVERY_IDENTITY is not None and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
+            skip_train = False  # An arbitrary historical model cannot certify this exact retry.
         if skip_train:
             loaded = load_exported_artifacts(csv_path)
             if loaded is not None:
                 final_model, scaler_full, loaded_features, loaded_params = loaded
                 top_features = loaded_features
                 loaded_hyperparams = loaded_params
+                if RFE_RECOVERY_IDENTITY is not None:
+                    _rfe_publish_model_bundle(
+                        csv_path, final_model, scaler_full, top_features, loaded_hyperparams, origin="existing"
+                    )
                 print(
                     f"{BackgroundColors.GREEN}Loaded exported model and scaler for"
                     f" {BackgroundColors.CYAN}{Path(csv_path).stem}{Style.RESET_ALL}"
@@ -2323,6 +2538,22 @@ def run_cv_fold_loop(
                 f"[RFE][CV] {Path(csv_path).stem} | Fold {fold_idx}/{n_splits} | Status: Started"
             )
 
+            recovered = (
+                _rfe_load_fold(fold_idx, n_splits, X_train_scaled.shape[1])
+                if RFE_RECOVERY_IDENTITY is not None and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
+                else None
+            )
+            if recovered is not None:
+                fold_metrics.append(tuple(recovered["metrics"]))
+                fold_rankings.append(np.asarray(recovered["ranking"], dtype=int))
+                fold_supports.append(np.asarray(recovered["support"], dtype=int))
+                total_elapsed += recovered["metrics"][6]
+                total_feature_extraction += recovered["feature_time"]
+                runtime_progress.emit_progress_record(
+                    f"[OOM RECOVERY] Reusing completed RFE fold {fold_idx}/{n_splits}"
+                )
+                continue
+
             X_train_fold = X_train_scaled[train_idx]  # Slice training data for this fold
             X_test_fold = X_train_scaled[test_idx]  # Slice testing data for this fold
             y_train_fold = y_train_array[train_idx]  # Slice training labels for this fold
@@ -2346,6 +2577,10 @@ def run_cv_fold_loop(
                 random_state=random_state,
                 estimator_name=estimator_name,
             )  # Compute metrics for this fold (returns training and testing times)
+            if RFE_RECOVERY_IDENTITY is not None:
+                _rfe_save_fold(
+                    csv_path, fold_idx, n_splits, metrics_tuple, selector.ranking_, selector.support_, feat_time
+                )
             fold_metrics.append(metrics_tuple)  # Append per-fold metrics tuple
             fold_rankings.append(selector.ranking_)  # Append per-fold ranking array
             fold_supports.append(selector.support_.astype(int))  # Append per-fold support mask as integers
@@ -2507,6 +2742,7 @@ def run_rfe_cv(
             random_state,
             step,
             total_feature_extraction,
+            event_id=RFE_RECOVERY_IDENTITY[:32] if RFE_RECOVERY_IDENTITY is not None else None,
         )  # Observe already computed folds.
         print_run_summary(run_results)  # Concise terminal summary
     except Exception as e:
@@ -2621,6 +2857,8 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
     :return: None.
     """
 
+    global RFE_RECOVERY_IDENTITY, RFE_RECOVERY_DIR, RFE_RECOVERY_SOURCE
+    global RFE_RECOVERY_SOURCE_SHA, RFE_RECOVERY_SOURCE_STAT, RFE_RECOVERY_RUN_TAG
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Starting RFE analysis on dataset:"
@@ -2636,6 +2874,11 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
             n_features_to_select, step, estimator_name, random_state
         )  # Extract config parameters and apply CLI overrides
 
+        supervised = os.environ.get(SUPERVISED_ENV) == "1"
+        source = Path(csv_path).resolve() if supervised else None
+        before_stat = source.stat() if source is not None else None
+        source_digest = file_sha256(source) if source is not None else None
+
         df = load_dataset(csv_path)  # Load dataset
 
         if df is None:  # If loading failed
@@ -2644,6 +2887,33 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
         cleaned_df = preprocess_dataframe(df)  # Preprocess the DataFrame
         if cleaned_df is None or cleaned_df.empty:  # Verify preprocessing produced usable data
             return  # Exit the function
+        if source is not None:
+            assert before_stat is not None and source_digest is not None
+            after_stat = source.stat()
+            if (
+                Path(csv_path).resolve() != source
+                or (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+                != (after_stat.st_size, after_stat.st_mtime_ns, after_stat.st_ctime_ns)
+                or file_sha256(source) != source_digest
+            ):
+                raise RuntimeError("RFE input changed while loading dataset")
+            RFE_RECOVERY_SOURCE = str(source)
+            RFE_RECOVERY_SOURCE_SHA = source_digest
+            RFE_RECOVERY_SOURCE_STAT = (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
+            RFE_RECOVERY_IDENTITY = _rfe_recovery_identity(
+                source, source_digest, default_n_select, default_step, default_estimator, default_random_state
+            )
+            results_dir, _ = resolve_results_export_path(csv_path)
+            RFE_RECOVERY_DIR = os.path.join(results_dir, ".oom_recovery", RFE_RECOVERY_IDENTITY)
+            start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
+            RFE_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{RFE_RECOVERY_IDENTITY[:16]}"
+        else:
+            RFE_RECOVERY_IDENTITY = None
+            RFE_RECOVERY_DIR = None
+            RFE_RECOVERY_SOURCE = None
+            RFE_RECOVERY_SOURCE_SHA = None
+            RFE_RECOVERY_SOURCE_STAT = None
+            RFE_RECOVERY_RUN_TAG = None
 
         X = cleaned_df.iloc[:, :-1]  # Features are all columns except the last
         y = cleaned_df.iloc[:, -1]  # Target is the last column
@@ -2689,6 +2959,13 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+    finally:
+        RFE_RECOVERY_IDENTITY = None
+        RFE_RECOVERY_DIR = None
+        RFE_RECOVERY_SOURCE = None
+        RFE_RECOVERY_SOURCE_SHA = None
+        RFE_RECOVERY_SOURCE_STAT = None
+        RFE_RECOVERY_RUN_TAG = None
 
 
 def to_seconds(obj):
@@ -2844,7 +3121,9 @@ if __name__ == "__main__":
         )  # Re-apply with merged config so config.yaml can override when CLI omitted the process name.
 
         logger = Logger(
-            f"./Logs/{Path(__file__).stem}.log", clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+            f"./Logs/{Path(__file__).stem}.log",
+            clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+            timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
         )  # Initialize file logger for this script
         runtime_logging.redirect_streams(logger, sys)
         setup_global_exception_hook()  # Install global exception hook that forwards to Telegram
@@ -2906,4 +3185,5 @@ if __name__ == "__main__":
                 logger.close()  # Close the logger file handle
         except Exception:  # Ignore logger cleanup errors to avoid masking the primary failure
             pass  # No-op on cleanup failure
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise the original exception to preserve non-zero exit code and behavior

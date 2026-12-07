@@ -59,6 +59,25 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    def _ga_oom_recovery_allowed(config, arguments):
+        import argparse
+
+        parser = argparse.ArgumentParser(add_help=False)
+        parser.add_argument("--no-resume", action="store_true")
+        parsed, _ = parser.parse_known_args(arguments)
+        execution = config.get("execution", {})
+        return not parsed.no_resume and isinstance(execution, dict) and execution.get("resume_progress", True) is True
+
+    maybe_supervise(
+        __file__,
+        "genetic_algorithm",
+        recovery_allowed=_ga_oom_recovery_allowed,
+        default_config_paths=("config.yaml", "config.yml", ".env"),
+    )
+
 
 from utils import notification_context
 from utils import dataset_preprocessing
@@ -68,6 +87,9 @@ from utils import feature_names
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import exit_if_memory_exhaustion
 import argparse  # For command-line argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For writing metrics/features CSVs
@@ -266,6 +288,7 @@ def parse_cli_args():
         parser.add_argument(
             "--no-resume", action="store_true", help="Disable progress resumption"
         )  # Disable resume flag
+        add_oom_recovery_arguments(parser)
         parser.add_argument("--no-sound", action="store_true", help="Disable sound notification")  # Disable sound flag
 
         parser.add_argument("--n-generations", type=int, help="Number of GA generations")  # Generations argument
@@ -794,7 +817,9 @@ def initialize_logger(config):
         log_file = f"{logs_dir}/{Path(__file__).stem}.log"  # Construct log file path
 
         logger_instance = Logger(
-            log_file, clean=True, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
+            log_file,
+            clean=os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0",
+            timestamp_timezone=SAO_PAULO_TIMEZONE_NAME,
         )  # Create logger instance
         runtime_logging.redirect_streams(logger_instance, sys)
 
@@ -9615,4 +9640,5 @@ if __name__ == "__main__":
                     pass  # Continue after best-effort cleanup
         except Exception:  # Ignore any logger cleanup failures
             pass  # Continue to re-raise after best-effort cleanup
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise exception to preserve exit semantics

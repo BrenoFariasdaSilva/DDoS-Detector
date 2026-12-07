@@ -19,14 +19,30 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+
+    maybe_supervise(__file__, "extra_trees", default_config_paths=("config.yaml", "config.yaml.example"))
+
 
 from utils import notification_context
 from utils import feature_names
 from utils import runtime_logging
 from utils import configuration
 from utils import run_metadata
+from utils.oom_artifact import (
+    completed_matches as completed_result_matches,
+    completion_path,
+    file_sha256,
+    output_lock as result_output_lock,
+    publish_completion,
+)
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
 import argparse  # Parse command-line overrides
 import datetime  # Build timestamp metadata
+import hashlib
 import json  # Serialize configuration metadata
 import math  # Validate finite numeric values
 import os  # Resolve filesystem paths
@@ -35,6 +51,7 @@ import platform  # Record hardware platform metadata
 import re  # Sanitize feature names consistently
 import sys  # Provide process exit behavior
 import time  # Measure feature extraction duration
+import tempfile
 from collections.abc import Callable
 from types import ModuleType
 from typing import Any, Literal, Optional, cast  # Provide type hints
@@ -233,6 +250,7 @@ def parse_cli_args() -> argparse.Namespace:
 
     parser = argparse.ArgumentParser(description="Extra Trees feature selection for DDoS-Detector")  # Build CLI parser
     parser.add_argument("--config", type=str, default=None, help="Path to config.yaml")  # Add config override
+    add_oom_recovery_arguments(parser)
     parser.add_argument(
         "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
     )  # Allow concurrent runs to have distinct operating-system identities.
@@ -644,6 +662,22 @@ def list_combined_dataset_files(dataset_dir: Path) -> list[Path]:
             f"No CSV files found in dataset directory: {dataset_dir}"
         )  # Raise explicit combined-files error
     return files  # Return ordered CSV files
+
+
+def recovery_identity(config: dict, csv_path: str) -> str:
+    """Fingerprint the exact configuration and source bytes of this selection."""
+    digest = hashlib.sha256()
+    digest.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
+    source = Path(csv_path).expanduser().resolve()
+    files = (
+        list_combined_dataset_files(source) if config.get("execution", {}).get("combined_files", False) else [source]
+    )
+    for path in files:
+        path_bytes = str(path).encode("utf-8")
+        digest.update(len(path_bytes).to_bytes(8, "big"))
+        digest.update(path_bytes)
+        digest.update(bytes.fromhex(file_sha256(path)))
+    return digest.hexdigest()
 
 
 def resolve_common_columns(csv_files: list[Path], low_memory: bool) -> list[str]:
@@ -1276,7 +1310,7 @@ def build_results_dataframe(
     return ranked[configured_columns]  # Return complete results DataFrame in configured column order
 
 
-def save_results(results: pd.DataFrame, csv_output: Path) -> None:
+def save_results(results: pd.DataFrame, csv_output: Path, identity: str | None = None) -> None:
     """
     Persist Extra Trees results CSV.
 
@@ -1286,13 +1320,23 @@ def save_results(results: pd.DataFrame, csv_output: Path) -> None:
     """
 
     csv_output.parent.mkdir(parents=True, exist_ok=True)  # Create output directory
-    temporary_path = csv_output.with_suffix(csv_output.suffix + ".tmp")  # Build same-directory temporary path
     print(
         f"{BackgroundColors.GREEN}[EXPORT] Writing ranked Extra Trees CSV to"
         f" {BackgroundColors.CYAN}{csv_output}{Style.RESET_ALL}"
     )  # Log export start
-    results.to_csv(temporary_path, index=False)  # Write complete ranked CSV atomically staged
-    os.replace(temporary_path, csv_output)  # Replace final CSV atomically
+    with tempfile.NamedTemporaryFile(
+        dir=csv_output.parent, prefix=csv_output.name + ".", delete=False
+    ) as temporary_csv:
+        temporary_path = Path(temporary_csv.name)
+    try:
+        results.to_csv(temporary_path, index=False)
+        os.replace(temporary_path, csv_output)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+    if identity is not None:
+        publish_completion(csv_output, identity)
+    else:
+        completion_path(csv_output).unlink(missing_ok=True)
     print(
         f"{BackgroundColors.GREEN}[EXPORT] CSV saved successfully with"
         f" {BackgroundColors.CYAN}{len(results)}{BackgroundColors.GREEN} ranked feature row(s).{Style.RESET_ALL}"
@@ -1497,7 +1541,9 @@ def initialize_logger(config: dict) -> Any:
     """
 
     logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Resolve shared logs directory
-    clean_log = bool(config.get("logging", {}).get("clean", True))  # Resolve shared log-cleaning policy
+    clean_log = (
+        bool(config.get("logging", {}).get("clean", True)) and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) == 0
+    )  # Preserve earlier attempt logs on automatic restart.
     log_path = runtime_logging.prepare_log_path(logs_dir, Path(__file__).stem, os)
     logger_instance = Logger(
         str(log_path), clean=clean_log, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME
@@ -1511,6 +1557,13 @@ def initialize_logger(config: dict) -> Any:
 
 
 def run_extra_trees_feature_selection(config: dict, csv_path: str) -> Path:
+    """Run one selection while owning its result path across retry decisions."""
+    _, csv_output = resolve_output_paths(config, csv_path)
+    with result_output_lock(csv_output):
+        return _run_extra_trees_feature_selection_unlocked(config, csv_path)
+
+
+def _run_extra_trees_feature_selection_unlocked(config: dict, csv_path: str) -> Path:
     """
     Run Extra Trees feature selection and persist results.
 
@@ -1521,6 +1574,15 @@ def run_extra_trees_feature_selection(config: dict, csv_path: str) -> Path:
 
     started_at = datetime.datetime.now(datetime.timezone.utc)  # Record start timestamp
     output_dir, csv_output = resolve_output_paths(config, csv_path)  # Resolve output locations
+    identity = recovery_identity(config, csv_path) if os.environ.get(SUPERVISED_ENV) == "1" else None
+    if (
+        identity
+        and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
+        and completed_result_matches(csv_output, identity)
+    ):
+        print(f"[OOM RECOVERY] Reusing completed Extra Trees result: {csv_output}")
+        send_telegram_notice(TELEGRAM_BOT, f"Recovered completed Extra Trees result: {csv_output}")
+        return csv_output
     print(
         f"{BackgroundColors.GREEN}Starting Extra Trees feature selection for"
         f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}"
@@ -1570,7 +1632,9 @@ def run_extra_trees_feature_selection(config: dict, csv_path: str) -> Path:
         started_at,
         finished_at,
     )  # Build output rows
-    save_results(results, csv_output)  # Persist ranked results
+    if identity is not None and recovery_identity(config, csv_path) != identity:
+        raise RuntimeError("Extra Trees source data changed during execution")
+    save_results(results, csv_output, identity)  # Persist ranked results
     print_extra_trees_summary(
         csv_output,
         int(results["selected"].sum()),
@@ -1648,4 +1712,5 @@ if __name__ == "__main__":  # Execute only when called as a script
             send_exception_via_telegram(
                 type(exc), exc, exc.__traceback__
             )  # Send full traceback through existing Telegram path
+        exit_if_memory_exhaustion(exc)
         raise  # Preserve traceback and nonzero exit

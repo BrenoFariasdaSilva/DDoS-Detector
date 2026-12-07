@@ -504,14 +504,18 @@ from utils.lstm_sequences import (  # noqa: E402, F401
 # preserve the lightweight CLI bootstrap; shared runtime namespace dependency
 from utils.oom_restart import (  # noqa: E402, F401
     AUTO_RESTART_ATTEMPT_ENV as AUTO_RESTART_ATTEMPT_ENV,  # noqa: F401 - shared runtime namespace dependency
-    build_exact_oom_skip_rule as build_exact_oom_skip_rule,  # noqa: F401 - shared runtime namespace dependency
     capture_oom_baseline as capture_oom_baseline,  # noqa: F401 - shared runtime namespace dependency
     oom_kill_delta as oom_kill_delta,  # noqa: F401 - shared runtime namespace dependency
-    recover_launch_command as recover_launch_command,  # noqa: F401 - shared runtime namespace dependency
+    next_restart_attempt as next_restart_attempt,  # noqa: F401 - shared runtime namespace dependency
+    capture_execution_context as capture_execution_context,  # noqa: F401 - shared runtime namespace dependency
     schedule_detached_restart as schedule_detached_restart,  # noqa: F401 - shared runtime namespace dependency
     # shared runtime namespace dependency
-    transform_command_with_skip_rule as transform_command_with_skip_rule,  # noqa: F401
 )  # Import focused OOM restart planning utilities.
+from utils.oom_policy import resolve_restart_policy  # noqa: E402, F401 - live runtime namespace
+from utils.stacking.oom_recovery import (  # noqa: E402, F401
+    build_exact_oom_skip_rule as build_exact_oom_skip_rule,
+    transform_argv_with_skip_rule as transform_argv_with_skip_rule,
+)
 from utils.process_name import (  # noqa: E402 - preserve the lightweight CLI bootstrap
     resolve_runtime_process_name,
     set_runtime_process_name,
@@ -2485,6 +2489,7 @@ def merge_configs(defaults, file_config, cli_args):
             config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
                 config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
             )  # Parse allowlist rules once before datasets load.
+            resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
             return config  # Return merged config
 
         cli_config.apply_execution_overrides(config, cli_args)
@@ -2537,6 +2542,7 @@ def merge_configs(defaults, file_config, cli_args):
         config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
             config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
         )  # Parse allowlist rules once before datasets load.
+        resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
         return config  # Return final merged configuration
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
