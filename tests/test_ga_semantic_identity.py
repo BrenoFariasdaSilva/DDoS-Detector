@@ -10,6 +10,7 @@ from pathlib import Path
 import pickle
 import random
 import sqlite3
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from unittest.mock import Mock, patch
@@ -38,6 +39,11 @@ def test_semantic_identity_and_verified_legacy_archive():
     assert semantic_sources(originals) == RAW_V3_SEMANTIC_DIGESTS
     current = tuple(Path(name).read_text(encoding="utf-8") for name in GA_SOURCE_NAMES)
     assert semantic_sources(current) == RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
+    changed_current = list(current)
+    changed_current[0] = changed_current[0].replace("result /= len(trees)", "result /= (len(trees) + 1)")
+    if changed_current[0] == current[0]:
+        changed_current[0] = current[0].replace("configured == 0", "configured == 1", 1)
+    assert semantic_sources(changed_current) != RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS
     changed = list(originals)
     changed[2] = "# ordinary comment\n" + changed[2].replace("import json", "import json  # more commentary", 1)
     assert semantic_sources(changed) == RAW_V3_SEMANTIC_DIGESTS
@@ -51,6 +57,40 @@ def test_semantic_identity_and_verified_legacy_archive():
     ):
         with pytest.raises(RuntimeError, match="legacy source digest"):
             legacy_raw_v3_sources()
+
+
+def test_ga_oom_supervision_requires_resumable_execution(tmp_path, monkeypatch):
+    source = Path("genetic_algorithm.py").read_text(encoding="utf-8")
+    module = ast.parse(source)
+    predicate = next(
+        node
+        for branch in module.body
+        if isinstance(branch, ast.If)
+        for node in branch.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_ga_oom_recovery_allowed"
+    )
+    scope: dict[str, object] = {}
+    exec(compile(ast.Module(body=[predicate], type_ignores=[]), "genetic_algorithm.py", "exec"), scope)
+    allowed = scope["_ga_oom_recovery_allowed"]
+    assert allowed({}, [])
+    assert allowed({"execution": {"resume_progress": True}}, [])
+    assert not allowed({"execution": {"resume_progress": False}}, [])
+    assert not allowed({"execution": {"resume_progress": True}}, ["--no-resume"])
+    assert not allowed({"execution": {"resume_progress": True}}, ["--no-res"])
+
+    bootstrap = next(branch for branch in module.body if isinstance(branch, ast.If) and predicate in branch.body)
+    script_path = Path("genetic_algorithm.py").resolve()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", [str(script_path)])
+    (tmp_path / "config.yml").write_text("execution:\n  resume_progress: false\n", encoding="utf-8")
+    with patch("utils.oom_supervisor.capture_execution_context", side_effect=AssertionError("supervised")):
+        exec(
+            compile(ast.Module(body=[bootstrap], type_ignores=[]), str(script_path), "exec"),
+            {
+                "__name__": "__main__",
+                "__file__": str(script_path),
+            },
+        )
 
 
 def test_raw_migration_recovers_rows_states_and_survives_interruption(tmp_path):
