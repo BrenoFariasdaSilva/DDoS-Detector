@@ -66,6 +66,43 @@ if __name__ in {"__main__", "__mp_main__"}:
     except ImportError:
         pass
 
+if __name__ == "__main__":
+    from utils.oom_supervisor import maybe_supervise
+    from yaml import YAMLError
+
+    def _wgangp_oom_recovery_allowed(config, arguments):
+        import argparse
+        from pathlib import Path
+
+        parser = argparse.ArgumentParser(add_help=False)
+        parser.add_argument("--config")
+        parser.add_argument("--mode", choices=("train", "gen", "both"))
+        parser.add_argument("--from_scratch", action="store_true")
+        parsed, _ = parser.parse_known_args(arguments)
+        if parsed.config and not Path(parsed.config).is_file():
+            return False
+        wgangp_config = config.get("wgangp", {})
+        if not isinstance(wgangp_config, dict):
+            return False
+        mode = parsed.mode or wgangp_config.get("mode", "both")
+        if mode != "train":
+            return False
+        return not parsed.from_scratch and not wgangp_config.get("from_scratch", False)
+
+    try:
+        maybe_supervise(
+            __file__,
+            "wgangp",
+            recovery_allowed=_wgangp_oom_recovery_allowed,
+            default_config_paths=("config.yaml", "config.yaml.example"),
+        )
+    except ValueError as error:
+        if str(error) != "OOM configuration must be a mapping":
+            raise
+        print("[OOM RECOVERY] Invalid configuration; WGAN will use its existing fallback")
+    except YAMLError:
+        print("[OOM RECOVERY] Invalid YAML; WGAN will use its existing fallback")
+
 
 from utils import notification_context
 from utils import wgangp_monitoring
@@ -79,6 +116,9 @@ from utils import run_metadata
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.oom_policy import add_oom_recovery_arguments
+from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
+from utils.oom_supervisor import exit_if_memory_exhaustion
 import argparse  # For CLI argument parsing
 import atexit  # For playing a sound when the program finishes
 import csv  # For writing per-directory results CSV
@@ -3364,7 +3404,7 @@ def initialize_logger(config: Dict):
 
         logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Get logs directory
         log_file = f"{logs_dir}/{Path(__file__).stem}.log"  # Construct log file path
-        clean = config.get("logging", {}).get("clean", True)  # Get clean flag
+        clean = config.get("logging", {}).get("clean", True) and os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0") == "0"
 
         logger = Logger(log_file, clean=clean, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)  # Create a Logger instance
         runtime_logging.redirect_streams(logger, sys)
@@ -3630,6 +3670,7 @@ def parse_args():
         p = argparse.ArgumentParser(
             description="DRCGAN-like WGAN-GP for CICDDoS2019 features"
         )  # Create argument parser
+        add_oom_recovery_arguments(p)
 
         p.add_argument(
             "--config", type=str, default=None, help="Path to configuration YAML file (default: config.yaml)"
@@ -13808,4 +13849,5 @@ if __name__ == "__main__":
                 logger.close()  # Close the log file handle
         except Exception:  # Ignore any logger cleanup failures
             pass  # Continue to re-raise after best-effort cleanup
+        exit_if_memory_exhaustion(e)
         raise  # Re-raise exception to preserve exit semantics
