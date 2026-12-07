@@ -284,3 +284,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Prompts pessoais dos agentes (somente na raiz; não ocultar código-fonte em subpastas).
+/prompt/
+/prompts/
