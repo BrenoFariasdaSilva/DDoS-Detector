@@ -58,6 +58,30 @@ def test_supervisor_retries_only_the_failed_child(tmp_path, capsys):
     assert len({event['execution_id'] for event in events}) == 1
 
 
+def test_notification_failure_does_not_block_recovery(tmp_path):
+    script = tmp_path / 'worker.py'
+    script.write_text(
+        'import os, sys\n'
+        f'sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n'
+        'from utils.oom_supervisor import run_with_oom_status\n'
+        'if os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] == "0": '
+        'run_with_oom_status(lambda: (_ for _ in ()).throw(MemoryError()))\n'
+    )
+
+    def fail_notification(_event):
+        raise RuntimeError('notification unavailable')
+
+    assert (
+        supervise(
+            [sys.executable, str(script)],
+            str(tmp_path),
+            RestartPolicy(max_restart_attempts=1, restart_delay_seconds=0),
+            notification_callback=fail_notification,
+        )
+        == 0
+    )
+
+
 def test_supervisor_stops_at_limit_without_repeating_unrelated_failures(tmp_path):
     script = tmp_path / 'worker.py'
     script.write_text(

@@ -126,8 +126,17 @@ def maybe_supervise(
     context = capture_execution_context(script_path)
     if not context.get('ok'):
         raise ValueError(str(context.get('reason')))
+    from utils.oom_notifications import build_oom_notification_callback
+
     raise SystemExit(
-        supervise(context['argv'], context['cwd'], policy, launch_allowed=launch_allowed, script_name=script_name)
+        supervise(
+            context['argv'],
+            context['cwd'],
+            policy,
+            launch_allowed=launch_allowed,
+            script_name=script_name,
+            notification_callback=build_oom_notification_callback(config, script_name),
+        )
     )
 
 
@@ -202,6 +211,7 @@ def supervise(
     policy: RestartPolicy,
     launch_allowed: Callable[[], bool] | None = None,
     script_name: str | None = None,
+    notification_callback: Callable[[dict[str, object]], None] | None = None,
 ) -> int:
     """Run one lightweight supervisor with bounded retries and exact argv replay."""
     if not argv or not os.path.isdir(cwd):
@@ -231,6 +241,13 @@ def supervise(
             **fields,
         }
         print('[OOM RECOVERY] ' + json.dumps(payload, sort_keys=True, default=str), file=sys.stderr, flush=True)
+        if notification_callback is not None:
+            try:
+                notification_callback(payload)
+            except _Cancelled:
+                raise
+            except Exception:
+                print('[OOM RECOVERY] Telegram notification failed', file=sys.stderr, flush=True)
 
     def cancel(signum: int, _frame: object) -> None:
         nonlocal cancel_status
@@ -284,27 +301,31 @@ def supervise(
                     report('cancelled', exit_status=cancel_status)
                     return cancel_status
                 report('completed' if attempts == 0 else 'recovered', child_pid=completed_pid)
+                if cancel_status:
+                    report('cancelled', exit_status=cancel_status)
                 return cancel_status or 0
             memory_oom = status == MEMORY_ERROR_EXIT and marker.exists() and marker.read_bytes() == b'oom'
             cgroup_evidence = oom_kill_delta(baseline) if status == -signal.SIGKILL else {}
             confirmed = memory_oom or bool(cgroup_evidence.get('confirmed'))
             evidence = 'typed_allocation_failure' if memory_oom else 'cgroup_oom_kill' if confirmed else 'none'
+            failed_pid = child.pid
+            release_child()  # Release workers before network-backed notification delivery.
+            if cancel_status:
+                report('cancelled', exit_status=cancel_status)
+                return cancel_status
             report(
                 'confirmed_oom' if confirmed else 'unrecoverable_failure',
-                child_pid=child.pid,
+                child_pid=failed_pid,
                 exit_status=status,
                 termination_signal=-status if status < 0 else None,
                 evidence=evidence,
                 cgroup_oom=cgroup_evidence,
                 memory=_memory_diagnostics(baseline),
             )
+            if cancel_status:
+                raise _Cancelled
             if not confirmed:
-                release_child()
-                if cancel_status:
-                    report('cancelled', exit_status=cancel_status)
-                    return cancel_status
                 return cancel_status or (status if status > 0 else 128 - status)
-            release_child()  # The old group must never be targeted during backoff.
             if cancel_status:
                 raise _Cancelled
             attempt = next_restart_attempt(str(attempts), policy.max_restart_attempts)
@@ -313,6 +334,8 @@ def supervise(
                 return status if status > 0 else 128 - status
             delay = policy.delay_for(attempt)
             report('restart_scheduled', next_attempt=attempt, delay_seconds=delay)
+            if cancel_status:
+                raise _Cancelled
             time.sleep(delay)
             attempts = attempt
     except (KeyboardInterrupt, _Cancelled) as exc:
@@ -320,6 +343,12 @@ def supervise(
         report('cancelled', exit_status=cancel_status or 130)
         return cancel_status or (130 if isinstance(exc, KeyboardInterrupt) else 143)
     finally:
+        close_notification = getattr(notification_callback, 'close', None)
+        if callable(close_notification):
+            try:
+                close_notification()
+            except Exception:
+                print('[OOM RECOVERY] Telegram notification cleanup failed', file=sys.stderr, flush=True)
         signal.signal(signal.SIGTERM, previous_sigterm)
         signal.signal(signal.SIGINT, previous_sigint)
         marker_directory.cleanup()
