@@ -100,3 +100,26 @@ def test_failed_csv_export_preserves_previous_result(tmp_path):
     with pytest.raises(MemoryError):
         report.write_csv_with_optional_image(frame, path, False, Mock(), Mock())
     assert path.read_text() == 'old\n'
+
+
+def test_csv_validator_prevents_publication_after_source_changes(tmp_path):
+    path = tmp_path / 'result.csv'
+    path.write_text('old\n')
+    source = tmp_path / 'source.csv'
+    source.write_text('original\n')
+    frame = Mock()
+
+    def write_then_change(staged, **_options):
+        from pathlib import Path
+
+        Path(staged).write_text('new\n')
+        source.write_text('changed\n')
+
+    def validate(_staged):
+        if source.read_text() != 'original\n':
+            raise RuntimeError('source changed')
+
+    frame.to_csv.side_effect = write_then_change
+    with pytest.raises(RuntimeError, match='source changed'):
+        report.write_csv_with_optional_image(frame, path, False, Mock(), Mock(), validator=validate)
+    assert path.read_text() == 'old\n'

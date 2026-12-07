@@ -87,6 +87,7 @@ def write_csv_with_optional_image(
     warn: Callable[[Path, Exception], Any],
     *,
     filesystem: Any = os,
+    validator: Callable[[Path], None] | None = None,
     **csv_options: Any,
 ) -> None:
     """Write an index-free CSV, then optionally render its sibling PNG.
@@ -101,7 +102,7 @@ def write_csv_with_optional_image(
         always_mkdir=True,
         filesystem=filesystem,
     )
-    atomic_write(path, lambda staged: frame.to_csv(staged, index=False, **csv_options))
+    atomic_write(path, lambda staged: frame.to_csv(staged, index=False, **csv_options), validator=validator)
     maybe_render(
         frame,
         visualizable,
