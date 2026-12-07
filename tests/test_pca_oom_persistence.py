@@ -203,3 +203,32 @@ def test_pca_checkpoint_restores_fitted_estimators(tmp_path, monkeypatch):
         recovered["trained_classifier"].predict(recovered["pca_object"].transform(features)).tolist()
         == model.predict(transformer.transform(features)).tolist()
     )
+
+
+def test_pca_report_validator_preserves_old_csv_if_source_changes_during_write(tmp_path, monkeypatch):
+    import pca
+    from unittest.mock import Mock
+    from pathlib import Path
+
+    source = tmp_path / "input.csv"
+    source.write_text("old input\n", encoding="utf-8")
+    source_stat = source.stat()
+    output = tmp_path / "results.csv"
+    output.write_text("old result\n", encoding="utf-8")
+    monkeypatch.setattr(pca, "PCA_RECOVERY_INPUT", str(source))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_CSV_PATH", str(source))
+    monkeypatch.setattr(pca, "PCA_RECOVERY_INPUT_SHA", pca.file_sha256(source))
+    monkeypatch.setattr(
+        pca, "PCA_RECOVERY_INPUT_STAT", (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns)
+    )
+    monkeypatch.setattr(pca, "send_exception_via_telegram", lambda *args: None)
+    frame = Mock()
+
+    def write_then_change(staged, **_options):
+        Path(staged).write_text("new result\n")
+        source.write_text("changed input\n")
+
+    frame.to_csv.side_effect = write_then_change
+    with pytest.raises(RuntimeError, match="before result publication"):
+        pca.generate_csv_and_image(frame, output, is_visualizable=False)
+    assert output.read_text() == "old result\n"

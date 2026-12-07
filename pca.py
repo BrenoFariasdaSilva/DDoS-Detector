@@ -187,6 +187,18 @@ def _pca_checkpoint(n_components):
     return Path(PCA_RECOVERY_DIR) / f"{PCA_RECOVERY_IDENTITY}-{n_components}.pkl"
 
 
+def _pca_validate_report_source():
+    assert PCA_RECOVERY_INPUT is not None and PCA_RECOVERY_CSV_PATH is not None
+    source = Path(PCA_RECOVERY_CSV_PATH).resolve()
+    source_stat = source.stat()
+    if (
+        str(source) != PCA_RECOVERY_INPUT
+        or (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ctime_ns) != PCA_RECOVERY_INPUT_STAT
+        or file_sha256(source) != PCA_RECOVERY_INPUT_SHA
+    ):
+        raise RuntimeError("PCA input changed before result publication")
+
+
 def _pca_load_checkpoint(n_components):
     assert PCA_RECOVERY_IDENTITY is not None
     checkpoint = _pca_checkpoint(n_components)
@@ -1798,6 +1810,7 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
                 f"{BackgroundColors.YELLOW}Warning: PNG generation failed for {path.name}: {error}{Style.RESET_ALL}"
             ),
             filesystem=os,
+            validator=(lambda _staged: _pca_validate_report_source() if PCA_RECOVERY_INPUT is not None else None),
         )
     except Exception as e:
         print(str(e))
