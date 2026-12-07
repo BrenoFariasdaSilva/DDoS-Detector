@@ -156,7 +156,9 @@ def is_top_features_report(relative: str) -> bool:
     directories = {part.casefold() for part in path.parts[:-1]}
     prefix, marker, run = path.name.casefold().rpartition("_top_features_run_")
 
-    return bool("stacking" in directories and prefix and marker and run.endswith(".csv") and run[:-4].isdigit())
+    named_report = path.name.casefold().endswith("_top_features.csv")
+    run_report = bool(prefix and marker and run.endswith(".csv") and run[:-4].isdigit())
+    return "stacking" in directories and (named_report or run_report)
 
 
 def parse_artifact_table(content: bytes, relative: str, *, max_rows: int = MAX_ROWS) -> Table:
