@@ -28,8 +28,11 @@ def test_failed_validation_preserves_prior_output(tmp_path):
     def reject(_staged: Path) -> None:
         raise ValueError('invalid artifact')
 
+    def write(staged: str) -> None:
+        Path(staged).write_text('new\n')
+
     with pytest.raises(ValueError, match='invalid artifact'):
-        atomic_write(target, lambda staged: Path(staged).write_text('new\n'), reject)
+        atomic_write(target, write, reject)
     assert target.read_text() == 'old\n'
 
 

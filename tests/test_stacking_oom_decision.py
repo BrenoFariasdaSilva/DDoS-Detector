@@ -1,6 +1,7 @@
 """Exercise the stacking coordinator's OOM restart decision without training."""
 
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 from utils.oom_restart import next_restart_attempt
@@ -48,7 +49,7 @@ def _payload():
 
 def test_sigkill_requires_fresh_cgroup_oom_evidence():
     runtime = _runtime(confirmed=False)
-    context = {}
+    context: dict[str, Any] = {}
     decision = runtime_recovery.schedule_oom_restart_if_needed(
         {'exitcode': -9},
         {},
@@ -65,7 +66,7 @@ def test_sigkill_requires_fresh_cgroup_oom_evidence():
 def test_confirmed_worker_oom_schedules_once(monkeypatch, capsys):
     monkeypatch.delenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', raising=False)
     runtime = _runtime()
-    context = {}
+    context: dict[str, Any] = {}
     decision = runtime_recovery.schedule_oom_restart_if_needed(
         {'exitcode': -9},
         {'feature_set': 'Full Features'},

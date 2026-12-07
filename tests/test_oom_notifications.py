@@ -72,10 +72,10 @@ def test_outbound_worker_uses_existing_sender_without_polling(monkeypatch):
         instances.append(object())
         return instances[-1]
 
-    telegram.TelegramBot = make_bot
-    telegram.enqueue_telegram_messages = lambda bot, messages: queued.append((bot, messages))
-    telegram.escape_markdown_v2 = lambda message: message
-    telegram.strip_ansi = lambda message: message
+    setattr(telegram, 'TelegramBot', make_bot)
+    setattr(telegram, 'enqueue_telegram_messages', lambda bot, messages: queued.append((bot, messages)))
+    setattr(telegram, 'escape_markdown_v2', lambda message: message)
+    setattr(telegram, 'strip_ansi', lambda message: message)
     monkeypatch.setattr(
         sys,
         'stdin',

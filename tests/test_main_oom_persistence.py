@@ -112,7 +112,7 @@ def test_main_does_not_certify_old_image_when_table_is_too_large(tmp_path, monke
     old_image = tmp_path / 'report.png'
     old_image.write_bytes(b'old image')
     monkeypatch.setattr(main.run_metadata, 'annotate_hardware', lambda frame: frame)
-    artifacts = []
+    artifacts: list[Path | None] = []
     main.generate_csv_and_image(pd.DataFrame({'value': range(101)}), csv_path, image_artifacts=artifacts)
     assert csv_path.exists()
     assert old_image.read_bytes() == b'old image'

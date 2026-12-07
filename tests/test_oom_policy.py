@@ -1,6 +1,7 @@
 """Shared OOM configuration and retry policy contracts."""
 
 import argparse
+from typing import Any
 
 import pytest
 
@@ -9,7 +10,7 @@ from utils.stacking import cli_config
 
 
 def test_policy_precedence_and_legacy_stacking_toggle():
-    config = {
+    config: dict[str, Any] = {
         'execution': {'oom_recovery': {'enabled': True, 'max_restart_attempts': 4}},
         'stacking': {'auto_restart_on_oom': False, 'oom_max_restart_attempts': 2},
     }
@@ -65,7 +66,10 @@ def test_stacking_cli_uses_shared_options_and_preserves_legacy_toggle():
             '9',
         ]
     )
-    config = {'execution': {'oom_recovery': {'enabled': True}}, 'stacking': {'auto_restart_on_oom': True}}
+    config: dict[str, Any] = {
+        'execution': {'oom_recovery': {'enabled': True}},
+        'stacking': {'auto_restart_on_oom': True},
+    }
     apply_oom_cli_overrides(config, 'stacking', args)
     assert config['stacking']['auto_restart_on_oom'] is False
     assert resolve_restart_policy(config, 'stacking') == RestartPolicy(

@@ -169,7 +169,7 @@ def test_cancellation_during_backoff_does_not_restart(tmp_path):
 def test_memory_exhaustion_requires_typed_exception(tmp_path):
     torch_oom = type('OutOfMemoryError', (RuntimeError,), {'__module__': 'torch.cuda'})
     torch = ModuleType('torch')
-    torch.cuda = SimpleNamespace(OutOfMemoryError=torch_oom)
+    setattr(torch, 'cuda', SimpleNamespace(OutOfMemoryError=torch_oom))
     assert is_memory_exhaustion(MemoryError())
     with patch.dict(sys.modules, {'torch': torch}):
         assert is_memory_exhaustion(torch_oom())

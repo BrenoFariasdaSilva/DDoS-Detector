@@ -1,6 +1,6 @@
 """Versioned GA identity and raw-source recovery contracts."""
 
-from typing import Any
+from typing import Any, Callable, cast
 
 import ast
 import hashlib
@@ -71,7 +71,7 @@ def test_ga_oom_supervision_requires_resumable_execution(tmp_path, monkeypatch):
     )
     scope: dict[str, object] = {}
     exec(compile(ast.Module(body=[predicate], type_ignores=[]), "genetic_algorithm.py", "exec"), scope)
-    allowed = scope["_ga_oom_recovery_allowed"]
+    allowed = cast(Callable[[dict, list[str]], bool], scope["_ga_oom_recovery_allowed"])
     assert allowed({}, [])
     assert allowed({"execution": {"resume_progress": True}}, [])
     assert not allowed({"execution": {"resume_progress": False}}, [])
