@@ -1,6 +1,7 @@
 """Exercise the Extra Trees entry point without fitting a production model."""
 
 import os
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -77,7 +78,13 @@ def test_extratrees_retries_a_typed_memory_failure(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert attempts.read_text() == '0\n1\n'
-    assert '[OOM RECOVERY] Restart 1/1' in result.stderr
+    events = [
+        json.loads(line.removeprefix('[OOM RECOVERY] '))
+        for line in result.stderr.splitlines()
+        if line.startswith('[OOM RECOVERY] {')
+    ]
+    assert any(event['event'] == 'restart_scheduled' and event['next_attempt'] == 1 for event in events)
+    assert events[-1]['event'] == 'recovered'
 
 
 @pytest.mark.skipif(os.name == 'nt', reason='POSIX primary-process supervision only')

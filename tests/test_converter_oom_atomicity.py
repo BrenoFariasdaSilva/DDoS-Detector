@@ -1,6 +1,7 @@
 """Interrupted converter writes must not corrupt existing inputs or results."""
 
 from pathlib import Path
+import json
 import os
 import subprocess
 import sys
@@ -237,4 +238,10 @@ def test_converter_resumes_after_late_memory_error(tmp_path):
     assert cleans.exists(), (result.stdout, result.stderr)
     assert cleans.read_text() == '0\n'
     assert (tmp_path / 'input.txt').is_file()
-    assert '[OOM RECOVERY] Restart 1/1' in result.stderr
+    events = [
+        json.loads(line.removeprefix('[OOM RECOVERY] '))
+        for line in result.stderr.splitlines()
+        if line.startswith('[OOM RECOVERY] {')
+    ]
+    assert any(event['event'] == 'restart_scheduled' and event['next_attempt'] == 1 for event in events)
+    assert events[-1]['event'] == 'recovered'
