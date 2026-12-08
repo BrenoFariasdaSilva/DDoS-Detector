@@ -24,6 +24,28 @@ def _assert_theme(page, choice, background):
     )
 
 
+def _assert_widget_contrast(page, text, surface, muted):
+    """Check the menu portal and multiselect colors that bypass Streamlit's theme variables."""
+    page.get_by_test_id("stSidebar").get_by_role("combobox", name="Dashboard").click()
+    option = page.get_by_role("option", name="Overview", exact=True)
+    option.wait_for()
+    assert option.evaluate("element => getComputedStyle(element).color") == text
+    page.keyboard.press("Escape")
+
+    filter_input = page.get_by_role("combobox", name="Filter columns")
+    if not filter_input.is_visible():
+        page.get_by_text("Table controls", exact=True).first.click()
+    filter_input.wait_for()
+    colors = filter_input.evaluate(
+        "element => ({"
+        "surface: getComputedStyle(element.parentElement.parentElement).backgroundColor,"
+        "placeholder: getComputedStyle(element, '::placeholder').color,"
+        "arrow: getComputedStyle(element.parentElement.parentElement.querySelector('button')).color"
+        "})"
+    )
+    assert colors == {"surface": surface, "placeholder": muted, "arrow": text}
+
+
 def check_theme_persistence(browser, url):
     """Exercise both palettes, reload, new tabs, and independent profiles."""
     first = browser.new_context(color_scheme="light")
@@ -33,6 +55,7 @@ def check_theme_persistence(browser, url):
         _assert_theme(page, "System", "#F5F9FE")
         page.get_by_test_id("stSidebar").get_by_text("Dark", exact=True).click()
         _assert_theme(page, "Dark", "#0B121C")
+        _assert_widget_contrast(page, "rgb(241, 247, 255)", "rgb(20, 35, 51)", "rgb(181, 200, 220)")
         page.reload()
         _assert_theme(page, "Dark", "#0B121C")
         page.close()
@@ -44,6 +67,7 @@ def check_theme_persistence(browser, url):
         _assert_theme(other, "System", "#F5F9FE")
         page.get_by_test_id("stSidebar").get_by_text("Light", exact=True).click()
         _assert_theme(page, "Light", "#F5F9FE")
+        _assert_widget_contrast(page, "rgb(20, 40, 61)", "rgb(255, 255, 255)", "rgb(82, 103, 127)")
         page.reload()
         _assert_theme(page, "Light", "#F5F9FE")
         _assert_theme(other, "System", "#F5F9FE")
