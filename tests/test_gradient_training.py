@@ -130,7 +130,7 @@ class GradientTrainingTests(unittest.TestCase):
         import yaml
 
         root = Path(__file__).resolve().parents[1]
-        tree = ast.parse((root / 'stacking.py').read_text())
+        tree = ast.parse((root / 'utils' / 'stacking' / 'run_configuration.py').read_text())
         defaults_tree = ast.parse((root / 'utils' / 'stacking' / 'defaults.py').read_text())
         defaults = next(
             n for n in defaults_tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config'

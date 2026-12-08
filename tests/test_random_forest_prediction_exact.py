@@ -268,7 +268,8 @@ class RandomForestPredictionTests(unittest.TestCase):
         self.assertEqual(
             resolve_rf_prediction_settings({}, parser.parse_args([])), {'prediction_workers': 'auto', 'profile': False}
         )
-        merge = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'merge_configs')
+        configuration = ast.parse((root / 'utils' / 'stacking' / 'run_configuration.py').read_text())
+        merge = next(n for n in configuration.body if isinstance(n, ast.FunctionDef) and n.name == 'merge_configs')
         assignment = next(
             n
             for n in ast.walk(merge)

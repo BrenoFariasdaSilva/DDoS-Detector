@@ -172,7 +172,7 @@ class AutoPredictionTests(unittest.TestCase):
 
     def test_default_configuration_and_cli_precedence(self):
         root = Path(__file__).resolve().parents[1]
-        tree = ast.parse((root / 'stacking.py').read_text())
+        tree = ast.parse((root / 'utils' / 'stacking' / 'run_configuration.py').read_text())
         defaults_tree = ast.parse((root / 'utils' / 'stacking' / 'defaults.py').read_text())
         defaults = next(
             n for n in defaults_tree.body if isinstance(n, ast.FunctionDef) and n.name == 'get_default_stacking_config'
