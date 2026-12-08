@@ -27,13 +27,13 @@ def find_data_augmentation_file(
 ):
     """
     Find the corresponding data augmentation artifact for an original dataset file.
+
     Matches configured naming: <parent>/Data_Augmentation/Samples/<stem><augmentation suffix><format extension>.
 
     :param original_file_path: Path to the original CSV file
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Path to the augmented file if it exists, None otherwise
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -106,7 +106,6 @@ def load_augmented_files_for_combined_evaluation(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: List of augmented file paths (None entries where augmented file not found)
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG as fallback
@@ -173,7 +172,6 @@ def merge_original_and_augmented(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Merged DataFrame
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -209,14 +207,13 @@ def validate_augmented_dataframe(
     verbose_output: Callable[..., Any],
 ):
     """
-    Validates that the augmented DataFrame is compatible with the original for merging.
+    Validate that the augmented DataFrame is compatible with the original for merging.
 
     :param original_df: Original cleaned DataFrame to compare against
     :param augmented_df: Augmented DataFrame to validate
     :param file_path: File path string for error message context
     :return: True if augmented data is valid and compatible, False otherwise
     """
-
     try:
         if augmented_df is None or augmented_df.empty:  # Verify if augmented DataFrame is None or contains no rows
             print(
@@ -278,7 +275,7 @@ def sample_augmented_by_ratio(
     verbose_output: Callable[..., Any],
 ):
     """
-    Samples rows from the augmented DataFrame proportional to the original dataset size.
+    Sample rows from the augmented DataFrame proportional to the original dataset size.
 
     :param augmented_df: Full augmented DataFrame to sample from
     :param original_df: Original DataFrame used to determine sample count
@@ -286,7 +283,6 @@ def sample_augmented_by_ratio(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Sampled DataFrame with at most ratio * len(original_df) rows, or None on failure
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -348,7 +344,6 @@ def report_synthetic_class_allocation(
     :param class_labels: Optional original labels in encoded order.
     :return: None.
     """
-
     original_total = sum(int(count) for count in original_counts.values())  # Count all original training rows.
     selected_total = sum(int(count) for count in quotas.values())  # Count all selected synthetic rows.
     combined_total = original_total + selected_total  # Count the final augmented training population.
@@ -412,7 +407,6 @@ def select_synthetic_training_samples(
     :param config: Runtime configuration dictionary.
     :return: Selected synthetic rows in deterministic class and sample order.
     """
-
     if config is None:  # Use the established global configuration fallback.
         config = CONFIG  # Preserve configured deterministic seeds.
     if augmented_df is None or augmented_df.empty:  # Reject absent synthetic training data explicitly.
@@ -451,7 +445,6 @@ def select_synthetic_training_indices(
     :param class_labels: Optional original labels in encoded order for allocation reports.
     :return: Ordered synthetic row positions selected without replacement.
     """
-
     if config is None:  # Use the established global configuration fallback.
         config = CONFIG  # Preserve configured deterministic seeds.
     if ratio not in (0.25, 0.50, 0.75, 1.00):  # Restrict experiments to configured scientific ratios.
@@ -527,7 +520,6 @@ def sample_combined_files_by_ratio(
     :param full_population: Whether to return every cleaned row instead of a ratio-sized uniform sample.
     :return: Deterministic uniformly sampled combined DataFrame.
     """
-
     if config is None:  # Use the global configuration only when no explicit configuration was supplied
         config = CONFIG  # Preserve established configuration fallback
     source_metadata = []  # Retain only row counts and schemas during the bounded first pass
@@ -658,7 +650,6 @@ def load_feature_process_ratio_frame_data(
     :param ratio: Augmentation ratio required by the next combination.
     :return: Raw feature, raw label, and encoded label views plus owning DataFrame.
     """
-
     from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
 
     source_before = single_source_snapshot(process_payload["augmentation_file_paths"])

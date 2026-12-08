@@ -44,7 +44,6 @@ def orchestrate_all_combinations(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: None
     """
-
     if config is None:  # If no config provided
         config = _runtime.CONFIG  # Use global CONFIG
 

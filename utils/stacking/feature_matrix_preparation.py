@@ -22,7 +22,6 @@ def sanitize_feature_name(name: str, *, send_exception_via_telegram: Any) -> str
     :param name: Raw feature name string to normalize for comparison.
     :return: Normalized lowercase feature name string suitable for comparison only.
     """
-
     try:
         if not isinstance(name, str):  # Verify the input is a string before processing
             name = str(name)  # Convert non-string input to string for safe normalization
@@ -61,7 +60,6 @@ def sanitize_and_verify_feature_selections(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple of (sanitized_ga_features, sanitized_rfe_features, sanitized_extra_trees_features)
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -121,7 +119,6 @@ def build_evaluation_stacking_model(base_models, config=None, *, CONFIG: dict, s
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: StackingClassifier instance
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -190,7 +187,6 @@ def assemble_feature_sets(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Sorted dictionary mapping feature set names to (X_train, X_test, feature_names) tuples
     """
-
     try:
         return feature_sets.assemble_feature_sets(
             X_train_scaled,
@@ -227,7 +223,6 @@ def align_feature_names_to_array(X_subset, feature_names, label, *, BackgroundCo
     :param label: Label string used in the warning message to identify which array is being aligned.
     :return: Feature name list whose length exactly matches X_subset.shape[1].
     """
-
     n_features_array = X_subset.shape[1]  # Get the number of columns in the feature array
     n_features_names = len(feature_names)  # Get the number of provided feature names
 
@@ -260,7 +255,6 @@ def convert_subset_to_dataframes(
     :param subset_feature_names: List of column names to assign to both DataFrames.
     :return: Tuple of (X_train_df, X_test_df) DataFrames with named columns.
     """
-
     train_names = align_feature_names_to_array(
         X_train_subset, subset_feature_names, "X_train_subset"
     )  # Align feature names to training array shape
@@ -280,8 +274,7 @@ def convert_subset_to_dataframes(
 
 def initialize_evaluation_run_state(base_models, feature_sets, data_source_label, stacking_enabled=True, *, tqdm: Any):
     """
-    Build the individual model map, compute total evaluation steps, create the progress bar, and initialize result
-    containers.
+    Initialize models, progress, and results for feature evaluation.
 
     :param base_models: Dictionary of base model name to model instance pairs used for individual evaluation.
     :param feature_sets: Ordered dictionary of feature set name to (X_train_subset, X_test_subset, feature_names)
@@ -290,7 +283,6 @@ def initialize_evaluation_run_state(base_models, feature_sets, data_source_label
     :return: Tuple of (individual_models, total_steps, progress_bar, all_results, current_combination) ready for the
         evaluation loop.
     """
-
     individual_models = {
         k: v for k, v in base_models.items()
     }  # Use the base models (with hyperparameters applied) for individual evaluation

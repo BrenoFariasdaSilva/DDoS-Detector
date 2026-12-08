@@ -71,7 +71,6 @@ def build_classifier_result_entry(
     :param phase_runtime_fields: Phase-separated runtime fields in seconds
     :return: Dictionary containing the result entry
     """
-
     try:
         result = result_serialization.build_classifier_result_entry(
             model_class,
@@ -121,13 +120,12 @@ def extract_metrics_from_result(
     verbose_output: Callable[..., Any],
 ):
     """
-    Extracts metrics from a result dictionary into a list.
+    Extract metrics from a result dictionary into a list.
 
     :param result: Result dictionary containing metric keys
     :return: List preserving accuracy, weighted precision, weighted recall, weighted F1, FPR, FNR, and elapsed time
         before appended macro and per-class F1.
     """
-
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Extracting metrics from result dictionary...{Style.RESET_ALL}"
@@ -162,13 +160,12 @@ def calculate_all_improvements(
     verbose_output: Callable[..., Any],
 ):
     """
-    Calculates improvement percentages for all metrics comparing original vs merged data.
+    Calculate improvement percentages for all metrics comparing original vs merged data.
 
     :param orig_metrics: Metric list with established first seven positions and appended macro/per-class F1.
     :param merged_metrics: Metric list with established first seven positions and appended macro/per-class F1.
     :return: Dictionary of improvement percentages for each metric
     """
-
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Calculating metric improvements...{Style.RESET_ALL}"
@@ -228,7 +225,7 @@ def build_comparison_result_entry(
     verbose_output: Callable[..., Any],
 ):
     """
-    Builds a single comparison result entry for CSV export.
+    Build a single comparison result entry for CSV export.
 
     :param orig_result: Original result dictionary for base metadata
     :param feature_set: Name of the feature set
@@ -245,7 +242,6 @@ def build_comparison_result_entry(
     :param augmentation_ratio: Augmentation ratio float or None
     :return: Dictionary containing comparison result entry
     """
-
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Building comparison result entry for:"
@@ -325,7 +321,6 @@ def save_combined_files_results_to_csv(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Path object of the Feature_Analysis directory for reuse
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -377,7 +372,7 @@ def save_combined_files_augmentation_comparison(
     send_exception_via_telegram: Any,
 ):
     """
-    Generates a ratio comparison report and saves it to a CSV file in the feature analysis directory.
+    Generate a ratio comparison report and saves it to a CSV file in the feature analysis directory.
 
     :param results_original: Results dictionary from the original-data-only evaluation
     :param all_ratio_results: Dictionary mapping augmentation ratio floats to their evaluation result dicts
@@ -385,7 +380,6 @@ def save_combined_files_augmentation_comparison(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG

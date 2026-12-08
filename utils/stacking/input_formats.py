@@ -28,7 +28,6 @@ def load_arff_with_scipy(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: pandas DataFrame loaded from the ARFF file.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -62,7 +61,6 @@ def load_arff_with_liac(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: pandas DataFrame loaded from the ARFF file.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -98,7 +96,6 @@ def load_arff_file(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: pandas DataFrame loaded from the ARFF file.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -140,7 +137,6 @@ def load_parquet_file(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: pandas DataFrame loaded from the Parquet file.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -173,7 +169,6 @@ def load_txt_file(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: pandas DataFrame containing the loaded dataset.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -212,7 +207,6 @@ def dispatch_format_loader(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: pandas DataFrame loaded from the file.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -254,13 +248,13 @@ def load_augmented_dataset(
 ) -> Optional[pd.DataFrame]:
     """
     Load an augmented dataset file and return a DataFrame.
+
     Supports csv, txt, parquet, and arff formats via stacking.augmentation_file_format.
 
     :param file_path: Path to the augmented dataset file.
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: DataFrame or None if file not found or invalid.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -313,13 +307,13 @@ def load_dataset(
 ) -> Optional[pd.DataFrame]:
     """
     Load a dataset file and return a DataFrame.
+
     Supports csv, txt, parquet, and arff formats via stacking.dataset_file_format.
 
     :param file_path: Path to the dataset file.
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: DataFrame
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG

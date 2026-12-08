@@ -24,7 +24,6 @@ def get_stacking_results_csv_columns(
     :param config: Configuration dictionary, or None to use the global configuration.
     :return: Ordered list of final stacking results column names.
     """
-
     if config is None:  # Use global configuration when no configuration is provided.
         config = CONFIG  # Assign the global configuration reference.
 
@@ -50,7 +49,6 @@ def get_cache_results_csv_columns(
     :param config: Configuration dictionary, or None to use the global configuration.
     :return: Ordered list of temporary cache results column names.
     """
-
     if config is None:  # Use global configuration when no configuration is provided.
         config = CONFIG  # Assign the global configuration reference.
 
@@ -78,7 +76,6 @@ def result_file_schema_is_current(
     :param allow_additional_columns: Whether legitimate extra columns may follow configured columns.
     :return: True when the persisted header uses the canonical configured schema.
     """
-
     try:  # Read only the header row without touching persisted values.
         header = pd.read_csv(file_path, nrows=0).columns  # Read persisted header names.
         columns = header.str.strip().tolist()  # Normalize header names.
@@ -100,7 +97,6 @@ def normalize_metadata_for_json(value: Any, depth: int = 0, *, normalize_metadat
     :param depth: Current recursion depth.
     :return: JSON-compatible normalized value.
     """
-
     return result_serialization.normalize_metadata_for_json(
         value,
         depth,
@@ -124,7 +120,6 @@ def resolve_persisted_augmentation_ratio(
     :param augmentation_ratio: Raw augmentation ratio metadata for the row.
     :return: Numeric 0.0 for baseline rows, preserved ratio for augmented rows, or None when unavailable.
     """
-
     normalized_mode = str(experiment_mode or "").strip().lower()  # Normalize experiment mode text.
     if normalized_mode == "original_only":  # Detect baseline rows explicitly.
         return 0.0  # Persist baseline rows with a numeric zero ratio.
@@ -155,7 +150,6 @@ def resolve_persisted_data_augmentation_enabled(
     :param data_augmentation_enabled: Raw data-augmentation flag from caller or cache.
     :return: Boolean indicating whether generated data was used for the row.
     """
-
     normalized_mode = str(experiment_mode or "").strip().lower()  # Normalize experiment mode text.
     if normalized_mode == "original_only":  # Detect baseline rows explicitly.
         return False  # Baseline rows do not use generated data.
@@ -198,7 +192,6 @@ def reorder_and_annotate_dataframe(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Reordered DataFrame with hardware column appended at the proper position
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -240,7 +233,6 @@ def flatten_and_serialize_results(
     :param results_list: List of result dictionaries from classifier evaluation
     :return: List of flattened and serialized row dictionaries ready for DataFrame construction
     """
-
     try:
         return result_serialization.flatten_and_serialize_results(
             results_list,

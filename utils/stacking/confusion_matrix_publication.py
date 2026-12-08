@@ -29,7 +29,6 @@ def build_best_artifact_directory_name(
     :param result_entry: Persisted result row containing experiment identity.
     :return: Deterministic artifact directory name.
     """
-
     f1_value = resolve_result_metric_float(
         result_entry, "weighted_f1_score"
     )  # Resolve authoritative finite weighted F1 with legacy read fallback.
@@ -89,7 +88,6 @@ def build_confusion_matrix_artifact_prefix(
     :param result_entry: Persisted result row containing authoritative experiment identity.
     :return: Deterministic filename prefix for the experiment's confusion matrices.
     """
-
     model_token = sanitize_confusion_matrix_artifact_token(
         result_entry.get("model_name")
     )  # Preserve configured model identity.
@@ -178,7 +176,6 @@ def write_confusion_matrix_artifact_files(
     :param normalized_float_format: CSV floating-point serialization format.
     :return: Paths of the four completely written staged files.
     """
-
     raw_csv = destination / f"{filename_prefix}confusion_matrix_raw.csv"  # Resolve raw count CSV path.
     raw_png = destination / f"{filename_prefix}confusion_matrix_raw.png"  # Resolve raw count PNG path.
     normalized_csv = (
@@ -255,7 +252,6 @@ def confusion_matrix_artifact_set_is_current(
     :param class_names: Expected readable axis labels.
     :return: True only for four complete matching artifacts.
     """
-
     prefix = f"{filename_prefix}-"  # Build the shared final filename prefix.
     raw_csv = run_directory / f"{prefix}confusion_matrix_raw.csv"  # Resolve expected raw CSV.
     raw_png = run_directory / f"{prefix}confusion_matrix_raw.png"  # Resolve expected raw PNG.

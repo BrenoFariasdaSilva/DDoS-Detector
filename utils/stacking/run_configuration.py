@@ -34,7 +34,6 @@ def validate_cached_rerun_count(
     :param source: User-facing setting name used in validation errors.
     :return: Validated positive target run count.
     """
-
     try:  # Parse exact integer text supplied by argparse or configuration.
         count_value = parse_persisted_experiment_run_value(
             value, source
@@ -59,7 +58,6 @@ def resolve_cached_rerun_count(
     :param config: Runtime configuration dictionary.
     :return: Zero when disabled, otherwise positive target run count.
     """
-
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established global fallback.
     raw_count = config.get("stacking", {}).get(
@@ -86,7 +84,6 @@ def parse_persisted_experiment_run_value(
     :param source: User-facing source label used in validation errors.
     :return: Validated run index.
     """
-
     if value is None:  # Reject missing persisted run values.
         raise ValueError(
             f"{source} must be an integer greater than or equal to 1"
@@ -138,7 +135,6 @@ def build_experiment_run_config(
     :param experiment_run: One-based experiment run index.
     :return: Isolated runtime configuration for the requested run.
     """
-
     run_index = validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Validate the requested run index.
     run_config = copy.deepcopy(config)  # Isolate nested seed and run metadata mutations.
     stacking_cfg = run_config.setdefault("stacking", {})  # Resolve stacking configuration section.
@@ -196,7 +192,6 @@ def resolve_skip_combination_rules_source(file_config: dict, cli_args: Any) -> s
     :param cli_args: Parsed CLI arguments or None.
     :return: Source label for logging.
     """
-
     if (
         cli_args is not None and getattr(cli_args, "skip_combination", None) is not None
     ):  # Detect explicit repeatable CLI rules.
@@ -236,7 +231,6 @@ def merge_configs(
     :param cli_args: Parsed CLI arguments
     :return: Merged configuration dictionary
     """
-
     try:
         config = deep_merge_dicts(defaults, file_config)  # Merge file config into defaults
         config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(

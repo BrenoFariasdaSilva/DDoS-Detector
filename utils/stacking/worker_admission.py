@@ -13,7 +13,6 @@ import sys
 
 def resolve_dynamic_feature_capacity_limit(capacity_control: dict, *, psutil: Any) -> dict:
     """Recalculate safe worker admission from current RAM."""
-
     memory_snapshot = psutil.virtual_memory()
     safe_available_bytes = max(
         0, int(getattr(memory_snapshot, "available", 0)) - int(capacity_control["reserve_bytes"])
@@ -44,7 +43,6 @@ def acquire_dynamic_feature_capacity(
     resolve_dynamic_feature_capacity_limit: Callable[..., Any],
 ) -> None:
     """Wait until current RAM permits another matrix-heavy worker."""
-
     with capacity_control["condition"]:
         while True:
             capacity_limit = resolve_dynamic_feature_capacity_limit(capacity_control)
@@ -82,7 +80,7 @@ def set_threads_limit_based_on_ram(
     verbose_output: Callable[..., Any],
 ):
     """
-    Sets threads limit to 1 if system RAM is below threshold to avoid memory issues.
+    Set threads limit to 1 if system RAM is below threshold to avoid memory issues.
 
     Also enforces n_jobs=1 in config when RAM is constrained or low_memory is active,
     so all downstream model instantiation respects the safe parallelism ceiling and
@@ -91,7 +89,6 @@ def set_threads_limit_based_on_ram(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Threads limit value
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -158,7 +155,6 @@ def resolve_feature_extraction_n_jobs(
     :param config: Configuration dictionary (uses global CONFIG if None).
     :return: Tuple of requested value, effective value, and optional adjustment reason.
     """
-
     if config is None:  # Use global configuration when no explicit configuration is supplied.
         config = CONFIG  # Assign the global runtime configuration.
 

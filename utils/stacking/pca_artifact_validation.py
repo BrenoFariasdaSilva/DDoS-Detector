@@ -48,7 +48,6 @@ def build_stacking_pca_cache_context(
     :param evaluation_identity: Split and experiment identity metadata.
     :return: JSON-compatible provenance dictionary used for cache identity and validation.
     """
-
     if not source_files:  # Require exact source-file provenance before cache reuse can be enabled.
         raise ValueError(
             "PCA cache provenance requires an ordered non-empty source file list"
@@ -159,7 +158,6 @@ def resolve_stacking_pca_artifact_paths(
     :param config: Runtime configuration dictionary.
     :return: Dictionary containing stacking, model, metadata, transformer, and legacy paths.
     """
-
     dataset_root = resolve_dataset_root_path(
         str(file_path)
     )  # Resolve the dataset-local root that owns the Stacking directory.
@@ -238,7 +236,6 @@ def write_stacking_pca_artifact_atomically(
     :param artifact_format: Serialization format, either joblib or json.
     :return: None.
     """
-
     destination = Path(destination_path)  # Normalize the final artifact path.
     destination.parent.mkdir(parents=True, exist_ok=True)  # Create the dataset-specific model directory before writing.
     temporary_fd, temporary_path = tempfile.mkstemp(
@@ -283,7 +280,6 @@ def acquire_stacking_artifact_lock(lock_path: str, exclusive: bool) -> Any:
     :param exclusive: Whether the caller will write or delete artifacts.
     :return: Open lock file that releases the lock when closed.
     """
-
     lock_file = None  # Track the file so acquisition failures do not leak a descriptor
     try:
         Path(lock_path).parent.mkdir(parents=True, exist_ok=True)  # Ensure the existing model directory is available
@@ -307,7 +303,6 @@ def validate_stacking_pca_cache_metadata(metadata: Any, expected_context: dict, 
     :param artifact_paths: Current expected artifact paths and cache identity.
     :return: Rejection reason string, or None when metadata is compatible.
     """
-
     if not isinstance(metadata, dict):  # Require a JSON object as the metadata root.
         return "metadata root is not a JSON object"  # Reject malformed metadata roots.
     for (
@@ -384,7 +379,6 @@ def validate_loaded_stacking_pca_transformer(
     :param metadata: Validated cache metadata payload.
     :return: Rejection reason string, or None when the transformer is compatible.
     """
-
     if not isinstance(transformer, PCA):  # Require the exact estimator family used by the stacking PCA flow.
         return f"loaded object type is {type(transformer).__name__}, expected PCA"  # Reject unrelated joblib content.
     if normalize_metadata_for_json(transformer.get_params(deep=False)) != expected_context.get(

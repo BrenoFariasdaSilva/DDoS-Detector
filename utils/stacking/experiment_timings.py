@@ -17,7 +17,6 @@ def feature_set_runtime_key(feature_set_name: str) -> str:
     :param feature_set_name: Human-readable feature-set name.
     :return: Stable runtime key.
     """
-
     normalized_name = str(feature_set_name).strip().lower()  # Normalize feature-set label for matching.
     if normalized_name == "full features":  # Full feature set performs no feature-selection operation.
         return "full"  # Return canonical full-feature key.
@@ -50,7 +49,6 @@ def read_hyperparameter_runtime(
     :param hyperparameters_enabled: Whether optimized hyperparameters are active.
     :return: Runtime seconds, zero for default mode, or None when unavailable.
     """
-
     if not hyperparameters_enabled:  # Default hyperparameters do not apply optimization artifacts.
         return 0.0  # Return exact zero for default hyperparameter mode.
     if config is None:  # Use global configuration when no configuration is supplied.
@@ -109,7 +107,6 @@ def build_runtime_phase_fields(
     :param training_ram_stats: Per-classifier mutable statistics carrying fit and inference timers.
     :return: Runtime phase field mapping.
     """
-
     runtime_stats = training_ram_stats or {}  # Use empty runtime stats when caller has no mutable timing holder.
     config = CONFIG if config is None else config
     sources = result_sources(config, feature_set_name, model_name, hyperparameters_enabled)
@@ -151,7 +148,7 @@ def export_feature_artifacts(
     send_exception_via_telegram: Any,
 ):
     """
-    Aggregates feature usage statistics, exports the top-features CSV, and generates the heatmap PNG.
+    Aggregate feature usage statistics, exports the top-features CSV, and generates the heatmap PNG.
 
     :param df: DataFrame containing stacking results with feature columns
     :param file_path_obj: Path object for the original CSV file used to derive base filenames
@@ -159,7 +156,6 @@ def export_feature_artifacts(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG

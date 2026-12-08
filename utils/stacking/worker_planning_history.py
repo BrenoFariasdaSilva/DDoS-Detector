@@ -36,7 +36,6 @@ def build_previous_run_duration_seconds_by_task(
     :param history_rows: Optional collector of validated earlier cache rows for timing-only estimates.
     :return: Mapping from task global ID to longest previous duration seconds or None.
     """
-
     active_config = config if config is not None else CONFIG  # Resolve runtime configuration.
     current_run = get_current_experiment_run(active_config)  # Resolve current logical run.
     duration_seconds_by_task: Dict[Any, Optional[float]] = {
@@ -118,7 +117,6 @@ def build_previous_run_duration_labels(
     :param attack_types_combined: Combined attack scope, or None.
     :return: Mapping from task global ID to previous duration label.
     """
-
     duration_seconds_by_task = build_previous_run_duration_seconds_by_task(
         csv_path, tasks, config, attack_types_combined
     )  # Resolve historical seconds through the shared cache identity path.
@@ -150,7 +148,6 @@ def annotate_previous_run_durations(
     :param cache_dict: Already loaded current-run cache for display-only fallback estimates.
     :return: None.
     """
-
     if not tasks:
         return
     history_rows: List[dict] = []
@@ -195,7 +192,6 @@ def build_feature_process_task_runtime_identity(
     :param include_shape: Whether to include feature and sample-shape metadata.
     :return: Hashable runtime identity tuple.
     """
-
     dataset_identity = (
         resolve_canonical_dataset_identity(str(process_payload["file"]), True)
         if task["execution_mode"] == "combined_files"
@@ -239,7 +235,6 @@ def build_feature_process_result_runtime_identity(
     :param include_shape: Whether to include feature and sample-shape metadata.
     :return: Hashable runtime identity tuple, or None when required metadata is unavailable.
     """
-
     try:  # Read only normalized cache fields already trusted by resume loading.
         execution_mode = str(
             result_entry.get("execution_mode", process_payload["execution_mode"])
@@ -305,7 +300,6 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
     :param process_payload: Small shared process payload.
     :return: None.
     """
-
     return runtime_planning.sort_pending_feature_process_tasks_by_elapsed_time(
         pending_by_feature,
         cache_dict,

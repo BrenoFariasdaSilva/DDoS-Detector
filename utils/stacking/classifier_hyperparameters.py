@@ -39,7 +39,6 @@ def filter_matching_hyperparams(
     :param config: Configuration dictionary for verbose output.
     :return: Filtered DataFrame of matching rows, or empty DataFrame if no match found.
     """
-
     try:
         if "dataset_path" not in df.columns:  # Combined-files matching requires an explicit dataset directory identity.
             return pd.DataFrame()  # Return no matches when the artifact cannot identify its dataset path.
@@ -117,7 +116,6 @@ def extract_hyperparameter_optimization_results(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Dictionary mapping model names to their best hyperparameters, or None if not found.
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -242,7 +240,6 @@ def apply_hyperparameters_to_models(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Updated models_map with applied hyperparameters where possible
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -341,7 +338,6 @@ def resolve_hyperparameters_for_model(
     :param hyperparams_map: Mapping of artifact classifier names to parameter dictionaries.
     :return: Parameter dictionary for the classifier, or None when unavailable.
     """
-
     if not hyperparams_map:  # Return no optimized parameters when the artifact mapping is empty.
         return None  # Return no optimized parameters.
 
@@ -398,7 +394,6 @@ def build_optimized_hyperparameter_models(
     :param config: Configuration dictionary, or None to use the global configuration.
     :return: Tuple of optimized model mapping and applied parameter mapping.
     """
-
     if config is None:  # Use global configuration when no configuration is provided.
         config = CONFIG  # Assign the global configuration reference.
 

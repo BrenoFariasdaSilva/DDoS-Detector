@@ -31,7 +31,6 @@ def load_exact_artifact_json(file_path: Path) -> Any:
         :param pairs: Ordered key-value pairs emitted by JSON decoder.
         :return: Parsed mapping with unique keys.
         """
-
         parsed = {}  # Accumulate unique JSON fields.
         for key, value in pairs:  # Process source keys in persisted order.
             if key in parsed:  # Reject ambiguous evidence instead of choosing one value.
@@ -61,7 +60,6 @@ def validate_saved_artifact_identity(
     :param metadata: Parsed experiment metrics metadata.
     :return: None.
     """
-
     if not isinstance(metadata, dict):  # Require structured provenance metadata.
         raise ValueError("experiment_metrics_metadata.json is not an object")  # Reject unprovable provenance.
     artifact_identity = metadata.get("artifact_identity")  # Read strongest persisted bundle identity.
@@ -145,7 +143,6 @@ def load_saved_artifact_class_order(
     :param artifact_directory: Exact scientific artifact directory.
     :return: Validated original class labels in encoder order.
     """
-
     mapping_path = artifact_directory / "class_label_mapping.json"  # Resolve exact label evidence.
     mapping = load_exact_artifact_json(mapping_path)  # Read exact label evidence.
     if not isinstance(mapping, dict):  # Require structured class mapping.
@@ -189,7 +186,6 @@ def load_classification_report_recovery(
     :param class_order: Validated original class order.
     :return: Macro F1, deterministic per-class JSON, and comparable aggregate fingerprint.
     """
-
     report: dict[str, Any]
     if report_path.suffix.lower() == ".json":  # Parse preferred lossless JSON report.
         report = load_exact_artifact_json(report_path)  # Load strict report object.
@@ -293,7 +289,6 @@ def load_validated_confusion_matrix_counts(matrix_path: Path, class_order: List[
     :param class_order: Validated original class order.
     :return: Nonnegative integer count matrix.
     """
-
     matrix_frame = pd.read_csv(matrix_path, index_col="true_label")  # Load machine-readable counts only.
     matrix_frame.index = matrix_frame.index.map(str)  # Normalize persisted row labels.
     matrix_frame.columns = matrix_frame.columns.map(str)  # Normalize persisted prediction labels.
@@ -323,7 +318,6 @@ def load_confusion_matrix_recovery(
     :param class_order: Validated original class order.
     :return: Macro F1, deterministic per-class JSON, and full aggregate fingerprint.
     """
-
     matrix: np.ndarray = load_validated_confusion_matrix_counts(matrix_path, class_order).astype(
         float
     )  # Reuse strict raw count and axis validation.
@@ -412,7 +406,6 @@ def validate_recovered_aggregate_fingerprint(
     :param allow_missing: Permit absent aggregate fields only when other aggregates still prove the row.
     :return: None.
     """
-
     compared = 0  # Require at least one historical aggregate when filling missing model-recovered metrics.
     for metric_name, artifact_value in fingerprint.items():  # Compare aggregates supported by evidence.
         historical_value = resolve_result_metric_float(result_entry, metric_name)  # Read historical value.
@@ -449,7 +442,6 @@ def recover_saved_evaluation_metrics(
     :param artifact_root: Cache-results directory containing scientific bundles.
     :return: Recovered Macro F1 and per-class JSON, or None when no exact bundle exists.
     """
-
     artifact_root = artifact_root.resolve()  # Normalize symlinked temporary and production roots.
     directory_name = build_best_artifact_directory_name(result_entry)  # Resolve row artifact candidate.
     artifact_directory = artifact_root / directory_name  # Build candidate beside authoritative result storage.
@@ -510,7 +502,6 @@ def persist_saved_raw_confusion_matrix_if_available(
     :param artifact_root: Cache-results directory containing scientific bundles.
     :return: True when an exact raw matrix was validated and published or reused.
     """
-
     resolved_root = artifact_root.resolve()  # Normalize the authoritative Cache_Results directory.
     artifact_directory = resolved_root / build_best_artifact_directory_name(
         result_entry
@@ -553,7 +544,6 @@ def per_class_f1_value_is_valid(value: Any, *, has_serialized_value: Callable[..
     :param value: Persisted JSON text or decoded value.
     :return: True when value follows Task 1 per-class metric schema.
     """
-
     if not has_serialized_value(value):  # Reject empty payloads.
         return False  # Mark value eligible for exact recovery.
     try:  # Contain malformed historical JSON.
@@ -591,7 +581,6 @@ def backfill_saved_evaluation_metrics(
     :param artifact_root: Cache-results directory containing scientific bundles.
     :return: Updated DataFrame and number of rows recovered.
     """
-
     recovered_df = result_df.copy()  # Preserve caller-owned snapshot.
     recovered_count = 0  # Count rows changed by exact evidence.
     for row_index, row in recovered_df.iterrows():  # Inspect canonical rows without changing order.

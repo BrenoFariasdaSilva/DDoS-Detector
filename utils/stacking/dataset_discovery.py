@@ -36,7 +36,6 @@ def get_files_to_process(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Sorted list of matching file paths
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -108,7 +107,6 @@ def order_files_by_size_descending(
     :param config: Configuration dictionary used for verbose output.
     :return: List of dataset file paths ordered by size descending.
     """
-
     try:  # Protect size ordering so project logging and Telegram alerts remain consistent
         if config is None:  # Use global configuration when no explicit configuration is supplied
             config = CONFIG  # Assign global configuration reference
@@ -144,7 +142,6 @@ def detect_label_column(columns, *, send_exception_via_telegram: Any):
     :param columns: List of column names.
     :return: The name of the label column if found, else None.
     """
-
     try:  # Wrap full function logic to ensure production-safe monitoring
         candidates = [
             "label",
@@ -169,7 +166,6 @@ def resolve_canonical_dataset_identity(dataset_path: str, is_directory: bool) ->
     :param is_directory: Whether dataset_path identifies a directory.
     :return: Canonical dataset identity path.
     """
-
     path_text = str(dataset_path).strip()  # Normalize incoming path text.
     if not path_text:  # Reject empty dataset identity inputs.
         raise ValueError("Dataset identity path cannot be empty")  # Raise explicit identity failure.
@@ -197,7 +193,6 @@ def build_filename_safe_dataset_identity(dataset_identity: str) -> str:
     :param dataset_identity: Canonical dataset identity path.
     :return: Filename-safe dataset identity text.
     """
-
     identity_text = str(dataset_identity).strip().replace("\\", "/")  # Normalize identity text and separators.
     while identity_text.startswith("./"):  # Remove duplicate leading current-directory markers.
         identity_text = identity_text[2:]  # Trim one leading current-directory marker.
@@ -223,7 +218,6 @@ def get_stacking_output_dir(
     :param config: The configuration dictionary containing the stacking results directory setting
     :return: The resolved path to the stacking results directory for the given dataset
     """
-
     if not isinstance(dataset_file_path, (str, Path)):
         raise ValueError("dataset_file_path must be a path string or Path")
     if not isinstance(config, dict):
@@ -261,7 +255,6 @@ def validate_output_path(base_dir: str, target_path: str) -> None:
     :param target_path: The target path to validate
     :return: None
     """
-
     if base_dir is None:
         raise RuntimeError("base_dir is None")
 
@@ -293,7 +286,6 @@ def validate_and_resolve_dataset_path(
     :param config: Configuration dictionary for fallback dataset name resolution
     :return: Dictionary mapping dataset name to list of paths
     """
-
     try:
         resolved = os.path.abspath(dataset_path)  # Resolve to absolute path
 

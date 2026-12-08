@@ -63,7 +63,6 @@ def build_stacking_model_artifact_context(
     :param random_state: Active split and estimator fallback seed.
     :return: JSON-compatible artifact compatibility context.
     """
-
     return artifact_context.build_stacking_model_artifact_context(
         dataset_csv_path,
         source_files,
@@ -113,7 +112,6 @@ def resolve_stacking_model_artifact_paths(
     :param config: Runtime configuration dictionary.
     :return: Model, metadata, directory, and identity paths.
     """
-
     stacking_output_dir = get_stacking_output_dir(dataset_csv_path, config)
     models_directory = (
         Path(stacking_output_dir) / "Models" / re.sub(r'[\\/*?:"<>|]', "_", str(dataset_name))
@@ -151,7 +149,6 @@ def stacking_model_artifact_pair_is_valid(
     :param artifact_context: Expected deterministic compatibility context.
     :return: True when the existing pair can be retained without rewriting.
     """
-
     metadata_path = str(artifact_paths["metadata_path"])  # Resolve the expected metadata file
     model_path = str(artifact_paths["model_path"])  # Resolve the expected model file
     if not os.path.isfile(metadata_path) or not os.path.isfile(model_path):
@@ -185,7 +182,6 @@ def cleanup_superseded_stacking_model_artifacts(
     :param config: Runtime configuration dictionary.
     :return: None.
     """
-
     models_directory = Path(
         str(artifact_paths["models_directory"])
     )  # Restrict cleanup to current dataset model directory.

@@ -16,7 +16,6 @@ def build_feature_process_task_status_fields(task: Optional[dict]) -> dict:
     :param task: Small feature-process task descriptor.
     :return: Small scalar combination metadata mapping.
     """
-
     if not isinstance(task, dict):  # Reject missing task metadata.
         return {}  # Return no copied fields.
     return {
@@ -51,7 +50,6 @@ def publish_feature_process_training_start_event(
     :param status_queue: Multiprocessing lifecycle queue.
     :return: None.
     """
-
     task["eta_pending_run_experiments_label"] = resolve_eta_pending_run_experiments_label(
         process_payload.get("eta_pending_run_experiments_state")
     )  # Capture pending-run estimate while current task remains pending.
@@ -91,7 +89,6 @@ def publish_feature_process_training_eta_event(
     :param eta_label: Factual ETA label emitted by the training progress reporter.
     :return: None.
     """
-
     status_queue.put(
         {
             "status": "training_eta",
@@ -116,7 +113,6 @@ def await_feature_process_new_best_decision(task: dict, process_payload: dict, *
     :param process_payload: Small worker payload containing the shared decision value.
     :return: True when this task established a new best result.
     """
-
     decision = process_payload.get(
         "new_best_decision"
     )  # Resolve shared signed decision value when production wiring supplies it.

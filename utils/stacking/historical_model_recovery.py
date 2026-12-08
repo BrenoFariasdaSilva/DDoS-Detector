@@ -26,7 +26,6 @@ def extract_stacking_model_artifact_context(metadata: dict) -> dict:
     :param metadata: Parsed classifier companion metadata.
     :return: Exact schema-version-one artifact context.
     """
-
     context_fields = (
         "artifact_type",
         "schema_version",
@@ -80,7 +79,6 @@ def discover_stacking_model_artifacts(
     :param artifact_metadata_cache: Optional dataset-local metadata candidate cache.
     :return: Metadata path, full metadata, and artifact context tuples.
     """
-
     cache_key = str(
         Path(str(csv_path)).expanduser().resolve()
     )  # Identify one result family for shared metadata discovery.
@@ -145,7 +143,6 @@ def describe_stacking_model_context_mismatch(
     :param context: Exact hashed artifact context.
     :return: Deterministic incompatibility reason, or None for an exact match.
     """
-
     return artifact_context.describe_stacking_model_context_mismatch(
         result_entry,
         csv_path,
@@ -197,7 +194,6 @@ def stacking_model_context_matches_result(
     :param context: Exact hashed artifact context.
     :return: True only for a complete row-to-model identity match.
     """
-
     return artifact_context.stacking_model_context_matches_result(
         result_entry,
         csv_path,
@@ -242,7 +238,6 @@ def backfill_exported_model_filenames(
     :param artifact_metadata_cache: Optional shared dataset-local metadata candidate cache.
     :return: Updated DataFrame and provenance recovery outcome counts.
     """
-
     recovered_df = result_df.copy()  # Preserve caller-owned storage snapshot.
     outcomes = {
         "recovered": 0,
@@ -317,7 +312,6 @@ def reconstruct_historical_test_population(
     :param evaluation_attack_types: Loaded combined-files attack scope, or None for separate files.
     :return: Test row indices, encoded test labels, and training sample count.
     """
-
     sklearn_module = sys.modules.get("sklearn")  # Resolve active library version used by split code.
     if context.get("sklearn_version") != str(getattr(sklearn_module, "__version__", "unknown")) or context.get(
         "numpy_version"
@@ -456,7 +450,6 @@ def synchronize_historical_recovery_to_final(
     :param config: Run-specific runtime configuration dictionary.
     :return: None.
     """
-
     run_index = get_current_experiment_run(
         config
     )  # Resolve the exact logical run represented by the recovered cache row.

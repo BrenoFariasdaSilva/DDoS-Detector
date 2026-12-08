@@ -36,7 +36,6 @@ def build_telegram_combination_header(
     :param experiment_run: Optional one-based repeated experiment run index.
     :return: Human-readable combination header string.
     """
-
     return notifications.build_telegram_combination_header(
         name,
         model_name,
@@ -73,7 +72,6 @@ def build_cached_telegram_result_messages(
     :param execution_mode_str: Runtime execution mode fallback.
     :return: Tuple containing console summary and Telegram message.
     """
-
     return notifications.build_cached_telegram_result_messages(
         cached_result,
         feature_set_name,
@@ -155,7 +153,6 @@ def resolve_result_metric_float(result_entry: Mapping | pd.Series, metric_name: 
     :param metric_name: Metric field name to read.
     :return: Finite float value or None when unavailable.
     """
-
     try:  # Contain malformed legacy scalar values.
         legacy_aliases = {
             "weighted_precision": "precision",
@@ -186,7 +183,6 @@ def build_result_identity_lines(result_entry: dict, *, format_result_value: Call
     :param result_entry: Result entry containing experiment identity metadata.
     :return: Ordered identity lines.
     """
-
     identity_fields = [
         ("Experiment ID", "experiment_id"),
         ("Experiment run", "experiment_run"),
@@ -223,7 +219,6 @@ def metric_improvement_direction(metric_name: str) -> Optional[str]:
     :param metric_name: Metric field name.
     :return: Direction label or None when metric semantics are unknown.
     """
-
     lower_metrics = {"fpr", "fnr", "elapsed_time_s"}  # Define lower-is-better metrics recorded by this framework.
     higher_metrics = {
         "accuracy",
@@ -257,7 +252,6 @@ def list_comparable_result_metrics(
     :param new_result: New result entry.
     :return: Ordered metric field names.
     """
-
     ordered_metrics = [
         "weighted_f1_score",
         "macro_f1_score",
@@ -299,7 +293,6 @@ def build_metric_comparison_lines(
     :param new_result: New result entry.
     :return: Ordered comparison lines.
     """
-
     lines = []  # Accumulate metric comparison text.
     for metric_name in list_comparable_result_metrics(previous_result, new_result):  # Iterate comparable known metrics.
         previous_value = cast(
@@ -343,7 +336,6 @@ def build_new_best_result_message(
     :param previous_result: Previous dataset-best result entry or None.
     :return: Notification message body.
     """
-
     dataset_identity = resolve_result_dataset_identity(new_result) or "unknown"  # Resolve display dataset identity.
     f1_value = resolve_result_metric_float(new_result, "weighted_f1_score")  # Read authoritative weighted F1 value.
     lines = [

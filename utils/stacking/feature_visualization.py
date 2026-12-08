@@ -29,7 +29,6 @@ def build_tsne_output_directory(
     :param augmented_file_path: Path to augmented dataset file
     :return: Path object for t-SNE output directory
     """
-
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Building t-SNE output directory for:"
@@ -87,7 +86,6 @@ def combine_and_label_augmentation_data(
     :param label_col: Name of the label/class column
     :return: Combined DataFrame with composite labels for visualization
     """
-
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Combining and labeling data for t-SNE visualization...{Style.RESET_ALL}"
@@ -138,7 +136,6 @@ def prepare_numeric_features_for_tsne(
     :param exclude_col: Column name to exclude from numeric extraction
     :return: Tuple (numeric_array, labels_array, success_flag)
     """
-
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Preparing numeric features for t-SNE...{Style.RESET_ALL}"
@@ -195,7 +192,6 @@ def aggregate_feature_usage(results_df, top_n=None, *, CONFIG: dict):
     :param top_n: Optional integer for number of top features to return (None => use config)
     :return: DataFrame indexed by feature with columns per model and a `total` column, limited to top-N features
     """
-
     try:
         if results_df is None or results_df.empty:  # Validate input presence
             raise ValueError("results_df is empty or None")  # Signal caller about empty input
@@ -272,7 +268,6 @@ def export_top_features_csv(
     :param csv_path: Destination CSV path
     :return: Path to saved CSV file
     """
-
     try:
         if feature_counts_df is None or feature_counts_df.empty:  # Validate presence
             feature_counts_df = pd.DataFrame()  # Create empty DataFrame for consistent output
@@ -306,7 +301,6 @@ def generate_feature_usage_heatmap(
     :param output_path: Destination PNG path
     :return: Path to saved PNG file
     """
-
     try:
         if feature_counts_df is None or feature_counts_df.empty:  # If no data, create a minimal empty heatmap
             fig, ax = plt.subplots(figsize=(6, 2))  # Create small figure for empty state

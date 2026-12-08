@@ -37,7 +37,6 @@ def list_grid_feature_modes(
     :param config: Optional configuration dictionary; uses global CONFIG when None
     :return: Ordered feature mode names that will be generated
     """
-
     if config is None:  # If no config provided
         config = CONFIG  # Use global CONFIG
 
@@ -140,7 +139,6 @@ def persistent_feature_set_processes_enabled(
     :param config: Runtime configuration dictionary.
     :return: True when every active feature set has exactly one persistent process.
     """
-
     if config is None:  # Use global configuration when no explicit configuration is supplied
         config = CONFIG  # Assign the global runtime configuration
     worker_counts = validate_feature_set_workers(
@@ -193,7 +191,6 @@ def build_feature_process_plan(
     :param canonical_total: Optional original canonical plan total before skip filtering.
     :return: Ordered small task descriptors preserving every original combination identity.
     """
-
     return runtime_planning.build_feature_process_plan(
         evaluation_plan,
         feature_metadata,
@@ -226,7 +223,6 @@ def feature_process_cache_result(
     :param attack_types_combined: Combined attack scope, or None.
     :return: Compatible cached result dictionary, or None.
     """
-
     if (
         task.get("experiment_mode") == "original_training_augmented_training"
     ):  # Require a fresh fit until cache rows carry complete split and synthetic provenance.
@@ -286,7 +282,6 @@ def build_feature_process_artifact_context(
     :param model_prototype: Unfitted estimator prototype with effective parameters.
     :return: Deterministic production model artifact context.
     """
-
     transformer = (
         hpo_compatible_pca(int(task["expected_n_features"]), process_payload["config"])
         if task["feature_set"] == "PCA Components"
@@ -355,7 +350,6 @@ def feature_process_model_artifact_valid(
     :param model_prototype: Unfitted estimator prototype with effective parameters.
     :return: True when the exact synchronized model and metadata pair is valid.
     """
-
     artifact_feature_set = (  # Preserve the existing model slot identity
         f"{task['feature_set']} -"
         f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"
@@ -389,7 +383,6 @@ def build_feature_process_model_maps(config: dict, optimized_params: dict, *, ge
     :param optimized_params: Applied optimized parameter mapping by classifier name.
     :return: Mapping keyed by hyperparameter mode boolean.
     """
-
     default_models = get_models(
         config=config
     )  # Rebuild default estimators so no model objects cross the process boundary

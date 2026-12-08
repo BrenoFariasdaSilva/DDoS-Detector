@@ -26,7 +26,6 @@ def normalize_experiment_run_column(
     :param source_path: Source CSV path used in validation errors.
     :return: DataFrame with a validated experiment_run column.
     """
-
     run_index = validate_experiment_runs(
         expected_experiment_run, "filename experiment_run"
     )  # Validate the filename-derived run.
@@ -73,7 +72,6 @@ def normalize_final_results_dataframe(
     :param source_path: Source CSV path used in validation errors.
     :return: Normalized final-result DataFrame.
     """
-
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
     normalized_df = normalize_stacking_metric_columns(
@@ -119,7 +117,6 @@ def read_validated_final_results_file(
     :param expected_experiment_run: Run index encoded by the filename.
     :return: Normalized final-result DataFrame.
     """
-
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
     run_index = (
@@ -163,7 +160,6 @@ def write_final_results_dataframe_temporary(
     :param purpose: Short transaction purpose label.
     :return: Validated temporary file path.
     """
-
     if config is None:  # Use global configuration when no configuration is supplied.
         config = CONFIG  # Preserve established configuration fallback.
     final_dir = os.path.dirname(os.path.abspath(final_path))  # Resolve the destination directory.

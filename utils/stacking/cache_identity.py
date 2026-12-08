@@ -35,7 +35,6 @@ def build_resume_cache_key(
     :param model_name: Model name string (e.g., 'Random Forest' or 'StackingClassifier')
     :return: Hashable tuple uniquely identifying the evaluation unit across all dimensions
     """
-
     # Build a deterministic cache key tuple from all relevant dimensions, using JSON serialization for complex fields to
     # ensure hashability and uniqueness
     try:
@@ -78,7 +77,6 @@ def build_cached_rerun_identity_from_row(row: Any) -> tuple:
     :param row: Persisted cache row.
     :return: Hashable cached rerun identity.
     """
-
     fields = (
         "execution_mode",
         "data_source",
@@ -112,7 +110,6 @@ def find_cached_rerun_result(
     :param cache_dict: Persisted cached rerun rows.
     :return: Matching persisted rerun row, or None.
     """
-
     expected_ratio = resolve_persisted_augmentation_ratio(
         task["experiment_mode"], task["augmentation_ratio"]
     )  # Normalize generated augmentation ratio to persisted form.
@@ -188,7 +185,6 @@ def normalize_cache_dataframe(
     :param source_path: Source CSV path used in validation errors.
     :return: Cache DataFrame using the canonical temporary cache schema.
     """
-
     return result_serialization.normalize_cache_dataframe(
         df,
         config,
@@ -229,7 +225,6 @@ def prepare_cache_dataframe(
     :param source_path: Source CSV path used in validation errors.
     :return: Prepared cache DataFrame using the canonical schema.
     """
-
     normalized_df = normalize_cache_dataframe(
         df, config=config, expected_experiment_run=expected_experiment_run, source_path=source_path
     )  # Normalize current and legacy cache schemas.

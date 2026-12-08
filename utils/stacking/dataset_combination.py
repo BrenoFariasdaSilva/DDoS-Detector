@@ -32,7 +32,6 @@ def process_single_file(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (df_clean, target_col, feat_cols) or None if invalid
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -146,7 +145,6 @@ def handle_target_column_consistency(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (updated_target_col_name, updated_df_clean)
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -192,7 +190,6 @@ def intersect_features(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Updated common features set
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -231,7 +228,6 @@ def find_common_features_and_target(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (common_features, target_col_name, dfs) or (None, None, []) if invalid
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -287,7 +283,6 @@ def create_reduced_dataframes(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: List of reduced dataframes
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -336,7 +331,6 @@ def combine_and_clean_dataframes(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Combined dataframe or None if empty
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -388,7 +382,6 @@ def combine_dataset_files(
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Combined DataFrame with aligned features and target, or None if no compatible files found
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -455,8 +448,7 @@ def concat_files_into_combined_files_df(
     write_memory_phase_event: Callable[..., Any],
 ):
     """
-    Align each processed file to the common feature set, assign attack type labels, concatenate into a single DataFrame,
-    and clean infinite/NaN values.
+    Align and concatenate labeled files, then clean infinite and missing values.
 
     :param processed_files_with_labels: List of tuples (file_path, df_clean, target_col, feat_cols, attack_label).
     :param common_features_list: Sorted list of feature column names shared across all files.
@@ -464,7 +456,6 @@ def concat_files_into_combined_files_df(
     :param config: Configuration dictionary passed through for verbose output.
     :return: Tuple of (combined_df, attack_types_list) on success, or None when the result is empty after cleaning.
     """
-
     combined_parts = []  # Initialize list to accumulate dataframe parts
 
     total_samples = sum(
@@ -574,7 +565,6 @@ def compute_common_features_across_files(
     :param config: Configuration dictionary passed through for verbose output.
     :return: Tuple of (common_features_list, target_col_name) on success, or None when no common features exist.
     """
-
     common_features = None  # Initialize common features set
     target_col_name = None  # Initialize target column name
 
@@ -619,15 +609,13 @@ def process_files_and_extract_labels(
     verbose_output: Callable[..., Any],
 ):
     """
-    Process each dataset file, extract its attack type label, and accumulate results into a list suitable for combined
-    files evaluation.
+    Process each dataset file and collect its attack label for combined evaluation.
 
     :param files_list: List of dataset CSV file paths to process.
     :param config: Configuration dictionary passed through to processing helpers.
     :return: Tuple of (processed_files_with_labels, attack_types_set) on success, or None when no files could be
         processed.
     """
-
     processed_files_with_labels = []  # Initialize list for processed file data with attack labels
     attack_types_set = set()  # Initialize set to track unique attack types
 
@@ -684,13 +672,13 @@ def combine_files_for_combined_evaluation(
 ):
     """
     Combine multiple dataset files into a single combined files evaluation dataset.
+
     Each file represents a different attack type and becomes a unique class label.
 
     :param files_list: List of dataset CSV file paths to combine for combined files evaluation
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: Tuple (combined_df, attack_types_list, target_col_name) or (None, None, None) if failed
     """
-
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
