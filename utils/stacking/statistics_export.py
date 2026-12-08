@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Callable
+import csv
 from datetime import datetime, timezone
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ from typing import Any
 
 from utils.artifact_integrity import sha256_stream
 from utils.filesystem_sync import flush_and_sync, sync_directory
-from utils.stacking import run_metrics, statistics_analysis as analysis
+from utils.stacking import statistics_analysis as analysis, statistics_cache, statistics_summary
 
 PLOT_METRICS = ("weighted_f1_score", "accuracy", "elapsed_time_s")
 PAIR_FIELDS = (
@@ -86,15 +87,15 @@ def plot_metrics(path: Path, rows: list[dict], title: str, *, paired: bool = Fal
     FigureCanvasAgg(figure)
     axes = figure.subplots(3, 1)
     figure.suptitle(title)
-    labels = {metric: label for metric, label, _, _ in run_metrics.AGGREGATED_METRICS}
+    labels = {metric: label for metric, label, _, _ in statistics_summary.AGGREGATED_METRICS}
     for axis, metric in zip(axes, PLOT_METRICS):
         points = []
         for row in rows:
             if across:
-                value = run_metrics.finite_number(row.get(f"{labels[metric]} Mean"))
+                value = statistics_summary.finite_number(row.get(f"{labels[metric]} Mean"))
                 x = row["configuration_index"]
             elif paired:
-                value = run_metrics.finite_number(row.get(f"delta_{metric}"))
+                value = statistics_summary.finite_number(row.get(f"delta_{metric}"))
                 x = row["experiment_run"]
             else:
                 value = analysis.metric_value(row, metric)
@@ -106,8 +107,8 @@ def plot_metrics(path: Path, rows: list[dict], title: str, *, paired: bool = Fal
             if across:
                 intervals = []
                 for x, _, row in points:
-                    lower = run_metrics.finite_number(row.get(f"{labels[metric]} 95% CI Lower"))
-                    upper = run_metrics.finite_number(row.get(f"{labels[metric]} 95% CI Upper"))
+                    lower = statistics_summary.finite_number(row.get(f"{labels[metric]} 95% CI Lower"))
+                    upper = statistics_summary.finite_number(row.get(f"{labels[metric]} 95% CI Upper"))
                     if lower is not None and upper is not None:
                         intervals.append((x, lower, upper))
                 if intervals:
@@ -189,19 +190,52 @@ def file_digest(path: Path) -> str:
         return sha256_stream(stream)
 
 
+def write_rows_atomically(output_path: Path, header: list[str], rows: list[dict]) -> None:
+    """
+    Write summary rows through a same-directory atomic replacement.
+
+    :param output_path: Final Run_Metrics.csv path.
+    :param header: Ordered CSV header.
+    :param rows: Ordered summary rows.
+    :return: None.
+    """
+    output_path.parent.mkdir(parents=True, exist_ok=True)  # Ensure output directory exists.
+    temporary_descriptor, temporary_path = tempfile.mkstemp(  # Stage summary beside destination.
+        dir=str(output_path.parent),  # Use destination directory for atomic replacement.
+        prefix=f".{output_path.name}.",  # Use hidden destination-specific temporary prefix.
+        suffix=".tmp",  # Use existing temporary suffix style.
+    )
+    try:  # Serialize the complete summary before replacement.
+        with os.fdopen(temporary_descriptor, "w", encoding="utf-8", newline="") as temporary_file:  # Own descriptor.
+            writer = csv.DictWriter(temporary_file, fieldnames=header, extrasaction="ignore")  # Create CSV writer.
+            writer.writeheader()  # Write header even when no rows qualify.
+            for row in rows:  # Write rows in deterministic order.
+                output_row = {  # Serialize known columns.
+                    column: statistics_summary.format_summary_value(row.get(column, ""))
+                    for column in header  # Format one field.
+                }
+                writer.writerow(output_row)  # Write one summary row.
+            flush_and_sync(temporary_file, os_module=os)
+        os.replace(temporary_path, output_path)  # Atomically publish the completed summary.
+        if os.name != "nt":  # Synchronize directory metadata on POSIX platforms.
+            sync_directory(str(output_path.parent), os_module=os)
+    except Exception:  # Preserve original serialization or replacement failure.
+        if os.path.exists(temporary_path):  # Remove incomplete staged summary.
+            os.unlink(temporary_path)  # Delete the temporary summary file.
+        raise  # Re-raise original failure.
+
+
 def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
     """Publish a fixed set of reports; an incomplete manifest detects partial refreshes."""
     manifest = root / "Manifest.csv"
     started = datetime.now(timezone.utc).isoformat()
     manifest_header = ["status", "snapshot_started_utc", "file", "rows", "sha256"]
-    run_metrics.write_rows_atomically(
-        manifest, manifest_header, [{"status": "incomplete", "snapshot_started_utc": started}]
-    )
+    write_rows_atomically(manifest, manifest_header, [{"status": "incomplete", "snapshot_started_utc": started}])
     files: list[tuple[Path, int | str]] = []
 
     def csv_output(directory: Path, name: str, header: list[str], rows: list[dict]) -> None:
         path = directory / name
-        run_metrics.write_rows_atomically(path, header, rows)
+        write_rows_atomically(path, header, rows)
         files.append((path, len(rows)))
 
     def graph_output(directory: Path, name: str, plot: Callable, *args, **kwargs) -> None:
@@ -211,7 +245,7 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
 
     rows = analysis.observations(groups)
     fields = sorted(
-        set(run_metrics.EXPERIMENT_CONFIGURATION_COLUMNS)
+        set(statistics_summary.EXPERIMENT_CONFIGURATION_COLUMNS)
         | set(analysis.METRICS)
         | {column for row in rows for column in row} - {"cache_family", "experiment_run", "cache_identity"}
     )
@@ -223,13 +257,15 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
 
     across = safe_directory(root, "Across_Runs")
     repeated = analysis.repeated_groups(rows)
-    summaries = run_metrics.build_summary_rows(clean_metric_groups(repeated), minimum_runs=1, include_family=True)
+    summaries = statistics_summary.build_summary_rows(
+        clean_metric_groups(repeated), minimum_runs=1, include_family=True
+    )
     for index, summary in enumerate(summaries, 1):
         summary["configuration_index"] = index
     csv_output(
         across,
-        run_metrics.RUN_METRICS_FILENAME,
-        ["configuration_index", "cache_family", *run_metrics.build_run_metrics_header()],
+        statistics_cache.RUN_METRICS_FILENAME,
+        ["configuration_index", "cache_family", *statistics_summary.build_run_metrics_header()],
         summaries,
     )
     graph_output(
@@ -321,7 +357,7 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
         )
         for path, count in files
     ]
-    run_metrics.write_rows_atomically(manifest, manifest_header, manifest_rows)
+    write_rows_atomically(manifest, manifest_header, manifest_rows)
     return {
         "path": str(root),
         "rows": len(rows),
@@ -337,7 +373,7 @@ def refresh_cache_statistics(
 ) -> dict:
     """Read all cache families/runs with shared locks and serialize report refreshes."""
     directory = Path(cache_path).resolve().parent
-    root = run_metrics.statistics_root(directory, config)
+    root = statistics_cache.statistics_root(directory, config)
     if root.is_symlink():
         raise ValueError(f"Unsafe statistics root: {root}")
     root.mkdir(parents=True, exist_ok=True)
@@ -345,7 +381,7 @@ def refresh_cache_statistics(
         raise ValueError("Unsafe statistics manifest lock")
     with lock(str(root / "Manifest.csv"), exclusive=True):
         sources: list[dict] = []
-        groups = run_metrics.group_logical_cache_runs(
+        groups = statistics_cache.group_logical_cache_runs(
             directory, config, identity_builder, reader, merger, lock, on_source=sources.append
         )
         return publish_statistics(root, groups, sources)
