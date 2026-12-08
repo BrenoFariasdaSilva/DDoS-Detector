@@ -1,6 +1,7 @@
 """Regression coverage for display-only historical ETA and pending accounting."""
 
 import multiprocessing as mp
+import pickle
 import unittest
 from unittest.mock import patch
 
@@ -113,6 +114,33 @@ class StackingETARegressionTests(unittest.TestCase):
         stacking.finish_eta_pending_run_experiment(state, tasks[2])
         self.assertEqual(stacking.resolve_eta_pending_run_experiments_label(state), "0s")
         self.assertIn("unavailable", stacking.build_eta_pending_run_experiments_label([task(4, "SVM")]))
+
+    def test_pending_state_accepts_terminal_updates_from_spawned_worker(self):
+        ctx = mp.get_context("spawn")
+        known = dict(global_id=1, previous_run_duration_seconds="65", eta_runtime_estimate_s=20)
+        unknown = dict(global_id=3, previous_run_duration_seconds="nan")
+        state = stacking.create_eta_pending_run_experiments_state(ctx, [known, unknown])
+        worker_callback = pickle.loads(b"cstacking\nfinish_eta_pending_run_experiment\n.")
+        self.assertIs(worker_callback, stacking.finish_eta_pending_run_experiment)
+        self.assertEqual(
+            stacking.resolve_eta_pending_run_experiments_label(state),
+            "1m 5s (partial estimated serial work; 1 without estimates)",
+        )
+        worker = ctx.Process(target=worker_callback, args=(state, unknown))
+        try:
+            worker.start()
+            worker.join(timeout=30)
+            self.assertFalse(worker.is_alive(), "Worker did not exit after marking its task terminal")
+            self.assertEqual(worker.exitcode, 0)
+        finally:
+            if worker.is_alive():
+                worker.terminate()
+                worker.join()
+            worker.close()
+        self.assertEqual(
+            stacking.resolve_eta_pending_run_experiments_label(state),
+            "1m 5s (estimated serial work at snapshot)",
+        )
 
 
 if __name__ == "__main__":

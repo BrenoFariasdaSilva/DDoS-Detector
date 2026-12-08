@@ -463,6 +463,7 @@ from utils.stacking import evaluation_metrics  # noqa: E402 - preserve the light
 from utils.stacking import result_serialization  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import worker_status  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import runtime_planning  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import run_eta  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import artifact_context  # noqa: E402 - preserve the lightweight CLI bootstrap
 
 # preserve the lightweight CLI bootstrap; shared runtime namespace dependency
@@ -13639,12 +13640,9 @@ def format_eta_pending_run_experiments_label(duration_seconds: Optional[float], 
     :return: Duration label or unavailable.
     """
 
-    if duration_seconds is None or (unknown_count > 0 and duration_seconds <= 0):
-        return f"unavailable ({unknown_count} without estimates)" if unknown_count else "unavailable"
-    duration = calculate_execution_time(0, duration_seconds)
-    if unknown_count > 0:
-        return f"{duration} (partial estimated serial work; {unknown_count} without estimates)"
-    return f"{duration} (estimated serial work at snapshot)" if duration_seconds > 0 else duration
+    return run_eta.format_eta_pending_run_experiments_label(
+        duration_seconds, unknown_count, calculate_execution_time=calculate_execution_time
+    )
 
 
 def build_eta_pending_run_experiments_label(tasks: List[dict]) -> str:
@@ -13655,17 +13653,11 @@ def build_eta_pending_run_experiments_label(tasks: List[dict]) -> str:
     :return: Duration label or unavailable.
     """
 
-    total_seconds = 0.0  # Accumulate known historical seconds.
-    unknown_count = 0  # Count pending tasks with no trusted history.
-    for task in tasks:  # Visit each current pending task exactly once.
-        duration_seconds = resolve_pending_task_duration(task)  # Use exact history or a display-only fallback.
-        if duration_seconds is None:  # Treat missing duration as incomplete estimate.
-            unknown_count += 1  # Record unavailable task history.
-            continue  # Move to next pending task.
-        total_seconds += float(duration_seconds)  # Add trusted historical duration.
-    return format_eta_pending_run_experiments_label(
-        total_seconds, unknown_count
-    )  # Format complete total or unavailable.
+    return run_eta.build_eta_pending_run_experiments_label(
+        tasks,
+        resolve_pending_task_duration=resolve_pending_task_duration,
+        format_eta_pending_run_experiments_label=format_eta_pending_run_experiments_label,
+    )
 
 
 def remove_eta_pending_run_experiment_task(tasks: Optional[List[dict]], global_id: Any) -> None:
@@ -13677,12 +13669,7 @@ def remove_eta_pending_run_experiment_task(tasks: Optional[List[dict]], global_i
     :return: None.
     """
 
-    if tasks is None or global_id is None:  # Preserve callers without mutable pending state.
-        return  # Nothing to update.
-    resolved_global_id = int(global_id)  # Normalize task identity for comparison.
-    tasks[:] = [
-        task for task in tasks if int(task.get("global_id", -1)) != resolved_global_id
-    ]  # Remove terminal task in place for later messages.
+    run_eta.remove_eta_pending_run_experiment_task(tasks, global_id)
 
 
 def create_eta_pending_run_experiments_state(process_context: Any, pending_tasks: List[dict]) -> dict:
@@ -13694,38 +13681,9 @@ def create_eta_pending_run_experiments_state(process_context: Any, pending_tasks
     :return: Spawn-safe pending-run duration state.
     """
 
-    max_global_id = max(
-        (int(task["global_id"]) for task in pending_tasks), default=0
-    )  # Size compact arrays by real global IDs.
-    remaining_flags = process_context.Array(
-        "b", [0] * (max_global_id + 1), lock=False
-    )  # Store whether each global ID remains pending.
-    duration_values = process_context.Array(
-        "d", [0.0] * (max_global_id + 1), lock=False
-    )  # Store trusted seconds for each global ID.
-    unknown_flags = process_context.Array(
-        "b", [0] * (max_global_id + 1), lock=False
-    )  # Store missing-history flags for each global ID.
-    total_seconds = 0.0  # Accumulate initial known pending seconds.
-    unknown_count = 0  # Count initial pending tasks lacking trusted history.
-    for task in pending_tasks:  # Seed arrays from actual cache-filtered pending work.
-        global_id = int(task["global_id"])  # Resolve real global ID.
-        duration_seconds = resolve_pending_task_duration(task)  # Use exact history or a display-only fallback.
-        remaining_flags[global_id] = 1  # Mark task as still current or pending.
-        if duration_seconds is None:  # Preserve incomplete estimate state.
-            unknown_flags[global_id] = 1  # Mark missing trusted duration.
-            unknown_count += 1  # Increment missing-history count.
-        else:  # Store trusted historical seconds.
-            duration_values[global_id] = float(duration_seconds)  # Store numeric duration for later subtraction.
-            total_seconds += float(duration_seconds)  # Add to initial complete portion.
-    return {
-        "lock": process_context.RLock(),
-        "remaining": remaining_flags,
-        "durations": duration_values,
-        "unknowns": unknown_flags,
-        "total_seconds": process_context.Value("d", total_seconds),
-        "unknown_count": process_context.Value("q", unknown_count),
-    }  # Return compact shared state.
+    return run_eta.create_eta_pending_run_experiments_state(
+        process_context, pending_tasks, resolve_pending_task_duration=resolve_pending_task_duration
+    )
 
 
 def resolve_eta_pending_run_experiments_label(state: Optional[dict]) -> str:
@@ -13736,12 +13694,9 @@ def resolve_eta_pending_run_experiments_label(state: Optional[dict]) -> str:
     :return: Duration label or unavailable.
     """
 
-    if state is None:  # Preserve unavailable when no pending state exists.
-        return "unavailable"  # Return required unavailable marker.
-    with state["lock"]:  # Read shared counters consistently.
-        return format_eta_pending_run_experiments_label(
-            float(state["total_seconds"].value), int(state["unknown_count"].value)
-        )  # Format shared pending state.
+    return run_eta.resolve_eta_pending_run_experiments_label(
+        state, format_eta_pending_run_experiments_label=format_eta_pending_run_experiments_label
+    )
 
 
 def finish_eta_pending_run_experiment(state: Optional[dict], task: dict) -> None:
@@ -13753,23 +13708,7 @@ def finish_eta_pending_run_experiment(state: Optional[dict], task: dict) -> None
     :return: None.
     """
 
-    if state is None or task.get("global_id") is None:  # Preserve callers without pending state.
-        return  # Nothing to update.
-    global_id = int(task["global_id"])  # Resolve real global ID.
-    with state["lock"]:  # Serialize updates across feature workers.
-        if (
-            global_id < 0 or global_id >= len(state["remaining"]) or not state["remaining"][global_id]
-        ):  # Ignore duplicate or out-of-range terminal events.
-            return  # Preserve idempotent terminal handling.
-        state["remaining"][global_id] = 0  # Mark task no longer pending.
-        if state["unknowns"][global_id]:  # Remove one missing-history blocker.
-            state["unknown_count"].value = max(
-                0, int(state["unknown_count"].value) - 1
-            )  # Decrement unavailable-duration count.
-        else:  # Remove known historical duration.
-            state["total_seconds"].value = max(
-                0.0, float(state["total_seconds"].value) - float(state["durations"][global_id])
-            )  # Subtract trusted duration after terminal success.
+    run_eta.finish_eta_pending_run_experiment(state, task)
 
 
 def resolve_runtime_elapsed_seconds(value: Any) -> Optional[float]:
