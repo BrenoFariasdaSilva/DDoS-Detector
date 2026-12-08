@@ -129,6 +129,23 @@ class Logger:
         self._pending = ""  # Buffer partial print messages until the terminating newline arrives
         self._thread_lock = threading.RLock()  # Synchronize pending fragments and explicit flushes between threads
 
+    def isatty(self) -> bool:
+        """Return the terminal status of the stream this logger replaced."""
+        return self.is_tty
+
+    def __del__(self):
+        """Release handles after exit callbacks, even after a partial initialization."""
+        self._close_files()
+
+    def _close_files(self) -> None:
+        """Close owned handles without formatting records or acquiring log locks."""
+        for file in (getattr(self, "logfile", None), getattr(self, "_lockfile", None)):
+            if file is not None:
+                try:
+                    file.close()
+                except Exception:
+                    pass
+
     def format_message(self, message):  # Prefix every non-empty physical line at emission time
         """
         Format one complete log record with optional timezone-aware timestamps.
@@ -266,8 +283,7 @@ class Logger:
 
         try:  # Close the log file
             self.flush()  # Emit any remaining partial physical line before closing
-            self.logfile.close()  # Close log file
-            if self._lockfile is not None:
-                self._lockfile.close()
         except Exception:  # Preserve the original best-effort behavior
             pass  # Fail silently
+        finally:
+            self._close_files()
