@@ -26,7 +26,6 @@ def format_eta_pending_run_experiments_label(
     :param unknown_count: Count of pending experiments without trusted duration.
     :return: Duration label or unavailable.
     """
-
     if duration_seconds is None or (unknown_count > 0 and duration_seconds <= 0):
         return f"unavailable ({unknown_count} without estimates)" if unknown_count else "unavailable"
     duration = calculate_execution_time(0, duration_seconds)
@@ -47,7 +46,6 @@ def build_eta_pending_run_experiments_label(
     :param tasks: Pending task descriptors still belonging to current logical run.
     :return: Duration label or unavailable.
     """
-
     total_seconds, unknown_count = _pending_work(resolve_pending_task_duration(task) for task in tasks)
     return format_eta_pending_run_experiments_label(total_seconds, unknown_count)
 
@@ -60,7 +58,6 @@ def remove_eta_pending_run_experiment_task(tasks: Optional[List[dict]], global_i
     :param global_id: Global task identity to remove.
     :return: None.
     """
-
     if tasks is None or global_id is None:  # Preserve callers without mutable pending state.
         return  # Nothing to update.
     resolved_global_id = int(global_id)  # Normalize task identity for comparison.
@@ -79,7 +76,6 @@ def create_eta_pending_run_experiments_state(
     :param pending_tasks: Cache-filtered pending tasks for the current logical run.
     :return: Spawn-safe pending-run duration state.
     """
-
     max_global_id = max(
         (int(task["global_id"]) for task in pending_tasks), default=0
     )  # Size compact arrays by real global IDs.
@@ -125,7 +121,6 @@ def resolve_eta_pending_run_experiments_label(
     :param state: Pending-run duration state, or None.
     :return: Duration label or unavailable.
     """
-
     if state is None:  # Preserve unavailable when no pending state exists.
         return "unavailable"  # Return required unavailable marker.
     with state["lock"]:  # Read shared counters consistently.
@@ -142,7 +137,6 @@ def finish_eta_pending_run_experiment(state: Optional[dict], task: dict) -> None
     :param task: Task descriptor that has reached terminal persisted or skipped state.
     :return: None.
     """
-
     if state is None or task.get("global_id") is None:  # Preserve callers without pending state.
         return  # Nothing to update.
     global_id = int(task["global_id"])  # Resolve real global ID.

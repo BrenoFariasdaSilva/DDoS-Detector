@@ -18,7 +18,6 @@ def count_persisted_output_rows(out_file: Union[str, Path]) -> int:
     :param out_file: Path to the augmented CSV file.
     :return: Number of valid data records persisted on disk.
     """
-
     out_path = Path(out_file)  # Resolve the CSV produced by the generation step.
     previous_field_limit = csv.field_size_limit()  # Preserve the process-wide parser setting for other CSV users.
     reader = None  # Retain the physical line number if the CSV parser reports a malformed field.
@@ -69,7 +68,6 @@ def validate_augmentation_sample_totals(
     :param persisted_total_rows: Data-row count read from the persisted augmented CSV.
     :return: None.
     """
-
     original_rows = int(convert(getattr(args, "_last_original_num_samples", 0), 0.0))  # Read source row count from args
     generated_rows = int(
         convert(getattr(args, "_last_generated_num_samples", 0), 0.0)
@@ -97,7 +95,6 @@ def validate_completed_generation_row(
     :param results_cols_cfg: Ordered CSV schema columns.
     :return: None.
     """
-
     # Resuming a completed checkpoint performs no new epoch; epoch_time_s is then
     # legitimately unknown, and should be blank rather than blocking persistence.
     required_fields = [
