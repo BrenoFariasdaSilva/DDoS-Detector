@@ -105,7 +105,8 @@ html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"],
 [data-testid="stApp"] :is([data-testid="stTextInputRootElement"],
   [data-testid="stTextAreaRootElement"], [data-testid="stNumberInputContainer"],
   div[data-baseweb="input"] > div, div[data-baseweb="select"] > div,
-  [data-testid="stSelectbox"] [role="group"]) {
+  [data-testid="stSelectbox"] [role="group"],
+  [data-testid="stMultiSelect"] [role="group"]) {
   background: var(--ddos-surface) !important;
   color: var(--ddos-text) !important;
   border-color: var(--ddos-border) !important;
@@ -118,6 +119,18 @@ html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"],
 }
 [data-baseweb="popover"], [data-baseweb="menu"], [role="listbox"] {
   background: var(--ddos-surface) !important;
+  color: var(--ddos-text) !important;
+}
+[role="listbox"] [role="option"],
+[role="listbox"] [role="option"] [data-item-hl] {
+  color: var(--ddos-text) !important;
+}
+[data-testid="stApp"] [data-testid="stMultiSelect"] input::placeholder {
+  color: var(--ddos-muted) !important;
+  -webkit-text-fill-color: var(--ddos-muted) !important;
+}
+[data-testid="stApp"] :is([data-testid="stSelectbox"],
+  [data-testid="stMultiSelect"]) button[aria-label="Open"] {
   color: var(--ddos-text) !important;
 }
 [data-testid="stApp"] :is([data-testid^="stBaseButton-secondary"],
