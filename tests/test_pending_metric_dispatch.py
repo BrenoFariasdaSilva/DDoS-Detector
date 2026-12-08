@@ -22,7 +22,16 @@ import pytest
 
 from utils.skip_combinations import filter_models_for_plan_group
 from utils.stacking import combined_orchestration, pending_metric_order, pending_sort
-from utils.stacking import cli_config, planning, result_serialization, runtime_planning
+from utils.stacking import (
+    cache_identity,
+    cli_config,
+    dataset_discovery,
+    planning,
+    result_metadata,
+    result_serialization,
+    runtime_planning,
+)
+from utils.stacking import run_configuration, worker_experiment_planning, worker_planning_history
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURE = "Full Features"
@@ -73,9 +82,15 @@ def source_runtime():
         re=re,
         np=np,
         pd=pd,
+        cache_identity=cache_identity,
         cli_config=cli_config,
+        dataset_discovery=dataset_discovery,
+        run_configuration=run_configuration,
+        worker_experiment_planning=worker_experiment_planning,
+        worker_planning_history=worker_planning_history,
         runtime_planning=runtime_planning,
         result_serialization=result_serialization,
+        result_metadata=result_metadata,
         pending_sort=pending_sort,
         pending_metric_order=pending_metric_order,
         resolve_feature_set_worker_key=planning.resolve_feature_set_worker_key,
