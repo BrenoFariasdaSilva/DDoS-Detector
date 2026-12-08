@@ -4,11 +4,12 @@ from contextlib import nullcontext
 import csv
 import json
 from pathlib import Path
+import pickle
 
 import pandas as pd
 import pytest
 
-from utils.stacking import statistics_export as export
+from utils.stacking import run_metrics, statistics_export as export
 
 
 def read_csv(path):
@@ -125,6 +126,40 @@ def test_reports_use_all_cached_runs_and_do_not_touch_cache(tmp_path):
         if artifact.suffix == '.png':
             assert artifact.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
     assert not list(root.rglob('*.tmp'))
+
+
+def test_legacy_run_metrics_entry_point_publishes_the_same_report(tmp_path):
+    """Historical imports and pickles still resolve to the reporting API."""
+    cache = tmp_path / 'Cache_Results'
+    cache.mkdir()
+    first = cache / 'CACHE-data.csv'
+    second = cache / 'CACHE-data_Run_2.csv'
+    pd.DataFrame([cache_row(1, 0.0, 0.8)]).to_csv(first, index=False)
+    pd.DataFrame([cache_row(2, 0.0, 0.9)]).to_csv(second, index=False)
+    before = {path.name: path.read_bytes() for path in cache.iterdir()}
+    modern = export.refresh_cache_statistics(str(second), {}, *callbacks())
+    root = Path(modern['path'])
+
+    def reports():
+        return {
+            path.relative_to(root): path.read_bytes()
+            for path in root.rglob('*')
+            if path.suffix in {'.csv', '.png'} and path.name != 'Manifest.csv'
+        }
+
+    expected_reports = reports()
+    summary_path = root / 'Across_Runs' / 'Run_Metrics.csv'
+    legacy_writer = pickle.loads(b'cutils.stacking.run_metrics\nwrite_run_metrics_summary\n.')
+    assert legacy_writer is run_metrics.write_run_metrics_summary
+    legacy_calculator = pickle.loads(b'cutils.stacking.run_metrics\ncalculate_metric_statistics\n.')
+    assert legacy_calculator is run_metrics.calculate_metric_statistics
+    assert legacy_writer(str(second), {}, *callbacks()) == {
+        'path': str(summary_path),
+        'rows': 1,
+        'logical_runs': 2,
+    }
+    assert {path.name: path.read_bytes() for path in cache.iterdir()} == before
+    assert reports() == expected_reports
 
 
 def test_failed_export_marks_snapshot_incomplete(tmp_path, monkeypatch):

@@ -7,7 +7,16 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, Protocol
+
+from utils.stacking.dataset_evaluation_plan import (
+    describe_dataset_provenance,
+    forecast_pending_evaluation,
+    prepare_feature_plan,
+)
+from utils.stacking.dataset_training_data import FeatureSourceOwner, prepare_dataset_training_data
+from utils.stacking.legacy_augmented_evaluation import evaluate_legacy_augmented_data
 
 
 def iterate_feature_sets_sequentially(
@@ -479,6 +488,189 @@ def iterate_feature_sets_sequentially(
             _runtime.gc.collect()  # Reclaim released RFE arrays before generator completion.
 
 
+class FeatureEvaluationRuntime(Protocol):
+    """Collaborators supplied by the public Stacking entry point."""
+
+    BackgroundColors: Any
+    Style: Any
+    build_array_memory_metadata: Callable[..., Any]
+    evaluate_single_feature_set: Callable[..., Any]
+    gc: Any
+    memory_watcher_enabled: Callable[..., Any]
+    os: Any
+    write_memory_phase_event: Callable[..., Any]
+
+
+def _run_feature_evaluations(
+    feature_sets_iter,
+    feature_mode_name,
+    artifact_recovery_target,
+    individual_models,
+    stacking_model,
+    stacking_enabled,
+    y_train,
+    y_test,
+    file,
+    execution_mode_str,
+    attack_types_combined,
+    data_source_label,
+    experiment_id,
+    experiment_mode,
+    augmentation_ratio,
+    hyperparams_map,
+    scaler,
+    label_encoder,
+    pca_input_feature_names,
+    target_column_name,
+    pca_source_files,
+    total_steps,
+    current_combination,
+    progress_bar,
+    config,
+    cache_dict,
+    effective_cache_ref,
+    hyperparameters_enabled,
+    train_row_metadata,
+    test_row_metadata,
+    preprocessing_time_s,
+    pending_run_duration_tasks,
+    all_results,
+    *,
+    _runtime: FeatureEvaluationRuntime,
+) -> int:
+    """Evaluate and release one lazy feature subset at a time."""
+    for idx, (name, X_train_subset, X_test_subset, subset_feature_names_list, transformer) in enumerate(
+        feature_sets_iter, start=1
+    ):  # Evaluate one materialized feature set at a time
+        if (
+            feature_mode_name is not None and name != feature_mode_name
+        ):  # Skip feature matrices outside current canonical sequential group.
+            del X_train_subset, X_test_subset  # Release skipped yielded matrices before source spilling.
+            del subset_feature_names_list, transformer  # Release skipped yielded metadata before source spilling.
+            _runtime.gc.collect()  # Reclaim skipped full matrices before next feature-set materialization.
+            continue  # Advance without evaluating an out-of-group feature set.
+        if artifact_recovery_target is not None and name != artifact_recovery_target[0]:
+            del X_train_subset, X_test_subset  # Release skipped yielded matrices before source spilling.
+            del subset_feature_names_list, transformer  # Release skipped yielded metadata before source spilling.
+            _runtime.gc.collect()  # Reclaim skipped full matrices before next feature-set materialization.
+            continue  # Materialize only as needed until the missing feature-set artifact is reached.
+        if X_train_subset.shape[1] == 0:  # Verify if the subset is empty
+            print(
+                f"{_runtime.BackgroundColors.YELLOW}Warning: Skipping {name}. No features"
+                f" selected.{_runtime.Style.RESET_ALL}"
+            )  # Output warning
+            for event_name in ("before_feature_set_evaluation", "after_feature_set_evaluation"):
+                _runtime.write_memory_phase_event(
+                    event_name,
+                    config=config,
+                    dataset_identity=_runtime.os.path.basename(str(file)),
+                    dataset_source=file,
+                    execution_mode=execution_mode_str,
+                    attack_scope=attack_types_combined,
+                    data_source=data_source_label,
+                    experiment_mode=experiment_mode,
+                    augmentation_ratio=augmentation_ratio,
+                    feature_set_name=name,
+                    hyperparameter_mode=(
+                        "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
+                    ),
+                    train_sample_count=len(y_train),
+                    test_sample_count=len(y_test),
+                    feature_count=0,
+                    event_outcome="skipped_empty",
+                )
+            progress_bar.update(
+                len(individual_models) + (1 if stacking_enabled else 0)
+            )  # Skip exactly the steps represented by this empty feature set
+            current_combination += len(individual_models) + (
+                1 if stacking_enabled else 0
+            )  # Keep shared combination numbering aligned with skipped steps
+            continue  # Skip to the next set
+
+        feature_phase_metadata = {
+            "dataset_identity": _runtime.os.path.basename(str(file)),
+            "dataset_source": file,
+            "execution_mode": execution_mode_str,
+            "attack_scope": attack_types_combined,
+            "data_source": data_source_label,
+            "experiment_mode": experiment_mode,
+            "augmentation_ratio": augmentation_ratio,
+            "feature_set_name": name,
+            "hyperparameter_mode": (
+                "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
+            ),
+            "train_sample_count": len(y_train),
+            "test_sample_count": len(y_test),
+            "feature_count": X_train_subset.shape[1],
+        }  # Build reusable feature-set metadata
+        if _runtime.memory_watcher_enabled(config):  # Add exact matrix layout only when watcher diagnostics are active
+            feature_phase_metadata.update(
+                _runtime.build_array_memory_metadata("X_train_subset", X_train_subset)
+            )  # Add train subset memory metadata
+            feature_phase_metadata.update(
+                _runtime.build_array_memory_metadata("X_test_subset", X_test_subset)
+            )  # Add test subset memory metadata
+        _runtime.write_memory_phase_event(
+            "before_feature_set_evaluation", config=config, **feature_phase_metadata, event_outcome="starting"
+        )  # Publish feature-set evaluation start
+        individual_results, stacking_result_entry, current_combination = _runtime.evaluate_single_feature_set(
+            idx,
+            name,
+            X_train_subset,
+            X_test_subset,
+            subset_feature_names_list,
+            individual_models,
+            stacking_model,
+            y_train,
+            y_test,
+            file,
+            execution_mode_str,
+            attack_types_combined,
+            data_source_label,
+            experiment_id,
+            experiment_mode,
+            augmentation_ratio,
+            hyperparams_map,
+            scaler,
+            label_encoder,
+            transformer,
+            pca_input_feature_names,
+            target_column_name,
+            pca_source_files,
+            total_steps,
+            current_combination,
+            progress_bar,
+            stacking_enabled=stacking_enabled,
+            config=config,
+            cache_dict=cache_dict,
+            cache_ref_file=effective_cache_ref,
+            hyperparameters_enabled=hyperparameters_enabled,
+            train_row_metadata=train_row_metadata,
+            test_row_metadata=test_row_metadata,
+            preprocessing_time_s=preprocessing_time_s,
+            pending_run_duration_tasks=pending_run_duration_tasks,
+            # Evaluate all individual classifiers and stacking model on this non-empty feature subset with resume
+            # support
+        )
+        _runtime.write_memory_phase_event(
+            "after_feature_set_evaluation", config=config, **feature_phase_metadata, event_outcome="completed"
+        )  # Publish feature-set evaluation completion
+
+        all_results.update(individual_results)  # Merge this feature set's results into the global results dict
+        if stacking_result_entry is not None:  # Store stacking result only when stacking evaluation was enabled
+            all_results[(name, "StackingClassifier")] = stacking_result_entry  # Store stacking result with key
+        del (
+            X_train_subset,
+            X_test_subset,
+            subset_feature_names_list,
+            transformer,
+            individual_results,
+            stacking_result_entry,
+        )  # Release feature-set arrays, transformer reference, and transient results after this mode
+        _runtime.gc.collect()  # Reclaim feature-set memory before constructing the next mode
+    return current_combination
+
+
 def evaluate_on_dataset(
     file,
     _owned_df,
@@ -543,9 +735,7 @@ def evaluate_on_dataset(
     df_augmented_for_testing = _owned_df_augmented_for_testing.pop()
     df_augmented_for_training = _owned_df_augmented_for_training.pop()
 
-    feature_source_arrays = (
-        None  # Initialized before try so failure cleanup can run safely even during early setup errors
-    )
+    feature_source = FeatureSourceOwner()
     feature_sets_iter = None  # Initialized before try so generator cleanup is always safe
     try:
         if config is None:  # If no config provided
@@ -575,244 +765,70 @@ def evaluate_on_dataset(
                 df_augmented_for_testing  # Route legacy synthetic input to fixed-split training augmentation.
             )
 
-        planned_classifier_names = (
-            list(planned_classifier_names) if planned_classifier_names is not None else None
-        )  # Normalize optional group classifier filter.
-        if config.get("stacking", {}).get(
-            "stacking_only", False
-        ):  # Enforce stacking-only semantics for direct and legacy evaluation callers.
-            planned_classifier_names = [
-                "StackingClassifier"
-            ]  # Remove every individual classifier from the executable model subset.
-        stacking_enabled = (
-            config.get("stacking", {}).get("methods", {}).get("stacking", True)
-        )  # Resolve stacking toggle from config
-        if planned_classifier_names is not None:  # Apply skip-filtered classifier selection when supplied.
-            stacking_enabled = (
-                stacking_enabled and "StackingClassifier" in planned_classifier_names
-            )  # Run stacking only when current eligible group includes it.
-        if artifact_recovery_target is not None:
-            stacking_enabled = (
-                artifact_recovery_target[1] == "StackingClassifier"
-            )  # Restrict recovery to the missing classifier identity.
-
-        ga_selected_features, rfe_selected_features, extra_trees_selected_features = (
-            _runtime.sanitize_and_verify_feature_selections(
-                ga_selected_features, rfe_selected_features, extra_trees_selected_features, feature_names, config=config
-            )
-        )  # Sanitize and verify GA/RFE/Extra Trees feature selections against available features
-
-        feature_sets_config = dict(
-            config.get("stacking", {}).get("feature_sets_config", {})
-        )  # Copy feature strategy config so grid-specific enforcement cannot mutate global configuration
-        if (
-            not config.get("stacking", {}).get("methods", {}).get("feature_selection", True)
-        ):  # Feature selection disabled: only the full-feature baseline may be generated
-            feature_sets_config = {
-                "use_full": True,
-                "use_pca": False,
-                "use_rfe": False,
-                "use_ga": False,
-                "use_extra_trees": False,
-                "explicit_features": [],
-            }  # Suppress every selection strategy without mutating CLI/config state
-
-        feature_mode_names = (
-            [artifact_recovery_target[0]]
-            if artifact_recovery_target is not None
-            else _runtime.list_grid_feature_modes(
-                ga_selected_features,
-                pca_n_components,
-                rfe_selected_features,
-                extra_trees_selected_features,
-                feature_names,
-                config=config,
-            )
-        )  # Resolve the full plan or one missing artifact mode.
-        if (
-            feature_mode_name is not None
-        ):  # Restrict sequential execution to one canonical feature-set group when requested.
-            if (
-                feature_mode_name not in feature_mode_names
-            ):  # Reject scheduling identities absent from actual assembled feature modes.
-                raise ValueError(
-                    f"Unknown evaluation feature mode: {feature_mode_name}"
-                )  # Surface canonical plan and execution mismatch.
-            feature_mode_names = [feature_mode_name]  # Evaluate only current canonical feature-set group.
-        planned_models = (
-            base_models
-            if planned_classifier_names is None
-            else {name: base_models[name] for name in planned_classifier_names if name in base_models}
-        )  # Restrict planned individual classifiers when skip filtering supplied names.
-        planned_models = (
-            planned_models
-            if artifact_recovery_target is None
-            else (
-                {artifact_recovery_target[1]: base_models[artifact_recovery_target[1]]}
-                if artifact_recovery_target[1] != "StackingClassifier"
-                else {}
-            )
-        )  # Keep recovery progress limited to the missing artifact.
-        if grid_progress is None:  # Build the exact standalone plan for the current data and HP slice
-            evaluation_plan = _runtime.build_evaluation_plan(
-                [(bool(hyperparameters_enabled), planned_models, hyperparams_map or {})],
-                [augmentation_ratio],
-                feature_mode_names,
-                stacking_enabled,
-            )  # Build the standalone ordered runtime combinations
-            evaluation_plan = _runtime.retain_stacking_classifier_plan(
-                evaluation_plan, config.get("stacking", {}).get("stacking_only", False)
-            )  # Enforce isolated stacking for direct evaluation callers.
-        else:  # Reuse the complete ordered plan that created the shared full-grid progress bar
-            evaluation_plan = grid_progress["evaluation_plan"]  # Reuse the authoritative full-grid plan source
-
-        if prepared_original_splits is not None:
-            if (
-                df is not None
-                or execution_mode_str != "combined_files"
-                or experiment_mode not in ("original_only", "original_training_augmented_training")
-                or artifact_recovery_target is not None
-                or prepared_original_splits.run != _runtime.get_current_experiment_run(config)
-                or prepared_original_splits.seed != config.get("evaluation", {}).get("random_state", 42)
-            ):
-                raise ValueError("Incompatible run-local original split owner")
-            pca_input_feature_names = list(prepared_original_splits.numeric_columns)
-            target_column_name = prepared_original_splits.target_column
-            original_sample_count = prepared_original_splits.sample_count
-        else:
-            pca_input_feature_names = _runtime.feature_columns_without_lstm_metadata(
-                [str(column) for column in df.iloc[:0, :-1].select_dtypes(include=_runtime.np.number).columns]
-            )  # Capture the exact ordered numeric columns consumed by scaling and PCA.
-            target_column_name = str(df.columns[-1])  # Capture the positional target column used by the split flow.
-            original_sample_count = int(len(df))  # Record the original sample population before splitting.
-        if (
-            source_files is not None
-        ):  # Use caller-supplied provenance for combined or explicitly sourced evaluation data.
-            pca_source_files = [
-                str(source_file) for source_file in source_files
-            ]  # Preserve the caller's source order for deterministic combined-row provenance.
-        elif not _runtime.resolve_path_represents_directory(
-            str(file)
-        ):  # Infer the unambiguous original single-file source.
-            pca_source_files = [str(file)]  # Use the evaluated file itself as complete source provenance.
-        else:  # Refuse inference for combined directories with undisclosed original source files.
-            pca_source_files = []  # Disable persistent PCA reuse when source provenance cannot be proven.
-        pca_cache_context = {  # Record the exact split and data-variant semantics that determine PCA fitting input.
-            "execution_mode": str(execution_mode_str),  # Store separate-file or combined-file execution semantics.
-            "data_source": data_source_label,  # Preserve baseline or train-augmentation source identity.
-            "experiment_mode": experiment_mode,  # Isolate PCA artifacts by training methodology.
-            "augmentation_ratio": augmentation_ratio,  # Preserve exact train-augmentation ratio when active.
-            "target_column": target_column_name,  # Store the positional target column identity.
-            "original_sample_count": original_sample_count,  # Store the original population size before splitting.
-            "augmented_sample_count": (
-                0 if experiment_mode == "original_only" else None
-            ),  # Preserve baseline PCA identity and fill train augmentation count later.
-            "test_size": 0.2,  # Store the fixed split ratio used by prepare_evaluation_data_splits.
-            "random_state": (
-                config.get("evaluation", {}).get("random_state", 42)
-            ),  # Store the active split seed used by prepare_evaluation_data_splits.
-            "experiment_run": _runtime.get_current_experiment_run(
-                config
-            ),  # Store the active run for fitted preprocessing isolation.
-            "stratified": True,  # Store the stratified split semantics used by scale_and_split.
-            "augmentation_merged_into_training_after_split": (
-                experiment_mode == "original_training_augmented_training"
-            ),  # Record split-local train augmentation semantics.
-            "attack_types": _runtime.normalize_metadata_for_json(
-                attack_types_combined
-            ),  # Store combined-mode label scope when available.
-        }  # Complete the split and evaluation identity payload.
-
-        if cache_ref_file is not None:  # Prefer explicit cache reference from the caller.
-            effective_cache_ref = cache_ref_file  # Use caller cache reference for every completed result.
-        elif file != "combined_files_combined":  # Use dataset path when it is a concrete cache reference.
-            effective_cache_ref = file  # Use dataset file or directory for cache routing.
-        else:  # Preserve the sentinel as an invalid persistence destination.
-            effective_cache_ref = None  # Force persistence failure if a finalized result has no cache destination.
-        cache_dict = {}  # Initialize empty cache dictionary as fallback when no cache file exists
-        if effective_cache_ref is not None and artifact_recovery_target is None:
-            try:
-                cache_dict = _runtime.load_cache_results(
-                    effective_cache_ref, config=config
-                )  # Load results keyed by the complete semantic identity.
-                if cache_dict:
-                    print(
-                        f"{_runtime.BackgroundColors.GREEN}Resume: loaded"
-                        f" {_runtime.BackgroundColors.CYAN}{len(cache_dict)}{_runtime.BackgroundColors.GREEN} cached"
-                        f" result(s) from previous run.{_runtime.Style.RESET_ALL}"
-                    )
-            except Exception:
-                cache_dict = {}
-            _runtime.initialize_new_best_result_state(
-                effective_cache_ref, cache_dict, config=config
-            )  # Seed dataset-best state from loaded authoritative rows without notification.
-        pending_run_duration_tasks = (
-            None  # Default to unavailable pending-run duration when no authoritative task plan exists.
+        plan = prepare_feature_plan(
+            feature_names,
+            ga_selected_features,
+            pca_n_components,
+            rfe_selected_features,
+            extra_trees_selected_features,
+            base_models,
+            planned_classifier_names,
+            artifact_recovery_target,
+            feature_mode_name,
+            hyperparameters_enabled,
+            hyperparams_map,
+            augmentation_ratio,
+            grid_progress,
+            config,
+            _runtime=_runtime,
         )
-        pending_plan_cached_results = None  # Reuse cache-classified results for optional plan logging.
-        pending_plan_by_feature = None  # Reuse cache-classified pending tasks for optional plan logging.
-        if (
-            artifact_recovery_target is None and effective_cache_ref is not None
-        ):  # Build current-run pending duration state only for ordinary executable plans.
-            feature_metadata_by_name = _runtime.build_feature_process_metadata(
-                feature_names,
-                ga_selected_features,
-                pca_n_components,
-                rfe_selected_features,
-                extra_trees_selected_features,
-            )  # Build compact feature descriptors for task identity.
-            plan_feature_mode_names = list(
-                dict.fromkeys(item[0] for item in evaluation_plan)
-            )  # Preserve plan-owned feature ordering for full-run pending totals.
-            if all(
-                name in feature_metadata_by_name for name in plan_feature_mode_names
-            ):  # Use cache-aware pending totals only when every planned feature has descriptors.
-                pending_plan_tasks = _runtime.build_feature_process_plan(
-                    evaluation_plan,
-                    feature_metadata_by_name,
-                    original_sample_count,
-                    file,
-                    execution_mode_str,
-                    _runtime.get_current_experiment_run(config),
-                )  # Build authoritative global task identities.
-                if grid_progress is not None:
-                    next_position = grid_progress["current_combination"]
-                    pending_plan_tasks = [task for task in pending_plan_tasks if task["global_id"] >= next_position]
-                _runtime.annotate_previous_run_durations(
-                    pending_plan_tasks, effective_cache_ref, config, attack_types_combined, cache_dict
-                )  # Resolve historical durations once for the current run plan.
-                pending_plan_cached_results, pending_plan_by_feature = _runtime.partition_evaluation_plan_by_cache(
-                    pending_plan_tasks, cache_dict, plan_feature_mode_names, attack_types_combined
-                )  # Exclude already persisted current-run work from pending totals.
-                pending_run_duration_tasks = [
-                    task for queue_tasks in pending_plan_by_feature.values() for task in queue_tasks
-                ]  # Keep only actual current-run pending tasks.
+        ga_selected_features = plan.ga_selected_features
+        rfe_selected_features = plan.rfe_selected_features
+        extra_trees_selected_features = plan.extra_trees_selected_features
+        evaluation_plan = plan.evaluation_plan
+        stacking_enabled = plan.stacking_enabled
 
-        if artifact_recovery_target is None and (grid_progress is None or not grid_progress.get("plan_printed", False)):
-            if (
-                pending_plan_by_feature is not None and pending_plan_cached_results is not None
-            ):  # Reuse the already cache-classified pending plan.
-                _runtime.print_dataset_evaluation_header(
-                    data_source_label,
-                    evaluation_plan,
-                    execution_mode_str,
-                    attack_types_combined,
-                    cached_results=pending_plan_cached_results,
-                    pending_by_feature=pending_plan_by_feature,
-                )  # Print cache-aware recovered and pending plan blocks.
-            else:
-                _runtime.print_dataset_evaluation_header(
-                    data_source_label, evaluation_plan, execution_mode_str, attack_types_combined
-                )  # Preserve plan reporting for feature modes without compact descriptors.
-            if grid_progress is not None:
-                grid_progress["plan_printed"] = True  # Prevent per-ratio plan messages for the shared grid.
+        provenance = describe_dataset_provenance(
+            file,
+            df,
+            prepared_original_splits,
+            source_files,
+            execution_mode_str,
+            experiment_mode,
+            data_source_label,
+            augmentation_ratio,
+            attack_types_combined,
+            artifact_recovery_target,
+            config,
+            _runtime=_runtime,
+        )
+        pca_input_feature_names = provenance.numeric_columns
+        pca_source_files = provenance.source_files
+        pca_cache_context = provenance.pca_context
+        target_column_name = provenance.target_column
+
+        effective_cache_ref, cache_dict, pending_run_duration_tasks = forecast_pending_evaluation(
+            file,
+            cache_ref_file,
+            artifact_recovery_target,
+            feature_names,
+            pca_n_components,
+            plan,
+            provenance.sample_count,
+            data_source_label,
+            execution_mode_str,
+            attack_types_combined,
+            grid_progress,
+            config,
+            _runtime=_runtime,
+        )
 
         stacking_model = (
             _runtime.build_evaluation_stacking_model(base_models, config=config) if stacking_enabled else None
         )  # Build only an unfitted stacking prototype.
         individual_models = {
             key: value
-            for key, value in planned_models.items()
+            for key, value in plan.planned_models.items()
             if artifact_recovery_target is None
             or (artifact_recovery_target[1] != "StackingClassifier" and key == artifact_recovery_target[1])
         }  # Restrict recovery and skip-filtered execution without retaining fitted estimators.
@@ -833,470 +849,65 @@ def evaluate_on_dataset(
             current_combination = grid_progress["current_combination"]
 
         if experiment_mode == "legacy_original_training_augmented_testing":
-            if df_augmented_for_training is None or augmentation_ratio is None:
-                raise ValueError("Augmented testing requires sampled augmented data and an augmentation ratio")
-            augmented_features = df_augmented_for_training.iloc[:, :-1].select_dtypes(include=_runtime.np.number)
-            missing_augmented_features = [
-                feature for feature in pca_input_feature_names if feature not in augmented_features.columns
-            ]
-            if missing_augmented_features:
-                raise ValueError(
-                    f"Augmented testing data is missing original feature columns: {missing_augmented_features}"
-                )
-            X_augmented_original_schema = augmented_features[pca_input_feature_names].to_numpy(copy=False)
-            y_augmented_raw = df_augmented_for_training.iloc[:, -1].to_numpy(copy=False)
-            expected_label_classes = _runtime.np.unique(df.iloc[:, -1].to_numpy(copy=False)).tolist()
-            original_train_count = int(original_sample_count - _runtime.math.ceil(original_sample_count * 0.2))
-            feature_lookup = {
-                _runtime.sanitize_feature_name(feature): str(feature) for feature in pca_input_feature_names
-            }
-            explicit_features = feature_sets_config.get("explicit_features", []) or []
-            selected_features_by_mode = {
-                "Full Features": list(pca_input_feature_names),
-                "Explicit Features": list(
-                    dict.fromkeys(
-                        feature_lookup[_runtime.sanitize_feature_name(feature)]
-                        for feature in explicit_features
-                        if _runtime.sanitize_feature_name(feature) in feature_lookup
-                    )
-                ),
-                "GA Features": [
-                    feature_lookup[_runtime.sanitize_feature_name(feature)]
-                    for feature in ga_selected_features or []
-                    if _runtime.sanitize_feature_name(feature) in feature_lookup
-                ],
-                "PCA Components": [
-                    f"PC{index + 1}" for index in range(min(int(pca_n_components or 0), len(pca_input_feature_names)))
-                ],
-                "RFE Features": [
-                    feature_lookup[_runtime.sanitize_feature_name(feature)]
-                    for feature in rfe_selected_features or []
-                    if _runtime.sanitize_feature_name(feature) in feature_lookup
-                ],
-                "Extra Trees Features": [
-                    feature_lookup[_runtime.sanitize_feature_name(feature)]
-                    for feature in extra_trees_selected_features or []
-                    if _runtime.sanitize_feature_name(feature) in feature_lookup
-                ],
-            }
-            dataset_name = (
-                _runtime.build_filename_safe_dataset_identity(
-                    _runtime.resolve_canonical_dataset_identity(str(file), True)
-                )
-                if execution_mode_str == "combined_files"
-                else _runtime.os.path.basename(_runtime.os.path.dirname(file))
+            owned_legacy_training = [df_augmented_for_training]
+            del df_augmented_for_training
+            return evaluate_legacy_augmented_data(
+                file,
+                df,
+                owned_legacy_training,
+                feature_names,
+                pca_n_components,
+                plan,
+                base_models,
+                individual_models,
+                stacking_model,
+                augmentation_ratio,
+                data_source_label,
+                experiment_id,
+                experiment_mode,
+                hyperparams_map,
+                execution_mode_str,
+                attack_types_combined,
+                config,
+                cache_ref_file,
+                effective_cache_ref,
+                hyperparameters_enabled,
+                provenance,
+                cache_dict,
+                grid_progress,
+                progress_bar,
+                total_steps,
+                current_combination,
+                all_results,
+                _runtime=_runtime,
             )
-            evaluation_models = list(individual_models.items()) + (
-                [('StackingClassifier', stacking_model)] if stacking_enabled else []
-            )
-            for name in feature_mode_names:
-                subset_feature_names = selected_features_by_mode[name]
-                expected_transformer = (
-                    _runtime.hpo_compatible_pca(len(subset_feature_names), config) if name == "PCA Components" else None
-                )
-                for model_name, model_prototype in evaluation_models:
-                    if _runtime.is_lstm_classifier_name(model_name):
-                        raise _runtime.LSTMSequenceMetadataError(
-                            "Augmented LSTM testing is unsupported in the current persisted-model row-batch path:"
-                            " missing sequence-level augmented artifact flow with source_file and row_order metadata"
-                        )
-                    recovered, current_combination = _runtime.recover_cached_individual_classifier_result(
-                        cache_dict,
-                        execution_mode_str,
-                        data_source_label,
-                        experiment_mode,
-                        augmentation_ratio,
-                        attack_types_combined,
-                        name,
-                        model_name,
-                        all_results,
-                        current_combination,
-                        total_steps,
-                        progress_bar,
-                        hyperparameters_enabled=hyperparameters_enabled,
-                        expected_n_features=len(subset_feature_names),
-                        expected_feature_names=subset_feature_names,
-                        expected_n_samples_train=original_train_count,
-                        expected_n_samples_test=len(y_augmented_raw),
-                    )
-                    if recovered:
-                        continue
-                    combination_header = _runtime.build_telegram_combination_header(
-                        name,
-                        model_name,
-                        augmentation_ratio,
-                        hyperparameters_enabled,
-                        experiment_run=_runtime.get_current_experiment_run(config),
-                    )  # Build the exact augmented-test combination label
-                    progress_bar.set_description(
-                        combination_header
-                    )  # Display the exact augmented-test combination being evaluated.
-                    artifact_feature_set = (
-                        f"{name} -"
-                        f" {'Optimized Hyperparameters' if hyperparameters_enabled else 'Default Hyperparameters'}"
-                    )
-                    artifact_context = _runtime.build_stacking_model_artifact_context(
-                        file,
-                        pca_source_files,
-                        execution_mode_str,
-                        attack_types_combined,
-                        target_column_name,
-                        model_name,
-                        model_prototype,
-                        artifact_feature_set,
-                        pca_input_feature_names,
-                        subset_feature_names,
-                        expected_label_classes,
-                        expected_transformer,
-                        hyperparameters_enabled,
-                        _runtime.get_current_experiment_run(config),
-                        config.get("evaluation", {}).get("random_state", 42),
-                    )  # Build run-specific artifact identity for augmented evaluation.
-                    artifact_bundle, rejection_reason = _runtime.load_existing_model_if_available(
-                        model_name, file, dataset_name, artifact_feature_set, artifact_context, config=config
-                    )
-                    if artifact_bundle is None:
-                        print(
-                            f"{_runtime.BackgroundColors.YELLOW}[WARNING] Retraining"
-                            f" {_runtime.BackgroundColors.CYAN}{model_name}{_runtime.BackgroundColors.YELLOW} on"
-                            f" original data only because {rejection_reason}.{_runtime.Style.RESET_ALL}"
-                        )
-                        _runtime.evaluate_on_dataset(
-                            file,
-                            df,
-                            feature_names,
-                            ga_selected_features,
-                            pca_n_components,
-                            rfe_selected_features,
-                            base_models,
-                            data_source_label="Original",
-                            hyperparams_map=hyperparams_map,
-                            experiment_id=_runtime.generate_experiment_id(file, "original_only"),
-                            experiment_mode="original_only",
-                            augmentation_ratio=None,
-                            execution_mode_str=execution_mode_str,
-                            attack_types_combined=attack_types_combined,
-                            config=config,
-                            cache_ref_file=cache_ref_file,
-                            hyperparameters_enabled=hyperparameters_enabled,
-                            source_files=pca_source_files,
-                            artifact_recovery_target=(name, model_name),
-                            extra_trees_selected_features=extra_trees_selected_features,
-                        )
-                        _runtime.gc.collect()
-                        artifact_bundle, rejection_reason = _runtime.load_existing_model_if_available(
-                            model_name, file, dataset_name, artifact_feature_set, artifact_context, config=config
-                        )
-                        if artifact_bundle is None:
-                            raise RuntimeError(
-                                f"Original-only artifact recovery failed for {name} - {model_name}: {rejection_reason}"
-                            )
-                    loaded_model = artifact_bundle["model"]
-                    preprocessing_started_at = (
-                        _runtime.time.perf_counter()
-                    )  # Start augmented preprocessing timer for scaling and optional PCA transformation.
-                    X_augmented_scaled = _runtime.np.asarray(
-                        artifact_bundle["scaler"].transform(X_augmented_original_schema)
-                    )
-                    if artifact_bundle["transformer"] is not None:
-                        X_augmented_model = _runtime.np.asarray(
-                            artifact_bundle["transformer"].transform(X_augmented_scaled)
-                        )
-                    else:
-                        model_feature_indices = [
-                            artifact_bundle["input_feature_names"].index(feature)
-                            for feature in artifact_bundle["model_feature_names"]
-                        ]
-                        X_augmented_model = X_augmented_scaled[:, model_feature_indices]
-                    y_augmented = _runtime.np.asarray(
-                        artifact_bundle["label_encoder"].transform(y_augmented_raw), dtype=_runtime.np.int64
-                    )
-                    X_augmented_df = _runtime.pd.DataFrame(X_augmented_model, columns=subset_feature_names)
-                    preprocessing_time_s = (
-                        _runtime.time.perf_counter() - preprocessing_started_at
-                    )  # Stop augmented preprocessing timer before model prediction.
-                    training_ram_stats: dict[Any, Any] = {}
-                    if model_name == "StackingClassifier":
-                        metrics = _runtime.evaluate_stacking_classifier(
-                            loaded_model,
-                            None,
-                            None,
-                            X_augmented_df,
-                            y_augmented,
-                            config=config,
-                            training_ram_stats=training_ram_stats,
-                            fit_model=False,
-                            notification_context=combination_header,
-                            feature_set=name,
-                            hyperparameters_enabled=hyperparameters_enabled,
-                            augmentation_ratio=augmentation_ratio,
-                            local_combination_index=current_combination,
-                            local_combination_total=total_steps,
-                            class_labels=artifact_bundle["label_encoder"].classes_,
-                        )  # Report persisted stacking evaluation with fitted encoder order.
-                        classifier_type = "Stacking"
-                    else:
-                        metrics = _runtime.evaluate_individual_classifier(
-                            loaded_model,
-                            model_name,
-                            None,
-                            None,
-                            X_augmented_model,
-                            y_augmented,
-                            file,
-                            artifact_bundle["scaler"],
-                            subset_feature_names,
-                            artifact_feature_set,
-                            config=config,
-                            training_ram_stats=training_ram_stats,
-                            fit_model=False,
-                            notification_context=combination_header,
-                            hyperparameters_enabled=hyperparameters_enabled,
-                            augmentation_ratio=augmentation_ratio,
-                            local_combination_index=current_combination,
-                            local_combination_total=total_steps,
-                            class_labels=artifact_bundle["label_encoder"].classes_,
-                        )  # Report persisted individual evaluation with fitted encoder order.
-                        classifier_type = "Individual"
-                    phase_runtime_fields = _runtime.build_runtime_phase_fields(
-                        config,
-                        name,
-                        model_name,
-                        bool(hyperparameters_enabled),
-                        preprocessing_time_s,
-                        training_ram_stats,
-                    )  # Build phase runtime fields before immediate cache persistence.
-                    result_entry = _runtime.build_classifier_result_entry(
-                        loaded_model.__class__.__name__,
-                        file,
-                        execution_mode_str,
-                        attack_types_combined,
-                        name,
-                        classifier_type,
-                        model_name,
-                        data_source_label,
-                        experiment_id,
-                        experiment_mode,
-                        augmentation_ratio,
-                        len(subset_feature_names),
-                        original_train_count,
-                        len(y_augmented),
-                        metrics,
-                        subset_feature_names,
-                        hyperparams_map=hyperparams_map,
-                        hyperparameters_enabled=hyperparameters_enabled,
-                        effective_hyperparameters=_runtime.serialize_effective_estimator_parameters(loaded_model),
-                        experiment_run=_runtime.get_current_experiment_run(config),
-                        phase_runtime_fields=phase_runtime_fields,
-                    )  # Persist the active run on augmented result rows.
-                    result_entry["exported_model_filename"] = artifact_bundle[
-                        "exported_model_filename"
-                    ]  # Reference the exact validated original-trained artifact used by this new augmented evaluation.
-                    _runtime.persist_cache_result_entry(effective_cache_ref, result_entry, cache_dict, config=config)
-                    _runtime.persist_per_run_confusion_matrix_artifacts_safely(
-                        result_entry,
-                        y_augmented,
-                        metrics[7],
-                        artifact_bundle["label_encoder"].classes_,
-                        effective_cache_ref,
-                        config,
-                    )  # Persist all four per-run matrices from the existing loaded-model prediction vector.
-                    _runtime.notify_new_best_result_if_applicable(
-                        result_entry,
-                        y_augmented,
-                        metrics[7],
-                        artifact_bundle["label_encoder"].classes_,
-                        effective_cache_ref,
-                        config,
-                        # Persist exact loaded-model evidence only after durable cache and authoritative new-best
-                        # comparison.
-                    )
-                    all_results[(name, model_name)] = result_entry
-                    progress_bar.update(1)
-                    current_combination += 1
-                    del (
-                        loaded_model,
-                        artifact_bundle,
-                        artifact_context,
-                        X_augmented_scaled,
-                        X_augmented_model,
-                        X_augmented_df,
-                        y_augmented,
-                        metrics,
-                        training_ram_stats,
-                    )
-                    _runtime.gc.collect()
-            if grid_progress is None:
-                progress_bar.close()
-            else:
-                grid_progress["current_combination"] = current_combination
-            del X_augmented_original_schema, y_augmented_raw, augmented_features, df_augmented_for_training
-            _runtime.gc.collect()
-            return all_results
 
-        preprocessing_started_at = (
-            _runtime.time.perf_counter()
-        )  # Start preprocessing timer for split, encoding, and scaling.
-        needs_lstm_metadata = (
-            any(_runtime.is_lstm_classifier_name(name) for name in individual_models) or stacking_enabled
+        original_input = [df]
+        del df
+        training = prepare_dataset_training_data(
+            file,
+            original_input,
+            prepared_original_splits,
+            df_augmented_for_training,
+            individual_models,
+            stacking_enabled,
+            experiment_mode,
+            augmentation_ratio,
+            execution_mode_str,
+            pca_input_feature_names,
+            pca_cache_context,
+            config,
+            feature_source,
+            _runtime=_runtime,
         )
-        if prepared_original_splits is not None:
-            data_splits = prepared_original_splits.get(
-                lambda frame_holder, metadata: _runtime.prepare_evaluation_data_splits(
-                    frame_holder.pop(), config=config, include_lstm_metadata=metadata, lstm_source_file=file
-                ),
-                needs_lstm_metadata,
-            )
-        else:
-            original_input = [df]
-            # Transfer ownership; split preparation can release the original frame before allocating scaled arrays.
-            del df
-            data_splits = _runtime.prepare_evaluation_data_splits(
-                original_input.pop(), config=config, include_lstm_metadata=needs_lstm_metadata, lstm_source_file=file
-            )
-        preprocessing_time_s = (
-            _runtime.time.perf_counter() - preprocessing_started_at
-        )  # Stop preprocessing timer before feature-selection matrices are materialized.
-
-        if data_splits is None:  # If data preparation failed (single-class target)
-            return {}  # Return empty dictionary
-
-        X_train_scaled, X_test_scaled, y_train, y_test, scaler, label_encoder = data_splits[:6]
-        train_row_metadata, test_row_metadata = data_splits[6:] if needs_lstm_metadata else (None, None)
-        del data_splits  # Drop duplicate split references before augmenting.
-        pca_fit_row_count = None  # Fit PCA on every training row unless synthetic rows are appended below.
-        if (
-            experiment_mode == "original_training_augmented_training"
-        ):  # Add synthetic rows only after original split and preprocessing fit.
-            if (
-                df_augmented_for_training is None or augmentation_ratio is None
-            ):  # Require explicit synthetic source and ratio.
-                raise ValueError(
-                    "Training augmentation requires synthetic data and an augmentation ratio"
-                )  # Reject incomplete train-time augmentation setup.
-            pca_fit_row_count = int(X_train_scaled.shape[0])  # Fit PCA on original rows only.
-            if isinstance(df_augmented_for_training, _runtime.DiskSyntheticSource):
-                source = df_augmented_for_training
-                if list(source.columns) != pca_input_feature_names:
-                    raise ValueError("Disk synthetic source feature order differs from original schema")
-                chunk_rows = max(
-                    1,
-                    int(
-                        config.get("stacking", {}).get("memory_management", {}).get("process_memmap_chunk_rows", 100000)
-                    ),
-                )
-                if prepared_original_splits is not None:
-                    X_train_scaled, X_test_scaled, y_synthetic = prepared_original_splits.get_disk_augmented(
-                        augmentation_ratio,
-                        X_train_scaled,
-                        X_test_scaled,
-                        source,
-                        scaler,
-                        lambda y_train=y_train, label_encoder=label_encoder: (
-                            _runtime.select_disk_synthetic_training_rows(
-                                source,
-                                y_train,
-                                label_encoder,
-                                augmentation_ratio,
-                                config,
-                            )
-                        ),
-                        chunk_rows,
-                    )
-                    feature_source_arrays = {
-                        "X_train_scaled": X_train_scaled,
-                        "X_test_scaled": X_test_scaled,
-                        "spilled_to_memmap": True,
-                    }
-                else:
-                    selected_positions, y_synthetic = _runtime.select_disk_synthetic_training_rows(
-                        source, y_train, label_encoder, augmentation_ratio, config
-                    )
-                    spill_dir = _runtime.create_feature_process_temp_directory(file, config=config)
-                    feature_source_arrays = {
-                        "X_train_scaled": None,
-                        "X_test_scaled": None,
-                        "spilled_to_memmap": True,
-                        "spill_temp_dir": spill_dir,
-                    }
-                    feature_source_arrays["X_train_scaled"] = _runtime.merge_scaled_training(
-                        X_train_scaled,
-                        source.matrix,
-                        selected_positions,
-                        scaler,
-                        _runtime.Path(spill_dir) / "train.dat",
-                        chunk_rows,
-                    )
-                    X_train_scaled = feature_source_arrays["X_train_scaled"]
-                    del selected_positions
-                    feature_source_arrays["X_test_scaled"] = _runtime.copy_matrix(
-                        X_test_scaled, _runtime.Path(spill_dir) / "test.dat", chunk_rows=chunk_rows
-                    )
-                    X_test_scaled = feature_source_arrays["X_test_scaled"]
-                del source
-            else:
-                selected_synthetic = _runtime.select_synthetic_training_samples(
-                    df_augmented_for_training, y_train, label_encoder, augmentation_ratio, config=config
-                )  # Select exact per-class synthetic rows from fixed training counts.
-                synthetic_features = selected_synthetic.iloc[:, :-1].select_dtypes(
-                    include=_runtime.np.number
-                )  # Preserve numeric feature preprocessing convention.
-                missing_synthetic_features = [
-                    feature for feature in pca_input_feature_names if feature not in synthetic_features.columns
-                ]  # Validate original feature schema before transformation.
-                if missing_synthetic_features:  # Reject incompatible synthetic samples before fitting any classifier.
-                    raise ValueError(
-                        f"Synthetic training data is missing original feature columns: {missing_synthetic_features}"
-                    )  # Preserve strict schema identity.
-                X_synthetic_scaled = _runtime.np.asarray(
-                    scaler.transform(synthetic_features[pca_input_feature_names].to_numpy(copy=False))
-                )  # Transform synthetic rows with scaler fitted only on original training data.
-                y_synthetic = _runtime.np.asarray(
-                    label_encoder.transform(selected_synthetic.iloc[:, -1].to_numpy(copy=False)),
-                    dtype=_runtime.np.int64,
-                )  # Encode synthetic labels with original-training encoder.
-                X_train_scaled = _runtime.np.concatenate(
-                    (X_train_scaled, X_synthetic_scaled), axis=0
-                )  # Combine original and selected synthetic training features only.
-                del selected_synthetic, synthetic_features, X_synthetic_scaled
-            y_train = _runtime.np.concatenate((y_train, y_synthetic), axis=0)
-            synthetic_metadata = (
-                _runtime.pd.DataFrame(
-                    {
-                        "source_file": "synthetic_training",
-                        "row_order": _runtime.np.arange(len(y_synthetic), dtype=_runtime.np.int64),
-                    }
-                )
-                if needs_lstm_metadata
-                else None
-            )
-            if needs_lstm_metadata:
-                train_row_metadata = _runtime.pd.concat(
-                    (train_row_metadata, synthetic_metadata), ignore_index=True
-                )  # Preserve row-aligned LSTM metadata.
-            pca_cache_context.update(
-                {
-                    "data_source": "Original Combined Files" if execution_mode_str == "combined_files" else "Original",
-                    "experiment_mode": "original_only",
-                    "augmentation_ratio": None,
-                    "augmented_sample_count": 0,
-                    "augmentation_merged_into_training_after_split": False,
-                }
-            )  # Identify the PCA fit as the original-only fit because synthetic rows are only projected.
-            del y_synthetic, synthetic_metadata  # Release ratio-local synthetic allocations before feature evaluation.
-            _runtime.gc.collect()  # Reclaim synthetic selection memory before classifier fitting.
-        if feature_source_arrays is None:
-            feature_source_arrays = {
-                "X_train_scaled": X_train_scaled,
-                "X_test_scaled": X_test_scaled,
-                "spilled_to_memmap": (
-                    isinstance(X_train_scaled, _runtime.np.memmap) and isinstance(X_test_scaled, _runtime.np.memmap)
-                ),
-            }  # Private group mappings may be closed independently.
-        del (
-            X_train_scaled,
-            X_test_scaled,
-        )  # Remove duplicate local references so the holder can truly release or spill the full matrices.
+        if training is None:
+            return {}
+        feature_source_arrays = feature_source.arrays
+        y_train, y_test = training.y_train, training.y_test
+        scaler, label_encoder = training.scaler, training.label_encoder
+        train_row_metadata, test_row_metadata = training.train_row_metadata, training.test_row_metadata
+        pca_fit_row_count, preprocessing_time_s = training.pca_fit_row_count, training.preprocessing_time_s
+        del training
         del df_augmented_for_training, df_augmented_for_testing  # Drop evaluator references to raw synthetic data.
         _runtime.gc.collect()  # Reclaim released dataframe memory before feature-set materialization.
 
@@ -1317,7 +928,7 @@ def evaluate_on_dataset(
             rfe_selected_features,
             extra_trees_selected_features,
             file,
-            feature_sets_config,
+            plan.feature_sets_config,
             config,
             scaler=scaler,
             source_files=pca_source_files,
@@ -1328,155 +939,42 @@ def evaluate_on_dataset(
             # Create the lazy feature-set iterator with exact PCA source, feature, scaler, split, and fit-population
             # provenance.
         )
-        for idx, (name, X_train_subset, X_test_subset, subset_feature_names_list, transformer) in enumerate(
-            feature_sets_iter, start=1
-        ):  # Evaluate one materialized feature set at a time
-            if (
-                feature_mode_name is not None and name != feature_mode_name
-            ):  # Skip feature matrices outside current canonical sequential group.
-                del X_train_subset, X_test_subset  # Release skipped yielded matrices before source spilling.
-                del subset_feature_names_list, transformer  # Release skipped yielded metadata before source spilling.
-                _runtime.gc.collect()  # Reclaim skipped full matrices before next feature-set materialization.
-                continue  # Advance without evaluating an out-of-group feature set.
-            if artifact_recovery_target is not None and name != artifact_recovery_target[0]:
-                del X_train_subset, X_test_subset  # Release skipped yielded matrices before source spilling.
-                del subset_feature_names_list, transformer  # Release skipped yielded metadata before source spilling.
-                _runtime.gc.collect()  # Reclaim skipped full matrices before next feature-set materialization.
-                continue  # Materialize only as needed until the missing feature-set artifact is reached.
-            if X_train_subset.shape[1] == 0:  # Verify if the subset is empty
-                print(
-                    f"{_runtime.BackgroundColors.YELLOW}Warning: Skipping {name}. No features"
-                    f" selected.{_runtime.Style.RESET_ALL}"
-                )  # Output warning
-                _runtime.write_memory_phase_event(
-                    "before_feature_set_evaluation",
-                    config=config,
-                    dataset_identity=_runtime.os.path.basename(str(file)),
-                    dataset_source=file,
-                    execution_mode=execution_mode_str,
-                    attack_scope=attack_types_combined,
-                    data_source=data_source_label,
-                    experiment_mode=experiment_mode,
-                    augmentation_ratio=augmentation_ratio,
-                    feature_set_name=name,
-                    hyperparameter_mode=(
-                        "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
-                    ),
-                    train_sample_count=len(y_train),
-                    test_sample_count=len(y_test),
-                    feature_count=0,
-                    event_outcome="skipped_empty",
-                )  # Publish skipped feature-set start
-                _runtime.write_memory_phase_event(
-                    "after_feature_set_evaluation",
-                    config=config,
-                    dataset_identity=_runtime.os.path.basename(str(file)),
-                    dataset_source=file,
-                    execution_mode=execution_mode_str,
-                    attack_scope=attack_types_combined,
-                    data_source=data_source_label,
-                    experiment_mode=experiment_mode,
-                    augmentation_ratio=augmentation_ratio,
-                    feature_set_name=name,
-                    hyperparameter_mode=(
-                        "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
-                    ),
-                    train_sample_count=len(y_train),
-                    test_sample_count=len(y_test),
-                    feature_count=0,
-                    event_outcome="skipped_empty",
-                )  # Publish skipped feature-set completion
-                progress_bar.update(
-                    len(individual_models) + (1 if stacking_enabled else 0)
-                )  # Skip exactly the steps represented by this empty feature set
-                current_combination += len(individual_models) + (
-                    1 if stacking_enabled else 0
-                )  # Keep shared combination numbering aligned with skipped steps
-                continue  # Skip to the next set
-
-            feature_phase_metadata = {
-                "dataset_identity": _runtime.os.path.basename(str(file)),
-                "dataset_source": file,
-                "execution_mode": execution_mode_str,
-                "attack_scope": attack_types_combined,
-                "data_source": data_source_label,
-                "experiment_mode": experiment_mode,
-                "augmentation_ratio": augmentation_ratio,
-                "feature_set_name": name,
-                "hyperparameter_mode": (
-                    "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
-                ),
-                "train_sample_count": len(y_train),
-                "test_sample_count": len(y_test),
-                "feature_count": X_train_subset.shape[1],
-            }  # Build reusable feature-set metadata
-            if _runtime.memory_watcher_enabled(
-                config
-            ):  # Add exact matrix layout only when watcher diagnostics are active
-                feature_phase_metadata.update(
-                    _runtime.build_array_memory_metadata("X_train_subset", X_train_subset)
-                )  # Add train subset memory metadata
-                feature_phase_metadata.update(
-                    _runtime.build_array_memory_metadata("X_test_subset", X_test_subset)
-                )  # Add test subset memory metadata
-            _runtime.write_memory_phase_event(
-                "before_feature_set_evaluation", config=config, **feature_phase_metadata, event_outcome="starting"
-            )  # Publish feature-set evaluation start
-            individual_results, stacking_result_entry, current_combination = _runtime.evaluate_single_feature_set(
-                idx,
-                name,
-                X_train_subset,
-                X_test_subset,
-                subset_feature_names_list,
-                individual_models,
-                stacking_model,
-                y_train,
-                y_test,
-                file,
-                execution_mode_str,
-                attack_types_combined,
-                data_source_label,
-                experiment_id,
-                experiment_mode,
-                augmentation_ratio,
-                hyperparams_map,
-                scaler,
-                label_encoder,
-                transformer,
-                pca_input_feature_names,
-                target_column_name,
-                pca_source_files,
-                total_steps,
-                current_combination,
-                progress_bar,
-                stacking_enabled=stacking_enabled,
-                config=config,
-                cache_dict=cache_dict,
-                cache_ref_file=effective_cache_ref,
-                hyperparameters_enabled=hyperparameters_enabled,
-                train_row_metadata=train_row_metadata,
-                test_row_metadata=test_row_metadata,
-                preprocessing_time_s=preprocessing_time_s,
-                pending_run_duration_tasks=pending_run_duration_tasks,
-                # Evaluate all individual classifiers and stacking model on this non-empty feature subset with resume
-                # support
-            )
-            _runtime.write_memory_phase_event(
-                "after_feature_set_evaluation", config=config, **feature_phase_metadata, event_outcome="completed"
-            )  # Publish feature-set evaluation completion
-
-            all_results.update(individual_results)  # Merge this feature set's results into the global results dict
-            if stacking_result_entry is not None:  # Store stacking result only when stacking evaluation was enabled
-                all_results[(name, "StackingClassifier")] = stacking_result_entry  # Store stacking result with key
-            del (
-                X_train_subset,
-                X_test_subset,
-                subset_feature_names_list,
-                transformer,
-                individual_results,
-                stacking_result_entry,
-            )  # Release feature-set arrays, transformer reference, and transient results after this mode
-            _runtime.gc.collect()  # Reclaim feature-set memory before constructing the next mode
+        current_combination = _run_feature_evaluations(
+            feature_sets_iter,
+            feature_mode_name,
+            artifact_recovery_target,
+            individual_models,
+            stacking_model,
+            stacking_enabled,
+            y_train,
+            y_test,
+            file,
+            execution_mode_str,
+            attack_types_combined,
+            data_source_label,
+            experiment_id,
+            experiment_mode,
+            augmentation_ratio,
+            hyperparams_map,
+            scaler,
+            label_encoder,
+            pca_input_feature_names,
+            target_column_name,
+            pca_source_files,
+            total_steps,
+            current_combination,
+            progress_bar,
+            config,
+            cache_dict,
+            effective_cache_ref,
+            hyperparameters_enabled,
+            train_row_metadata,
+            test_row_metadata,
+            preprocessing_time_s,
+            pending_run_duration_tasks,
+            all_results,
+            _runtime=_runtime,
+        )
 
         if grid_progress is None:  # Close only progress bars created by this standalone evaluation
             progress_bar.close()  # Close local progress bar
@@ -1491,7 +989,7 @@ def evaluate_on_dataset(
         _runtime.cleanup_feature_source_arrays(
             feature_source_arrays, config=config
         )  # Release full source arrays or temporary memmaps before returning result metadata
-        feature_source_arrays = None  # Prevent duplicate cleanup in the outer finally
+        feature_source.arrays = None  # Prevent duplicate cleanup in the outer finally
         del (
             y_train,
             y_test,
@@ -1514,7 +1012,7 @@ def evaluate_on_dataset(
             pass  # Do not mask the primary exception
         try:  # Always release feature source arrays and spill files
             _runtime.cleanup_feature_source_arrays(
-                feature_source_arrays, config=config
+                feature_source.arrays, config=config
             )  # Cleanup is a no-op when already completed
         except Exception:
             pass  # Do not mask the primary exception

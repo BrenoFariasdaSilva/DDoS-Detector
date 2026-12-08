@@ -5,7 +5,7 @@ from itertools import combinations
 import json
 from typing import Any, TypedDict
 
-from utils.stacking.run_metrics import AGGREGATED_METRICS, calculate_metric_statistics, finite_number
+from utils.stacking.statistics_summary import AGGREGATED_METRICS, calculate_metric_statistics, finite_number
 
 METRICS = tuple(metric[0] for metric in AGGREGATED_METRICS)
 DIRECTIONS = {metric[0]: metric[2] for metric in AGGREGATED_METRICS}

@@ -70,20 +70,20 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 from utils import notification_context
 from utils import dataset_preprocessing as dataset_preprocessing  # noqa: F401 - shared runtime namespace dependency
-from utils import dataset_readers
-from utils import label_detection
-from utils import file_discovery
+from utils import dataset_readers as dataset_readers  # noqa: F401 - legacy import
+from utils import label_detection as label_detection  # noqa: F401 - legacy import
+from utils import file_discovery as file_discovery  # noqa: F401 - legacy import
 from utils import feature_names
 from utils import resource_reporting
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
-import arff  # Liac-arff, used to load ARFF files
+import arff as arff  # noqa: F401 - legacy import
 import argparse  # For parsing command-line arguments
 import ast  # For safely evaluating Python literals
 import atexit  # For playing a sound when the program finishes
 import concurrent.futures  # For parallel execution
-import copy  # For isolating per-run configuration without mutating caller state
+import copy as copy  # noqa: F401 - passed through the existing runtime module
 from contextlib import contextmanager  # For scoped cache file locking across threads and processes
 import ctypes  # For configuring Linux feature workers to terminate with their coordinator
 from utils import runtime_timing
@@ -96,7 +96,7 @@ from utils.table_images import (
     render_table_image,
 )  # Shared venv-local browser setup and PNG export
 import datetime  # For getting the current date and time
-import fcntl  # For coordinating stacking artifact loads and atomic replacements on Linux
+import fcntl as fcntl  # noqa: F401 - passed through the existing runtime module
 import gc  # For explicit garbage collection to reclaim memory from deleted objects
 import glob as glob  # For file pattern matching  # noqa: F401 - shared runtime namespace dependency
 from utils.artifact_integrity import sha256_stream
@@ -126,7 +126,7 @@ import psutil  # For verifying system RAM  # noqa: E402 - preserve the lightweig
 # For queue timeout exceptions from explainability status channels; preserve the lightweight CLI bootstrap
 import queue as queue_module  # noqa: E402
 import re  # For regular expressions  # noqa: E402 - preserve the lightweight CLI bootstrap
-import seaborn as sns  # For generating feature usage heatmaps  # noqa: E402 - preserve the lightweight CLI bootstrap
+import seaborn as sns  # noqa: E402, F401 - legacy import after CLI bootstrap
 
 # For removing temporary feature-source spill directories; preserve the lightweight CLI bootstrap
 import shutil  # noqa: E402
@@ -193,8 +193,8 @@ from classifiers.knn import predict_exact as predict_knn  # noqa: E402, F401 - p
 from classifiers.random_forest import (  # noqa: E402, F401 - shared runtime namespace
     predict_exact as predict_random_forest,  # noqa: F401 - shared runtime namespace
 )  # noqa: E402, F401 - preserve the lightweight CLI bootstrap
-from utils.stacking.random_forest_prediction import (  # noqa: E402 - CLI/path bootstrap
-    resolve_rf_prediction_settings,
+from utils.stacking.random_forest_prediction import (  # noqa: E402, F401 - CLI bootstrap and existing runtime exports
+    resolve_rf_prediction_settings as resolve_rf_prediction_settings,
     validate_rf_prediction_workers,
 )  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking.gradient_capacity import (  # noqa: E402, F401 - shared runtime namespace
@@ -237,11 +237,11 @@ from Logger import (  # noqa: E402 - CLI/path bootstrap
     SAO_PAULO_TIMEZONE_NAME,
 )  # For process-safe São Paulo timestamped runtime logging  # noqa: E402 - preserve the lightweight CLI bootstrap
 from pathlib import Path  # For handling file paths  # noqa: E402 - preserve the lightweight CLI bootstrap
-from scipy.io import (  # noqa: E402 - CLI/path bootstrap
-    arff as scipy_arff,
+from scipy.io import (  # noqa: E402, F401 - CLI bootstrap and existing runtime exports
+    arff as scipy_arff,  # noqa: F401 - legacy public import
 )  # Used to read ARFF files  # noqa: E402 - preserve the lightweight CLI bootstrap
-from sklearn.base import (  # noqa: E402 - CLI/path bootstrap
-    clone,
+from sklearn.base import (  # noqa: E402, F401 - CLI bootstrap and existing runtime exports
+    clone as clone,
 )  # Clone estimator prototypes before each atomic fit  # noqa: E402 - preserve the lightweight CLI bootstrap
 from zoneinfo import (  # noqa: E402 - CLI/path bootstrap
     ZoneInfo,
@@ -281,8 +281,8 @@ from sklearn.metrics import (  # noqa: E402, F401
     recall_score,  # shared runtime namespace dependency
     roc_auc_score as roc_auc_score,  # noqa: F401 - shared runtime namespace dependency
 )
-from sklearn.model_selection import (  # noqa: E402 - CLI/path bootstrap
-    StratifiedKFold,
+from sklearn.model_selection import (  # noqa: E402, F401 - CLI bootstrap and existing runtime exports
+    StratifiedKFold as StratifiedKFold,
     train_test_split,
 )  # For splitting the dataset and CV  # noqa: E402 - preserve the lightweight CLI bootstrap
 
@@ -419,7 +419,7 @@ from utils.stacking import feature_artifact_loading  # noqa: E402 - preserve the
 from utils.stacking import automl_pipeline  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import memory_lifecycle  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import model_retention  # noqa: E402 - preserve the lightweight CLI bootstrap
-from utils.stacking.model_retention import (  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking.model_retention import (  # noqa: E402, F401 - CLI bootstrap and existing runtime exports
     completed_classifier_requires_retention as completed_classifier_requires_retention,
 )
 from utils.stacking import notification_coordinator  # noqa: E402 - preserve the lightweight CLI bootstrap
@@ -464,7 +464,30 @@ from utils.stacking import result_serialization  # noqa: E402 - preserve the lig
 from utils.stacking import worker_status  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import runtime_planning  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.stacking import run_eta  # noqa: E402 - preserve the lightweight CLI bootstrap
-from utils.stacking import artifact_context  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import feature_matrix_preparation  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import run_configuration  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import final_file_storage  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import result_metadata  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import classifier_result_reporting  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import worker_events  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import worker_admission  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import experiment_timings  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import best_result_messages  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import worker_experiment_planning  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import worker_planning_history  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import classifier_hyperparameters  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import pca_artifact_validation  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import model_artifact_identity  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import cache_identity  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import confusion_matrix_publication  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import saved_evaluation_evidence  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import historical_model_recovery  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import dataset_discovery  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import dataset_combination  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import synthetic_inputs  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import feature_visualization  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import input_formats  # noqa: E402 - preserve the lightweight CLI bootstrap
+from utils.stacking import artifact_context as artifact_context  # noqa: E402 - preserve the lightweight CLI bootstrap
 
 # preserve the lightweight CLI bootstrap; shared runtime namespace dependency
 from utils.stacking.planning import (  # noqa: E402, F401
@@ -1277,24 +1300,7 @@ def resolve_canonical_dataset_identity(dataset_path: str, is_directory: bool) ->
     :return: Canonical dataset identity path.
     """
 
-    path_text = str(dataset_path).strip()  # Normalize incoming path text.
-    if not path_text:  # Reject empty dataset identity inputs.
-        raise ValueError("Dataset identity path cannot be empty")  # Raise explicit identity failure.
-    normalized_path = os.path.normpath(os.path.expanduser(path_text))  # Normalize local path structure.
-    absolute_path = os.path.abspath(normalized_path)  # Resolve absolute path for relative conversion.
-    try:  # Convert to project-relative identity when possible.
-        identity_path = os.path.relpath(absolute_path)  # Preserve existing relative result convention.
-    except ValueError:  # Fall back for paths on different Windows drives.
-        identity_path = normalized_path  # Preserve normalized input when relative conversion fails.
-    identity_path = identity_path.replace("\\", "/")  # Normalize separators to project CSV convention.
-    while identity_path.startswith("./"):  # Remove duplicate leading current-directory markers.
-        identity_path = identity_path[2:]  # Trim one leading current-directory marker.
-    identity_path = re.sub(r"/+", "/", identity_path).rstrip(
-        "/"
-    )  # Collapse duplicate separators and trim trailing separators.
-    if is_directory:  # Preserve directory identity with one trailing separator.
-        identity_path = f"{identity_path}/"  # Append canonical directory separator.
-    return identity_path  # Return canonical dataset identity.
+    return dataset_discovery.resolve_canonical_dataset_identity(dataset_path, is_directory)
 
 
 def build_filename_safe_dataset_identity(dataset_identity: str) -> str:
@@ -1305,19 +1311,7 @@ def build_filename_safe_dataset_identity(dataset_identity: str) -> str:
     :return: Filename-safe dataset identity text.
     """
 
-    identity_text = str(dataset_identity).strip().replace("\\", "/")  # Normalize identity text and separators.
-    while identity_text.startswith("./"):  # Remove duplicate leading current-directory markers.
-        identity_text = identity_text[2:]  # Trim one leading current-directory marker.
-    identity_text = re.sub(r"/+", "/", identity_text).strip("/")  # Collapse duplicate separators and trim edges.
-    filename_identity = re.sub(
-        r"[^A-Za-z0-9_]+", "_", identity_text
-    )  # Convert path and delimiter characters to underscores.
-    filename_identity = re.sub(r"_+", "_", filename_identity).strip(
-        "_"
-    )  # Collapse duplicate underscores after sanitization.
-    if not filename_identity:  # Reject empty filename identity outputs.
-        raise ValueError("Dataset filename identity cannot be empty")  # Raise explicit filename identity failure.
-    return filename_identity  # Return filename-safe identity.
+    return dataset_discovery.build_filename_safe_dataset_identity(dataset_identity)
 
 
 def resolve_combined_files_dataset_identity(original_files_list: List[str]) -> str:
@@ -1350,33 +1344,9 @@ def get_stacking_output_dir(dataset_file_path: str, config: dict) -> str:
     :return: The resolved path to the stacking results directory for the given dataset
     """
 
-    if not isinstance(dataset_file_path, (str, Path)):
-        raise ValueError("dataset_file_path must be a path string or Path")
-    if not isinstance(config, dict):
-        raise ValueError("config must be a dict")
-
-    dataset_root = resolve_dataset_root_path(
-        str(dataset_file_path)
-    )  # Resolve dataset root from file or directory input.
-
-    stacking_cfg = config.get("stacking", {})
-    results_dir = stacking_cfg.get("results_dir")
-    if not isinstance(results_dir, str) or results_dir.strip() == "":
-        raise ValueError("Missing or invalid config['stacking']['results_dir']")
-    if os.path.isabs(results_dir):
-        raise ValueError("config['stacking']['results_dir'] must be relative (not absolute)")
-
-    stacking_dir = dataset_root / results_dir
-    stacking_dir.mkdir(parents=True, exist_ok=True)
-
-    try:
-        common = os.path.commonpath([str(dataset_root.resolve()), str(stacking_dir.resolve())])
-    except Exception:
-        raise RuntimeError("Invalid paths provided for stacking directory validation")
-    if common != str(dataset_root.resolve()):
-        raise RuntimeError("Resolved stacking directory is not inside the dataset root")
-
-    return str(stacking_dir.resolve())
+    return dataset_discovery.get_stacking_output_dir(
+        dataset_file_path, config, resolve_dataset_root_path=resolve_dataset_root_path
+    )
 
 
 def validate_output_path(base_dir: str, target_path: str) -> None:
@@ -1388,19 +1358,7 @@ def validate_output_path(base_dir: str, target_path: str) -> None:
     :return: None
     """
 
-    if base_dir is None:
-        raise RuntimeError("base_dir is None")
-
-    base_dir = os.path.abspath(base_dir)
-    target_path = os.path.abspath(target_path)
-
-    try:
-        common = os.path.commonpath([base_dir, target_path])
-    except Exception:
-        raise RuntimeError("Invalid paths provided for validation")
-
-    if common != base_dir:
-        raise RuntimeError("Unsafe path detected outside stacking output directory")
+    dataset_discovery.validate_output_path(base_dir, target_path)
 
 
 def parse_cli_args():
@@ -1646,19 +1604,9 @@ def validate_cached_rerun_count(value: Any, source: str = "--rerun-cached-experi
     :return: Validated positive target run count.
     """
 
-    try:  # Parse exact integer text supplied by argparse or configuration.
-        count_value = parse_persisted_experiment_run_value(
-            value, source
-        )  # Reuse strict integer parsing without silent coercion.
-    except ValueError as exc:  # Convert validation failures to argparse-compatible errors.
-        raise argparse.ArgumentTypeError(
-            f"{source} must be a positive integer"
-        ) from exc  # Surface clear CLI validation failure.
-    if count_value < 1:  # Reject zero and negative rerun counts.
-        raise argparse.ArgumentTypeError(
-            f"{source} must be a positive integer"
-        )  # Surface clear CLI validation failure.
-    return count_value  # Return validated complete-rerun count.
+    return run_configuration.validate_cached_rerun_count(
+        value, source, parse_persisted_experiment_run_value=parse_persisted_experiment_run_value
+    )
 
 
 def validate_max_cached_experiments(value: Any) -> int:
@@ -1680,20 +1628,9 @@ def resolve_cached_rerun_count(config: Optional[dict] = None) -> int:
     :return: Zero when disabled, otherwise positive target run count.
     """
 
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established global fallback.
-    raw_count = config.get("stacking", {}).get(
-        "rerun_cached_experiments", 0
-    )  # Read cached rerun setting from stacking config.
-    if (
-        raw_count is None or raw_count is False or raw_count == 0
-    ):  # Treat absent and disabled values as normal execution.
-        return 0  # Return disabled rerun count.
-    if raw_count is True:  # Preserve current flag-only semantics from the first implementation.
-        return 1  # Return one complete rerun.
-    return validate_cached_rerun_count(
-        raw_count, "stacking.rerun_cached_experiments"
-    )  # Return validated configured count.
+    return run_configuration.resolve_cached_rerun_count(
+        config, CONFIG=CONFIG, validate_cached_rerun_count=validate_cached_rerun_count
+    )
 
 
 def resolve_max_cached_experiments(config: Optional[dict] = None) -> Optional[int]:
@@ -1721,41 +1658,9 @@ def parse_persisted_experiment_run_value(value: Any, source: str = "experiment_r
     :return: Validated run index.
     """
 
-    if value is None:  # Reject missing persisted run values.
-        raise ValueError(
-            f"{source} must be an integer greater than or equal to 1"
-        )  # Raise the same run validation contract.
-    if isinstance(value, bool) or isinstance(value, np.bool_):  # Reject boolean CSV values explicitly.
-        raise ValueError(
-            f"{source} must be an integer greater than or equal to 1"
-        )  # Prevent bool from passing as an integer.
-    if isinstance(value, (int, np.integer)):  # Accept native and NumPy integer scalars.
-        return validate_experiment_runs(int(value), source)  # Validate the parsed integer.
-    if isinstance(value, (float, np.floating)):  # Inspect float scalars read by pandas from CSV files.
-        if (
-            not math.isfinite(float(value)) or not float(value).is_integer()
-        ):  # Reject NaN, infinity, and fractional values.
-            raise ValueError(
-                f"{source} must be an integer greater than or equal to 1"
-            )  # Avoid truncating invalid numeric values.
-        return validate_experiment_runs(int(value), source)  # Accept only integer-valued floats produced by CSV typing.
-    if isinstance(value, str):  # Parse text values that originate from CSV cells.
-        text_value = value.strip()  # Normalize surrounding whitespace without altering content.
-        if not re.fullmatch(r"[+-]?\d+", text_value):  # Accept only exact integer text.
-            raise ValueError(
-                f"{source} must be an integer greater than or equal to 1"
-            )  # Reject fractional, boolean, empty, and malformed text.
-        return validate_experiment_runs(int(text_value), source)  # Validate the exact integer text.
-    try:  # Detect pandas missing scalar sentinels for less common dtypes.
-        if pd.isna(value):  # Treat pandas NA and NaT as invalid persisted run metadata.
-            raise ValueError(
-                f"{source} must be an integer greater than or equal to 1"
-            )  # Reject missing persisted values.
-    except TypeError:  # Preserve the generic invalid-type failure for container-like values.
-        pass  # Continue to the final validation failure.
-    raise ValueError(
-        f"{source} must be an integer greater than or equal to 1"
-    )  # Reject unsupported persisted value types.
+    return run_configuration.parse_persisted_experiment_run_value(
+        value, source, validate_experiment_runs=validate_experiment_runs
+    )
 
 
 def get_current_experiment_run(config: Optional[dict] = None) -> int:
@@ -1801,53 +1706,12 @@ def build_experiment_run_config(config: dict, experiment_run: int) -> dict:
     :return: Isolated runtime configuration for the requested run.
     """
 
-    run_index = validate_experiment_runs(experiment_run, "stacking.experiment_run")  # Validate the requested run index.
-    run_config = copy.deepcopy(config)  # Isolate nested seed and run metadata mutations.
-    stacking_cfg = run_config.setdefault("stacking", {})  # Resolve stacking configuration section.
-    stacking_cfg["experiment_run"] = (
-        run_index  # Store current run counter without changing logical experiment identity.
+    return run_configuration.build_experiment_run_config(
+        config,
+        experiment_run,
+        derive_experiment_run_seed=derive_experiment_run_seed,
+        validate_experiment_runs=validate_experiment_runs,
     )
-    base_evaluation_seed = int(
-        config.get("evaluation", {}).get("random_state", 42)
-    )  # Read configured evaluation seed before per-run derivation.
-    run_seed = derive_experiment_run_seed(
-        base_evaluation_seed, run_index
-    )  # Derive deterministic run-specific evaluation seed.
-    run_config.setdefault("evaluation", {})[
-        "random_state"
-    ] = run_seed  # Apply run-specific split and estimator fallback seed.
-    dataset_seed = config.get("dataset", {}).get(
-        "random_state", base_evaluation_seed
-    )  # Read dataset seed with evaluation fallback.
-    automl_seed = config.get("automl", {}).get(
-        "random_state", base_evaluation_seed
-    )  # Read AutoML seed with evaluation fallback.
-    tsne_seed = config.get("tsne", {}).get(
-        "random_state", base_evaluation_seed
-    )  # Read t-SNE seed with evaluation fallback.
-    explainability_seed = config.get("explainability", {}).get(
-        "random_state", base_evaluation_seed
-    )  # Read explainability seed with evaluation fallback.
-    run_config.setdefault("dataset", {})["random_state"] = derive_experiment_run_seed(
-        int(base_evaluation_seed if dataset_seed is None else dataset_seed), run_index
-    )  # Apply run-specific dataset seed.
-    run_config.setdefault("automl", {})["random_state"] = derive_experiment_run_seed(
-        int(base_evaluation_seed if automl_seed is None else automl_seed), run_index
-    )  # Apply run-specific AutoML seed.
-    run_config.setdefault("tsne", {})["random_state"] = derive_experiment_run_seed(
-        int(base_evaluation_seed if tsne_seed is None else tsne_seed), run_index
-    )  # Apply run-specific t-SNE seed.
-    run_config.setdefault("explainability", {})["random_state"] = derive_experiment_run_seed(
-        int(base_evaluation_seed if explainability_seed is None else explainability_seed), run_index
-    )  # Apply run-specific explainability sampling seed.
-    for model_config in run_config.get(
-        "models", {}
-    ).values():  # Update configured estimator seeds that actually expose random_state.
-        if isinstance(model_config, dict) and "random_state" in model_config:  # Preserve models without seed support.
-            model_config["random_state"] = derive_experiment_run_seed(
-                int(model_config["random_state"]), run_index
-            )  # Apply deterministic per-run estimator seed.
-    return run_config  # Return isolated run-specific configuration.
 
 
 def build_experiment_run_filename(filename: str, experiment_run: int, legacy: bool = False) -> str:
@@ -2048,25 +1912,13 @@ def normalize_experiment_run_column(df: pd.DataFrame, expected_experiment_run: i
     :return: DataFrame with a validated experiment_run column.
     """
 
-    run_index = validate_experiment_runs(
-        expected_experiment_run, "filename experiment_run"
-    )  # Validate the filename-derived run.
-    normalized_df = df.copy()  # Preserve caller-owned DataFrames.
-    normalized_df.columns = normalized_df.columns.str.strip()  # Normalize header whitespace before column lookup.
-    if "experiment_run" not in normalized_df.columns:  # Add the missing run column from the filename.
-        normalized_df["experiment_run"] = run_index  # Assign every row to the file's run.
-    else:  # Validate every persisted run value when the column exists.
-        normalized_df["experiment_run"] = normalized_df["experiment_run"].map(
-            lambda value: parse_persisted_experiment_run_value(value, f"{source_path} experiment_run")
-        )  # Parse each scalar without truncation.
-        conflicts = sorted(
-            {int(value) for value in normalized_df["experiment_run"].tolist() if int(value) != run_index}
-        )  # Collect filename conflicts.
-        if conflicts:  # Reject files containing rows from another run.
-            raise ValueError(
-                f"{source_path} contains experiment_run values {conflicts} but filename requires {run_index}"
-            )  # Surface the inconsistent persisted data.
-    return normalized_df  # Return rows with a validated run column.
+    return final_file_storage.normalize_experiment_run_column(
+        df,
+        expected_experiment_run,
+        source_path,
+        parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
+        validate_experiment_runs=validate_experiment_runs,
+    )
 
 
 def normalize_stacking_metric_columns(df: pd.DataFrame) -> pd.DataFrame:
@@ -2093,31 +1945,21 @@ def normalize_final_results_dataframe(
     :return: Normalized final-result DataFrame.
     """
 
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    normalized_df = normalize_stacking_metric_columns(
-        normalize_experiment_run_column(df, expected_experiment_run, source_path)
-    )  # Apply run metadata and legacy weighted-metric aliases in memory.
-    cache_like_df = normalize_cache_dataframe(
-        normalized_df, config=config, expected_experiment_run=expected_experiment_run
-    )  # Reuse cache schema migration for identity validation.
-    deserialize_cache_dataframe(
-        deduplicate_cache_dataframe(cache_like_df)
-    )  # Prove canonical identities are recoverable.
-    normalized_df["_cache_identity"] = [
-        build_cache_identity_from_row(row) for _, row in cache_like_df.iterrows()
-    ]  # Attach canonical identities for final-file dedupe.
-    normalized_df = normalized_df.drop_duplicates(subset=["_cache_identity"], keep="last").drop(
-        columns=["_cache_identity"]
-    )  # Keep the newest row per logical experiment.
-    final_columns = get_stacking_results_csv_columns(config)  # Resolve configured final column order.
-    for column in final_columns:  # Preserve configured schema columns after migration.
-        if column not in normalized_df.columns:  # Add absent final columns without deleting historical extras.
-            normalized_df[column] = None  # Initialize missing final values.
-    normalized_df = reorder_and_annotate_dataframe(
-        normalized_df, config=config
-    )  # Apply final CSV ordering and hardware metadata.
-    return normalized_df  # Return normalized final-result rows.
+    return final_file_storage.normalize_final_results_dataframe(
+        df,
+        config,
+        expected_experiment_run,
+        source_path,
+        CONFIG=CONFIG,
+        build_cache_identity_from_row=build_cache_identity_from_row,
+        deduplicate_cache_dataframe=deduplicate_cache_dataframe,
+        deserialize_cache_dataframe=deserialize_cache_dataframe,
+        get_stacking_results_csv_columns=get_stacking_results_csv_columns,
+        normalize_cache_dataframe=normalize_cache_dataframe,
+        normalize_experiment_run_column=normalize_experiment_run_column,
+        normalize_stacking_metric_columns=normalize_stacking_metric_columns,
+        reorder_and_annotate_dataframe=reorder_and_annotate_dataframe,
+    )
 
 
 def read_validated_final_results_file(
@@ -2132,22 +1974,15 @@ def read_validated_final_results_file(
     :return: Normalized final-result DataFrame.
     """
 
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    run_index = (
-        get_current_experiment_run(config)
-        if expected_experiment_run is None
-        else validate_experiment_runs(expected_experiment_run, "filename experiment_run")
-    )  # Resolve expected row run.
-    raw_df = pd.read_csv(final_path)  # Load the CSV source with pandas.
-    normalized_df = normalize_final_results_dataframe(
-        raw_df, config, run_index, final_path
-    )  # Normalize and validate final rows.
-    if normalized_df.empty:  # Reject empty final result files as unusable migration sources.
-        raise ValueError(
-            "Final-result file produced no recoverable result entries"
-        )  # Surface invalid final-result content.
-    return normalized_df  # Return normalized final rows.
+    return final_file_storage.read_validated_final_results_file(
+        final_path,
+        config,
+        expected_experiment_run,
+        CONFIG=CONFIG,
+        get_current_experiment_run=get_current_experiment_run,
+        normalize_final_results_dataframe=normalize_final_results_dataframe,
+        validate_experiment_runs=validate_experiment_runs,
+    )
 
 
 def write_final_results_dataframe_temporary(
@@ -2164,53 +1999,20 @@ def write_final_results_dataframe_temporary(
     :return: Validated temporary file path.
     """
 
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    final_dir = os.path.dirname(os.path.abspath(final_path))  # Resolve the destination directory.
-    os.makedirs(final_dir, exist_ok=True)  # Ensure the directory exists before staging.
-    prepared_df = normalize_final_results_dataframe(
-        result_df, config, expected_experiment_run, final_path
-    )  # Canonicalize the final snapshot before serialization.
-    temporary_fd, temporary_path = tempfile.mkstemp(
-        dir=final_dir, prefix=f".{os.path.basename(final_path)}.{purpose}.", suffix=".tmp"
-    )  # Allocate a same-directory transaction file.
-    temporary_file = None  # Track descriptor ownership during serialization.
-    try:  # Serialize, synchronize, and re-read the staged final CSV.
-        temporary_file = os.fdopen(
-            temporary_fd, "w", encoding="utf-8", newline=""
-        )  # Transfer the descriptor to a text stream.
-        temporary_fd = -1  # Mark the descriptor as owned by the stream.
-        with temporary_file:  # Close the temporary stream deterministically.
-            temporary_file.write(prepared_df.to_csv(index=False, header=True))  # Serialize the final-result snapshot.
-            sync_cache_file_data(temporary_file)  # Synchronize staged bytes before validation.
-        validated_df = read_validated_final_results_file(
-            temporary_path, config=config, expected_experiment_run=expected_experiment_run
-        )  # Prove the staged file is readable.
-        expected_identities = [
-            build_cache_identity_from_row(row)
-            for _, row in normalize_cache_dataframe(
-                prepared_df, config=config, expected_experiment_run=expected_experiment_run
-            ).iterrows()
-        ]  # Build identities from the authoritative snapshot.
-        validated_identities = [
-            build_cache_identity_from_row(row)
-            for _, row in normalize_cache_dataframe(
-                validated_df, config=config, expected_experiment_run=expected_experiment_run
-            ).iterrows()
-        ]  # Build identities from the staged file.
-        if expected_identities != validated_identities:  # Reject identity loss or reordering across serialization.
-            raise ValueError(
-                "Temporary final-result validation did not preserve every resume identity"
-            )  # Prevent publication of inconsistent final results.
-        return temporary_path  # Return the staged file ready for replacement.
-    except Exception:  # Preserve the original staging failure.
-        if temporary_fd >= 0:  # Close the raw descriptor when the stream did not take ownership.
-            try:  # Avoid masking the persistence error.
-                os.close(temporary_fd)  # Close the raw temporary descriptor.
-            except OSError:  # Ignore already-closed descriptors.
-                pass  # Preserve the original failure.
-        remove_cache_temporary_file(temporary_path)  # Remove incomplete staged content.
-        raise  # Surface the staging or validation error.
+    return final_file_storage.write_final_results_dataframe_temporary(
+        final_path,
+        result_df,
+        config,
+        expected_experiment_run,
+        purpose,
+        CONFIG=CONFIG,
+        build_cache_identity_from_row=build_cache_identity_from_row,
+        normalize_cache_dataframe=normalize_cache_dataframe,
+        normalize_final_results_dataframe=normalize_final_results_dataframe,
+        read_validated_final_results_file=read_validated_final_results_file,
+        remove_cache_temporary_file=remove_cache_temporary_file,
+        sync_cache_file_data=sync_cache_file_data,
+    )
 
 
 def persist_final_results_dataframe_atomically(
@@ -2345,15 +2147,7 @@ def resolve_skip_combination_rules_source(
     :return: Source label for logging.
     """
 
-    if (
-        cli_args is not None and getattr(cli_args, "skip_combination", None) is not None
-    ):  # Detect explicit repeatable CLI rules.
-        return "CLI"  # Report CLI replacement source.
-    if isinstance(file_config, dict) and "skip_combinations" in file_config.get(
-        "stacking", {}
-    ):  # Detect YAML-provided rule list.
-        return "YAML"  # Report YAML source.
-    return "Default"  # Report internal default source.
+    return run_configuration.resolve_skip_combination_rules_source(file_config, cli_args)
 
 
 def resolve_only_combination_rules_source(file_config: dict, cli_args: Any) -> str:
@@ -2422,133 +2216,25 @@ def merge_configs(defaults, file_config, cli_args):
     :return: Merged configuration dictionary
     """
 
-    try:
-        config = deep_merge_dicts(defaults, file_config)  # Merge file config into defaults
-        config.setdefault("stacking", {})["random_forest_performance"] = resolve_rf_prediction_settings(
-            config, cli_args
-        )
-        gb_settings = config["stacking"].setdefault("gradient_boosting_performance", {})
-        gb_rows = getattr(cli_args, "gb_prediction_block_rows", None)
-        gb_settings["prediction_block_rows"] = validate_gradient_prediction_rows(
-            gb_settings.get("prediction_block_rows", "auto") if gb_rows is None else gb_rows
-        )
-        gb_train_workers = getattr(cli_args, "gb_training_workers", None)
-        gb_settings["training_workers"] = validate_gradient_training_workers(
-            gb_settings.get("training_workers", "auto") if gb_train_workers is None else gb_train_workers
-        )
-
-        classification_mode = config.get("execution", {}).get(
-            "classification_mode", None
-        )  # Read classification_mode from config if present
-        if classification_mode is not None:  # If classification_mode was explicitly set in config
-            _LEGACY_MODES = {
-                "binary": "separate_files",
-                "multiclass": "combined_files",
-                "multi-class": "combined_files",
-            }  # Backward compatibility map for legacy execution mode names
-            config["execution"]["execution_mode"] = _LEGACY_MODES.get(
-                classification_mode, classification_mode
-            )  # Normalize legacy mode name to canonical value before assigning
-
-        cache_storage.statistics_enabled(config)  # Reject invalid report configuration before training.
-        if not isinstance(config.get("stacking", {}).get("keep_trained_models", False), bool):
-            raise ValueError("stacking.keep_trained_models must be a boolean")
-        if cli_args is None:  # If no CLI args
-            pending_sort.apply_cli_policy(config, None)
-            config = apply_stacking_only_mode(config)  # Apply a stacking-only setting supplied by config.yaml.
-            config = apply_automl_only_mode(config)  # Apply an AutoML-only setting supplied by config.yaml.
-            config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(
-                config.get("stacking", {}).get("experiment_runs", 1)
-            )  # Normalize the YAML-over-default run count.
-            validate_feature_extraction_n_jobs(
-                config.get("evaluation", {}).get("feature_extraction_n_jobs", 1)
-            )  # Validate the effective file or default feature extraction setting.
-            config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(
-                config.get("evaluation", {}).get("feature_set_workers", None)
-            )  # Normalize the effective persistent process mapping
-            config["evaluation"]["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(
-                config["evaluation"].get(
-                    "training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES
-                )
-            )  # Validate the YAML-over-default progress interval.
-            skip_source = resolve_skip_combination_rules_source(
-                file_config, cli_args
-            )  # Resolve skip-rule source without CLI overrides.
-            only_source = resolve_only_combination_rules_source(
-                file_config, cli_args
-            )  # Resolve only-rule source without CLI overrides.
-            skip_alias_lookup = build_alias_lookup(
-                SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES
-            )  # Build skip-rule aliases from runtime names.
-            config.setdefault("stacking", {})[
-                "skip_combinations_source"
-            ] = skip_source  # Store user-readable skip-rule source.
-            config["stacking"]["compiled_skip_combinations"] = compile_skip_combination_rules(
-                config.get("stacking", {}).get("skip_combinations", []), skip_source, skip_alias_lookup
-            )  # Parse skip rules once before datasets load.
-            config["stacking"]["only_combinations_source"] = only_source  # Store user-readable only-rule source.
-            config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
-                config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
-            )  # Parse allowlist rules once before datasets load.
-            resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
-            return config  # Return merged config
-
-        cli_config.apply_execution_overrides(config, cli_args)
-
-        cli_config.apply_resource_and_cache_overrides(
-            config,
-            cli_args,
-            validate_feature_extraction_n_jobs,
-            validate_feature_set_workers,
-            validate_cached_rerun_count,
-            validate_experiment_runs,
-            validate_training_progress_interval_minutes,
-        )
-        pending_sort.apply_cli_policy(config, cli_args)
-
-        cli_config.apply_feature_and_memory_overrides(config, cli_args)
-
-        config = apply_stacking_only_mode(config)  # Enforce the isolated pipeline after every CLI override is resolved.
-        config = apply_automl_only_mode(
-            config
-        )  # Enforce the isolated AutoML pipeline after every CLI override is resolved.
-        validate_feature_extraction_n_jobs(
-            config.get("evaluation", {}).get("feature_extraction_n_jobs", 1)
-        )  # Validate the effective feature extraction setting after CLI precedence is applied.
-        config.setdefault("stacking", {})["experiment_runs"] = validate_experiment_runs(
-            config.get("stacking", {}).get("experiment_runs", 1)
-        )  # Normalize the final repeated-run count after CLI precedence.
-        config.setdefault("evaluation", {})["feature_set_workers"] = validate_feature_set_workers(
-            config.get("evaluation", {}).get("feature_set_workers", None)
-        )  # Normalize the final persistent process mapping after CLI precedence
-        config["evaluation"]["training_progress_interval_minutes"] = validate_training_progress_interval_minutes(
-            config["evaluation"].get("training_progress_interval_minutes", DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES)
-        )  # Normalize the final validated progress interval after CLI precedence.
-        skip_source = resolve_skip_combination_rules_source(
-            file_config, cli_args
-        )  # Resolve final skip-rule source after CLI precedence.
-        only_source = resolve_only_combination_rules_source(
-            file_config, cli_args
-        )  # Resolve final only-rule source after CLI precedence.
-        skip_alias_lookup = build_alias_lookup(
-            SKIP_RULE_FEATURE_ALIASES, SKIP_RULE_CLASSIFIER_ALIASES, SKIP_RULE_HYPERPARAMETER_ALIASES
-        )  # Build skip-rule aliases from runtime names.
-        config.setdefault("stacking", {})[
-            "skip_combinations_source"
-        ] = skip_source  # Store final user-readable skip-rule source.
-        config["stacking"]["compiled_skip_combinations"] = compile_skip_combination_rules(
-            config.get("stacking", {}).get("skip_combinations", []), skip_source, skip_alias_lookup
-        )  # Parse skip rules once before datasets load.
-        config["stacking"]["only_combinations_source"] = only_source  # Store final user-readable only-rule source.
-        config["stacking"]["compiled_only_combinations"] = compile_only_combination_rules(
-            config.get("stacking", {}).get("only_combinations", []), only_source, skip_alias_lookup
-        )  # Parse allowlist rules once before datasets load.
-        resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
-        return config  # Return final merged configuration
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return run_configuration.merge_configs(
+        defaults,
+        file_config,
+        cli_args,
+        SKIP_RULE_CLASSIFIER_ALIASES=SKIP_RULE_CLASSIFIER_ALIASES,
+        SKIP_RULE_FEATURE_ALIASES=SKIP_RULE_FEATURE_ALIASES,
+        SKIP_RULE_HYPERPARAMETER_ALIASES=SKIP_RULE_HYPERPARAMETER_ALIASES,
+        apply_automl_only_mode=apply_automl_only_mode,
+        apply_stacking_only_mode=apply_stacking_only_mode,
+        deep_merge_dicts=deep_merge_dicts,
+        resolve_only_combination_rules_source=resolve_only_combination_rules_source,
+        resolve_skip_combination_rules_source=resolve_skip_combination_rules_source,
+        send_exception_via_telegram=send_exception_via_telegram,
+        validate_cached_rerun_count=validate_cached_rerun_count,
+        validate_experiment_runs=validate_experiment_runs,
+        validate_feature_extraction_n_jobs=validate_feature_extraction_n_jobs,
+        validate_feature_set_workers=validate_feature_set_workers,
+        validate_training_progress_interval_minutes=validate_training_progress_interval_minutes,
+    )
 
 
 def initialize_config(config_path=None, cli_args=None):
@@ -2717,61 +2403,16 @@ def set_threads_limit_based_on_ram(config=None):
     :return: Threads limit value
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Verifying system RAM to set threads_limit...{Style.RESET_ALL}", config=config
-        )  # Output the verbose message
-
-        threads_limit = config.get("evaluation", {}).get("threads_limit", 2)  # Get threads limit from config
-        ram_threshold = config.get("evaluation", {}).get("ram_threshold_gb", 32)  # Get RAM threshold from config
-        ram_gb = psutil.virtual_memory().total / (1024**3)  # Get total system RAM in GB
-
-        if ram_gb <= ram_threshold:  # If RAM is less than or equal to threshold
-            threads_limit = 1  # Set threads_limit to 1
-            verbose_output(
-                f"{BackgroundColors.YELLOW}System RAM is {ram_gb:.1f}GB (<={ram_threshold}GB). Setting threads_limit to"
-                f" 1.{Style.RESET_ALL}",
-                config=config,
-            )
-
-        low_memory = config.get("execution", {}).get(
-            "low_memory", False
-        )  # Read low memory flag to determine if model-level parallelism must also be restricted
-        current_n_jobs = config.get("evaluation", {}).get(
-            "n_jobs", 1
-        )  # Read the currently configured n_jobs value before any override
-        effective_n_jobs = (
-            1 if (threads_limit == 1 or low_memory) else current_n_jobs
-        )  # Force n_jobs to 1 when RAM-constrained or low_memory is active to prevent OOM during parallel model fitting
-        config.setdefault("evaluation", {})[
-            "n_jobs"
-            # Write effective n_jobs back into config so all downstream model instantiation respects the safe value
-        ] = effective_n_jobs
-
-        if effective_n_jobs != current_n_jobs:  # Verify if n_jobs was actually changed to issue a visible diagnostic
-            reason = (
-                "low_memory=True" if low_memory else f"ram_gb={ram_gb:.1f}GB (<={ram_threshold}GB)"
-            )  # Determine the specific reason that triggered the n_jobs override
-            print(
-                f"{BackgroundColors.YELLOW}[RESOURCE GUARD] n_jobs overridden:"
-                f" {BackgroundColors.CYAN}{current_n_jobs}{BackgroundColors.YELLOW} ->"
-                f" {BackgroundColors.CYAN}{effective_n_jobs}{BackgroundColors.YELLOW} (reason: {reason}). Prevents OOM"
-                f" during parallel model fitting.{Style.RESET_ALL}"
-            )  # Inform operator that n_jobs was limited for OOM safety
-            send_telegram_message(
-                TELEGRAM_BOT,
-                f"[RESOURCE GUARD] n_jobs overridden: {current_n_jobs} -> {effective_n_jobs} (reason: {reason})."
-                " Prevents OOM during parallel model fitting.",
-            )  # Notify Telegram about the resource guard activation for remote monitoring
-
-        return threads_limit  # Return the threads limit value
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return worker_admission.set_threads_limit_based_on_ram(
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        TELEGRAM_BOT=TELEGRAM_BOT,
+        psutil=psutil,
+        send_exception_via_telegram=send_exception_via_telegram,
+        send_telegram_message=send_telegram_message,
+        verbose_output=verbose_output,
+    )
 
 
 def resolve_feature_extraction_n_jobs(
@@ -2784,46 +2425,9 @@ def resolve_feature_extraction_n_jobs(
     :return: Tuple of requested value, effective value, and optional adjustment reason.
     """
 
-    if config is None:  # Use global configuration when no explicit configuration is supplied.
-        config = CONFIG  # Assign the global runtime configuration.
-
-    requested_n_jobs = validate_feature_extraction_n_jobs(
-        config.get("evaluation", {}).get("feature_extraction_n_jobs", 1)
-    )  # Read and validate the independent feature extraction setting.
-    available_cpus = max(1, os.cpu_count() or 1)  # Resolve a safe positive CPU availability value.
-    effective_n_jobs = (
-        available_cpus if requested_n_jobs == -1 else min(requested_n_jobs, available_cpus)
-    )  # Resolve all-CPU mode and prevent CPU oversubscription.
-    adjustment_reasons = []  # Accumulate only reasons that reduce the requested feature extraction capacity.
-    if requested_n_jobs > available_cpus:  # Detect a fixed request above available CPU capacity.
-        adjustment_reasons.append(
-            f"requested value exceeds {available_cpus} available CPUs"
-        )  # Record the CPU-capacity reduction reason.
-
-    low_memory = bool(
-        config.get("execution", {}).get("low_memory", False)
-    )  # Read the existing low-memory safety setting.
-    ram_threshold = float(
-        config.get("evaluation", {}).get("ram_threshold_gb", 32)
-    )  # Read the existing classifier RAM threshold without changing it.
-    ram_gb = psutil.virtual_memory().total / (1024**3)  # Read total system RAM using the existing project mechanism.
-    ram_constrained = ram_gb <= ram_threshold  # Apply the existing RAM threshold comparison to feature extraction.
-    if effective_n_jobs != 1 and (
-        low_memory or ram_constrained
-    ):  # Force sequential feature extraction under the existing memory safety conditions.
-        effective_n_jobs = 1  # Reduce PCA numerical work to one thread for RAM safety.
-        adjustment_reasons.append(
-            "low_memory=True" if low_memory else f"ram_gb={ram_gb:.1f}GB (<={ram_threshold:g}GB)"
-        )  # Record the exact memory safety reason.
-
-    adjustment_reason = (
-        "; ".join(adjustment_reasons) if adjustment_reasons else None
-    )  # Format an optional concise adjustment reason.
-    return (
-        requested_n_jobs,
-        effective_n_jobs,
-        adjustment_reason,
-    )  # Return independent requested and effective feature extraction values.
+    return worker_admission.resolve_feature_extraction_n_jobs(
+        config, CONFIG=CONFIG, psutil=psutil, validate_feature_extraction_n_jobs=validate_feature_extraction_n_jobs
+    )
 
 
 def resolve_entry_with_trailing_space(current_path: str, entry: str, stripped_part: str) -> str:
@@ -2899,60 +2503,16 @@ def get_files_to_process(directory_path, file_extension=".csv", config=None):
     :return: Sorted list of matching file paths
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Getting all {BackgroundColors.CYAN}{file_extension}{BackgroundColors.GREEN} files"
-            f" in: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Verbose: starting file collection
-        verify_filepath_exists(directory_path)  # Validate directory path exists
-
-        if not os.path.isdir(directory_path):  # Verify if path is a valid directory
-            verbose_output(
-                f"{BackgroundColors.RED}Not a directory: {BackgroundColors.CYAN}{directory_path}{Style.RESET_ALL}",
-                config=config,
-            )  # Verbose: invalid directory
-            return []  # Return empty list for invalid paths
-
-        match_filenames = config.get("stacking", {}).get(
-            "match_filenames_to_process", [""]
-        )  # Get match filenames from config
-        ignore_files = config.get("stacking", {}).get("ignore_files", [])  # Get ignore files from config
-
-        match_names = (
-            set(match_filenames) if match_filenames not in ([], [""], [" "]) else None
-        )  # Load match list or None
-        if match_names:
-            verbose_output(
-                f"{BackgroundColors.GREEN}Filtering to filenames:"
-                f" {BackgroundColors.CYAN}{match_names}{Style.RESET_ALL}",
-                config=config,
-            )  # Verbose: applying filename filter
-
-        return file_discovery.discover_files(
-            directory_path,
-            file_extension,
-            match_names,
-            lambda filename, item_path: any((ignore == filename or ignore == item_path for ignore in ignore_files)),
-            lambda filename: verbose_output(
-                f'{BackgroundColors.YELLOW}Ignoring {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (listed'
-                f' in IGNORE_FILES){Style.RESET_ALL}',
-                config=config,
-            ),
-            lambda filename: verbose_output(
-                f'{BackgroundColors.YELLOW}Skipping {BackgroundColors.CYAN}{filename}{BackgroundColors.YELLOW} (not in'
-                f' MATCH_FILENAMES_TO_PROCESS){Style.RESET_ALL}',
-                config=config,
-            ),
-            filesystem=os,
-        )
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_discovery.get_files_to_process(
+        directory_path,
+        file_extension,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+        verify_filepath_exists=verify_filepath_exists,
+    )
 
 
 def order_files_by_size_descending(files_list: List[str], config: Optional[dict] = None) -> List[str]:
@@ -2964,32 +2524,13 @@ def order_files_by_size_descending(files_list: List[str], config: Optional[dict]
     :return: List of dataset file paths ordered by size descending.
     """
 
-    try:  # Protect size ordering so project logging and Telegram alerts remain consistent
-        if config is None:  # Use global configuration when no explicit configuration is supplied
-            config = CONFIG  # Assign global configuration reference
-
-        resolved_paths = {}  # Store resolved paths for deterministic equal-size ordering
-        file_sizes = {}  # Store one filesystem size lookup per path
-        for file_path in files_list:  # Iterate filtered file paths in caller-provided order
-            resolved_path = os.path.abspath(file_path)  # Resolve the full path before querying filesystem size
-            resolved_paths[file_path] = resolved_path  # Store the resolved path for later tie ordering
-            try:  # Read the actual filesystem size for this file
-                file_sizes[file_path] = os.path.getsize(resolved_path)  # Store byte size from the resolved path
-            except Exception as e:  # Handle size-read errors with path-specific logging
-                print(
-                    f"{BackgroundColors.RED}[ERROR] Failed to read file size for"
-                    f" {BackgroundColors.CYAN}{resolved_path}{BackgroundColors.RED}: {e}{Style.RESET_ALL}"
-                )  # Log size-read failure before aborting
-                raise  # Preserve failure instead of silently dropping files or guessing order
-
-        ordered_files = sorted(
-            files_list, key=lambda file_path: (-file_sizes[file_path], resolved_paths[file_path])
-        )  # Sort by size descending and resolved path ascending for ties
-        return ordered_files  # Return ordered paths using the caller-provided path strings
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_discovery.order_files_by_size_descending(
+        files_list,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def get_dataset_name(input_path):
@@ -3020,20 +2561,7 @@ def detect_label_column(columns):
     :return: The name of the label column if found, else None.
     """
 
-    try:  # Wrap full function logic to ensure production-safe monitoring
-        candidates = [
-            "label",
-            "class",
-            "target",
-            "y",
-            "category",
-        ]  # Common label column names to verify for exact matches
-
-        return label_detection.detect_label(columns, candidates)
-    except Exception as e:  # Catch any exception for safe logging
-        print(str(e))  # Output error for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Notify via Telegram
-        raise  # Preserve original failure behavior
+    return dataset_discovery.detect_label_column(columns, send_exception_via_telegram=send_exception_via_telegram)
 
 
 def process_single_file(f, config=None):
@@ -3045,95 +2573,18 @@ def process_single_file(f, config=None):
     :return: Tuple (df_clean, target_col, feat_cols) or None if invalid
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        progress_idx = config.get("execution", {}).get(
-            "progress_index", None
-        )  # Get progress index from config when provided
-        progress_total = config.get("execution", {}).get(
-            "progress_total", None
-        )  # Get progress total from config when provided
-        if progress_idx is not None and progress_total is not None:  # If both progress values are present
-            verbose_output(
-                f"{BackgroundColors.GREEN}Processing file [{progress_idx}/{progress_total}]:"
-                f" {BackgroundColors.CYAN}{f}{Style.RESET_ALL}",
-                config=config,
-            )  # Output the verbose message with index
-        else:  # If no progress metadata is available
-            verbose_output(
-                f"{BackgroundColors.GREEN}Processing file: {BackgroundColors.CYAN}{f}{Style.RESET_ALL}", config=config
-            )  # Output the verbose message without index
-
-        write_memory_phase_event(
-            "before_each_source_file_load",
-            config=config,
-            dataset_source=f,
-            dataset_identity=os.path.basename(str(f)),
-            event_outcome="starting",
-        )  # Publish source-file load start
-        df = load_dataset(f, config=config)  # Load the dataset from the file
-        if df is None:  # If loading failed
-            write_memory_phase_event(
-                "after_each_source_file_load",
-                config=config,
-                dataset_source=f,
-                dataset_identity=os.path.basename(str(f)),
-                event_outcome="load_failed",
-            )  # Publish failed source-file load
-            return None  # Return None
-
-        df_clean = preprocess_dataframe(
-            df, remove_zero_variance=True, config=config
-        )  # Always remove zero-variance features before stacking evaluation.
-
-        del df  # Release raw dataframe to free memory after preprocessing
-        gc.collect()  # Force garbage collection to reclaim memory from deleted raw dataframe
-
-        if df_clean is None or df_clean.empty:  # If preprocessing failed or dataframe is empty
-            write_memory_phase_event(
-                "after_each_source_file_load",
-                config=config,
-                dataset_source=f,
-                dataset_identity=os.path.basename(str(f)),
-                event_outcome="empty_after_preprocessing",
-            )  # Publish empty source-file result
-            return None  # Return None
-
-        target_col = detect_label_column(df_clean.columns.tolist())  # Detect label column using naming conventions
-        if target_col is None:  # If label column was not detected
-            target_col = df_clean.columns[-1]  # Fall back to last column as target
-        feat_cols = [
-            c for c in df_clean.columns if c != target_col and pd.api.types.is_numeric_dtype(df_clean[c])
-        ]  # Get numeric feature columns excluding label column
-        if not feat_cols:  # If no numeric features
-            write_memory_phase_event(
-                "after_each_source_file_load",
-                config=config,
-                dataset_source=f,
-                dataset_identity=os.path.basename(str(f)),
-                row_count=len(df_clean),
-                feature_count=0,
-                event_outcome="no_numeric_features",
-            )  # Publish unusable source-file result
-            return None  # Return None
-
-        write_memory_phase_event(
-            "after_each_source_file_load",
-            config=config,
-            dataset_source=f,
-            dataset_identity=os.path.basename(str(f)),
-            row_count=len(df_clean),
-            feature_count=len(feat_cols),
-            attack_scope=target_col,
-            event_outcome="loaded",
-        )  # Publish successful source-file load
-        return (df_clean, target_col, feat_cols)  # Return the processed data
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.process_single_file(
+        f,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        detect_label_column=detect_label_column,
+        load_dataset=load_dataset,
+        preprocess_dataframe=preprocess_dataframe,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+        write_memory_phase_event=write_memory_phase_event,
+    )
 
 
 def handle_target_column_consistency(target_col_name, this_target, f, df_clean, config=None):
@@ -3148,31 +2599,17 @@ def handle_target_column_consistency(target_col_name, this_target, f, df_clean, 
     :return: Tuple (updated_target_col_name, updated_df_clean)
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Verifying target column consistency for:"
-            f" {BackgroundColors.CYAN}{f}{Style.RESET_ALL} (target:"
-            f" {BackgroundColors.CYAN}{this_target}{Style.RESET_ALL})...{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        if target_col_name is None:  # If target column not set yet
-            target_col_name = this_target  # Set it to this target
-        elif this_target != target_col_name:  # If target column name differs
-            print(
-                f"{BackgroundColors.YELLOW}Warning: target column name mismatch: {f} uses {this_target} while others"
-                f" use {target_col_name}. Trying to proceed by renaming.{Style.RESET_ALL}"
-            )  # Print warning
-            df_clean = df_clean.rename(columns={this_target: target_col_name})  # Rename the column
-
-        return (target_col_name, df_clean)  # Return updated values
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.handle_target_column_consistency(
+        target_col_name,
+        this_target,
+        f,
+        df_clean,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def intersect_features(common_features, feat_cols, config=None):
@@ -3185,24 +2622,15 @@ def intersect_features(common_features, feat_cols, config=None):
     :return: Updated common features set
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Intersecting features for current file...{Style.RESET_ALL}", config=config
-        )  # Output the verbose message
-
-        if common_features is None:  # If common features not set yet
-            common_features = set(feat_cols)  # Initialize with this file's features
-        else:  # Otherwise, intersect with existing common features
-            common_features &= set(feat_cols)  # Update common features
-
-        return common_features  # Return updated common features
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.intersect_features(
+        common_features,
+        feat_cols,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def find_common_features_and_target(processed_files, config=None):
@@ -3214,39 +2642,16 @@ def find_common_features_and_target(processed_files, config=None):
     :return: Tuple (common_features, target_col_name, dfs) or (None, None, []) if invalid
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Finding common features and target column among processed"
-            f" files...{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        dfs = []  # Initialize list to store valid dataframes
-        common_features = None  # Initialize set for common features
-        target_col_name = None  # Initialize target column name
-
-        for f, df_clean, this_target, feat_cols in processed_files:  # Iterate over processed files
-            target_col_name, df_clean = handle_target_column_consistency(
-                target_col_name, this_target, f, df_clean, config=config
-            )  # Handle target consistency
-            common_features = intersect_features(common_features, feat_cols, config=config)  # Intersect features
-            dfs.append((f, df_clean))  # Add the file and cleaned dataframe to the list
-
-        if not dfs or not common_features:  # If no valid dataframes or no common features
-            return (None, None, [])  # Return invalid
-
-        if target_col_name is None:  # If no target column was found
-            return (None, None, [])  # Return invalid
-
-        common_features = sorted(list(common_features))  # Sort the common features list
-        return (common_features, target_col_name, dfs)  # Return the results
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.find_common_features_and_target(
+        processed_files,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        handle_target_column_consistency=handle_target_column_consistency,
+        intersect_features=intersect_features,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def create_reduced_dataframes(dfs, common_features, target_col_name, config=None):
@@ -3260,36 +2665,16 @@ def create_reduced_dataframes(dfs, common_features, target_col_name, config=None
     :return: List of reduced dataframes
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Creating reduced dataframes with common features and target...{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        reduced_dfs = []  # Initialize list for reduced dataframes
-        for idx, (f, df_clean) in enumerate(dfs):  # Iterate over valid dataframes with index for memory release
-            cols_to_keep = [
-                c for c in common_features if c in df_clean.columns
-            ]  # Get common features present in this df
-            cols_to_keep.append(target_col_name)  # Add the target column
-            reduced = df_clean.loc[
-                :, cols_to_keep
-            ].copy()  # Create reduced dataframe with only common features and target
-            reduced_dfs.append(reduced)  # Add to list
-
-            dfs[idx] = (f, None)  # Release original full dataframe reference to free memory
-
-        del dfs  # Release the dfs list reference after building all reduced dataframes
-        gc.collect()  # Force garbage collection to reclaim memory from released original dataframes
-
-        return reduced_dfs  # Return the reduced dataframes
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.create_reduced_dataframes(
+        dfs,
+        common_features,
+        target_col_name,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def combine_and_clean_dataframes(reduced_dfs, config=None):
@@ -3301,35 +2686,16 @@ def combine_and_clean_dataframes(reduced_dfs, config=None):
     :return: Combined dataframe or None if empty
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Combining reduced dataframes and cleaning...{Style.RESET_ALL}", config=config
-        )  # Output the verbose message
-
-        combined = pd.concat(reduced_dfs, ignore_index=True)  # Concatenate all reduced dataframes
-
-        del reduced_dfs  # Release list of reduced dataframes to free memory after concatenation
-        gc.collect()  # Force garbage collection to reclaim memory from deleted reduced dataframes
-
-        combined.replace(
-            [np.inf, -np.inf], np.nan, inplace=True
-        )  # Replace infinite values with NaN in-place to save memory
-        combined.dropna(inplace=True)  # Drop rows with NaN values in-place to avoid creating a copy
-
-        if combined.empty:  # If combined dataframe is empty
-            print(
-                f"{BackgroundColors.RED}Combined dataset is empty after alignment and NaN removal.{Style.RESET_ALL}"
-            )  # Print error
-            return None  # Return None
-
-        return combined  # Return the combined dataframe
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    owned_frames = [reduced_dfs]
+    del reduced_dfs
+    return dataset_combination.combine_and_clean_dataframes(
+        owned_frames.pop(),
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def combine_dataset_files(files_list, config=None):
@@ -3341,57 +2707,18 @@ def combine_dataset_files(files_list, config=None):
     :return: Combined DataFrame with aligned features and target, or None if no compatible files found
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Combining dataset files: {BackgroundColors.CYAN}{files_list}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        processed_files = []  # Initialize list for processed file data
-        total_files = len(files_list)  # Compute total number of files for progress reporting
-        for idx, f in enumerate(files_list, start=1):  # Iterate over each file with index for progress
-            cfg = dict(config)  # Create shallow copy of config to avoid mutating caller config
-            exec_cfg = dict(cfg.get("execution", {}))  # Copy nested execution config for modification
-            exec_cfg["progress_index"] = idx  # Set current file index in execution config
-            exec_cfg["progress_total"] = total_files  # Set total files count in execution config
-            cfg["execution"] = exec_cfg  # Assign modified execution config back into config copy
-            result = process_single_file(f, config=cfg)  # Process the single file with progress info in config
-            if result is not None:  # If processing succeeded
-                df_clean, target_col, feat_cols = result  # Unpack the result
-                processed_files.append((f, df_clean, target_col, feat_cols))  # Add to processed list
-
-        if not processed_files:  # If no files were processed successfully
-            print(
-                f"{BackgroundColors.RED}No compatible files found to combine for dataset:"
-                f" {files_list}.{Style.RESET_ALL}"
-            )  # Print error
-            return None  # Return None
-
-        common_features, target_col_name, dfs = find_common_features_and_target(
-            processed_files, config=config
-        )  # Find common features and target
-        if common_features is None:  # If finding common features failed
-            print(f"{BackgroundColors.RED}No valid target column found.{Style.RESET_ALL}")  # Print error
-            del processed_files  # Release processed files to free memory on failure path
-            gc.collect()  # Force garbage collection on failure path
-            return None  # Return None
-
-        del processed_files  # Release processed files list to free memory before creating reduced dataframes
-        gc.collect()  # Force garbage collection to reclaim memory from released processed files
-
-        reduced_dfs = create_reduced_dataframes(
-            dfs, common_features, target_col_name, config=config
-        )  # Create reduced dataframes
-        combined = combine_and_clean_dataframes(reduced_dfs, config=config)  # Combine and clean the dataframes
-
-        return combined, target_col_name  # Return the combined dataframe and target column name
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.combine_dataset_files(
+        files_list,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        combine_and_clean_dataframes=combine_and_clean_dataframes,
+        create_reduced_dataframes=create_reduced_dataframes,
+        find_common_features_and_target=find_common_features_and_target,
+        process_single_file=process_single_file,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def extract_attack_label_from_path(file_path):
@@ -3428,103 +2755,17 @@ def concat_files_into_combined_files_df(processed_files_with_labels, common_feat
     :return: Tuple of (combined_df, attack_types_list) on success, or None when the result is empty after cleaning.
     """
 
-    combined_parts = []  # Initialize list to accumulate dataframe parts
-
-    total_samples = sum(
-        len(df_clean) for _, df_clean, _, _, _ in processed_files_with_labels
-    )  # Calculate total samples across all processed files for percentage reporting
-
-    for idx, (f, df_clean, this_target, feat_cols, attack_label) in enumerate(
-        processed_files_with_labels
-    ):  # Iterate over processed files with index
-        df_subset = df_clean[common_features_list].copy(
-            deep=False
-            # Own the column container without duplicating numeric buffers; only metadata/target columns are
-            # assigned below.
-        )
-        df_subset[LSTM_SOURCE_FILE_COLUMN] = str(f)  # Preserve source-file grouping for later verified LSTM windows.
-        df_subset[LSTM_ROW_ORDER_COLUMN] = (
-            df_clean.index.to_numpy(copy=False)
-            if pd.api.types.is_integer_dtype(df_clean.index.dtype)
-            else df_clean.index.astype(str)
-        )  # Preserve pre-concat row chronology for LSTM only.
-        df_subset["attack_type"] = df_clean[
-            this_target
-        ].values  # Preserve original label column values to maintain benign and attack class integrity
-        combined_parts.append(df_subset)  # Append to combined parts list
-
-        processed_files_with_labels[idx] = (
-            f,
-            None,
-            this_target,
-            feat_cols,
-            attack_label,
-        )  # Release original full dataframe reference to free memory
-
-        samples_count = len(df_subset)  # Get sample count contributed by the current attack type
-        samples_percentage = (
-            (samples_count / total_samples) * 100 if total_samples else 0.0
-        )  # Calculate percentage contribution to the final combined dataset
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Added {BackgroundColors.CYAN}{samples_count}{BackgroundColors.GREEN} samples from"
-            f" {BackgroundColors.CYAN}{attack_label}{BackgroundColors.GREEN}"
-            f" ({BackgroundColors.CYAN}{samples_percentage:.2f}%{BackgroundColors.GREEN} of total){Style.RESET_ALL}",
-            config=config,
-        )  # Output samples added message including percentage contribution
-
-    if processed_files_with_labels:
-        del df_clean, df_subset  # Release the final loop aliases before concatenation.
-    gc.collect()  # Force garbage collection to reclaim memory from released original dataframes
-
-    write_memory_phase_event(
-        "before_combined_dataframe_creation",
-        config=config,
-        source_file_count=len(processed_files_with_labels),
-        feature_count=len(common_features_list),
-        attack_scope=sorted(list(attack_types_set)),
-        train_sample_count=total_samples,
-        event_outcome="starting",
-    )  # Publish combined dataframe creation start
-    combined_df = pd.concat(combined_parts, ignore_index=True)  # Concatenate all parts into single dataframe
-
-    del combined_parts  # Release list of dataframe parts to free memory after concatenation
-    gc.collect()  # Force garbage collection to reclaim memory from deleted parts list
-
-    combined_df.replace(
-        [np.inf, -np.inf], np.nan, inplace=True
-    )  # Replace infinite values with NaN in-place to save memory
-    combined_df.dropna(inplace=True)  # Drop rows with NaN values in-place to avoid creating a copy
-
-    if combined_df.empty:  # If combined dataframe is empty after cleaning
-        print(
-            f"{BackgroundColors.RED}Combined files evaluation dataset is empty after cleaning.{Style.RESET_ALL}"
-        )  # Print error
-        write_memory_phase_event(
-            "after_combined_dataframe_creation",
-            config=config,
-            source_file_count=len(processed_files_with_labels),
-            feature_count=len(common_features_list),
-            attack_scope=sorted(list(attack_types_set)),
-            event_outcome="empty_after_cleaning",
-        )  # Publish failed combined dataframe creation
-        return None  # Signal failure to caller
-
-    attack_types_list = sorted(list(attack_types_set))  # Convert attack types set to sorted list
-    write_memory_phase_event(
-        "after_combined_dataframe_creation",
-        config=config,
-        source_file_count=len(processed_files_with_labels),
-        row_count=len(combined_df),
-        feature_count=len(common_features_list),
-        attack_scope=attack_types_list,
-        event_outcome="created",
-    )  # Publish successful combined dataframe creation
-    print(
-        f"{BackgroundColors.GREEN}Combined files evaluation dataset feature list:"
-        f" {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}"
-    )  # Print all dataset features excluding target and reserved LSTM metadata
-    return combined_df, attack_types_list  # Return combined dataframe and attack types list
+    return dataset_combination.concat_files_into_combined_files_df(
+        processed_files_with_labels,
+        common_features_list,
+        attack_types_set,
+        config,
+        BackgroundColors=BackgroundColors,
+        LSTM_ROW_ORDER_COLUMN=LSTM_ROW_ORDER_COLUMN,
+        LSTM_SOURCE_FILE_COLUMN=LSTM_SOURCE_FILE_COLUMN,
+        verbose_output=verbose_output,
+        write_memory_phase_event=write_memory_phase_event,
+    )
 
 
 def compute_common_features_across_files(processed_files_with_labels, config):
@@ -3536,38 +2777,9 @@ def compute_common_features_across_files(processed_files_with_labels, config):
     :return: Tuple of (common_features_list, target_col_name) on success, or None when no common features exist.
     """
 
-    common_features = None  # Initialize common features set
-    target_col_name = None  # Initialize target column name
-
-    for (
-        f,
-        df_clean,
-        this_target,
-        feat_cols,
-        attack_label,
-    ) in processed_files_with_labels:  # Iterate over processed files
-        if target_col_name is None:  # If target not yet set
-            target_col_name = this_target  # Set target column name
-
-        if common_features is None:  # If common features not yet initialized
-            common_features = set(feat_cols)  # Initialize with first file's features
-        else:  # If common features already initialized
-            common_features = common_features.intersection(set(feat_cols))  # Intersect with current file's features
-
-    if not common_features:  # If no common features found
-        print(
-            f"{BackgroundColors.RED}No common features found across files for combined files"
-            f" evaluation.{Style.RESET_ALL}"
-        )  # Print error
-        return None  # Signal failure to caller
-
-    common_features_list = sorted(list(common_features))  # Convert to sorted list
-    verbose_output(
-        f"{BackgroundColors.GREEN}Common features list for combined files evaluation - {len(common_features_list)}"
-        f" features: {BackgroundColors.CYAN}{json.dumps(common_features_list, ensure_ascii=False)}{Style.RESET_ALL}",
-        config=config,
-    )  # Output the complete sorted list of common dataset features
-    return common_features_list, target_col_name  # Return common features and target column name
+    return dataset_combination.compute_common_features_across_files(
+        processed_files_with_labels, config, BackgroundColors=BackgroundColors, verbose_output=verbose_output
+    )
 
 
 def process_files_and_extract_labels(files_list, config):
@@ -3581,46 +2793,14 @@ def process_files_and_extract_labels(files_list, config):
         processed.
     """
 
-    processed_files_with_labels = []  # Initialize list for processed file data with attack labels
-    attack_types_set = set()  # Initialize set to track unique attack types
-
-    total_files = len(files_list)  # Compute total number of files for progress reporting
-    for idx, f in enumerate(files_list, start=1):  # Iterate over each file with index for progress
-        cfg = dict(config)  # Create shallow copy of config to avoid mutating caller config
-        exec_cfg = dict(cfg.get("execution", {}))  # Copy nested execution config for modification
-        exec_cfg["progress_index"] = idx  # Set current file index in execution config
-        exec_cfg["progress_total"] = total_files  # Set total files count in execution config
-        cfg["execution"] = exec_cfg  # Assign modified execution config back into config copy
-        result = process_single_file(f, config=cfg)  # Process every source with mandatory zero-variance removal.
-        if result is not None:  # If processing succeeded
-            df_clean, target_col, feat_cols = result  # Unpack the result
-            attack_label = extract_attack_label_from_path(f)  # Extract attack type from filename for tuple reference
-            classes = df_clean[target_col].unique()  # Extract all unique classes from the label column
-            for cls in classes:  # Iterate over all unique classes found in this file
-                attack_types_set.add(str(cls))  # Add each class to the global attack types set
-            processed_files_with_labels.append(
-                (f, df_clean, target_col, feat_cols, attack_label)
-            )  # Add to processed list with label
-        else:  # If processing failed
-            verbose_output(
-                f"{BackgroundColors.YELLOW}Skipping file due to processing failure:"
-                f" {BackgroundColors.CYAN}{f}{Style.RESET_ALL}",
-                config=cfg,
-            )  # Output warning message including progress when available
-
-    if not processed_files_with_labels:  # If no files were processed successfully
-        print(
-            f"{BackgroundColors.RED}No compatible files found to combine for combined files evaluation"
-            f" dataset.{Style.RESET_ALL}"
-        )  # Print error message
-        return None  # Signal failure to caller
-
-    print(
-        f"{BackgroundColors.GREEN}Found {BackgroundColors.CYAN}{len(attack_types_set)}{BackgroundColors.GREEN} unique"
-        " attack types for combined files evaluation:"
-        f" {BackgroundColors.CYAN}{sorted(attack_types_set)}{Style.RESET_ALL}"
-    )  # Print attack types summary
-    return processed_files_with_labels, attack_types_set  # Return processed data and attack types set
+    return dataset_combination.process_files_and_extract_labels(
+        files_list,
+        config,
+        BackgroundColors=BackgroundColors,
+        extract_attack_label_from_path=extract_attack_label_from_path,
+        process_single_file=process_single_file,
+        verbose_output=verbose_output,
+    )
 
 
 def combine_files_for_combined_evaluation(files_list, config=None):
@@ -3633,74 +2813,17 @@ def combine_files_for_combined_evaluation(files_list, config=None):
     :return: Tuple (combined_df, attack_types_list, target_col_name) or (None, None, None) if failed
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Combining files for combined files evaluation:"
-            f" {BackgroundColors.CYAN}{len(files_list)} files{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        if not files_list:  # If files list is empty
-            print(
-                f"{BackgroundColors.RED}No files provided for combined files evaluation combination.{Style.RESET_ALL}"
-            )  # Print error message
-            return (None, None, None)  # Return None tuple
-
-        process_result = process_files_and_extract_labels(
-            files_list, config
-        )  # Process files with mandatory zero-variance removal before combination.
-        if process_result is None:  # If processing failed
-            return (None, None, None)  # Return failure tuple
-        processed_files_with_labels, attack_types_set = process_result  # Unpack processed data and attack types set
-
-        feature_result = compute_common_features_across_files(
-            processed_files_with_labels, config
-        )  # Compute common features across all files
-        if feature_result is None:  # If no common features found
-            del processed_files_with_labels  # Release processed files to free memory on failure path
-            gc.collect()  # Force garbage collection on failure path
-            return (None, None, None)  # Return failure tuple
-        common_features_list, target_col_name = feature_result  # Unpack common features and target column name
-
-        concat_result = concat_files_into_combined_files_df(
-            processed_files_with_labels, common_features_list, attack_types_set, config
-        )  # Concatenate files into combined files evaluation dataframe
-
-        del processed_files_with_labels  # Release individual dataframes to free memory after concatenation
-        gc.collect()  # Force garbage collection to reclaim memory from released individual dataframes
-
-        if concat_result is None:  # If concatenation failed
-            return (None, None, None)  # Return failure tuple
-
-        if (
-            not isinstance(concat_result, (list, tuple)) or len(concat_result) != 2
-        ):  # Verify concat_result is iterable and has exactly two items
-            print(
-                f"{BackgroundColors.RED}Unexpected return from concat_files_into_combined_files_df:"
-                f" {type(concat_result)}{Style.RESET_ALL}"
-            )  # Log unexpected return type for diagnosis
-            err_val = ValueError(
-                "concat_files_into_combined_files_df returned unexpected format"
-            )  # Create ValueError to describe unexpected format
-            send_exception_via_telegram(
-                type(err_val), err_val, err_val.__traceback__
-            )  # Notify via Telegram about unexpected format
-            return (None, None, None)  # Return failure tuple due to unexpected format
-
-        result = tuple(concat_result)  # Convert verified concat_result into tuple for safe unpacking
-        combined_df, attack_types_list = result  # Unpack combined dataframe and attack types list after casting
-        return (
-            combined_df,
-            attack_types_list,
-            'attack_type',
-        )  # Return combined dataframe, attack types list, and target column name
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_combination.combine_files_for_combined_evaluation(
+        files_list,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        compute_common_features_across_files=compute_common_features_across_files,
+        concat_files_into_combined_files_df=concat_files_into_combined_files_df,
+        process_files_and_extract_labels=process_files_and_extract_labels,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def find_data_augmentation_file(original_file_path, config=None):
@@ -3713,59 +2836,15 @@ def find_data_augmentation_file(original_file_path, config=None):
     :return: Path to the augmented file if it exists, None otherwise
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Looking for data augmentation file for:"
-            f" {BackgroundColors.CYAN}{original_file_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        data_augmentation_suffix = config.get("stacking", {}).get(
-            "data_augmentation_suffix", "_data_augmented"
-        )  # Read the augmentation-specific suffix without using generic result artifact naming
-        original_path = Path(original_file_path)  # Create Path object from the original file path
-        data_aug_dir = config.get("paths", {}).get(
-            "data_augmentation_dir", "Data_Augmentation"
-        )  # Use configured data augmentation base directory name
-        data_aug_sample_dir = config.get("paths", {}).get(
-            "data_augmentation_sample_dir", "Samples"
-        )  # Use configured augmented samples subdirectory name
-        augmented_dir = (
-            original_path.parent / data_aug_dir / data_aug_sample_dir
-        )  # Build data augmentation samples subdirectory path using config
-        augmentation_format = config.get("stacking", {}).get(
-            "augmentation_file_format", "csv"
-        )  # Read configured augmentation file format
-        augmentation_extension = resolve_format_extension(
-            augmentation_format
-        )  # Resolve format string to file extension
-        augmented_filename = (  # Build augmented filename with configured extension
-            f"{original_path.stem}{data_augmentation_suffix}{augmentation_extension}"
-        )
-        augmented_file = augmented_dir / augmented_filename  # Construct the full augmented file path
-
-        if augmented_file.is_file():  # Verify the configured augmented artifact is a regular file
-            verbose_output(
-                f"{BackgroundColors.GREEN}Found augmented file:"
-                f" {BackgroundColors.CYAN}{augmented_file}{Style.RESET_ALL}",
-                config=config,
-            )  # Output success message with the found path
-            return str(augmented_file)  # Return the augmented file path as a string
-
-        verbose_output(
-            f"{BackgroundColors.YELLOW}No augmented file found for:"
-            f" {BackgroundColors.CYAN}{original_file_path}{BackgroundColors.YELLOW}. Expected:"
-            f" {BackgroundColors.CYAN}{augmented_file}{Style.RESET_ALL}",
-            config=config,
-        )  # Output warning with expected path for debugging
-        return None  # Return None when no augmented file is found
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return synthetic_inputs.find_data_augmentation_file(
+        original_file_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        resolve_format_extension=resolve_format_extension,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def load_augmented_files_for_combined_evaluation(original_files_list, config=None):
@@ -3777,52 +2856,15 @@ def load_augmented_files_for_combined_evaluation(original_files_list, config=Non
     :return: List of augmented file paths (None entries where augmented file not found)
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG as fallback
-
-        verbose_output(  # Emit verbose startup message for combined files evaluation augmentation loading
-            f"{BackgroundColors.GREEN}Loading augmented files for combined files evaluation mode:"
-            f" {BackgroundColors.CYAN}{len(original_files_list)} files{Style.RESET_ALL}",
-            config=config,
-        )
-
-        augmented_files = []  # Prepare list to preserve alignment with originals (None = missing)
-        found_count = 0  # Counter for how many augmented files were found
-        total_originals = len(original_files_list)  # Compute total count for progress
-
-        for idx, original_file in enumerate(original_files_list, start=1):  # Iterate originals with index for progress
-            augmented_file = find_data_augmentation_file(
-                original_file, config=config
-            )  # Locate augmented file path or None
-            if augmented_file is not None:  # If an augmented file exists for this original
-                augmented_files.append(augmented_file)  # Append the found augmented file path
-                found_count += 1  # Increment found counter
-            else:  # If no augmented file exists for this original
-                verbose_output(  # Emit a per-file informative warning to verbose output including progress
-                    f"{BackgroundColors.YELLOW}No augmented file found for:"
-                    f" {BackgroundColors.CYAN}[{idx}/{total_originals}] {original_file}{Style.RESET_ALL}",
-                    config=config,
-                )  # Output missing-augmented-file warning with progress indicator
-                augmented_files.append(None)  # Preserve index alignment with None placeholder
-
-        if found_count == 0:  # If none were found across all originals
-            print(  # Print a consolidated warning about missing augmented files
-                f"{BackgroundColors.YELLOW}No augmented files found for any original files in combined files evaluation"
-                f" mode.{Style.RESET_ALL}"
-            )
-        else:  # If at least one augmented file was found
-            print(  # Print a consolidated summary of found augmented files
-                f"{BackgroundColors.GREEN}Found"
-                f" {BackgroundColors.CYAN}{found_count}/{len(original_files_list)}{BackgroundColors.GREEN} augmented"
-                f" files for combined files evaluation mode.{Style.RESET_ALL}"
-            )
-
-        return augmented_files  # Return the list preserving None placeholders for missing entries
-    except Exception as e:  # On any exception, ensure logging and notification then re-raise
-        print(str(e))  # Print the exception string to terminal logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send the exception via Telegram with traceback
-        raise  # Re-raise the original exception to preserve semantics
+    return synthetic_inputs.load_augmented_files_for_combined_evaluation(
+        original_files_list,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        find_data_augmentation_file=find_data_augmentation_file,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def merge_original_and_augmented(original_df, augmented_df, config=None):
@@ -3835,29 +2877,15 @@ def merge_original_and_augmented(original_df, augmented_df, config=None):
     :return: Merged DataFrame
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Merging original ({len(original_df)} rows) and augmented ({len(augmented_df)}"
-            f" rows) data{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        merged_df = pd.concat([original_df, augmented_df], ignore_index=True)  # Concatenate dataframes
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Merged dataset has"
-            f" {BackgroundColors.CYAN}{len(merged_df)}{BackgroundColors.GREEN} rows{Style.RESET_ALL}",
-            config=config,
-        )  # Output the result
-
-        return merged_df  # Return merged dataframe
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return synthetic_inputs.merge_original_and_augmented(
+        original_df,
+        augmented_df,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def extract_class_metrics(y_true, y_pred):
@@ -3998,53 +3026,14 @@ def validate_augmented_dataframe(original_df, augmented_df, file_path):
     :return: True if augmented data is valid and compatible, False otherwise
     """
 
-    try:
-        if augmented_df is None or augmented_df.empty:  # Verify if augmented DataFrame is None or contains no rows
-            print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented DataFrame is empty for"
-                f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
-            )  # Print warning about empty augmented data
-            return False  # Return False for empty augmented data
-
-        original_cols = set(original_df.columns)  # Get the set of column names from the original DataFrame
-        augmented_cols = set(augmented_df.columns)  # Get the set of column names from the augmented DataFrame
-        missing_cols = original_cols - augmented_cols  # Compute columns present in original but missing in augmented
-
-        if missing_cols:  # If there are columns missing from the augmented DataFrame
-            print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented data for"
-                f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW} is missing columns:"
-                f" {BackgroundColors.CYAN}{missing_cols}{BackgroundColors.YELLOW}. Skipping.{Style.RESET_ALL}"
-            )  # Print warning listing the missing column names
-            return False  # Return False due to column mismatch
-
-        original_dtypes = original_df.select_dtypes(
-            include=np.number
-        ).columns.tolist()  # Get list of numeric columns in original
-        augmented_dtypes = augmented_df.select_dtypes(
-            include=np.number
-        ).columns.tolist()  # Get list of numeric columns in augmented
-        numeric_overlap = set(original_dtypes) & set(augmented_dtypes)  # Compute intersection of numeric columns
-
-        if len(numeric_overlap) < 2:  # Verify if there are at least 2 overlapping numeric columns (features + target)
-            print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented data for"
-                f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW} has insufficient numeric column overlap"
-                f" ({len(numeric_overlap)}). Skipping.{Style.RESET_ALL}"
-            )  # Print warning about insufficient numeric overlap
-            return False  # Return False due to insufficient numeric columns
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Augmented data validation passed for"
-            f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.GREEN}: {len(augmented_df)} rows,"
-            f" {len(augmented_cols)} columns{Style.RESET_ALL}"
-        )  # Output verbose message confirming validation success
-
-        return True  # Return True indicating augmented data is valid and compatible
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return synthetic_inputs.validate_augmented_dataframe(
+        original_df,
+        augmented_df,
+        file_path,
+        BackgroundColors=BackgroundColors,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def sample_augmented_by_ratio(augmented_df, original_df, ratio, config=None):
@@ -4058,45 +3047,16 @@ def sample_augmented_by_ratio(augmented_df, original_df, ratio, config=None):
     :return: Sampled DataFrame with at most ratio * len(original_df) rows, or None on failure
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-        n_original = (
-            int(original_df) if isinstance(original_df, (int, np.integer)) else len(original_df)
-        )  # Resolve original row count from dataframe or precomputed count.
-        n_requested = max(1, int(round(ratio * n_original)))  # Calculate requested sample size capped at minimum 1 row
-        n_available = len(augmented_df)  # Get the total number of rows available in augmented data
-
-        if n_available == 0:  # Verify if augmented DataFrame has zero rows
-            print(
-                f"{BackgroundColors.YELLOW}Warning: Augmented DataFrame is empty. Cannot sample at ratio"
-                f" {ratio}.{Style.RESET_ALL}"
-            )  # Print warning about empty augmented source
-            return None  # Return None for empty augmented data
-
-        n_sample = min(n_requested, n_available)  # Cap the sample size at the available number of augmented rows
-
-        if n_sample < n_requested:  # Log a warning if capping occurred (fewer augmented rows than requested)
-            verbose_output(
-                f"{BackgroundColors.YELLOW}Augmented data has only {n_available} rows; requested {n_requested}"
-                f" (ratio={ratio}). Using all {n_available}.{Style.RESET_ALL}"
-            )  # Warn that fewer rows than requested are available
-
-        sampled_df = augmented_df.sample(
-            n=n_sample, random_state=config.get("evaluation", {}).get("random_state", 42), replace=False
-        )  # Randomly sample n_sample rows with the active run seed.
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Sampled {BackgroundColors.CYAN}{n_sample}{BackgroundColors.GREEN} augmented rows"
-            f" at ratio {BackgroundColors.CYAN}{ratio}{BackgroundColors.GREEN} (original has {n_original}"
-            f" rows){Style.RESET_ALL}"
-        )  # Output verbose message confirming sampling details
-
-        return sampled_df  # Return the sampled augmented DataFrame
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return synthetic_inputs.sample_augmented_by_ratio(
+        augmented_df,
+        original_df,
+        ratio,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def encode_known_synthetic_labels(labels: Any, class_labels: Any) -> np.ndarray:
@@ -4149,47 +3109,15 @@ def report_synthetic_class_allocation(
     :return: None.
     """
 
-    original_total = sum(int(count) for count in original_counts.values())  # Count all original training rows.
-    selected_total = sum(int(count) for count in quotas.values())  # Count all selected synthetic rows.
-    combined_total = original_total + selected_total  # Count the final augmented training population.
-    requested_total = int(
-        round(Fraction(float(ratio)) * original_total)
-    )  # Count the synthetic rows requested by the configured ratio.
-    names = (
-        list(np.asarray(class_labels).tolist()) if class_labels is not None else None
-    )  # Resolve readable class names when available.
-    deviation = 0.0  # Track the largest absolute class-share change.
-
-    print(
-        f"{BackgroundColors.YELLOW}[AUGMENTATION] Requested ratio {float(ratio):.4f} cannot be met for every class;"
-        f" applying common ratio {float(effective_ratio):.6f} to preserve class proportions | Requested synthetic"
-        f" rows={requested_total} | Selected synthetic rows={selected_total}{Style.RESET_ALL}"
-    )  # Report the unmet request explicitly.
-
-    for class_index in sorted(original_counts):  # Report every original training class in encoded order.
-        original_count = int(original_counts[class_index])  # Resolve original training rows for this class.
-        selected_count = int(quotas.get(class_index, 0))  # Resolve selected synthetic rows for this class.
-        original_share = (
-            original_count / original_total if original_total else 0.0
-        )  # Original training class proportion.
-        combined_share = (
-            (original_count + selected_count) / combined_total if combined_total else 0.0
-        )  # Final augmented training class proportion.
-        deviation = max(deviation, abs(combined_share - original_share))  # Update the largest class-share deviation.
-        label = (
-            names[class_index] if names is not None and 0 <= class_index < len(names) else class_index
-        )  # Resolve the displayed class identity.
-        print(
-            f"{BackgroundColors.YELLOW}[AUGMENTATION] Class {label}: original={original_count} ({original_share:.6f}) |"
-            f" ideal={float(ratio) * original_count:.2f} | available={int(available_counts.get(class_index, 0))} |"
-            f" selected={selected_count} | combined={original_count + selected_count}"
-            f" ({combined_share:.6f}){Style.RESET_ALL}"
-        )  # Report one class allocation row.
-
-    print(
-        f"{BackgroundColors.YELLOW}[AUGMENTATION] Maximum absolute class-share deviation after augmentation:"
-        f" {deviation:.6f}{Style.RESET_ALL}"
-    )  # Report the resulting distribution deviation.
+    synthetic_inputs.report_synthetic_class_allocation(
+        original_counts,
+        available_counts,
+        quotas,
+        ratio,
+        effective_ratio,
+        class_labels,
+        BackgroundColors=BackgroundColors,
+    )
 
 
 def select_synthetic_training_samples(
@@ -4209,22 +3137,16 @@ def select_synthetic_training_samples(
     :return: Selected synthetic rows in deterministic class and sample order.
     """
 
-    if config is None:  # Use the established global configuration fallback.
-        config = CONFIG  # Preserve configured deterministic seeds.
-    if augmented_df is None or augmented_df.empty:  # Reject absent synthetic training data explicitly.
-        raise ValueError("Synthetic training data is empty")  # Prevent silent zero-ratio training.
-
-    target_column = augmented_df.columns[-1]  # Preserve the repository positional target convention.
-    synthetic_labels = encode_known_synthetic_labels(
-        augmented_df[target_column].to_numpy(copy=False), label_encoder.classes_
-    )  # Encode candidates with the original-training class identities.
-    selected_positions = select_synthetic_training_indices(
-        synthetic_labels, original_train_labels, ratio, config=config, class_labels=label_encoder.classes_
-    )  # Reuse the exact class-proportional selection shared by every execution path.
-
-    return augmented_df.iloc[selected_positions].reset_index(
-        drop=True
-    )  # Return selected synthetic rows in deterministic class and source order.
+    return synthetic_inputs.select_synthetic_training_samples(
+        augmented_df,
+        original_train_labels,
+        label_encoder,
+        ratio,
+        config,
+        CONFIG=CONFIG,
+        encode_known_synthetic_labels=encode_known_synthetic_labels,
+        select_synthetic_training_indices=select_synthetic_training_indices,
+    )
 
 
 def select_synthetic_training_indices(
@@ -4244,56 +3166,16 @@ def select_synthetic_training_indices(
     :return: Ordered synthetic row positions selected without replacement.
     """
 
-    if config is None:  # Use the established global configuration fallback.
-        config = CONFIG  # Preserve configured deterministic seeds.
-    if ratio not in (0.25, 0.50, 0.75, 1.00):  # Restrict experiments to configured scientific ratios.
-        raise ValueError(f"Unsupported training augmentation ratio: {ratio}")  # Preserve unambiguous ratio identities.
-
-    original_labels = np.asarray(original_train_labels, dtype=np.int64).reshape(
-        -1
-    )  # Normalize fixed training labels without copying feature data.
-    candidate_labels = np.asarray(synthetic_labels, dtype=np.int64).reshape(
-        -1
-    )  # Normalize synthetic labels without copying feature data.
-    seed = int(config.get("evaluation", {}).get("random_state", 42))  # Resolve active reproducible experiment seed.
-    classes = [
-        int(class_index) for class_index in np.unique(original_labels)
-    ]  # Use every original training class as the reference distribution.
-    original_counts = {
-        class_index: int(np.count_nonzero(original_labels == class_index)) for class_index in classes
-    }  # Count fixed original training rows per class.
-    candidate_positions = {
-        class_index: np.flatnonzero(candidate_labels == class_index) for class_index in classes
-    }  # Locate synthetic candidates for each exact class.
-    available_counts = {
-        class_index: int(len(positions)) for class_index, positions in candidate_positions.items()
-    }  # Count usable synthetic rows per class.
-    quotas, effective_ratio = allocate_synthetic_class_quotas(
-        original_counts, available_counts, ratio
-    )  # Allocate proportional quotas within the available synthetic supply.
-
-    if effective_ratio < Fraction(float(ratio)):  # Report every allocation that cannot meet the requested ratio.
-        report_synthetic_class_allocation(
-            original_counts, available_counts, quotas, ratio, effective_ratio, class_labels
-        )  # Disclose requested, available, selected, and combined distributions.
-    if effective_ratio == 0:  # Refuse a run that would contain no synthetic training rows.
-        raise ValueError(
-            f"No synthetic rows can be selected at ratio {ratio} without distorting the original class distribution:"
-            f" available={available_counts}"
-        )  # Surface the exact missing class supply.
-
-    selected_positions = []  # Retain only bounded per-class index vectors.
-    for class_index in classes:  # Select every original training class independently.
-        generator = np.random.default_rng(
-            seed + class_index + int(round(float(ratio) * 1000))
-        )  # Derive deterministic independent class generator.
-        selected_positions.append(
-            np.sort(generator.choice(candidate_positions[class_index], size=quotas[class_index], replace=False))
-        )  # Select and order class rows without replacement.
-
-    return np.concatenate(selected_positions).astype(
-        np.int64, copy=False
-    )  # Return deterministic class-grouped source positions.
+    return synthetic_inputs.select_synthetic_training_indices(
+        synthetic_labels,
+        original_train_labels,
+        ratio,
+        config,
+        class_labels,
+        CONFIG=CONFIG,
+        allocate_synthetic_class_quotas=allocate_synthetic_class_quotas,
+        report_synthetic_class_allocation=report_synthetic_class_allocation,
+    )
 
 
 def sample_combined_files_by_ratio(
@@ -4310,118 +3192,18 @@ def sample_combined_files_by_ratio(
     :return: Deterministic uniformly sampled combined DataFrame.
     """
 
-    if config is None:  # Use the global configuration only when no explicit configuration was supplied
-        config = CONFIG  # Preserve established configuration fallback
-    source_metadata = []  # Retain only row counts and schemas during the bounded first pass
-    common_features = None  # Build the same numeric feature intersection without retaining source frames
-    total_files = len(files_list)  # Resolve progress metadata once for both bounded passes
-    for index, file_path in enumerate(files_list, start=1):  # Inspect one preprocessed source at a time
-        source_config = dict(config)  # Isolate per-file progress metadata
-        source_config["execution"] = dict(
-            source_config.get("execution", {}), progress_index=index, progress_total=total_files
-        )  # Preserve established source progress reporting
-        processed = process_single_file(
-            file_path, config=source_config
-        )  # Apply the unchanged complete-file preprocessing semantics
-        if processed is None:  # Skip sources rejected by the established combined-file loader
-            continue  # Continue with the next compatible source
-        source_df, target_column, feature_columns = (
-            processed  # Resolve only the current source frame and compact metadata
-        )
-        common_features = (
-            set(feature_columns) if common_features is None else common_features.intersection(feature_columns)
-        )  # Match established common-feature intersection semantics
-        source_metadata.append((file_path, len(source_df), target_column))  # Retain no source rows after this pass
-        del source_df  # Release the current complete source before loading another
-        gc.collect()  # Return current-source objects before the next file load
-    if not source_metadata or not common_features:  # Reject an empty or schema-incompatible augmented source set
-        return None  # Preserve the existing failed-load signal
-    total_rows = sum(
-        row_count for _, row_count, _ in source_metadata
-    )  # Compute the exact preprocessed global population
-    requested_rows = max(
-        1, int(round(float(ratio) * int(original_sample_count)))
-    )  # Preserve established ratio cardinality
-    sample_rows = (
-        total_rows if full_population else min(requested_rows, total_rows)
-    )  # Retain every row for class-proportional selection or cap sampling at the available population.
-    random_state = np.random.RandomState(
-        config.get("evaluation", {}).get("random_state", 42)
-    )  # Use the active run seed for deterministic uniform sampling.
-    remaining_rows = total_rows  # Track the unvisited global population for exact hypergeometric allocation
-    remaining_sample = sample_rows  # Track rows still required from later sources
-    sampled_parts = []  # Retain only requested rows rather than every complete source
-    provenance_parts = []  # Retain source identity and pre-concatenation row order for sequence inference.
-    common_feature_list = sorted(common_features)  # Preserve established combined-file feature ordering
-    for index, (file_path, row_count, target_column) in enumerate(
-        source_metadata, start=1
-    ):  # Reload and sample one compatible source at a time
-        source_sample_count = (
-            remaining_sample
-            if index == len(source_metadata)
-            else int(random_state.hypergeometric(row_count, remaining_rows - row_count, remaining_sample))
-        )  # Allocate an exact uniform global sample without global row storage
-        remaining_rows -= row_count  # Remove the current source population from later allocation
-        remaining_sample -= source_sample_count  # Remove the current source contribution from later allocation
-        if source_sample_count == 0:  # Avoid reloading a source that contributes no selected rows
-            continue  # Proceed directly to the next allocated source
-        source_config = dict(config)  # Isolate second-pass progress metadata
-        source_config["execution"] = dict(
-            source_config.get("execution", {}), progress_index=index, progress_total=total_files
-        )  # Preserve established source progress reporting
-        processed = process_single_file(
-            file_path, config=source_config
-        )  # Rebuild only the current source under bounded ownership
-        if processed is None:  # Refuse silent sample corruption when a first-pass source disappears
-            raise RuntimeError(
-                f"Augmented source became unavailable during sampling: {file_path}"
-            )  # Surface the unstable source explicitly
-        source_df, current_target_column, _ = processed  # Resolve the current source and its authoritative target
-        if (
-            len(source_df) != row_count or current_target_column != target_column
-        ):  # Require stable row count and target identity across both passes
-            raise RuntimeError(
-                f"Augmented source changed during sampling: {file_path}"
-            )  # Prevent a non-reproducible mixed snapshot
-        sampled_source = (
-            source_df.sample(n=source_sample_count, random_state=random_state, replace=False)
-            if source_sample_count < row_count
-            else source_df
-        )  # Select only this source's allocated uniform rows
-        sampled_part = sampled_source[common_feature_list].copy()  # Retain only the established common numeric schema
-        sampled_part["attack_type"] = sampled_source[current_target_column].to_numpy(
-            copy=False
-        )  # Preserve original label values in the established final target position
-        sampled_parts.append(sampled_part)  # Retain only bounded sampled rows for final assembly
-        if return_provenance:  # Keep source-local row chronology outside predictive features.
-            provenance_parts.append(
-                (
-                    np.full(len(sampled_part), index - 1, dtype=np.int64),
-                    sampled_source.index.to_numpy(dtype=np.int64, copy=True),
-                )
-            )  # Preserve sampled order and original cleaned-row indices.
-        del source_df, sampled_source, sampled_part  # Release current complete-source references before the next load
-        gc.collect()  # Reclaim current-source memory while sampled parts remain
-    if not sampled_parts:  # Reject an unusable ratio sample
-        return None  # Preserve the existing empty-source signal
-    sampled_df = pd.concat(
-        sampled_parts, ignore_index=True
-    )  # Combine only the requested rows instead of the complete augmented population
-    del sampled_parts  # Release sampled part containers after final assembly
-    gc.collect()  # Reclaim intermediate sampled blocks before model artifact loading
-    verbose_output(
-        f"{BackgroundColors.GREEN}Sampled {BackgroundColors.CYAN}{len(sampled_df)}{BackgroundColors.GREEN} augmented"
-        f" rows at ratio {BackgroundColors.CYAN}{ratio}{BackgroundColors.GREEN} from"
-        f" {BackgroundColors.CYAN}{len(source_metadata)}{BackgroundColors.GREEN} sequential sources{Style.RESET_ALL}",
-        config=config,
-    )  # Report bounded global sampling completion
-    if return_provenance:  # Return aligned provenance without changing the legacy sampler response.
-        return (
-            sampled_df,
-            np.concatenate([part[0] for part in provenance_parts]),
-            np.concatenate([part[1] for part in provenance_parts]),
-        )  # Keep file identity and sampled row order aligned.
-    return sampled_df  # Return the deterministic combined ratio sample
+    return synthetic_inputs.sample_combined_files_by_ratio(
+        files_list,
+        original_sample_count,
+        ratio,
+        config,
+        return_provenance,
+        full_population,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        process_single_file=process_single_file,
+        verbose_output=verbose_output,
+    )
 
 
 def build_tsne_output_directory(original_file_path, augmented_file_path):
@@ -4433,44 +3215,13 @@ def build_tsne_output_directory(original_file_path, augmented_file_path):
     :return: Path object for t-SNE output directory
     """
 
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Building t-SNE output directory for:"
-            f" {BackgroundColors.CYAN}{original_file_path}{Style.RESET_ALL}"
-        )  # Output verbose message for directory creation
-
-        original_path = Path(original_file_path)  # Create Path object for original file
-        augmented_path = Path(augmented_file_path)  # Create Path object for augmented file
-
-        datasets_keyword = "Datasets"  # Standard directory name in project structure
-        relative_parts = []  # List to accumulate relative path components
-        found_datasets = False  # Flag to track if Datasets directory was found
-
-        for part in original_path.parts:  # Iterate through path components
-            if found_datasets and part != original_path.name:  # After Datasets, before filename
-                relative_parts.append(part)  # Add intermediate directories to relative path
-            if part == datasets_keyword:  # Found the Datasets directory
-                found_datasets = True  # Set flag to start collecting relative parts
-
-        augmented_parent = augmented_path.parent  # Get parent directory of augmented file
-        tsne_base = augmented_parent / "tsne_plots"  # Base directory for all t-SNE plots
-
-        if relative_parts:  # If nested structure exists
-            tsne_dir = tsne_base / Path(*relative_parts) / original_path.stem  # Preserve nested path
-        else:  # Flat structure
-            tsne_dir = tsne_base / original_path.stem  # Use filename stem only
-
-        os.makedirs(tsne_dir, exist_ok=True)  # Create directory structure if it doesn't exist
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Created t-SNE directory: {BackgroundColors.CYAN}{tsne_dir}{Style.RESET_ALL}"
-        )  # Output confirmation message
-
-        return tsne_dir  # Return the output directory path
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return feature_visualization.build_tsne_output_directory(
+        original_file_path,
+        augmented_file_path,
+        BackgroundColors=BackgroundColors,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def combine_and_label_augmentation_data(original_df, augmented_df=None, label_col=None):
@@ -4483,38 +3234,14 @@ def combine_and_label_augmentation_data(original_df, augmented_df=None, label_co
     :return: Combined DataFrame with composite labels for visualization
     """
 
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Combining and labeling data for t-SNE visualization...{Style.RESET_ALL}"
-        )  # Output verbose message for data combination
-
-        if label_col is None:  # No label column specified
-            label_col = original_df.columns[-1]  # Use last column as label
-
-        df_orig = original_df.copy()  # Copy original DataFrame to avoid modifying input
-
-        if label_col in df_orig.columns:  # If label column exists
-            df_orig['tsne_label'] = df_orig[label_col].astype(str) + "_original"  # Create composite label
-        else:  # No label column found
-            df_orig['tsne_label'] = "original"  # Use simple source label
-
-        if augmented_df is not None:  # If augmented data provided
-            df_aug = augmented_df.copy()  # Copy augmented DataFrame to avoid modifying input
-
-            if label_col in df_aug.columns:  # If label column exists
-                df_aug['tsne_label'] = df_aug[label_col].astype(str) + "_augmented"  # Create composite label
-            else:  # No label column found
-                df_aug['tsne_label'] = "augmented"  # Use simple source label
-
-            combined_df = pd.concat([df_orig, df_aug], ignore_index=True)  # Concatenate DataFrames
-        else:  # Original only
-            combined_df = df_orig  # Use original DataFrame only
-
-        return combined_df  # Return combined DataFrame with composite labels
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return feature_visualization.combine_and_label_augmentation_data(
+        original_df,
+        augmented_df,
+        label_col,
+        BackgroundColors=BackgroundColors,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def prepare_numeric_features_for_tsne(df, exclude_col='tsne_label'):
@@ -4526,52 +3253,14 @@ def prepare_numeric_features_for_tsne(df, exclude_col='tsne_label'):
     :return: Tuple (numeric_array, labels_array, success_flag)
     """
 
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Preparing numeric features for t-SNE...{Style.RESET_ALL}"
-        )  # Output verbose message for feature preparation
-
-        if exclude_col in df.columns:  # If label column exists
-            labels = df[exclude_col].values  # Extract labels as numpy array
-            df_work = df.drop(columns=[exclude_col])  # Remove label column for numeric extraction
-        else:  # No label column
-            labels = np.array(['unknown'] * len(df))  # Create default labels
-            df_work = df.copy()  # Use full DataFrame
-
-        numeric_df = df_work.select_dtypes(include=np.number)  # Select only numeric columns
-
-        if numeric_df.empty:  # No numeric columns found
-            print(
-                f"{BackgroundColors.YELLOW}Warning: No numeric features found for t-SNE generation.{Style.RESET_ALL}"
-            )  # Print warning message
-            return (None, None, False)  # Return failure tuple
-
-        numeric_df = numeric_df.replace([np.inf, -np.inf], np.nan)  # Replace infinities with NaN
-        numeric_df = numeric_df.fillna(numeric_df.median())  # Fill NaN with column median
-        numeric_df = numeric_df.fillna(0)  # Fill remaining NaN with zero
-
-        if numeric_df.shape[0] == 0 or numeric_df.shape[1] == 0:  # Empty result after cleaning
-            print(
-                f"{BackgroundColors.YELLOW}Warning: No valid numeric data remaining after cleaning.{Style.RESET_ALL}"
-            )  # Print warning message
-            return (None, None, False)  # Return failure tuple
-
-        X = numeric_df.values  # Extract values as numpy array
-
-        try:  # Attempt feature scaling
-            scaler = StandardScaler()  # Initialize standard scaler
-            X_scaled = scaler.fit_transform(X)  # Scale features to zero mean and unit variance
-        except Exception as e:  # Scaling failed
-            print(
-                f"{BackgroundColors.YELLOW}Warning: Feature scaling failed: {e}. Using unscaled data.{Style.RESET_ALL}"
-            )  # Print warning message
-            X_scaled = X  # Use unscaled data as fallback
-
-        return (X_scaled, labels, True)  # Return scaled features, labels, and success flag
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return feature_visualization.prepare_numeric_features_for_tsne(
+        df,
+        exclude_col,
+        BackgroundColors=BackgroundColors,
+        StandardScaler=StandardScaler,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def compute_and_save_tsne_plot(X_scaled, labels, output_path, title, perplexity=30, random_state=42):
@@ -4701,64 +3390,7 @@ def aggregate_feature_usage(results_df, top_n=None):
     :return: DataFrame indexed by feature with columns per model and a `total` column, limited to top-N features
     """
 
-    try:
-        if results_df is None or results_df.empty:  # Validate input presence
-            raise ValueError("results_df is empty or None")  # Signal caller about empty input
-
-        cfg_top_n = CONFIG.get("stacking", {}).get("top_n_features_heatmap", 15)  # Read default from config
-        n = top_n if top_n is not None else cfg_top_n  # Determine effective top-N
-        n = int(n)  # Ensure integer type for downstream logic
-
-        counts: dict[Any, Any] = {}  # Dictionary to accumulate counts per model per feature
-
-        for _, row in results_df.iterrows():  # Iterate rows to parse feature lists
-            raw = row.get("features_list", None)  # Extract raw features_list value
-            model_name = row.get("model", "AllModels")  # Extract model identifier or fallback
-
-            if pd.isna(raw) or raw is None:  # Skip empty feature lists
-                continue  # Nothing to count for this row
-
-            features = []  # Prepare list of parsed feature names
-
-            if isinstance(raw, str) and raw.strip().startswith("["):  # JSON-array string
-                try:
-                    features = json.loads(raw)  # Parse JSON list into Python list
-                except Exception:
-                    features = [f.strip() for f in raw.strip().strip('[]').split(",") if f.strip()]  # Fallback split
-            elif isinstance(raw, str):
-                features = [f.strip() for f in raw.split(",") if f.strip()]  # Comma-separated string parsing
-            elif isinstance(raw, (list, tuple)):  # Already a list/tuple
-                features = list(raw)  # Normalize to list
-            else:
-                features = [str(raw)]  # Convert unexpected types to single-item list
-
-            for feat in features:  # Count each feature occurrence
-                if feat == "":  # Skip empty strings
-                    continue  # Ignore empty tokens
-                counts.setdefault(feat, {}).setdefault(model_name, 0)  # Ensure nested dict entry exists
-                counts[feat][model_name] += 1  # Increment count for this feature-model pair
-
-        if not counts:  # If still empty after processing
-            return pd.DataFrame()  # Return empty DataFrame to caller
-
-        feature_index = sorted(list(counts.keys()))  # Sorted feature list for deterministic ordering
-        model_names = sorted({m for feat in counts.values() for m in feat.keys()})  # Sorted model list
-
-        matrix = []  # Rows for building DataFrame
-        for feat in feature_index:  # Build each row of counts
-            row_vals = [counts[feat].get(m, 0) for m in model_names]  # Get counts per model with zero fill
-            matrix.append(row_vals)  # Append the row values
-
-        df_counts = pd.DataFrame(
-            matrix, index=pd.Index(feature_index), columns=pd.Index(model_names)
-        )  # Build counts DataFrame
-        df_counts["total"] = df_counts.sum(axis=1)  # Compute total occurrences across models
-        df_counts = df_counts.sort_values("total", ascending=False)  # Sort by total descending for top-N selection
-
-        top_n_effective = min(n, len(df_counts))  # Cap top-N to available features
-        return df_counts.head(top_n_effective)  # Return top-N slice
-    except Exception:
-        raise  # Propagate exceptions to caller (no silent failures)
+    return feature_visualization.aggregate_feature_usage(results_df, top_n, CONFIG=CONFIG)
 
 
 def export_top_features_csv(feature_counts_df, csv_path, dataset_file=None):
@@ -4770,20 +3402,14 @@ def export_top_features_csv(feature_counts_df, csv_path, dataset_file=None):
     :return: Path to saved CSV file
     """
 
-    try:
-        if feature_counts_df is None or feature_counts_df.empty:  # Validate presence
-            feature_counts_df = pd.DataFrame()  # Create empty DataFrame for consistent output
-
-        out_path = Path(csv_path)  # Normalize to Path object
-        out_path.parent.mkdir(parents=True, exist_ok=True)  # Ensure parent directory exists
-        if dataset_file is None:
-            raise RuntimeError("dataset_file must be provided to safely resolve stacking results directory")
-        base = get_stacking_output_dir(dataset_file, CONFIG)
-        validate_output_path(base, str(out_path))
-        feature_counts_df.to_csv(str(out_path), index=True)  # Write DataFrame to CSV including index (feature names)
-        return str(out_path)  # Return string path to caller
-    except Exception:
-        raise  # Propagate exceptions
+    return feature_visualization.export_top_features_csv(
+        feature_counts_df,
+        csv_path,
+        dataset_file,
+        CONFIG=CONFIG,
+        get_stacking_output_dir=get_stacking_output_dir,
+        validate_output_path=validate_output_path,
+    )
 
 
 def generate_feature_usage_heatmap(feature_counts_df, output_path, dataset_file=None):
@@ -4795,45 +3421,15 @@ def generate_feature_usage_heatmap(feature_counts_df, output_path, dataset_file=
     :return: Path to saved PNG file
     """
 
-    try:
-        if feature_counts_df is None or feature_counts_df.empty:  # If no data, create a minimal empty heatmap
-            fig, ax = plt.subplots(figsize=(6, 2))  # Create small figure for empty state
-            ax.text(0.5, 0.5, "No features available", ha="center", va="center")  # Informative message
-            ax.set_axis_off()  # Hide axes for empty message
-            out_png = str(Path(output_path))  # Compute output path
-            Path(out_png).parent.mkdir(parents=True, exist_ok=True)  # Ensure directory exists
-            if dataset_file is None:
-                raise RuntimeError("dataset_file must be provided to safely resolve stacking results directory")
-            base = get_stacking_output_dir(dataset_file, CONFIG)
-            validate_output_path(base, out_png)
-            ensure_figure_min_4k_and_save(fig=fig, path=out_png, bbox_inches="tight")  # Save PNG to disk
-            plt.close(fig)  # Close the figure to free memory
-            return out_png  # Return path to generated PNG
-
-        data = feature_counts_df.drop(
-            columns=[c for c in feature_counts_df.columns if c == "total"], errors="ignore"
-        )  # Drop total for heatmap columns
-        data = data.astype(int)  # Ensure integer type for plotting annotations
-
-        n_rows = data.shape[0]  # Number of features (rows)
-        n_cols = data.shape[1]  # Number of models (columns)
-        height = max(2, 0.4 * n_rows)  # Heuristic height for readability
-        width = max(4, 0.8 * n_cols)  # Heuristic width for readability
-
-        fig, ax = plt.subplots(figsize=(width, height))  # Create figure with computed size
-        sns.heatmap(data, annot=True, fmt="d", cmap="YlGnBu", cbar=True, ax=ax)  # Draw annotated heatmap
-        ax.set_ylabel("")  # Keep y-axis label minimal
-        ax.set_xlabel("")  # Keep x-axis label minimal
-        plt.yticks(rotation=0)  # Ensure feature labels horizontal for readability
-        plt.xticks(rotation=45, ha="right")  # Rotate column labels for space
-        out_png = str(Path(output_path))  # Normalize output path to string
-        Path(out_png).parent.mkdir(parents=True, exist_ok=True)  # Ensure parent directory exists
-        plt.tight_layout()  # Tighten layout before saving
-        ensure_figure_min_4k_and_save(fig=fig, path=out_png, dpi=300)  # Save figure to PNG with good resolution
-        plt.close(fig)  # Close the figure to release resources
-        return out_png  # Return saved PNG path
-    except Exception:
-        raise  # Propagate exceptions to caller
+    return feature_visualization.generate_feature_usage_heatmap(
+        feature_counts_df,
+        output_path,
+        dataset_file,
+        CONFIG=CONFIG,
+        ensure_figure_min_4k_and_save=ensure_figure_min_4k_and_save,
+        get_stacking_output_dir=get_stacking_output_dir,
+        validate_output_path=validate_output_path,
+    )
 
 
 def save_augmentation_comparison_results(file_path, comparison_results, config=None):
@@ -4971,21 +3567,14 @@ def load_arff_with_scipy(input_path: str, config=None) -> pd.DataFrame:
     :return: pandas DataFrame loaded from the ARFF file.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading ARFF file with scipy:"
-            f" {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        return dataset_readers.read_scipy_arff(input_path, scipy_arff.loadarff, pd.DataFrame)
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.load_arff_with_scipy(
+        input_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def load_arff_with_liac(input_path: str, config=None) -> pd.DataFrame:
@@ -4997,21 +3586,14 @@ def load_arff_with_liac(input_path: str, config=None) -> pd.DataFrame:
     :return: pandas DataFrame loaded from the ARFF file.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading ARFF file with liac-arff:"
-            f" {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        return dataset_readers.read_liac_arff(input_path, arff.load, pd.DataFrame, pd.Index)
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.load_arff_with_liac(
+        input_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def load_arff_file(input_path: str, config=None) -> pd.DataFrame:
@@ -5023,29 +3605,16 @@ def load_arff_file(input_path: str, config=None) -> pd.DataFrame:
     :return: pandas DataFrame loaded from the ARFF file.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        try:  # Attempt to load using scipy
-            return load_arff_with_scipy(input_path, config=config)  # Return DataFrame from scipy loader
-        except Exception as e:  # If scipy fails, warn and try liac-arff
-            verbose_output(
-                f"{BackgroundColors.YELLOW}Warning: Failed to load ARFF with scipy ({e}). Trying"
-                f" liac-arff...{Style.RESET_ALL}",
-                config=config,
-            )  # Output fallback warning message
-
-            try:  # Attempt to load using liac-arff
-                return load_arff_with_liac(input_path, config=config)  # Return DataFrame from liac loader
-            except Exception as e2:  # If both loaders fail
-                raise RuntimeError(
-                    f"Failed to load ARFF file with both scipy and liac-arff: {e2}"
-                )  # Raise combined error
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.load_arff_file(
+        input_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        load_arff_with_liac=load_arff_with_liac,
+        load_arff_with_scipy=load_arff_with_scipy,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def load_parquet_file(input_path: str, config=None) -> pd.DataFrame:
@@ -5057,20 +3626,14 @@ def load_parquet_file(input_path: str, config=None) -> pd.DataFrame:
     :return: pandas DataFrame loaded from the Parquet file.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading Parquet file: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        return pd.read_parquet(input_path)  # Load and return the Parquet file as a DataFrame
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.load_parquet_file(
+        input_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def load_txt_file(input_path: str, config=None) -> pd.DataFrame:
@@ -5082,23 +3645,14 @@ def load_txt_file(input_path: str, config=None) -> pd.DataFrame:
     :return: pandas DataFrame containing the loaded dataset.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading TXT file: {BackgroundColors.CYAN}{input_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
-        df = pd.read_csv(input_path, sep="\t", low_memory=low_memory)  # Load TXT file using tab separator
-
-        return df  # Return the DataFrame
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.load_txt_file(
+        input_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def dispatch_format_loader(file_path: str, file_format: str, config=None) -> pd.DataFrame:
@@ -5111,32 +3665,16 @@ def dispatch_format_loader(file_path: str, file_format: str, config=None) -> pd.
     :return: pandas DataFrame loaded from the file.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        supported_formats = {"arff", "csv", "parquet", "txt"}  # Set of supported file formats
-        if file_format not in supported_formats:  # If the format is not supported
-            raise ValueError(
-                f"Unsupported file format: '{file_format}'. Supported: {sorted(supported_formats)}"
-            )  # Raise error for unsupported format
-
-        low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
-
-        if file_format == "arff":  # If the file format is ARFF
-            return load_arff_file(file_path, config=config)  # Load and return ARFF file
-        elif file_format == "csv":  # If the file format is CSV
-            df = pd.read_csv(file_path, low_memory=low_memory)  # Load CSV file with configured memory mode
-            return df  # Return the loaded CSV DataFrame
-        elif file_format == "parquet":  # If the file format is Parquet
-            return load_parquet_file(file_path, config=config)  # Load and return Parquet file
-        elif file_format == "txt":  # If the file format is TXT
-            return load_txt_file(file_path, config=config)  # Load and return TXT file
-        return pd.DataFrame()  # Return empty DataFrame to satisfy return contract
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.dispatch_format_loader(
+        file_path,
+        file_format,
+        config,
+        CONFIG=CONFIG,
+        load_arff_file=load_arff_file,
+        load_parquet_file=load_parquet_file,
+        load_txt_file=load_txt_file,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def load_augmented_dataset(file_path: str, config=None) -> Optional[pd.DataFrame]:
@@ -5149,43 +3687,16 @@ def load_augmented_dataset(file_path: str, config=None) -> Optional[pd.DataFrame
     :return: DataFrame or None if file not found or invalid.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"\n{BackgroundColors.GREEN}Loading augmented dataset from:"
-            f" {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the loading augmented dataset message
-
-        if not verify_filepath_exists(file_path):  # If the augmented dataset file does not exist
-            print(f"{BackgroundColors.RED}Augmented dataset file not found: {file_path}{Style.RESET_ALL}")
-            return None  # Return None
-
-        file_format = config.get("stacking", {}).get(
-            "augmentation_file_format", "csv"
-        )  # Read configured augmentation file format
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading augmented dataset with format:"
-            f" {BackgroundColors.CYAN}{file_format}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the selected format message
-
-        df = dispatch_format_loader(file_path, file_format, config=config)  # Dispatch to the appropriate loader
-
-        df = dataset_readers.validate_tabular_columns(
-            df, f"{BackgroundColors.RED}Augmented dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}"
-        )
-        if df is None:
-            return None
-
-        return df  # Return the loaded DataFrame
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return input_formats.load_augmented_dataset(
+        file_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        dispatch_format_loader=dispatch_format_loader,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+        verify_filepath_exists=verify_filepath_exists,
+    )
 
 
 def load_dataset(file_path: str, config=None) -> Optional[pd.DataFrame]:
@@ -5198,42 +3709,16 @@ def load_dataset(file_path: str, config=None) -> Optional[pd.DataFrame]:
     :return: DataFrame
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading dataset from: {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the loading dataset message
-
-        if not verify_filepath_exists(file_path):  # If the dataset file does not exist
-            print(f"{BackgroundColors.RED}Dataset file not found: {file_path}{Style.RESET_ALL}")
-            return None  # Return None
-
-        file_format = config.get("stacking", {}).get(
-            "dataset_file_format", "csv"
-        )  # Read configured dataset file format
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loading dataset with format:"
-            f" {BackgroundColors.CYAN}{file_format}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the selected format message
-
-        df = dispatch_format_loader(file_path, file_format, config=config)  # Dispatch to the appropriate loader
-
-        df = dataset_readers.validate_tabular_columns(
-            df, f"{BackgroundColors.RED}Dataset must have at least 1 feature and 1 target.{Style.RESET_ALL}"
-        )
-        if df is None:
-            return None
-
-        return df  # Return the loaded DataFrame
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return input_formats.load_dataset(
+        file_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        dispatch_format_loader=dispatch_format_loader,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+        verify_filepath_exists=verify_filepath_exists,
+    )
 
 
 def sanitize_feature_name(name: str) -> str:
@@ -5244,19 +3729,9 @@ def sanitize_feature_name(name: str) -> str:
     :return: Normalized lowercase feature name string suitable for comparison only.
     """
 
-    try:
-        if not isinstance(name, str):  # Verify the input is a string before processing
-            name = str(name)  # Convert non-string input to string for safe normalization
-        name = re.sub(
-            r"[\u200b\u200c\u200d\ufeff\u00a0\u2060\u2028\u2029]", "", name
-        )  # Remove invisible and zero-width unicode characters
-        name = name.strip()  # Strip leading and trailing whitespace from the name
-        name = re.sub(r" +", " ", name)  # Collapse multiple consecutive spaces into a single space
-        return name.lower()  # Return lowercase form for case-insensitive comparison only
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return feature_matrix_preparation.sanitize_feature_name(
+        name, send_exception_via_telegram=send_exception_via_telegram
+    )
 
 
 def sanitize_feature_names(columns):
@@ -5373,55 +3848,15 @@ def filter_matching_hyperparams(df: pd.DataFrame, csv_path: str, config: dict) -
     :return: Filtered DataFrame of matching rows, or empty DataFrame if no match found.
     """
 
-    try:
-        if "dataset_path" not in df.columns:  # Combined-files matching requires an explicit dataset directory identity.
-            return pd.DataFrame()  # Return no matches when the artifact cannot identify its dataset path.
-
-        repository_root = (
-            Path(__file__).resolve().parent
-        )  # Resolve relative artifact paths from the repository root used by the application.
-        runtime_path = Path(
-            str(csv_path).strip()
-        ).expanduser()  # Normalize the representative runtime path without changing the raw input.
-        if not runtime_path.is_absolute():  # Resolve relative runtime inputs using the same repository-root convention.
-            runtime_path = (
-                repository_root / runtime_path
-            )  # Build the complete runtime path before directory normalization.
-        normalized_runtime_path = os.path.normcase(
-            str(resolve_dataset_root_path(str(runtime_path)))
-        )  # Normalize the representative file to its complete dataset-directory path.
-
-        normalized_artifact_paths: list[str | None] = (
-            []
-        )  # Store comparison-only paths without modifying the dataframe's raw dataset_path values.
-        for raw_dataset_path in df["dataset_path"]:  # Normalize each artifact dataset directory deterministically.
-            if pd.isna(raw_dataset_path) or not str(raw_dataset_path).strip():  # Ignore missing dataset identities.
-                normalized_artifact_paths.append(None)  # Preserve row alignment for non-matching missing values.
-                continue  # Continue with the next artifact row.
-            artifact_path = Path(
-                str(raw_dataset_path).strip()
-            ).expanduser()  # Normalize user-home syntax and redundant path text.
-            if not artifact_path.is_absolute():  # Resolve relative artifact paths from the verified repository root.
-                artifact_path = repository_root / artifact_path  # Build the complete artifact dataset path.
-            normalized_artifact_paths.append(
-                os.path.normcase(str(resolve_dataset_root_path(str(artifact_path))))
-            )  # Normalize directory intent, dot components, and trailing separators.
-
-        normalized_dataset_paths = pd.Series(
-            normalized_artifact_paths, index=df.index, dtype="object"
-        )  # Align comparison-only normalized paths with the original rows.
-        path_match = cast(
-            pd.DataFrame, df.loc[normalized_dataset_paths == normalized_runtime_path, :]
-        )  # Compare complete normalized dataset paths for equality.
-        verbose_output(
-            f"[DEBUG] filter_matching_hyperparams: matched {len(path_match)} row(s) by normalized dataset_path",
-            config=config,
-        )  # Log the deterministic combined-files match count.
-        return path_match  # Return only exact normalized dataset-path matches.
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_hyperparameters.filter_matching_hyperparams(
+        df,
+        csv_path,
+        config,
+        entrypoint_path=__file__,
+        resolve_dataset_root_path=resolve_dataset_root_path,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def extract_hyperparameter_optimization_results(csv_path, config=None):
@@ -5440,100 +3875,17 @@ def extract_hyperparameter_optimization_results(csv_path, config=None):
     :return: Dictionary mapping model names to their best hyperparameters, or None if not found.
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-        config.setdefault("stacking", {})[
-            "hyperparameter_optimization_runtime_s_by_model"
-        ] = {}  # Reset HP timings for this dataset context.
-        stack_cfg = config.get("stacking", {})
-        policy = stack_cfg.get("hpo_artifact_policy", HPO_DEFAULT_POLICY)
-        if policy not in HPO_POLICIES:
-            raise ValueError("stacking.hpo_artifact_policy must be exact_or_single, exact or legacy_single")
-        if policy in HPO_SCOPED_POLICIES:
-            # The unscoped API cannot select a modern row without actual features and split.
-            if stack_cfg.get("combined_files_evaluation", True) and read_hpo_rows(csv_path, config):
-                print(
-                    "HPO: per-file optimized parameters are unavailable for combined-scope stacking; skipping optimized"
-                    " mode"
-                )
-            return None
-        if stack_cfg.get("combined_files_evaluation", True):
-            print("Legacy HPO: combined scope cannot be proven; skipping optimized mode")
-            return None
-        hyperparams_path, matching_rows, source_method = read_legacy_rows(csv_path, config, filter_matching_hyperparams)
-        if not matching_rows:
-            return None
-        print(
-            f"WARNING: explicitly opted-in legacy HPO from {hyperparams_path}; source={source_method}; ordered"
-            " features, split and provenance are unverified"
-        )
-        base_filename = os.path.basename(csv_path)
-
-        results = {}  # Initialize dictionary to hold parsed results per model
-        for row in matching_rows:  # Iterate over each matching legacy row
-            try:  # Try to parse each row
-                model = row.get("model") or row.get("Model")  # Try common column names for model identifier
-                if not model:  # If model identifier is missing
-                    continue  # Skip invalid rows
-
-                best_params_raw = (
-                    row.get("best_params") or row.get("best_params_json") or row.get("best_params_str")
-                )  # Try common column names for best_params
-                best_params = None  # Default if parsing fails or value missing
-                if (
-                    isinstance(best_params_raw, str) and best_params_raw.strip()
-                ):  # If best_params_raw is a non-empty string
-                    try:  # Try to parse best_params as JSON first
-                        best_params = json.loads(best_params_raw)  # Parse JSON string if possible
-                    except Exception:  # If JSON parsing fails, try ast.literal_eval as a fallback
-                        try:  # Try to parse using ast.literal_eval
-                            best_params = ast.literal_eval(best_params_raw)  # Safely evaluate string to Python literal
-                        except Exception:  # If both parsing attempts fail
-                            best_params = None  # Leave as None if parsing fails
-
-                optimization_runtime_seconds = selected_row_runtime_seconds(
-                    pd.Series(row), ["elapsed_time_s"]
-                )  # Resolve HP optimization timing from the same matched row.
-                if optimization_runtime_seconds is None:  # Warn when the matched HP row has no trusted timing field.
-                    print(
-                        f"{BackgroundColors.YELLOW}Warning: Hyperparameter optimization time unavailable for"
-                        f" {BackgroundColors.CYAN}{model}{BackgroundColors.YELLOW} in"
-                        f" {BackgroundColors.CYAN}{hyperparams_path}{BackgroundColors.YELLOW}; leaving stacking timing"
-                        f" empty.{Style.RESET_ALL}"
-                    )  # Report unavailable HP timing without fabricating a value.
-                else:  # Persist exact matched-row HP timing for result construction.
-                    store_runtime_phase_value(
-                        config,
-                        "hyperparameter_optimization_runtime_s_by_model",
-                        str(model),
-                        optimization_runtime_seconds,
-                    )  # Store HP timing under artifact model name.
-
-                results[str(model)] = {
-                    "best_params": best_params,
-                    "elapsed_time_s": optimization_runtime_seconds,
-                    "source_feature_set": source_method,
-                    "source_row_sha256": (
-                        hashlib.sha256(json.dumps(row, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-                    ),
-                    "experiment_id": None,
-                    "source_artifact": str(hyperparams_path),
-                }
-            except Exception:  # Catch any unexpected errors during row parsing
-                continue  # Skip problematic rows silently
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Loaded {BackgroundColors.CYAN}{len(results)}{BackgroundColors.GREEN}"
-            f" hyperparameter optimization results for {BackgroundColors.CYAN}{base_filename}{BackgroundColors.GREEN}"
-            f" from: {BackgroundColors.CYAN}{hyperparams_path}{Style.RESET_ALL}",
-            config=config,
-        )
-        return results  # Return the normalized results mapping
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_hyperparameters.extract_hyperparameter_optimization_results(
+        csv_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        filter_matching_hyperparams=filter_matching_hyperparams,
+        selected_row_runtime_seconds=selected_row_runtime_seconds,
+        send_exception_via_telegram=send_exception_via_telegram,
+        store_runtime_phase_value=store_runtime_phase_value,
+        verbose_output=verbose_output,
+    )
 
 
 def normalize(name):
@@ -5568,92 +3920,16 @@ def apply_hyperparameters_to_models(hyperparams_map, models_map, config=None):
     :return: Updated models_map with applied hyperparameters where possible
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Starting to apply hyperparameters to models...{Style.RESET_ALL}", config=config
-        )  # Inform user that application is starting
-
-        if not hyperparams_map:  # Nothing to apply
-            return models_map  # Return models unchanged
-
-        hp_keys = list(hyperparams_map.keys())  # List of provided model names
-        hp_normalized = {k: normalize(k) for k in hp_keys}  # Normalized lookup for matching
-
-        for model_name, model in models_map.items():  # Iterate over each instantiated model
-            try:  # Try to match hyperparameters to this model
-                params = None  # Default if not found
-
-                if model_name in hyperparams_map:  # Attempt exact match
-                    params = hyperparams_map[model_name]  # Exact match found
-                else:  # Try case-insensitive and normalized matches
-                    lower_matches = [k for k in hp_keys if k.lower() == model_name.lower()]  # Case-insensitive match
-                    if lower_matches:  # If case-insensitive match found
-                        params = hyperparams_map[lower_matches[0]]  # Use the matched parameters
-                    else:  # Try normalized match
-                        norm = normalize(model_name)  # Compute normalized name
-                        norm_matches = [k for k, nk in hp_normalized.items() if nk == norm]  # Normalized match
-                        if norm_matches:  # If normalized match found
-                            params = hyperparams_map[norm_matches[0]]  # Use the matched parameters
-
-                if params is None:  # No parameters for this model
-                    continue  # Skip to next model
-
-                if isinstance(params, str):  # Parameters stored as string
-                    try:  # Try JSON decode
-                        params = json.loads(params)  # Parse JSON if possible
-                    except Exception:  # Fallback to literal evaluation
-                        try:  # Try to parse using ast.literal_eval
-                            params = ast.literal_eval(params)  # Safely evaluate string to Python literal
-                        except Exception:  # If both parsing attempts fail
-                            params = None  # Leave as None if parsing fails
-
-                if not isinstance(params, dict):  # Ensure parameters are valid dictionary
-                    verbose_output(
-                        f"{BackgroundColors.YELLOW}Warning: Parsed hyperparameters for"
-                        f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} are not a dict."
-                        f" Skipping.{Style.RESET_ALL}",
-                        config=config,
-                    )
-                    continue  # Skip invalid parameter entries
-
-                try:  # Try applying parameters
-                    guarded_n_jobs = config.get("evaluation", {}).get(
-                        "n_jobs", 1
-                    )  # Read the currently effective n_jobs to preserve any resource guard overrides
-                    if (
-                        guarded_n_jobs == 1 and "n_jobs" in params
-                    ):  # Prevent hyperparameter CSV from overriding the resource guard n_jobs=1 setting
-                        params = {
-                            k: v for k, v in params.items() if k != "n_jobs"
-                        }  # Strip n_jobs from params to preserve the RAM-based safety limit
-                        verbose_output(
-                            f"{BackgroundColors.YELLOW}[RESOURCE GUARD] Stripped n_jobs from hyperparameters for"
-                            f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} to preserve n_jobs=1 safety"
-                            f" limit.{Style.RESET_ALL}",
-                            config=config,
-                        )  # Inform operator that n_jobs was removed from hyperparameters for OOM safety
-                    model.set_params(**params)  # Apply parameters to estimator
-                    verbose_output(
-                        f"{BackgroundColors.GREEN}Applied hyperparameters to"
-                        f" {BackgroundColors.CYAN}{model_name}{Style.RESET_ALL}",
-                        config=config,
-                    )  # Inform success
-                except Exception as e:  # If applying fails
-                    print(
-                        f"{BackgroundColors.YELLOW}Failed to apply hyperparameters to"
-                        f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}"
-                    )  # Warn user
-            except Exception:  # Catch any unexpected errors for this model
-                continue  # Skip problematic entries silently
-
-        return models_map  # Return updated model mapping
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_hyperparameters.apply_hyperparameters_to_models(
+        hyperparams_map,
+        models_map,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        normalize=normalize,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def resolve_hyperparameters_for_model(model_name: str, hyperparams_map: dict) -> Optional[dict]:
@@ -5665,40 +3941,9 @@ def resolve_hyperparameters_for_model(model_name: str, hyperparams_map: dict) ->
     :return: Parameter dictionary for the classifier, or None when unavailable.
     """
 
-    if not hyperparams_map:  # Return no optimized parameters when the artifact mapping is empty.
-        return None  # Return no optimized parameters.
-
-    params = hyperparams_map.get(model_name, None)  # Prefer exact classifier-name matches from the artifact.
-    if params is None:  # Try case-insensitive matching when an exact key is unavailable.
-        lower_matches = [
-            key for key in hyperparams_map.keys() if str(key).lower() == model_name.lower()
-        ]  # Build case-insensitive candidate keys.
-        params = (
-            hyperparams_map[lower_matches[0]] if lower_matches else None
-        )  # Use the first case-insensitive match when present.
-
-    if params is None:  # Try normalized matching when case-insensitive matching is unavailable.
-        normalized_model_name = normalize(model_name)  # Normalize the configured classifier name.
-        normalized_matches = [
-            key for key in hyperparams_map.keys() if normalize(key) == normalized_model_name
-        ]  # Build normalized candidate keys.
-        params = (
-            hyperparams_map[normalized_matches[0]] if normalized_matches else None
-        )  # Use the first normalized match when present.
-
-    if isinstance(params, str):  # Decode serialized parameter dictionaries from CSV artifacts.
-        try:  # Prefer JSON for exported artifact payloads.
-            params = json.loads(params)  # Decode JSON parameters.
-        except Exception:  # Fall back to Python literal parsing for legacy payloads.
-            try:  # Parse legacy literal dictionaries safely.
-                params = ast.literal_eval(params)  # Decode Python-literal parameters.
-            except Exception:  # Treat undecodable payloads as unavailable.
-                params = None  # Normalize invalid serialized parameters.
-
-    if not isinstance(params, dict):  # Reject missing or invalid parameter payloads.
-        return None  # Return no optimized parameters for this classifier.
-
-    return dict(params)  # Return a defensive copy of the optimized parameters.
+    return classifier_hyperparameters.resolve_hyperparameters_for_model(
+        model_name, hyperparams_map, normalize=normalize
+    )
 
 
 def build_optimized_hyperparameter_models(file_path: str, config: Optional[dict]) -> Tuple[dict, dict]:
@@ -5710,84 +3955,18 @@ def build_optimized_hyperparameter_models(file_path: str, config: Optional[dict]
     :return: Tuple of optimized model mapping and applied parameter mapping.
     """
 
-    if config is None:  # Use global configuration when no configuration is provided.
-        config = CONFIG  # Assign the global configuration reference.
-
-    optimized_models: dict[str, Any] = {}  # Accumulate classifiers with valid optimized parameters.
-    config.setdefault("stacking", {})["legacy_hpo_sources"] = {}
-    optimized_params: dict[str, dict] = {}  # Accumulate applied parameter dictionaries by classifier.
-    active_models = get_models(config=config)  # Resolve enabled classifiers through the existing filtering logic.
-    hp_results_raw = extract_hyperparameter_optimization_results(
-        file_path, config=config
-    )  # Load matching hyperparameter artifact rows for this context.
-
-    if not hp_results_raw:  # Warn when no artifact data exists for the requested optimized branch.
-        print(
-            f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
-            f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no matching artifact rows were"
-            f" found.{Style.RESET_ALL}"
-        )  # Report missing optimized artifact rows.
-        return optimized_models, optimized_params  # Return empty optimized mappings.
-
-    hp_params_map = {
-        key: value.get("best_params") if isinstance(value, dict) else value for key, value in hp_results_raw.items()
-    }  # Extract best parameter payloads by artifact classifier name.
-
-    for model_name, model in active_models.items():  # Iterate active classifiers in configured order.
-        params = resolve_hyperparameters_for_model(
-            model_name, hp_params_map
-        )  # Resolve valid parameters for this exact classifier.
-        if params is None:  # Skip optimized mode for classifiers without valid parameters.
-            print(
-                f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
-                f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: no valid matching optimized-parameter"
-                f" artifact exists for {BackgroundColors.CYAN}{file_path}{Style.RESET_ALL}"
-            )  # Report classifier-specific skip reason.
-            continue  # Continue with the next classifier.
-
-        guarded_n_jobs = config.get("evaluation", {}).get("n_jobs", 1)  # Read the effective n_jobs resource setting.
-        if (
-            guarded_n_jobs == 1 and "n_jobs" in params
-        ):  # Preserve resource guard when optimized artifacts include n_jobs.
-            params = {
-                key: value for key, value in params.items() if key != "n_jobs"
-            }  # Remove n_jobs from optimized parameters.
-            print(
-                f"{BackgroundColors.YELLOW}[RESOURCE GUARD] Stripped n_jobs from optimized hyperparameters for"
-                f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW} to preserve n_jobs=1 safety"
-                f" limit.{Style.RESET_ALL}"
-            )  # Report resource-guard parameter removal.
-        if "random_state" in params:  # Vary only optimized estimators that already expose random_state.
-            params["random_state"] = derive_experiment_run_seed(
-                int(params["random_state"]), get_current_experiment_run(config)
-            )  # Apply the deterministic run-specific seed.
-
-        try:  # Apply the optimized parameters to the classifier instance.
-            model.set_params(**params)  # Apply optimized parameters.
-        except Exception as e:  # Skip this optimized classifier when parameters are incompatible.
-            print(
-                f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
-                f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: parameters could not be applied"
-                f" ({e}).{Style.RESET_ALL}"
-            )  # Report incompatible optimized parameters.
-            continue  # Continue with the next classifier.
-
-        optimized_models[model_name] = model  # Store the optimized classifier instance.
-        optimized_params[model_name] = params  # Store the applied optimized parameters.
-        raw = next((value for key, value in hp_results_raw.items() if normalize(key) == normalize(model_name)), None)
-        if isinstance(raw, dict) and raw.get("source_feature_set"):
-            config["stacking"]["legacy_hpo_sources"][model_name] = {
-                key: value for key, value in raw.items() if key != "best_params"
-            }
-
-    if not optimized_models:  # Warn when every optimized classifier branch was rejected.
-        print(
-            f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
-            f" {BackgroundColors.CYAN}{file_path}{BackgroundColors.YELLOW}: no enabled classifier had valid applicable"
-            f" optimized parameters.{Style.RESET_ALL}"
-        )  # Report that optimized mode is unavailable.
-
-    return optimized_models, optimized_params  # Return only classifiers with verified optimized parameters.
+    return classifier_hyperparameters.build_optimized_hyperparameter_models(
+        file_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        derive_experiment_run_seed=derive_experiment_run_seed,
+        extract_hyperparameter_optimization_results=extract_hyperparameter_optimization_results,
+        get_current_experiment_run=get_current_experiment_run,
+        get_models=get_models,
+        normalize=normalize,
+        resolve_hyperparameters_for_model=resolve_hyperparameters_for_model,
+    )
 
 
 def hpo_compatible_pca(n_components, config=None):
@@ -5821,95 +4000,20 @@ def build_stacking_pca_cache_context(
     :return: JSON-compatible provenance dictionary used for cache identity and validation.
     """
 
-    if not source_files:  # Require exact source-file provenance before cache reuse can be enabled.
-        raise ValueError(
-            "PCA cache provenance requires an ordered non-empty source file list"
-        )  # Reject incomplete dataset provenance.
-    normalized_features = [
-        str(feature) for feature in feature_names
-    ]  # Normalize ordered feature names for deterministic comparison.
-    if len(normalized_features) != int(
-        X_train_scaled.shape[1]
-    ):  # Require feature metadata to describe every PCA input column.
-        raise ValueError(
-            f"PCA cache feature metadata has {len(normalized_features)} names for {X_train_scaled.shape[1]} columns"
-        )  # Reject ambiguous feature order.
-
-    source_metadata = []  # Accumulate ordered source-file filesystem metadata.
-    for source_index, source_file in enumerate(
-        source_files
-    ):  # Preserve source order because combined row order affects the split and fitted PCA state.
-        source_path = (
-            Path(str(source_file)).expanduser().resolve()
-        )  # Resolve one source path without changing its identity.
-        if not source_path.is_file():  # Require every provenance source to exist as a regular file.
-            raise FileNotFoundError(
-                f"PCA cache source file is unavailable: {source_path}"
-            )  # Reject incomplete source provenance.
-        source_stat = source_path.stat()  # Read stable filesystem metadata for compatibility validation.
-        source_metadata.append(
-            {
-                "index": source_index,
-                "path": str(source_path),
-                "size": int(source_stat.st_size),
-                "mtime_ns": int(source_stat.st_mtime_ns),
-            }
-        )  # Store ordered path, size, and nanosecond modification time.
-
-    scaler_state = {  # Capture fitted scaling state without serializing a duplicate scaler artifact.
-        "mean_": getattr(scaler, "mean_", None),  # Store the fitted per-feature means.
-        "scale_": getattr(scaler, "scale_", None),  # Store the fitted per-feature scaling factors.
-        "var_": getattr(scaler, "var_", None),  # Store the fitted per-feature variances.
-        "n_samples_seen_": getattr(scaler, "n_samples_seen_", None),  # Store the scaler fitting sample count.
-    }  # Complete the fitted scaler-state payload.
-    normalized_scaler_state = normalize_metadata_for_json(
-        scaler_state
-    )  # Normalize fitted scaler arrays for deterministic hashing.
-    scaler_state_digest = hashlib.sha256(
-        json.dumps(normalized_scaler_state, sort_keys=True, allow_nan=False).encode("utf-8")
-    ).hexdigest()  # Fingerprint the fitted scaler state used before PCA.
-    expected_pca = hpo_compatible_pca(
-        int(n_components), config
-    )  # Build the exact unfitted PCA configuration expected by this flow.
-    sklearn_module = sys.modules.get("sklearn")  # Resolve the already imported scikit-learn package metadata.
-    dataset_path = str(
-        Path(str(file_path)).expanduser().resolve()
-    )  # Resolve the evaluated dataset identity to an absolute path.
-
-    cache_context = {  # Assemble the complete compatibility identity without creation-time fields.
-        "artifact_type": (
-            "stacking_fitted_pca_transformer"
-        ),  # Identify the artifact as a stacking-fitted PCA transformer.
-        "schema_version": 1,  # Identify the supported metadata schema.
-        "dataset_path": dataset_path,  # Store the resolved stacking dataset identity.
-        "source_files": source_metadata,  # Store ordered source-file provenance.
-        "feature_names": normalized_features,  # Store exact pre-PCA feature order.
-        "feature_count": int(X_train_scaled.shape[1]),  # Store pre-PCA input dimensionality.
-        "n_components": int(n_components),  # Store effective PCA output dimensionality.
-        "train_sample_count": int(X_train_scaled.shape[0]),  # Store the PCA fitting sample count.
-        "test_sample_count": int(X_test_scaled.shape[0]),  # Store the transformed test sample count.
-        "train_dtype": str(np.asarray(X_train_scaled).dtype),  # Store training matrix numeric representation.
-        "test_dtype": str(np.asarray(X_test_scaled).dtype),  # Store testing matrix numeric representation.
-        "scaling_method": (
-            f"{scaler.__class__.__module__}.{scaler.__class__.__name__}"
-        ),  # Store the fitted scaler class identity.
-        "scaler_params": normalize_metadata_for_json(
-            scaler.get_params(deep=False) if hasattr(scaler, "get_params") else {}
-        ),  # Store scaler constructor semantics.
-        "scaler_state_digest": scaler_state_digest,  # Store the fitted scaler-state fingerprint.
-        "split_identity": normalize_metadata_for_json(evaluation_identity),  # Store split and data-variant semantics.
-        "random_state": int(evaluation_identity.get("random_state", 42)),  # Store the split random seed explicitly.
-        "pca_class": f"{PCA.__module__}.{PCA.__name__}",  # Store the expected transformer class identity.
-        "pca_params": normalize_metadata_for_json(
-            expected_pca.get_params(deep=False)
-        ),  # Store exact PCA constructor semantics.
-        "sklearn_version": str(
-            getattr(sklearn_module, "__version__", "unknown")
-        ),  # Store the scikit-learn compatibility version.
-        "numpy_version": str(np.__version__),  # Store the NumPy compatibility version.
-    }  # Complete the deterministic PCA cache context.
-
-    return cache_context  # Return the complete deterministic compatibility context.
+    return pca_artifact_validation.build_stacking_pca_cache_context(
+        file_path,
+        source_files,
+        feature_names,
+        X_train_scaled,
+        X_test_scaled,
+        scaler,
+        n_components,
+        evaluation_identity,
+        config,
+        PCA=PCA,
+        hpo_compatible_pca=hpo_compatible_pca,
+        normalize_metadata_for_json=normalize_metadata_for_json,
+    )
 
 
 def resolve_stacking_pca_artifact_paths(
@@ -5924,71 +4028,16 @@ def resolve_stacking_pca_artifact_paths(
     :return: Dictionary containing stacking, model, metadata, transformer, and legacy paths.
     """
 
-    dataset_root = resolve_dataset_root_path(
-        str(file_path)
-    )  # Resolve the dataset-local root that owns the Stacking directory.
-    dataset_identity = resolve_canonical_dataset_identity(
-        str(dataset_root), True
-    )  # Build the same canonical directory identity used by stacking artifacts.
-    dataset_slug = build_filename_safe_dataset_identity(
-        dataset_identity
-    )  # Generate the existing dataset slug convention.
-    stacking_directory = Path(
-        get_stacking_output_dir(str(file_path), config)
-    ).resolve()  # Resolve the dataset-local Stacking directory.
-    models_directory = (
-        stacking_directory / "Models" / dataset_slug
-    ).resolve()  # Resolve the dataset-specific fitted model directory.
-    cache_identity = hashlib.sha256(
-        json.dumps(cache_context, sort_keys=True, allow_nan=False).encode("utf-8")
-    ).hexdigest()  # Derive a stable identity that separates data variants and split contexts.
-    artifact_slug = (  # Build a short stable PCA feature slug for coexistence across compatible variants.
-        f"{int(cache_context['n_components'])}_components_{cache_identity[:12]}"
+    return pca_artifact_validation.resolve_stacking_pca_artifact_paths(
+        file_path,
+        cache_context,
+        config,
+        build_filename_safe_dataset_identity=build_filename_safe_dataset_identity,
+        get_stacking_output_dir=get_stacking_output_dir,
+        resolve_canonical_dataset_identity=resolve_canonical_dataset_identity,
+        resolve_dataset_root_path=resolve_dataset_root_path,
+        validate_output_path=validate_output_path,
     )
-    artifact_base = (  # Match the existing model, feature-set, and feature-slug delimiter convention.
-        f"PCA Transformer__PCA Components__{artifact_slug}__"
-    )
-    metadata_path = (
-        models_directory / f"{artifact_base}_meta.json"
-    ).resolve()  # Build the companion provenance metadata path.
-    transformer_path = (
-        models_directory / f"{artifact_base}_transformer.joblib"
-    ).resolve()  # Build the fitted PCA transformer joblib path.
-    legacy_path = (
-        dataset_root / "Cache" / f"PCA_{int(cache_context['n_components'])}_components.pkl"
-    ).resolve()  # Resolve the rejected legacy bare pickle path for explicit diagnostics.
-    shared_legacy_path = (
-        dataset_root.parent / "Cache" / f"PCA_{int(cache_context['n_components'])}_components.pkl"
-    ).resolve()  # Resolve the historical parent-shared bare pickle path for rejection diagnostics.
-    legacy_paths = [str(legacy_path)]  # Start with the corrected dataset-local legacy location.
-    if (
-        shared_legacy_path != legacy_path
-    ):  # Avoid duplicate diagnostics when both legacy path forms resolve identically.
-        legacy_paths.append(
-            str(shared_legacy_path)
-        )  # Include the historical shared-parent location without treating it as reusable.
-    validate_output_path(
-        str(stacking_directory), str(models_directory)
-    )  # Verify the model directory remains inside the dataset-local Stacking root.
-    validate_output_path(
-        str(stacking_directory), str(metadata_path)
-    )  # Verify the metadata path remains inside the dataset-local Stacking root.
-    validate_output_path(
-        str(stacking_directory), str(transformer_path)
-    )  # Verify the transformer path remains inside the dataset-local Stacking root.
-
-    artifact_paths = {  # Assemble resolved dataset-local artifact paths and identities.
-        "stacking_directory": str(stacking_directory),  # Store the dataset-specific Stacking directory.
-        "models_directory": str(models_directory),  # Store the dataset-slug model directory.
-        "dataset_slug": dataset_slug,  # Store the existing filename-safe dataset identity.
-        "cache_identity": cache_identity,  # Store the complete deterministic cache fingerprint.
-        "metadata_path": str(metadata_path),  # Store the companion metadata path.
-        "transformer_path": str(transformer_path),  # Store the fitted transformer joblib path.
-        "legacy_path": str(legacy_path),  # Store the rejected bare pickle path for diagnostics.
-        "legacy_paths": legacy_paths,  # Store every known bare pickle location for explicit rejection diagnostics.
-    }  # Complete the artifact-path payload.
-
-    return artifact_paths  # Return all resolved artifact paths and identity fields.
 
 
 def calculate_file_sha256(file_path: str) -> str:  # Calculate a streaming SHA-256 digest for one artifact file.
@@ -6016,40 +4065,7 @@ def write_stacking_pca_artifact_atomically(
     :return: None.
     """
 
-    destination = Path(destination_path)  # Normalize the final artifact path.
-    destination.parent.mkdir(parents=True, exist_ok=True)  # Create the dataset-specific model directory before writing.
-    temporary_fd, temporary_path = tempfile.mkstemp(
-        dir=str(destination.parent), prefix=f".{destination.name}.", suffix=".tmp"
-    )  # Allocate the temporary file beside the final artifact.
-    os.close(temporary_fd)  # Close the raw descriptor before opening it through the selected serializer.
-    try:  # Ensure temporary files are removed after success or failure.
-        if artifact_format == "joblib":  # Serialize fitted estimators with the existing joblib dependency.
-            if isinstance(value, dict) and is_disk_forest(value.get("model")):
-                write_disk_forest_bundle(value, temporary_path)
-                with open(temporary_path, "rb+") as file_obj:
-                    os.fsync(file_obj.fileno())
-            else:
-                with open(temporary_path, "wb") as file_obj:  # Open the temporary artifact for binary serialization.
-                    dump(value, file_obj, compress=3)  # Serialize the fitted artifact with lossless Joblib compression.
-                    file_obj.flush()  # Flush Python buffers before publishing the artifact.
-                    os.fsync(file_obj.fileno())  # Flush artifact bytes to the filesystem before replacement.
-        elif artifact_format == "json":  # Serialize provenance metadata as readable JSON.
-            with open(
-                temporary_path, "w", encoding="utf-8"
-            ) as file_obj:  # Open the temporary metadata file with explicit encoding.
-                json.dump(
-                    value, file_obj, indent=2, sort_keys=True, allow_nan=False
-                )  # Serialize deterministic standards-compliant metadata.
-                file_obj.flush()  # Flush Python buffers before publishing the metadata.
-                os.fsync(file_obj.fileno())  # Flush metadata bytes to the filesystem before replacement.
-        else:  # Reject unknown serialization formats.
-            raise ValueError(
-                f"Unsupported PCA artifact format: {artifact_format}"
-            )  # Prevent ambiguous artifact writes.
-        os.replace(temporary_path, destination)  # Atomically publish the completed artifact in the same directory.
-    finally:  # Remove only an unpublished temporary file.
-        if os.path.exists(temporary_path):  # Verify whether a temporary artifact remains after replacement or failure.
-            os.unlink(temporary_path)  # Remove the incomplete temporary artifact.
+    pca_artifact_validation.write_stacking_pca_artifact_atomically(value, destination_path, artifact_format, dump=dump)
 
 
 def acquire_stacking_artifact_lock(lock_path: str, exclusive: bool) -> Any:
@@ -6061,18 +4077,7 @@ def acquire_stacking_artifact_lock(lock_path: str, exclusive: bool) -> Any:
     :return: Open lock file that releases the lock when closed.
     """
 
-    lock_file = None  # Track the file so acquisition failures do not leak a descriptor
-    try:
-        Path(lock_path).parent.mkdir(parents=True, exist_ok=True)  # Ensure the existing model directory is available
-        lock_file = open(lock_path, "a+", encoding="utf-8")  # Open the persistent coordination file without truncation
-        fcntl.flock(
-            lock_file.fileno(), fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
-        )  # Serialize writers while allowing concurrent complete loads
-        return lock_file  # Keep the descriptor open for the caller's critical section
-    except Exception:
-        if lock_file is not None:  # Close a descriptor when lock acquisition fails
-            lock_file.close()  # Release any partially acquired lock
-        raise
+    return pca_artifact_validation.acquire_stacking_artifact_lock(lock_path, exclusive)
 
 
 def validate_stacking_pca_cache_metadata(
@@ -6087,64 +4092,7 @@ def validate_stacking_pca_cache_metadata(
     :return: Rejection reason string, or None when metadata is compatible.
     """
 
-    if not isinstance(metadata, dict):  # Require a JSON object as the metadata root.
-        return "metadata root is not a JSON object"  # Reject malformed metadata roots.
-    for (
-        field_name,
-        expected_value,
-    ) in expected_context.items():  # Compare every deterministic provenance field before loading joblib content.
-        if (
-            metadata.get(field_name) != expected_value
-        ):  # Reject the first incompatible provenance field with an exact reason.
-            return (  # Report the incompatible field without deserializing the transformer.
-                f"metadata field '{field_name}' does not match the current PCA input context"
-            )
-    if metadata.get("cache_identity") != artifact_paths.get(
-        "cache_identity"
-    ):  # Require metadata to identify the exact artifact filename variant.
-        return (  # Reject metadata copied between cache variants.
-            "cache_identity does not match the expected artifact identity"
-        )
-    if metadata.get("stacking_directory") != artifact_paths.get(
-        "stacking_directory"
-    ):  # Require the recorded Stacking directory to match the current dataset root.
-        return (  # Reject relocated or cross-dataset metadata.
-            "stacking_directory does not match the current dataset artifact root"
-        )
-    if metadata.get("models_directory") != artifact_paths.get(
-        "models_directory"
-    ):  # Require the recorded dataset model directory to match.
-        return (  # Reject metadata from another dataset slug.
-            "models_directory does not match the current dataset slug directory"
-        )
-    if metadata.get("transformer_artifact") != os.path.basename(
-        str(artifact_paths.get("transformer_path"))
-    ):  # Require the referenced joblib filename to match the expected path.
-        return (  # Reject filename substitution before deserialization.
-            "transformer_artifact does not match the expected joblib filename"
-        )
-    if (
-        metadata.get("scaler_artifact", "missing") is not None
-    ):  # The current PCA flow must use the freshly fitted pre-PCA scaler rather than a duplicate scaler artifact.
-        return (  # Reject incompatible scaling artifact semantics.
-            "scaler_artifact must be null for the current pre-scaled PCA flow"
-        )
-    transformer_sha256 = metadata.get("transformer_sha256")  # Read the expected transformer integrity digest.
-    if (
-        not isinstance(transformer_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", transformer_sha256) is None
-    ):  # Require a valid lowercase SHA-256 value.
-        return "transformer_sha256 is missing or invalid"  # Reject metadata without usable artifact integrity data.
-    if (
-        not isinstance(metadata.get("transformer_size_bytes"), int) or metadata.get("transformer_size_bytes", 0) <= 0
-    ):  # Require a positive serialized artifact size.
-        return "transformer_size_bytes is missing or invalid"  # Reject incomplete artifact metadata.
-    if not isinstance(metadata.get("created_at"), str) or not metadata.get(
-        "created_at"
-    ):  # Require a creation timestamp for provenance.
-        return "created_at is missing or invalid"  # Reject incomplete provenance metadata.
-    if "fitted_svd_solver" not in metadata:  # Require the fitted PCA solver selected by scikit-learn.
-        return "fitted_svd_solver is missing"  # Reject metadata without fitted solver provenance.
-    return None  # Accept metadata only after every compatibility requirement passes.
+    return pca_artifact_validation.validate_stacking_pca_cache_metadata(metadata, expected_context, artifact_paths)
 
 
 def validate_loaded_stacking_pca_transformer(
@@ -6159,38 +4107,9 @@ def validate_loaded_stacking_pca_transformer(
     :return: Rejection reason string, or None when the transformer is compatible.
     """
 
-    if not isinstance(transformer, PCA):  # Require the exact estimator family used by the stacking PCA flow.
-        return f"loaded object type is {type(transformer).__name__}, expected PCA"  # Reject unrelated joblib content.
-    if normalize_metadata_for_json(transformer.get_params(deep=False)) != expected_context.get(
-        "pca_params"
-    ):  # Require constructor parameters to match current PCA semantics.
-        return "loaded PCA parameters do not match the current PCA configuration"  # Reject parameter drift.
-    if int(getattr(transformer, "n_components_", -1)) != int(
-        expected_context.get("n_components", -1)
-    ):  # Require the fitted output dimensionality to match.
-        return "loaded PCA fitted component count does not match"  # Reject fitted dimensionality drift.
-    if int(getattr(transformer, "n_features_in_", -1)) != int(
-        expected_context.get("feature_count", -1)
-    ):  # Require the fitted input width to match ordered feature provenance.
-        return "loaded PCA input feature count does not match"  # Reject fitted input-width drift.
-    components = getattr(
-        transformer, "components_", None
-    )  # Read the fitted component matrix for structural validation.
-    expected_shape = (
-        int(expected_context.get("n_components", -1)),
-        int(expected_context.get("feature_count", -1)),
-    )  # Build the required component matrix shape.
-    if (
-        not isinstance(components, np.ndarray) or components.shape != expected_shape
-    ):  # Require a complete fitted component matrix.
-        return (  # Reject incomplete or malformed fitted state.
-            f"loaded PCA component matrix shape does not match {expected_shape}"
-        )
-    if metadata.get("fitted_svd_solver") != getattr(
-        transformer, "_fit_svd_solver", None
-    ):  # Require the serialized fitted solver to match metadata.
-        return "loaded PCA fitted solver does not match metadata"  # Reject inconsistent fitted-state provenance.
-    return None  # Accept the loaded transformer only after structural validation passes.
+    return pca_artifact_validation.validate_loaded_stacking_pca_transformer(
+        transformer, expected_context, metadata, PCA=PCA, normalize_metadata_for_json=normalize_metadata_for_json
+    )
 
 
 def load_stacking_pca_cache(
@@ -6433,7 +4352,7 @@ def build_stacking_model_artifact_context(
     :return: JSON-compatible artifact compatibility context.
     """
 
-    return artifact_context.build_stacking_model_artifact_context(
+    return model_artifact_identity.build_stacking_model_artifact_context(
         dataset_csv_path,
         source_files,
         execution_mode_str,
@@ -6450,12 +4369,10 @@ def build_stacking_model_artifact_context(
         experiment_run,
         random_state,
         LabelEncoder=LabelEncoder,
-        Path=Path,
         StandardScaler=StandardScaler,
         assert_predictive_feature_schema=assert_predictive_feature_schema,
+        artifact_context=artifact_context,
         normalize_metadata_for_json=normalize_metadata_for_json,
-        np=np,
-        sys=sys,
         validate_experiment_runs=validate_experiment_runs,
     )
 
@@ -6475,31 +4392,16 @@ def resolve_stacking_model_artifact_paths(
     :return: Model, metadata, directory, and identity paths.
     """
 
-    stacking_output_dir = get_stacking_output_dir(dataset_csv_path, config)
-    models_directory = (
-        Path(stacking_output_dir) / "Models" / re.sub(r'[\\/*?:"<>|]', "_", str(dataset_name))
-    ).resolve()
-    artifact_identity = hashlib.sha256(
-        json.dumps(artifact_context, sort_keys=True, allow_nan=False).encode("utf-8")
-    ).hexdigest()
-    safe_model_name = re.sub(r'[\\/*?:"<>|]', "_", str(model_name))
-    safe_feature_set = re.sub(r'[\\/*?:"<>|]', "_", str(feature_set))
-    artifact_base = f"{safe_model_name}__{safe_feature_set}__{artifact_identity[:16]}"
-    model_path = (models_directory / f"{artifact_base}_model.joblib").resolve()
-    metadata_path = (models_directory / f"{artifact_base}_meta.json").resolve()
-    lock_path = (models_directory / ".artifacts.lock").resolve()
-    validate_output_path(stacking_output_dir, str(models_directory))
-    validate_output_path(stacking_output_dir, str(model_path))
-    validate_output_path(stacking_output_dir, str(metadata_path))
-    validate_output_path(stacking_output_dir, str(lock_path))
-    return {
-        "stacking_output_dir": str(Path(stacking_output_dir).resolve()),
-        "models_directory": str(models_directory),
-        "artifact_identity": artifact_identity,
-        "model_path": str(model_path),
-        "metadata_path": str(metadata_path),
-        "lock_path": str(lock_path),
-    }
+    return model_artifact_identity.resolve_stacking_model_artifact_paths(
+        dataset_name,
+        dataset_csv_path,
+        model_name,
+        feature_set,
+        artifact_context,
+        config,
+        get_stacking_output_dir=get_stacking_output_dir,
+        validate_output_path=validate_output_path,
+    )
 
 
 def stacking_model_artifact_pair_is_valid(artifact_paths: dict, artifact_context: dict) -> bool:
@@ -6511,26 +4413,9 @@ def stacking_model_artifact_pair_is_valid(artifact_paths: dict, artifact_context
     :return: True when the existing pair can be retained without rewriting.
     """
 
-    metadata_path = str(artifact_paths["metadata_path"])  # Resolve the expected metadata file
-    model_path = str(artifact_paths["model_path"])  # Resolve the expected model file
-    if not os.path.isfile(metadata_path) or not os.path.isfile(model_path):
-        return False  # Require both synchronized files
-    try:
-        with open(metadata_path, "r", encoding="utf-8") as metadata_file:
-            metadata = json.load(metadata_file)  # Parse existing provenance before retaining the artifact
-        if not isinstance(metadata, dict):
-            return False  # Reject malformed metadata roots
-        if any(metadata.get(field_name) != expected_value for field_name, expected_value in artifact_context.items()):
-            return False  # Reject any compatibility difference
-        if metadata.get("artifact_identity") != artifact_paths["artifact_identity"]:
-            return False  # Require the complete current identity
-        if metadata.get("model_artifact") != os.path.basename(model_path):
-            return False  # Require metadata to reference this exact model
-        if int(metadata.get("model_size_bytes", -1)) != int(os.path.getsize(model_path)):
-            return False  # Reject truncated or replaced model content
-        return metadata.get("model_sha256") == calculate_file_sha256(model_path)  # Require byte-level synchronization
-    except Exception:
-        return False  # Treat unreadable pairs as incomplete so they can be safely replaced
+    return model_artifact_identity.stacking_model_artifact_pair_is_valid(
+        artifact_paths, artifact_context, calculate_file_sha256=calculate_file_sha256
+    )
 
 
 def cleanup_superseded_stacking_model_artifacts(
@@ -6545,22 +4430,9 @@ def cleanup_superseded_stacking_model_artifacts(
     :return: None.
     """
 
-    models_directory = Path(
-        str(artifact_paths["models_directory"])
-    )  # Restrict cleanup to current dataset model directory.
-    current_metadata_path = Path(str(artifact_paths["metadata_path"]))  # Resolve current full-identity metadata path.
-    for current_path in (
-        Path(str(artifact_paths["model_path"])),
-        current_metadata_path,
-    ):  # Remove only temporary files for exact current identity.
-        for temporary_candidate in models_directory.glob(f".{current_path.name}.*.tmp"):
-            try:
-                temporary_candidate.unlink()  # Remove incomplete atomic-write file after exclusive lock acquisition.
-            except Exception as exc:
-                print(
-                    f"{BackgroundColors.YELLOW}[WARNING] Failed to remove incomplete stacking artifact"
-                    f" {temporary_candidate}: {exc}{Style.RESET_ALL}"
-                )  # Keep temporary cleanup non-fatal.
+    model_artifact_identity.cleanup_superseded_stacking_model_artifacts(
+        artifact_paths, artifact_context, config, BackgroundColors=BackgroundColors
+    )
 
 
 def cleanup_incomplete_stacking_model_transactions(models_directory: str, config: Optional[dict] = None) -> None:
@@ -6580,46 +4452,15 @@ def should_export_completed_classifier(
     On missing scientific evidence, retain the model for recovery. Never remove
     an existing shared artifact here: another run may have loaded it already.
     """
-    if completed_classifier_requires_retention(
-        config, result_entry.get("experiment_mode", ""), requires_model_artifact=requires_model_artifact
-    ):
-        return True
-    if not confusion_matrix_prefix:
-        print("[MODEL RETENTION] Retaining fitted model: per-run confusion-matrix persistence was not confirmed.")
-        return True
-    # All new metrics must be present before treating the model as disposable.
-    for metric in (
-        "accuracy",
-        "weighted_precision",
-        "weighted_recall",
-        "weighted_f1_score",
-        "macro_f1_score",
-        "fpr",
-        "fnr",
-    ):
-        value = resolve_result_metric_float(result_entry, metric)
-        if value is None or not math.isfinite(value) or not 0 <= value <= 1:
-            print(f"[MODEL RETENTION] Retaining fitted model: missing or invalid {metric}.")
-            return True
-    try:
-        per_class = normalize_artifact_identity_value(result_entry.get("per_class_f1_scores"))
-        if not isinstance(per_class, list) or not per_class:
-            raise ValueError("empty per-class F1")
-        labels = set()
-        for item in per_class:
-            label = json.dumps(item["class_label"], sort_keys=True, allow_nan=False)
-            score = float(item["f1_score"])
-            if label in labels or not math.isfinite(score) or not 0 <= score <= 1:
-                raise ValueError("invalid or duplicate per-class F1")
-            labels.add(label)
-    except (TypeError, ValueError, KeyError, OverflowError):
-        print("[MODEL RETENTION] Retaining fitted model: per-class F1 evidence is missing or invalid.")
-        return True
-    print(
-        "[MODEL RETENTION] No persistent classifier export needed:"
-        f" {format_historical_model_recovery_identity(result_entry)}."
+    return model_artifact_identity.should_export_completed_classifier(
+        config,
+        result_entry,
+        confusion_matrix_prefix,
+        requires_model_artifact=requires_model_artifact,
+        format_historical_model_recovery_identity=format_historical_model_recovery_identity,
+        normalize_artifact_identity_value=normalize_artifact_identity_value,
+        resolve_result_metric_float=resolve_result_metric_float,
     )
-    return False
 
 
 def export_model_and_scaler(
@@ -7467,18 +5308,7 @@ def feature_set_runtime_key(feature_set_name: str) -> str:
     :return: Stable runtime key.
     """
 
-    normalized_name = str(feature_set_name).strip().lower()  # Normalize feature-set label for matching.
-    if normalized_name == "full features":  # Full feature set performs no feature-selection operation.
-        return "full"  # Return canonical full-feature key.
-    if normalized_name == "ga features":  # Genetic Algorithm feature set.
-        return "ga"  # Return canonical GA key.
-    if normalized_name == "pca components":  # PCA feature set.
-        return "pca"  # Return canonical PCA key.
-    if normalized_name == "rfe features":  # RFE feature set.
-        return "rfe"  # Return canonical RFE key.
-    if normalized_name == "extra trees features":  # Extra Trees feature set.
-        return "extra_trees"  # Return canonical Extra Trees key.
-    return normalized_name  # Return normalized custom feature-set key.
+    return experiment_timings.feature_set_runtime_key(feature_set_name)
 
 
 def selected_row_runtime_seconds(row: Any, ordered_columns: List[str]) -> Optional[float]:
@@ -7541,37 +5371,15 @@ def read_hyperparameter_runtime(
     :return: Runtime seconds, zero for default mode, or None when unavailable.
     """
 
-    if not hyperparameters_enabled:  # Default hyperparameters do not apply optimization artifacts.
-        return 0.0  # Return exact zero for default hyperparameter mode.
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = CONFIG  # Preserve established configuration fallback.
-    scoped = config.get("stacking", {}).get("hpo_runtime_by_feature")
-    if scoped is not None:
-        runtime_map = scoped.get(feature_set_name, {})
-        if model_name == "StackingClassifier":
-            values = [value for name, value in runtime_map.items() if name != "SVM"]
-            return sum(values) if values and all(value is not None for value in values) else None
-        return coerce_runtime_seconds(runtime_map.get(model_name))
-    runtime_map = config.get("stacking", {}).get(
-        "hyperparameter_optimization_runtime_s_by_model", {}
-    )  # Read timing values captured from matched HP rows.
-    runtime_seconds = coerce_runtime_seconds(
-        runtime_map.get(model_name, None)
-    )  # Prefer exact configured classifier name.
-    if runtime_seconds is not None:  # Return exact-name timing when present.
-        return runtime_seconds  # Return matched HP timing.
-    lower_matches = [
-        key for key in runtime_map.keys() if str(key).lower() == str(model_name).lower()
-    ]  # Reuse existing case-insensitive model matching.
-    if lower_matches:  # Use first case-insensitive timing match.
-        return coerce_runtime_seconds(runtime_map.get(lower_matches[0], None))  # Return case-insensitive HP timing.
-    normalized_model_name = normalize(model_name)  # Reuse existing normalized classifier matching.
-    normalized_matches = [
-        key for key in runtime_map.keys() if normalize(key) == normalized_model_name
-    ]  # Reuse existing alphanumeric model matching.
-    if normalized_matches:  # Use first normalized timing match.
-        return coerce_runtime_seconds(runtime_map.get(normalized_matches[0], None))  # Return normalized HP timing.
-    return None  # Return unavailable timing when no matched HP row supplied it.
+    return experiment_timings.read_hyperparameter_runtime(
+        config,
+        model_name,
+        hyperparameters_enabled,
+        feature_set_name,
+        CONFIG=CONFIG,
+        coerce_runtime_seconds=coerce_runtime_seconds,
+        normalize=normalize,
+    )
 
 
 def read_preprocessing_runtime(config: Optional[dict], preprocessing_time_s: Optional[float]) -> Optional[float]:
@@ -7606,27 +5414,19 @@ def build_runtime_phase_fields(
     :return: Runtime phase field mapping.
     """
 
-    runtime_stats = training_ram_stats or {}  # Use empty runtime stats when caller has no mutable timing holder.
-    config = CONFIG if config is None else config
-    sources = result_sources(config, feature_set_name, model_name, hyperparameters_enabled)
-    return {  # Build all phase fields in canonical result names.
-        **({"hpo_parameter_sources": sources} if sources else {}),
-        "preprocessing_time_s": read_preprocessing_runtime(
-            config, preprocessing_time_s
-        ),  # Use current preprocessing timing only.
-        "feature_selection_time_s": read_feature_selection_runtime(
-            config, feature_set_name
-        ),  # Use exact selected feature artifact timing when known.
-        "hyperparameter_optimization_time_s": read_hyperparameter_runtime(
-            config, model_name, hyperparameters_enabled, feature_set_name
-        ),  # Use exact matched HP artifact timing when known.
-        "training_time_s": coerce_runtime_seconds(
-            runtime_stats.get("training_time_s", None)
-        ),  # Use direct fit timing from evaluator.
-        "inference_time_s": coerce_runtime_seconds(
-            runtime_stats.get("inference_time_s", None)
-        ),  # Use direct prediction timing from evaluator.
-    }  # Return phase runtime mapping.
+    return experiment_timings.build_runtime_phase_fields(
+        config,
+        feature_set_name,
+        model_name,
+        hyperparameters_enabled,
+        preprocessing_time_s,
+        training_ram_stats,
+        CONFIG=CONFIG,
+        coerce_runtime_seconds=coerce_runtime_seconds,
+        read_feature_selection_runtime=read_feature_selection_runtime,
+        read_hyperparameter_runtime=read_hyperparameter_runtime,
+        read_preprocessing_runtime=read_preprocessing_runtime,
+    )
 
 
 def export_feature_artifacts(df, file_path_obj, stacking_dir, config=None):
@@ -7640,59 +5440,22 @@ def export_feature_artifacts(df, file_path_obj, stacking_dir, config=None):
     :return: None
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        try:  # Attempt feature usage aggregation
-            feature_counts_df = aggregate_feature_usage(
-                df, None
-            )  # Aggregate feature usage from results DataFrame (None uses config)
-        except ValueError as ve:
-            print(
-                f"{BackgroundColors.YELLOW}No features to aggregate: {ve}{Style.RESET_ALL}"
-            )  # Warn when no feature columns are present
-            feature_counts_df = pd.DataFrame()  # Provide empty DataFrame to proceed without crashing
-        except Exception as e:
-            print(
-                f"{BackgroundColors.RED}Feature aggregation failed: {e}{Style.RESET_ALL}"
-            )  # Log aggregation failure for debugging
-            send_exception_via_telegram(type(e), e, e.__traceback__)  # Send aggregation error via Telegram
-            feature_counts_df = pd.DataFrame()  # Provide empty DataFrame to allow downstream code to continue
-
-        try:  # Attempt to export top-features CSV and heatmap
-            path_is_directory = resolve_path_represents_directory(
-                str(file_path_obj)
-            )  # Resolve whether artifact identity comes from a directory.
-            dataset_base = (
-                build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(file_path_obj), True))
-                if path_is_directory
-                else file_path_obj.stem
-            )  # Resolve artifact filename identity by path scope.
-            experiment_run = get_current_experiment_run(config)  # Resolve run metadata for feature artifacts.
-            top_csv = (
-                stacking_dir / f"{dataset_base}_top_features_Run_{experiment_run}.csv"
-            )  # Build path for top-features CSV
-            top_png = (
-                stacking_dir / f"{dataset_base}_top_features_Run_{experiment_run}.png"
-            )  # Build path for feature usage heatmap
-            export_top_features_csv(
-                feature_counts_df, str(top_csv), dataset_file=str(file_path_obj)
-            )  # Export aggregated feature counts to CSV
-            generate_feature_usage_heatmap(
-                feature_counts_df, str(top_png), dataset_file=str(file_path_obj)
-            )  # Generate heatmap PNG of feature usage frequencies
-        except Exception as e:
-            print(
-                f"{BackgroundColors.RED}Failed to export top-features CSV or heatmap: {e}{Style.RESET_ALL}"
-            )  # Log export failure details
-            send_exception_via_telegram(
-                type(e), e, e.__traceback__
-            )  # Notify via Telegram but do not interrupt main flow
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return experiment_timings.export_feature_artifacts(
+        df,
+        file_path_obj,
+        stacking_dir,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        aggregate_feature_usage=aggregate_feature_usage,
+        build_filename_safe_dataset_identity=build_filename_safe_dataset_identity,
+        export_top_features_csv=export_top_features_csv,
+        generate_feature_usage_heatmap=generate_feature_usage_heatmap,
+        get_current_experiment_run=get_current_experiment_run,
+        resolve_canonical_dataset_identity=resolve_canonical_dataset_identity,
+        resolve_path_represents_directory=resolve_path_represents_directory,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def get_stacking_results_csv_columns(config: Optional[dict] = None) -> List[str]:
@@ -7703,20 +5466,9 @@ def get_stacking_results_csv_columns(config: Optional[dict] = None) -> List[str]
     :return: Ordered list of final stacking results column names.
     """
 
-    if config is None:  # Use global configuration when no configuration is provided.
-        config = CONFIG  # Assign the global configuration reference.
-
-    configured_columns = config.get("stacking", {}).get("results_csv_columns")
-    columns = (
-        list(configured_columns)
-        if isinstance(configured_columns, list) and configured_columns
-        else list(get_default_stacking_config()["results_csv_columns"])
+    return result_metadata.get_stacking_results_csv_columns(
+        config, CONFIG=CONFIG, get_default_stacking_config=get_default_stacking_config
     )
-    if (
-        config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
-    ) and "hpo_parameter_sources" not in columns:
-        columns.append("hpo_parameter_sources")
-    return columns
 
 
 def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
@@ -7727,20 +5479,9 @@ def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
     :return: Ordered list of temporary cache results column names.
     """
 
-    if config is None:  # Use global configuration when no configuration is provided.
-        config = CONFIG  # Assign the global configuration reference.
-
-    configured_columns = config.get("stacking", {}).get("cache_results_csv_columns")
-    columns = (
-        list(configured_columns)
-        if isinstance(configured_columns, list) and configured_columns
-        else list(get_default_stacking_config()["cache_results_csv_columns"])
+    return result_metadata.get_cache_results_csv_columns(
+        config, CONFIG=CONFIG, get_default_stacking_config=get_default_stacking_config
     )
-    if (
-        config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
-    ) and "hpo_parameter_sources" not in columns:
-        columns.append("hpo_parameter_sources")
-    return columns
 
 
 def result_file_schema_is_current(
@@ -7755,17 +5496,7 @@ def result_file_schema_is_current(
     :return: True when the persisted header uses the canonical configured schema.
     """
 
-    try:  # Read only the header row without touching persisted values.
-        header = pd.read_csv(file_path, nrows=0).columns  # Read persisted header names.
-        columns = header.str.strip().tolist()  # Normalize header names.
-        legacy_columns = {"precision", "recall", "f1_score"}  # Identify obsolete aggregate metric columns.
-        if legacy_columns.intersection(columns):  # Reject persisted legacy metric names.
-            return False  # Require persisted canonical names only.
-        if allow_additional_columns:  # Preserve legitimate final-result extension columns after configured fields.
-            return columns[: len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
-        return columns == expected_columns  # Require exact cache schema ordering.
-    except Exception:  # Let normal validation report unreadable or malformed files.
-        return False  # Treat unreadable headers as noncanonical.
+    return result_metadata.result_file_schema_is_current(file_path, expected_columns, allow_additional_columns)
 
 
 def cache_file_schema_is_current(cache_path: str, config: Optional[dict] = None) -> bool:
@@ -7816,16 +5547,8 @@ def normalize_metadata_for_json(value: Any, depth: int = 0) -> Any:
     :return: JSON-compatible normalized value.
     """
 
-    return result_serialization.normalize_metadata_for_json(
-        value,
-        depth,
-        Path=Path,
-        datetime=datetime,
-        json=json,
-        math=math,
-        normalize_metadata_for_json=normalize_metadata_for_json,
-        np=np,
-        pd=pd,
+    return result_metadata.normalize_metadata_for_json(
+        value, depth, normalize_metadata_for_json=normalize_metadata_for_json
     )
 
 
@@ -7874,17 +5597,9 @@ def resolve_persisted_augmentation_ratio(experiment_mode: Any, augmentation_rati
     :return: Numeric 0.0 for baseline rows, preserved ratio for augmented rows, or None when unavailable.
     """
 
-    normalized_mode = str(experiment_mode or "").strip().lower()  # Normalize experiment mode text.
-    if normalized_mode == "original_only":  # Detect baseline rows explicitly.
-        return 0.0  # Persist baseline rows with a numeric zero ratio.
-
-    if not has_serialized_value(augmentation_ratio):  # Preserve missing ratios only for non-baseline rows.
-        return None  # Return missing ratio for validation or legacy recovery.
-
-    try:  # Normalize numeric ratio payloads.
-        return float(augmentation_ratio)  # Return numeric ratio value.
-    except Exception:  # Preserve non-numeric legacy payloads without guessing.
-        return augmentation_ratio  # Return original ratio payload.
+    return result_metadata.resolve_persisted_augmentation_ratio(
+        experiment_mode, augmentation_ratio, has_serialized_value=has_serialized_value
+    )
 
 
 def resolve_persisted_feature_selection_enabled(feature_set: Any, feature_selection_enabled: Any) -> bool:
@@ -7916,30 +5631,14 @@ def resolve_persisted_data_augmentation_enabled(
     :return: Boolean indicating whether generated data was used for the row.
     """
 
-    normalized_mode = str(experiment_mode or "").strip().lower()  # Normalize experiment mode text.
-    if normalized_mode == "original_only":  # Detect baseline rows explicitly.
-        return False  # Baseline rows do not use generated data.
-
-    if normalized_mode in (
-        "original_plus_augmented",
-        "original_training_augmented_testing",
-        "original_training_augmented_training",
-    ):  # Detect legacy and current augmentation rows.
-        return True  # Augmented rows use generated data.
-
-    resolved_ratio = resolve_persisted_augmentation_ratio(
-        experiment_mode, augmentation_ratio
-    )  # Resolve ratio for legacy rows without explicit mode.
-    try:  # Interpret numeric legacy ratios when mode metadata is unavailable.
-        ratio_active = (
-            float(resolved_ratio) > 0.0 if has_serialized_value(resolved_ratio) else False
-        )  # Treat only positive numeric ratios as augmented.
-    except Exception:  # Fall back to payload presence for non-numeric legacy ratios.
-        ratio_active = has_serialized_value(resolved_ratio)  # Treat meaningful legacy ratio payload as augmented.
-
-    return resolve_boolean_value(
-        data_augmentation_enabled, ratio_active
-    )  # Preserve explicit flag when recognized, otherwise use ratio-derived semantics.
+    return result_metadata.resolve_persisted_data_augmentation_enabled(
+        experiment_mode,
+        augmentation_ratio,
+        data_augmentation_enabled,
+        has_serialized_value=has_serialized_value,
+        resolve_boolean_value=resolve_boolean_value,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+    )
 
 
 def reorder_and_annotate_dataframe(df, config=None):
@@ -7951,26 +5650,14 @@ def reorder_and_annotate_dataframe(df, config=None):
     :return: Reordered DataFrame with hardware column appended at the proper position
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        column_order = get_stacking_results_csv_columns(
-            config
-        )  # Resolve the final results column order from configuration.
-        df = add_hardware_column(df, column_order)  # Populate the hardware column before the final ordering pass.
-        existing_columns = [
-            col for col in column_order if col in df.columns
-        ]  # Select configured columns that exist in the DataFrame.
-        df = df[
-            existing_columns + [c for c in df.columns if c not in existing_columns]
-        ]  # Reorder configured columns first and preserve any extra columns after them.
-
-        return df  # Return the reordered and annotated DataFrame
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return result_metadata.reorder_and_annotate_dataframe(
+        df,
+        config,
+        CONFIG=CONFIG,
+        add_hardware_column=add_hardware_column,
+        get_stacking_results_csv_columns=get_stacking_results_csv_columns,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def flatten_and_serialize_results(results_list):
@@ -7981,23 +5668,18 @@ def flatten_and_serialize_results(results_list):
     :return: List of flattened and serialized row dictionaries ready for DataFrame construction
     """
 
-    try:
-        return result_serialization.flatten_and_serialize_results(
-            results_list,
-            has_serialized_value=has_serialized_value,
-            json=json,
-            normalize_metadata_for_json=normalize_metadata_for_json,
-            normalize_result_feature_metadata=normalize_result_feature_metadata,
-            parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
-            resolve_boolean_value=resolve_boolean_value,
-            resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
-            resolve_persisted_data_augmentation_enabled=resolve_persisted_data_augmentation_enabled,
-            resolve_persisted_feature_selection_enabled=resolve_persisted_feature_selection_enabled,
-        )
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return result_metadata.flatten_and_serialize_results(
+        results_list,
+        has_serialized_value=has_serialized_value,
+        normalize_metadata_for_json=normalize_metadata_for_json,
+        normalize_result_feature_metadata=normalize_result_feature_metadata,
+        parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
+        resolve_boolean_value=resolve_boolean_value,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+        resolve_persisted_data_augmentation_enabled=resolve_persisted_data_augmentation_enabled,
+        resolve_persisted_feature_selection_enabled=resolve_persisted_feature_selection_enabled,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def save_stacking_results(csv_path, results_list, config=None):
@@ -8249,37 +5931,18 @@ def build_resume_cache_key(
 
     # Build a deterministic cache key tuple from all relevant dimensions, using JSON serialization for complex fields to
     # ensure hashability and uniqueness
-    try:
-        attack_key = (
-            json.dumps(sorted(str(a) for a in attack_types_combined), sort_keys=True)
-            if attack_types_combined
-            else "None"
-        )  # Serialize attack types deterministically or use sentinel string
-        resolved_ratio = resolve_persisted_augmentation_ratio(
-            experiment_mode, augmentation_ratio
-        )  # Normalize baseline ratios before identity construction.
-        ratio_key = (
-            str(resolved_ratio) if resolved_ratio is not None else "None"
-        )  # Serialize augmentation ratio as string or use sentinel
-        hyperparameter_mode_key = (
-            "optimized" if hyperparameters_enabled else "default"
-        )  # Distinguish default and optimized evaluations so resume never crosses HP modes
-        return (
-            execution_mode_str,
-            data_source_label,
-            experiment_mode,
-            ratio_key,
-            attack_key,
-            hyperparameter_mode_key,
-            feature_set,
-            model_name,
-        )  # Return tuple covering all dimensions that uniquely identify an evaluation unit
-    except Exception as e:  # Catch any unexpected errors in key construction
-        print(str(e))  # Log the error message for debugging
-        send_exception_via_telegram(
-            type(e), e, e.__traceback__
-        )  # Send the exception details via Telegram for monitoring
-        raise  # Re-raise the exception to allow upstream handling if necessary
+    return cache_identity.build_resume_cache_key(
+        execution_mode_str,
+        data_source_label,
+        experiment_mode,
+        augmentation_ratio,
+        attack_types_combined,
+        feature_set,
+        model_name,
+        hyperparameters_enabled,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def resolve_hyperparameter_mode_from_row(row: Any) -> str:
@@ -8325,22 +5988,7 @@ def build_cached_rerun_identity_from_row(row: Any) -> tuple:
     :return: Hashable cached rerun identity.
     """
 
-    fields = (
-        "execution_mode",
-        "data_source",
-        "augmentation_ratio",
-        "feature_selection_enabled",
-        "hyperparameters_enabled",
-        "data_augmentation_enabled",
-        "hyperparameter_mode",
-        "feature_set",
-        "classifier_type",
-        "model_name",
-        "model",
-    )  # Preserve exact persisted rerun identity columns.
-    return tuple(
-        (field, str(row.get(field, "")).strip()) for field in fields
-    )  # Exclude run-result metadata from cached rerun identity.
+    return cache_identity.build_cached_rerun_identity_from_row(row)
 
 
 def find_cached_rerun_result(task: dict, cache_dict: Optional[dict]) -> Optional[dict]:
@@ -8352,51 +6000,13 @@ def find_cached_rerun_result(task: dict, cache_dict: Optional[dict]) -> Optional
     :return: Matching persisted rerun row, or None.
     """
 
-    expected_ratio = resolve_persisted_augmentation_ratio(
-        task["experiment_mode"], task["augmentation_ratio"]
-    )  # Normalize generated augmentation ratio to persisted form.
-    expected_mode = (
-        "Optimized Hyperparameters" if task["hyperparameters_enabled"] else "Default Hyperparameters"
-    )  # Preserve generated hyperparameter mode semantics.
-    expected_feature_selection = (
-        task["feature_set"] != "Full Features"
-    )  # Match existing persisted full-feature selection semantics.
-    expected_augmentation = (
-        task["augmentation_ratio"] is not None
-    )  # Match existing persisted augmented-testing semantics.
-    for result_entry in (cache_dict or {}).values():  # Inspect every canonical persisted rerun experiment.
-        if str(result_entry.get("execution_mode", "")) != task["execution_mode"]:  # Require execution mode identity.
-            continue  # Skip another execution mode.
-        if str(result_entry.get("data_source", "")) != task["data_source_label"]:  # Require data source identity.
-            continue  # Skip another data source.
-        if (
-            resolve_persisted_augmentation_ratio(
-                result_entry.get("experiment_mode", "original_only"), result_entry.get("augmentation_ratio")
-            )
-            != expected_ratio
-        ):  # Require augmentation ratio identity.
-            continue  # Skip another augmentation ratio.
-        if (
-            resolve_boolean_value(result_entry.get("feature_selection_enabled"), False) != expected_feature_selection
-        ):  # Require feature-selection identity.
-            continue  # Skip another feature-selection mode.
-        if resolve_boolean_value(result_entry.get("hyperparameters_enabled"), False) != bool(
-            task["hyperparameters_enabled"]
-        ):  # Require hyperparameter toggle identity.
-            continue  # Skip another hyperparameter toggle.
-        if (
-            resolve_boolean_value(result_entry.get("data_augmentation_enabled"), False) != expected_augmentation
-        ):  # Require augmentation toggle identity.
-            continue  # Skip another augmentation toggle.
-        if resolve_hyperparameter_mode_from_row(result_entry) != expected_mode:  # Require hyperparameter mode identity.
-            continue  # Skip another hyperparameter mode.
-        if (
-            str(result_entry.get("feature_set", "")) != task["feature_set"]
-            or str(result_entry.get("model_name", "")) != task["classifier_name"]
-        ):  # Require generated feature and classifier identity.
-            continue  # Skip another feature or classifier.
-        return result_entry  # Return first canonical persisted match in stable source order.
-    return None  # Report no persisted rerun match.
+    return cache_identity.find_cached_rerun_result(
+        task,
+        cache_dict,
+        resolve_boolean_value=resolve_boolean_value,
+        resolve_hyperparameter_mode_from_row=resolve_hyperparameter_mode_from_row,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+    )
 
 
 def normalize_cache_dataframe(
@@ -8415,7 +6025,7 @@ def normalize_cache_dataframe(
     :return: Cache DataFrame using the canonical temporary cache schema.
     """
 
-    return result_serialization.normalize_cache_dataframe(
+    return cache_identity.normalize_cache_dataframe(
         df,
         config,
         expected_experiment_run,
@@ -8427,7 +6037,6 @@ def normalize_cache_dataframe(
         normalize_experiment_run_column=normalize_experiment_run_column,
         normalize_result_feature_metadata=normalize_result_feature_metadata,
         normalize_stacking_metric_columns=normalize_stacking_metric_columns,
-        pd=pd,
         resolve_hyperparameter_mode_from_row=resolve_hyperparameter_mode_from_row,
         resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
         resolve_persisted_data_augmentation_enabled=resolve_persisted_data_augmentation_enabled,
@@ -8466,13 +6075,15 @@ def prepare_cache_dataframe(
     :return: Prepared cache DataFrame using the canonical schema.
     """
 
-    normalized_df = normalize_cache_dataframe(
-        df, config=config, expected_experiment_run=expected_experiment_run, source_path=source_path
-    )  # Normalize current and legacy cache schemas.
-    deduped_df = deduplicate_cache_dataframe(normalized_df)  # Remove duplicate rows by resume identity.
-    ordered_df = deduped_df[get_cache_results_csv_columns(config)]  # Enforce canonical cache column order.
-
-    return ordered_df  # Return prepared cache rows.
+    return cache_identity.prepare_cache_dataframe(
+        df,
+        config,
+        expected_experiment_run,
+        source_path,
+        deduplicate_cache_dataframe=deduplicate_cache_dataframe,
+        get_cache_results_csv_columns=get_cache_results_csv_columns,
+        normalize_cache_dataframe=normalize_cache_dataframe,
+    )
 
 
 def validate_cache_result_payload(
@@ -8944,55 +6555,18 @@ def sanitize_and_verify_feature_selections(
     :return: Tuple of (sanitized_ga_features, sanitized_rfe_features, sanitized_extra_trees_features)
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        if ga_selected_features:  # If GA features are provided
-            ga_selected_features = sanitize_feature_names(ga_selected_features)  # Sanitize GA feature names
-        if rfe_selected_features:  # If RFE features are provided
-            rfe_selected_features = sanitize_feature_names(rfe_selected_features)  # Sanitize RFE feature names
-        if extra_trees_selected_features:  # If Extra Trees features are provided
-            extra_trees_selected_features = sanitize_feature_names(
-                extra_trees_selected_features
-            )  # Sanitize Extra Trees feature names
-
-        try:  # Verify GA features exist in dataset
-            if ga_selected_features:  # If GA features remain after sanitization
-                ga_selected_features = verify_selected_features_exist(
-                    ga_selected_features, feature_names, "GA"
-                )  # Verify GA features exist
-        except ValueError as e:  # All GA features missing from dataset
-            verbose_output(str(e), config=config)  # Log warning about missing GA features
-            ga_selected_features = []  # Reset GA features to empty list
-
-        try:  # Verify RFE features exist in dataset
-            if rfe_selected_features:  # If RFE features remain after sanitization
-                rfe_selected_features = verify_selected_features_exist(
-                    rfe_selected_features, feature_names, "RFE"
-                )  # Verify RFE features exist
-        except ValueError as e:  # All RFE features missing from dataset
-            verbose_output(str(e), config=config)  # Log warning about missing RFE features
-            rfe_selected_features = []  # Reset RFE features to empty list
-
-        try:  # Verify Extra Trees features exist in dataset
-            if extra_trees_selected_features:  # If Extra Trees features remain after sanitization
-                extra_trees_selected_features = verify_selected_features_exist(
-                    extra_trees_selected_features, feature_names, "Extra Trees"
-                )  # Verify Extra Trees features exist
-        except ValueError as e:  # All Extra Trees features missing from dataset
-            verbose_output(str(e), config=config)  # Log warning about missing Extra Trees features
-            extra_trees_selected_features = []  # Reset Extra Trees features to empty list
-
-        return (
-            ga_selected_features,
-            rfe_selected_features,
-            extra_trees_selected_features,
-        )  # Return cleaned and verified feature selections
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return feature_matrix_preparation.sanitize_and_verify_feature_selections(
+        ga_selected_features,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        feature_names,
+        config,
+        CONFIG=CONFIG,
+        sanitize_feature_names=sanitize_feature_names,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+        verify_selected_features_exist=verify_selected_features_exist,
+    )
 
 
 def prepare_evaluation_data_splits(
@@ -9019,31 +6593,9 @@ def build_evaluation_stacking_model(base_models, config=None):
     :return: StackingClassifier instance
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        estimators = [
-            (name, model) for name, model in base_models.items() if name != "SVM"
-        ]  # Define estimators list excluding SVM which is incompatible with stacking
-        random_state = config.get("evaluation", {}).get(
-            "random_state", 42
-        )  # Use the active run seed for stacking internals.
-
-        stacking_model = StackingClassifier(
-            estimators=estimators,
-            final_estimator=classifier_catalog.module_for("Random Forest").create(
-                n_estimators=50, random_state=random_state, n_jobs=config.get("evaluation", {}).get("n_jobs", 1)
-            ),
-            cv=StratifiedKFold(n_splits=10, shuffle=True, random_state=random_state),
-            n_jobs=config.get("evaluation", {}).get("n_jobs", 1),
-        )  # Define the Stacking Classifier model with sequential CV folds to prevent nested loky deadlock
-
-        return stacking_model  # Return the constructed stacking model
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return feature_matrix_preparation.build_evaluation_stacking_model(
+        base_models, config, CONFIG=CONFIG, send_exception_via_telegram=send_exception_via_telegram
+    )
 
 
 def assemble_feature_sets(
@@ -9079,31 +6631,26 @@ def assemble_feature_sets(
     :return: Sorted dictionary mapping feature set names to (X_train, X_test, feature_names) tuples
     """
 
-    try:
-        return feature_sets.assemble_feature_sets(
-            X_train_scaled,
-            X_test_scaled,
-            feature_names,
-            ga_selected_features,
-            pca_n_components,
-            rfe_selected_features,
-            extra_trees_selected_features,
-            file,
-            feature_sets_config,
-            config,
-            BackgroundColors=BackgroundColors,
-            CONFIG=CONFIG,
-            Style=Style,
-            apply_pca_transformation=apply_pca_transformation,
-            assert_predictive_feature_schema=assert_predictive_feature_schema,
-            get_feature_subset=get_feature_subset,
-            sanitize_feature_name=sanitize_feature_name,
-            verbose_output=verbose_output,
-        )
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return feature_matrix_preparation.assemble_feature_sets(
+        X_train_scaled,
+        X_test_scaled,
+        feature_names,
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        file,
+        feature_sets_config,
+        config,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        apply_pca_transformation=apply_pca_transformation,
+        assert_predictive_feature_schema=assert_predictive_feature_schema,
+        get_feature_subset=get_feature_subset,
+        sanitize_feature_name=sanitize_feature_name,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def iterate_feature_sets_sequentially(
@@ -9194,44 +6741,37 @@ def build_classifier_result_entry(
     :return: Dictionary containing the result entry
     """
 
-    try:
-        result = result_serialization.build_classifier_result_entry(
-            model_class,
-            file,
-            execution_mode_str,
-            attack_types_combined,
-            feature_set_name,
-            classifier_type,
-            model_name,
-            data_source_label,
-            experiment_id,
-            experiment_mode,
-            augmentation_ratio,
-            n_features,
-            n_samples_train,
-            n_samples_test,
-            metrics_tuple,
-            subset_feature_names,
-            hyperparams_map,
-            hyperparameters_enabled,
-            effective_hyperparameters,
-            experiment_run,
-            phase_runtime_fields,
-            PHASE_RUNTIME_COLUMNS=PHASE_RUNTIME_COLUMNS,
-            assert_predictive_feature_schema=assert_predictive_feature_schema,
-            json=json,
-            os=os,
-            resolve_canonical_dataset_identity=resolve_canonical_dataset_identity,
-            resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
-            serialize_result_hyperparameters=serialize_result_hyperparameters,
-            validate_experiment_runs=validate_experiment_runs,
-        )
-        result["Hardware"] = run_metadata.current_hardware(get_hardware_specifications)
-        return result
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_result_reporting.build_classifier_result_entry(
+        model_class,
+        file,
+        execution_mode_str,
+        attack_types_combined,
+        feature_set_name,
+        classifier_type,
+        model_name,
+        data_source_label,
+        experiment_id,
+        experiment_mode,
+        augmentation_ratio,
+        n_features,
+        n_samples_train,
+        n_samples_test,
+        metrics_tuple,
+        subset_feature_names,
+        hyperparams_map,
+        hyperparameters_enabled,
+        effective_hyperparameters,
+        experiment_run,
+        phase_runtime_fields,
+        PHASE_RUNTIME_COLUMNS=PHASE_RUNTIME_COLUMNS,
+        assert_predictive_feature_schema=assert_predictive_feature_schema,
+        get_hardware_specifications=get_hardware_specifications,
+        resolve_canonical_dataset_identity=resolve_canonical_dataset_identity,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+        send_exception_via_telegram=send_exception_via_telegram,
+        serialize_result_hyperparameters=serialize_result_hyperparameters,
+        validate_experiment_runs=validate_experiment_runs,
+    )
 
 
 def build_telegram_combination_header(
@@ -9249,7 +6789,7 @@ def build_telegram_combination_header(
     :return: Human-readable combination header string.
     """
 
-    return notifications.build_telegram_combination_header(
+    return best_result_messages.build_telegram_combination_header(
         name,
         model_name,
         augmentation_ratio,
@@ -9275,7 +6815,7 @@ def build_cached_telegram_result_messages(
     :return: Tuple containing console summary and Telegram message.
     """
 
-    return notifications.build_cached_telegram_result_messages(
+    return best_result_messages.build_cached_telegram_result_messages(
         cached_result,
         feature_set_name,
         model_name,
@@ -9283,7 +6823,6 @@ def build_cached_telegram_result_messages(
         hyperparameters_enabled,
         execution_mode_str,
         BackgroundColors=BackgroundColors,
-        Style=Style,
         build_telegram_combination_header=build_telegram_combination_header,
         calculate_execution_time=calculate_execution_time,
         format_result_value=format_result_value,
@@ -9293,53 +6832,12 @@ def build_cached_telegram_result_messages(
 
 def find_metric_comparison_baselines(task: dict, cache_dict: dict) -> list:
     """Find exact-run comparison rows, preferring the same-hyperparameter original test and default-parameter test."""
-    if not isinstance(cache_dict, dict):
-        return []
-    ratio = task.get("augmentation_ratio")
-    hp = bool(task.get("hyperparameters_enabled"))
-    candidates = []
-    if ratio is not None:
-        candidates.append(("Original test", None, hp))
-    if hp:
-        candidates.append(("Default hyperparameters", ratio, False))
-    matches = []
-    for label, target_ratio, target_hp in candidates:
-        for entry in cache_dict.values():
-            if not isinstance(entry, dict):
-                continue
-            if (
-                entry.get("experiment_run") != task.get("experiment_run")
-                or entry.get("feature_set") != task.get("feature_set")
-                or entry.get("model_name") != task.get("classifier_name")
-            ):
-                continue
-            if os.path.normpath(str(entry.get("dataset"))) != os.path.normpath(str(task.get("dataset"))) or str(
-                entry.get("execution_mode")
-            ) != str(
-                task.get("execution_mode")
-            ):  # Normalize equivalent dataset directory paths before comparing baseline identities.
-                continue
-            if (entry.get("hyperparameter_mode") == "Optimized Hyperparameters") != target_hp:
-                continue
-            actual_ratio = resolve_persisted_augmentation_ratio(
-                entry.get("experiment_mode"), entry.get("augmentation_ratio")
-            )
-            expected_ratio = resolve_persisted_augmentation_ratio(
-                "original_only" if target_ratio is None else "original_training_augmented_training", target_ratio
-            )
-            if actual_ratio != expected_ratio:
-                continue
-            f1 = resolve_result_metric_float(entry, "weighted_f1_score")
-            try:
-                raw_seconds: Any = entry.get("elapsed_time_s")
-                seconds = float(raw_seconds)
-            except (TypeError, ValueError):
-                seconds = float("nan")
-            if f1 is None or not math.isfinite(seconds) or seconds < 0:
-                continue
-            matches.append((label, f1, seconds))
-            break
-    return matches
+    return best_result_messages.find_metric_comparison_baselines(
+        task,
+        cache_dict,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def format_metric_comparison_suffix(f1: Any, seconds: Any, baselines: Any) -> str:
@@ -9370,27 +6868,7 @@ def resolve_result_metric_float(result_entry: Mapping | pd.Series, metric_name: 
     :return: Finite float value or None when unavailable.
     """
 
-    try:  # Contain malformed legacy scalar values.
-        legacy_aliases = {
-            "weighted_precision": "precision",
-            "weighted_recall": "recall",
-            "weighted_f1_score": "f1_score",
-        }  # Define read-only aliases for historical stacking rows.
-        metric_value = result_entry.get(metric_name, None)  # Prefer the canonical metric value.
-        if metric_value is None or bool(
-            cast(Any, pd.isna(metric_value))
-        ):  # Detect a missing canonical value before legacy fallback.
-            metric_value = result_entry.get(
-                legacy_aliases.get(metric_name, ""), None
-            )  # Read the historical weighted alias when available.
-        if metric_value is None or bool(cast(Any, pd.isna(metric_value))):  # Reject null and pandas missing scalars.
-            return None  # Return no comparable value.
-        metric_float = float(metric_value)  # Convert numeric strings and numpy scalars.
-        if not math.isfinite(metric_float):  # Reject NaN and infinite values.
-            return None  # Return no comparable value.
-        return metric_float  # Return the finite comparable value.
-    except Exception:  # Treat malformed values as unavailable.
-        return None  # Return no comparable value.
+    return best_result_messages.resolve_result_metric_float(result_entry, metric_name)
 
 
 def resolve_result_dataset_identity(result_entry: dict) -> Optional[str]:
@@ -9436,33 +6914,7 @@ def build_result_identity_lines(result_entry: dict) -> List[str]:
     :return: Ordered identity lines.
     """
 
-    identity_fields = [
-        ("Experiment ID", "experiment_id"),
-        ("Experiment run", "experiment_run"),
-        ("Dataset", "dataset"),
-        ("Execution mode", "execution_mode"),
-        ("Data source", "data_source"),
-        ("Experiment mode", "experiment_mode"),
-        ("Attack types", "attack_types_combined"),
-        ("Augmentation ratio", "augmentation_ratio"),
-        ("Feature set", "feature_set"),
-        ("Hyperparameter mode", "hyperparameter_mode"),
-        ("Classifier type", "classifier_type"),
-        ("Model name", "model_name"),
-        ("Model", "model"),
-        ("Features", "n_features"),
-        ("Train samples", "n_samples_train"),
-        ("Test samples", "n_samples_test"),
-    ]  # Preserve actual result-row identity fields.
-    lines = []  # Accumulate available identity text.
-    for label, field_name in identity_fields:  # Iterate stable identity fields.
-        value = result_entry.get(field_name, None)  # Read one identity value.
-        if value is None or (
-            not isinstance(value, (list, dict, tuple, set)) and bool(cast(Any, pd.isna(value)))
-        ):  # Skip unavailable identity values.
-            continue  # Move to the next field.
-        lines.append(f"{label}: {format_result_value(value)}")  # Add formatted identity line.
-    return lines  # Return all available identity lines.
+    return best_result_messages.build_result_identity_lines(result_entry, format_result_value=format_result_value)
 
 
 def metric_improvement_direction(metric_name: str) -> Optional[str]:
@@ -9473,21 +6925,7 @@ def metric_improvement_direction(metric_name: str) -> Optional[str]:
     :return: Direction label or None when metric semantics are unknown.
     """
 
-    lower_metrics = {"fpr", "fnr", "elapsed_time_s"}  # Define lower-is-better metrics recorded by this framework.
-    higher_metrics = {
-        "accuracy",
-        "weighted_precision",
-        "weighted_recall",
-        "weighted_f1_score",
-        "macro_f1_score",
-    }  # Define higher-is-better canonical metrics.
-    if (
-        metric_name in lower_metrics or metric_name.endswith("_time_s") or metric_name.endswith("time_s")
-    ):  # Treat recorded second-based runtime metrics as lower-is-better.
-        return "lower"  # Return downward improvement direction.
-    if metric_name in higher_metrics:  # Match classifier quality metrics calculated in this file.
-        return "higher"  # Return upward improvement direction.
-    return None  # Return unknown semantics for nonmetric metadata.
+    return best_result_messages.metric_improvement_direction(metric_name)
 
 
 def list_comparable_result_metrics(previous_result: dict, new_result: dict) -> List[str]:
@@ -9499,30 +6937,14 @@ def list_comparable_result_metrics(previous_result: dict, new_result: dict) -> L
     :return: Ordered metric field names.
     """
 
-    ordered_metrics = [
-        "weighted_f1_score",
-        "macro_f1_score",
-        "accuracy",
-        "weighted_precision",
-        "weighted_recall",
-        "fpr",
-        "fnr",
-        "elapsed_time_s",
-    ]  # Start with canonical framework metrics.
-    configured_metrics = [
-        field
-        for field in get_stacking_results_csv_columns(CONFIG)
-        if metric_improvement_direction(str(field)) is not None
-    ]  # Add configured meaningful metrics with known direction.
-    metric_names = list(
-        dict.fromkeys(ordered_metrics + configured_metrics)
-    )  # Preserve order while removing duplicates.
-    return [
-        metric
-        for metric in metric_names
-        if resolve_result_metric_float(previous_result, metric) is not None
-        and resolve_result_metric_float(new_result, metric) is not None
-    ]  # Keep metrics comparable in both rows.
+    return best_result_messages.list_comparable_result_metrics(
+        previous_result,
+        new_result,
+        CONFIG=CONFIG,
+        get_stacking_results_csv_columns=get_stacking_results_csv_columns,
+        metric_improvement_direction=metric_improvement_direction,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def build_metric_comparison_lines(previous_result: dict, new_result: dict) -> List[str]:
@@ -9534,28 +6956,13 @@ def build_metric_comparison_lines(previous_result: dict, new_result: dict) -> Li
     :return: Ordered comparison lines.
     """
 
-    lines = []  # Accumulate metric comparison text.
-    for metric_name in list_comparable_result_metrics(previous_result, new_result):  # Iterate comparable known metrics.
-        previous_value = cast(
-            float, resolve_result_metric_float(previous_result, metric_name)
-        )  # Read previous finite value.
-        new_value = cast(float, resolve_result_metric_float(new_result, metric_name))  # Read new finite value.
-        difference = new_value - previous_value  # Calculate absolute new-minus-previous difference.
-        direction = metric_improvement_direction(metric_name)  # Resolve metric direction.
-        improved = (
-            difference > 0.0 if direction == "higher" else difference < 0.0 if direction == "lower" else None
-        )  # Interpret change using metric semantics.
-        status = (
-            "improvement" if improved is True else "regression" if improved is False and difference != 0.0 else "tie"
-        )  # Name semantic outcome.
-        percent_text = (
-            "N/A" if previous_value == 0.0 else f"{(difference / abs(previous_value)) * 100.0:+.2f}%"
-        )  # Avoid meaningless division by zero.
-        lines.append(
-            f"{metric_name}: previous={previous_value:.6g} | new={new_value:.6g} | diff={difference:+.6g} |"
-            f" change={percent_text} | {status}"
-        )  # Add complete metric comparison.
-    return lines  # Return metric comparisons.
+    return best_result_messages.build_metric_comparison_lines(
+        previous_result,
+        new_result,
+        list_comparable_result_metrics=list_comparable_result_metrics,
+        metric_improvement_direction=metric_improvement_direction,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def build_new_best_result_message(new_result: dict, previous_result: Optional[dict]) -> str:
@@ -9567,32 +6974,17 @@ def build_new_best_result_message(new_result: dict, previous_result: Optional[di
     :return: Notification message body.
     """
 
-    dataset_identity = resolve_result_dataset_identity(new_result) or "unknown"  # Resolve display dataset identity.
-    f1_value = resolve_result_metric_float(new_result, "weighted_f1_score")  # Read authoritative weighted F1 value.
-    lines = [
-        f"[NEW DATASET BEST WEIGHTED F1] Dataset: {dataset_identity}",
-        f"New weighted F1-Score: {format_result_value(f1_value)}",
-    ]  # Start notification with explicit averaging semantics.
-    lines.extend(
-        ["New experiment:", *build_result_identity_lines(new_result)]
-    )  # Add complete available new experiment identity.
-    lines.append("New metrics:")  # Add new metric section heading.
-    for metric_name in [
-        metric
-        for metric in get_stacking_results_csv_columns(CONFIG)
-        if resolve_result_metric_float(new_result, str(metric)) is not None
-    ]:  # Include all recorded numeric framework metrics.
-        lines.append(
-            f"{metric_name}: {format_result_value(resolve_result_metric_float(new_result, str(metric_name)))}"
-        )  # Add one canonical or legacy-compatible metric value.
-    if previous_result is None:  # Handle first valid row for this dataset.
-        lines.append("Previous best: none; initial benchmark established.")  # Report initial benchmark explicitly.
-    else:  # Compare against displaced dataset best.
-        lines.extend(
-            ["Previous best experiment:", *build_result_identity_lines(previous_result), "Metric comparison:"]
-        )  # Add previous identity and comparison heading.
-        lines.extend(build_metric_comparison_lines(previous_result, new_result))  # Add comparable metric deltas.
-    return "\n".join(lines)  # Return complete notification text.
+    return best_result_messages.build_new_best_result_message(
+        new_result,
+        previous_result,
+        CONFIG=CONFIG,
+        build_metric_comparison_lines=build_metric_comparison_lines,
+        build_result_identity_lines=build_result_identity_lines,
+        format_result_value=format_result_value,
+        get_stacking_results_csv_columns=get_stacking_results_csv_columns,
+        resolve_result_dataset_identity=resolve_result_dataset_identity,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def sanitize_best_artifact_component(value: Any) -> str:  # Build one filesystem-safe artifact directory component.
@@ -9624,49 +7016,12 @@ def build_best_artifact_directory_name(
     :return: Deterministic artifact directory name.
     """
 
-    f1_value = resolve_result_metric_float(
-        result_entry, "weighted_f1_score"
-    )  # Resolve authoritative finite weighted F1 with legacy read fallback.
-    if f1_value is None:  # Reject rows that cannot participate in existing best-result semantics.
-        raise ValueError(
-            "New-best artifact result has no finite weighted F1 score"
-        )  # Prevent ambiguous artifact naming.
-    execution_mode = result_entry.get(
-        "execution_mode"
-    )  # Read structured execution mode from authoritative persisted row.
-    if execution_mode not in {
-        "combined_files",
-        "separate_files",
-    }:  # Reject unsupported modes instead of mislabeling scientific evidence.
-        raise ValueError(
-            f"Unsupported best-result execution mode: {execution_mode}"
-        )  # Surface missing or ambiguous evaluation semantics.
-    evaluation_mode = (
-        "Multiclass" if execution_mode == "combined_files" else "Binary"
-    )  # Map established combined and separate modes to scientific labels.
-    hyperparameter_mode = (
-        "OptimizedHyperparameters"
-        if result_entry.get("hyperparameter_mode") == "Optimized Hyperparameters"
-        else "DefaultHyperparameters"
-    )  # Map persisted mode to required deterministic token.
-    augmentation_mode = (
-        "DataAugment" if bool(result_entry.get("data_augmentation_enabled", False)) else "NoDataAugment"
-    )  # Derive augmentation state from normalized persisted metadata.
-    run_number = parse_persisted_experiment_run_value(
-        result_entry.get("experiment_run", 1), "artifact experiment_run"
-    )  # Resolve run identity to prevent rounded-F1 directory collisions across runs.
-    components = [
-        f"{f1_value:.6f}".replace(".", ","),
-        evaluation_mode,
-        result_entry.get("model_name"),
-        result_entry.get("feature_set"),
-        hyperparameter_mode,
-        augmentation_mode,
-        f"Run{run_number}",
-    ]  # Preserve required runtime identity in stable order.
-    return "-".join(
-        sanitize_best_artifact_component(component) for component in components
-    )  # Join sanitized components without altering safe characters.
+    return confusion_matrix_publication.build_best_artifact_directory_name(
+        result_entry,
+        parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
+        resolve_result_metric_float=resolve_result_metric_float,
+        sanitize_best_artifact_component=sanitize_best_artifact_component,
+    )
 
 
 def sanitize_confusion_matrix_artifact_token(value: Any) -> str:
@@ -9695,73 +7050,13 @@ def build_confusion_matrix_artifact_prefix(result_entry: dict) -> str:
     :return: Deterministic filename prefix for the experiment's confusion matrices.
     """
 
-    model_token = sanitize_confusion_matrix_artifact_token(
-        result_entry.get("model_name")
-    )  # Preserve configured model identity.
-    feature_token = sanitize_confusion_matrix_artifact_token(
-        result_entry.get("feature_set")
-    )  # Preserve feature-set identity.
-    hyperparameter_token = sanitize_confusion_matrix_artifact_token(
-        result_entry.get("hyperparameter_mode")
-    )  # Preserve default or optimized mode.
-    augmentation_enabled = resolve_persisted_data_augmentation_enabled(
-        result_entry.get("experiment_mode"),
-        result_entry.get("augmentation_ratio"),
-        result_entry.get("data_augmentation_enabled"),
-    )  # Resolve authoritative augmentation state.
-    augmentation_token = (
-        "Data_Augmentation" if augmentation_enabled else "No_Data_Augmentation"
-    )  # Build the readable augmentation mode token.
-    components = [
-        model_token,
-        feature_token,
-        hyperparameter_token,
-        augmentation_token,
-    ]  # Start with the required human-readable experiment settings.
-    if augmentation_enabled:  # Distinguish multiple supported augmentation ratios in one run.
-        ratio = resolve_persisted_augmentation_ratio(
-            result_entry.get("experiment_mode"), result_entry.get("augmentation_ratio")
-        )  # Resolve the canonical persisted ratio.
-        if ratio is None or not math.isfinite(float(ratio)):  # Refuse ambiguous augmented experiment naming.
-            raise ValueError(
-                "Augmented confusion-matrix artifact lacks a finite ratio"
-            )  # Prevent cross-ratio overwrites.
-        ratio_token = sanitize_confusion_matrix_artifact_token(
-            repr(float(ratio)).replace(".", "_")
-        )  # Serialize the shortest exact round-trip ratio without locale dependence.
-        components.append(f"Ratio_{ratio_token}")  # Append only the required augmented-ratio dimension.
-    identity_fields = (
-        "dataset",
-        "execution_mode",
-        "attack_types_combined",
-        "feature_set",
-        "classifier_type",
-        "model_name",
-        "model",
-        "hyperparameter_mode",
-        "experiment_id",
-        "experiment_run",
-        "experiment_mode",
-        "augmentation_ratio",
-        "data_source",
-        "n_features",
-        "n_samples_train",
-        "n_samples_test",
-        "hyperparameters",
-        "features_list",
-    )  # Bind remaining dimensions that can distinguish experiments sharing readable settings.
-    identity_payload = {
-        field: normalize_artifact_identity_value(result_entry.get(field)) for field in identity_fields
-    }  # Normalize structured CSV and runtime values consistently.
-    identity_digest = hashlib.sha256(
-        json.dumps(identity_payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
-    ).hexdigest()[
-        :16
-    ]  # Add compact deterministic collision protection.
-    components.append(
-        f"Identity_{identity_digest}"
-    )  # Prevent distinct datasets, modes, scopes, parameters, or experiment IDs from overwriting one another.
-    return "-".join(components)  # Return the smallest readable prefix with complete collision identity.
+    return confusion_matrix_publication.build_confusion_matrix_artifact_prefix(
+        result_entry,
+        normalize_artifact_identity_value=normalize_artifact_identity_value,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+        resolve_persisted_data_augmentation_enabled=resolve_persisted_data_augmentation_enabled,
+        sanitize_confusion_matrix_artifact_token=sanitize_confusion_matrix_artifact_token,
+    )
 
 
 def write_confusion_matrix_artifact_files(
@@ -9784,63 +7079,9 @@ def write_confusion_matrix_artifact_files(
     :return: Paths of the four completely written staged files.
     """
 
-    raw_csv = destination / f"{filename_prefix}confusion_matrix_raw.csv"  # Resolve raw count CSV path.
-    raw_png = destination / f"{filename_prefix}confusion_matrix_raw.png"  # Resolve raw count PNG path.
-    normalized_csv = (
-        destination / f"{filename_prefix}confusion_matrix_normalized_true.csv"
-    )  # Resolve normalized CSV path.
-    normalized_png = (
-        destination / f"{filename_prefix}confusion_matrix_normalized_true.png"
-    )  # Resolve normalized PNG path.
-    raw_frame = pd.DataFrame(
-        raw_matrix, index=class_names, columns=class_names
-    )  # Label raw true and predicted axes in validated order.
-    normalized_frame = pd.DataFrame(
-        normalized_matrix, index=class_names, columns=class_names
-    )  # Label normalized true and predicted axes identically.
-    raw_frame.to_csv(raw_csv, index_label="true_label")  # Persist exact integer counts as the scientific source.
-    normalized_frame.to_csv(
-        normalized_csv, index_label="true_label", float_format=normalized_float_format
-    )  # Preserve caller-selected scientific serialization precision.
-    plot_specs = (
-        (raw_matrix, "Raw confusion matrix", raw_png, "d"),
-        (normalized_matrix, "True-class row-normalized confusion matrix", normalized_png, ".3f"),
-    )  # Define consistent raw and normalized visualizations.
-    for (
-        matrix,
-        title,
-        output_path,
-        value_format,
-    ) in plot_specs:  # Render both required PNG files from the unchanged matrices.
-        figure, axis = plt.subplots(
-            figsize=(max(8, len(class_names) * 0.8), max(6, len(class_names) * 0.65))
-        )  # Scale the figure with class count.
-        try:  # Guarantee figure closure after successful or failed rendering.
-            sns.heatmap(
-                matrix,
-                annot=True,
-                fmt=value_format,
-                cmap="Blues",
-                xticklabels=class_names,
-                yticklabels=class_names,
-                ax=axis,
-            )  # Render matrix values in validated order.
-            axis.set_xlabel("Predicted class")  # Label the column axis.
-            axis.set_ylabel("True class")  # Label the row axis.
-            axis.set_title(title)  # State raw or true-class normalization semantics.
-            figure.tight_layout()  # Keep long class labels inside the canvas.
-            figure.savefig(output_path, dpi=300, bbox_inches="tight")  # Write the complete staged PNG.
-        finally:  # Release matplotlib state for high-volume experiment runs.
-            plt.close(figure)  # Close the exact figure created for this file.
-    for output_path in (
-        raw_csv,
-        raw_png,
-        normalized_csv,
-        normalized_png,
-    ):  # Synchronize all staged bytes before publication.
-        with open(output_path, "rb") as output_file:  # Open one completed artifact without modifying it.
-            os.fsync(output_file.fileno())  # Flush file contents to the same filesystem used for atomic replacement.
-    return [raw_csv, raw_png, normalized_csv, normalized_png]  # Return the complete staged bundle in publication order.
+    return confusion_matrix_publication.write_confusion_matrix_artifact_files(
+        destination, filename_prefix, raw_matrix, normalized_matrix, class_names, normalized_float_format
+    )
 
 
 def confusion_matrix_artifact_set_is_current(
@@ -9861,38 +7102,9 @@ def confusion_matrix_artifact_set_is_current(
     :return: True only for four complete matching artifacts.
     """
 
-    prefix = f"{filename_prefix}-"  # Build the shared final filename prefix.
-    raw_csv = run_directory / f"{prefix}confusion_matrix_raw.csv"  # Resolve expected raw CSV.
-    raw_png = run_directory / f"{prefix}confusion_matrix_raw.png"  # Resolve expected raw PNG.
-    normalized_csv = run_directory / f"{prefix}confusion_matrix_normalized_true.csv"  # Resolve expected normalized CSV.
-    normalized_png = run_directory / f"{prefix}confusion_matrix_normalized_true.png"  # Resolve expected normalized PNG.
-    if not all(
-        path.is_file() and path.stat().st_size > 0 for path in (raw_csv, raw_png, normalized_csv, normalized_png)
-    ):  # Require the complete nonempty four-file set.
-        return False  # Treat incomplete publication as eligible for safe regeneration.
-    try:  # Reject malformed or foreign files at this deterministic identity.
-        raw_frame = pd.read_csv(raw_csv, index_col="true_label")  # Read exact persisted raw counts.
-        normalized_frame = pd.read_csv(
-            normalized_csv, index_col="true_label", float_precision="round_trip"
-        )  # Read normalized values without parser precision loss.
-        raw_frame.index = raw_frame.index.map(str)  # Normalize CSV label text.
-        raw_frame.columns = raw_frame.columns.map(str)  # Normalize predicted-label text.
-        normalized_frame.index = normalized_frame.index.map(str)  # Normalize normalized-row label text.
-        normalized_frame.columns = normalized_frame.columns.map(str)  # Normalize normalized-column label text.
-        labels_match = (
-            raw_frame.index.tolist() == class_names
-            and raw_frame.columns.tolist() == class_names
-            and normalized_frame.index.tolist() == class_names
-            and normalized_frame.columns.tolist() == class_names
-        )  # Require identical validated axis ordering.
-        matrices_match = np.array_equal(raw_frame.to_numpy(dtype=float), raw_matrix.astype(float)) and np.array_equal(
-            normalized_frame.to_numpy(dtype=float), normalized_matrix
-        )  # Require exact count and round-trip normalized values.
-        plt.imread(raw_png)  # Parse the raw image to reject truncated files without creating a figure.
-        plt.imread(normalized_png)  # Parse the normalized image under the same rule.
-        return labels_match and matrices_match  # Reuse only a scientifically identical complete set.
-    except Exception:  # Treat unreadable, malformed, or mismatched artifacts as incomplete.
-        return False  # Permit replacement only while exact evidence is in memory.
+    return confusion_matrix_publication.confusion_matrix_artifact_set_is_current(
+        run_directory, filename_prefix, raw_matrix, normalized_matrix, class_names
+    )
 
 
 def persist_per_run_confusion_matrix_counts(
@@ -9980,23 +7192,7 @@ def load_exact_artifact_json(file_path: Path) -> Any:
     :return: Parsed JSON value.
     """
 
-    def reject_duplicate_keys(pairs: list) -> dict:
-        """
-        Build one JSON object while rejecting ambiguous duplicate keys.
-
-        :param pairs: Ordered key-value pairs emitted by JSON decoder.
-        :return: Parsed mapping with unique keys.
-        """
-
-        parsed = {}  # Accumulate unique JSON fields.
-        for key, value in pairs:  # Process source keys in persisted order.
-            if key in parsed:  # Reject ambiguous evidence instead of choosing one value.
-                raise ValueError(f"Duplicate JSON key in {file_path}: {key}")  # Surface exact malformed artifact.
-            parsed[key] = value  # Preserve unique artifact field.
-        return parsed  # Return unambiguous JSON object.
-
-    with open(file_path, "r", encoding="utf-8") as artifact_file:  # Open exact persisted evidence read-only.
-        return json.load(artifact_file, object_pairs_hook=reject_duplicate_keys)  # Parse with duplicate-key rejection.
+    return saved_evaluation_evidence.load_exact_artifact_json(file_path)
 
 
 def normalize_artifact_identity_value(value: Any) -> Any:
@@ -10027,78 +7223,15 @@ def validate_saved_artifact_identity(result_entry: dict, artifact_directory: Pat
     :return: None.
     """
 
-    if not isinstance(metadata, dict):  # Require structured provenance metadata.
-        raise ValueError("experiment_metrics_metadata.json is not an object")  # Reject unprovable provenance.
-    artifact_identity = metadata.get("artifact_identity")  # Read strongest persisted bundle identity.
-    if not isinstance(artifact_identity, dict):  # Require full artifact identity object.
-        raise ValueError("Artifact metadata lacks artifact_identity")  # Reject weak filename-only association.
-    directory_name = artifact_identity.get("directory_name")  # Read identity-bound directory name.
-    if directory_name != artifact_directory.name:  # Require metadata to bind exact resolved directory.
-        raise ValueError("Artifact identity directory does not match candidate directory")  # Reject mixed bundles.
-    artifact_result = artifact_identity.get("result")  # Read full result snapshot used during publication.
-    experiment = metadata.get("experiment")  # Read explicit scientific experiment identity.
-    if not isinstance(artifact_result, dict) or not isinstance(experiment, dict):  # Require both identity layers.
-        raise ValueError("Artifact metadata lacks result or experiment identity")  # Reject incomplete provenance.
-
-    identity_fields = (  # List every experiment field persisted in artifact metadata.
-        "dataset",
-        "execution_mode",
-        "attack_types_combined",
-        "feature_set",
-        "classifier_type",
-        "model_name",
-        "model",
-        "hyperparameter_mode",
-        "experiment_id",
-        "experiment_run",
-        "experiment_mode",
-        "augmentation_ratio",
-        "data_augmentation_enabled",
-        "n_features",
-        "n_samples_train",
-        "n_samples_test",
-        "cv_method",
-        "hyperparameters",
-        "features_list",
-    )  # Finish exact persisted experiment identity fields.
-    required_sources = (experiment, artifact_result, result_entry)  # Group three identity layers.
-    for field in identity_fields:  # Validate every recorded experiment dimension.
-        if any(field not in source for source in required_sources):  # Require field in all three sources.
-            raise ValueError(f"Artifact identity lacks required field: {field}")  # Reject incomplete exact association.
-        row_value = normalize_artifact_identity_value(result_entry.get(field))  # Normalize CSV identity value.
-        experiment_value = normalize_artifact_identity_value(experiment.get(field))  # Normalize metadata value.
-        artifact_value = normalize_artifact_identity_value(artifact_result.get(field))  # Normalize full snapshot value.
-        if row_value != experiment_value or row_value != artifact_value:  # Require exact three-way semantic identity.
-            raise ValueError(f"Artifact identity mismatch for {field}")  # Reject foreign experiment evidence.
-
-    identity_row = dict(artifact_result)  # Copy artifact result before cache identity normalization.
-    attack_scope = identity_row.get("attack_types_combined")  # Read native artifact attack scope.
-    if isinstance(attack_scope, (list, dict)):  # Adapt native metadata to cache identity reader.
-        identity_row["attack_types_combined"] = json.dumps(attack_scope, sort_keys=True)  # Serialize attack scope.
-    row_identity = build_cache_identity_from_row(result_entry)  # Build production historical identity.
-    artifact_cache_identity = build_cache_identity_from_row(identity_row)  # Build production artifact identity.
-    if row_identity != artifact_cache_identity:  # Require production resume identity match.
-        raise ValueError("Artifact cache identity does not match historical row")  # Reject cross-experiment evidence.
-
-    metadata_metrics = metadata.get("metrics")  # Read aggregate fingerprint stored beside exact evidence.
-    if not isinstance(metadata_metrics, dict):  # Require aggregate provenance data.
-        raise ValueError("Artifact metadata lacks aggregate metrics")  # Reject incomplete bundle metadata.
-    aggregate_names = (  # List authoritative aggregates.
-        "accuracy",
-        "weighted_precision",
-        "weighted_recall",
-        "weighted_f1_score",
-        "fpr",
-        "fnr",
-    )  # Finish aggregate names.
-    for metric_name in aggregate_names:  # Validate authoritative aggregates.
-        row_metric = resolve_result_metric_float(result_entry, metric_name)  # Read historical authoritative value.
-        artifact_metric = resolve_result_metric_float(metadata_metrics, metric_name)  # Read artifact value.
-        if row_metric is None or artifact_metric is None:  # Require complete aggregate fingerprint.
-            raise ValueError(f"Artifact aggregate fingerprint lacks {metric_name}")  # Reject incomplete association.
-        if not math.isclose(row_metric, artifact_metric, rel_tol=1e-12, abs_tol=1e-12):  # Allow CSV noise only.
-            message = f"Artifact aggregate fingerprint mismatch for {metric_name}"  # Build rejection detail.
-            raise ArtifactFingerprintMismatch(message)  # Reject materially different result.
+    saved_evaluation_evidence.validate_saved_artifact_identity(
+        result_entry,
+        artifact_directory,
+        metadata,
+        ArtifactFingerprintMismatch=ArtifactFingerprintMismatch,
+        build_cache_identity_from_row=build_cache_identity_from_row,
+        normalize_artifact_identity_value=normalize_artifact_identity_value,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def load_saved_artifact_class_order(artifact_directory: Path) -> List[str]:
@@ -10109,32 +7242,9 @@ def load_saved_artifact_class_order(artifact_directory: Path) -> List[str]:
     :return: Validated original class labels in encoder order.
     """
 
-    mapping_path = artifact_directory / "class_label_mapping.json"  # Resolve exact label evidence.
-    mapping = load_exact_artifact_json(mapping_path)  # Read exact label evidence.
-    if not isinstance(mapping, dict):  # Require structured class mapping.
-        raise ValueError("class_label_mapping.json is not an object")  # Reject uninterpretable labels.
-    report_order = mapping.get("classification_report_order")  # Read report label order.
-    matrix_order = mapping.get("confusion_matrix_order")  # Read raw-matrix label order.
-    encoded_mapping = mapping.get("encoded_to_class")  # Read encoder position mapping.
-    if not isinstance(report_order, list) or not report_order:  # Require deterministic nonempty report order.
-        raise ValueError("Artifact classification report order is missing")  # Reject guessed class labels.
-    if report_order != matrix_order:  # Require one order across saved exact artifacts.
-        raise ValueError("Artifact report and confusion-matrix class orders differ")  # Reject mixed evidence.
-    labels_are_strings = all(isinstance(label, str) for label in report_order)  # Validate original label type.
-    labels_are_unique = len(set(report_order)) == len(report_order)  # Validate unique report keys.
-    if not labels_are_strings or not labels_are_unique:  # Require unique original labels.
-        raise ValueError("Artifact class labels are invalid or duplicated")  # Reject ambiguous labels.
-    if not isinstance(encoded_mapping, list) or len(encoded_mapping) != len(report_order):  # Require full mapping.
-        raise ValueError("Artifact encoded class mapping is incomplete")  # Reject incomplete class interpretation.
-    mapping_rows = zip(range(len(report_order)), report_order, encoded_mapping)  # Align encoder positions and labels.
-    for encoded_label, class_label, mapping_entry in mapping_rows:  # Validate each encoder slot.
-        if not isinstance(mapping_entry, dict):  # Require structured mapping entry.
-            raise ValueError("Artifact encoded class mapping entry is invalid")  # Reject malformed evidence.
-        encoded_matches = mapping_entry.get("encoded_label") == encoded_label  # Validate encoded position.
-        class_matches = mapping_entry.get("class_label") == class_label  # Validate original label.
-        if not encoded_matches or not class_matches:  # Require exact positional mapping.
-            raise ValueError("Artifact encoded class mapping order is inconsistent")  # Reject reordered labels.
-    return report_order  # Return proven original class order.
+    return saved_evaluation_evidence.load_saved_artifact_class_order(
+        artifact_directory, load_exact_artifact_json=load_exact_artifact_json
+    )
 
 
 def finite_artifact_number(value: Any, field_name: str) -> float:
@@ -10161,99 +7271,13 @@ def load_classification_report_recovery(report_path: Path, class_order: List[str
     :return: Macro F1, deterministic per-class JSON, and comparable aggregate fingerprint.
     """
 
-    report: dict[str, Any]
-    if report_path.suffix.lower() == ".json":  # Parse preferred lossless JSON report.
-        report = load_exact_artifact_json(report_path)  # Load strict report object.
-        if not isinstance(report, dict):  # Require sklearn report mapping.
-            raise ValueError("classification_report.json is not an object")  # Reject malformed report evidence.
-    else:  # Parse tabular report fallback.
-        report_frame = pd.read_csv(report_path, index_col="label")  # Load report rows without image inference.
-        report_frame.index = report_frame.index.map(str)  # Normalize class label text.
-        if report_frame.index.has_duplicates:  # Reject ambiguous class or aggregate rows.
-            raise ValueError("classification_report.csv contains duplicate labels")  # Prevent silent row selection.
-        report = cast(dict[str, Any], report_frame.to_dict(orient="index"))  # Index labels were normalized to str.
-        if "accuracy" in report:  # Restore sklearn JSON scalar shape from tabular expansion.
-            report["accuracy"] = report["accuracy"].get("f1-score")  # Use persisted accuracy scalar.
-
-    reserved_labels = {"accuracy", "macro avg", "weighted avg", "micro avg", "samples avg"}  # Aggregate keys.
-    if reserved_labels.intersection(class_order):  # Reject class names indistinguishable from aggregate report rows.
-        raise ValueError("Artifact class label collides with report aggregate key")  # Prevent guessed row meaning.
-    required_keys = set(class_order) | {"accuracy", "macro avg", "weighted avg"}  # Require complete report.
-    if not required_keys.issubset(report):  # Reject partial report before recovery.
-        raise ValueError("Classification report is incomplete")  # Allow caller to try next exact artifact type.
-
-    per_class_rows = []  # Accumulate validated class metrics in mapped order.
-    per_class_f1 = []  # Accumulate F1 values for consistency validation.
-    supports = []  # Accumulate exact class support.
-    precisions = []  # Accumulate per-class precision.
-    recalls = []  # Accumulate per-class recall.
-    for class_label in class_order:  # Read each class in validated encoder order.
-        class_metrics = report.get(class_label)  # Resolve exact class report row.
-        if not isinstance(class_metrics, dict):  # Require structured class metrics.
-            raise ValueError(f"Classification report row is invalid: {class_label}")  # Reject incomplete row.
-        precision_name = f"{class_label}.precision"  # Build precise report field name.
-        recall_name = f"{class_label}.recall"  # Build precise report field name.
-        f1_name = f"{class_label}.f1-score"  # Build precise report field name.
-        support_name = f"{class_label}.support"  # Build precise report field name.
-        precision = finite_artifact_number(class_metrics.get("precision"), precision_name)  # Read precision.
-        recall = finite_artifact_number(class_metrics.get("recall"), recall_name)  # Read recall.
-        class_f1 = finite_artifact_number(class_metrics.get("f1-score"), f1_name)  # Read F1.
-        support = finite_artifact_number(class_metrics.get("support"), support_name)  # Read support.
-        if support < 0.0 or not support.is_integer():  # Require exact nonnegative sample counts.
-            raise ValueError(f"Classification report support is invalid: {class_label}")  # Reject non-count evidence.
-        precisions.append(precision)  # Preserve class precision for aggregate validation.
-        recalls.append(recall)  # Preserve class recall for aggregate validation.
-        per_class_f1.append(class_f1)  # Preserve exact class F1.
-        supports.append(support)  # Preserve exact class support.
-        per_class_rows.append({"class_label": class_label, "f1_score": class_f1})  # Build Task 1 shape.
-
-    total_support = float(sum(supports))  # Resolve aggregate denominator.
-    if total_support <= 0.0:  # Reject empty evaluation evidence.
-        raise ValueError("Classification report has no class support")  # Prevent undefined aggregate recovery.
-    macro_row = report.get("macro avg")  # Read direct macro aggregate row.
-    weighted_row = report.get("weighted avg")  # Read direct weighted aggregate row.
-    if not isinstance(macro_row, dict) or not isinstance(weighted_row, dict):  # Require aggregate mappings.
-        raise ValueError("Classification report aggregate rows are invalid")  # Reject partial evidence.
-    macro_f1 = finite_artifact_number(macro_row.get("f1-score"), "macro avg.f1-score")  # Recover Macro F1.
-    fingerprint = {  # Read direct aggregate report fingerprint.
-        "accuracy": finite_artifact_number(report.get("accuracy"), "accuracy"),  # Read report accuracy.
-        "weighted_precision": finite_artifact_number(  # Read weighted precision.
-            weighted_row.get("precision"), "weighted avg.precision"  # Pass exact report field.
-        ),  # Finish weighted precision parsing.
-        "weighted_recall": finite_artifact_number(  # Read weighted recall.
-            weighted_row.get("recall"), "weighted avg.recall"  # Pass exact report field.
-        ),  # Finish weighted recall parsing.
-        "weighted_f1_score": finite_artifact_number(  # Read weighted F1.
-            weighted_row.get("f1-score"), "weighted avg.f1-score"  # Pass exact report field.
-        ),  # Finish weighted F1 parsing.
-    }  # Finish report aggregate fingerprint.
-    derived_values = {  # Derive internal report consistency values from exact class rows.
-        "accuracy": sum(recall * support for recall, support in zip(recalls, supports)) / total_support,
-        "weighted_precision": (
-            sum(  # Derive support-weighted precision.
-                precision * support for precision, support in zip(precisions, supports)  # Weight each class.
-            )
-            / total_support
-        ),  # Normalize by total support.
-        "weighted_recall": sum(recall * support for recall, support in zip(recalls, supports)) / total_support,
-        "weighted_f1_score": (
-            sum(  # Derive support-weighted F1.
-                class_f1 * support for class_f1, support in zip(per_class_f1, supports)  # Weight each class.
-            )
-            / total_support
-        ),  # Normalize by total support.
-        "macro_f1_score": sum(per_class_f1) / len(per_class_f1),
-    }  # Finish exact consistency derivation.
-    for metric_name, derived_value in derived_values.items():  # Validate direct aggregates against class rows.
-        is_macro = metric_name == "macro_f1_score"  # Identify derived Macro F1.
-        reported_value = macro_f1 if is_macro else fingerprint[metric_name]  # Select report value.
-        if not math.isclose(reported_value, derived_value, rel_tol=1e-12, abs_tol=1e-12):  # Allow noise only.
-            message = f"Classification report is internally inconsistent for {metric_name}"  # Build detail.
-            raise ArtifactFingerprintMismatch(message)  # Reject corrupted report.
-    per_class_json = json.dumps(  # Match Task 1 deterministic format.
-        per_class_rows, sort_keys=True, separators=(",", ":"), allow_nan=False  # Serialize exact class order.
-    )  # Finish deterministic per-class JSON.
-    return macro_f1, per_class_json, fingerprint  # Return exact recoverable metrics and aggregate evidence.
+    return saved_evaluation_evidence.load_classification_report_recovery(
+        report_path,
+        class_order,
+        ArtifactFingerprintMismatch=ArtifactFingerprintMismatch,
+        finite_artifact_number=finite_artifact_number,
+        load_exact_artifact_json=load_exact_artifact_json,
+    )
 
 
 def load_validated_confusion_matrix_counts(matrix_path: Path, class_order: List[str]) -> np.ndarray:
@@ -10265,23 +7289,7 @@ def load_validated_confusion_matrix_counts(matrix_path: Path, class_order: List[
     :return: Nonnegative integer count matrix.
     """
 
-    matrix_frame = pd.read_csv(matrix_path, index_col="true_label")  # Load machine-readable counts only.
-    matrix_frame.index = matrix_frame.index.map(str)  # Normalize persisted row labels.
-    matrix_frame.columns = matrix_frame.columns.map(str)  # Normalize persisted prediction labels.
-    row_order_matches = matrix_frame.index.tolist() == class_order  # Validate true-label order.
-    column_order_matches = matrix_frame.columns.tolist() == class_order  # Validate prediction order.
-    if not row_order_matches or not column_order_matches:  # Require exact mapped axes.
-        raise ValueError("Raw confusion-matrix axes do not match validated class order")  # Reject guessed ordering.
-    matrix: np.ndarray = matrix_frame.to_numpy(dtype=float)  # Convert exact numeric counts for validation.
-    matrix_is_finite = np.isfinite(matrix).all()  # Reject undefined counts.
-    matrix_is_nonnegative = not (matrix < 0.0).any()  # Reject negative counts.
-    matrix_is_integral = np.equal(matrix, np.floor(matrix)).all()  # Reject normalized values.
-    if not matrix_is_finite or not matrix_is_nonnegative or not matrix_is_integral:  # Require exact counts.
-        raise ValueError("Raw confusion matrix contains invalid counts")  # Reject non-count data.
-    integer_matrix: np.ndarray = matrix.astype(np.int64)  # Preserve exact counts in their scientific representation.
-    if int(integer_matrix.sum()) <= 0:  # Reject empty evaluation evidence.
-        raise ValueError("Raw confusion matrix contains no samples")  # Prevent undefined recovery.
-    return integer_matrix  # Return validated exact counts.
+    return saved_evaluation_evidence.load_validated_confusion_matrix_counts(matrix_path, class_order)
 
 
 def load_confusion_matrix_recovery(matrix_path: Path, class_order: List[str]) -> Tuple[float, str, dict]:
@@ -10293,76 +7301,9 @@ def load_confusion_matrix_recovery(matrix_path: Path, class_order: List[str]) ->
     :return: Macro F1, deterministic per-class JSON, and full aggregate fingerprint.
     """
 
-    matrix: np.ndarray = load_validated_confusion_matrix_counts(matrix_path, class_order).astype(
-        float
-    )  # Reuse strict raw count and axis validation.
-    total = float(matrix.sum())  # Resolve evaluation sample count.
-
-    true_positive = np.diag(matrix)  # Read per-class true positives.
-    support = matrix.sum(axis=1)  # Read true-class support.
-    predicted = matrix.sum(axis=0)  # Read predicted-class totals.
-    precision = np.divide(  # Derive class precision.
-        true_positive, predicted, out=np.zeros_like(true_positive), where=predicted > 0.0  # Guard zero totals.
-    )  # Finish class precision.
-    recall = np.divide(  # Derive class recall.
-        true_positive, support, out=np.zeros_like(true_positive), where=support > 0.0  # Guard zero support.
-    )  # Finish class recall.
-    f1_denominator = precision + recall  # Resolve class F1 denominators.
-    per_class_f1 = np.divide(  # Derive class F1.
-        2.0 * precision * recall,  # Use harmonic-mean numerator.
-        f1_denominator,  # Use precision-plus-recall denominator.
-        out=np.zeros_like(true_positive),  # Match sklearn zero division.
-        where=f1_denominator > 0.0,  # Divide only valid classes.
-    )  # Finish class F1.
-    macro_f1 = float(per_class_f1.mean())  # Match sklearn explicit-label macro averaging.
-    weighted_precision = float(np.average(precision, weights=support))  # Match sklearn support-weighted precision.
-    weighted_recall = float(np.average(recall, weights=support))  # Match sklearn support-weighted recall.
-    weighted_f1 = float(np.average(per_class_f1, weights=support))  # Match sklearn support-weighted F1.
-    accuracy = float(true_positive.sum() / total)  # Match existing accuracy calculation.
-
-    supported_classes = np.flatnonzero(support > 0.0)  # Recover unique true-label positions.
-    if len(supported_classes) == 2:  # Preserve existing binary confusion-matrix semantics.
-        observed_classes = np.flatnonzero((support + predicted) > 0.0)  # Recover sklearn label union.
-        if len(observed_classes) != 2:  # Existing binary path could not have produced a scalar result otherwise.
-            raise ValueError("Raw confusion matrix is incompatible with binary FPR/FNR semantics")  # Reject evidence.
-        binary_matrix = matrix[np.ix_(observed_classes, observed_classes)]  # Match sklearn encoded labels.
-        binary_values = binary_matrix.ravel()  # Flatten binary counts.
-        true_negative, false_positive, false_negative, true_positive_binary = binary_values  # Decompose counts.
-        fpr_denominator = false_positive + true_negative  # Resolve binary negative support.
-        fnr_denominator = false_negative + true_positive_binary  # Resolve binary positive support.
-        fpr = float(false_positive / fpr_denominator) if fpr_denominator > 0.0 else 0.0  # Match binary FPR guard.
-        fnr = float(false_negative / fnr_denominator) if fnr_denominator > 0.0 else 0.0  # Match binary FNR guard.
-    else:  # Preserve support-weighted multiclass one-vs-rest semantics.
-        false_positive = predicted - true_positive  # Derive one-vs-rest false positives.
-        false_negative = support - true_positive  # Derive one-vs-rest false negatives.
-        true_negative = total - (true_positive + false_positive + false_negative)  # Derive true negatives.
-        fpr_denominator = false_positive + true_negative  # Resolve class FPR denominators.
-        fnr_denominator = false_negative + true_positive  # Resolve class FNR denominators.
-        fpr_per_class = np.divide(  # Derive class FPR.
-            false_positive, fpr_denominator, out=np.zeros_like(true_positive), where=fpr_denominator > 0.0
-        )  # Finish class FPR.
-        fnr_per_class = np.divide(  # Derive class FNR.
-            false_negative, fnr_denominator, out=np.zeros_like(true_positive), where=fnr_denominator > 0.0
-        )  # Finish class FNR.
-        fpr = float(np.average(fpr_per_class, weights=support))  # Match support-weighted multiclass FPR.
-        fnr = float(np.average(fnr_per_class, weights=support))  # Match support-weighted multiclass FNR.
-
-    per_class_rows = [  # Build deterministic Task 1 serialization shape.
-        {"class_label": class_label, "f1_score": float(class_f1)}  # Preserve label and derived F1.
-        for class_label, class_f1 in zip(class_order, per_class_f1)  # Traverse validated order.
-    ]  # Finish per-class metric list.
-    per_class_json = json.dumps(  # Match new-result serialization.
-        per_class_rows, sort_keys=True, separators=(",", ":"), allow_nan=False  # Preserve mapped order.
-    )  # Finish deterministic per-class JSON.
-    fingerprint = {  # Return every aggregate derivable from counts.
-        "accuracy": accuracy,
-        "weighted_precision": weighted_precision,
-        "weighted_recall": weighted_recall,
-        "weighted_f1_score": weighted_f1,
-        "fpr": fpr,
-        "fnr": fnr,
-    }  # Finish full aggregate fingerprint.
-    return macro_f1, per_class_json, fingerprint  # Return exact derived recovery values and fingerprint.
+    return saved_evaluation_evidence.load_confusion_matrix_recovery(
+        matrix_path, class_order, load_validated_confusion_matrix_counts=load_validated_confusion_matrix_counts
+    )
 
 
 def validate_recovered_aggregate_fingerprint(
@@ -10377,19 +7318,13 @@ def validate_recovered_aggregate_fingerprint(
     :return: None.
     """
 
-    compared = 0  # Require at least one historical aggregate when filling missing model-recovered metrics.
-    for metric_name, artifact_value in fingerprint.items():  # Compare aggregates supported by evidence.
-        historical_value = resolve_result_metric_float(result_entry, metric_name)  # Read historical value.
-        if historical_value is None:  # Require enough row evidence for exact association.
-            if allow_missing:  # Permit exact model recovery to fill this absent aggregate.
-                continue  # Preserve validation of every remaining historical aggregate.
-            raise ValueError(f"Historical row lacks aggregate fingerprint metric: {metric_name}")  # Reject recovery.
-        compared += 1  # Count an independently persisted aggregate used for fingerprint validation.
-        if not math.isclose(historical_value, artifact_value, rel_tol=1e-12, abs_tol=1e-12):  # Allow noise only.
-            message = f"Aggregate fingerprint mismatch for {metric_name}"  # Build rejection detail.
-            raise ArtifactFingerprintMismatch(message)  # Reject materially different artifact.
-    if not compared:  # Reject rows with no historical aggregate to validate against predictions.
-        raise ValueError("Historical row lacks aggregate fingerprint metrics")  # Refuse unproven model association.
+    saved_evaluation_evidence.validate_recovered_aggregate_fingerprint(
+        result_entry,
+        fingerprint,
+        allow_missing,
+        ArtifactFingerprintMismatch=ArtifactFingerprintMismatch,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def recover_saved_evaluation_metrics(result_entry: dict, artifact_root: Path) -> Optional[Tuple[float, str]]:
@@ -10401,43 +7336,19 @@ def recover_saved_evaluation_metrics(result_entry: dict, artifact_root: Path) ->
     :return: Recovered Macro F1 and per-class JSON, or None when no exact bundle exists.
     """
 
-    artifact_root = artifact_root.resolve()  # Normalize symlinked temporary and production roots.
-    directory_name = build_best_artifact_directory_name(result_entry)  # Resolve row artifact candidate.
-    artifact_directory = artifact_root / directory_name  # Build candidate beside authoritative result storage.
-    validate_output_path(str(artifact_root), str(artifact_directory.resolve()))  # Contain candidate path.
-    metadata_path = artifact_directory / "experiment_metrics_metadata.json"  # Require identity-bearing metadata.
-    mapping_path = artifact_directory / "class_label_mapping.json"  # Require original deterministic class labels.
-    identity_files_exist = metadata_path.is_file() and mapping_path.is_file()  # Require both identity files.
-    if not artifact_directory.is_dir() or not identity_files_exist:  # Skip incomplete or absent bundles.
-        return None  # Refuse filename-only association.
-
-    metadata = load_exact_artifact_json(metadata_path)  # Load exact bundle provenance.
-    validate_saved_artifact_identity(result_entry, artifact_directory, metadata)  # Prove experiment association first.
-    class_order = load_saved_artifact_class_order(artifact_directory)  # Prove original class ordering.
-    report_json = artifact_directory / "classification_report.json"  # Resolve preferred report evidence.
-    report_csv = artifact_directory / "classification_report.csv"  # Resolve report fallback evidence.
-    matrix_csv = artifact_directory / "confusion_matrix_raw.csv"  # Resolve exact-count fallback evidence.
-    candidates = (report_json, report_csv, matrix_csv)  # Define required recovery priority.
-    evidence_paths = [path for path in candidates if path.is_file()]  # Keep available evidence in priority order.
-    if not evidence_paths:  # Reject bundles without numeric machine-readable evidence.
-        return None  # Leave historical metrics empty.
-    last_error = None  # Preserve incomplete artifact diagnostics across fallbacks.
-    for evidence_path in evidence_paths:  # Attempt exact evidence in required priority order.
-        try:  # Isolate malformed evidence while allowing lower-priority complete evidence.
-            if evidence_path.name == "confusion_matrix_raw.csv":  # Derive metrics only from raw exact counts.
-                recovered = load_confusion_matrix_recovery(evidence_path, class_order)  # Recover from counts.
-            else:  # Read direct sklearn report evidence.
-                recovered = load_classification_report_recovery(evidence_path, class_order)  # Recover report metrics.
-            macro_f1, per_class_json, fingerprint = recovered  # Unpack chosen exact evidence.
-            validate_recovered_aggregate_fingerprint(result_entry, fingerprint)  # Require historical aggregate match.
-            return macro_f1, per_class_json  # Accept first complete, matching evidence source.
-        except ArtifactFingerprintMismatch:  # Reject whole bundle after any materially different aggregate evidence.
-            raise  # Do not accept a lower-priority representation from mismatched bundle.
-        except Exception as exc:  # Preserve diagnostic and try next exact representation.
-            last_error = exc  # Retain strongest available rejection reason.
-    if last_error is not None:  # Emit clear diagnostic after every exact representation fails.
-        raise ValueError(str(last_error))  # Reject bundle for this row without mutation.
-    return None  # Leave fields empty when no usable exact evidence exists.
+    return saved_evaluation_evidence.recover_saved_evaluation_metrics(
+        result_entry,
+        artifact_root,
+        ArtifactFingerprintMismatch=ArtifactFingerprintMismatch,
+        build_best_artifact_directory_name=build_best_artifact_directory_name,
+        load_classification_report_recovery=load_classification_report_recovery,
+        load_confusion_matrix_recovery=load_confusion_matrix_recovery,
+        load_exact_artifact_json=load_exact_artifact_json,
+        load_saved_artifact_class_order=load_saved_artifact_class_order,
+        validate_output_path=validate_output_path,
+        validate_recovered_aggregate_fingerprint=validate_recovered_aggregate_fingerprint,
+        validate_saved_artifact_identity=validate_saved_artifact_identity,
+    )
 
 
 def persist_saved_raw_confusion_matrix_if_available(result_entry: dict, artifact_root: Path) -> bool:
@@ -10449,39 +7360,19 @@ def persist_saved_raw_confusion_matrix_if_available(result_entry: dict, artifact
     :return: True when an exact raw matrix was validated and published or reused.
     """
 
-    resolved_root = artifact_root.resolve()  # Normalize the authoritative Cache_Results directory.
-    artifact_directory = resolved_root / build_best_artifact_directory_name(
-        result_entry
-    )  # Resolve the identity-bearing Task 3 bundle.
-    validate_output_path(
-        str(resolved_root), str(artifact_directory.resolve())
-    )  # Contain historical artifact lookup within Cache_Results.
-    metadata_path = (
-        artifact_directory / "experiment_metrics_metadata.json"
-    )  # Resolve strongest persisted experiment identity.
-    mapping_path = artifact_directory / "class_label_mapping.json"  # Resolve validated original class ordering.
-    matrix_path = artifact_directory / "confusion_matrix_raw.csv"  # Resolve exact count evidence only.
-    if (
-        not artifact_directory.is_dir()
-        or not metadata_path.is_file()
-        or not mapping_path.is_file()
-        or not matrix_path.is_file()
-    ):  # Require a complete identity-bound raw matrix source.
-        return False  # Never infer a matrix from classification reports or aggregate metrics.
-    metadata = load_exact_artifact_json(metadata_path)  # Load exact bundle provenance.
-    validate_saved_artifact_identity(result_entry, artifact_directory, metadata)  # Prove row-to-artifact association.
-    class_order = load_saved_artifact_class_order(artifact_directory)  # Preserve exact fitted encoder order.
-    _, _, fingerprint = load_confusion_matrix_recovery(
-        matrix_path, class_order
-    )  # Derive validation aggregates from exact counts.
-    validate_recovered_aggregate_fingerprint(result_entry, fingerprint)  # Require authoritative historical agreement.
-    raw_matrix = load_validated_confusion_matrix_counts(
-        matrix_path, class_order
-    )  # Retain exact integer counts for publication.
-    persist_per_run_confusion_matrix_counts(
-        result_entry, raw_matrix, class_order, resolved_root
-    )  # Publish without prediction or invented values.
-    return True  # Report exact historical matrix availability.
+    return saved_evaluation_evidence.persist_saved_raw_confusion_matrix_if_available(
+        result_entry,
+        artifact_root,
+        build_best_artifact_directory_name=build_best_artifact_directory_name,
+        load_confusion_matrix_recovery=load_confusion_matrix_recovery,
+        load_exact_artifact_json=load_exact_artifact_json,
+        load_saved_artifact_class_order=load_saved_artifact_class_order,
+        load_validated_confusion_matrix_counts=load_validated_confusion_matrix_counts,
+        persist_per_run_confusion_matrix_counts=persist_per_run_confusion_matrix_counts,
+        validate_output_path=validate_output_path,
+        validate_recovered_aggregate_fingerprint=validate_recovered_aggregate_fingerprint,
+        validate_saved_artifact_identity=validate_saved_artifact_identity,
+    )
 
 
 def per_class_f1_value_is_valid(value: Any) -> bool:
@@ -10492,24 +7383,7 @@ def per_class_f1_value_is_valid(value: Any) -> bool:
     :return: True when value follows Task 1 per-class metric schema.
     """
 
-    if not has_serialized_value(value):  # Reject empty payloads.
-        return False  # Mark value eligible for exact recovery.
-    try:  # Contain malformed historical JSON.
-        parsed_value = json.loads(value) if isinstance(value, str) else value  # Decode CSV JSON text.
-        if not isinstance(parsed_value, list) or not parsed_value:  # Require nonempty class entries.
-            return False  # Reject wrong payload shape.
-        labels = []  # Track labels to reject ambiguous duplicates.
-        for entry in parsed_value:  # Validate every persisted class metric.
-            if not isinstance(entry, dict) or "class_label" not in entry or "f1_score" not in entry:  # Require fields.
-                return False  # Reject incomplete entry.
-            score = float(entry["f1_score"])  # Parse numeric F1 value.
-            if not math.isfinite(score):  # Reject NaN and infinity.
-                return False  # Mark invalid metric eligible for recovery.
-            label_identity = json.dumps(entry["class_label"], sort_keys=True, allow_nan=False)  # Normalize label.
-            labels.append(label_identity)  # Track class identity.
-        return len(labels) == len(set(labels))  # Accept only unique deterministic class labels.
-    except Exception:  # Treat malformed JSON or values as invalid.
-        return False  # Allow exact artifact recovery to replace invalid payload.
+    return saved_evaluation_evidence.per_class_f1_value_is_valid(value, has_serialized_value=has_serialized_value)
 
 
 def backfill_saved_evaluation_metrics(result_df: pd.DataFrame, artifact_root: Path) -> Tuple[pd.DataFrame, int]:
@@ -10521,43 +7395,15 @@ def backfill_saved_evaluation_metrics(result_df: pd.DataFrame, artifact_root: Pa
     :return: Updated DataFrame and number of rows recovered.
     """
 
-    recovered_df = result_df.copy()  # Preserve caller-owned snapshot.
-    recovered_count = 0  # Count rows changed by exact evidence.
-    for row_index, row in recovered_df.iterrows():  # Inspect canonical rows without changing order.
-        row_entry = row.to_dict()  # Build mapping for existing identity and metric readers.
-        try:  # Keep one unavailable or mismatched matrix from blocking unrelated historical rows.
-            persist_saved_raw_confusion_matrix_if_available(
-                row_entry, artifact_root
-            )  # Reuse exact Task 3 raw counts even when metrics are already complete.
-        except Exception as exc:  # Reject unproven matrix publication without changing metric recovery priority.
-            experiment_id = row_entry.get("experiment_id", "unknown")  # Identify the affected historical row.
-            print(
-                f"{BackgroundColors.YELLOW}[CONFUSION MATRIX RECOVERY REJECTED] {experiment_id}: {exc}{Style.RESET_ALL}"
-            )  # Emit clear scientific evidence rejection.
-        macro_missing = resolve_result_metric_float(row_entry, "macro_f1_score") is None  # Detect missing Macro F1.
-        per_class_value = row_entry.get("per_class_f1_scores")  # Read persisted per-class payload.
-        per_class_missing = not per_class_f1_value_is_valid(per_class_value)  # Detect absent or invalid per-class F1.
-        if not macro_missing and not per_class_missing:  # Preserve complete rows without artifact parsing.
-            continue  # Move to next historical row.
-        try:  # Keep one rejected artifact from blocking other rows.
-            recovered_metrics = recover_saved_evaluation_metrics(row_entry, artifact_root)  # Attempt exact recovery.
-        except Exception as exc:  # Reject identity or aggregate mismatches without mutation.
-            experiment_id = row_entry.get("experiment_id", "unknown")  # Identify rejected historical row.
-            message = f"[ARTIFACT RECOVERY REJECTED] {experiment_id}: {exc}"  # Build clear diagnostic.
-            print(f"{BackgroundColors.YELLOW}{message}{Style.RESET_ALL}")  # Emit rejection.
-            continue  # Leave missing fields empty.
-        if recovered_metrics is None:  # Leave rows without complete exact evidence untouched.
-            continue  # Move to next row.
-        macro_f1, per_class_json = recovered_metrics  # Unpack exact recovered metrics.
-        if macro_missing:  # Fill only absent Macro F1.
-            recovered_df.at[row_index, "macro_f1_score"] = macro_f1  # Preserve any existing valid value.
-        if per_class_missing:  # Fill only absent per-class F1.
-            if recovered_df["per_class_f1_scores"].dtype != "object":  # Prepare string storage only after recovery.
-                per_class_column = recovered_df["per_class_f1_scores"].astype("object")  # Convert column safely.
-                recovered_df["per_class_f1_scores"] = per_class_column  # Store JSON-compatible dtype.
-            recovered_df.at[row_index, "per_class_f1_scores"] = per_class_json  # Preserve existing JSON.
-        recovered_count += 1  # Record one successfully changed row.
-    return recovered_df, recovered_count  # Return atomic-writer input and recovery count.
+    return saved_evaluation_evidence.backfill_saved_evaluation_metrics(
+        result_df,
+        artifact_root,
+        BackgroundColors=BackgroundColors,
+        per_class_f1_value_is_valid=per_class_f1_value_is_valid,
+        persist_saved_raw_confusion_matrix_if_available=persist_saved_raw_confusion_matrix_if_available,
+        recover_saved_evaluation_metrics=recover_saved_evaluation_metrics,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def extract_stacking_model_artifact_context(metadata: dict) -> dict:
@@ -10568,40 +7414,7 @@ def extract_stacking_model_artifact_context(metadata: dict) -> dict:
     :return: Exact schema-version-one artifact context.
     """
 
-    context_fields = (
-        "artifact_type",
-        "schema_version",
-        "training_data",
-        "experiment_run",
-        "dataset_path",
-        "source_files",
-        "execution_mode",
-        "attack_types",
-        "target_column",
-        "input_feature_names",
-        "model_feature_names",
-        "feature_set",
-        "hyperparameter_mode",
-        "model_name",
-        "model_class",
-        "model_params",
-        "scaler_class",
-        "scaler_params",
-        "label_encoder_class",
-        "label_classes",
-        "transformer",
-        "pre_split_feature_removal",
-        "test_size",
-        "random_state",
-        "stratified",
-        "sklearn_version",
-        "numpy_version",
-    )  # Define every field hashed by the current persisted classifier schema.
-    if any(field not in metadata for field in context_fields):  # Require the complete compatibility identity.
-        raise ValueError("Classifier metadata lacks required artifact-context fields")  # Reject incomplete provenance.
-    return {
-        field: metadata[field] for field in context_fields
-    }  # Preserve exact persisted values used by the artifact hash.
+    return historical_model_recovery.extract_stacking_model_artifact_context(metadata)
 
 
 def discover_stacking_model_artifacts(
@@ -10616,40 +7429,14 @@ def discover_stacking_model_artifacts(
     :return: Metadata path, full metadata, and artifact context tuples.
     """
 
-    cache_key = str(
-        Path(str(csv_path)).expanduser().resolve()
-    )  # Identify one result family for shared metadata discovery.
-    if (
-        artifact_metadata_cache is not None and cache_key in artifact_metadata_cache
-    ):  # Reuse candidates across cache and final storage.
-        return artifact_metadata_cache[cache_key]  # Return previously parsed companion metadata.
-    models_root = (
-        Path(get_stacking_output_dir(csv_path, config)) / "Models"
-    )  # Restrict discovery to the existing dataset-local model area.
-    if not models_root.is_dir():  # Leave rows untouched when no model area exists.
-        if artifact_metadata_cache is not None:  # Cache empty discovery for this maintenance pass.
-            artifact_metadata_cache[cache_key] = []  # Avoid repeated directory access.
-        return []  # Report no identity-bearing candidates.
-    resolved_dataset_path = str(Path(str(csv_path)).expanduser().resolve())  # Resolve the exact result reference once.
-    artifacts: List[Tuple[Path, dict, dict]] = []  # Accumulate readable contexts for this dataset reference.
-    for metadata_path in sorted(
-        models_root.glob("*/*_meta.json")
-    ):  # Inspect only established model companion locations.
-        try:  # Preserve unrelated or malformed metadata conservatively.
-            metadata = load_exact_artifact_json(metadata_path)  # Parse without ambiguous duplicate keys.
-            if not isinstance(metadata, dict):  # Require a structured companion document.
-                continue  # Ignore unrelated JSON content.
-            context = extract_stacking_model_artifact_context(metadata)  # Recover the exact hashed identity.
-            if context.get("dataset_path") != resolved_dataset_path:  # Exclude artifacts for other dataset references.
-                continue  # Keep discovery scoped to this result family.
-            artifacts.append(
-                (metadata_path, metadata, context)
-            )  # Retain identity-bearing evidence without loading a model.
-        except Exception:
-            continue  # Leave unreadable artifacts untouched and unavailable for recovery.
-    if artifact_metadata_cache is not None:  # Share parsed candidates with subsequent provenance and metric recovery.
-        artifact_metadata_cache[cache_key] = artifacts  # Cache deterministic metadata evidence only.
-    return artifacts  # Return deterministic metadata order.
+    return historical_model_recovery.discover_stacking_model_artifacts(
+        csv_path,
+        config,
+        artifact_metadata_cache,
+        extract_stacking_model_artifact_context=extract_stacking_model_artifact_context,
+        get_stacking_output_dir=get_stacking_output_dir,
+        load_exact_artifact_json=load_exact_artifact_json,
+    )
 
 
 def parse_historical_feature_names(result_entry: dict) -> Optional[List[str]]:
@@ -10694,18 +7481,14 @@ def describe_stacking_model_context_mismatch(
     :return: Deterministic incompatibility reason, or None for an exact match.
     """
 
-    return artifact_context.describe_stacking_model_context_mismatch(
+    return historical_model_recovery.describe_stacking_model_context_mismatch(
         result_entry,
         csv_path,
         metadata,
         context,
         LabelEncoder=LabelEncoder,
         PCA=PCA,
-        Path=Path,
         StandardScaler=StandardScaler,
-        hashlib=hashlib,
-        json=json,
-        math=math,
         normalize_artifact_identity_value=normalize_artifact_identity_value,
         normalize_metadata_for_json=normalize_metadata_for_json,
         parse_historical_feature_names=parse_historical_feature_names,
@@ -10729,18 +7512,14 @@ def stacking_model_context_matches_result(result_entry: dict, csv_path: str, met
     :return: True only for a complete row-to-model identity match.
     """
 
-    return artifact_context.stacking_model_context_matches_result(
+    return historical_model_recovery.stacking_model_context_matches_result(
         result_entry,
         csv_path,
         metadata,
         context,
         LabelEncoder=LabelEncoder,
         PCA=PCA,
-        Path=Path,
         StandardScaler=StandardScaler,
-        hashlib=hashlib,
-        json=json,
-        math=math,
         normalize_artifact_identity_value=normalize_artifact_identity_value,
         normalize_metadata_for_json=normalize_metadata_for_json,
         parse_historical_feature_names=parse_historical_feature_names,
@@ -10783,56 +7562,17 @@ def backfill_exported_model_filenames(
     :return: Updated DataFrame and provenance recovery outcome counts.
     """
 
-    recovered_df = result_df.copy()  # Preserve caller-owned storage snapshot.
-    outcomes = {
-        "recovered": 0,
-        "no_exact_artifact": 0,
-        "incompatible": 0,
-        "ambiguous": 0,
-    }  # Count metadata-only maintenance outcomes.
-    pending_rows = [
-        (row_index, row.to_dict())
-        for row_index, row in recovered_df.iterrows()
-        if not has_serialized_value(row.get("exported_model_filename"))
-    ]  # Select rows with unknown artifact provenance only.
-    if not pending_rows:  # Avoid filesystem discovery for already populated storage.
-        return recovered_df, outcomes  # Preserve idempotent content without artifact work.
-    for row_index, row_entry in pending_rows:  # Attempt each unknown historical association independently.
-        try:  # Keep one unavailable artifact from blocking unrelated rows.
-            _, _, _, model_filename = resolve_historical_stacking_model_artifact(
-                row_entry, csv_path, config, artifact_metadata_cache=artifact_metadata_cache
-            )  # Prove unique full-context association and pair integrity.
-        except FileNotFoundError as exc:
-            outcomes["no_exact_artifact"] += 1  # Count rows lacking exact compatible metadata.
-            verbose_output(
-                f"{BackgroundColors.YELLOW}[MODEL PROVENANCE SKIPPED]"
-                f" {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}",
-                config=config,
-            )  # Emit combination-specific absence diagnostic.
-            continue  # Preserve genuinely empty filename.
-        except RuntimeError as exc:
-            outcomes["ambiguous"] += 1  # Count identities with multiple exact candidates.
-            print(
-                f"{BackgroundColors.YELLOW}[MODEL PROVENANCE AMBIGUOUS]"
-                f" {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}"
-            )  # Emit combination-specific ambiguity diagnostic.
-            continue  # Refuse arbitrary candidate selection.
-        except Exception as exc:
-            outcomes["incompatible"] += 1  # Count malformed, missing, stale, or integrity-failed pairs.
-            print(
-                f"{BackgroundColors.YELLOW}[MODEL PROVENANCE REJECTED]"
-                f" {format_historical_model_recovery_identity(row_entry)} | Reason: {exc}{Style.RESET_ALL}"
-            )  # Emit combination-specific rejection reason.
-            continue  # Leave unknown provenance empty.
-        if (
-            recovered_df["exported_model_filename"].dtype != "object"
-        ):  # Prepare basename storage only after exact recovery.
-            recovered_df["exported_model_filename"] = recovered_df["exported_model_filename"].astype(
-                "object"
-            )  # Preserve string values without coercion.
-        recovered_df.at[row_index, "exported_model_filename"] = model_filename  # Update only provenance metadata.
-        outcomes["recovered"] += 1  # Count one successfully changed historical row.
-    return recovered_df, outcomes  # Return existing atomic-writer input and factual counts.
+    return historical_model_recovery.backfill_exported_model_filenames(
+        result_df,
+        csv_path,
+        config,
+        artifact_metadata_cache,
+        BackgroundColors=BackgroundColors,
+        format_historical_model_recovery_identity=format_historical_model_recovery_identity,
+        has_serialized_value=has_serialized_value,
+        resolve_historical_stacking_model_artifact=resolve_historical_stacking_model_artifact,
+        verbose_output=verbose_output,
+    )
 
 
 def reconstruct_historical_test_population(
@@ -10853,117 +7593,17 @@ def reconstruct_historical_test_population(
     :return: Test row indices, encoded test labels, and training sample count.
     """
 
-    sklearn_module = sys.modules.get("sklearn")  # Resolve active library version used by split code.
-    if context.get("sklearn_version") != str(getattr(sklearn_module, "__version__", "unknown")) or context.get(
-        "numpy_version"
-    ) != str(
-        np.__version__
-    ):  # Require the same split implementation versions.
-        raise ValueError(
-            "Current sklearn or NumPy version differs from classifier provenance"
-        )  # Refuse an unproven historical split.
-    test_size_value = context.get("test_size")  # Read the persisted split fraction.
-    if (
-        context.get("pre_split_feature_removal") is not False
-        or context.get("stratified") is not True
-        or not isinstance(test_size_value, (int, float))
-        or isinstance(test_size_value, bool)
-        or float(test_size_value) != 0.2
-    ):  # Require supported production split semantics.
-        raise ValueError("Classifier provenance uses unsupported split semantics")  # Refuse approximate reconstruction.
-    source_metadata = context.get("source_files")  # Read ordered original source provenance.
-    if not isinstance(source_metadata, list) or not source_metadata:  # Require exact source population metadata.
-        raise ValueError("Classifier provenance lacks ordered source files")  # Refuse missing data identity.
-    source_files: List[str] = []  # Accumulate exact source paths in persisted order.
-    for source_index, source_entry in enumerate(source_metadata):  # Validate every source before loading data.
-        if (
-            not isinstance(source_entry, dict) or source_entry.get("index") != source_index
-        ):  # Require deterministic ordering.
-            raise ValueError("Classifier source ordering is invalid")  # Reject reordered provenance.
-        source_path = Path(str(source_entry.get("path", ""))).expanduser().resolve()  # Resolve persisted source.
-        if not source_path.is_file():  # Require original bytes to remain available.
-            raise FileNotFoundError(f"Classifier source file is unavailable: {source_path}")  # Refuse substituted data.
-        source_stat = source_path.stat()  # Read current provenance properties.
-        if int(source_entry.get("size", -1)) != int(source_stat.st_size) or int(
-            source_entry.get("mtime_ns", -1)
-        ) != int(
-            source_stat.st_mtime_ns
-        ):  # Require unchanged source identity.
-            raise ValueError(f"Classifier source provenance changed: {source_path}")  # Refuse altered datasets.
-        source_files.append(str(source_path))  # Preserve validated source order.
-    active_source_files = [
-        str(Path(str(source_file)).expanduser().resolve()) for source_file in evaluation_source_files
-    ]  # Normalize the already-loaded source order.
-    if (
-        source_files != active_source_files
-    ):  # Require the active in-memory population to use exact persisted sources and ordering.
-        raise ValueError(
-            "Loaded evaluation source ordering differs from classifier provenance"
-        )  # Refuse another population without disk fallback.
-    execution_mode = context.get("execution_mode")  # Read established population construction mode.
-    if execution_mode == "combined_files":  # Validate the supplied combined-files population scope.
-        if normalize_metadata_for_json(evaluation_attack_types) != context.get(
-            "attack_types"
-        ):  # Require identical loaded class scope.
-            raise ValueError(
-                "Loaded combined attack scope differs from classifier provenance"
-            )  # Reject another combined population.
-    elif (
-        execution_mode != "separate_files" or len(source_files) != 1 or evaluation_attack_types is not None
-    ):  # Require exact separate-file population semantics.
-        raise ValueError(
-            "Loaded evaluation population is incompatible with classifier execution mode"
-        )  # Refuse uncertain population use.
-    target_column = str(context.get("target_column", ""))  # Read target identity from proven artifact context.
-    if (
-        evaluation_df is None
-        or evaluation_df.empty
-        or target_column not in evaluation_df.columns
-        or str(evaluation_df.columns[-1]) != target_column
-    ):  # Require exact target placement and identity.
-        raise ValueError(
-            "Historical target schema differs from classifier provenance"
-        )  # Reject changed preprocessing output.
-    persisted_input_feature_names = [
-        str(feature) for feature in context.get("input_feature_names", [])
-    ]  # Read identity-bound historical feature metadata.
-    input_feature_names = [
-        str(feature) for feature in feature_columns_without_lstm_metadata(persisted_input_feature_names)
-    ]  # Reproduce numeric scaling semantics by excluding only reserved nonnumeric sequence provenance.
-    current_feature_names = [
-        str(column)
-        for column, dtype in evaluation_df.dtypes.items()
-        if str(column) != target_column and not is_lstm_metadata_column(column) and pd.api.types.is_numeric_dtype(dtype)
-    ]  # Rebuild numeric schema without copying active rows.
-    if not input_feature_names or current_feature_names != input_feature_names:  # Require exact feature ordering.
-        raise ValueError(
-            "Historical input feature schema differs from classifier provenance"
-        )  # Reject reordered or removed inputs.
-    target_values = evaluation_df[target_column].to_numpy(
-        copy=False
-    )  # Recover original target values without fitting an encoder.
-    label_encoder = loaded_bundle["label_encoder"]  # Reuse the persisted fitted label mapping.
-    if normalize_metadata_for_json(np.unique(target_values)) != context.get(
-        "label_classes"
-    ):  # Require the complete original class universe.
-        raise ValueError("Historical target classes differ from classifier provenance")  # Reject changed labels.
-    sample_indices: np.ndarray = np.arange(
-        target_values.shape[0], dtype=np.int64
-    )  # Reproduce index-based production splitting.
-    train_idx, test_idx = train_test_split(
-        sample_indices,
-        test_size=float(context["test_size"]),
-        random_state=int(context["random_state"]),
-        stratify=target_values,
-    )  # Reproduce exact historical stratified split.
-    y_test = np.asarray(
-        label_encoder.transform(target_values[test_idx]), dtype=np.int64
-    )  # Transform with persisted encoder only.
-    return (
-        np.asarray(test_idx, dtype=np.int64),
-        y_test,
-        len(train_idx),
-    )  # Cache only lightweight split evidence, never a model-sized test matrix.
+    return historical_model_recovery.reconstruct_historical_test_population(
+        context,
+        loaded_bundle,
+        evaluation_df,
+        evaluation_source_files,
+        evaluation_attack_types,
+        feature_columns_without_lstm_metadata=feature_columns_without_lstm_metadata,
+        is_lstm_metadata_column=is_lstm_metadata_column,
+        normalize_metadata_for_json=normalize_metadata_for_json,
+        train_test_split=train_test_split,
+    )
 
 
 @contextmanager
@@ -11118,80 +7758,22 @@ def synchronize_historical_recovery_to_final(csv_path: str, result_entry: dict, 
     :return: None.
     """
 
-    run_index = get_current_experiment_run(
-        config
-    )  # Resolve the exact logical run represented by the recovered cache row.
-    final_path = str(
-        get_stacking_results_file_path(csv_path, config=config, experiment_run=run_index, legacy=False)
-    )  # Resolve the corresponding run-specific final file.
-    backup_path = get_cache_backup_path(final_path)  # Resolve its synchronized backup.
-    if not os.path.isfile(final_path) and not os.path.isfile(
-        backup_path
-    ):  # Leave absent final storage for normal later export.
-        return  # Avoid creating a final-result file from cache maintenance alone.
-    with cache_file_lock(
-        final_path, exclusive=True
-    ):  # Hold the final lock only for short read, merge, and atomic publication.
-        primary_df = None  # Track validated primary content.
-        backup_df = None  # Track validated backup content.
-        if os.path.isfile(final_path):  # Read existing primary when present.
-            try:  # Exclude invalid primary content from authoritative merging.
-                primary_df = read_validated_final_results_file(
-                    final_path, config=config, expected_experiment_run=run_index
-                )  # Normalize the current primary.
-            except Exception:  # Preserve existing recovery behavior through the backup.
-                primary_df = None  # Mark primary unavailable.
-        if os.path.isfile(backup_path):  # Read existing backup when present.
-            try:  # Exclude invalid backup content from authoritative merging.
-                backup_df = read_validated_final_results_file(
-                    backup_path, config=config, expected_experiment_run=run_index
-                )  # Normalize the current backup.
-            except Exception:  # Preserve valid primary content when backup is unusable.
-                backup_df = None  # Mark backup unavailable.
-        frames = [
-            frame for frame in (backup_df, primary_df) if frame is not None
-        ]  # Preserve primary precedence over backup duplicates.
-        if not frames:  # Leave unusable final storage untouched.
-            return  # Avoid fabricating a replacement without validated rows.
-        merged_df = normalize_final_results_dataframe(
-            pd.concat(frames, ignore_index=True), config, run_index, final_path
-        )  # Build authoritative final snapshot.
-        target_identity = build_cache_identity_from_row(result_entry)  # Reuse production result identity.
-        changed = False  # Track whether matching final content gains recovery data.
-        for row_index, row in merged_df.iterrows():  # Locate exact matching final representation.
-            if build_cache_identity_from_row(row) != target_identity:  # Ignore every unrelated experiment row.
-                continue  # Advance without mutation.
-            for column in (  # Copy only proven missing metrics and provenance.
-                "accuracy",
-                "weighted_precision",
-                "weighted_recall",
-                "weighted_f1_score",  # Add aggregates.
-                "fpr",
-                "fnr",
-                "macro_f1_score",
-                "per_class_f1_scores",
-                "exported_model_filename",  # Add others.
-            ):  # Visit each recoverable field.
-                recovered_value = result_entry.get(column)  # Read cache-authoritative recovered value.
-                if column == "per_class_f1_scores":  # Validate structured per-class final content.
-                    current_valid = per_class_f1_value_is_valid(row.get(column))  # Preserve valid JSON.
-                elif column == "exported_model_filename":  # Validate portable provenance content.
-                    current_valid = has_serialized_value(row.get(column))  # Preserve existing basename.
-                else:  # Validate numeric final content.
-                    current_valid = resolve_result_metric_float(row, column) is not None  # Preserve finite values.
-                if has_serialized_value(recovered_value) and not current_valid:  # Fill only absent final values.
-                    if (  # Prepare text only for JSON and model basenames.
-                        column in {"per_class_f1_scores", "exported_model_filename"}  # Select text fields.
-                        and merged_df[column].dtype != "object"  # Exclude existing text columns.
-                    ):  # Finish text conversion condition.
-                        merged_df[column] = merged_df[column].astype("object")  # Preserve JSON and basename text.
-                    merged_df.at[row_index, column] = recovered_value  # Reuse recovery without another model operation.
-                    changed = True  # Mark final snapshot for publication.
-            break  # Stop after the unique production identity.
-        if changed:  # Publish only when an existing final row gained data.
-            persist_final_results_dataframe_atomically(
-                final_path, merged_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
-            )  # Keep primary and backup transactionally consistent.
+    historical_model_recovery.synchronize_historical_recovery_to_final(
+        csv_path,
+        result_entry,
+        config,
+        build_cache_identity_from_row=build_cache_identity_from_row,
+        cache_file_lock=cache_file_lock,
+        get_cache_backup_path=get_cache_backup_path,
+        get_current_experiment_run=get_current_experiment_run,
+        get_stacking_results_file_path=get_stacking_results_file_path,
+        has_serialized_value=has_serialized_value,
+        normalize_final_results_dataframe=normalize_final_results_dataframe,
+        per_class_f1_value_is_valid=per_class_f1_value_is_valid,
+        persist_final_results_dataframe_atomically=persist_final_results_dataframe_atomically,
+        read_validated_final_results_file=read_validated_final_results_file,
+        resolve_result_metric_float=resolve_result_metric_float,
+    )
 
 
 def recover_loaded_cache_model_metrics(
@@ -11963,25 +8545,9 @@ def align_feature_names_to_array(X_subset, feature_names, label):
     :return: Feature name list whose length exactly matches X_subset.shape[1].
     """
 
-    n_features_array = X_subset.shape[1]  # Get the number of columns in the feature array
-    n_features_names = len(feature_names)  # Get the number of provided feature names
-
-    if n_features_array == n_features_names:  # Verify if sizes already match
-        return feature_names  # Return unchanged list when sizes are equal
-
-    print(
-        f"{BackgroundColors.YELLOW}[WARNING] Feature name/array mismatch in {label}: "
-        f"array has {n_features_array} columns, names list has {n_features_names} entries. "
-        f"Applying safe alignment.{Style.RESET_ALL}"
-    )  # Log the mismatch details and alignment action
-
-    if n_features_names > n_features_array:  # Verify if names list is longer than array columns
-        return feature_names[:n_features_array]  # Truncate names list to match array column count
-
-    extra_names = [
-        f"feature_{i}" for i in range(n_features_names, n_features_array)
-    ]  # Generate synthetic names for missing indices
-    return feature_names + extra_names  # Extend names list with synthetic entries to match array column count
+    return feature_matrix_preparation.align_feature_names_to_array(
+        X_subset, feature_names, label, BackgroundColors=BackgroundColors
+    )
 
 
 def convert_subset_to_dataframes(X_train_subset, X_test_subset, subset_feature_names):
@@ -11994,21 +8560,9 @@ def convert_subset_to_dataframes(X_train_subset, X_test_subset, subset_feature_n
     :return: Tuple of (X_train_df, X_test_df) DataFrames with named columns.
     """
 
-    train_names = align_feature_names_to_array(
-        X_train_subset, subset_feature_names, "X_train_subset"
-    )  # Align feature names to training array shape
-    test_names = align_feature_names_to_array(
-        X_test_subset, subset_feature_names, "X_test_subset"
-    )  # Align feature names to test array shape
-
-    X_train_df = pd.DataFrame(
-        X_train_subset, columns=train_names, copy=False
-    )  # Wrap training features without requesting an additional copy
-    X_test_df = pd.DataFrame(
-        X_test_subset, columns=test_names, copy=False
-    )  # Wrap test features without requesting an additional copy
-
-    return X_train_df, X_test_df  # Return DataFrames with named columns
+    return feature_matrix_preparation.convert_subset_to_dataframes(
+        X_train_subset, X_test_subset, subset_feature_names, align_feature_names_to_array=align_feature_names_to_array
+    )
 
 
 def initialize_evaluation_run_state(base_models, feature_sets, data_source_label, stacking_enabled=True):
@@ -12024,32 +8578,9 @@ def initialize_evaluation_run_state(base_models, feature_sets, data_source_label
         evaluation loop.
     """
 
-    individual_models = {
-        k: v for k, v in base_models.items()
-    }  # Use the base models (with hyperparameters applied) for individual evaluation
-
-    total_steps = len(feature_sets) * len(individual_models)  # Total steps: individual models only by default
-    if stacking_enabled:  # Count one extra step per feature set only when stacking is enabled
-        total_steps += len(feature_sets)
-
-    progress_bar = tqdm(
-        total=total_steps,
-        desc=f"{data_source_label} Data",
-        file=sys.stdout,
-        disable=not interactive_terminal_attached(sys.stdout),
-    )  # Render evaluation progress interactively only on an attached terminal
-
-    all_results: dict[Any, Any] = {}  # Dictionary to store results: (feature_set, model_name) -> result_entry
-
-    current_combination = 1  # Counter for combination index
-
-    return (
-        individual_models,
-        total_steps,
-        progress_bar,
-        all_results,
-        current_combination,
-    )  # Return all initialized evaluation state variables
+    return feature_matrix_preparation.initialize_evaluation_run_state(
+        base_models, feature_sets, data_source_label, stacking_enabled, tqdm=tqdm
+    )
 
 
 def evaluate_single_feature_set(
@@ -12441,28 +8972,13 @@ def extract_metrics_from_result(result):
         before appended macro and per-class F1.
     """
 
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Extracting metrics from result dictionary...{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        return [
-            result.get("accuracy", 0),  # Get accuracy or default to 0
-            resolve_result_metric_float(result, "weighted_precision")
-            or 0,  # Read weighted precision with legacy fallback.
-            resolve_result_metric_float(result, "weighted_recall") or 0,  # Read weighted recall with legacy fallback.
-            resolve_result_metric_float(result, "weighted_f1_score")
-            or 0,  # Read authoritative weighted F1 with legacy fallback.
-            result.get("fpr", 0),  # Get false positive rate or default to 0
-            result.get("fnr", 0),  # Get false negative rate or default to 0
-            result.get("elapsed_time_s", 0),  # Get elapsed time or default to 0
-            resolve_result_metric_float(result, "macro_f1_score") or 0,  # Read macro F1 when available.
-            result.get("per_class_f1_scores", None),  # Preserve deterministic per-class F1 JSON when available.
-        ]  # Return list of metric values
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_result_reporting.extract_metrics_from_result(
+        result,
+        BackgroundColors=BackgroundColors,
+        resolve_result_metric_float=resolve_result_metric_float,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def calculate_all_improvements(orig_metrics, merged_metrics):
@@ -12474,41 +8990,14 @@ def calculate_all_improvements(orig_metrics, merged_metrics):
     :return: Dictionary of improvement percentages for each metric
     """
 
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Calculating metric improvements...{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        return {
-            "accuracy": calculate_metric_improvement(
-                orig_metrics[0], merged_metrics[0]
-            ),  # Calculate accuracy improvement
-            "weighted_precision": calculate_metric_improvement(
-                orig_metrics[1], merged_metrics[1]
-            ),  # Calculate weighted precision improvement.
-            "weighted_recall": calculate_metric_improvement(
-                orig_metrics[2], merged_metrics[2]
-            ),  # Calculate weighted recall improvement.
-            "weighted_f1_score": calculate_metric_improvement(
-                orig_metrics[3], merged_metrics[3]
-            ),  # Calculate weighted F1 improvement.
-            "fpr": calculate_metric_improvement(
-                orig_metrics[4], merged_metrics[4]
-            ),  # Calculate FPR change (lower is better)
-            "fnr": calculate_metric_improvement(
-                orig_metrics[5], merged_metrics[5]
-            ),  # Calculate FNR change (lower is better)
-            "training_time": calculate_metric_improvement(
-                orig_metrics[6], merged_metrics[6]
-            ),  # Calculate time change (lower is better)
-            "macro_f1_score": calculate_metric_improvement(
-                orig_metrics[7], merged_metrics[7]
-            ),  # Calculate macro F1 improvement.
-        }  # Return dictionary of improvements
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_result_reporting.calculate_all_improvements(
+        orig_metrics,
+        merged_metrics,
+        BackgroundColors=BackgroundColors,
+        calculate_metric_improvement=calculate_metric_improvement,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def print_model_comparison(feature_set, model_name, orig_metrics, aug_metrics, merged_metrics, improvements):
@@ -12558,65 +9047,26 @@ def build_comparison_result_entry(
     :return: Dictionary containing comparison result entry
     """
 
-    try:
-        verbose_output(
-            f"{BackgroundColors.GREEN}Building comparison result entry for:"
-            f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.GREEN}, data source:"
-            f" {BackgroundColors.CYAN}{data_source}{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        return {
-            "dataset": orig_result["dataset"],  # Dataset name from original result
-            "feature_set": feature_set,  # Feature set name
-            "classifier_type": classifier_type,  # Classifier type
-            "model_name": model_name,  # Model name
-            "data_source": data_source,  # Data source label
-            "experiment_id": experiment_id,  # Unique experiment identifier for traceability
-            "experiment_run": parse_persisted_experiment_run_value(
-                orig_result.get("experiment_run", 1), "experiment_run"
-            ),  # Preserve repeated-run index from source result.
-            "experiment_mode": experiment_mode,  # Persist original-only or augmented-testing semantics.
-            "augmentation_ratio": resolve_persisted_augmentation_ratio(
-                experiment_mode, augmentation_ratio
-            ),  # Augmentation ratio with 0.0 for original-only rows
-            "n_features": (
-                n_features_override if n_features_override is not None else orig_result["n_features"]
-            ),  # Number of features
-            "n_samples_train": (
-                n_samples_train_override if n_samples_train_override is not None else orig_result["n_samples_train"]
-            ),  # Training samples count
-            "n_samples_test": (
-                n_samples_test_override if n_samples_test_override is not None else orig_result["n_samples_test"]
-            ),  # Test samples count
-            "accuracy": metrics[0],  # Accuracy metric
-            "weighted_precision": metrics[1],  # Support-weighted precision metric.
-            "weighted_recall": metrics[2],  # Support-weighted recall metric.
-            "weighted_f1_score": metrics[3],  # Authoritative support-weighted F1 metric.
-            "macro_f1_score": metrics[7],  # Macro F1 metric.
-            "per_class_f1_scores": metrics[8],  # Deterministic per-class F1 JSON.
-            "fpr": metrics[4],  # False positive rate
-            "fnr": metrics[5],  # False negative rate
-            "training_time": metrics[6],  # Training time in seconds
-            "accuracy_improvement": improvements.get("accuracy", 0.0),  # Accuracy improvement percentage
-            "weighted_precision_improvement": improvements.get(
-                "weighted_precision", 0.0
-            ),  # Weighted precision improvement percentage.
-            "weighted_recall_improvement": improvements.get(
-                "weighted_recall", 0.0
-            ),  # Weighted recall improvement percentage.
-            "weighted_f1_score_improvement": improvements.get(
-                "weighted_f1_score", 0.0
-            ),  # Weighted F1 improvement percentage.
-            "macro_f1_score_improvement": improvements.get("macro_f1_score", 0.0),  # Macro F1 improvement percentage.
-            "fpr_improvement": improvements.get("fpr", 0.0),  # FPR improvement percentage
-            "fnr_improvement": improvements.get("fnr", 0.0),  # FNR improvement percentage
-            "training_time_improvement": improvements.get("training_time", 0.0),  # Training time improvement percentage
-            "features_list": orig_result["features_list"],  # List of feature names used
-        }  # Return comparison result entry dictionary
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_result_reporting.build_comparison_result_entry(
+        orig_result,
+        feature_set,
+        classifier_type,
+        model_name,
+        data_source,
+        metrics,
+        improvements,
+        n_features_override,
+        n_samples_train_override,
+        n_samples_test_override,
+        experiment_id,
+        experiment_mode,
+        augmentation_ratio,
+        BackgroundColors=BackgroundColors,
+        parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
+        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verbose_output=verbose_output,
+    )
 
 
 def generate_ratio_comparison_report(results_original, all_ratio_results, config=None):
@@ -12757,41 +9207,15 @@ def save_combined_files_results_to_csv(reference_file, results_list, config=None
     :return: Path object of the Feature_Analysis directory for reuse
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        combined_files_results_filename = config.get("stacking", {}).get(
-            "combined_files_results_filename", "Stacking_Classifiers_CombinedFiles_Results.csv"
-        )  # Get combined files evaluation results filename from config
-        reference_file_path = Path(reference_file)  # Create Path object from reference file
-        dataset_root = resolve_dataset_root_path(
-            str(reference_file_path)
-        )  # Resolve Feature_Analysis root from file or directory input.
-        feature_analysis_dir = (
-            dataset_root / "Feature_Analysis"
-        )  # Build Feature_Analysis directory path from dataset root.
-        os.makedirs(feature_analysis_dir, exist_ok=True)  # Ensure directory exists on disk
-
-        combined_config = dict(config)  # Copy configuration so combined export can override only the result filename
-        combined_stacking_config = dict(
-            combined_config.get("stacking", {})
-        )  # Copy stacking configuration before filename override
-        combined_stacking_config["results_filename"] = (
-            combined_files_results_filename  # Use the configured combined-files result filename
-        )
-        combined_config["stacking"] = (
-            combined_stacking_config  # Store the filename override in the copied configuration
-        )
-        save_stacking_results(
-            str(reference_file_path), results_list, config=combined_config
-        )  # Save combined files evaluation results with the combined filename
-
-        return feature_analysis_dir  # Return Feature_Analysis directory path for reuse
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_result_reporting.save_combined_files_results_to_csv(
+        reference_file,
+        results_list,
+        config,
+        CONFIG=CONFIG,
+        resolve_dataset_root_path=resolve_dataset_root_path,
+        save_stacking_results=save_stacking_results,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def save_combined_files_augmentation_comparison(
@@ -12807,46 +9231,18 @@ def save_combined_files_augmentation_comparison(
     :return: None
     """
 
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        if (
-            comparison_results is None and not all_ratio_results
-        ):  # If no prebuilt comparisons or ratio experiments produced results
-            print(
-                f"{BackgroundColors.YELLOW}No augmentation ratio experiments completed successfully for combined files"
-                f" evaluation.{Style.RESET_ALL}"
-            )  # Print warning about no completed experiments
-            return  # Exit early since there is nothing to compare
-
-        if comparison_results is None:  # Build comparisons from result mappings for legacy callers
-            comparison_results = generate_ratio_comparison_report(
-                results_original, all_ratio_results, config=config
-            )  # Generate comparison report across all evaluated augmentation ratios
-
-        augmentation_comparison_filename = config.get("stacking", {}).get(
-            "augmentation_comparison_filename", "Data_Augmentation_Comparison_Results.csv"
-        )  # Get base comparison filename from config
-        combined_files_comparison_filename = augmentation_comparison_filename.replace(
-            ".csv", "_CombinedFiles.csv"
-        )  # Build combined files evaluation-specific comparison filename
-        combined_files_comparison_path = (
-            feature_analysis_dir / combined_files_comparison_filename
-        )  # Construct full output path inside Feature_Analysis directory
-
-        save_augmentation_comparison_results(
-            str(combined_files_comparison_path), comparison_results, config=config
-        )  # Save comparison results to the CSV file
-
-        print(
-            f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Combined files evaluation data augmentation ratio-based"
-            f" comparison complete!{Style.RESET_ALL}"
-        )  # Print success message indicating comparison report has been saved
-    except Exception as e:
-        print(str(e))
-        send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+    return classifier_result_reporting.save_combined_files_augmentation_comparison(
+        results_original,
+        all_ratio_results,
+        feature_analysis_dir,
+        config,
+        comparison_results,
+        BackgroundColors=BackgroundColors,
+        CONFIG=CONFIG,
+        generate_ratio_comparison_report=generate_ratio_comparison_report,
+        save_augmentation_comparison_results=save_augmentation_comparison_results,
+        send_exception_via_telegram=send_exception_via_telegram,
+    )
 
 
 def run_combined_files_augmentation_ratio_experiment(
@@ -13224,92 +9620,16 @@ def list_grid_feature_modes(
     :return: Ordered feature mode names that will be generated
     """
 
-    if config is None:  # If no config provided
-        config = CONFIG  # Use global CONFIG
-
-    methods_cfg = config.get("stacking", {}).get("methods", {})  # Read feature-selection method toggle
-    if not methods_cfg.get(
-        "feature_selection", True
-    ):  # Disabled feature selection always produces only the required full-feature baseline
-        return ["Full Features"]  # Return only the full-feature baseline
-
-    feature_sets_config = config.get("stacking", {}).get("feature_sets_config", {})  # Read enabled feature strategies
-    feature_signatures: set[Tuple[str, Any]] = (
-        set()
-    )  # Track semantic feature-set identities to mirror assembly behavior
-    feature_modes = []  # Accumulate only feature modes enabled by the resolved configuration
-    if feature_sets_config.get(
-        "use_full", True
-    ):  # Include Full Features only when its config or CLI strategy is enabled
-        full_signature = (
-            "features",
-            tuple(sorted(sanitize_feature_name(name) for name in feature_names)),
-        )  # Build full-feature identity
-        feature_signatures.add(full_signature)  # Register full-feature identity for duplicate suppression
-        feature_modes.append("Full Features")  # Add the enabled full-feature mode first
-
-    explicit_features = (
-        feature_sets_config.get("explicit_features", []) or []
-    )  # Read optional explicit feature strategy
-    sanitized_col_map = {sanitize_feature_name(name): name for name in feature_names}  # Build normalized feature lookup
-    valid_explicit = list(
-        dict.fromkeys(
-            sanitized_col_map[sanitize_feature_name(name)]
-            for name in explicit_features
-            if sanitize_feature_name(name) in sanitized_col_map
-        )
-    )  # Resolve valid explicit features without duplicates
-    if valid_explicit:  # Count explicit mode only when at least one requested feature exists
-        explicit_signature = (
-            "features",
-            tuple(sorted(sanitize_feature_name(name) for name in valid_explicit)),
-        )  # Build explicit feature identity
-        if explicit_signature not in feature_signatures:  # Count explicit only when semantically distinct
-            feature_signatures.add(explicit_signature)  # Register explicit feature identity
-            feature_modes.append("Explicit Features")  # Add the distinct explicit feature mode
-
-    if (
-        feature_sets_config.get("use_extra_trees", True) and extra_trees_selected_features
-    ):  # Count Extra Trees only when enabled and backed by a non-empty artifact
-        extra_trees_signature = (
-            "features",
-            tuple(sorted(sanitize_feature_name(name) for name in extra_trees_selected_features)),
-        )  # Build Extra Trees feature identity
-        if extra_trees_signature not in feature_signatures:  # Count Extra Trees only when semantically distinct
-            feature_signatures.add(extra_trees_signature)  # Register Extra Trees feature identity
-            feature_modes.append("Extra Trees Features")  # Add the distinct Extra Trees feature mode
-
-    if (
-        feature_sets_config.get("use_ga", True) and ga_selected_features
-    ):  # Count GA only when enabled and backed by a non-empty artifact
-        ga_signature = (
-            "features",
-            tuple(sorted(sanitize_feature_name(name) for name in ga_selected_features)),
-        )  # Build GA feature identity
-        if ga_signature not in feature_signatures:  # Count GA only when semantically distinct
-            feature_signatures.add(ga_signature)  # Register GA feature identity
-            feature_modes.append("GA Features")  # Add the distinct GA feature mode
-
-    if (
-        feature_sets_config.get("use_pca", True) and pca_n_components
-    ):  # Count PCA only when enabled and backed by a valid component count
-        pca_signature = ("pca", int(min(pca_n_components, len(feature_names))))  # Build PCA component-space identity
-        if pca_signature not in feature_signatures:  # Count PCA only when distinct from existing modes
-            feature_signatures.add(pca_signature)  # Register PCA component identity
-            feature_modes.append("PCA Components")  # Add the PCA feature mode
-
-    if (
-        feature_sets_config.get("use_rfe", True) and rfe_selected_features
-    ):  # Count RFE only when enabled and backed by a non-empty artifact
-        rfe_signature = (
-            "features",
-            tuple(sorted(sanitize_feature_name(name) for name in rfe_selected_features)),
-        )  # Build RFE feature identity
-        if rfe_signature not in feature_signatures:  # Count RFE only when semantically distinct
-            feature_signatures.add(rfe_signature)  # Register RFE feature identity
-            feature_modes.append("RFE Features")  # Add the distinct RFE feature mode
-
-    return feature_modes  # Return the exact ordered feature modes expected from sequential evaluation
+    return worker_experiment_planning.list_grid_feature_modes(
+        ga_selected_features,
+        pca_n_components,
+        rfe_selected_features,
+        extra_trees_selected_features,
+        feature_names,
+        config,
+        CONFIG=CONFIG,
+        sanitize_feature_name=sanitize_feature_name,
+    )
 
 
 def persistent_feature_set_processes_enabled(
@@ -13323,30 +9643,9 @@ def persistent_feature_set_processes_enabled(
     :return: True when every active feature set has exactly one persistent process.
     """
 
-    if config is None:  # Use global configuration when no explicit configuration is supplied
-        config = CONFIG  # Assign the global runtime configuration
-    worker_counts = validate_feature_set_workers(
-        config.get("evaluation", {}).get("feature_set_workers", None)
-    )  # Normalize the effective process mapping
-    if not any(worker_counts.values()):  # Preserve the established sequential path when every count is zero
-        return False  # Report disabled persistent feature-set multiprocessing
-    active_keys = [
-        resolve_feature_set_worker_key(name) for name in feature_mode_names
-    ]  # Resolve every active runtime feature set
-    if any(
-        worker_counts[key] != 1 for key in active_keys
-    ):  # Require one persistent process for every active feature set
-        raise ValueError(
-            f"Persistent feature-set execution requires exactly one worker for every active feature set: {active_keys}"
-        )  # Reject partial process mappings
-    inactive_positive_keys = [
-        key for key, count in worker_counts.items() if count == 1 and key not in active_keys
-    ]  # Identify configured workers without an active feature queue
-    if inactive_positive_keys:  # Reject process creation for feature sets absent from the plan
-        raise ValueError(
-            f"Configured feature-set workers have no active evaluation plan: {inactive_positive_keys}"
-        )  # Prevent misleading idle workers outside the requested plan
-    return True  # Enable one persistent process per active feature set
+    return worker_experiment_planning.persistent_feature_set_processes_enabled(
+        feature_mode_names, config, CONFIG=CONFIG, validate_feature_set_workers=validate_feature_set_workers
+    )
 
 
 def build_feature_process_plan(
@@ -13373,7 +9672,7 @@ def build_feature_process_plan(
     :return: Ordered small task descriptors preserving every original combination identity.
     """
 
-    return runtime_planning.build_feature_process_plan(
+    return worker_experiment_planning.build_feature_process_plan(
         evaluation_plan,
         feature_metadata,
         original_sample_count,
@@ -13383,8 +9682,6 @@ def build_feature_process_plan(
         plan_global_ids,
         canonical_total,
         generate_experiment_id=generate_experiment_id,
-        math=math,
-        resolve_feature_set_worker_key=resolve_feature_set_worker_key,
         validate_experiment_runs=validate_experiment_runs,
     )
 
@@ -13401,47 +9698,13 @@ def feature_process_cache_result(
     :return: Compatible cached result dictionary, or None.
     """
 
-    if (
-        task.get("experiment_mode") == "original_training_augmented_training"
-    ):  # Require a fresh fit until cache rows carry complete split and synthetic provenance.
-        return None  # Prevent incomplete historical cache metadata from authorizing augmented-training reuse.
-    if not cache_dict:  # Return a cache miss when no recovered entries exist
-        return None  # Signal that this task remains pending
-    resume_key = build_resume_cache_key(
-        task["execution_mode"],
-        task["data_source_label"],
-        task["experiment_mode"],
-        task["augmentation_ratio"],
+    return worker_experiment_planning.feature_process_cache_result(
+        task,
+        cache_dict,
         attack_types_combined,
-        task["feature_set"],
-        task["classifier_name"],
-        task["hyperparameters_enabled"],
-    )  # Build the unchanged complete cache identity
-    cached_result = cache_dict.get(resume_key)  # Read the candidate cache row without mutation
-    if cached_result is None:  # Return a cache miss for an absent identity
-        return None  # Keep the task pending
-    cached_feature_names = cached_result.get("features_list")  # Read ordered persisted feature identity
-    expected_test_count = task.get(
-        "expected_n_samples_test"
-    )  # Read exact original count or deferred augmented cardinality
-    sample_counts_compatible = (
-        True
-        if is_lstm_classifier_name(task.get("classifier_name"))
-        else int(cached_result.get("n_samples_train", -1)) == int(task["expected_n_samples_train"])
-    )  # LSTM sequence counts are produced after verified windowing.
-    test_count_compatible = (
-        is_lstm_classifier_name(task.get("classifier_name"))
-        or expected_test_count is None
-        or int(cached_result.get("n_samples_test", -1)) == int(expected_test_count)
-    )  # Avoid opening augmentation rows solely to validate cached ratio cardinality
-    compatible = (
-        int(cached_result.get("n_features", -1)) == int(task["expected_n_features"])
-        and [str(name) for name in (cached_feature_names if isinstance(cached_feature_names, list) else [])]
-        == [str(name) for name in task["expected_feature_names"]]
-        and sample_counts_compatible
-        and test_count_compatible
-    )  # Require exact active shape and ordered feature identity
-    return cached_result if compatible else None  # Return only a fully compatible cached result
+        build_resume_cache_key=build_resume_cache_key,
+        is_lstm_classifier_name=is_lstm_classifier_name,
+    )
 
 
 def resolve_fully_cached_ratios(tasks: List[dict], cache_dict: dict, attack_types_combined: Any) -> set:
@@ -13499,67 +9762,20 @@ def build_previous_run_duration_seconds_by_task(
     :return: Mapping from task global ID to longest previous duration seconds or None.
     """
 
-    active_config = config if config is not None else CONFIG  # Resolve runtime configuration.
-    current_run = get_current_experiment_run(active_config)  # Resolve current logical run.
-    duration_seconds_by_task: Dict[Any, Optional[float]] = {
-        task["global_id"]: None for task in tasks
-    }  # Initialize every task with no trusted duration.
-    prior_runs = [
-        run_number
-        for run_number in discover_cache_artifact_run_numbers(csv_path, config=active_config)
-        if int(run_number) < current_run
-    ]  # Keep only genuinely earlier logical runs.
-    if not prior_runs:  # Return defaults when no earlier cache artifact exists.
-        return duration_seconds_by_task  # Preserve first-execution semantics.
-    for run_number in prior_runs:  # Visit every earlier run so longest matching duration wins.
-        run_config = build_experiment_run_config(
-            active_config, int(run_number)
-        )  # Build run-specific cache configuration.
-        run_cache = load_cache_results(
-            csv_path, config=run_config, notify_discovery=False
-        )  # Load authoritative recovered rows for this logical run.
-        if not run_cache:  # Ignore empty or unrecoverable earlier runs.
-            continue  # Move to next earlier run.
-        if history_rows is not None:
-            # Retain only timing metadata, not large metrics or prediction payloads.
-            timing_fields = (
-                "elapsed_time_s",
-                "execution_mode",
-                "dataset",
-                "attack_types_combined",
-                "hyperparameter_mode",
-                "hyperparameters_enabled",
-                "data_source",
-                "experiment_mode",
-                "augmentation_ratio",
-                "feature_set",
-                "model_name",
-                "features_list",
-                "n_features",
-                "n_samples_train",
-                "n_samples_test",
-            )
-            history_rows.extend({key: row[key] for key in timing_fields if key in row} for row in run_cache.values())
-        for task in tasks:  # Resolve this run's matching row for every planned task.
-            previous_result = feature_process_cache_result(
-                task, run_cache, attack_types_combined
-            )  # Reuse production cache identity and compatibility rules.
-            if previous_result is None:  # Leave prior label unchanged when this run lacks the task.
-                continue  # Move to next task.
-            duration_seconds = resolve_previous_run_duration_seconds(
-                previous_result
-            )  # Resolve trustworthy total duration seconds.
-            if duration_seconds is None:  # Ignore missing or invalid historical timings.
-                continue  # Move to next task.
-            global_id = task["global_id"]  # Reuse existing task identity for label storage.
-            previous_duration = duration_seconds_by_task[global_id]
-            if previous_duration is None or duration_seconds > float(
-                previous_duration
-            ):  # Keep longest valid historical duration.
-                duration_seconds_by_task[global_id] = (
-                    duration_seconds  # Store conservative historical duration reference.
-                )
-    return duration_seconds_by_task  # Return resolved numeric durations without retaining cache rows.
+    return worker_planning_history.build_previous_run_duration_seconds_by_task(
+        csv_path,
+        tasks,
+        config,
+        attack_types_combined,
+        history_rows,
+        CONFIG=CONFIG,
+        build_experiment_run_config=build_experiment_run_config,
+        discover_cache_artifact_run_numbers=discover_cache_artifact_run_numbers,
+        feature_process_cache_result=feature_process_cache_result,
+        get_current_experiment_run=get_current_experiment_run,
+        load_cache_results=load_cache_results,
+        resolve_previous_run_duration_seconds=resolve_previous_run_duration_seconds,
+    )
 
 
 def build_previous_run_duration_labels(
@@ -13575,14 +9791,14 @@ def build_previous_run_duration_labels(
     :return: Mapping from task global ID to previous duration label.
     """
 
-    duration_seconds_by_task = build_previous_run_duration_seconds_by_task(
-        csv_path, tasks, config, attack_types_combined
-    )  # Resolve historical seconds through the shared cache identity path.
-    duration_labels = {
-        global_id: format_previous_run_duration_label(duration_seconds)
-        for global_id, duration_seconds in duration_seconds_by_task.items()
-    }  # Format every task label through the established duration formatter.
-    return duration_labels  # Return resolved labels without retaining cache rows.
+    return worker_planning_history.build_previous_run_duration_labels(
+        csv_path,
+        tasks,
+        config,
+        attack_types_combined,
+        build_previous_run_duration_seconds_by_task=build_previous_run_duration_seconds_by_task,
+        format_previous_run_duration_label=format_previous_run_duration_label,
+    )
 
 
 def annotate_previous_run_durations(
@@ -13603,32 +9819,16 @@ def annotate_previous_run_durations(
     :return: None.
     """
 
-    if not tasks:
-        return
-    history_rows: List[dict] = []
-    duration_seconds_by_task = build_previous_run_duration_seconds_by_task(
-        csv_path,
+    worker_planning_history.annotate_previous_run_durations(
         tasks,
+        csv_path,
         config,
         attack_types_combined,
-        history_rows=history_rows,
+        cache_dict,
+        annotate_pending_runtime_estimates=annotate_pending_runtime_estimates,
+        build_previous_run_duration_seconds_by_task=build_previous_run_duration_seconds_by_task,
+        format_previous_run_duration_label=format_previous_run_duration_label,
     )
-    for task in tasks:  # Attach immutable display value to each task descriptor.
-        duration_seconds = duration_seconds_by_task.get(task["global_id"])  # Read the numeric historical duration.
-        task["previous_run_duration_seconds"] = duration_seconds  # Store numeric value for pending-run totals.
-        task["previous_run_duration_label"] = format_previous_run_duration_label(
-            duration_seconds
-        )  # Store required progress field value.
-
-    # Keep duplicate identities from different logical runs as independent samples.
-    history_rows.extend((cache_dict or {}).values())
-    if history_rows:
-        payload = {
-            "file": csv_path,
-            "execution_mode": tasks[0]["execution_mode"],
-            "attack_types_combined": attack_types_combined,
-        }
-        annotate_pending_runtime_estimates(tasks, dict(enumerate(history_rows)), payload)
 
 
 def format_eta_pending_run_experiments_label(duration_seconds: Optional[float], unknown_count: int = 0) -> str:
@@ -13743,30 +9943,13 @@ def build_feature_process_task_runtime_identity(task: dict, process_payload: dic
     :return: Hashable runtime identity tuple.
     """
 
-    dataset_identity = (
-        resolve_canonical_dataset_identity(str(process_payload["file"]), True)
-        if task["execution_mode"] == "combined_files"
-        else os.path.relpath(str(process_payload["file"]))
-    )  # Match result-row dataset identity semantics.
-    resume_identity = build_resume_cache_key(
-        task["execution_mode"],
-        task["data_source_label"],
-        task["experiment_mode"],
-        task["augmentation_ratio"],
-        process_payload["attack_types_combined"],
-        task["feature_set"],
-        task["classifier_name"],
-        task["hyperparameters_enabled"],
-    )  # Reuse existing cache identity dimensions.
-    runtime_identity = (dataset_identity,) + resume_identity  # Add dataset identity to the established resume key.
-    if not include_shape:  # Return the fallback identity when exact shape is not required.
-        return runtime_identity  # Return same classifier and same experiment-group identity.
-    return runtime_identity + (
-        task["expected_n_features"],
-        task["expected_n_samples_train"],
-        task["expected_n_samples_test"],
-        tuple(str(name) for name in task["expected_feature_names"]),
-    )  # Add shape and feature order for exact comparable history.
+    return worker_planning_history.build_feature_process_task_runtime_identity(
+        task,
+        process_payload,
+        include_shape,
+        build_resume_cache_key=build_resume_cache_key,
+        resolve_canonical_dataset_identity=resolve_canonical_dataset_identity,
+    )
 
 
 def build_feature_process_result_runtime_identity(
@@ -13781,51 +9964,14 @@ def build_feature_process_result_runtime_identity(
     :return: Hashable runtime identity tuple, or None when required metadata is unavailable.
     """
 
-    try:  # Read only normalized cache fields already trusted by resume loading.
-        execution_mode = str(
-            result_entry.get("execution_mode", process_payload["execution_mode"])
-        )  # Resolve execution mode.
-        dataset_identity = str(result_entry.get("dataset", ""))  # Resolve persisted dataset identity.
-        attack_types_raw = result_entry.get("attack_types_combined", None)  # Read serialized attack-scope metadata.
-        attack_types_value = (
-            safe_load_json(attack_types_raw) if isinstance(attack_types_raw, str) else attack_types_raw
-        )  # Decode only serialized attack-scope strings.
-        attack_types_list = (
-            attack_types_value if isinstance(attack_types_value, list) else None
-        )  # Normalize attack scope for resume identity.
-        hyperparameter_mode = str(
-            result_entry.get("hyperparameter_mode", "Default Hyperparameters")
-        )  # Read explicit HP mode.
-        hyperparameters_enabled = resolve_boolean_value(
-            result_entry.get("hyperparameters_enabled", False), hyperparameter_mode == "Optimized Hyperparameters"
-        )  # Resolve HP identity.
-        resume_identity = build_resume_cache_key(
-            execution_mode,
-            str(result_entry.get("data_source", "")),
-            str(result_entry.get("experiment_mode", "original_only")),
-            result_entry.get("augmentation_ratio", None),
-            attack_types_list,
-            str(result_entry.get("feature_set", "")),
-            str(result_entry.get("model_name", "")),
-            hyperparameters_enabled,
-        )  # Reuse existing cache identity dimensions.
-        runtime_identity = (dataset_identity,) + resume_identity  # Add dataset identity to the established resume key.
-        if not include_shape:  # Return the fallback identity when exact shape is not required.
-            return runtime_identity  # Return same classifier and same experiment-group identity.
-        features_value = result_entry.get("features_list", None)  # Read canonical ordered feature metadata.
-        features_list = (
-            safe_load_json(features_value) if isinstance(features_value, str) else features_value
-        )  # Decode serialized feature lists only.
-        if not isinstance(features_list, list):  # Require ordered feature metadata for exact comparable history.
-            return None  # Skip exact-shape identity without ordered features.
-        return runtime_identity + (
-            int(result_entry["n_features"]),
-            int(result_entry["n_samples_train"]),
-            int(result_entry["n_samples_test"]),
-            tuple(str(name) for name in features_list),
-        )  # Add shape and feature order for exact comparable history.
-    except Exception:  # Treat incomplete cache metadata as unusable for runtime ordering.
-        return None  # Return no runtime identity for invalid metadata.
+    return worker_planning_history.build_feature_process_result_runtime_identity(
+        result_entry,
+        process_payload,
+        include_shape,
+        build_resume_cache_key=build_resume_cache_key,
+        resolve_boolean_value=resolve_boolean_value,
+        safe_load_json=safe_load_json,
+    )
 
 
 def build_pending_runtime_estimate_index(cache_dict: dict, process_payload: dict) -> tuple:
@@ -13898,7 +10044,7 @@ def sort_pending_feature_process_tasks_by_elapsed_time(
     :return: None.
     """
 
-    return runtime_planning.sort_pending_feature_process_tasks_by_elapsed_time(
+    worker_planning_history.sort_pending_feature_process_tasks_by_elapsed_time(
         pending_by_feature,
         cache_dict,
         process_payload,
@@ -13941,53 +10087,13 @@ def build_feature_process_artifact_context(
     :return: Deterministic production model artifact context.
     """
 
-    transformer = (
-        hpo_compatible_pca(int(task["expected_n_features"]), process_payload["config"])
-        if task["feature_set"] == "PCA Components"
-        else None
-    )  # Build the equivalent configured PCA identity when required
-    artifact_feature_set = (  # Preserve the existing model slot identity
-        f"{task['feature_set']} -"
-        f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"
-    )
-    context = build_stacking_model_artifact_context(
-        process_payload["file"],
-        process_payload["source_files"],
-        process_payload["execution_mode"],
-        process_payload["attack_types_combined"],
-        process_payload["target_column"],
-        task["classifier_name"],
+    return worker_experiment_planning.build_feature_process_artifact_context(
+        task,
+        process_payload,
         model_prototype,
-        artifact_feature_set,
-        process_payload["input_feature_names"],
-        task["expected_feature_names"],
-        process_payload["label_classes"],
-        transformer,
-        task["hyperparameters_enabled"],
-        task["experiment_run"],
-        process_payload["config"].get("evaluation", {}).get("random_state", 42),
-    )  # Build existing deterministic baseline identity.
-    if (
-        task["augmentation_ratio"] is not None
-    ):  # Extend only train-augmentation artifacts without invalidating baseline artifacts.
-        source_paths = [
-            str(Path(path).expanduser().resolve()) for path in process_payload["augmentation_file_paths"]
-        ]  # Preserve exact configured synthetic sources.
-        source_stats = [
-            {"path": path, "size": int(Path(path).stat().st_size), "mtime_ns": int(Path(path).stat().st_mtime_ns)}
-            for path in source_paths
-        ]  # Preserve synthetic source provenance without loading source contents.
-        context.update(
-            {
-                "artifact_type": "stacking_augmented_training_classifier",
-                "training_data": "original_training_plus_synthetic",
-                "experiment_mode": "original_training_augmented_training",
-                "augmentation_ratio": float(task["augmentation_ratio"]),
-                "synthetic_source_files": source_stats,
-                "original_split_identity": process_payload.get("original_split_identity"),
-            }
-        )  # Require exact train augmentation and split provenance for reuse.
-    return context  # Return baseline or augmented-training artifact identity.
+        build_stacking_model_artifact_context=build_stacking_model_artifact_context,
+        hpo_compatible_pca=hpo_compatible_pca,
+    )
 
 
 def feature_process_model_artifact_valid(
@@ -14002,29 +10108,16 @@ def feature_process_model_artifact_valid(
     :return: True when the exact synchronized model and metadata pair is valid.
     """
 
-    artifact_feature_set = (  # Preserve the existing model slot identity
-        f"{task['feature_set']} -"
-        f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"
+    return worker_experiment_planning.feature_process_model_artifact_valid(
+        task,
+        process_payload,
+        model_prototype,
+        build_feature_process_artifact_context=build_feature_process_artifact_context,
+        build_filename_safe_dataset_identity=build_filename_safe_dataset_identity,
+        resolve_canonical_dataset_identity=resolve_canonical_dataset_identity,
+        resolve_stacking_model_artifact_paths=resolve_stacking_model_artifact_paths,
+        stacking_model_artifact_pair_is_valid=stacking_model_artifact_pair_is_valid,
     )
-    dataset_name = (
-        build_filename_safe_dataset_identity(resolve_canonical_dataset_identity(str(process_payload["file"]), True))
-        if process_payload["execution_mode"] == "combined_files"
-        else os.path.basename(os.path.dirname(process_payload["file"]))
-    )  # Resolve the established model directory identity
-    artifact_context = build_feature_process_artifact_context(
-        task, process_payload, model_prototype
-    )  # Build the complete expected artifact provenance
-    artifact_paths = resolve_stacking_model_artifact_paths(
-        dataset_name,
-        process_payload["file"],
-        task["classifier_name"],
-        artifact_feature_set,
-        artifact_context,
-        process_payload["config"],
-    )  # Resolve the existing artifact pair paths
-    return stacking_model_artifact_pair_is_valid(
-        artifact_paths, artifact_context
-    )  # Require synchronized metadata and model bytes
 
 
 def build_feature_process_model_maps(
@@ -14038,20 +10131,7 @@ def build_feature_process_model_maps(
     :return: Mapping keyed by hyperparameter mode boolean.
     """
 
-    default_models = get_models(
-        config=config
-    )  # Rebuild default estimators so no model objects cross the process boundary
-    optimized_models = {}  # Accumulate only planned optimized estimators
-    for (
-        model_name,
-        params,
-    ) in optimized_params.items():  # Rebuild each optimized prototype from the enabled default factory
-        if model_name not in default_models:  # Ignore optimized metadata for disabled classifiers
-            continue  # Move to the next optimized parameter record
-        optimized_model = clone(default_models[model_name])  # Isolate optimized parameters from the default prototype
-        optimized_model.set_params(**dict(params))  # Apply the exact coordinator-validated optimized parameters
-        optimized_models[model_name] = optimized_model  # Store the rebuilt optimized prototype
-    return {False: default_models, True: optimized_models}  # Return mode-isolated estimator prototypes
+    return worker_experiment_planning.build_feature_process_model_maps(config, optimized_params, get_models=get_models)
 
 
 def partition_feature_process_tasks(
@@ -14290,78 +10370,14 @@ def load_feature_process_ratio_frame_data(
     :return: Raw feature, raw label, and encoded label views plus owning DataFrame.
     """
 
-    from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
-
-    source_before = single_source_snapshot(process_payload["augmentation_file_paths"])
-    if (
-        process_payload["execution_mode"] == "combined_files"
-    ):  # Preserve combined-files augmented source assembly semantics
-        sampled_df, source_codes, row_orders = sample_combined_files_by_ratio(
-            process_payload["augmentation_file_paths"],
-            process_payload["original_sample_count"],
-            ratio,
-            config=process_payload["config"],
-            return_provenance=True,
-            full_population=True,
-        )  # Load every cleaned synthetic row with source-local chronology for class-proportional selection.
-    else:  # Preserve separate-file augmented source loading semantics
-        augmented_raw = load_augmented_dataset(
-            process_payload["augmentation_file_paths"][0], config=process_payload["config"]
-        )  # Load the one located augmented file
-        augmented_df = (
-            preprocess_dataframe(augmented_raw, remove_zero_variance=True, config=process_payload["config"])
-            if augmented_raw is not None
-            else None
-        )  # Apply unchanged cleaning semantics
-        if augmented_df is None:  # Reject a failed single-file augmentation load for the active required ratio
-            raise RuntimeError(
-                f"Failed to load augmented data for ratio {ratio}"
-            )  # Surface ratio-specific loading failure
-        # Retain every cleaned synthetic row for class-proportional selection after the original split.
-        sampled_df = augmented_df
-        source_codes = np.zeros(len(sampled_df), dtype=np.int64)  # Encode the single augmented file as source zero.
-        row_orders = sampled_df.index.to_numpy(
-            dtype=np.int64, copy=True
-        )  # Preserve original cleaned-row chronology before any index reset.
-    if sampled_df is None or sampled_df.empty:  # Reject an unusable deterministic ratio sample
-        raise RuntimeError(
-            f"Training augmentation ratio {ratio} produced no synthetic candidate rows"
-        )  # Surface ratio-specific synthetic sample failure.
-    augmented_features = sampled_df.iloc[:, :-1].select_dtypes(
-        include=np.number
-    )  # Preserve the established positional target and numeric feature selection
-    missing_features = [
-        feature for feature in process_payload["input_feature_names"] if feature not in augmented_features.columns
-    ]  # Identify incompatible augmented schemas
-    if missing_features:  # Reject augmented data missing any original model input feature
-        raise ValueError(
-            f"Synthetic training data is missing original feature columns: {missing_features}"
-        )  # Preserve the established schema failure.
-    X_raw = augmented_features[process_payload["input_feature_names"]].to_numpy(
-        copy=False
-    )  # Preserve exact original feature order without an unnecessary copy
-    y_raw = sampled_df.iloc[:, -1].to_numpy(
-        copy=False
-    )  # Preserve exact sampled target values without an unnecessary copy
-    frame_data = {
-        "ratio": ratio,
-        "sampled_df": sampled_df,
-        "augmented_features": augmented_features,
-        "X_raw": X_raw,
-        "y_raw": y_raw,
-        "source_codes": source_codes,
-        "row_orders": row_orders,
-    }  # Retain aligned features, labels, and source-local row provenance
-    if (
-        process_payload.get("label_classes") is not None
-    ):  # Encode only when the original-training class identity is available.
-        frame_data["y_encoded"] = encode_known_synthetic_labels(
-            y_raw, process_payload["label_classes"]
-        )  # Encode candidates with original-training classes and mark unusable labels.
-    frame_data["dashboard_source_observation"] = stable_source_observation(
-        source_before, process_payload["augmentation_file_paths"]
+    return synthetic_inputs.load_feature_process_ratio_frame_data(
+        process_payload,
+        ratio,
+        encode_known_synthetic_labels=encode_known_synthetic_labels,
+        load_augmented_dataset=load_augmented_dataset,
+        preprocess_dataframe=preprocess_dataframe,
+        sample_combined_files_by_ratio=sample_combined_files_by_ratio,
     )
-    return frame_data  # Return the complete aligned synthetic candidate frame
 
 
 def load_shared_feature_process_ratio_data(
@@ -14776,20 +10792,7 @@ def build_feature_process_task_status_fields(
     :return: Small scalar combination metadata mapping.
     """
 
-    if not isinstance(task, dict):  # Reject missing task metadata.
-        return {}  # Return no copied fields.
-    return {
-        "classifier_name": task.get("classifier_name"),
-        "hyperparameters_enabled": task.get("hyperparameters_enabled"),
-        "augmentation_ratio": task.get("augmentation_ratio"),
-        "experiment_run": task.get("experiment_run"),
-        "feature_local_position": task.get("feature_local_position"),
-        "feature_local_total": task.get("feature_local_total"),
-        "canonical_total": task.get("canonical_total"),
-        "total_combinations": task.get("total_combinations"),
-        "previous_run_duration_label": task.get("previous_run_duration_label", "unavailable"),
-        "eta_pending_run_experiments_label": task.get("eta_pending_run_experiments_label", "unavailable"),
-    }  # Return only scalar active-combination fields.
+    return worker_events.build_feature_process_task_status_fields(task)
 
 
 def sanitize_process_title_fragment(value: Any) -> str:  # Normalize one process-title suffix fragment.
@@ -14869,22 +10872,15 @@ def publish_feature_process_training_start_event(
     :return: None.
     """
 
-    task["eta_pending_run_experiments_label"] = resolve_eta_pending_run_experiments_label(
-        process_payload.get("eta_pending_run_experiments_state")
-    )  # Capture pending-run estimate while current task remains pending.
-    status_queue.put(
-        {
-            "status": "training_start",
-            "feature_set": process_payload["feature_set"],
-            "global_id": task["global_id"],
-            "event": "training_start",
-            "initial_eta": "unavailable",
-            "pid": os.getpid(),
-            "worker_resource_snapshot": worker_instant_snapshot(),
-            **build_feature_process_task_status_fields(task),
-            **build_feature_process_active_worker_status(status_state, process_payload),
-        }
-    )  # Publish factual start metadata after final cache miss and before data loading or fit.
+    worker_events.publish_feature_process_training_start_event(
+        task,
+        process_payload,
+        status_queue,
+        status_state,
+        build_feature_process_active_worker_status=build_feature_process_active_worker_status,
+        build_feature_process_task_status_fields=build_feature_process_task_status_fields,
+        resolve_eta_pending_run_experiments_label=resolve_eta_pending_run_experiments_label,
+    )
 
 
 def publish_feature_process_training_eta_event(
@@ -14905,20 +10901,17 @@ def publish_feature_process_training_eta_event(
     :return: None.
     """
 
-    status_queue.put(
-        {
-            "status": "training_eta",
-            "feature_set": process_payload["feature_set"],
-            "global_id": task["global_id"],
-            "event": "training_eta",
-            "eta": eta_label,
-            "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds),
-            "pid": os.getpid(),
-            "worker_resource_snapshot": worker_instant_snapshot(),
-            **build_feature_process_task_status_fields(task),
-            **build_feature_process_active_worker_status(status_state, process_payload),
-        }
-    )  # Publish factual ETA metadata after local progress logging emits it.
+    worker_events.publish_feature_process_training_eta_event(
+        task,
+        process_payload,
+        status_queue,
+        eta_label,
+        eta_seconds,
+        status_state,
+        build_feature_process_active_worker_status=build_feature_process_active_worker_status,
+        build_feature_process_task_status_fields=build_feature_process_task_status_fields,
+        format_estimated_finish_time_suffix=format_estimated_finish_time_suffix,
+    )
 
 
 def await_feature_process_notification_acknowledgement(task: dict, process_payload: dict) -> None:
@@ -14950,17 +10943,7 @@ def await_feature_process_new_best_decision(
     :return: True when this task established a new best result.
     """
 
-    decision = process_payload.get(
-        "new_best_decision"
-    )  # Resolve shared signed decision value when production wiring supplies it.
-    if decision is None:  # Preserve focused tests and alternate process targets without coordinator decision wiring.
-        return False  # Skip artifact publication when no authoritative comparison outcome exists.
-    global_id = int(task["global_id"])  # Resolve exact task identity represented by signed shared state.
-    while (
-        abs(int(decision.value)) != global_id
-    ):  # Wait until coordinator processes this exact task despite runtime queue sorting.
-        time.sleep(0.01)  # Poll tiny shared state without copying labels or predictions.
-    return int(decision.value) == global_id  # Accept only positive exact-task decision as new best.
+    return worker_events.await_feature_process_new_best_decision(task, process_payload, time=time)
 
 
 def feature_process_active_cancel_supported(task: dict) -> bool:
@@ -15108,25 +11091,7 @@ def create_dynamic_feature_capacity_control(process_context: Any, capacity_decis
 def resolve_dynamic_feature_capacity_limit(capacity_control: dict) -> dict:
     """Recalculate safe worker admission from current RAM."""
 
-    memory_snapshot = psutil.virtual_memory()
-    safe_available_bytes = max(
-        0, int(getattr(memory_snapshot, "available", 0)) - int(capacity_control["reserve_bytes"])
-    )
-    largest_worker_bytes = max(0, int(capacity_control["largest_worker_bytes"]))
-    pending_worker_count = max(1, int(capacity_control["pending_worker_count"]))
-    admitted_worker_count = (
-        pending_worker_count
-        if largest_worker_bytes == 0
-        else max(1, min(pending_worker_count, safe_available_bytes // largest_worker_bytes))
-    )
-    hard_worker_cap = capacity_control.get("hard_worker_cap")
-    if hard_worker_cap is not None:
-        admitted_worker_count = min(admitted_worker_count, int(hard_worker_cap))
-    return {
-        "admitted_worker_count": int(admitted_worker_count),
-        "safe_available_bytes": safe_available_bytes,
-        "available_bytes": int(getattr(memory_snapshot, "available", 0)),
-    }
+    return worker_admission.resolve_dynamic_feature_capacity_limit(capacity_control, psutil=psutil)
 
 
 def acquire_dynamic_feature_capacity(
@@ -15134,29 +11099,13 @@ def acquire_dynamic_feature_capacity(
 ) -> None:
     """Wait until current RAM permits another matrix-heavy worker."""
 
-    with capacity_control["condition"]:
-        while True:
-            capacity_limit = resolve_dynamic_feature_capacity_limit(capacity_control)
-            active_workers = int(capacity_control["active_workers"].value)
-            if active_workers < int(capacity_limit["admitted_worker_count"]):
-                capacity_control["active_workers"].value = active_workers + 1
-                print(
-                    f"[RESOURCE CAPACITY] Feature Set={feature_set} | Worker Index={worker_index} | PID={os.getpid()} |"
-                    f" State=Admitted | Ratio={phase_ratio} | Active"
-                    f" Workers={active_workers + 1}/{capacity_limit['admitted_worker_count']} | Safe Available"
-                    f" Bytes={capacity_limit['safe_available_bytes']} | Available"
-                    f" Bytes={capacity_limit['available_bytes']}"
-                )
-                sys.stdout.flush()
-                return
-            print(
-                f"[RESOURCE CAPACITY] Feature Set={feature_set} | Worker Index={worker_index} | PID={os.getpid()} |"
-                f" State=Waiting | Ratio={phase_ratio} | Active"
-                f" Workers={active_workers}/{capacity_limit['admitted_worker_count']} | Safe Available"
-                f" Bytes={capacity_limit['safe_available_bytes']} | Available Bytes={capacity_limit['available_bytes']}"
-            )
-            sys.stdout.flush()
-            capacity_control["condition"].wait(timeout=30.0)
+    worker_admission.acquire_dynamic_feature_capacity(
+        capacity_control,
+        feature_set,
+        worker_index,
+        phase_ratio,
+        resolve_dynamic_feature_capacity_limit=resolve_dynamic_feature_capacity_limit,
+    )
 
 
 def release_dynamic_feature_capacity(capacity_control: dict) -> None:
@@ -15693,41 +11642,14 @@ def validate_and_resolve_dataset_path(dataset_path: str, config: dict) -> dict:
     :return: Dictionary mapping dataset name to list of paths
     """
 
-    try:
-        resolved = os.path.abspath(dataset_path)  # Resolve to absolute path
-
-        if not verify_filepath_exists(resolved):  # Verify path existence before proceeding
-            raise FileNotFoundError(
-                f"Dataset path does not exist: {resolved}"
-            )  # Raise descriptive error for missing path
-
-        dataset_name = get_dataset_name(resolved)  # Extract dataset name from resolved path
-
-        if os.path.isfile(resolved):  # Verify if the path points to a single file
-            if not resolved.lower().endswith(".csv"):  # Verify file has CSV extension
-                raise ValueError(f"Dataset file must be a CSV: {resolved}")  # Raise error for non-CSV files
-            print(
-                f"{BackgroundColors.GREEN}[INFO] CLI --dataset-path resolved to single file:"
-                f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
-            )  # Log resolved file path
-            config["execution"]["csv_file"] = resolved  # Set CSV file override for single-file processing
-            return {dataset_name: [os.path.dirname(resolved)]}  # Return parent directory containing the file
-
-        elif os.path.isdir(resolved):  # Verify if the path points to a directory
-            print(
-                f"{BackgroundColors.GREEN}[INFO] CLI --dataset-path resolved to directory:"
-                f" {BackgroundColors.CYAN}{resolved}{Style.RESET_ALL}"
-            )  # Log resolved directory path
-            return {dataset_name: [resolved]}  # Return directory path as dataset entry
-
-        else:  # Path exists but is neither file nor directory
-            raise ValueError(
-                f"Dataset path is neither a file nor directory: {resolved}"
-            )  # Raise error for unsupported path type
-    except Exception as e:  # Catch any exception to ensure logging and Telegram alert
-        print(str(e))  # Print error to terminal for server logs
-        send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
-        raise  # Re-raise to preserve original failure semantics
+    return dataset_discovery.validate_and_resolve_dataset_path(
+        dataset_path,
+        config,
+        BackgroundColors=BackgroundColors,
+        get_dataset_name=get_dataset_name,
+        send_exception_via_telegram=send_exception_via_telegram,
+        verify_filepath_exists=verify_filepath_exists,
+    )
 
 
 def log_resolved_configuration(config: dict) -> None:
