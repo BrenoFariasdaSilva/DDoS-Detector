@@ -4,6 +4,7 @@ Keep the original argument defaults, precedence and validation order.
 """
 
 from utils.oom_policy import add_oom_recovery_arguments, apply_oom_cli_overrides
+from utils.stacking.augmentation_selection import NESTED_SELECTION
 
 
 def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):
@@ -44,6 +45,11 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         dest='test_augmentation',
         action='store_false',
         help='Disable data augmentation testing',
+    )
+    parser.add_argument(
+        "--augmentation-selection",
+        choices=("legacy", NESTED_SELECTION),
+        help="Override the reproducible synthetic row selection policy",
     )
     parser.add_argument(
         '--combined-files',
@@ -411,6 +417,8 @@ def apply_execution_overrides(config, cli_args):
         config["automl"]["timeout"] = cli_args.automl_timeout
     if hasattr(cli_args, "test_augmentation"):  # Test augmentation flag (explicit True or False)
         config["execution"]["test_data_augmentation"] = cli_args.test_augmentation
+    if getattr(cli_args, "augmentation_selection", None) is not None:
+        config.setdefault("stacking", {})["augmentation_selection"] = cli_args.augmentation_selection
     if hasattr(cli_args, "both") and cli_args.both:  # Both mode flag takes precedence
         config["execution"]["execution_mode"] = "both"
     else:

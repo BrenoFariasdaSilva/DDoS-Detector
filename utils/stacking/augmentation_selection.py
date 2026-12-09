@@ -6,6 +6,8 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 from fractions import Fraction as Rational
 from heapq import heappop, heappush
 
+NESTED_SELECTION = "nested_v1"
+
 ALLOCATION_POLICIES = (
     "proportional",
     "uniform",

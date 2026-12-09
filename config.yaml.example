@@ -410,6 +410,7 @@ stacking: # Stacking experiment settings
   dataset_file_format: "csv" # Supported formats: arff,csv,parquet,txt
   augmentation_file_format: "csv" # Supported formats: arff,csv,parquet,txt
   augmentation_ratios: [0.25, 0.50, 0.75, 1.00] # Augmented-to-original sample ratios for experiments
+  augmentation_selection: legacy # nested_v1 additionally accepts 0.05, 0.10, and 0.15
   augmentation_allocation:
     policy: proportional # Legacy proportional allocation with this policy alone
     # Alternatives: uniform, minority_only, inverse_frequency, sqrt_inverse_frequency, target_count,

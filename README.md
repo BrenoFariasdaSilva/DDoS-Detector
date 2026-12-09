@@ -422,6 +422,22 @@ make stacking-full
 make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
 ```
 
+### Stacking training augmentation
+
+Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore
+accounts for 20% of the resulting training set. The proportional allocation and `legacy` row-selection policy are
+the defaults. To isolate augmentation quantity across otherwise identical runs, use `--augmentation-selection
+nested_v1` and configure `stacking.augmentation_ratios` with any of 5%, 10%, 15%, 25%, 50%, 75%, and 100%
+as decimal fractions. The original-only grid entry provides the 0% control. For a fixed source row order, seed,
+real training population, and allocation settings, each smaller selected set is contained in each larger set.
+Proportional nested selection uses stable highest-averages class quotas and retains the common supply ceiling.
+
+The `stacking.augmentation_allocation` section in [config.yaml.example](config.yaml.example) also supports uniform,
+minority-only, inverse-frequency, square-root inverse-frequency, target-count, validation-difficulty,
+synthetic-quality, and combined difficulty and quality policies. Limits on the synthetic-to-real ratio and available
+candidate rows can reduce the actual budget, which is reported by class. Difficulty scores must come from real
+validation observations. Fix the input scores across the ratio grid when testing nested subsets.
+
 ### Automatic OOM recovery
 
 Direct runs of `main.py`, `dataset_converter.py`, `dataset_descriptor.py`, `genetic_algorithm.py`, `hyperparameters_optimization.py`, `extratrees.py`, `pca.py`, `rfe.py`, and `wgangp.py` use a lightweight parent process on POSIX systems. It retries only a typed Python/PyTorch allocation failure or a SIGKILL with fresh Linux cgroup OOM evidence; ordinary failures and user cancellation do not retry. `stacking.py` retains its worker-level OOM skip and restart rules through the shared recovery helpers. Windows runs directly because the supervisor requires POSIX process-group cleanup; on systems without cgroup v2 evidence, a bare SIGKILL cannot be classified as OOM.
