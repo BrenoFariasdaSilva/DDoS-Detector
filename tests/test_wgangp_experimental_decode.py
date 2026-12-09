@@ -9,6 +9,20 @@ class IdentityTransformer:
         return x.copy()
 
 
+def test_decoder_cannot_choose_a_category_unobserved_for_the_assigned_class():
+    scaler = wg.ClassConditionalFlowScaler(['Protocol'])
+    setattr(scaler, 'transformers', {0: IdentityTransformer(), 1: IdentityTransformer()})
+    scaler.model_feature_dim = 3
+    scaler.categorical_indices = [0]
+    scaler.categorical_values = {0: np.array([6, 17, 132])}
+    scaler.categorical_groups = [(0, 3)]
+    scaler.categorical_class_masks = [np.array([[True, True, False], [False, True, True]])]
+    scaler.discrete_support = {0: {}, 1: {}}
+    scores = np.array([[0.0, 0.2, 0.8], [0.8, 0.0, 0.2], [0.6, 0.4, 0.0]])
+    decoded = scaler.inverse_transform(scores, np.array([0, 1, 0]))
+    np.testing.assert_array_equal(decoded[:, 0], [17, 132, 6])
+
+
 def test_support_cache_multiblock_ties_and_old_pickle():
     scaler = wg.ClassConditionalFlowScaler(['Total Fwd Packets'])
     setattr(scaler, "transformers", {0: IdentityTransformer(), 1: IdentityTransformer()})

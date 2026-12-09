@@ -593,9 +593,19 @@ class ClassConditionalFlowScaler:
                 full_normalized = np.zeros((len(block), len(self.feature_cols)), dtype=np.float64)
                 full_normalized[:, self.numeric_indices] = np.clip(mixed[:, : len(self.numeric_indices)], -5.2, 5.2)
                 restored = transformer.inverse_transform(full_normalized)
-                for idx, (start, stop) in zip(self.categorical_indices, self.categorical_groups):
+                for group, (idx, (start, stop)) in enumerate(zip(self.categorical_indices, self.categorical_groups)):
                     categories = self.categorical_values[idx]
-                    restored[:, idx] = categories[np.argmax(mixed[:, start:stop], axis=1)]
+                    scores = mixed[:, start:stop]
+                    winners = scores.argmax(axis=1)
+                    if getattr(self, "categorical_class_masks", None):
+                        support = self.categorical_class_masks[group][class_id]
+                        unsupported = ~support[winners]
+                        if unsupported.any():
+                            allowed = np.flatnonzero(support)
+                            if not len(allowed):
+                                raise ValueError(f"No supported categories for {self.feature_cols[idx]!r}")
+                            winners[unsupported] = allowed[scores[np.ix_(unsupported, allowed)].argmax(axis=1)]
+                    restored[:, idx] = categories[winners]
                 for idx, observed_values in self.discrete_support[class_id].items():
                     if idx in self.structural_targets or idx in self.categorical_values:
                         continue
