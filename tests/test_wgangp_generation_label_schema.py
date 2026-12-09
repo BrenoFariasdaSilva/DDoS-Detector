@@ -265,8 +265,16 @@ class GenerationLabelSchemaTests(unittest.TestCase):
             'settings_sha256': wg.build_generation_selection_fingerprint(self.config),
         }
         wg.postprocess_generated_arrays_to_dataframe(
-            self.args, self.config, self.synthetic, [], self.scaler, self.encoder,
-            self.features, self.device, len(self.synthetic), '',
+            self.args,
+            self.config,
+            self.synthetic,
+            [],
+            self.scaler,
+            self.encoder,
+            self.features,
+            self.device,
+            len(self.synthetic),
+            '',
         )
         self.assertFalse(wg.verify_data_augmentation_file(self.args, self.config))
         with patch.object(self.args, '_generation_checkpoint_digest', 'different-checkpoint'):

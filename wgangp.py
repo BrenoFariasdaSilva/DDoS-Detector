@@ -11455,6 +11455,7 @@ def postprocess_generated_arrays_to_dataframe(
         "rows": len(output_df),
         "class_counts": {str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()},
     }
+
     def write_manifest(staged: str) -> None:
         with open(staged, "w", encoding="utf-8") as stream:
             json.dump(output_provenance, stream, indent=2)
