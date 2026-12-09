@@ -106,6 +106,13 @@ def test_chunking_preserves_deterministic_csv_sampling(tmp_path):
     assert provenance['selected_rows_per_class'] == {'Control': 9, 'Event': 9}
 
 
+def test_csv_validation_cannot_hide_nonfinite_rows_outside_reservoir(tmp_path):
+    path = tmp_path / 'malformed.csv'
+    path.write_text('feature,Label\n1,Control\n2,Control\ninf,Control\n', encoding='utf-8')
+    with pytest.raises(ValueError, match='finite prepared features'):
+        read_validation_csv(path, ['feature'], 'Label', rows_per_class=1, seed=42, chunk_rows=2)
+
+
 def test_cli_uses_existing_pca_bundle_and_rejects_role_alias(tmp_path, capsys):
     paths = {role: tmp_path / f'{role}.csv' for role in ('real-training', 'synthetic-training', 'real-validation')}
     for i, path in enumerate(paths.values()):

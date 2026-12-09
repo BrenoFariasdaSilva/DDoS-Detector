@@ -73,6 +73,9 @@ def read_validation_csv(
             chunk.columns = pd.Index([str(column).strip() for column in chunk.columns])
             if chunk[label].isna().any():
                 raise ValueError(f'Missing class labels in {path}')
+            numeric = chunk[list(feature_names)].to_numpy(dtype=np.float64)
+            if not np.isfinite(numeric).all():
+                raise ValueError(f'Utility CSV populations must contain finite prepared features: {path}')
             priorities = rng.random(len(chunk))
             groups = chunk.groupby(label, sort=False).indices
             for class_name, positions in groups.items():
@@ -80,7 +83,7 @@ def read_validation_csv(
                 indices = np.asarray(positions, dtype=np.int64)
                 selected_priority = priorities[indices]
                 selected_rows = indices + offset
-                selected_features = chunk.iloc[indices][list(feature_names)].to_numpy(dtype=np.float64)
+                selected_features = numeric[indices]
                 counts[key] = counts.get(key, 0) + len(indices)
                 if key in reservoirs:
                     old_priority, old_rows, old_features = reservoirs[key]
