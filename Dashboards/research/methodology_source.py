@@ -1,0 +1,150 @@
+"""Bounded, read-only observation sources for methodology comparisons."""
+
+import json
+import hashlib
+from pathlib import PurePosixPath
+from typing import Any
+
+import pandas as pd
+
+from Dashboards.readers import ArtifactError, parse_artifact_table, read_bytes, safe_path
+from Dashboards.research.identity import canonical_observations
+from Dashboards.research.observation_snapshot import verified_observation_frame
+from utils.stacking.statistics_cache import parse_logical_run_filename
+
+MAX_SOURCE_ROWS = 150_000
+CACHE_SUFFIX = "-Stacking_Classifiers_Results.csv"
+
+
+def _cache_member(path):
+    """Accept only direct producer cache CSVs, including the legacy unsuffixed name."""
+    if path.parent.name.casefold() != "cache_results":
+        return None
+    parsed = parse_logical_run_filename(path.name)
+    if parsed is None or parsed[2] != path.name or not parsed[0].endswith(CACHE_SUFFIX):
+        return None
+    return parsed
+
+
+def source_options(artifacts):
+    """Offer one verified report or one primary cache family at a time."""
+    options = []
+    seen = set()
+    for artifact in artifacts:
+        if artifact.producer != "stacking" or artifact.kind != "csv":
+            continue
+        path = PurePosixPath(artifact.path)
+        if path.name == "Observations.csv" and "statistics" in {part.lower() for part in path.parts}:
+            options.append((f"Verified report: {artifact.path}", artifact.path, "export"))
+        elif "cache_results" in {part.lower() for part in path.parts}:
+            parsed = _cache_member(path)
+            if parsed is None:
+                continue
+            family = (str(path.parent), parsed[0])
+            if family not in seen:
+                seen.add(family)
+                options.append((f"Active cache: {path.parent / parsed[0]}", artifact.path, "cache"))
+    return options
+
+
+def _identity(row):
+    """Use explicit producer identity where present; otherwise require its persisted fields."""
+    if row.get("identity"):
+        identity = json.loads(row["identity"])
+        if isinstance(identity, list) and len(identity) == 8 and all(isinstance(item, str) for item in identity):
+            return identity
+        raise ArtifactError("Invalid persisted cache identity")
+    required = ("execution_mode", "data_source", "experiment_mode", "feature_set", "model_name", "hyperparameter_mode")
+    if any(not row.get(name) for name in required):
+        raise ArtifactError("Cache row lacks canonical identity metadata")
+    mode = row["hyperparameter_mode"]
+    hp = {"Default Hyperparameters": "default", "Optimized Hyperparameters": "optimized"}.get(mode, mode)
+    if hp not in {"default", "optimized"}:
+        raise ArtifactError("Unknown hyperparameter mode")
+    ratio = "0.0" if row["experiment_mode"] == "original_only" else row.get("augmentation_ratio", "")
+    try:
+        float(ratio)
+    except ValueError as exc:
+        raise ArtifactError("Invalid augmentation ratio") from exc
+    attacks = row.get("attack_types_combined", "")
+    if attacks:
+        decoded = json.loads(attacks)
+        if not isinstance(decoded, list):
+            raise ArtifactError("Invalid attack scope")
+        attack_key = json.dumps(sorted(map(str, decoded))) if decoded else "None"
+    else:
+        attack_key = "None"
+    return [
+        row["execution_mode"],
+        row["data_source"],
+        row["experiment_mode"],
+        ratio,
+        attack_key,
+        hp,
+        row["feature_set"],
+        row["model_name"],
+    ]
+
+
+def load_source(root, relative_path):
+    """Load a complete verified export or one bounded active cache family."""
+    selected_file = safe_path(root, relative_path)
+    selected = PurePosixPath(relative_path)
+    if selected.name == "Observations.csv" and "statistics" in {part.lower() for part in selected.parts}:
+        return verified_observation_frame(root, relative_path).to_dict("records")
+    parsed = _cache_member(selected)
+    if parsed is None:
+        raise ArtifactError("Select a supported observation source")
+    family = parsed[0]
+    directory = selected_file.parent
+    rows: list[dict[str, Any]] = []
+    seen = set()
+
+    def members():
+        return [
+            path
+            for path in sorted(directory.iterdir())
+            if (member := _cache_member(PurePosixPath(path))) is not None
+            and member[0] == family
+            and member[2] == path.name
+        ]
+
+    def fingerprint(paths):
+        return [(path.name, info.st_ino, info.st_size, info.st_mtime_ns) for path in paths for info in (path.lstat(),)]
+
+    files = members()
+    before = fingerprint(files)
+    digests = {}
+    for path in files:
+        member = _cache_member(PurePosixPath(path))
+        assert member is not None
+        relative = (selected.parent / path.name).as_posix()
+        content = read_bytes(root, relative)
+        digests[relative] = hashlib.sha256(content).digest()
+        table = parse_artifact_table(content, relative, max_rows=MAX_SOURCE_ROWS)
+        if table.truncated or len(rows) + len(table.rows) > MAX_SOURCE_ROWS:
+            raise ArtifactError("Cache family exceeds complete analysis row budget")
+        for source_row, values in enumerate(table.rows, start=2):
+            row: dict[str, Any] = dict(zip(table.columns, values))
+            if row.get("experiment_run") and int(row["experiment_run"]) != member[1]:
+                raise ArtifactError("Cache row contradicts filename run")
+            row.update(
+                cache_family=family,
+                experiment_run=member[1],
+                cache_identity=json.dumps(_identity(row)),
+                source_artifact=relative,
+                source_row=source_row,
+            )
+            key = (family, row["cache_identity"], member[1])
+            if key in seen:
+                raise ArtifactError("Ambiguous duplicate cache observation")
+            seen.add(key)
+            rows.append(row)
+    if fingerprint(members()) != before:
+        raise ArtifactError("Cache family changed during reading; refresh")
+    for relative, digest in digests.items():
+        if hashlib.sha256(read_bytes(root, relative)).digest() != digest:
+            raise ArtifactError("Cache family changed during reading; refresh")
+    if rows and len(canonical_observations(pd.DataFrame(rows))) != len(rows):
+        raise ArtifactError("Cache observations fail canonical validation")
+    return rows
