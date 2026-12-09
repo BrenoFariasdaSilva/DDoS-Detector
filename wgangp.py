@@ -124,7 +124,11 @@ from utils import wgangp_sampling
 from utils import wgangp_training_steps
 from utils import wgangp_checkpoints
 from utils import wgangp_generation_results
-from utils.wgangp_distribution_quality import distribution_quality, validate_diagnostic_rows
+from utils.wgangp_distribution_quality import (
+    distribution_quality,
+    exact_label_collision_report,
+    validate_diagnostic_rows,
+)
 from utils import label_detection
 from utils import file_discovery
 from utils import resource_reporting
@@ -2583,6 +2587,8 @@ def assess_generated_flow_quality(
     near_limit = min(sample_limit, max(128, int(settings.get("nearest_reference_rows", 1024))))
     rng = np.random.default_rng(int(getattr(args, "seed", 42)))
     source_samples: Dict[str, np.ndarray] = {}
+    collision_real: dict[str, np.ndarray] = {}
+    collision_synthetic: dict[str, np.ndarray] = {}
     source_priorities: Dict[str, np.ndarray] = {}
     source_population_states: Dict[str, Any] = {}
     source_population_moments: Dict[str, Any] = (
@@ -3132,6 +3138,8 @@ def assess_generated_flow_quality(
             report["quality_flags"].append("insufficient_reference_or_synthetic_sample")
         if persist_report and diagnostic_rows and len(reference) and len(sample_values):
             diagnostic_seed = int(getattr(args, "seed", 42))
+            collision_real[class_name] = reference[:diagnostic_rows]
+            collision_synthetic[class_name] = sample_values[:diagnostic_rows]
             # Use independent RNG and disjoint source-reservoir halves for descriptive real calibration.
             calibration = None
             if len(reference) >= 4:
@@ -3179,6 +3187,8 @@ def assess_generated_flow_quality(
         "rejected_classes": rejecting_classes,
         "classes": reports,
     }  # Version the expanded diagnostics and preserve strict acceptance decisions.
+    if collision_synthetic:
+        result["exact_label_collisions"] = exact_label_collision_report(collision_real, collision_synthetic)
     if persist_report:  # Leave the final quality report untouched during failed or intermediate probes.
         with report_path.open("w", encoding="utf-8") as stream:  # Persist the exact existing report format.
             json.dump(

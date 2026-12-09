@@ -1,6 +1,6 @@
 """Bounded class-conditional diagnostics for generated tabular populations."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -26,6 +26,43 @@ def quality_sample_indices(rows: int, limit: int, rng: np.random.Generator) -> n
     if rows <= limit:
         return np.arange(rows)
     return np.sort(rng.choice(rows, size=limit, replace=False, shuffle=False))
+
+
+def exact_label_collision_report(
+    real: Mapping[str, np.ndarray],
+    synthetic: Mapping[str, np.ndarray],
+) -> dict[str, Any]:
+    """Describe cross-class overlap on bounded raw-feature samples, using exact numeric row equality."""
+
+    def identities(groups: Mapping[str, np.ndarray]) -> tuple[dict[bytes, set[str]], dict[str, list[bytes]]]:
+        index: dict[bytes, set[str]] = {}
+        by_class: dict[str, list[bytes]] = {}
+        for label, group in groups.items():
+            values = group[np.isfinite(group).all(axis=1)].astype("<f8", copy=False)
+            values[values == 0] = 0  # Float signed zeros denote equal observed values.
+            keys = [row.tobytes() for row in values]
+            by_class[label] = keys
+            for key in keys:
+                index.setdefault(key, set()).add(label)
+        return index, by_class
+
+    real_identities, _ = identities(real)
+    synthetic_identities, synthetic_keys = identities(synthetic)
+    classes = {}
+    for label, keys in synthetic_keys.items():
+        known = [real_identities.get(key, set()) for key in keys]
+        classes[label] = {
+            "finite_synthetic_rows": len(keys),
+            "within_class_repeated_rows": len(keys) - len(set(keys)),
+            "synthetic_cross_class_rows": sum(len(synthetic_identities[key]) > 1 for key in keys),
+            "matches_real_with_other_label": sum(bool(labels - {label}) for labels in known),
+            "matches_real_only_with_other_label": sum(bool(labels) and label not in labels for labels in known),
+        }
+    return {
+        "scope": "bounded_exact_rows",
+        "real_feature_identities_with_multiple_labels": sum(len(labels) > 1 for labels in real_identities.values()),
+        "classes": classes,
+    }
 
 
 def _frequency_distances(counts_real: np.ndarray, counts_synthetic: np.ndarray) -> tuple[float, float]:

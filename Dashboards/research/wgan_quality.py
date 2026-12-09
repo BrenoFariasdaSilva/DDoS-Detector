@@ -83,6 +83,15 @@ def quality_analyses(frame, raw=None):
             output.append(Analysis("Class and feature distribution diagnostics", pd.DataFrame(marginal)))
         if joint:
             output.append(Analysis("Class diversity and joint distribution diagnostics", pd.DataFrame(joint)))
+    collisions = raw.get("exact_label_collisions")
+    if isinstance(collisions, dict) and isinstance(collisions.get("classes"), dict):
+        data = [
+            {"class": label, **scalar_fields(metrics)}
+            for label, metrics in collisions["classes"].items()
+            if isinstance(metrics, dict)
+        ]
+        if data:
+            output.append(Analysis("Exact cross-class feature collisions", pd.DataFrame(data)))
     recovery = raw.get("generation_quality_recovery", raw.get("recovery"))
     if isinstance(recovery, dict):
         for family in ("attempts", "repairs"):

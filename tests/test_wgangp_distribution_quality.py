@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 import wgangp
-from utils.wgangp_distribution_quality import distribution_quality
+from utils.wgangp_distribution_quality import distribution_quality, exact_label_collision_report
 
 
 def test_numeric_shift_and_exact_match():
@@ -84,3 +84,17 @@ def test_audit_preserves_decision_and_historical_policy_identity(tmp_path):
     assert report == baseline
     assert new_class['joint']['rows_per_population'] == 64
     assert new_class['features'][0]['feature'] == 'feature'
+
+
+def test_cross_class_exact_matches_distinguish_ambiguity_and_conflicting_evidence():
+    real = {'a': np.array([[0.0], [1.0]]), 'b': np.array([[0.0], [2.0]])}
+    synthetic = {'a': np.array([[-0.0], [2.0], [2.0], [np.nan]]), 'b': np.array([[2.0]])}
+    report = exact_label_collision_report(real, synthetic)
+    assert report['real_feature_identities_with_multiple_labels'] == 1
+    assert report['classes']['a'] == {
+        'finite_synthetic_rows': 3,
+        'within_class_repeated_rows': 1,
+        'synthetic_cross_class_rows': 2,
+        'matches_real_with_other_label': 3,
+        'matches_real_only_with_other_label': 2,
+    }
