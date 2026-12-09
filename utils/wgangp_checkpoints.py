@@ -213,10 +213,9 @@ def resume_from_checkpoint(
                     g_checkpoint, start_epoch = _runtime.load_and_restore_generator_state(
                         g_checkpoint_path, device, G, opt_G, scaler
                     )  # Load and restore generator state from saved pair
-                    args._training_population_has_legacy_history = (
-                        g_checkpoint.get("training_input_population") is None
-                        or bool(g_checkpoint.get("training_population_has_legacy_history"))
-                    )
+                    args._training_population_has_legacy_history = g_checkpoint.get(
+                        "training_input_population"
+                    ) is None or bool(g_checkpoint.get("training_population_has_legacy_history"))
                     old_duration = _runtime.checkpoint_training_duration(g_checkpoint, g_checkpoint_path)
                     args._last_saved_generator_path = str(g_checkpoint_path)
                     args._last_completed_epoch = start_epoch
