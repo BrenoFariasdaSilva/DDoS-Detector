@@ -120,7 +120,9 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     ):
         producer = "descriptor"
 
-    if producer in {None, "converter"} and name == "data_augmentation_results.csv":
+    if producer in {None, "converter"} and (
+        name == "data_augmentation_results.csv" or name.endswith(".validation_utility.json")
+    ):
         producer = "wgangp"
 
     if name.endswith(".conversion_meta.json"):
@@ -156,7 +158,10 @@ def classify(relative_path: str) -> tuple[str, str, str] | None:
     if suffix in IMAGE_SUFFIXES:
         return producer, dataset, "image"
 
-    if suffix == ".json" and any(marker in name for marker in JSON_MARKERS):
+    if suffix == ".json" and (
+        any(marker in name for marker in JSON_MARKERS)
+        or (producer == "wgangp" and name.endswith(".validation_utility.json"))
+    ):
         return producer, dataset, "json"
 
     if producer == "ga" and suffix == ".sqlite3" and name.startswith("fitness-") and "ga_progress" in directories:

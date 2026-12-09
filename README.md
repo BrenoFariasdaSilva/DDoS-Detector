@@ -442,6 +442,22 @@ The centroid-ball support estimates use Euclidean features, following the metric
 [Alaa et al.](https://proceedings.mlr.press/v162/alaa22a.html).
 These descriptive measurements leave the existing domain and statistical acceptance rules unchanged.
 
+Compare real training (TRTR), synthetic training (TSTR), and augmented training (TR+STR) on the same
+real validation population. Supply the real training and validation partitions from your experiment.
+
+```bash
+python -m utils.synthetic_utility \
+  --real-training train.csv --synthetic-training generated.csv --real-validation validation.csv \
+  --label-column Label --classifier "Logistic Regression" --classifier "Nearest Centroid" \
+  --feature-quality euclidean --output evaluation.validation_utility.json
+```
+
+Use repeatable `--feature` flags to select ordered raw predictors or `--trusted-stacking-bundle` with a saved
+classifier bundle and its integrity sidecar to reuse the fitted Full, GA, RFE, PCA, Extra Trees, or explicit
+representation. Without either option, the command uses standalone numeric features and fits a scaler on bounded
+real training samples. The report records sampled and source class counts, classifier metrics, and compute measurements.
+Use the `.validation_utility.json` suffix under a configured dashboard data root to view the report in WGAN-GP.
+
 ### Stacking training augmentation
 
 Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore

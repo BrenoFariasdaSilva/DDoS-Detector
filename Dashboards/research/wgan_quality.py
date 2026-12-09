@@ -17,6 +17,8 @@ def quality_analyses(frame, raw=None):
     if isinstance(classes, list):
         flags: list[Any]
         flags, shifts, gates = [], [], []
+        marginal: list[dict[str, Any]]
+        joint: list[dict[str, Any]]
         marginal, joint = [], []
         for row in classes:
             if not isinstance(row, dict) or "class" not in row:
