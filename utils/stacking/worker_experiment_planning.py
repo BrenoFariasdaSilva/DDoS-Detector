@@ -11,6 +11,7 @@ from typing import Optional
 from typing import Tuple
 from utils.stacking import runtime_planning
 from utils.stacking.planning import resolve_feature_set_worker_key
+from utils.stacking.synthetic_provenance import describe_synthetic_source
 import math
 import os
 
@@ -311,20 +312,24 @@ def build_feature_process_artifact_context(
     if (
         task["augmentation_ratio"] is not None
     ):  # Extend only train-augmentation artifacts without invalidating baseline artifacts.
-        source_paths = [
-            str(Path(path).expanduser().resolve()) for path in process_payload["augmentation_file_paths"]
-        ]  # Preserve exact configured synthetic sources.
-        source_stats = [
-            {"path": path, "size": int(Path(path).stat().st_size), "mtime_ns": int(Path(path).stat().st_mtime_ns)}
-            for path in source_paths
-        ]  # Preserve synthetic source provenance without loading source contents.
+        sources = [
+            describe_synthetic_source(Path(path).expanduser()) for path in process_payload["augmentation_file_paths"]
+        ]
+        stacking_config = process_payload["config"].get("stacking", {})
+        allocation = {"policy": "proportional", **(stacking_config.get("augmentation_allocation") or {})}
         context.update(
             {
                 "artifact_type": "stacking_augmented_training_classifier",
                 "training_data": "original_training_plus_synthetic",
                 "experiment_mode": "original_training_augmented_training",
                 "augmentation_ratio": float(task["augmentation_ratio"]),
-                "synthetic_source_files": source_stats,
+                "synthetic_source_files": sources,
+                "synthetic_identity_version": 1,
+                "augmentation_policy": {
+                    "allocation": allocation,
+                    "selection": stacking_config.get("augmentation_selection", "legacy"),
+                    "source": stacking_config.get("augmentation_source", "wgangp"),
+                },
                 "original_split_identity": process_payload.get("original_split_identity"),
             }
         )  # Require exact train augmentation and split provenance for reuse.
