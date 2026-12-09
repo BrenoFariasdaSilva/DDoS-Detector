@@ -303,6 +303,30 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         os.utime(self.source, ns=(previous.st_atime_ns, previous.st_mtime_ns))
         self.assertFalse(wg.verify_population_binding(output, manifest, source=self.source))
 
+    def test_both_mode_skips_only_when_published_epoch_and_checkpoint_agree(self):
+        directory = wg.resolve_flow_checkpoint_directory(
+            self.root / 'Data_Augmentation' / 'Checkpoints',
+            self.source.stem,
+            config=self.config,
+        )
+        directory.mkdir(parents=True)
+        checkpoint = directory / f'{self.source.stem}_generator_epoch20.pt'
+        checkpoint.write_bytes(b'fixture checkpoint')
+        self.args.epochs = 20
+        manifest = {
+            'population': {
+                'generator_epoch': 20,
+                'generator_identity_kind': 'checkpoint_bytes',
+                'generator_sha256': file_sha256(checkpoint),
+            }
+        }
+        self.assertTrue(wg.population_meets_training_request(self.source, manifest, self.args, self.config))
+        self.args.epochs = 40
+        self.assertFalse(wg.population_meets_training_request(self.source, manifest, self.args, self.config))
+        self.args.epochs = 20
+        checkpoint.write_bytes(b'replaced weights')
+        self.assertFalse(wg.population_meets_training_request(self.source, manifest, self.args, self.config))
+
     def test_tsne_receives_actual_classes(self):
         with patch.object(wg, 'generate_tsne_3d_separability_plot') as plot:
             wg.generate_generation_quality_outputs(self.args, self.config, self.synthetic, self.features)

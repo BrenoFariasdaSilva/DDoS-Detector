@@ -8375,6 +8375,26 @@ def verify_population_binding(
     )
 
 
+def population_meets_training_request(path: Path, manifest: dict, args, config: Dict) -> bool:
+    """Check the requested epoch and existing checkpoint before skipping both-mode work."""
+    population = manifest.get("population")
+    if not isinstance(population, dict):
+        return True
+    epoch = population.get("generator_epoch")
+    required = getattr(args, "epochs", None)
+    if epoch is not None and required is not None and int(epoch) < int(required):
+        return False
+    if population.get("generator_identity_kind") != "checkpoint_bytes" or epoch is None:
+        return True
+    checkpoint_root = path.parent / config.get("paths", {}).get("data_augmentation_dir", "Data_Augmentation")
+    checkpoint_root /= config.get("paths", {}).get("checkpoint_subdir", "Checkpoints")
+    directory = resolve_flow_checkpoint_directory(checkpoint_root, path.stem, config=config)
+    checkpoint = directory / f"{path.stem}_generator_epoch{epoch}.pt"
+    if checkpoint.is_file():
+        return stable_source_digest(checkpoint, source_revision(checkpoint)) == population.get("generator_sha256")
+    return True  # A content-bound completed population can outlive its retired checkpoint.
+
+
 def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
     """
     Verify whether the data-augmentation output file exists and matches the
@@ -13313,6 +13333,7 @@ def skip_both_mode_when_augmented_output_sufficient(
             and (existing_provenance.get("generation_selection") or {}).get("settings_sha256")
             == build_generation_selection_fingerprint(config)
             and verify_population_binding(out_path, existing_provenance, source=csv_path_obj)
+            and population_meets_training_request(csv_path_obj, existing_provenance, args, config)
         )  # Reject outputs from another uniqueness or candidate selection policy.
     except (
         OSError,
