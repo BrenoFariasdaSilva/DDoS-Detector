@@ -335,8 +335,16 @@ class ClassConditionalFlowScaler:
     """
 
     def __init__(
-        self, feature_cols: List[str], seed: int = 42, n_quantiles: int = 512, fit_sample_rows: int = 50000
+        self,
+        feature_cols: List[str],
+        seed: int = 42,
+        n_quantiles: int = 512,
+        fit_sample_rows: int = 50000,
+        *,
+        preserve_source_precision: bool = False,
     ):  # Configure bounded quantile fitting.
+        if preserve_source_precision:
+            self.preserve_source_precision = True
         self.feature_cols = list(feature_cols)  # Preserve the exact source feature schema.
         self.seed = int(seed)  # Preserve a deterministic sample seed.
         self.n_quantiles = max(16, int(n_quantiles))  # Bound the empirical distribution resolution.
@@ -582,7 +590,7 @@ class ClassConditionalFlowScaler:
             raise ValueError(
                 f"Generated representation does not match the {WGANGP_RELEASE_VERSION} model schema"
             )  # Reject incompatible encoded dimensions before decoding.
-        result = np.empty((len(X), len(self.feature_cols)), dtype=np.float32)
+        result = np.empty((len(X), len(self.feature_cols)), dtype=self.decoded_dtype)
         for class_label in np.unique(labels):
             class_id = int(class_label)
             if class_id not in self.transformers:
@@ -639,8 +647,13 @@ class ClassConditionalFlowScaler:
                 restored = apply_calibrated_flow_relationships(
                     restored, self.feature_cols, self.derived_rules.get(class_id, [])
                 )
-                result[block] = restored.astype(np.float32)
+                result[block] = restored
         return result
+
+    @property
+    def decoded_dtype(self) -> np.dtype:
+        """Keep historical scaler outputs float32 unless precision was requested when fitting."""
+        return np.dtype(np.float64 if getattr(self, "preserve_source_precision", False) else np.float32)
 
 
 def is_discrete_flow_feature(name: Any) -> bool:
@@ -1137,6 +1150,8 @@ class CSVFlowDataset(Dataset):
         scaler: Optional[ClassConditionalFlowScaler | StandardScaler] = None,
         label_encoder: Optional[LabelEncoder] = None,
         fit_scaler: bool = True,
+        *,
+        preserve_source_precision: Optional[bool] = None,
     ):
         """
         Initialize the CSVFlowDataset for loading flow data from CSV with automatic preprocessing.
@@ -1216,7 +1231,12 @@ class CSVFlowDataset(Dataset):
             self.label_encoder = label_encoder  # Store provided encoder
             self.labels = cast(np.ndarray, self.label_encoder.transform(labels_arr))  # Encode labels with given encoder
 
-        X = df.loc[:, feature_cols].to_numpy(dtype=np.float32, copy=False)  # Extract features and cast to float32
+        use_float64 = (
+            resolve_source_precision(CONFIG or {}) if preserve_source_precision is None else preserve_source_precision
+        )
+        if isinstance(scaler, ClassConditionalFlowScaler):
+            use_float64 = scaler.decoded_dtype == np.dtype(np.float64)
+        X = df.loc[:, feature_cols].to_numpy(dtype=np.float64 if use_float64 else np.float32, copy=False)
 
         if scaler is None:  # Fit class-specific marginals when the caller supplies no preprocessor.
             if not fit_scaler:  # An unfitted scaler cannot transform source data.
@@ -1231,6 +1251,7 @@ class CSVFlowDataset(Dataset):
                 seed=int((CONFIG or {}).get("wgangp", {}).get("seed", 42)),
                 n_quantiles=int(quality_cfg.get("n_quantiles", 512)),
                 fit_sample_rows=int(quality_cfg.get("fit_sample_rows", 50000)),
+                preserve_source_precision=use_float64,
             )  # Fit class-aware empirical feature distributions.
             transformed_features = self.scaler.fit_transform(
                 X, self.labels
@@ -2129,17 +2150,28 @@ def fidelity_variant_suffix(config: Dict) -> str:
     if weights:
         key = json.dumps(weights, sort_keys=True, separators=(",", ":"))
         suffix += "_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    if resolve_source_precision(config):
+        suffix += "_precision-v1-f64"
     return suffix
+
+
+def resolve_source_precision(config: Dict) -> bool:
+    """Validate the opt-in Float64 raw-feature encoding and decoding policy."""
+    value = config.get("quality", {}).get("preserve_source_precision", False)
+    if type(value) is not bool:
+        raise ValueError("quality.preserve_source_precision must be a boolean")
+    return value
 
 
 def require_compatible_fidelity_output(args, config: Dict) -> None:
     """Reject a default or existing destination from a different fidelity policy under its output lock."""
     size = resolve_fidelity_batch_size(config)
-    if not size:
-        return
+    variant = fidelity_variant_suffix(config)
     path = Path(args.out_file)
     default_path = path == Path("generated.csv") or getattr(args, "_default_generation_output", False)
-    if default_path and not path.stem.endswith(fidelity_variant_suffix(config)):
+    if variant and default_path and not path.stem.endswith(variant):
+        if resolve_source_precision(config):
+            raise ValueError("Set --preserve-source-precision with --csv_path or supply a separate --out_file")
         raise ValueError(f"Set --fidelity-batch-size {size} with --csv_path or supply a separate --out_file")
     if path.exists():
         try:
@@ -2147,10 +2179,18 @@ def require_compatible_fidelity_output(args, config: Dict) -> None:
             settings = manifest["identity"]["settings"]
             existing_size = settings.get("fidelity_batch_size", 0)
             existing_objectives = resolve_optional_generator_weights({"training": settings})
+            existing_precision = settings.get("preserve_source_precision", False)
         except (OSError, KeyError, ValueError, AttributeError, TypeError):
             existing_size = None
             existing_objectives = {}
-        if existing_size != size or existing_objectives != resolve_optional_generator_weights(config):
+            existing_precision = None
+        if not variant and existing_size is None:
+            return  # Legacy unverified artifacts remain compatible with the legacy workflow.
+        if (
+            existing_size != size
+            or existing_objectives != resolve_optional_generator_weights(config)
+            or existing_precision != resolve_source_precision(config)
+        ):
             raise ValueError("Dedicated fidelity generation requires a separate --out_file from existing samples")
 
 
@@ -2198,6 +2238,8 @@ def build_wgangp_provenance(args: Any) -> Dict:
         settings["fidelity_policy"] = "dedicated_class_rotation_v1"
     weights = getattr(args, "_optional_generator_weights", None)
     settings.update(resolve_optional_generator_weights(provenance_config) if weights is None else weights)
+    if resolve_source_precision(provenance_config):
+        settings["preserve_source_precision"] = True
     sampler_policy = resolve_training_class_sampler_policy(
         provenance_config
     )  # Checkpoint identity must change when the actual class-label training distribution changes.
@@ -2300,8 +2342,11 @@ def build_quality_policy_fingerprint(config: Dict) -> str:
             "class_sampling_exponent",
             "plot_samples_per_class",
             "distribution_diagnostic_rows",
+            "preserve_source_precision",
         }
     }
+    if resolve_source_precision(config):
+        policy["preserve_source_precision"] = True
     policy[
         "mean_shift_metric_version"
     ] = (  # Invalidate quality-policy identities from the former 4k-only metric without changing the threshold.
@@ -2549,6 +2594,7 @@ def assess_generated_flow_quality(
         if isinstance(scaler, ClassConditionalFlowScaler)
         else []
     )  # Resolve validated empirical categorical supports.
+    reference_dtype = np.float64 if resolve_source_precision(config) else np.float32
     if getattr(
         args, "csv_path", None
     ):  # Resolve the source file used by the unchanged class-specific quality measurements.
@@ -2566,6 +2612,7 @@ def assess_generated_flow_quality(
             tuple(category_columns),
             int(sample_limit),
             int(getattr(args, "seed", 42)),
+            reference_dtype,
         )  # Identify one exact statistical reference policy.
         source_cache = getattr(
             args, "_generation_quality_reference_cache", None
@@ -2593,7 +2640,7 @@ def assess_generated_flow_quality(
                     raise ValueError(f"Missing original label column {source_label} for quality evaluation")
                 for class_label, group in chunk.groupby(source_label, sort=False):
                     class_key = str(class_label)
-                    candidates = group[numeric_columns].to_numpy(dtype=np.float32, copy=True)
+                    candidates = group[numeric_columns].to_numpy(dtype=reference_dtype, copy=True)
                     reference_valid = np.isfinite(candidates).all(axis=1)
                     for column_index, feature_name in enumerate(numeric_columns):
                         reference_valid &= ~flow_feature_invalid_mask(feature_name, candidates[:, column_index])
@@ -3349,6 +3396,7 @@ def build_default_training_and_model_config() -> Dict:
             "class_sampling_exponent": 0.5,
             "plot_samples_per_class": 512,
             "distribution_diagnostic_rows": 0,
+            "preserve_source_precision": False,
             "max_mean_shift": 2.0,
             "max_low_variance_fraction": 0.5,
             "max_correlation_difference": 0.25,
@@ -3512,6 +3560,7 @@ def load_configuration(config_path: Optional[str] = None, cli_overrides: Optiona
             config = deep_merge(config, cli_overrides)  # Merge CLI args (highest priority)
 
         validate_diagnostic_rows(config.get("quality", {}).get("distribution_diagnostic_rows", 0))
+        resolve_source_precision(config)
         CONFIG = config  # Store in global variable
         return config  # Return merged configuration
     except Exception as e:
@@ -3986,6 +4035,12 @@ def parse_args():
             default=None,
             help="Rows per class for final pairwise distribution diagnostics (2–2048, 0 disables)",
         )
+        p.add_argument(
+            "--preserve-source-precision",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Use Float64 raw features for fitting and decoded generation (encoded training remains Float32)",
+        )
         for key, kind, description in (
             (
                 "max_duplicate_refill_rounds",
@@ -4168,6 +4223,9 @@ def apply_generation_and_data_cli_overrides(args, overrides: Dict) -> None:
     diagnostic_rows = getattr(args, "distribution_diagnostic_rows", None)
     if diagnostic_rows is not None:
         overrides.setdefault("quality", {})["distribution_diagnostic_rows"] = validate_diagnostic_rows(diagnostic_rows)
+    precision = getattr(args, "preserve_source_precision", None)
+    if precision is not None:
+        overrides.setdefault("quality", {})["preserve_source_precision"] = precision
     for key in (
         "max_duplicate_refill_rounds",
         "max_duplicate_draw_multiplier",
@@ -4265,6 +4323,7 @@ def args_to_config_overrides(args):
             "mmd_fidelity_weight",
             "diversity_fidelity_weight",
             "classification_fidelity_weight",
+            "preserve_source_precision",
         ):
             if getattr(args, key, None) is not None:
                 explicit.append(key)
@@ -6402,7 +6461,10 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     source = Path(args.csv_path)
     revision = source_revision(source)
     dataset = CSVFlowDataset(
-        args.csv_path, label_col=args.label_col, feature_cols=args.feature_cols
+        args.csv_path,
+        label_col=args.label_col,
+        feature_cols=args.feature_cols,
+        preserve_source_precision=resolve_source_precision(config),
     )  # Load dataset from CSV
     args._training_input_population = describe_training_population(
         source,
@@ -8475,6 +8537,12 @@ def restore_generation_training_settings(args, config: Dict, ckpt: Dict) -> None
     ):
         restore(field, "training", field)
     if settings:
+        restore(
+            "preserve_source_precision",
+            "quality",
+            "preserve_source_precision",
+            values={"preserve_source_precision": settings.get("preserve_source_precision", False)},
+        )
         restore(
             "fidelity_batch_size",
             "training",
@@ -11106,7 +11174,7 @@ def in_memory_generator_digest(G, scaler):
 
 def generation_journal_identity(args, G, scaler, requested, feature_cols, device):
     checkpoint_digest = getattr(args, "_generation_checkpoint_digest", None) or in_memory_generator_digest(G, scaler)
-    return {
+    identity = {
         "schema": "first_unique_blocks_v2",
         "release": "V6.5.31",  # Inference protocol version; unchanged by training-only releases.
         "checkpoint": checkpoint_digest,
@@ -11122,6 +11190,9 @@ def generation_journal_identity(args, G, scaler, requested, feature_cols, device
         "numpy": np.__version__,
         "pandas": pd.__version__,
     }
+    if getattr(scaler, "decoded_dtype", np.dtype(np.float32)) == np.dtype(np.float64):
+        identity["decoded_dtype"] = "float64"
+    return identity
 
 
 def cleanup_unique_generation_journal(args):

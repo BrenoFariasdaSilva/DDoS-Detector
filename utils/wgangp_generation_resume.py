@@ -134,6 +134,7 @@ class GenerationJournal:
 
     def __init__(self, output, identity, enabled=True):
         self.enabled = enabled
+        self.number_dtype = np.dtype("float64" if identity.get("decoded_dtype") == "float64" else "float32")
         self.identity = identity_sha256(identity)
         output = Path(output).resolve()
         self.directory = output.parent / ('.' + output.name + '.generation-resume') / self.identity
@@ -206,11 +207,10 @@ class GenerationJournal:
     def materialize(self, columns):
         if not self.enabled:
             return pd.concat(self.blocks, ignore_index=True, copy=False)
-        # Allocate the final float32 matrix just once; never hold every batch plus
-        # a second concatenated copy in memory. Decoded production data is float32.
+        # Allocate the final matrix once to avoid holding all batches and another copy.
         assert self.state is not None
         total = sum(self.state['counts'].values())
-        values = np.empty((total, len(columns) - 1), dtype=np.float32)
+        values = np.empty((total, len(columns) - 1), dtype=self.number_dtype)
         labels = np.empty(total, dtype=object)
         offset = 0
         for path in self.blocks:
@@ -222,7 +222,7 @@ class GenerationJournal:
             frame = pickle.loads(payload)
             if list(frame.columns) != columns or len(frame) != len(header['signatures']):
                 raise RuntimeError(f'Invalid generation journal frame: {path}')
-            if any(dtype != np.dtype(np.float32) for dtype in frame.dtypes.iloc[:-1]):
+            if any(dtype != self.number_dtype for dtype in frame.dtypes.iloc[:-1]):
                 raise RuntimeError(f'Unexpected decoded numeric dtype in journal: {path}')
             end = offset + len(frame)
             values[offset:end] = frame.iloc[:, :-1].to_numpy(copy=False)

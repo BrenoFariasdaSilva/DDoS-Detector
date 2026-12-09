@@ -1100,6 +1100,7 @@ generation:
   small_class_min_samples: 10 # Minimum samples for small classes
 
 quality:
+  preserve_source_precision: false # Fit/restore raw features as Float64 while keeping model tensors Float32
   distribution_diagnostic_rows: 0 # Use 2–2048 rows per class for descriptive final-audit comparisons
 
 dataloader:
