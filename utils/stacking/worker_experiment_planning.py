@@ -314,9 +314,8 @@ def build_feature_process_artifact_context(
     ):  # Extend only train-augmentation artifacts without invalidating baseline artifacts.
         sources = process_payload.get("synthetic_source_snapshot")
         if sources is None:
-            sources = [
-                describe_synthetic_source(Path(path).expanduser()) for path in process_payload["augmentation_file_paths"]
-            ]
+            source_paths = process_payload["augmentation_file_paths"]
+            sources = [describe_synthetic_source(Path(path).expanduser()) for path in source_paths]
         stacking_config = process_payload["config"].get("stacking", {})
         allocation = {"policy": "proportional", **(stacking_config.get("augmentation_allocation") or {})}
         context.update(
