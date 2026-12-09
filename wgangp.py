@@ -222,6 +222,7 @@ from utils.wgangp_generation_resume import (
 )
 from utils.atomic_file import atomic_write
 from utils.dataset_preprocessing import replace_infinities
+from utils.wgangp_training_identity import describe_training_population, source_revision, stable_source_digest
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
@@ -4965,6 +4966,10 @@ def select_finite_saved_pair(
             verify_wgangp_provenance(
                 d_candidate.get("provenance"), args, str(d_candidate_path)
             )  # Require matching critic source and training semantics.
+            saved_population = g_candidate.get("training_input_population")
+            current_population = getattr(args, "_training_input_population", None)
+            if saved_population is not None and current_population is not None and saved_population != current_population:
+                raise ValueError("Saved checkpoint training input differs from the current encoded population")
             if (
                 g_candidate.get("epoch") != epoch_num or d_candidate.get("epoch") != epoch_num
             ):  # Require both serialized epochs to match the selected pair.
@@ -6307,9 +6312,20 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     """
 
     args.fidelity_batch_size = resolve_fidelity_batch_size(config)
+    source = Path(args.csv_path)
+    revision = source_revision(source)
     dataset = CSVFlowDataset(
         args.csv_path, label_col=args.label_col, feature_cols=args.feature_cols
     )  # Load dataset from CSV
+    args._training_input_population = describe_training_population(
+        source,
+        revision,
+        dataset.X.numpy(),
+        dataset.labels,
+        dataset.feature_cols,
+        dataset.label_encoder.classes_.tolist(),
+    )
+    args._training_population_has_legacy_history = False
 
     args._mixed_categorical_groups = list(
         dataset.scaler.categorical_groups
@@ -8499,6 +8515,8 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
     if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
         raise RuntimeError("Generator checkpoint changed during loading; retry with a stable checkpoint")
     args_ck = ckpt.get("args", {})  # Retrieve saved arguments from checkpoint
+    args._generation_training_input_population = ckpt.get("training_input_population")
+    args._generation_population_has_legacy_history = ckpt.get("training_population_has_legacy_history")
     args._generation_epoch = int(ckpt.get("epoch", 0))  # Store checkpoint epoch for generation diagnostics
     if (
         not getattr(args, "csv_path", None) and isinstance(args_ck, dict) and args_ck.get("csv_path")
@@ -8509,6 +8527,12 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
     verify_wgangp_provenance(
         ckpt.get("provenance"), args, str(args.checkpoint)
     )  # Reject mismatched checkpoint source and configuration before generation.
+    if args._generation_training_input_population is not None:
+        source = Path(args.csv_path)
+        if stable_source_digest(source, source_revision(source)) != args._generation_training_input_population.get(
+            "source_sha256"
+        ):
+            raise ValueError("Generator checkpoint training source content differs from the current input")
     restore_generation_training_time(args, config, ckpt)
     scaler = ckpt.get("scaler", None)  # Try to get scaler from checkpoint
     label_encoder = ckpt.get("label_encoder", None)  # Try to get label encoder from checkpoint
@@ -11455,6 +11479,12 @@ def postprocess_generated_arrays_to_dataframe(
         "rows": len(output_df),
         "class_counts": {str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()},
     }
+    training_population = getattr(args, "_generation_training_input_population", None)
+    if training_population is not None:
+        output_provenance["training_input_population"] = training_population
+        output_provenance["training_population_has_legacy_history"] = getattr(
+            args, "_generation_population_has_legacy_history", None
+        )
 
     def write_manifest(staged: str) -> None:
         with open(staged, "w", encoding="utf-8") as stream:
@@ -11989,6 +12019,8 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
         require_compatible_fidelity_output(args, config)
         scaler = dataset.scaler  # Extract fitted scaler from dataset for inverse transform
         args._generation_checkpoint_digest = in_memory_generator_digest(G, scaler)
+        args._generation_training_input_population = getattr(args, "_training_input_population", None)
+        args._generation_population_has_legacy_history = getattr(args, "_training_population_has_legacy_history", None)
         label_encoder = dataset.label_encoder  # Extract fitted label encoder from dataset for label decoding
         feature_cols = dataset.feature_cols  # Extract feature column names from dataset for DataFrame reconstruction
         if resolve_generation_source_label(args, feature_cols) != dataset.label_col:

@@ -213,6 +213,10 @@ def resume_from_checkpoint(
                     g_checkpoint, start_epoch = _runtime.load_and_restore_generator_state(
                         g_checkpoint_path, device, G, opt_G, scaler
                     )  # Load and restore generator state from saved pair
+                    args._training_population_has_legacy_history = (
+                        g_checkpoint.get("training_input_population") is None
+                        or bool(g_checkpoint.get("training_population_has_legacy_history"))
+                    )
                     old_duration = _runtime.checkpoint_training_duration(g_checkpoint, g_checkpoint_path)
                     args._last_saved_generator_path = str(g_checkpoint_path)
                     args._last_completed_epoch = start_epoch
@@ -428,6 +432,10 @@ def build_generator_checkpoint_payload(G, opt_G, scaler, dataset, epoch, metrics
             "cuda": _runtime.torch.cuda.get_rng_state_all() if _runtime.torch.cuda.is_initialized() else [],
         },  # Preserve stochastic streams at the saved epoch boundary.
     }  # End generator checkpoint dictionary
+    population = getattr(args, "_training_input_population", None)
+    if population is not None:
+        g_checkpoint["training_input_population"] = population
+        g_checkpoint["training_population_has_legacy_history"] = args._training_population_has_legacy_history
     if scaler is not None:  # If using AMP
         g_checkpoint["scaler_state"] = scaler.state_dict()  # Save scaler state
     return g_checkpoint  # Return assembled generator checkpoint payload
