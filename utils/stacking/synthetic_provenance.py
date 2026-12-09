@@ -84,16 +84,22 @@ def version_augmented_results(config, original_paths, synthetic_paths, *, featur
             }
         )
     stacking = config.get("stacking", {})
+    execution_settings = {"device", "n_jobs", "torch_threads", "data_loader_workers", "prediction_batch_size"}
+    configured_models = {
+        name: {key: value for key, value in model.items() if key not in execution_settings}
+        for name, model in config.get("models", {}).items()
+        if isinstance(model, dict)
+    }
     identity = {
         "version": 1,
         "original": original,
         "synthetic": synthetic,
         "features": feature_selection,
         "hyperparameters": hyperparameters,
+        "configured_models": configured_models,
         "seed": config.get("evaluation", {}).get("random_state", 42),
         "allocation": {"policy": "proportional", **(stacking.get("augmentation_allocation") or {})},
         "selection": stacking.get("augmentation_selection", "legacy"),
-        "sequence_policy": config.get("models", {}).get("lstm", {}),
     }
     fingerprint = sha256(json.dumps(identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
     versioned: dict[str, Any] = {

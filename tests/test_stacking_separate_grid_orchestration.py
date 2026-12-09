@@ -25,6 +25,9 @@ def test_publication_failure_preserves_cache_and_allows_next_file(
         },
     }
     frame = pd.DataFrame({"feature": [1.0, 2.0], "attack_type": ["a", "b"]})
+    augmented_file = tmp_path / "synthetic.csv"
+    for path in [*(Path(name) for name in files), augmented_file]:
+        frame.to_csv(path, index=False)
     events: list[tuple[Any, ...]] = []
     bars = iter(files)
 
@@ -52,7 +55,7 @@ def test_publication_failure_preserves_cache_and_allows_next_file(
 
     collaborators = {
         "determine_files_to_process": Mock(return_value=files),
-        "locate_and_verify_artifacts": Mock(return_value={"augmented_file": "fixture.csv"}),
+        "locate_and_verify_artifacts": Mock(return_value={"augmented_file": str(augmented_file)}),
         "load_and_preprocess_dataset": Mock(return_value=(frame, ["feature"])),
         "get_models": Mock(return_value={"Nearest Centroid": object()}),
         "get_cache_file_path": Mock(return_value=str(tmp_path / "fixture-cache.csv")),

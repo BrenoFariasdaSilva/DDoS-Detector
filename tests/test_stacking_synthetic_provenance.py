@@ -54,6 +54,11 @@ def test_augmented_results_are_namespaced_without_mutating_the_historical_root(t
     assert first.startswith("Stacking/Synthetic-v1-")
     assert config["stacking"]["results_dir"] == "Stacking"
     assert namespace({**config, "hardware": "other machine"}) == first
+    configured = {**config, "models": {"random_forest": {"n_estimators": 10, "n_jobs": 2}}}
+    other_workers = {**config, "models": {"random_forest": {"n_estimators": 10, "n_jobs": 4}}}
+    other_estimators = {**config, "models": {"random_forest": {"n_estimators": 11, "n_jobs": 2}}}
+    assert namespace(configured) == namespace(other_workers)
+    assert namespace(configured) != namespace(other_estimators)
     assert namespace({**config, "evaluation": {"random_state": 43}}) != first
     synthetic.write_text("x,Label\n3,a\n", encoding="utf-8")
     assert namespace(config) != first
