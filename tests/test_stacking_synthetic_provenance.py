@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from utils.stacking.synthetic_provenance import describe_synthetic_source
+from utils.stacking.synthetic_provenance import describe_synthetic_source, version_augmented_results
 
 
 def test_replaced_historical_population_changes_identity_even_with_same_size_and_mtime(tmp_path):
@@ -35,3 +35,24 @@ def test_verified_sidecar_binds_generator_and_rejects_stale_metadata(tmp_path):
     source.write_bytes(b"x,Label\n2,a\n")
     with pytest.raises(ValueError, match="does not match"):
         describe_synthetic_source(source)
+
+
+def test_augmented_results_are_namespaced_without_mutating_the_historical_root(tmp_path):
+    original = tmp_path / "original.csv"
+    original.write_text("x,Label\n1,a\n", encoding="utf-8")
+    synthetic = tmp_path / "synthetic.csv"
+    synthetic.write_text("x,Label\n2,a\n", encoding="utf-8")
+    config = {"stacking": {"results_dir": "Stacking"}, "evaluation": {"random_state": 42}}
+
+    def namespace(settings):
+        return version_augmented_results(
+            settings, [original], [synthetic], feature_selection=["x"], hyperparameters={"depth": 1}
+        )["stacking"]["results_dir"]
+
+    first = namespace(config)
+    assert first.startswith("Stacking/Synthetic-v1-")
+    assert config["stacking"]["results_dir"] == "Stacking"
+    assert namespace({**config, "hardware": "other machine"}) == first
+    assert namespace({**config, "evaluation": {"random_state": 43}}) != first
+    synthetic.write_text("x,Label\n3,a\n", encoding="utf-8")
+    assert namespace(config) != first
