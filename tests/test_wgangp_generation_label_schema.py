@@ -246,6 +246,10 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         }
         report_path = path.with_suffix('.quality.json')
         report_path.write_text(json.dumps(report), encoding='utf-8')
+        self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+        with self.assertRaisesRegex(ValueError, 'no checkpoint binding'):
+            wg.require_compatible_validation_output(self.args, self.config)
+        self.args._generation_checkpoint_digest = None
         self.assertFalse(wg.verify_data_augmentation_file(self.args, self.config))
         self.synthetic.to_csv(path, index=False)  # Incorrect output label must never be reused.
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))

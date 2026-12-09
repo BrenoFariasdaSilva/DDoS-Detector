@@ -1607,7 +1607,7 @@ class ConfigNamespace:
     Namespace wrapper for config dict.
     """
 
-    _generation_checkpoint_digest: str
+    _generation_checkpoint_digest: Optional[str]
     _last_saved_generator_path: str
     _last_completed_epoch: int
     _unique_generation_journal_dir: Path
@@ -8361,7 +8361,7 @@ def verify_population_binding(
 ) -> bool:
     """Validate current population bytes while retaining historical manifest compatibility."""
     if "population" not in manifest:
-        return True  # Historical manifests cannot attest to the CSV bytes or generator.
+        return generator_digest is None  # Historical manifests cannot attest to a selected generator.
     population = manifest["population"]
     training_population = manifest.get("training_input_population")
     if source is not None and training_population is not None:
@@ -9095,6 +9095,8 @@ def require_compatible_validation_output(args, config: Dict) -> None:
         manifest = {}
     if not isinstance(manifest, dict):
         manifest = {}
+    if "population" not in manifest and not getattr(args, "force_regenerate_samples", False):
+        raise ValueError("Existing output has no checkpoint binding; specify a separate --out_file to preserve it")
     has_validation = bool((manifest.get("generation_quality_recovery") or {}).get("validation_selection"))
     if (
         (policy is not None) != has_validation
