@@ -14,7 +14,9 @@ def test_population_binds_encoded_order_and_schema_independently_of_path(tmp_pat
     features = np.array([[1.0], [2.0]], dtype=np.float32)
     labels = np.array([0, 1], dtype=np.int64)
     identity = describe_training_population(source, source_revision(source), features, labels, ['x'], ['a', 'b'])
-    assert identity == describe_training_population(copied, source_revision(copied), features, labels, ['x'], ['a', 'b'])
+    assert identity == describe_training_population(
+        copied, source_revision(copied), features, labels, ['x'], ['a', 'b']
+    )
     ordered_differently = describe_training_population(
         source, source_revision(source), features[::-1], labels[::-1], ['x'], ['a', 'b']
     )
