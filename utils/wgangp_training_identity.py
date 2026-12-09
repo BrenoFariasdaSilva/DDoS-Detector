@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -20,10 +22,21 @@ def stable_source_digest(source: Path, revision: tuple[int, int, int, int, int])
     """Hash an observed source revision and reject concurrent changes."""
     if source_revision(source) != revision:
         raise RuntimeError(f"Source changed while it was being read: {source}")
-    with source.open("rb") as stream:
-        digest = sha256_stream(stream)
+    digest = _read_source_revision(source, revision)
     if source_revision(source) != revision:
         raise RuntimeError(f"Source changed while it was being hashed: {source}")
+    return digest
+
+
+@lru_cache(maxsize=32)
+def _read_source_revision(source: Path, revision: tuple[int, int, int, int, int]) -> str:
+    with source.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        digest = sha256_stream(stream)
+        after = os.fstat(stream.fileno())
+    for stat in (before, after):
+        if (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) != revision:
+            raise RuntimeError(f"Source changed while it was being hashed: {source}")
     return digest
 
 

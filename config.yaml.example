@@ -1098,6 +1098,12 @@ generation:
   feature_dim: null # Feature dimensionality (null = auto-detect)
   small_class_threshold: 100 # Threshold for small class detection
   small_class_min_samples: 10 # Minimum samples for small classes
+  # selection_validation: # Requires an explicit separate --out_file
+  #   policy: hybrid_v1 # utility_v1 or hybrid_v1
+  #   real_training: ./prepared_training.csv
+  #   real_validation: ./prepared_validation.csv
+  #   rows_per_class: 512
+  #   shortlist: 3
 
 quality:
   preserve_source_precision: false # Fit/restore raw features as Float64 while keeping model tensors Float32

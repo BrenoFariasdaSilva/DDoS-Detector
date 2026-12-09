@@ -12,6 +12,7 @@ import pandas as pd
 
 from utils.artifact_integrity import sha256_stream
 from utils.synthetic_feature_quality import FittedFeatureSpace
+from utils.wgangp_training_identity import source_revision, stable_source_digest
 
 
 def _normalized_header(path: Path) -> dict[str, str]:
@@ -56,12 +57,11 @@ def read_validation_csv(
         or any(name.startswith('__stacking_lstm_') for name in feature_names)
     ):
         raise ValueError('Provide unique predictive feature names distinct from the label and sequence metadata')
-    initial = path.stat()
+    initial = source_revision(path)
     header = _normalized_header(path)
     if missing := set(names).difference(header):
         raise ValueError(f'CSV {path} is missing columns: {sorted(missing)}')
-    with path.open('rb') as stream:
-        digest = sha256_stream(stream)
+    digest = stable_source_digest(path, initial)
     rng = np.random.default_rng(seed)
     reservoirs: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
     counts: dict[str, int] = {}
@@ -101,9 +101,7 @@ def read_validation_csv(
             offset += len(chunk)
     if not reservoirs:
         raise ValueError(f'CSV population is empty: {path}')
-    final = path.stat()
-    fields = ('st_dev', 'st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns')
-    if any(getattr(initial, field) != getattr(final, field) for field in fields):
+    if initial != source_revision(path):
         raise ValueError(f'CSV changed during utility evaluation: {path}')
     row_ids = np.concatenate([rows for _, rows, _ in reservoirs.values()])
     order = np.argsort(row_ids)

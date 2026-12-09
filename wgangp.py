@@ -227,6 +227,7 @@ from utils.wgangp_generation_resume import (
 from utils.atomic_file import atomic_write
 from utils.dataset_preprocessing import replace_infinities
 from utils.wgangp_training_identity import describe_training_population, source_revision, stable_source_digest
+from utils.wgangp_candidate_validation import choose_validation_candidate, resolve_validation_policy
 from utils.wgangp_training_objectives import (
     ClassConsistencyReference,
     MMDReference,
@@ -9051,10 +9052,37 @@ def build_generation_selection_fingerprint(config: Dict) -> str:
     """
 
     settings = resolve_quality_selection_settings(config)  # Resolve the exact validated selection policy.
+    policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    if policy is not None:
+        settings["validation"] = policy.identity()
 
     return hashlib.sha256(
         json.dumps(settings, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()  # Hash the canonical policy description.
+
+
+def require_compatible_validation_output(args, config: Dict) -> None:
+    """Keep optional validation-based output separate from existing production artifacts."""
+    policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    path = Path(args.out_file)
+    if policy is not None and (path == Path("generated.csv") or getattr(args, "_default_generation_output", False)):
+        raise ValueError("Validation candidate selection requires an explicit separate --out_file")
+    if not path.exists():
+        return
+    try:
+        manifest = json.loads(path.with_suffix(".provenance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    if not isinstance(manifest, dict):
+        manifest = {}
+    has_validation = bool((manifest.get("generation_quality_recovery") or {}).get("validation_selection"))
+    if (
+        (policy is not None) != has_validation
+        or policy is not None
+        and (manifest.get("generation_selection") or {}).get("settings_sha256")
+        != build_generation_selection_fingerprint(config)
+    ):
+        raise ValueError("Validation candidate selection requires a separate --out_file from this existing population")
 
 
 def build_quality_selection_references(
@@ -10868,6 +10896,9 @@ def recover_generated_flow_quality(
     settings = resolve_quality_recovery_settings(
         config
     )  # Validate bounded trial and repair configuration before drawing anything.
+    validation_policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    if validation_policy is not None and (not settings["enabled"] or not settings["max_rounds"]):
+        raise ValueError("Validation candidate selection requires enabled complete-candidate recovery")
     print(
         f"[{WGANGP_RELEASE_VERSION}] Quality recovery: up to {settings['max_rounds']} independent complete candidates;"
         f" per-class multiplier={settings['draw_multiplier']}; cap={settings['max_draw_rows']}; dynamic"
@@ -10992,9 +11023,24 @@ def recover_generated_flow_quality(
             )  # Surface progress without mistaking filled quotas for quality acceptance.
             del candidate  # Keep only a single full candidate population in memory between attempts.
         if accepted:  # Passing candidates always outrank rejected populations, regardless of secondary score.
-            rank, choice, path, report = min(
-                accepted, key=lambda row: (row[0], row[1])
-            )  # Choose the objectively strongest passing population after ALL trials.
+            if validation_policy is None:
+                rank, choice, path, report = min(accepted, key=lambda row: (row[0], row[1]))
+            else:
+                response, record["validation_selection"] = choose_validation_candidate(
+                    accepted,
+                    validation_policy,
+                    feature_cols,
+                    resolve_generation_source_label(args, feature_cols),
+                    args.label_col,
+                    seed=args.seed,
+                )
+                if (
+                    getattr(args, "_last_generation_selection", {}).get("settings_sha256")
+                    != build_generation_selection_fingerprint(config)
+                    or record["validation_selection"]["policy_identity"] != validation_policy.identity()
+                ):
+                    raise ValueError("Candidate validation sources changed during generation")
+                rank, choice, path, report = response
             chosen = pd.read_pickle(path)  # Restore exact decoded values from the selected private disk snapshot.
             record.update(
                 {
@@ -11005,6 +11051,8 @@ def recover_generated_flow_quality(
                     "complete_candidates": len(accepted) + len(rejected),
                 }
             )  # Report the selected accepted trial without referencing deleted files.
+        elif validation_policy is not None:
+            raise ValueError("Validation candidate selection found no complete candidates that pass domain quality")
         elif rejected:  # Only a population with no passing alternative is eligible for targeted repair.
             rank, choice, path, report = min(
                 rejected, key=lambda row: (row[0], row[1])
@@ -12127,6 +12175,7 @@ def generate(args, config: Optional[Dict] = None):
             normalize_args_and_load_checkpoint(args, config)
         )  # Normalize args, select device, and load checkpoint
         require_compatible_fidelity_output(args, config)
+        require_compatible_validation_output(args, config)
         if Path(args.out_file).exists() and not verify_data_augmentation_file(args, config):
             print("[GENERATION] Existing verified augmented output already satisfies the requested quota")
             return
@@ -12216,6 +12265,7 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
         )  # Retrieve colored progress prefix from args or use default
 
         require_compatible_fidelity_output(args, config)
+        require_compatible_validation_output(args, config)
         scaler = dataset.scaler  # Extract fitted scaler from dataset for inverse transform
         args._generation_checkpoint_digest = in_memory_generator_digest(G, scaler)
         args._generation_model_identity_kind = "model_state"
