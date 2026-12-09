@@ -376,6 +376,28 @@ def test_native_wgan_quality_flags_and_recovery():
     assert any(view.title.endswith("attempts") for view in views)
 
 
+def test_native_wgan_distribution_diagnostics_keep_class_and_feature_labels():
+    from Dashboards.research.wgan_quality import quality_analyses
+
+    raw = {
+        "classes": [
+            {
+                "class": "rare",
+                "distribution_diagnostics": {
+                    "schema_version": 1,
+                    "features": [{"feature": "Duration", "wasserstein": 2.0}],
+                    "joint": {"exact_reference_match_fraction": 0.125, "pearson": {"mean_absolute_difference": 0.2}},
+                },
+            },
+            {"class": "legacy"},
+        ]
+    }
+    marginal, joint = quality_analyses(pd.DataFrame(), raw)
+    assert marginal.frame.to_dict("records") == [{"class": "rare", "feature": "Duration", "wasserstein": 2.0}]
+    assert joint.frame["exact_reference_match_fraction"].tolist() == [0.125]
+    assert joint.frame["pearson.mean_absolute_difference"].tolist() == [0.2]
+
+
 def test_rfe_rank_stability_collapses_duplicate_context_rows():
     from Dashboards.research.ranking_stability import ranking_stability_analyses
 
