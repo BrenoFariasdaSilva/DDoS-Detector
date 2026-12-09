@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -53,10 +54,14 @@ def test_dedicated_fidelity_activates_every_applicable_objective(monkeypatch, n_
         assert torch.isfinite(loss) and loss.item() > 0
         loss.backward()
         embedding_grad = generator.embed.weight.grad
+        assert embedding_grad is not None
         assert torch.isfinite(embedding_grad).all()
         assert embedding_grad.abs().sum(dim=1).nonzero().flatten().tolist() == [step % n_classes]
-        assert generator.pre[1].training
-        assert generator.pre[1].num_batches_tracked.item() == 0
+        batch_norm = generator.pre[1]
+        assert isinstance(batch_norm, torch.nn.BatchNorm1d)
+        assert batch_norm.training
+        assert batch_norm.num_batches_tracked is not None
+        assert batch_norm.num_batches_tracked.item() == 0
 
 
 @pytest.mark.parametrize("device_name", ["cpu", "cuda"])
@@ -79,7 +84,10 @@ def test_generator_step_with_dedicated_fidelity(monkeypatch, device_name):
     )
     assert torch.isfinite(loss)
     assert not torch.equal(before, generator.embed.weight)
-    assert generator.pre[1].num_batches_tracked.item() == 1
+    batch_norm = generator.pre[1]
+    assert isinstance(batch_norm, torch.nn.BatchNorm1d)
+    assert batch_norm.num_batches_tracked is not None
+    assert batch_norm.num_batches_tracked.item() == 1
     assert all(parameter.grad is None for parameter in critic.parameters())
 
 
@@ -105,7 +113,9 @@ def test_rare_classes_keep_only_valid_reference_objectives(monkeypatch, capsys):
     torch.testing.assert_close(loss, resumed, rtol=0, atol=0)
     assert torch.equal(after, torch.random.get_rng_state())
     loss.backward()
-    assert generator.embed.weight.grad.abs().sum(dim=1).nonzero().flatten().tolist() == [0, 1]
+    gradient = generator.embed.weight.grad
+    assert gradient is not None
+    assert gradient.abs().sum(dim=1).nonzero().flatten().tolist() == [0, 1]
 
 
 def test_reports_structural_legacy_inactivity_and_rejects_undersized_dedicated_batches(monkeypatch, capsys):
@@ -113,7 +123,7 @@ def test_reports_structural_legacy_inactivity_and_rejects_undersized_dedicated_b
     args = SimpleNamespace(latent_dim=3, batch_size=64, _mixed_numeric_feature_count=2)
     report_fidelity_eligibility(args, {}, 13, 4, _runtime=wg)
     assert capsys.readouterr().out.count("insufficient_generated_rows") == 3
-    config = {"training": {"fidelity_batch_size": 8}}
+    config: dict[str, dict[str, Any]] = {"training": {"fidelity_batch_size": 8}}
     with pytest.raises(ValueError, match="at least 16 dedicated generated rows"):
         report_fidelity_eligibility(args, config, 13, 4, _runtime=wg)
     config["training"].update(fidelity_batch_size=16, class_sampler_policy="weighted_random")
@@ -162,7 +172,7 @@ def test_dedicated_artifact_paths_preserve_historical_output(monkeypatch, tmp_pa
     Path(first.out_file).write_text("historical samples", encoding="utf-8")
     with pytest.raises(ValueError, match="separate --out_file"):
         wg.require_compatible_fidelity_output(first, active)
-    first._default_generation_output = False  # Explicit reference to the same historical destination.
+    setattr(first, "_default_generation_output", False)  # Explicit reference to the same historical destination.
     with pytest.raises(ValueError, match="separate --out_file"):
         wg.require_compatible_fidelity_output(first, active)
     wg.require_compatible_fidelity_output(second, active)
@@ -182,14 +192,16 @@ def test_epoch_diagnostics_preserve_training_state_and_existing_history(monkeypa
         config = wg.get_default_config()
         config["training"].update(batch_size=2, fidelity_batch_size=32, fidelity_diagnostics=enabled, log_interval=2)
         args = wg.ConfigNamespace(config)
-        args._mixed_numeric_feature_count = 2
+        setattr(args, "_mixed_numeric_feature_count", 2)
         args.latent_dim = 3
         args.critic_steps = 1
         generator = wg.Generator(3, 2, 2, hidden_dims=[8], n_resblocks=0)
         critic = wg.Discriminator(2, 2, hidden_dims=[8])
         opt_G = torch.optim.Adam(generator.parameters(), lr=0.02)
         opt_D = torch.optim.Adam(critic.parameters(), lr=0.01)
-        history = {key: [] for key in ("steps", "loss_D", "loss_G", "gp", "D_real", "D_fake", "wasserstein")}
+        history: dict[str, Any] = {
+            key: [] for key in ("steps", "loss_D", "loss_G", "gp", "D_real", "D_fake", "wasserstein")
+        }
         with tqdm(batches, disable=True) as progress:
             end_step = wg.run_batch_training_loop(
                 generator,
