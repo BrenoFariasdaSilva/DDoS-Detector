@@ -458,6 +458,36 @@ representation. Without either option, the command uses standalone numeric featu
 real training samples. The report records sampled and source class counts, classifier metrics, and compute measurements.
 Use the `.validation_utility.json` suffix under a configured dashboard data root to view the report in WGAN-GP.
 
+To compare saved epochs, generate the same class quotas to separate paths from each checkpoint and pass each
+checkpoint/CSV pair to the validation selector. The selector verifies the checkpoint, CSV, and domain-report
+digests, then ranks eligible candidates using real validation metrics and worst-class safeguards.
+
+```bash
+python wgangp.py --mode gen --csv_path source.csv --checkpoint epoch30.pt \
+  --n_samples 4096 --out_file epoch30.csv --distribution-diagnostic-rows 512
+python -m utils.wgangp_checkpoint_selection \
+  --real-training train.csv --real-validation validation.csv --final-epoch 60 --interval 30 \
+  --candidate 30 epoch30.pt epoch30.csv --candidate 60 epoch60.pt epoch60.csv \
+  --output checkpoint-comparison.json
+```
+
+Training recovery continues from the latest eligible saved checkpoint. The comparison report identifies the
+best evaluated epoch without modifying checkpoint files.
+
+Set `generation.selection_validation` to a `utility_v1` or `hybrid_v1` policy with explicit real training and
+validation CSVs to rank a bounded shortlist from the complete candidates that pass generation quality checks.
+The hybrid policy also measures the lowest per-class support coverage. Use an explicit separate `--out_file`
+for these experiments.
+
+`--preserve-source-precision` fits and decodes raw features as Float64 while keeping the encoded training
+matrix Float32. This preserves large integer categories above the Float32 exact range. Optional
+`--mmd-fidelity-weight`, `--diversity-fidelity-weight`, and `--classification-fidelity-weight` use dedicated
+class batches and distinct artifact namespaces. Vary one weight at a time when measuring its effect.
+
+`utils.wgangp_budget_search` provides a restartable Python API for sampling training configurations and
+pruning at common cumulative optimizer update budgets. Its evaluator callback owns the isolated training run,
+resumes its checkpoints, and returns the actual update and observation counts with validation evidence.
+
 ### Stacking training augmentation
 
 Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore
@@ -473,6 +503,17 @@ minority-only, inverse-frequency, square-root inverse-frequency, target-count, v
 synthetic-quality, and combined difficulty and quality policies. Limits on the synthetic-to-real ratio and available
 candidate rows can reduce the actual budget, which is reported by class. Difficulty scores must come from real
 validation observations. Fix the input scores across the ratio grid when testing nested subsets.
+
+New augmented grids store results in a content-addressed subdirectory of the configured Stacking results
+directory. Versioned generator output names can be selected by updating `stacking.data_augmentation_suffix`.
+To run the same grid with RFE and GA, select both representations and set `stacking.augmentation_ratios` to
+`[0.25, 0.50]`. The grid includes the original-only control.
+
+```bash
+python stacking.py --config experiment.yaml --csv source.csv --separate-files \
+  --enable-augmentation --test-augmentation --augmentation-selection nested_v1 \
+  --feature-sets rfe,ga --disable-automl --disable-stacking
+```
 
 For bounded validation benchmarks in Python, `utils.augmentation_baselines.evaluate_augmentation_baselines`
 compares original-only training, random oversampling, and supplied generation controls at fixed class quotas.
