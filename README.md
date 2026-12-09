@@ -474,9 +474,11 @@ python -m utils.wgangp_checkpoint_selection \
 Training recovery continues from the latest eligible saved checkpoint. The comparison report identifies the
 best evaluated epoch without modifying checkpoint files.
 
-Set `generation.selection_validation` to a `utility_v1` or `hybrid_v1` policy with explicit real training and
+Set `generation.selection_validation` to a `utility_v1`, `distribution_v1`, `diversity_v1`,
+`class_consistency_v1`, or `hybrid_v2` policy with explicit real training and
 validation CSVs to rank a bounded shortlist from the complete candidates that pass generation quality checks.
-The hybrid policy also measures the lowest per-class support coverage. Use an explicit separate `--out_file`
+The hybrid policy combines weighted F1, minimum class coverage and worst-class distribution fidelity.
+Use an explicit separate `--out_file`
 for these experiments.
 
 `--preserve-source-precision` fits and decodes raw features as Float64 while keeping the encoded training

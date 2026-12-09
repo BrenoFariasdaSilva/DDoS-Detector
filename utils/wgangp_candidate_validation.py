@@ -14,6 +14,8 @@ from utils.synthetic_validation_inputs import read_validation_csv
 from utils.wgangp_distribution_quality import distribution_quality, quality_sample_indices
 from utils.wgangp_training_identity import source_revision, stable_source_digest
 
+VALIDATION_POLICIES = ("utility_v1", "distribution_v1", "diversity_v1", "class_consistency_v1", "hybrid_v2")
+
 
 @dataclass(frozen=True)
 class ValidationPolicy:
@@ -22,6 +24,7 @@ class ValidationPolicy:
     validation: Path
     rows_per_class: int
     shortlist: int
+    min_utility_delta: float
     min_class_delta: float
     max_inconsistent_fraction: float
 
@@ -33,6 +36,7 @@ class ValidationPolicy:
             "validation_sha256": stable_source_digest(self.validation, source_revision(self.validation)),
             "rows_per_class": self.rows_per_class,
             "shortlist": self.shortlist,
+            "min_utility_delta": self.min_utility_delta,
             "min_class_delta": self.min_class_delta,
             "max_inconsistent_fraction": self.max_inconsistent_fraction,
         }
@@ -42,8 +46,8 @@ def resolve_validation_policy(value: Any) -> ValidationPolicy | None:
     """Require explicit training and validation paths for every adaptive strategy."""
     if value is None:
         return None
-    if not isinstance(value, dict) or value.get("policy") not in {"utility_v1", "hybrid_v1"}:
-        raise ValueError("Candidate validation policy must be utility_v1 or hybrid_v1")
+    if not isinstance(value, dict) or value.get("policy") not in VALIDATION_POLICIES:
+        raise ValueError(f"Candidate validation policy must be one of {', '.join(VALIDATION_POLICIES)}")
     if not value.get("real_training") or not value.get("real_validation"):
         raise ValueError("Candidate selection requires real_training and real_validation files")
     training = Path(value["real_training"])
@@ -52,13 +56,16 @@ def resolve_validation_policy(value: Any) -> ValidationPolicy | None:
         raise ValueError("Candidate validation requires separate real training and validation files")
     rows = value.get("rows_per_class", 512)
     shortlist = value.get("shortlist", 3)
+    utility_floor = float(value.get("min_weighted_f1_delta", 0))
     class_floor = float(value.get("min_class_f1_delta", -0.05))
     mismatch_ceiling = float(value.get("max_inconsistent_fraction", 0.25))
     if type(rows) is not int or not 20 <= rows <= 4096 or type(shortlist) is not int or not 1 <= shortlist <= 8:
         raise ValueError("Candidate validation requires 20–4096 rows per class and 1–8 shortlisted candidates")
-    if not -1 <= class_floor <= 1 or not 0 <= mismatch_ceiling <= 1:
+    if not -1 <= class_floor <= 1 or not -1 <= utility_floor <= 1 or not 0 <= mismatch_ceiling <= 1:
         raise ValueError("Candidate validation metric limits are outside their supported ranges")
-    return ValidationPolicy(value["policy"], training, validation, rows, shortlist, class_floor, mismatch_ceiling)
+    return ValidationPolicy(
+        value["policy"], training, validation, rows, shortlist, utility_floor, class_floor, mismatch_ceiling
+    )
 
 
 def choose_validation_candidate(
@@ -119,11 +126,12 @@ def choose_validation_candidate(
         )["classifiers"]["Logistic Regression"]
         baseline, augmented = metrics["TRTR"], metrics["TR+STR"]
         utility = augmented["weighted_f1"]
+        utility_delta = utility - baseline["weighted_f1"]
         worst_class = min(augmented["per_class"][name]["f1"] - baseline["per_class"][name]["f1"] for name in classes)
         consistency = validate_synthetic_class_labels((x, y), (vx, vy), (sx, sy), seed=seed)
         worst_mismatch = max(item["inconsistent_fraction"] for item in consistency["classes"].values())
-        coverage = None
-        if policy.kind == "hybrid_v1":
+        coverage = fidelity = None
+        if policy.kind in {"distribution_v1", "diversity_v1", "hybrid_v2"}:
             diagnostics = [
                 distribution_quality(
                     test.X[vy == name],
@@ -137,18 +145,34 @@ def choose_validation_candidate(
                 for name in classes
             ]
             if any(item.get("status") != "measured" for item in diagnostics):
-                raise ValueError("Hybrid candidate validation needs measurable coverage for every class")
+                raise ValueError("Candidate validation needs measurable coverage for every class")
             coverage = min(item["beta_recall_centroid_balls"][-1] for item in diagnostics)
-        eligible = worst_class >= policy.min_class_delta and worst_mismatch <= policy.max_inconsistent_fraction
-        score = utility if coverage is None else 0.75 * utility + 0.25 * coverage
+            fidelity = 1 / (1 + max(item["mmd_squared_biased_rbf"] for item in diagnostics))
+        eligible = (
+            utility_delta >= policy.min_utility_delta
+            and worst_class >= policy.min_class_delta
+            and worst_mismatch <= policy.max_inconsistent_fraction
+        )
+        score = {
+            "utility_v1": utility,
+            "distribution_v1": fidelity,
+            "diversity_v1": coverage,
+            "class_consistency_v1": 1 - worst_mismatch,
+            "hybrid_v2": (
+                None if coverage is None or fidelity is None else 0.65 * utility + 0.175 * (coverage + fidelity)
+            ),
+        }[policy.kind]
+        assert score is not None
         evidence.append(
             {
                 "attempt": attempt,
                 "eligible": eligible,
                 "utility": utility,
+                "utility_delta": utility_delta,
                 "worst_class_f1_delta": worst_class,
                 "worst_class_inconsistent_fraction": worst_mismatch,
                 "worst_class_coverage": coverage,
+                "worst_class_fidelity": fidelity,
                 "score": score,
             }
         )

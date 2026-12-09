@@ -17,14 +17,15 @@ def _population(seed, flip=False):
     return pd.DataFrame({'v': values, 'Label': labels[::-1] if flip else labels})
 
 
-def test_hybrid_ranking_rejects_confidently_wrong_labels(tmp_path):
+@pytest.mark.parametrize("kind", ("utility_v1", "distribution_v1", "diversity_v1", "class_consistency_v1", "hybrid_v2"))
+def test_validation_ranking_rejects_confidently_wrong_labels(tmp_path, kind):
     real_training = tmp_path / 'train.csv'
     real_validation = tmp_path / 'validation.csv'
     _population(11).to_csv(real_training, index=False)
     _population(12).to_csv(real_validation, index=False)
     policy = resolve_validation_policy(
         {
-            'policy': 'hybrid_v1',
+            'policy': kind,
             'real_training': real_training,
             'real_validation': real_validation,
             'rows_per_class': 32,
@@ -34,7 +35,7 @@ def test_hybrid_ranking_rejects_confidently_wrong_labels(tmp_path):
     correct, wrong = tmp_path / 'correct.pkl', tmp_path / 'wrong.pkl'
     _population(13).to_pickle(correct)
     _population(14, flip=True).to_pickle(wrong)
-    ranking = [((0, 1), 1, wrong, {}), ((0, 2), 2, correct, {})]
+    ranking: list[tuple] = [((0, 1), 1, wrong, {}), ((0, 2), 2, correct, {})]
     selected, report = choose_validation_candidate(ranking, policy, ['v'], 'Label', 'Label', seed=34)
     assert selected[2] == correct
     assert [item['eligible'] for item in report['shortlist']] == [False, True]
