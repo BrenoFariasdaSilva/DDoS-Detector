@@ -4969,7 +4969,11 @@ def select_finite_saved_pair(
             )  # Require matching critic source and training semantics.
             saved_population = g_candidate.get("training_input_population")
             current_population = getattr(args, "_training_input_population", None)
-            if saved_population is not None and current_population is not None and saved_population != current_population:
+            if (
+                saved_population is not None
+                and current_population is not None
+                and saved_population != current_population
+            ):
                 raise ValueError("Saved checkpoint training input differs from the current encoded population")
             if (
                 g_candidate.get("epoch") != epoch_num or d_candidate.get("epoch") != epoch_num
@@ -8201,11 +8205,17 @@ def evaluate_existing_augmentation_file(
     return True  # Regenerate without deleting the prior output before validation succeeds.
 
 
-def verify_population_binding(path: Path, manifest: dict, generator_digest: Optional[str] = None) -> bool:
+def verify_population_binding(
+    path: Path, manifest: dict, generator_digest: Optional[str] = None, *, source: Optional[Path] = None
+) -> bool:
     """Validate current population bytes while retaining historical manifest compatibility."""
     if "population" not in manifest:
         return True  # Historical manifests cannot attest to the CSV bytes or generator.
     population = manifest["population"]
+    training_population = manifest.get("training_input_population")
+    if source is not None and training_population is not None:
+        if stable_source_digest(source, source_revision(source)) != training_population.get("source_sha256"):
+            return False
     return (
         population.get("version") == 1
         and (generator_digest is None or population.get("generator_sha256") == generator_digest)
@@ -8536,6 +8546,7 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
     checkpoint_path = Path(args.checkpoint)
     before = checkpoint_path.stat()
     args._generation_checkpoint_digest = file_sha256(checkpoint_path)
+    args._generation_model_identity_kind = "checkpoint_bytes"
     ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)  # Load trusted local checkpoint.
     after = checkpoint_path.stat()
     if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
@@ -11500,10 +11511,13 @@ def postprocess_generated_arrays_to_dataframe(
         "version": 1,
         "sha256": file_sha256(output_path),
         "generator_sha256": getattr(args, "_generation_checkpoint_digest", None),
-        "generator_identity_kind": "checkpoint_bytes" if getattr(args, "checkpoint", None) else "model_state",
+        "generator_identity_kind": getattr(args, "_generation_model_identity_kind", None),
+        "generator_epoch": getattr(args, "_generation_epoch", None),
         "quality_report_sha256": file_sha256(output_path.with_suffix(".quality.json")),
         "rows": len(output_df),
-        "class_counts": {str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()},
+        "class_counts": {
+            str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()
+        },
     }
     training_population = getattr(args, "_generation_training_input_population", None)
     if training_population is not None:
@@ -11950,11 +11964,7 @@ def generate(args, config: Optional[Dict] = None):
             normalize_args_and_load_checkpoint(args, config)
         )  # Normalize args, select device, and load checkpoint
         require_compatible_fidelity_output(args, config)
-        if (
-            getattr(args, "mode", "gen") == "gen"
-            and Path(args.out_file).exists()
-            and not verify_data_augmentation_file(args, config)
-        ):
+        if Path(args.out_file).exists() and not verify_data_augmentation_file(args, config):
             print("[GENERATION] Existing verified augmented output already satisfies the requested quota")
             return
         scaler, label_encoder, feature_cols, class_distribution = reconstruct_missing_preprocessing_objects(
@@ -12045,12 +12055,16 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
         require_compatible_fidelity_output(args, config)
         scaler = dataset.scaler  # Extract fitted scaler from dataset for inverse transform
         args._generation_checkpoint_digest = in_memory_generator_digest(G, scaler)
+        args._generation_model_identity_kind = "model_state"
         args._generation_training_input_population = getattr(args, "_training_input_population", None)
         args._generation_population_has_legacy_history = getattr(args, "_training_population_has_legacy_history", None)
         label_encoder = dataset.label_encoder  # Extract fitted label encoder from dataset for label decoding
         feature_cols = dataset.feature_cols  # Extract feature column names from dataset for DataFrame reconstruction
         if resolve_generation_source_label(args, feature_cols) != dataset.label_col:
             raise ValueError("Generation source label differs from the in-memory training dataset label")
+        if Path(args.out_file).exists() and not verify_data_augmentation_file(args, config):
+            print("[GENERATION] Existing verified augmented output already satisfies the requested quota")
+            return
 
         unique_labels, label_counts = np.unique(
             dataset.labels, return_counts=True
@@ -12976,18 +12990,7 @@ def execute_generation_with_verification(args: Any, config: Dict) -> None:
     :return: None
     """
 
-    if getattr(args, "mode", None) == "gen":
-        generate(args, config)  # Load/restore checkpoint first, then verify the existing output inside the output lock.
-        return
-    if verify_data_augmentation_file(
-        args, config
-    ):  # Verify if generation is necessary according to existing output and configuration
-        generate(args, config)  # Execute synthetic sample generation when output is absent or insufficient
-    else:  # Skip generation when configured n_samples already satisfied by existing output
-        print(
-            f"{BackgroundColors.GREEN}Skipping generation: output file already satisfies configured"
-            f" n_samples.{Style.RESET_ALL}"
-        )  # Inform user that generation is skipped
+    generate(args, config)  # Compare against the loaded checkpoint under the existing output lock.
 
 
 def skip_both_mode_when_augmented_output_sufficient(
@@ -13090,7 +13093,7 @@ def skip_both_mode_when_augmented_output_sufficient(
             and unique_record.get("verified") is True
             and (existing_provenance.get("generation_selection") or {}).get("settings_sha256")
             == build_generation_selection_fingerprint(config)
-            and verify_population_binding(out_path, existing_provenance)
+            and verify_population_binding(out_path, existing_provenance, source=csv_path_obj)
         )  # Reject outputs from another uniqueness or candidate selection policy.
     except (
         OSError,
@@ -13292,17 +13295,7 @@ def run_both_mode_for_csv(args: Any, config: Dict, csv_path_obj: Path, data_aug_
         )  # Send in-memory fallback notification via Telegram
         if training_result is not None:  # Verify training returned generator artifacts successfully
             G, dataset, device = training_result  # Unpack trained generator, dataset, and device from training result
-            if verify_data_augmentation_file(
-                args, config
-            ):  # Verify if generation is necessary according to existing output and configuration
-                generate_from_in_memory_generator(
-                    args, config, G, dataset, device
-                )  # Generate synthetic samples using in-memory trained generator
-            else:  # Skip generation when configured n_samples already satisfied by existing output
-                print(
-                    f"{BackgroundColors.GREEN}Skipping generation: output file already satisfies configured"
-                    f" n_samples.{Style.RESET_ALL}"
-                )  # Inform user that generation is skipped
+            generate_from_in_memory_generator(args, config, G, dataset, device)
         else:  # Training failed to return artifacts; cannot generate without checkpoint or in-memory generator
             error_msg = (  # Build descriptive error message
                 f"[ERROR] Training did not return generator artifacts and no checkpoint exists for {csv_path_obj.name}"

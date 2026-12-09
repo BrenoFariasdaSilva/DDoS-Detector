@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -281,6 +282,26 @@ class GenerationLabelSchemaTests(unittest.TestCase):
             self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
         self.synthetic.assign(x=self.synthetic.x + 1).rename(columns={'Label': 'Category'}).to_csv(path, index=False)
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+
+    def test_both_mode_source_binding_detects_replacement_with_preserved_size_and_mtime(self):
+        output = Path(self.args.out_file)
+        output.write_text('x,Category\n1,0\n', encoding='utf-8')
+        quality = output.with_suffix('.quality.json')
+        quality.write_text('{}', encoding='utf-8')
+        manifest = {
+            'population': {
+                'version': 1,
+                'sha256': file_sha256(output),
+                'quality_report_sha256': file_sha256(quality),
+            },
+            'training_input_population': {'source_sha256': file_sha256(self.source)},
+        }
+        self.assertTrue(wg.verify_population_binding(output, manifest, source=self.source))
+        previous = self.source.stat()
+        raw = self.source.read_bytes()
+        self.source.write_bytes(raw.replace(b'Category', b'Categ0ry'))
+        os.utime(self.source, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+        self.assertFalse(wg.verify_population_binding(output, manifest, source=self.source))
 
     def test_tsne_receives_actual_classes(self):
         with patch.object(wg, 'generate_tsne_3d_separability_plot') as plot:
