@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -223,6 +224,9 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         manifest = json.loads(Path(self.args.out_file).with_suffix('.provenance.json').read_text())
         self.assertEqual(manifest['sha256'], provenance['sha256'])
         self.assertEqual(manifest['generation_output_label_col'], 'Category')
+        self.assertEqual(manifest['population']['sha256'], file_sha256(self.args.out_file))
+        self.assertEqual(manifest['population']['generator_sha256'], self.args._generation_checkpoint_digest)
+        self.assertEqual(manifest['population']['class_counts'], {'0': 1024, '1': 1024})
         quality = json.loads(Path(self.args.out_file).with_suffix('.quality.json').read_text())
         self.assertTrue(quality['accepted'])
         self.assertEqual(file_sha256(self.source), source_digest)
@@ -242,6 +246,10 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         }
         report_path = path.with_suffix('.quality.json')
         report_path.write_text(json.dumps(report), encoding='utf-8')
+        self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+        with self.assertRaisesRegex(ValueError, 'no checkpoint binding'):
+            wg.require_compatible_validation_output(self.args, self.config)
+        self.args._generation_checkpoint_digest = None
         self.assertFalse(wg.verify_data_augmentation_file(self.args, self.config))
         self.synthetic.to_csv(path, index=False)  # Incorrect output label must never be reused.
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
@@ -252,6 +260,111 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         report['accepted'], report['schema_version'] = True, 4
         report_path.write_text(json.dumps(report), encoding='utf-8')
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+
+    def test_content_bound_population_is_invalidated_by_replacement(self):
+        path = Path(self.args.out_file)
+        self.args.n_samples = float(len(self.synthetic))
+        self.args._last_original_preprocessed_num_samples = len(self.real)
+        self.args._last_generation_uniqueness = {'policy': 'exact_decoded_numeric_rows_v1', 'verified': True}
+        self.args._last_generation_selection = {
+            'settings_sha256': wg.build_generation_selection_fingerprint(self.config),
+        }
+        wg.postprocess_generated_arrays_to_dataframe(
+            self.args,
+            self.config,
+            self.synthetic,
+            [],
+            self.scaler,
+            self.encoder,
+            self.features,
+            self.device,
+            len(self.synthetic),
+            '',
+        )
+        self.assertFalse(wg.verify_data_augmentation_file(self.args, self.config))
+        with patch.object(self.args, '_generation_checkpoint_digest', 'different-checkpoint'):
+            self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+        self.synthetic.assign(x=self.synthetic.x + 1).rename(columns={'Label': 'Category'}).to_csv(path, index=False)
+        self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+
+    def test_interruption_between_manifest_and_csv_publication_can_retry(self):
+        path = Path(self.args.out_file)
+        replace = os.replace
+        self.args._last_original_preprocessed_num_samples = len(self.real)
+
+        def replace_once(source, target):
+            if Path(target) == path:
+                raise OSError("interrupted while publishing CSV")
+            replace(source, target)
+
+        def publish():
+            wg.postprocess_generated_arrays_to_dataframe(
+                self.args,
+                self.config,
+                self.synthetic,
+                [],
+                self.scaler,
+                self.encoder,
+                self.features,
+                self.device,
+                len(self.synthetic),
+                '',
+            )
+
+        with patch.object(wg.os, 'replace', side_effect=replace_once):
+            with self.assertRaisesRegex(OSError, 'interrupted'):
+                publish()
+        manifest_path = path.with_suffix('.provenance.json')
+        self.assertTrue(manifest_path.exists())
+        self.assertFalse(path.exists())
+        wg.require_compatible_validation_output(self.args, self.config)
+        publish()
+        manifest = json.loads(manifest_path.read_text())
+        self.assertTrue(wg.verify_population_binding(path, manifest, self.args._generation_checkpoint_digest))
+
+    def test_both_mode_source_binding_detects_replacement_with_preserved_size_and_mtime(self):
+        output = Path(self.args.out_file)
+        output.write_text('x,Category\n1,0\n', encoding='utf-8')
+        quality = output.with_suffix('.quality.json')
+        quality.write_text('{}', encoding='utf-8')
+        manifest = {
+            'population': {
+                'version': 1,
+                'sha256': file_sha256(output),
+                'quality_report_sha256': file_sha256(quality),
+            },
+            'training_input_population': {'source_sha256': file_sha256(self.source)},
+        }
+        self.assertTrue(wg.verify_population_binding(output, manifest, source=self.source))
+        previous = self.source.stat()
+        raw = self.source.read_bytes()
+        self.source.write_bytes(raw.replace(b'Category', b'Categ0ry'))
+        os.utime(self.source, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+        self.assertFalse(wg.verify_population_binding(output, manifest, source=self.source))
+
+    def test_both_mode_skips_only_when_published_epoch_and_checkpoint_agree(self):
+        directory = wg.resolve_flow_checkpoint_directory(
+            self.root / 'Data_Augmentation' / 'Checkpoints',
+            self.source.stem,
+            config=self.config,
+        )
+        directory.mkdir(parents=True)
+        checkpoint = directory / f'{self.source.stem}_generator_epoch20.pt'
+        checkpoint.write_bytes(b'fixture checkpoint')
+        self.args.epochs = 20
+        manifest = {
+            'population': {
+                'generator_epoch': 20,
+                'generator_identity_kind': 'checkpoint_bytes',
+                'generator_sha256': file_sha256(checkpoint),
+            }
+        }
+        self.assertTrue(wg.population_meets_training_request(self.source, manifest, self.args, self.config))
+        self.args.epochs = 40
+        self.assertFalse(wg.population_meets_training_request(self.source, manifest, self.args, self.config))
+        self.args.epochs = 20
+        checkpoint.write_bytes(b'replaced weights')
+        self.assertFalse(wg.population_meets_training_request(self.source, manifest, self.args, self.config))
 
     def test_tsne_receives_actual_classes(self):
         with patch.object(wg, 'generate_tsne_3d_separability_plot') as plot:

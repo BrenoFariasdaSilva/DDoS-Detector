@@ -29,4 +29,9 @@ def drop_nonfinite_rows(df: Any, *, infinity: Any, nan: Any) -> Any:
     all-column dropna policy used by the callers. In-place and imputation
     pipelines deliberately retain their own policies.
     """
-    return df.replace([infinity, -infinity], nan).dropna()
+    return replace_infinities(df, infinity=infinity, nan=nan).dropna()
+
+
+def replace_infinities(df: Any, *, infinity: Any, nan: Any, inplace: bool = False) -> Any:
+    """Normalize both infinities while leaving row selection and frame ownership to the caller."""
+    return df.replace([infinity, -infinity], nan, inplace=inplace)

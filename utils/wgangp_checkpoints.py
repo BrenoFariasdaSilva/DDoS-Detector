@@ -190,7 +190,9 @@ def resume_from_checkpoint(
     if not args.from_scratch and args.csv_path:  # If not forcing from scratch and CSV path provided
         csv_path_obj = _runtime.Path(args.csv_path)  # Create Path object from csv_path
         checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
-            csv_path_obj.parent / "Data_Augmentation" / "Checkpoints", csv_path_obj.stem
+            csv_path_obj.parent / "Data_Augmentation" / "Checkpoints",
+            csv_path_obj.stem,
+            config=config,
         )  # Resume only compatible class-conditional preprocessing checkpoints.
         checkpoint_prefix = csv_path_obj.stem  # Expected filename prefix
 
@@ -211,6 +213,9 @@ def resume_from_checkpoint(
                     g_checkpoint, start_epoch = _runtime.load_and_restore_generator_state(
                         g_checkpoint_path, device, G, opt_G, scaler
                     )  # Load and restore generator state from saved pair
+                    args._training_population_has_legacy_history = g_checkpoint.get(
+                        "training_input_population"
+                    ) is None or bool(g_checkpoint.get("training_population_has_legacy_history"))
                     old_duration = _runtime.checkpoint_training_duration(g_checkpoint, g_checkpoint_path)
                     args._last_saved_generator_path = str(g_checkpoint_path)
                     args._last_completed_epoch = start_epoch
@@ -302,8 +307,12 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
     :return: Tuple of (checkpoint_dir, checkpoint_prefix, skip_checkpoint).
     """
 
+    namespace_options = {
+        "fresh": bool(getattr(args, "from_scratch", False)),
+        "config": config,
+    }
     checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
-        _runtime.Path(args.out_dir) / "Checkpoints", "model", fresh=bool(getattr(args, "from_scratch", False))
+        _runtime.Path(args.out_dir) / "Checkpoints", "model", **namespace_options
     )  # Default versioned checkpoint directory
     checkpoint_prefix = "model"  # Default prefix for checkpoint files
     skip_checkpoint = False  # Initialize skip flag to False
@@ -330,7 +339,7 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
                 checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
                     csv_path_obj.parent / "Data_Augmentation" / "Checkpoints",
                     csv_path_obj.stem,
-                    fresh=bool(getattr(args, "from_scratch", False)),
+                    **namespace_options,
                 )  # Persist weights separately from historical preprocessing checkpoints.
                 try:  # Guard directory creation against disk-full and other I/O errors
                     _runtime.os.makedirs(checkpoint_dir, exist_ok=True)  # Ensure directory exists
@@ -351,7 +360,7 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
                 checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
                     _runtime.Path(args.out_dir) / "Checkpoints",
                     "model",
-                    fresh=bool(getattr(args, "from_scratch", False)),
+                    **namespace_options,
                 )  # Create a versioned checkpoint directory in out_dir
                 try:  # Guard directory creation against disk-full and other I/O errors
                     _runtime.os.makedirs(checkpoint_dir, exist_ok=True)  # Ensure directory exists
@@ -422,6 +431,10 @@ def build_generator_checkpoint_payload(G, opt_G, scaler, dataset, epoch, metrics
             "cuda": _runtime.torch.cuda.get_rng_state_all() if _runtime.torch.cuda.is_initialized() else [],
         },  # Preserve stochastic streams at the saved epoch boundary.
     }  # End generator checkpoint dictionary
+    population = getattr(args, "_training_input_population", None)
+    if population is not None:
+        g_checkpoint["training_input_population"] = population
+        g_checkpoint["training_population_has_legacy_history"] = args._training_population_has_legacy_history
     if scaler is not None:  # If using AMP
         g_checkpoint["scaler_state"] = scaler.state_dict()  # Save scaler state
     return g_checkpoint  # Return assembled generator checkpoint payload

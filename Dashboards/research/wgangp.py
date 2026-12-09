@@ -6,6 +6,50 @@ from Dashboards.research.contracts import Analysis
 from Dashboards.research.structured import scalar_fields
 
 
+def fidelity_analyses(history):
+    """Render versioned epoch diagnostics separately from legacy step histories."""
+    records = history.get("fidelity_epochs")
+    if not isinstance(records, list):
+        return []
+    rows = []
+    losses = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("schema_version") != 1:
+            continue
+        epoch = record.get("epoch")
+        objectives = record.get("objectives")
+        if isinstance(objectives, dict):
+            for objective, metrics in objectives.items():
+                if (
+                    isinstance(metrics, dict)
+                    and {"activation_frequency", "mean_sampled_weighted_loss"} <= metrics.keys()
+                ):
+                    rows.append({"epoch": epoch, "objective": objective, **scalar_fields(metrics)})
+        metrics = record.get("mean_sampled_losses")
+        if isinstance(metrics, dict) and metrics:
+            losses.append({"epoch": epoch, **scalar_fields(metrics)})
+    result = []
+    if rows:
+        table = pd.DataFrame(rows)
+        result.append(
+            Analysis("Fidelity objective activation", table, "epoch", "activation_frequency", "line", "objective")
+        )
+        result.append(
+            Analysis(
+                "Sampled weighted fidelity loss",
+                table,
+                "epoch",
+                "mean_sampled_weighted_loss",
+                "line",
+                "objective",
+                "Losses use the configured log interval. Missing loss values indicate no observed contribution.",
+            )
+        )
+    if losses:
+        result.append(Analysis("Sampled epoch training losses and gradient norms", pd.DataFrame(losses)))
+    return result
+
+
 def wgangp_analyses(frame, raw=None):
     """Interpret producer history steps and class-level quality reports."""
     result = []
@@ -15,7 +59,7 @@ def wgangp_analyses(frame, raw=None):
             arrays = {
                 key: value
                 for key, value in history.items()
-                if isinstance(value, list) and len(value) == len(history["steps"])
+                if key != "fidelity_epochs" and isinstance(value, list) and len(value) == len(history["steps"])
             }
             data = pd.DataFrame(arrays)
             if "steps" in data:
@@ -38,6 +82,8 @@ def wgangp_analyses(frame, raw=None):
                                 note="Recorded training steps, not epochs.",
                             )
                         )
+        if isinstance(history, dict):
+            result.extend(fidelity_analyses(history))
         classes = raw.get("classes", [])
         if isinstance(classes, list) and classes and all(isinstance(row, dict) and "class" in row for row in classes):
             table = pd.DataFrame([scalar_fields(row) for row in classes])

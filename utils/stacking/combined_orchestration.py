@@ -10,6 +10,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 from typing import Any
 
 from utils.stacking.pending_sort import resolve_policy
+from utils.stacking.synthetic_provenance import version_augmented_results
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking import separate_orchestration
 from utils.stacking.combined_grid_execution import execute_combined_grid
@@ -436,6 +437,16 @@ def process_combined_files_evaluation(
                 ],
             )  # Send concise all-skipped summary.
             return  # Avoid cache recovery, matrices, workers, and result writes.
+        if not rerun_cached_experiments and any(item[2] is not None for item in evaluation_plan):
+            config = version_augmented_results(
+                config,
+                original_files_list,
+                augmentation_file_paths,
+                feature_selection=_runtime.normalize_metadata_for_json(
+                    [ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features]
+                ),
+                hyperparameters=_runtime.normalize_metadata_for_json([params for _, _, params in hp_runs]),
+            )
         publish_runtime_plan(
             _runtime,
             combined_dataset_reference,

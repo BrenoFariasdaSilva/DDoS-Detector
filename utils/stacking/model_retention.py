@@ -7,6 +7,7 @@ mutable process state, and tests retain their existing semantics.
 
 from collections.abc import Callable
 from typing import Any, Protocol
+from utils.stacking.synthetic_provenance import describe_synthetic_source
 
 
 class ModelRetentionRuntime(Protocol):
@@ -157,6 +158,14 @@ def validate_retirement_context(
             # Worker artifacts hash additional synthetic and split provenance.
             for key in ("experiment_mode", "augmentation_ratio", "synthetic_source_files", "original_split_identity"):
                 context[key] = metadata[key]
+            if "synthetic_identity_version" in metadata:
+                if metadata["synthetic_identity_version"] != 1:
+                    raise ValueError("unsupported synthetic population identity")
+                context["synthetic_identity_version"] = metadata["synthetic_identity_version"]
+                context["augmentation_policy"] = metadata["augmentation_policy"]
+                for key in ("synthetic_selection_sha256", "synthetic_rows"):
+                    if key in metadata:
+                        context[key] = metadata[key]
             if (
                 context["experiment_mode"] != mode
                 or context["augmentation_ratio"] != ratio
@@ -229,6 +238,10 @@ def validate_retirement_context(
                 raise ValueError("source path differs from the dataset reference")
         for source in context.get("synthetic_source_files", []):
             source_path = _runtime.Path(source["path"]).resolve(strict=True)
+            if context.get("synthetic_identity_version") == 1:
+                if describe_synthetic_source(source_path) != source:
+                    raise ValueError("synthetic population identity differs")
+                continue
             stat = source_path.stat()
             if (
                 not source_path.is_file()

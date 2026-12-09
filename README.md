@@ -422,6 +422,128 @@ make stacking-full
 make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
 ```
 
+To train with dedicated class-conditional fidelity batches, run
+`python wgangp.py --mode train --csv_path ./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv --fidelity-batch-size 32`.
+The same flag works in `both` mode. For generation from a dedicated checkpoint, use the matching flag with
+`--csv_path` to select the versioned default output, or specify a separate `--out_file`. The adversarial sampler
+and minibatch size stay the same. Correlation and quantile objectives require at least 32 original observations
+in a class, and correlation also requires at least two variable encoded features.
+
+The WGAN-GP metrics history and dashboard report objective activation counts by epoch and sample loss components
+at `training.log_interval`. Zero loss can coincide with an active objective. Disabled objectives, unavailable
+references and insufficient generated rows have distinct statuses. Loss sampling can be disabled with
+`training.fidelity_diagnostics: false`.
+
+For a newly generated population, pass `--distribution-diagnostic-rows 512` to `wgangp.py` or set
+`quality.distribution_diagnostic_rows: 512` in YAML. The final `.quality.json` contains per-class marginals, matched-size
+real-to-real calibration on disjoint samples of the audit reference, and bounded multivariate diagnostics.
+Pairwise geometry excludes categorical codes, which have their own marginal and joint frequency distances.
+The centroid-ball support estimates use Euclidean features, following the metric framework of
+[Alaa et al.](https://proceedings.mlr.press/v162/alaa22a.html).
+These descriptive measurements leave the existing domain and statistical acceptance rules unchanged.
+
+Compare real training (TRTR), synthetic training (TSTR), and augmented training (TR+STR) on the same
+real validation population. Supply the real training and validation partitions from your experiment.
+
+```bash
+python -m utils.synthetic_utility \
+  --real-training train.csv --synthetic-training generated.csv --real-validation validation.csv \
+  --label-column Label --classifier "Logistic Regression" --classifier "Nearest Centroid" \
+  --feature-quality euclidean --output evaluation.validation_utility.json
+```
+
+Use repeatable `--feature` flags to select ordered raw predictors or `--trusted-stacking-bundle` with a saved
+classifier bundle and its integrity sidecar to reuse the fitted Full, GA, RFE, PCA, Extra Trees, or explicit
+representation. Without either option, the command uses standalone numeric features and fits a scaler on bounded
+real training samples. The report records sampled and source class counts, classifier metrics, and compute measurements.
+Use the `.validation_utility.json` suffix under a configured dashboard data root to view the report in WGAN-GP.
+
+To compare saved epochs, generate the same class quotas to separate paths from each checkpoint and pass each
+checkpoint/CSV pair to the validation selector. The selector verifies the checkpoint, CSV, and domain-report
+digests, then ranks eligible candidates using real validation metrics and worst-class safeguards.
+
+```bash
+python wgangp.py --mode gen --csv_path source.csv --checkpoint epoch30.pt \
+  --n_samples 4096 --out_file epoch30.csv --distribution-diagnostic-rows 512
+python -m utils.wgangp_checkpoint_selection \
+  --real-training train.csv --real-validation validation.csv --final-epoch 60 --interval 30 \
+  --candidate 30 epoch30.pt epoch30.csv --candidate 60 epoch60.pt epoch60.csv \
+  --output checkpoint-comparison.json
+```
+
+Training recovery continues from the latest eligible saved checkpoint. The comparison report identifies the
+best evaluated epoch without modifying checkpoint files.
+
+Set `generation.selection_validation` to a `utility_v1`, `distribution_v1`, `diversity_v1`,
+`class_consistency_v1`, or `hybrid_v2` policy with explicit real training and
+validation CSVs to rank a bounded shortlist from the complete candidates that pass generation quality checks.
+The hybrid policy combines weighted F1, minimum class coverage and worst-class distribution fidelity.
+Use an explicit separate `--out_file`
+for these experiments.
+
+`--preserve-source-precision` fits and decodes raw features as Float64 while keeping the encoded training
+matrix Float32. This preserves large integer categories above the Float32 exact range. Optional
+`--mmd-fidelity-weight`, `--diversity-fidelity-weight`, and `--classification-fidelity-weight` use dedicated
+class batches and distinct artifact namespaces. Vary one weight at a time when measuring its effect.
+
+`utils.wgangp_budget_search` provides a restartable Python API for sampling training configurations and
+pruning at common cumulative optimizer update budgets. Its evaluator callback owns the isolated training run,
+resumes its checkpoints, and returns the actual update and observation counts with validation evidence.
+Call it from an installed local evaluator with
+`python -m utils.wgangp_budget_search --spec study.json --evaluator experiment:evaluate --workspace scratch --time-limit 3600`.
+The spec supplies `search_space`, `seed`, `max_trials`, `update_budgets`, `real_validation_sha256`, and
+`scoring_policy`. The evaluator controls training on the supplied experiment data and cooperates with the deadline.
+
+### Stacking training augmentation
+
+Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore
+accounts for 20% of the resulting training set. The proportional allocation and `legacy` row-selection policy are
+the defaults. To isolate augmentation quantity across otherwise identical runs, use `--augmentation-selection
+nested_v1` and configure `stacking.augmentation_ratios` with any of 5%, 10%, 15%, 25%, 50%, 75%, and 100%
+as decimal fractions. The original-only grid entry provides the 0% control. For a fixed source row order, seed,
+real training population, and allocation settings, each smaller selected set is contained in each larger set.
+Proportional nested selection uses stable highest-averages class quotas and retains the common supply ceiling.
+
+The `stacking.augmentation_allocation` section in [config.yaml.example](config.yaml.example) also supports uniform,
+minority-only, inverse-frequency, square-root inverse-frequency, target-count, validation-difficulty,
+synthetic-quality, and combined difficulty and quality policies. Limits on the synthetic-to-real ratio and available
+candidate rows can reduce the actual budget, which is reported by class. Difficulty scores must come from real
+validation observations. Fix the input scores across the ratio grid when testing nested subsets.
+
+New augmented grids store results in a content-addressed subdirectory of the configured Stacking results
+directory. Versioned generator output names can be selected by updating `stacking.data_augmentation_suffix`.
+To run the same grid with RFE and GA, select both representations and set `stacking.augmentation_ratios` to
+`[0.25, 0.50]`. The grid includes the original-only control.
+
+```bash
+python stacking.py --config experiment.yaml --csv source.csv --separate-files \
+  --enable-augmentation --test-augmentation --augmentation-selection nested_v1 \
+  --feature-sets rfe,ga --disable-automl --disable-stacking
+```
+
+For bounded validation benchmarks in Python, `utils.augmentation_baselines.evaluate_augmentation_baselines`
+compares original-only training, random oversampling, and supplied generation controls at fixed class quotas.
+Use `synthetic_population_control` to compare prevalidated WGAN-GP samples from different model versions
+against these controls without changing the Stacking partitions.
+
+Pass `class_weighted=True` to add inverse-frequency sample weighting on the original training rows for reference
+classifiers that accept sample weights. The report identifies this arm separately and records zero augmented rows.
+
+Optional controls use `utils.interpolation_baselines.make_smote_control` for SMOTE or SMOTENC and
+`utils.generative_baselines.make_tabular_generator_control` for class-wise CTGAN or TVAE. Pass these factories'
+outputs in the benchmark's `generators` mapping. Use a separate experiment environment with the optional
+backends tested here, `imbalanced-learn==0.14.0` and `ctgan==0.13.0`. Interpolation requires an explicit feature
+schema. Declare only interpolation-safe continuous columns and mark discretely encoded columns as categorical.
+Both factories require a domain validator that returns a boolean per added training row. The benchmark requires
+all arms to meet the same selected class quotas. [SMOTENC API](https://imbalanced-learn.org/stable/references/generated/imblearn.over_sampling.SMOTENC.html)
+[CTGAN package](https://pypi.org/project/ctgan/0.13.0/).
+
+For repeated comparisons, pass the benchmark reports to `utils.augmentation_ablation.summarize_paired_ablations`
+as `AblationRun(ratio, source_unit, report)` objects. Use the same source unit for different seeds or repeated
+partitions from the same source. Use distinct source units only for independently collected populations.
+The summary reports deltas paired to the 0% arm and averages repeats within each source unit. Bootstrap
+intervals and Holm-adjusted paired tests require at least five eligible source units.
+
 ### Automatic OOM recovery
 
 Direct runs of `main.py`, `dataset_converter.py`, `dataset_descriptor.py`, `genetic_algorithm.py`, `hyperparameters_optimization.py`, `extratrees.py`, `pca.py`, `rfe.py`, and `wgangp.py` use a lightweight parent process on POSIX systems. It retries only a typed Python/PyTorch allocation failure or a SIGKILL with fresh Linux cgroup OOM evidence; ordinary failures and user cancellation do not retry. `stacking.py` retains its worker-level OOM skip and restart rules through the shared recovery helpers. Windows runs directly because the supervisor requires POSIX process-group cleanup; on systems without cgroup v2 evidence, a bare SIGKILL cannot be classified as OOM.

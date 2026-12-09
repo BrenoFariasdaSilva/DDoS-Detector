@@ -124,6 +124,11 @@ from utils import wgangp_sampling
 from utils import wgangp_training_steps
 from utils import wgangp_checkpoints
 from utils import wgangp_generation_results
+from utils.wgangp_distribution_quality import (
+    distribution_quality,
+    exact_label_collision_report,
+    validate_diagnostic_rows,
+)
 from utils import label_detection
 from utils import file_discovery
 from utils import resource_reporting
@@ -218,6 +223,16 @@ from utils.wgangp_generation_resume import (
     recovery_draw_budget,
     file_sha256,
     locked_generation,
+)
+from utils.atomic_file import atomic_write
+from utils.dataset_preprocessing import replace_infinities
+from utils.wgangp_training_identity import describe_training_population, source_revision, stable_source_digest
+from utils.wgangp_candidate_validation import choose_validation_candidate, resolve_validation_policy
+from utils.wgangp_training_objectives import (
+    ClassConsistencyReference,
+    MMDReference,
+    fit_class_consistency_references,
+    fit_class_mmd_references,
 )
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
@@ -325,8 +340,16 @@ class ClassConditionalFlowScaler:
     """
 
     def __init__(
-        self, feature_cols: List[str], seed: int = 42, n_quantiles: int = 512, fit_sample_rows: int = 50000
+        self,
+        feature_cols: List[str],
+        seed: int = 42,
+        n_quantiles: int = 512,
+        fit_sample_rows: int = 50000,
+        *,
+        preserve_source_precision: bool = False,
     ):  # Configure bounded quantile fitting.
+        if preserve_source_precision:
+            self.preserve_source_precision = True
         self.feature_cols = list(feature_cols)  # Preserve the exact source feature schema.
         self.seed = int(seed)  # Preserve a deterministic sample seed.
         self.n_quantiles = max(16, int(n_quantiles))  # Bound the empirical distribution resolution.
@@ -572,7 +595,7 @@ class ClassConditionalFlowScaler:
             raise ValueError(
                 f"Generated representation does not match the {WGANGP_RELEASE_VERSION} model schema"
             )  # Reject incompatible encoded dimensions before decoding.
-        result = np.empty((len(X), len(self.feature_cols)), dtype=np.float32)
+        result = np.empty((len(X), len(self.feature_cols)), dtype=self.decoded_dtype)
         for class_label in np.unique(labels):
             class_id = int(class_label)
             if class_id not in self.transformers:
@@ -590,9 +613,19 @@ class ClassConditionalFlowScaler:
                 full_normalized = np.zeros((len(block), len(self.feature_cols)), dtype=np.float64)
                 full_normalized[:, self.numeric_indices] = np.clip(mixed[:, : len(self.numeric_indices)], -5.2, 5.2)
                 restored = transformer.inverse_transform(full_normalized)
-                for idx, (start, stop) in zip(self.categorical_indices, self.categorical_groups):
+                for group, (idx, (start, stop)) in enumerate(zip(self.categorical_indices, self.categorical_groups)):
                     categories = self.categorical_values[idx]
-                    restored[:, idx] = categories[np.argmax(mixed[:, start:stop], axis=1)]
+                    scores = mixed[:, start:stop]
+                    winners = scores.argmax(axis=1)
+                    if getattr(self, "categorical_class_masks", None):
+                        support = self.categorical_class_masks[group][class_id]
+                        unsupported = ~support[winners]
+                        if unsupported.any():
+                            allowed = np.flatnonzero(support)
+                            if not len(allowed):
+                                raise ValueError(f"No supported categories for {self.feature_cols[idx]!r}")
+                            winners[unsupported] = allowed[scores[np.ix_(unsupported, allowed)].argmax(axis=1)]
+                    restored[:, idx] = categories[winners]
                 for idx, observed_values in self.discrete_support[class_id].items():
                     if idx in self.structural_targets or idx in self.categorical_values:
                         continue
@@ -619,8 +652,13 @@ class ClassConditionalFlowScaler:
                 restored = apply_calibrated_flow_relationships(
                     restored, self.feature_cols, self.derived_rules.get(class_id, [])
                 )
-                result[block] = restored.astype(np.float32)
+                result[block] = restored
         return result
+
+    @property
+    def decoded_dtype(self) -> np.dtype:
+        """Keep historical scaler outputs float32 unless precision was requested when fitting."""
+        return np.dtype(np.float64 if getattr(self, "preserve_source_precision", False) else np.float32)
 
 
 def is_discrete_flow_feature(name: Any) -> bool:
@@ -1117,6 +1155,8 @@ class CSVFlowDataset(Dataset):
         scaler: Optional[ClassConditionalFlowScaler | StandardScaler] = None,
         label_encoder: Optional[LabelEncoder] = None,
         fit_scaler: bool = True,
+        *,
+        preserve_source_precision: Optional[bool] = None,
     ):
         """
         Initialize the CSVFlowDataset for loading flow data from CSV with automatic preprocessing.
@@ -1196,7 +1236,12 @@ class CSVFlowDataset(Dataset):
             self.label_encoder = label_encoder  # Store provided encoder
             self.labels = cast(np.ndarray, self.label_encoder.transform(labels_arr))  # Encode labels with given encoder
 
-        X = df.loc[:, feature_cols].to_numpy(dtype=np.float32, copy=False)  # Extract features and cast to float32
+        use_float64 = (
+            resolve_source_precision(CONFIG or {}) if preserve_source_precision is None else preserve_source_precision
+        )
+        if isinstance(scaler, ClassConditionalFlowScaler):
+            use_float64 = scaler.decoded_dtype == np.dtype(np.float64)
+        X = df.loc[:, feature_cols].to_numpy(dtype=np.float64 if use_float64 else np.float32, copy=False)
 
         if scaler is None:  # Fit class-specific marginals when the caller supplies no preprocessor.
             if not fit_scaler:  # An unfitted scaler cannot transform source data.
@@ -1211,6 +1256,7 @@ class CSVFlowDataset(Dataset):
                 seed=int((CONFIG or {}).get("wgangp", {}).get("seed", 42)),
                 n_quantiles=int(quality_cfg.get("n_quantiles", 512)),
                 fit_sample_rows=int(quality_cfg.get("fit_sample_rows", 50000)),
+                preserve_source_precision=use_float64,
             )  # Fit class-aware empirical feature distributions.
             transformed_features = self.scaler.fit_transform(
                 X, self.labels
@@ -1561,7 +1607,7 @@ class ConfigNamespace:
     Namespace wrapper for config dict.
     """
 
-    _generation_checkpoint_digest: str
+    _generation_checkpoint_digest: Optional[str]
     _last_saved_generator_path: str
     _last_completed_epoch: int
     _unique_generation_journal_dir: Path
@@ -1637,15 +1683,29 @@ class ConfigNamespace:
 # Functions Definitions:
 
 
-def resolve_flow_checkpoint_directory(checkpoint_root: Path, checkpoint_prefix: str, fresh: bool = False) -> Path:
+def resolve_flow_checkpoint_directory(
+    checkpoint_root: Path,
+    checkpoint_prefix: str,
+    fresh: bool = False,
+    *,
+    fidelity_batch_size: int = 0,
+    config: Optional[Dict] = None,
+) -> Path:
     """Locate versioned checkpoints while retaining compatible same-representation training runs.
 
     :param checkpoint_root: Parent directory containing version-specific checkpoint folders.
     :param checkpoint_prefix: Dataset stem used in generator checkpoint filenames.
     :param fresh: Select the new checkpoint directory when training from scratch.
+    :param fidelity_batch_size: Synthetic rows per dedicated class, or zero for historical minibatches.
+    :param config: Effective training configuration when using optional generator objectives.
     :return: Existing compatible checkpoint directory, or the current representation directory for new training.
     """
 
+    variant = fidelity_variant_suffix(config) if config is not None else ""
+    if config is None and fidelity_batch_size:
+        variant = f"_fidelity-v1-{fidelity_batch_size}"
+    if variant:
+        return checkpoint_root / f"{FLOW_PREPROCESSING_CHECKPOINT_TAG}-{variant.removeprefix('_')}"
     current = (
         checkpoint_root / FLOW_PREPROCESSING_CHECKPOINT_TAG
     )  # Prefer the current release when it already contains matching generator weights.
@@ -2058,6 +2118,87 @@ def resolve_training_class_sampler_policy(config: Dict) -> str:
     return policy
 
 
+def resolve_fidelity_batch_size(config: Dict) -> int:
+    """Return the per-class auxiliary batch size, with zero preserving historical minibatch training."""
+    size = config.get("training", {}).get("fidelity_batch_size", 0)
+    if type(size) is not int or not (size == 0 or 8 <= size <= 1024):
+        raise ValueError("training.fidelity_batch_size must be 0 or an integer from 8 to 1024")
+    return size
+
+
+OPTIONAL_GENERATOR_OBJECTIVES = ("mmd", "diversity", "classification")
+MMD_REFERENCES: dict[int, MMDReference] = {}
+CLASS_CONSISTENCY_REFERENCES: dict[int, ClassConsistencyReference] = {}
+
+
+def resolve_optional_generator_weights(config: Dict) -> dict[str, float]:
+    """Read enabled optional objective weights and validate their batching dependency."""
+    training = config.get("training", {})
+    weights = {}
+    for objective in OPTIONAL_GENERATOR_OBJECTIVES:
+        key = f"{objective}_fidelity_weight"
+        value = training.get(key, 0.0)
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"training.{key} must be finite and nonnegative")
+        if value:
+            weights[key] = float(value)
+    if weights and not resolve_fidelity_batch_size(config):
+        raise ValueError("Optional generator objectives require --fidelity-batch-size")
+    return weights
+
+
+def fidelity_variant_suffix(config: Dict) -> str:
+    """Keep opt-in fidelity artifacts distinct from historical default paths."""
+    size = resolve_fidelity_batch_size(config)
+    weights = resolve_optional_generator_weights(config)
+    suffix = f"_fidelity-v1-{size}" if size else ""
+    if weights:
+        key = json.dumps(weights, sort_keys=True, separators=(",", ":"))
+        suffix += "_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    if resolve_source_precision(config):
+        suffix += "_precision-v1-f64"
+    return suffix
+
+
+def resolve_source_precision(config: Dict) -> bool:
+    """Validate the opt-in Float64 raw-feature encoding and decoding policy."""
+    value = config.get("quality", {}).get("preserve_source_precision", False)
+    if type(value) is not bool:
+        raise ValueError("quality.preserve_source_precision must be a boolean")
+    return value
+
+
+def require_compatible_fidelity_output(args, config: Dict) -> None:
+    """Reject a default or existing destination from a different fidelity policy under its output lock."""
+    size = resolve_fidelity_batch_size(config)
+    variant = fidelity_variant_suffix(config)
+    path = Path(args.out_file)
+    default_path = path == Path("generated.csv") or getattr(args, "_default_generation_output", False)
+    if variant and default_path and not path.stem.endswith(variant):
+        if resolve_source_precision(config):
+            raise ValueError("Set --preserve-source-precision with --csv_path or supply a separate --out_file")
+        raise ValueError(f"Set --fidelity-batch-size {size} with --csv_path or supply a separate --out_file")
+    if path.exists():
+        try:
+            manifest = json.loads(path.with_suffix(".provenance.json").read_text(encoding="utf-8"))
+            settings = manifest["identity"]["settings"]
+            existing_size = settings.get("fidelity_batch_size", 0)
+            existing_objectives = resolve_optional_generator_weights({"training": settings})
+            existing_precision = settings.get("preserve_source_precision", False)
+        except (OSError, KeyError, ValueError, AttributeError, TypeError):
+            existing_size = None
+            existing_objectives = {}
+            existing_precision = None
+        if not variant and existing_size is None:
+            return  # Legacy unverified artifacts remain compatible with the legacy workflow.
+        if (
+            existing_size != size
+            or existing_objectives != resolve_optional_generator_weights(config)
+            or existing_precision != resolve_source_precision(config)
+        ):
+            raise ValueError("Dedicated fidelity generation requires a separate --out_file from existing samples")
+
+
 def build_wgangp_provenance(args: Any) -> Dict:
     """
     Describe source identity and generator training settings without reading large source files.
@@ -2094,6 +2235,16 @@ def build_wgangp_provenance(args: Any) -> Dict:
         name: getattr(args, name, None) for name in fields
     }  # Snapshot resolved model and optimization settings.
     provenance_config = getattr(args, "_generation_provenance_config", None) or CONFIG or {}
+    fidelity_batch_size = getattr(args, "fidelity_batch_size", None)
+    if fidelity_batch_size is None:
+        fidelity_batch_size = resolve_fidelity_batch_size(provenance_config)
+    if fidelity_batch_size:
+        settings["fidelity_batch_size"] = fidelity_batch_size
+        settings["fidelity_policy"] = "dedicated_class_rotation_v1"
+    weights = getattr(args, "_optional_generator_weights", None)
+    settings.update(resolve_optional_generator_weights(provenance_config) if weights is None else weights)
+    if resolve_source_precision(provenance_config):
+        settings["preserve_source_precision"] = True
     sampler_policy = resolve_training_class_sampler_policy(
         provenance_config
     )  # Checkpoint identity must change when the actual class-label training distribution changes.
@@ -2189,8 +2340,18 @@ def build_quality_policy_fingerprint(config: Dict) -> str:
     policy = {
         key: value
         for key, value in config.get("quality", {}).items()
-        if key not in {"n_quantiles", "fit_sample_rows", "class_sampling_exponent", "plot_samples_per_class"}
+        if key
+        not in {
+            "n_quantiles",
+            "fit_sample_rows",
+            "class_sampling_exponent",
+            "plot_samples_per_class",
+            "distribution_diagnostic_rows",
+            "preserve_source_precision",
+        }
     }
+    if resolve_source_precision(config):
+        policy["preserve_source_precision"] = True
     policy[
         "mean_shift_metric_version"
     ] = (  # Invalidate quality-policy identities from the former 4k-only metric without changing the threshold.
@@ -2418,6 +2579,7 @@ def assess_generated_flow_quality(
     settings = config.get("quality", {})
     if not settings.get("enabled", True):
         raise ValueError("Quality auditing cannot be disabled in the strict flow generation format")
+    diagnostic_rows = validate_diagnostic_rows(settings.get("distribution_diagnostic_rows", 0))
     label = args.label_col
     numeric_columns = [c for c in generated.select_dtypes(include=[np.number]).columns if c != label]
     if not numeric_columns or label not in generated or generated.empty:
@@ -2426,6 +2588,8 @@ def assess_generated_flow_quality(
     near_limit = min(sample_limit, max(128, int(settings.get("nearest_reference_rows", 1024))))
     rng = np.random.default_rng(int(getattr(args, "seed", 42)))
     source_samples: Dict[str, np.ndarray] = {}
+    collision_real: dict[str, np.ndarray] = {}
+    collision_synthetic: dict[str, np.ndarray] = {}
     source_priorities: Dict[str, np.ndarray] = {}
     source_population_states: Dict[str, Any] = {}
     source_population_moments: Dict[str, Any] = (
@@ -2437,6 +2601,7 @@ def assess_generated_flow_quality(
         if isinstance(scaler, ClassConditionalFlowScaler)
         else []
     )  # Resolve validated empirical categorical supports.
+    reference_dtype = np.float64 if resolve_source_precision(config) else np.float32
     if getattr(
         args, "csv_path", None
     ):  # Resolve the source file used by the unchanged class-specific quality measurements.
@@ -2454,6 +2619,7 @@ def assess_generated_flow_quality(
             tuple(category_columns),
             int(sample_limit),
             int(getattr(args, "seed", 42)),
+            reference_dtype,
         )  # Identify one exact statistical reference policy.
         source_cache = getattr(
             args, "_generation_quality_reference_cache", None
@@ -2481,7 +2647,7 @@ def assess_generated_flow_quality(
                     raise ValueError(f"Missing original label column {source_label} for quality evaluation")
                 for class_label, group in chunk.groupby(source_label, sort=False):
                     class_key = str(class_label)
-                    candidates = group[numeric_columns].to_numpy(dtype=np.float32, copy=True)
+                    candidates = group[numeric_columns].to_numpy(dtype=reference_dtype, copy=True)
                     reference_valid = np.isfinite(candidates).all(axis=1)
                     for column_index, feature_name in enumerate(numeric_columns):
                         reference_valid &= ~flow_feature_invalid_mask(feature_name, candidates[:, column_index])
@@ -2971,6 +3137,27 @@ def assess_generated_flow_quality(
                 report["quality_flags"].append("possible_training_data_memorization")
         else:
             report["quality_flags"].append("insufficient_reference_or_synthetic_sample")
+        if persist_report and diagnostic_rows and len(reference) and len(sample_values):
+            diagnostic_seed = int(getattr(args, "seed", 42))
+            collision_real[class_name] = reference[:diagnostic_rows]
+            collision_synthetic[class_name] = sample_values[:diagnostic_rows]
+            # Use independent RNG and disjoint source-reservoir halves for descriptive real calibration.
+            calibration = None
+            if len(reference) >= 4:
+                permutation = np.random.default_rng(diagnostic_seed).permutation(len(reference))
+                midpoint = len(permutation) // 2
+                calibration = reference[permutation[midpoint:]]
+                reference = reference[permutation[:midpoint]]
+            report["distribution_diagnostics"] = distribution_quality(
+                reference,
+                sample_values,
+                numeric_columns,
+                categorical_features=category_columns,
+                real_calibration=calibration,
+                sample_rows=sample_limit,
+                pairwise_rows=diagnostic_rows,
+                seed=diagnostic_seed,
+            )
         if report["violations"]:
             report["quality_flags"].append("invalid_individual_feature_domains")
         report["accepted"] = not bool(report["quality_flags"])
@@ -3001,6 +3188,8 @@ def assess_generated_flow_quality(
         "rejected_classes": rejecting_classes,
         "classes": reports,
     }  # Version the expanded diagnostics and preserve strict acceptance decisions.
+    if len(collision_synthetic) > 1:
+        result["exact_label_collisions"] = exact_label_collision_report(collision_real, collision_synthetic)
     if persist_report:  # Leave the final quality report untouched during failed or intermediate probes.
         with report_path.open("w", encoding="utf-8") as stream:  # Persist the exact existing report format.
             json.dump(
@@ -3112,6 +3301,11 @@ def build_default_training_and_model_config() -> Dict:
             "quantile_reference_rows_per_class": 8192,  # Real rows per class for fixed numeric quantile targets.
             "correlation_reference_rows_per_class": 4096,  # Stable per-class real reference for correlation loss.
             "correlation_fidelity_weight": 2.0,  # V6 stable class-reference correlation penalty; 0 disables it.
+            "fidelity_batch_size": 0,  # Preserve mini-batch objectives by default, opt in with 32 dedicated rows.
+            "fidelity_diagnostics": True,  # Record objective activation, sampled losses and optimizer updates by epoch.
+            "mmd_fidelity_weight": 0.0,  # Optional class-conditional multi-kernel distribution matching.
+            "diversity_fidelity_weight": 0.0,
+            "classification_fidelity_weight": 0.0,
             "save_every": 5,  # Save checkpoints every N epochs
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
@@ -3212,6 +3406,8 @@ def build_default_training_and_model_config() -> Dict:
             "fit_sample_rows": 50000,
             "class_sampling_exponent": 0.5,
             "plot_samples_per_class": 512,
+            "distribution_diagnostic_rows": 0,
+            "preserve_source_precision": False,
             "max_mean_shift": 2.0,
             "max_low_variance_fraction": 0.5,
             "max_correlation_difference": 0.25,
@@ -3374,6 +3570,8 @@ def load_configuration(config_path: Optional[str] = None, cli_overrides: Optiona
         if cli_overrides:  # If CLI overrides provided
             config = deep_merge(config, cli_overrides)  # Merge CLI args (highest priority)
 
+        validate_diagnostic_rows(config.get("quality", {}).get("distribution_diagnostic_rows", 0))
+        resolve_source_precision(config)
         CONFIG = config  # Store in global variable
         return config  # Return merged configuration
     except Exception as e:
@@ -3547,7 +3745,7 @@ def preprocess_dataframe(df, label_col, remove_zero_variance=None, config: Optio
 
         df_numeric = df[numeric_cols].copy()  # Select numeric features
 
-        df_numeric = df_numeric.replace([np.inf, -np.inf], np.nan)  # Replace inf with NaN
+        df_numeric = replace_infinities(df_numeric, infinity=np.inf, nan=np.nan)
         valid_mask = ~df_numeric.isna().any(axis=1)  # Mask for rows without NaN
 
         # Exclude physically invalid source records before quantile fitting; do not teach the GAN corrupt flows.
@@ -3718,6 +3916,13 @@ def parse_args():
         p.add_argument("--epochs", type=int, default=None, help="Number of training epochs")  # Add epochs argument
         p.add_argument("--batch_size", type=int, default=None, help="Training batch size")  # Add batch size argument
         p.add_argument(
+            "--fidelity-batch-size",
+            type=int,
+            help="Dedicated synthetic rows per class per objective (32 recommended, 0 uses historical minibatches)",
+        )
+        for objective in OPTIONAL_GENERATOR_OBJECTIVES:
+            p.add_argument(f"--{objective}-fidelity-weight", type=float, help=f"Optional {objective} loss weight")
+        p.add_argument(
             "--critic_steps", type=int, default=None, help="Discriminator updates per generator update"
         )  # Add critic steps argument
         p.add_argument("--lr", type=float, default=None, help="Learning rate")  # Add learning rate argument
@@ -3835,6 +4040,18 @@ def parse_args():
         p.add_argument(
             "--gen_batch_size", type=int, default=None, help="Generation batch size"
         )  # Add gen_batch_size argument
+        p.add_argument(
+            "--distribution-diagnostic-rows",
+            type=int,
+            default=None,
+            help="Rows per class for final pairwise distribution diagnostics (2–2048, 0 disables)",
+        )
+        p.add_argument(
+            "--preserve-source-precision",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help="Use Float64 raw features for fitting and decoded generation (encoded training remains Float32)",
+        )
         for key, kind, description in (
             (
                 "max_duplicate_refill_rounds",
@@ -3944,7 +4161,14 @@ def apply_training_and_model_cli_overrides(args, overrides: Dict) -> None:
     :return: None
     """
 
-    for key in ("critic_execution", "coalesce_critic_forwards"):
+    for key in (
+        "critic_execution",
+        "coalesce_critic_forwards",
+        "fidelity_batch_size",
+        "mmd_fidelity_weight",
+        "diversity_fidelity_weight",
+        "classification_fidelity_weight",
+    ):
         value = getattr(args, key, None)
         if value is not None:
             overrides.setdefault("training", {})[key] = value
@@ -4007,6 +4231,12 @@ def apply_generation_and_data_cli_overrides(args, overrides: Dict) -> None:
     :return: None
     """
 
+    diagnostic_rows = getattr(args, "distribution_diagnostic_rows", None)
+    if diagnostic_rows is not None:
+        overrides.setdefault("quality", {})["distribution_diagnostic_rows"] = validate_diagnostic_rows(diagnostic_rows)
+    precision = getattr(args, "preserve_source_precision", None)
+    if precision is not None:
+        overrides.setdefault("quality", {})["preserve_source_precision"] = precision
     for key in (
         "max_duplicate_refill_rounds",
         "max_duplicate_draw_multiplier",
@@ -4097,7 +4327,15 @@ def args_to_config_overrides(args):
         ):
             if getattr(args, option, None) is not None:
                 explicit.append(field)
-        for key in ("critic_execution", "coalesce_critic_forwards"):
+        for key in (
+            "critic_execution",
+            "coalesce_critic_forwards",
+            "fidelity_batch_size",
+            "mmd_fidelity_weight",
+            "diversity_fidelity_weight",
+            "classification_fidelity_weight",
+            "preserve_source_precision",
+        ):
             if getattr(args, key, None) is not None:
                 explicit.append(key)
         if getattr(args, "use_amp", False):
@@ -4431,6 +4669,9 @@ def resolve_plot_save_directory(out_dir: str, config: Dict) -> Path:
         "data_augmentation_dir", "Data_Augmentation"
     )  # Get data augmentation base directory name from config
     plotting_subdir = config.get("plotting", {}).get("subdir", "Plots/metrics")  # Get metrics subdir from config
+    variant = fidelity_variant_suffix(config)
+    if variant:
+        plotting_subdir = Path(plotting_subdir) / variant.removeprefix("_")
     out_path = Path(out_dir)  # Convert provided out_dir to a Path object for safe operations
     if out_path.name == data_aug_subdir:  # If out_dir already ends with the data_augmentation base directory
         save_dir = out_path / plotting_subdir  # Use out_dir plus plotting subdir (avoid duplicating Data_Augmentation)
@@ -4441,6 +4682,8 @@ def resolve_plot_save_directory(out_dir: str, config: Dict) -> Path:
     try:  # Try to create the save directory, but catch exceptions
         save_dir.mkdir(parents=True, exist_ok=True)  # Create save directory with parents if it doesn't exist
     except Exception as e:  # Catch any exception during directory creation
+        if variant:
+            raise  # Never fall back to the historical plot location for a dedicated fidelity run.
         print(str(e))  # Print directory creation error to terminal for visibility
         try:  # Attempt to notify about directory creation error via Telegram
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full directory creation error via Telegram
@@ -4859,6 +5102,14 @@ def select_finite_saved_pair(
             verify_wgangp_provenance(
                 d_candidate.get("provenance"), args, str(d_candidate_path)
             )  # Require matching critic source and training semantics.
+            saved_population = g_candidate.get("training_input_population")
+            current_population = getattr(args, "_training_input_population", None)
+            if (
+                saved_population is not None
+                and current_population is not None
+                and saved_population != current_population
+            ):
+                raise ValueError("Saved checkpoint training input differs from the current encoded population")
             if (
                 g_candidate.get("epoch") != epoch_num or d_candidate.get("epoch") != epoch_num
             ):  # Require both serialized epochs to match the selected pair.
@@ -4974,7 +5225,7 @@ def resolve_results_csv_path(args, config: Dict) -> Optional[Path]:
         data_aug_dir = (
             csv_path_obj.parent / data_aug_subdir
         )  # Construct data augmentation directory under dataset folder
-        return data_aug_dir / "data_augmentation_results.csv"  # Return absolute path to results CSV
+        return data_aug_dir / f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
     except Exception:  # If resolution fails for any reason
         return None  # Return None to indicate path resolution failure
 
@@ -5825,6 +6076,7 @@ def class_reference_moment_loss(
     categorical_groups: Optional[List[tuple]] = None,
     class_rows: Optional[Dict[int, torch.Tensor]] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:  # Separate numeric moments from categorical frequency matching.
     """Match numeric moments and categorical marginal probabilities within each class.
 
@@ -5876,6 +6128,8 @@ def class_reference_moment_loss(
             class_loss = (((mean - numeric_mean) / scale).square()).mean()
             if has_reliable:
                 class_loss = class_loss + (((std - numeric_std) / scale).square())[reliable].mean()
+            if diagnostics is not None:
+                diagnostics.observe("moment", selected_count, class_loss)
         categorical_loss = loss.new_zeros(())  # Average frequency loss per group rather than per expanded column.
         for group_id, (start, stop) in enumerate(categorical_groups or []):
             if cached is None:
@@ -5898,12 +6152,15 @@ def class_reference_moment_loss(
                 categorical_loss + (supported_expected * (supported_expected.log() - predicted_log)).sum()
             )  # Penalize lost empirical mass without forcing rare draws into every batch.
         if categorical_groups:  # Keep frequency weighting independent of group cardinality.
-            class_loss = class_loss + categorical_loss / len(
-                categorical_groups
-            )  # Reuse the configured moment weight for frequency alignment.
+            categorical_component = categorical_loss / len(categorical_groups)
+            if diagnostics is not None:
+                diagnostics.observe("categorical", selected_count, categorical_component)
+            class_loss = class_loss + categorical_component
         loss = loss + class_loss  # Accumulate equally weighted represented classes.
         groups += 1  # Advance the class averaging denominator.
 
+    if diagnostics is not None:
+        diagnostics.normalize(("moment", "categorical"), groups)
     return loss / groups if groups else loss  # Preserve finite zero loss when no class qualifies.
 
 
@@ -5913,6 +6170,7 @@ def class_reference_correlation_loss(
     reference_targets: Dict[int, tuple],
     class_rows: Optional[Dict[int, torch.Tensor]] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Match synthetic per-class correlations to stable, independent real-data reservoirs."""
     loss = fake_x.float().new_zeros(())
@@ -5935,8 +6193,13 @@ def class_reference_correlation_loss(
             if reference_cache is None
             else reference_cache["upper"][int(class_id)]
         )
-        loss = loss + (fake_corr[upper[0], upper[1]] - correlation[upper[0], upper[1]]).square().mean()
+        class_loss = (fake_corr[upper[0], upper[1]] - correlation[upper[0], upper[1]]).square().mean()
+        if diagnostics is not None:
+            diagnostics.observe("correlation", count, class_loss)
+        loss = loss + class_loss
         groups += 1
+    if diagnostics is not None:
+        diagnostics.normalize(("correlation",), groups)
     return loss / groups if groups else loss
 
 
@@ -6013,6 +6276,7 @@ def class_reference_numeric_quantile_loss(
     minimum_class_rows: int = 32,
     class_rows: Optional[Dict[int, torch.Tensor]] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Match central class quantiles and smoothly estimated 99th-percentile excess.
 
@@ -6112,11 +6376,14 @@ def class_reference_numeric_quantile_loss(
         tail_loss = F.smooth_l1_loss(
             fake_excess, reference_excess, beta=0.5, reduction="mean"
         )  # Penalize excess frequency and magnitude rather than an unstable order statistic.
-        loss = (
-            loss + (central_loss * 3.0 + tail_loss * 1.5) / 4.5
-        )  # Retain the previous relative tail emphasis and normalized objective scale.
+        class_loss = (central_loss * 3.0 + tail_loss * 1.5) / 4.5
+        if diagnostics is not None:
+            diagnostics.observe("quantile", count, class_loss)
+        loss = loss + class_loss
         groups += 1  # Include this class in the balanced conditional mean.
 
+    if diagnostics is not None:
+        diagnostics.normalize(("quantile",), groups)
     return loss / groups if groups else loss  # Return a finite zero when no class contributes.
 
 
@@ -6200,9 +6467,25 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     :return: Tuple of (dataset, dataloader)
     """
 
+    args.fidelity_batch_size = resolve_fidelity_batch_size(config)
+    args._optional_generator_weights = resolve_optional_generator_weights(config)
+    source = Path(args.csv_path)
+    revision = source_revision(source)
     dataset = CSVFlowDataset(
-        args.csv_path, label_col=args.label_col, feature_cols=args.feature_cols
+        args.csv_path,
+        label_col=args.label_col,
+        feature_cols=args.feature_cols,
+        preserve_source_precision=resolve_source_precision(config),
     )  # Load dataset from CSV
+    args._training_input_population = describe_training_population(
+        source,
+        revision,
+        dataset.X.numpy(),
+        dataset.labels,
+        dataset.feature_cols,
+        dataset.label_encoder.classes_.tolist(),
+    )
+    args._training_population_has_legacy_history = False
 
     args._mixed_categorical_groups = list(
         dataset.scaler.categorical_groups
@@ -6350,6 +6633,18 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
         exponent=float(config.get("quality", {}).get("class_sampling_exponent", 0.5)),
         batch_size=(int(args.batch_size) if sampler_policy == "balanced_batch" else None),
     )
+    global MMD_REFERENCES
+    MMD_REFERENCES = (
+        fit_class_mmd_references(dataset.X, class_sampler.class_indexes, args.seed, device)
+        if any(args._optional_generator_weights.get(f"{name}_fidelity_weight") for name in ("mmd", "diversity"))
+        else {}
+    )
+    global CLASS_CONSISTENCY_REFERENCES
+    CLASS_CONSISTENCY_REFERENCES = (
+        fit_class_consistency_references(dataset.X, class_sampler.class_indexes, args.seed, device)
+        if args._optional_generator_weights.get("classification_fidelity_weight")
+        else {}
+    )
     class_minimum = int(args.batch_size) // len(class_sampler.class_ids)
     if sampler_policy == "balanced_batch":
         print(
@@ -6357,28 +6652,22 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
             f"batch_size={args.batch_size} | guaranteed minimum rows/class/batch={class_minimum} | "
             "source rows sampled with replacement (no synthetic real records)"
         )
-        print(
-            "[TRAINING] Conditional objectives by minibatch: moment_min=8 | correlation_min=16 | "
-            f"quantile_min=16 | guaranteed_class_rows={class_minimum} | "
-            f"quantile_active={class_minimum >= 16} | correlation_active={class_minimum >= 16}"
-        )
-        if class_minimum < 16 and float(config.get("training", {}).get("correlation_fidelity_weight", 2.0)) > 0:
-            safe_warning(
-                f"Class-balanced batches offer only {class_minimum} rows/class; correlation loss requires >=16"
-                " same-class rows. Increase --batch_size or reduce the number of classes per file."
-            )
     else:
         print(
             "[TRAINING] Real source sampler: weighted_random | prevalence"
             f" exponent={config.get('quality', {}).get('class_sampling_exponent', 0.5)} |"
             f" Classes={len(class_sampler.class_ids)}"
         )
-        report_training_class_coverage(
-            class_sampler,
-            int(args.batch_size),
-            getattr(dataset.label_encoder, "classes_", None),
-            bool(float(config.get("training", {}).get("correlation_fidelity_weight", 2.0)) > 0),
-        )
+        if not args.fidelity_batch_size:
+            report_training_class_coverage(
+                class_sampler,
+                int(args.batch_size),
+                getattr(dataset.label_encoder, "classes_", None),
+                bool(float(config.get("training", {}).get("correlation_fidelity_weight", 2.0)) > 0),
+            )
+    wgangp_training_steps.report_fidelity_eligibility(
+        args, config, len(class_sampler.class_ids), class_minimum, _runtime=sys.modules[__name__]
+    )
     cached_on_gpu = maybe_cache_training_tensors_on_gpu(dataset, device, config, num_workers)
     if cached_on_gpu:
         pin_memory = False  # CUDA tensors are already device-resident; pin_memory only accepts CPU tensors.
@@ -6754,6 +7043,8 @@ def class_conditional_moment_loss(
     real_x: torch.Tensor,
     fake_x: torch.Tensor,
     labels: torch.Tensor,
+    *,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Differentiable per-class moment matching on mixed numerical/one-hot feature representations."""
     return wgangp_training_steps.class_conditional_moment_loss(
@@ -6761,6 +7052,7 @@ def class_conditional_moment_loss(
         fake_x,
         labels,
         _runtime=sys.modules[__name__],
+        diagnostics=diagnostics,
     )
 
 
@@ -6768,6 +7060,8 @@ def class_conditional_correlation_loss(
     real_x: torch.Tensor,
     fake_x: torch.Tensor,
     labels: torch.Tensor,
+    *,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Match off-diagonal feature correlations within each sufficiently sampled class."""
     return wgangp_training_steps.class_conditional_correlation_loss(
@@ -6775,6 +7069,7 @@ def class_conditional_correlation_loss(
         fake_x,
         labels,
         _runtime=sys.modules[__name__],
+        diagnostics=diagnostics,
     )
 
 
@@ -6793,6 +7088,8 @@ def execute_generator_training_step(
     config: Optional[Dict] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
     host_labels: Optional[torch.Tensor] = None,
+    *,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Execute a single generator training step."""
     return wgangp_training_steps.execute_generator_training_step(
@@ -6811,6 +7108,7 @@ def execute_generator_training_step(
         reference_cache,
         host_labels,
         _runtime=sys.modules[__name__],
+        diagnostics=diagnostics,
     )
 
 
@@ -7626,7 +7924,13 @@ def generate_table_image_from_dataframe(df: pd.DataFrame, output_path: Union[str
         raise  # Propagate all exceptions to caller (no silent failures)
 
 
-def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visualizable: bool = True):
+def generate_csv_and_image(
+    df: pd.DataFrame,
+    csv_path: Union[str, Path],
+    is_visualizable: bool = True,
+    *,
+    before_publish: Optional[Callable[[Path], None]] = None,
+):
     """
     Save DataFrame to CSV and optionally generate a zebra-striped PNG table image.
 
@@ -7636,6 +7940,7 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
     :param df: DataFrame to save
     :param csv_path: Destination CSV file path
     :param is_visualizable: Flag indicating whether to generate PNG image
+    :param before_publish: Optional callback for binding provenance to the finalized staging file
     :raises: Propagates IO and image-rendering exceptions
     """
 
@@ -7659,6 +7964,8 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
                 )  # Serialize the generated rows before making them visible at the destination.
                 temporary_file.flush()  # Flush Python's buffered output to the file descriptor.
                 os.fsync(temporary_file.fileno())  # Complete the staging file's data write before publishing.
+            if before_publish is not None:
+                before_publish(temporary_csv)
             os.replace(
                 temporary_csv, csv_p
             )  # Atomically publish a complete CSV instead of exposing an in-progress overwrite.
@@ -8058,6 +8365,45 @@ def evaluate_existing_augmentation_file(
     return True  # Regenerate without deleting the prior output before validation succeeds.
 
 
+def verify_population_binding(
+    path: Path, manifest: dict, generator_digest: Optional[str] = None, *, source: Optional[Path] = None
+) -> bool:
+    """Validate current population bytes while retaining historical manifest compatibility."""
+    if "population" not in manifest:
+        return generator_digest is None  # Historical manifests cannot attest to a selected generator.
+    population = manifest["population"]
+    training_population = manifest.get("training_input_population")
+    if source is not None and training_population is not None:
+        if stable_source_digest(source, source_revision(source)) != training_population.get("source_sha256"):
+            return False
+    return (
+        population.get("version") == 1
+        and (generator_digest is None or population.get("generator_sha256") == generator_digest)
+        and population.get("sha256") == file_sha256(path)
+        and population.get("quality_report_sha256") == file_sha256(path.with_suffix(".quality.json"))
+    )
+
+
+def population_meets_training_request(path: Path, manifest: dict, args, config: Dict) -> bool:
+    """Check the requested epoch and existing checkpoint before skipping both-mode work."""
+    population = manifest.get("population")
+    if not isinstance(population, dict):
+        return True
+    epoch = population.get("generator_epoch")
+    required = getattr(args, "epochs", None)
+    if epoch is not None and required is not None and int(epoch) < int(required):
+        return False
+    if population.get("generator_identity_kind") != "checkpoint_bytes" or epoch is None:
+        return True
+    checkpoint_root = path.parent / config.get("paths", {}).get("data_augmentation_dir", "Data_Augmentation")
+    checkpoint_root /= config.get("paths", {}).get("checkpoint_subdir", "Checkpoints")
+    directory = resolve_flow_checkpoint_directory(checkpoint_root, path.stem, config=config)
+    checkpoint = directory / f"{path.stem}_generator_epoch{epoch}.pt"
+    if checkpoint.is_file():
+        return stable_source_digest(checkpoint, source_revision(checkpoint)) == population.get("generator_sha256")
+    return True  # A content-bound completed population can outlive its retired checkpoint.
+
+
 def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
     """
     Verify whether the data-augmentation output file exists and matches the
@@ -8117,6 +8463,9 @@ def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
                 and unique_record.get("verified") is True
                 and (existing_manifest.get("generation_selection") or {}).get("settings_sha256")
                 == build_generation_selection_fingerprint(config)
+                and verify_population_binding(
+                    out_path, existing_manifest, getattr(args, "_generation_checkpoint_digest", None)
+                )
             )  # Never reuse outputs from another uniqueness or candidate selection policy.
         except (
             OSError,
@@ -8229,6 +8578,22 @@ def restore_generation_training_settings(args, config: Dict, ckpt: Dict) -> None
         restore(field, "training", field)
     if settings:
         restore(
+            "preserve_source_precision",
+            "quality",
+            "preserve_source_precision",
+            values={"preserve_source_precision": settings.get("preserve_source_precision", False)},
+        )
+        restore(
+            "fidelity_batch_size",
+            "training",
+            "fidelity_batch_size",
+            "fidelity_batch_size",
+            values={"fidelity_batch_size": settings.get("fidelity_batch_size", 0)},
+        )
+        for name in OPTIONAL_GENERATOR_OBJECTIVES:
+            key = f"{name}_fidelity_weight"
+            restore(key, "training", key, values={key: settings.get(key, 0.0)})
+        restore(
             "critic_execution",
             "training",
             "critic_execution",
@@ -8256,6 +8621,7 @@ def restore_generation_training_settings(args, config: Dict, ckpt: Dict) -> None
         args.epochs = int((ckpt.get("args") or {}).get("epochs", ckpt["epoch"]))
         config.setdefault("training", {})["epochs"] = args.epochs
     args._generation_provenance_config = config
+    args._optional_generator_weights = resolve_optional_generator_weights(config)
     print(f"[CHECKPOINT] Restored effective training batch_size={args.batch_size}, use_amp={args.use_amp}")
     if changes:
         print("[CHECKPOINT] Restored checkpoint settings: " + ", ".join(changes))
@@ -8370,11 +8736,14 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
     checkpoint_path = Path(args.checkpoint)
     before = checkpoint_path.stat()
     args._generation_checkpoint_digest = file_sha256(checkpoint_path)
+    args._generation_model_identity_kind = "checkpoint_bytes"
     ckpt = torch.load(args.checkpoint, map_location=device, weights_only=False)  # Load trusted local checkpoint.
     after = checkpoint_path.stat()
     if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
         raise RuntimeError("Generator checkpoint changed during loading; retry with a stable checkpoint")
     args_ck = ckpt.get("args", {})  # Retrieve saved arguments from checkpoint
+    args._generation_training_input_population = ckpt.get("training_input_population")
+    args._generation_population_has_legacy_history = ckpt.get("training_population_has_legacy_history")
     args._generation_epoch = int(ckpt.get("epoch", 0))  # Store checkpoint epoch for generation diagnostics
     if (
         not getattr(args, "csv_path", None) and isinstance(args_ck, dict) and args_ck.get("csv_path")
@@ -8385,6 +8754,12 @@ def normalize_args_and_load_checkpoint(args, config: Dict) -> tuple:
     verify_wgangp_provenance(
         ckpt.get("provenance"), args, str(args.checkpoint)
     )  # Reject mismatched checkpoint source and configuration before generation.
+    if args._generation_training_input_population is not None:
+        source = Path(args.csv_path)
+        if stable_source_digest(source, source_revision(source)) != args._generation_training_input_population.get(
+            "source_sha256"
+        ):
+            raise ValueError("Generator checkpoint training source content differs from the current input")
     restore_generation_training_time(args, config, ckpt)
     scaler = ckpt.get("scaler", None)  # Try to get scaler from checkpoint
     label_encoder = ckpt.get("label_encoder", None)  # Try to get label encoder from checkpoint
@@ -8706,10 +9081,39 @@ def build_generation_selection_fingerprint(config: Dict) -> str:
     """
 
     settings = resolve_quality_selection_settings(config)  # Resolve the exact validated selection policy.
+    policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    if policy is not None:
+        settings["validation"] = policy.identity()
 
     return hashlib.sha256(
         json.dumps(settings, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()  # Hash the canonical policy description.
+
+
+def require_compatible_validation_output(args, config: Dict) -> None:
+    """Keep optional validation-based output separate from existing production artifacts."""
+    policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    path = Path(args.out_file)
+    if policy is not None and (path == Path("generated.csv") or getattr(args, "_default_generation_output", False)):
+        raise ValueError("Validation candidate selection requires an explicit separate --out_file")
+    if not path.exists():
+        return
+    try:
+        manifest = json.loads(path.with_suffix(".provenance.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    if not isinstance(manifest, dict):
+        manifest = {}
+    if "population" not in manifest and not getattr(args, "force_regenerate_samples", False):
+        raise ValueError("Existing output has no checkpoint binding; specify a separate --out_file to preserve it")
+    has_validation = bool((manifest.get("generation_quality_recovery") or {}).get("validation_selection"))
+    if (
+        (policy is not None) != has_validation
+        or policy is not None
+        and (manifest.get("generation_selection") or {}).get("settings_sha256")
+        != build_generation_selection_fingerprint(config)
+    ):
+        raise ValueError("Validation candidate selection requires a separate --out_file from this existing population")
 
 
 def build_quality_selection_references(
@@ -10523,6 +10927,9 @@ def recover_generated_flow_quality(
     settings = resolve_quality_recovery_settings(
         config
     )  # Validate bounded trial and repair configuration before drawing anything.
+    validation_policy = resolve_validation_policy(config.get("generation", {}).get("selection_validation"))
+    if validation_policy is not None and (not settings["enabled"] or not settings["max_rounds"]):
+        raise ValueError("Validation candidate selection requires enabled complete-candidate recovery")
     print(
         f"[{WGANGP_RELEASE_VERSION}] Quality recovery: up to {settings['max_rounds']} independent complete candidates;"
         f" per-class multiplier={settings['draw_multiplier']}; cap={settings['max_draw_rows']}; dynamic"
@@ -10647,9 +11054,24 @@ def recover_generated_flow_quality(
             )  # Surface progress without mistaking filled quotas for quality acceptance.
             del candidate  # Keep only a single full candidate population in memory between attempts.
         if accepted:  # Passing candidates always outrank rejected populations, regardless of secondary score.
-            rank, choice, path, report = min(
-                accepted, key=lambda row: (row[0], row[1])
-            )  # Choose the objectively strongest passing population after ALL trials.
+            if validation_policy is None:
+                rank, choice, path, report = min(accepted, key=lambda row: (row[0], row[1]))
+            else:
+                response, record["validation_selection"] = choose_validation_candidate(
+                    accepted,
+                    validation_policy,
+                    feature_cols,
+                    resolve_generation_source_label(args, feature_cols),
+                    args.label_col,
+                    seed=args.seed,
+                )
+                if (
+                    getattr(args, "_last_generation_selection", {}).get("settings_sha256")
+                    != build_generation_selection_fingerprint(config)
+                    or record["validation_selection"]["policy_identity"] != validation_policy.identity()
+                ):
+                    raise ValueError("Candidate validation sources changed during generation")
+                rank, choice, path, report = response
             chosen = pd.read_pickle(path)  # Restore exact decoded values from the selected private disk snapshot.
             record.update(
                 {
@@ -10660,6 +11082,8 @@ def recover_generated_flow_quality(
                     "complete_candidates": len(accepted) + len(rejected),
                 }
             )  # Report the selected accepted trial without referencing deleted files.
+        elif validation_policy is not None:
+            raise ValueError("Validation candidate selection found no complete candidates that pass domain quality")
         elif rejected:  # Only a population with no passing alternative is eligible for targeted repair.
             rank, choice, path, report = min(
                 rejected, key=lambda row: (row[0], row[1])
@@ -10826,17 +11250,20 @@ def restore_generation_rng(state, device):
         torch.cuda.set_rng_state(state["cuda"].cpu(), device)
 
 
+def in_memory_generator_digest(G, scaler):
+    """Identify the weights and fitted preprocessing used without a checkpoint file."""
+    digest = hashlib.sha256(pickle.dumps(scaler, protocol=pickle.HIGHEST_PROTOCOL))
+    for name, tensor in unwrap_flow_model(G).state_dict().items():
+        digest.update(name.encode())
+        digest.update(str(tensor.dtype).encode())
+        digest.update(str(tuple(tensor.shape)).encode())
+        digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
+
+
 def generation_journal_identity(args, G, scaler, requested, feature_cols, device):
-    checkpoint_digest = getattr(args, "_generation_checkpoint_digest", None)
-    if not checkpoint_digest:
-        digest = hashlib.sha256(pickle.dumps(scaler, protocol=pickle.HIGHEST_PROTOCOL))
-        for name, tensor in unwrap_flow_model(G).state_dict().items():
-            digest.update(name.encode())
-            digest.update(str(tensor.dtype).encode())
-            digest.update(str(tuple(tensor.shape)).encode())
-            digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
-        checkpoint_digest = digest.hexdigest()
-    return {
+    checkpoint_digest = getattr(args, "_generation_checkpoint_digest", None) or in_memory_generator_digest(G, scaler)
+    identity = {
         "schema": "first_unique_blocks_v2",
         "release": "V6.5.31",  # Inference protocol version; unchanged by training-only releases.
         "checkpoint": checkpoint_digest,
@@ -10852,6 +11279,9 @@ def generation_journal_identity(args, G, scaler, requested, feature_cols, device
         "numpy": np.__version__,
         "pandas": pd.__version__,
     }
+    if getattr(scaler, "decoded_dtype", np.dtype(np.float32)) == np.dtype(np.float64):
+        identity["decoded_dtype"] = "float64"
+    return identity
 
 
 def cleanup_unique_generation_journal(args):
@@ -11194,7 +11624,7 @@ def generate_generation_quality_outputs(
             X_original_tsne,
             X_generated_tsne,
             tsne_out_dir,
-            dataset_name=Path(args.csv_path).stem,
+            dataset_name=Path(args.csv_path).stem + fidelity_variant_suffix(config),
             config=config,
             original_labels=np.asarray(original_classes),
             generated_labels=np.asarray(generated_classes),
@@ -11288,20 +11718,6 @@ def postprocess_generated_arrays_to_dataframe(
     args._last_generated_num_samples = int(len(df_generated))  # Store synthetic row count for result persistence
     args._last_total_num_samples_after_augmentation = int(original_count + len(df_generated))  # Store total
 
-    safe_log("info", f"Saving {len(output_df)} generated rows to {args.out_file}")  # Log saving
-    generate_csv_and_image(output_df, args.out_file, is_visualizable=True)  # Save CSV
-    from utils.synthetic_dashboard import publish_quality
-
-    publish_quality(
-        args.out_file, dashboard_quality
-    )  # Bounded best-effort evidence; does not change generation decisions.
-    for stale_suffix in (
-        ".recovery.json",
-        ".rejected.csv",
-    ):  # Clean up obsolete failed-run artifacts only AFTER successful accepted CSV publication.
-        stale_file = Path(args.out_file).with_suffix(stale_suffix)  # Resolve only the two known generated sidecars.
-        if stale_file.exists():  # Leave unrelated user data untouched.
-            stale_file.unlink()  # Remove stale recovery and quarantine evidence from an earlier failed execution.
     output_provenance = build_wgangp_provenance(args)  # Keep the original training/checkpoint fingerprint unchanged.
     output_provenance["generation_hardware"] = run_metadata.current_hardware(
         lambda: get_hardware_specifications(device_used=device),
@@ -11318,8 +11734,42 @@ def postprocess_generated_arrays_to_dataframe(
     output_provenance["generation_quality_recovery"] = getattr(
         args, "_last_generation_quality_recovery", None
     )  # Preserve post-audit recovery evidence independently of the compatible model checkpoint.
-    with Path(args.out_file).with_suffix(".provenance.json").open("w", encoding="utf-8") as provenance_file:
-        json.dump(output_provenance, provenance_file, indent=2)
+    output_path = Path(args.out_file)
+    output_provenance["population"] = {
+        "version": 1,
+        "generator_sha256": getattr(args, "_generation_checkpoint_digest", None),
+        "generator_identity_kind": getattr(args, "_generation_model_identity_kind", None),
+        "generator_epoch": getattr(args, "_generation_epoch", None),
+        "quality_report_sha256": file_sha256(output_path.with_suffix(".quality.json")),
+        "rows": len(output_df),
+        "class_counts": {
+            str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()
+        },
+    }
+    training_population = getattr(args, "_generation_training_input_population", None)
+    if training_population is not None:
+        output_provenance["training_input_population"] = training_population
+        output_provenance["training_population_has_legacy_history"] = getattr(
+            args, "_generation_population_has_legacy_history", None
+        )
+
+    def bind_manifest(staged_csv: Path) -> None:
+        output_provenance["population"]["sha256"] = file_sha256(staged_csv)
+
+        def write_manifest(staged: str) -> None:
+            with open(staged, "w", encoding="utf-8") as stream:
+                json.dump(output_provenance, stream, indent=2)
+
+        # Readers reject a mismatched pair if interrupted before the final CSV replacement.
+        atomic_write(output_path.with_suffix(".provenance.json"), write_manifest)
+
+    safe_log("info", f"Saving {len(output_df)} generated rows to {args.out_file}")
+    generate_csv_and_image(output_df, output_path, is_visualizable=True, before_publish=bind_manifest)
+    from utils.synthetic_dashboard import publish_quality
+
+    publish_quality(output_path, dashboard_quality)
+    for stale_suffix in (".recovery.json", ".rejected.csv"):
+        output_path.with_suffix(stale_suffix).unlink(missing_ok=True)
     safe_log("info", f"Successfully saved {len(output_df)} generated rows to {args.out_file}")  # Log saved rows
     print(  # Print saved rows
         f"{file_progress_prefix} {BackgroundColors.GREEN}Saved {BackgroundColors.CYAN}"  # Format prefix
@@ -11441,6 +11891,7 @@ def resolve_generation_results_csv_path(args, config: Dict, args_ck: Dict) -> tu
     :return: Tuple of (results_csv_path, ck_csv_path) where either may be None.
     """
 
+    results_name = f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
     results_csv_path = None  # Initialize results CSV path variable
     ck_csv_path = None  # Initialize checkpoint csv Path placeholder to satisfy static analysis
     if getattr(args, "csv_path", None):  # If csv_path available on args
@@ -11452,9 +11903,7 @@ def resolve_generation_results_csv_path(args, config: Dict, args_ck: Dict) -> tu
             csv_path_obj.parent / data_aug_subdir
         )  # Construct data augmentation directory under dataset folder
         os.makedirs(data_aug_dir, exist_ok=True)  # Ensure data augmentation directory exists before writing
-        results_csv_path = (
-            data_aug_dir / "data_augmentation_results.csv"
-        )  # Use results CSV inside Data_Augmentation dir
+        results_csv_path = data_aug_dir / results_name
     else:  # Try to recover original csv_path from checkpoint args saved in checkpoint
         ck_csv_path = None  # Reset checkpoint csv path
         try:  # Attempt recovery from checkpoint args
@@ -11471,9 +11920,7 @@ def resolve_generation_results_csv_path(args, config: Dict, args_ck: Dict) -> tu
                     os.makedirs(
                         ck_data_aug_dir, exist_ok=True
                     )  # Ensure Data_Augmentation directory exists for checkpoint recover
-                    results_csv_path = (
-                        ck_data_aug_dir / "data_augmentation_results.csv"
-                    )  # Use results CSV inside Data_Augmentation dir for checkpoint
+                    results_csv_path = ck_data_aug_dir / results_name
                 else:  # Empty csv_path value in checkpoint
                     ck_csv_path = None  # Keep as None when value is empty
         except Exception:  # Recovery failed
@@ -11755,11 +12202,9 @@ def generate(args, config: Optional[Dict] = None):
         ckpt, args_ck, scaler, label_encoder, feature_cols, class_distribution, device, file_progress_prefix = (
             normalize_args_and_load_checkpoint(args, config)
         )  # Normalize args, select device, and load checkpoint
-        if (
-            getattr(args, "mode", "gen") == "gen"
-            and Path(args.out_file).exists()
-            and not verify_data_augmentation_file(args, config)
-        ):
+        require_compatible_fidelity_output(args, config)
+        require_compatible_validation_output(args, config)
+        if Path(args.out_file).exists() and not verify_data_augmentation_file(args, config):
             print("[GENERATION] Existing verified augmented output already satisfies the requested quota")
             return
         scaler, label_encoder, feature_cols, class_distribution = reconstruct_missing_preprocessing_objects(
@@ -11847,14 +12292,20 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
             args, "file_progress_prefix", f"{BackgroundColors.CYAN}[1/1]{Style.RESET_ALL}"
         )  # Retrieve colored progress prefix from args or use default
 
-        args._generation_checkpoint_digest = (
-            None  # In-memory identity is derived from the actual weights and fitted scaler.
-        )
+        require_compatible_fidelity_output(args, config)
+        require_compatible_validation_output(args, config)
         scaler = dataset.scaler  # Extract fitted scaler from dataset for inverse transform
+        args._generation_checkpoint_digest = in_memory_generator_digest(G, scaler)
+        args._generation_model_identity_kind = "model_state"
+        args._generation_training_input_population = getattr(args, "_training_input_population", None)
+        args._generation_population_has_legacy_history = getattr(args, "_training_population_has_legacy_history", None)
         label_encoder = dataset.label_encoder  # Extract fitted label encoder from dataset for label decoding
         feature_cols = dataset.feature_cols  # Extract feature column names from dataset for DataFrame reconstruction
         if resolve_generation_source_label(args, feature_cols) != dataset.label_col:
             raise ValueError("Generation source label differs from the in-memory training dataset label")
+        if Path(args.out_file).exists() and not verify_data_augmentation_file(args, config):
+            print("[GENERATION] Existing verified augmented output already satisfies the requested quota")
+            return
 
         unique_labels, label_counts = np.unique(
             dataset.labels, return_counts=True
@@ -12247,6 +12698,10 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "compile",
                 "critic_execution",
                 "coalesce_critic_forwards",
+                "fidelity_batch_size",
+                "mmd_fidelity_weight",
+                "diversity_fidelity_weight",
+                "classification_fidelity_weight",
             ]:  # Training params
                 cli_style_overrides.setdefault("training", {})[key] = value
                 if key == "batch_size":  # If direct call sets batch size
@@ -12316,6 +12771,10 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "remove_zero_variance",
                 "critic_execution",
                 "coalesce_critic_forwards",
+                "fidelity_batch_size",
+                "mmd_fidelity_weight",
+                "diversity_fidelity_weight",
+                "classification_fidelity_weight",
             }
         )
         if "g_embed_dim" in kwargs:
@@ -12383,7 +12842,7 @@ def dispatch_wgangp_execution_mode(args, final_config: Dict) -> None:
                     "results_suffix", "_data_augmented"
                 )  # Read output filename suffix from config
                 output_filename = (  # Build output filename by appending suffix to input stem
-                    f"{csv_path_obj.stem}{results_suffix}{csv_path_obj.suffix}"
+                    f"{csv_path_obj.stem}{results_suffix}{fidelity_variant_suffix(final_config)}{csv_path_obj.suffix}"
                 )
                 if args.out_file == "generated.csv":  # Update default output path when still at default value
                     samples_dir = data_aug_dir / final_config.get("paths", {}).get(
@@ -12395,10 +12854,12 @@ def dispatch_wgangp_execution_mode(args, final_config: Dict) -> None:
                     args.out_file = str(
                         samples_dir / output_filename
                     )  # Assign resolved output file path to args for generation
+                    args._default_generation_output = True
                 checkpoint_dir = resolve_flow_checkpoint_directory(
                     data_aug_dir / final_config.get("paths", {}).get("checkpoint_subdir", "Checkpoints"),
                     csv_path_obj.stem,
                     fresh=bool(getattr(args, "from_scratch", False)),
+                    config=final_config,
                 )  # Discover only class-conditional generator checkpoints.
                 checkpoint_path = (
                     checkpoint_dir / f"{csv_path_obj.stem}_generator_epoch{args.epochs}.pt"
@@ -12678,7 +13139,8 @@ def setup_single_file_output_path(args: Any, config: Dict, csv_path_obj: Path, m
     :return: Path object for the canonical data augmentation output directory.
     """
 
-    if args.out_file == "generated.csv" and mode in [
+    args._default_generation_output = args.out_file == "generated.csv"
+    if args._default_generation_output and mode in [
         "gen",
         "both",
     ]:  # Update default output path when in generation or combined mode
@@ -12692,7 +13154,7 @@ def setup_single_file_output_path(args: Any, config: Dict, csv_path_obj: Path, m
             data_aug_dir, exist_ok=True
         )  # Ensure data augmentation directory exists before output path assignment
         output_filename = (  # Build output filename by appending suffix to input stem
-            f"{csv_path_obj.stem}{results_suffix}{csv_path_obj.suffix}"
+            f"{csv_path_obj.stem}{results_suffix}{fidelity_variant_suffix(config)}{csv_path_obj.suffix}"
         )
         samples_dir = data_aug_dir / config.get("paths", {}).get(
             "data_augmentation_sample_dir", "Samples"
@@ -12775,18 +13237,7 @@ def execute_generation_with_verification(args: Any, config: Dict) -> None:
     :return: None
     """
 
-    if getattr(args, "mode", None) == "gen":
-        generate(args, config)  # Load/restore checkpoint first, then verify the existing output inside the output lock.
-        return
-    if verify_data_augmentation_file(
-        args, config
-    ):  # Verify if generation is necessary according to existing output and configuration
-        generate(args, config)  # Execute synthetic sample generation when output is absent or insufficient
-    else:  # Skip generation when configured n_samples already satisfied by existing output
-        print(
-            f"{BackgroundColors.GREEN}Skipping generation: output file already satisfies configured"
-            f" n_samples.{Style.RESET_ALL}"
-        )  # Inform user that generation is skipped
+    generate(args, config)  # Compare against the loaded checkpoint under the existing output lock.
 
 
 def skip_both_mode_when_augmented_output_sufficient(
@@ -12889,6 +13340,8 @@ def skip_both_mode_when_augmented_output_sufficient(
             and unique_record.get("verified") is True
             and (existing_provenance.get("generation_selection") or {}).get("settings_sha256")
             == build_generation_selection_fingerprint(config)
+            and verify_population_binding(out_path, existing_provenance, source=csv_path_obj)
+            and population_meets_training_request(csv_path_obj, existing_provenance, args, config)
         )  # Reject outputs from another uniqueness or candidate selection policy.
     except (
         OSError,
@@ -12933,7 +13386,10 @@ def resolve_checkpoint_after_training(
         "checkpoint_subdir", "Checkpoints"
     )  # Read configured checkpoint subdirectory name
     checkpoint_dir = resolve_flow_checkpoint_directory(
-        data_aug_dir / checkpoint_subdir, checkpoint_prefix, fresh=bool(getattr(args, "from_scratch", False))
+        data_aug_dir / checkpoint_subdir,
+        checkpoint_prefix,
+        fresh=bool(getattr(args, "from_scratch", False)),
+        config=config,
     )  # Keep checkpoint discovery in the versioned preprocessing namespace.
     checkpoint_path = (
         checkpoint_dir / f"{checkpoint_prefix}_generator_epoch{args.epochs}.pt"
@@ -13087,17 +13543,7 @@ def run_both_mode_for_csv(args: Any, config: Dict, csv_path_obj: Path, data_aug_
         )  # Send in-memory fallback notification via Telegram
         if training_result is not None:  # Verify training returned generator artifacts successfully
             G, dataset, device = training_result  # Unpack trained generator, dataset, and device from training result
-            if verify_data_augmentation_file(
-                args, config
-            ):  # Verify if generation is necessary according to existing output and configuration
-                generate_from_in_memory_generator(
-                    args, config, G, dataset, device
-                )  # Generate synthetic samples using in-memory trained generator
-            else:  # Skip generation when configured n_samples already satisfied by existing output
-                print(
-                    f"{BackgroundColors.GREEN}Skipping generation: output file already satisfies configured"
-                    f" n_samples.{Style.RESET_ALL}"
-                )  # Inform user that generation is skipped
+            generate_from_in_memory_generator(args, config, G, dataset, device)
         else:  # Training failed to return artifacts; cannot generate without checkpoint or in-memory generator
             error_msg = (  # Build descriptive error message
                 f"[ERROR] Training did not return generator artifacts and no checkpoint exists for {csv_path_obj.name}"
@@ -13159,9 +13605,7 @@ def handle_single_file_mode(
     data_aug_dir = setup_single_file_output_path(
         args, config, csv_path_obj, mode, results_suffix
     )  # Configure output path and retrieve canonical data augmentation directory
-    results_csv_path = (
-        data_aug_dir / "data_augmentation_results.csv"
-    )  # Construct results CSV path inside data augmentation directory
+    results_csv_path = data_aug_dir / f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
     create_results_csv_if_absent(results_csv_path, results_cols)  # Write header to results CSV when file does not exist
     if skip_existing_augmented_output_in_missing_mode(
         args, csv_path_obj, getattr(args, "file_progress_prefix", "[1/1]")
@@ -13226,13 +13670,14 @@ def setup_per_file_output(args: Any, config: Dict, file: str, results_suffix: st
     )  # Construct data augmentation directory path relative to input file
     os.makedirs(data_aug_dir, exist_ok=True)  # Ensure data augmentation directory exists before output file creation
     output_filename = (  # Build output filename by appending suffix to input stem
-        f"{csv_path_obj.stem}{results_suffix}{csv_path_obj.suffix}"
+        f"{csv_path_obj.stem}{results_suffix}{fidelity_variant_suffix(config)}{csv_path_obj.suffix}"
     )
     samples_dir = data_aug_dir / config.get("paths", {}).get(
         "data_augmentation_sample_dir", "Samples"
     )  # Build augmented samples subdirectory path inside data augmentation directory
     os.makedirs(samples_dir, exist_ok=True)  # Ensure augmented samples subdirectory exists before output file creation
     args.out_file = str(samples_dir / output_filename)  # Assign computed output file path to args
+    args._default_generation_output = True
     args.csv_path = file  # Assign current CSV file path to args for train and generate functions
     # One namespace is reused for every source in batch mode: never carry a
     # previous file's sample counts, epoch duration, or metrics into this row.
@@ -13386,7 +13831,7 @@ def process_dataset_path(
         "data_augmentation_dir", "Data_Augmentation"
     )  # Read configured data augmentation base directory name
     data_aug_dir = Path(input_path) / data_aug_subdir  # Construct data augmentation directory path inside dataset root
-    per_dir_results_csv = data_aug_dir / "data_augmentation_results.csv"  # Build path for per-directory results CSV
+    per_dir_results_csv = data_aug_dir / f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
 
     create_results_csv_if_absent(
         per_dir_results_csv, results_cols
@@ -13610,7 +14055,9 @@ if __name__ == "__main__":
         except Exception:  # Ignore logger errors during cleanup
             pass  # Proceed with raising the interrupt
         raise  # Re-raise KeyboardInterrupt to allow upstream handling
-    except BaseException as e:  # Catch everything (including SystemExit) and report
+    except SystemExit:
+        raise  # Argument parser help and usage errors already emitted their own diagnostics.
+    except BaseException as e:
         try:  # Try to log and notify about the fatal error
             print(f"Fatal error: {e}")  # Print the exception message to terminal for logs
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message via Telegram

@@ -963,6 +963,9 @@ def build_feature_process_augmented_training_data(
             "train_metadata": train_metadata,
             "temp_dir": temp_dir,
             "synthetic_rows": synthetic_rows,
+            "synthetic_selection_sha256": (
+                _runtime.hashlib.sha256(_runtime.np.ascontiguousarray(selected_positions, dtype="<i8")).hexdigest()
+            ),
         }  # Return worker-owned combined training resources.
     except Exception:  # Remove partial worker-owned mappings before propagating failure.
         _runtime.cleanup_feature_process_directory(

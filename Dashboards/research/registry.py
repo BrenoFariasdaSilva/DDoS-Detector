@@ -28,6 +28,7 @@ from Dashboards.research.wgangp import wgangp_analyses
 from Dashboards.research.wgan_quality import quality_analyses
 from Dashboards.research.wgan_correlations import correlation_analyses
 from Dashboards.research.wgan_distribution import distribution_analyses
+from Dashboards.research.wgan_validation_utility import validation_utility_analyses
 from Dashboards.research.statistical import statistical_analyses
 from Dashboards.research.friedman import friedman_analyses
 from Dashboards.research.stacking import stacking_analyses
@@ -58,6 +59,7 @@ ANALYZERS: dict[str, tuple[Analyzer, ...]] = {
         quality_analyses,
         correlation_analyses,
         distribution_analyses,
+        validation_utility_analyses,
     ),
     "stacking": (
         stacking_analyses,
@@ -122,6 +124,13 @@ def analysis_providers(producer, frame=None, raw=None):
         preferred = ga_analyses
     elif producer == "pca" and isinstance(raw, dict) and "component_coefficients" in raw:
         preferred = loading_analyses
+    elif (
+        producer == "wgangp"
+        and isinstance(raw, dict)
+        and raw.get("evaluation_population") == "real_validation"
+        and isinstance(raw.get("classifiers"), dict)
+    ):
+        preferred = validation_utility_analyses
     if preferred in providers:
         return (
             preferred,

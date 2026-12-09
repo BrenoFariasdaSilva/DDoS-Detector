@@ -14,6 +14,10 @@ import gc
 import numpy as np
 import pandas as pd
 
+from utils.stacking.augmentation_selection import NESTED_SELECTION, allocate_policy_quotas
+from utils.stacking.nested_augmentation import candidate_class_counts, proportional_quotas
+from utils.stacking.nested_augmentation import select_nested_positions
+
 
 def find_data_augmentation_file(
     original_file_path,
@@ -436,7 +440,7 @@ def select_synthetic_training_indices(
     allocate_synthetic_class_quotas: Callable[..., Any],
     report_synthetic_class_allocation: Callable[..., Any],
 ) -> np.ndarray:
-    """Select deterministic synthetic row positions that preserve the original training class proportions.
+    """Select deterministic synthetic row positions according to the configured allocation policy.
 
     :param synthetic_labels: Encoded synthetic labels aligned with candidate rows, with -1 for unusable classes.
     :param original_train_labels: Encoded labels from the fixed original training partition.
@@ -447,12 +451,18 @@ def select_synthetic_training_indices(
     """
     if config is None:  # Use the established global configuration fallback.
         config = CONFIG  # Preserve configured deterministic seeds.
-    if ratio not in (0.25, 0.50, 0.75, 1.00):  # Restrict experiments to configured scientific ratios.
-        raise ValueError(f"Unsupported training augmentation ratio: {ratio}")  # Preserve unambiguous ratio identities.
+    selection = config.get("stacking", {}).get("augmentation_selection", "legacy")
+    if selection not in ("legacy", NESTED_SELECTION):
+        raise ValueError(f"Unknown synthetic augmentation selection: {selection!r}")
+    allowed_ratios = (0.25, 0.50, 0.75, 1.00) if selection == "legacy" else (0.05, 0.10, 0.15, 0.25, 0.50, 0.75, 1.00)
+    if ratio not in allowed_ratios:
+        raise ValueError(f"Unsupported training augmentation ratio for {selection}: {ratio}")
 
     original_labels = np.asarray(original_train_labels, dtype=np.int64).reshape(
         -1
     )  # Normalize fixed training labels without copying feature data.
+    if selection == NESTED_SELECTION and not len(original_labels):
+        raise ValueError("Training augmentation requires at least one real training observation")
     candidate_labels = np.asarray(synthetic_labels, dtype=np.int64).reshape(
         -1
     )  # Normalize synthetic labels without copying feature data.
@@ -463,25 +473,50 @@ def select_synthetic_training_indices(
     original_counts = {
         class_index: int(np.count_nonzero(original_labels == class_index)) for class_index in classes
     }  # Count fixed original training rows per class.
-    candidate_positions = {
-        class_index: np.flatnonzero(candidate_labels == class_index) for class_index in classes
-    }  # Locate synthetic candidates for each exact class.
-    available_counts = {
-        class_index: int(len(positions)) for class_index, positions in candidate_positions.items()
-    }  # Count usable synthetic rows per class.
-    quotas, effective_ratio = allocate_synthetic_class_quotas(
-        original_counts, available_counts, ratio
-    )  # Allocate proportional quotas within the available synthetic supply.
+    candidate_positions = {}
+    if selection == NESTED_SELECTION:
+        available_counts = candidate_class_counts(candidate_labels, classes)
+    else:
+        candidate_positions = {class_index: np.flatnonzero(candidate_labels == class_index) for class_index in classes}
+        available_counts = {class_index: len(positions) for class_index, positions in candidate_positions.items()}
+    allocation = config.get("stacking", {}).get("augmentation_allocation", {})
+    if not isinstance(allocation, dict):
+        raise ValueError("stacking.augmentation_allocation must be a mapping")
+    if allocation and allocation != {"policy": "proportional"}:
+        requested, quotas = allocate_policy_quotas(original_counts, available_counts, ratio, allocation, class_labels)
+        print(
+            f"[AUGMENTATION] Policy={allocation.get('policy', 'proportional')} | "
+            f"Budget={round(Fraction(str(ratio)) * len(original_labels))} | "
+            f"Requested={sum(requested.values())} | Selected={sum(quotas.values())}"
+        )
+        for index in classes:
+            label = class_labels[index] if class_labels is not None else index
+            print(
+                f"[AUGMENTATION] Class {label}: original={original_counts[index]} | "
+                f"requested={requested[index]} | available={available_counts[index]} | selected={quotas[index]}"
+            )
+        if not sum(quotas.values()):
+            raise ValueError(f"No synthetic rows meet the configured allocation at ratio {ratio}")
+    else:
+        if selection == NESTED_SELECTION:
+            quotas, effective_ratio = proportional_quotas(original_counts, available_counts, ratio)
+        else:
+            quotas, effective_ratio = allocate_synthetic_class_quotas(original_counts, available_counts, ratio)
+        requested_ratio = Fraction(str(ratio)) if selection == NESTED_SELECTION else Fraction(float(ratio))
+        if effective_ratio < requested_ratio:
+            report_synthetic_class_allocation(
+                original_counts, available_counts, quotas, ratio, effective_ratio, class_labels
+            )
+        if effective_ratio == 0:
+            raise ValueError(
+                f"No synthetic rows can be selected at ratio {ratio} without distorting the original class"
+                f" distribution: available={available_counts}"
+            )
 
-    if effective_ratio < Fraction(float(ratio)):  # Report every allocation that cannot meet the requested ratio.
-        report_synthetic_class_allocation(
-            original_counts, available_counts, quotas, ratio, effective_ratio, class_labels
-        )  # Disclose requested, available, selected, and combined distributions.
-    if effective_ratio == 0:  # Refuse a run that would contain no synthetic training rows.
-        raise ValueError(
-            f"No synthetic rows can be selected at ratio {ratio} without distorting the original class distribution:"
-            f" available={available_counts}"
-        )  # Surface the exact missing class supply.
+    if selection == NESTED_SELECTION:
+        if not sum(quotas.values()):
+            raise ValueError(f"No synthetic rows fit the rounded allocation at ratio {ratio}")
+        return select_nested_positions(candidate_labels, quotas, seed)
 
     selected_positions = []  # Retain only bounded per-class index vectors.
     for class_index in classes:  # Select every original training class independently.
@@ -651,8 +686,12 @@ def load_feature_process_ratio_frame_data(
     :return: Raw feature, raw label, and encoded label views plus owning DataFrame.
     """
     from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
+    from utils.stacking.synthetic_provenance import assert_synthetic_namespace, describe_synthetic_source
 
-    source_before = single_source_snapshot(process_payload["augmentation_file_paths"])
+    paths = process_payload["augmentation_file_paths"]
+    source_before = single_source_snapshot(paths)
+    synthetic_sources = [describe_synthetic_source(path) for path in paths]
+    assert_synthetic_namespace(process_payload["config"], observed=synthetic_sources)
     if (
         process_payload["execution_mode"] == "combined_files"
     ):  # Preserve combined-files augmented source assembly semantics
@@ -721,4 +760,7 @@ def load_feature_process_ratio_frame_data(
     frame_data["dashboard_source_observation"] = stable_source_observation(
         source_before, process_payload["augmentation_file_paths"]
     )
+    if synthetic_sources != [describe_synthetic_source(path) for path in paths]:
+        raise RuntimeError("Synthetic population changed during candidate materialization")
+    frame_data["synthetic_source_snapshot"] = synthetic_sources
     return frame_data  # Return the complete aligned synthetic candidate frame

@@ -9,7 +9,7 @@ from Dashboards.research.structured import scalar_fields
 
 
 def quality_analyses(frame, raw=None):
-    """Expose only explicit class flags, gate thresholds and recovery attempts."""
+    """Expose class flags, gate thresholds, distribution diagnostics, and recovery attempts."""
     if not isinstance(raw, dict):
         return []
     output = []
@@ -17,6 +17,9 @@ def quality_analyses(frame, raw=None):
     if isinstance(classes, list):
         flags: list[Any]
         flags, shifts, gates = [], [], []
+        marginal: list[dict[str, Any]]
+        joint: list[dict[str, Any]]
+        marginal, joint = [], []
         for row in classes:
             if not isinstance(row, dict) or "class" not in row:
                 continue
@@ -27,6 +30,18 @@ def quality_analyses(frame, raw=None):
             for feature in row.get("largest_standardized_mean_shifts", []):
                 if isinstance(feature, dict):
                     shifts.append({"class": label, **feature})
+            diagnostics = row.get("distribution_diagnostics")
+            if isinstance(diagnostics, dict) and diagnostics.get("schema_version") == 1:
+                features = diagnostics.get("features")
+                if isinstance(features, list):
+                    marginal.extend(
+                        {"class": label, **scalar_fields(feature)}
+                        for feature in features
+                        if isinstance(feature, dict) and "feature" in feature
+                    )
+                comparison = diagnostics.get("joint")
+                if isinstance(comparison, dict):
+                    joint.append({"class": label, **scalar_fields(comparison)})
             if {
                 "joint_correlation_absolute_difference_mean",
                 "effective_correlation_difference_limit",
@@ -64,6 +79,19 @@ def quality_analyses(frame, raw=None):
                     "measurement",
                 )
             )
+        if marginal:
+            output.append(Analysis("Class and feature distribution diagnostics", pd.DataFrame(marginal)))
+        if joint:
+            output.append(Analysis("Class diversity and joint distribution diagnostics", pd.DataFrame(joint)))
+    collisions = raw.get("exact_label_collisions")
+    if isinstance(collisions, dict) and isinstance(collisions.get("classes"), dict):
+        collision_rows = [
+            {"class": label, **scalar_fields(metrics)}
+            for label, metrics in collisions["classes"].items()
+            if isinstance(metrics, dict)
+        ]
+        if collision_rows:
+            output.append(Analysis("Exact cross-class feature collisions", pd.DataFrame(collision_rows)))
     recovery = raw.get("generation_quality_recovery", raw.get("recovery"))
     if isinstance(recovery, dict):
         for family in ("attempts", "repairs"):

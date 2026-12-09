@@ -410,6 +410,18 @@ stacking: # Stacking experiment settings
   dataset_file_format: "csv" # Supported formats: arff,csv,parquet,txt
   augmentation_file_format: "csv" # Supported formats: arff,csv,parquet,txt
   augmentation_ratios: [0.25, 0.50, 0.75, 1.00] # Augmented-to-original sample ratios for experiments
+  augmentation_selection: legacy # nested_v1 additionally accepts 0.05, 0.10, and 0.15
+  augmentation_allocation:
+    policy: proportional # Legacy proportional allocation with this policy alone
+    # Alternatives: uniform, minority_only, inverse_frequency, sqrt_inverse_frequency, target_count,
+    # validation_difficulty, synthetic_quality, difficulty_quality.
+    # Set limits explicitly for a bounded allocation, including with the proportional policy.
+    # max_synthetic_to_real: 1.0 # Maximum ratio per real training class; default for bounded allocations
+    # min_per_class: 0 # Prioritize this many rows per eligible class within budget and supply
+    # max_per_class: 10000 # Optional hard limit per eligible class
+    # target_count: 3000 # Target-count policy defaults to the largest original training class count
+    # validation_f1: {BENIGN: 0.9, Attack: 0.5} # F1 per original class from a real validation population
+    # synthetic_quality: {BENIGN: 0.7, Attack: 0.9} # Predeclared [0, 1] quality scores by original class
 
   top_n_features_heatmap: 15 # Number of top features to show in generated heatmaps and CSV exports (int)
   combined_files_evaluation: true # Default: combined files evaluation enabled. If false, runs separate_files single-file evaluation mode.
@@ -1036,6 +1048,11 @@ wgangp:
 training:
   epochs: 60 # Number of training epochs
   batch_size: 64 # Training batch size
+  fidelity_batch_size: 0 # Use 32 dedicated synthetic rows per class for guaranteed eligible fidelity objectives
+  fidelity_diagnostics: true # Capture exact activation counts and sample losses at log_interval
+  mmd_fidelity_weight: 0.0 # Optional class-conditional RBF MMD with dedicated batches
+  diversity_fidelity_weight: 0.0 # Optional class-conditional spread matching with dedicated batches
+  classification_fidelity_weight: 0.0 # Optional frozen encoded-space class consistency with dedicated batches
   critic_steps: 5 # Number of discriminator updates per generator update
   critic_execution: legacy # Experimental primary critic requires separate CUDA and quality validation
   coalesce_critic_forwards: false # Experimental: paired critic forwards; validate CUDA quality before enabling
@@ -1081,6 +1098,16 @@ generation:
   feature_dim: null # Feature dimensionality (null = auto-detect)
   small_class_threshold: 100 # Threshold for small class detection
   small_class_min_samples: 10 # Minimum samples for small classes
+  # selection_validation: # Requires an explicit separate --out_file
+  #   policy: hybrid_v2 # utility_v1, distribution_v1, diversity_v1, class_consistency_v1, or hybrid_v2
+  #   real_training: ./prepared_training.csv
+  #   real_validation: ./prepared_validation.csv
+  #   rows_per_class: 512
+  #   shortlist: 3
+
+quality:
+  preserve_source_precision: false # Fit/restore raw features as Float64 while keeping model tensors Float32
+  distribution_diagnostic_rows: 0 # Use 2–2048 rows per class for descriptive final-audit comparisons
 
 dataloader:
   gpu_source_cache_max_fraction: 0.60 # Exact source copies; reserve at least 3 GiB of free VRAM

@@ -30,6 +30,8 @@ def build_lstm_sequence_windows(
     minimum_group_length: Optional[int] = None,
     label_strategy: str = "final_timestep",
     mixed_label_window_policy: str = "keep",
+    *,
+    shuffle_history_seed: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """
     Convert one already-split partition into source-local chronological windows.
@@ -42,6 +44,7 @@ def build_lstm_sequence_windows(
     :param minimum_group_length: Minimum rows required per group; defaults to sequence_length.
     :param label_strategy: Supported strategy, final_timestep.
     :param mixed_label_window_policy: keep, drop, or reject.
+    :param shuffle_history_seed: Optional ablation seed that permutes only the history in each emitted window.
     :return: Tuple of sequence features, sequence labels, and generation metadata.
     """
 
@@ -66,6 +69,9 @@ def build_lstm_sequence_windows(
     min_group = int(minimum_group_length or seq_len)
     if seq_len < 2 or stride < 1 or min_group < seq_len:
         raise LSTMSequenceMetadataError("Invalid LSTM sequence length, stride, or minimum group length")
+    if shuffle_history_seed is not None and not 0 <= shuffle_history_seed < 2**32:
+        raise LSTMSequenceMetadataError("History shuffle seed must be an unsigned 32-bit integer")
+    rng = np.random.default_rng(shuffle_history_seed) if shuffle_history_seed is not None else None
 
     metadata = row_metadata.reset_index(drop=True).copy()
     metadata["partition_position"] = np.arange(len(metadata), dtype=np.int64)
@@ -93,6 +99,10 @@ def build_lstm_sequence_windows(
                     raise LSTMSequenceMetadataError("Mixed-label LSTM window encountered with reject policy")
                 if mixed_label_window_policy == "drop":
                     continue
+            if rng is not None:
+                shuffled = window_positions.copy()
+                rng.shuffle(shuffled[:-1])
+                window_positions = shuffled
             sequences.append(X[window_positions])
             sequence_labels.append(window_labels[-1])
 
@@ -112,4 +122,6 @@ def build_lstm_sequence_windows(
         "skipped_groups": int(skipped_groups),
         "generated_sequences": int(sequence_features.shape[0]),
     }
+    if shuffle_history_seed is not None:
+        generation_metadata["shuffle_history_seed"] = shuffle_history_seed
     return sequence_features, sequence_targets, generation_metadata
