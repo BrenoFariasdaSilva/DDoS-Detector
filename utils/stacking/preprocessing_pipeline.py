@@ -61,8 +61,8 @@ def preprocess_dataframe(
 
         _runtime.dataset_preprocessing.sanitize_columns(df, _runtime.sanitize_feature_names)
 
-        df.replace(
-            [_runtime.np.inf, -_runtime.np.inf], _runtime.np.nan, inplace=True
+        _runtime.dataset_preprocessing.replace_infinities(
+            df, infinity=_runtime.np.inf, nan=_runtime.np.nan, inplace=True
         )  # Replace infinite values with NaN in-place to avoid creating a copy
         df_clean = df.dropna()  # Drop rows containing NaN values into a new dataframe
         del df  # Release original dataframe reference to free memory after cleaning

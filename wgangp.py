@@ -220,6 +220,7 @@ from utils.wgangp_generation_resume import (
     locked_generation,
 )
 from utils.atomic_file import atomic_write
+from utils.dataset_preprocessing import replace_infinities
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
@@ -3548,7 +3549,7 @@ def preprocess_dataframe(df, label_col, remove_zero_variance=None, config: Optio
 
         df_numeric = df[numeric_cols].copy()  # Select numeric features
 
-        df_numeric = df_numeric.replace([np.inf, -np.inf], np.nan)  # Replace inf with NaN
+        df_numeric = replace_infinities(df_numeric, infinity=np.inf, nan=np.nan)
         valid_mask = ~df_numeric.isna().any(axis=1)  # Mask for rows without NaN
 
         # Exclude physically invalid source records before quantile fitting; do not teach the GAN corrupt flows.
