@@ -2,6 +2,7 @@
 
 import json
 import os
+from typing import Any
 
 import pytest
 
@@ -42,7 +43,7 @@ def test_augmented_results_are_namespaced_without_mutating_the_historical_root(t
     original.write_text("x,Label\n1,a\n", encoding="utf-8")
     synthetic = tmp_path / "synthetic.csv"
     synthetic.write_text("x,Label\n2,a\n", encoding="utf-8")
-    config = {"stacking": {"results_dir": "Stacking"}, "evaluation": {"random_state": 42}}
+    config: dict[str, Any] = {"stacking": {"results_dir": "Stacking"}, "evaluation": {"random_state": 42}}
 
     def namespace(settings):
         return version_augmented_results(

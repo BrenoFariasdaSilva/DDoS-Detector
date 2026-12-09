@@ -86,7 +86,7 @@ def run_budgeted_study(
     state_path = workspace / "evidence.json"
     deadline = monotonic() + max_seconds
     with FileLock(str(workspace / ".study.lock"), timeout=max_seconds):
-        state = (
+        state: dict[str, Any] = (
             json.loads(state_path.read_text(encoding="utf-8"))
             if state_path.exists()
             else {"identity": identity, "study": study, "evidence": {}}

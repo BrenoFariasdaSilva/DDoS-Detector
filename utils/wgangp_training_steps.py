@@ -5,6 +5,7 @@ call time. This module does not import the entry point or own its state.
 """
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -456,12 +457,12 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
             )
         else:
             bounded_rows = class_rows[class_id][:MMD_BATCH_LIMIT]
-            objective_loss = {
+            objective_losses: dict[str, Callable[..., Any]] = {
                 "mmd": multivariate_mmd_loss,
                 "diversity": collapsed_spread_loss,
                 "classification": class_consistency_loss,
-            }[objective]
-            value = objective_loss(fake_x[bounded_rows], targets[class_id])
+            }
+            value = objective_losses[objective](fake_x[bounded_rows], targets[class_id])
             if diagnostics is not None:
                 diagnostics.observe(objective, len(bounded_rows), value)
         loss = loss + weight * value
