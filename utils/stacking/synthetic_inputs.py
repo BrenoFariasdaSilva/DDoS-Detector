@@ -686,8 +686,11 @@ def load_feature_process_ratio_frame_data(
     :return: Raw feature, raw label, and encoded label views plus owning DataFrame.
     """
     from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
+    from utils.stacking.synthetic_provenance import describe_synthetic_source
 
-    source_before = single_source_snapshot(process_payload["augmentation_file_paths"])
+    paths = process_payload["augmentation_file_paths"]
+    source_before = single_source_snapshot(paths)
+    synthetic_sources = [describe_synthetic_source(path) for path in paths]
     if (
         process_payload["execution_mode"] == "combined_files"
     ):  # Preserve combined-files augmented source assembly semantics
@@ -756,4 +759,7 @@ def load_feature_process_ratio_frame_data(
     frame_data["dashboard_source_observation"] = stable_source_observation(
         source_before, process_payload["augmentation_file_paths"]
     )
+    if synthetic_sources != [describe_synthetic_source(path) for path in paths]:
+        raise RuntimeError("Synthetic population changed during candidate materialization")
+    frame_data["synthetic_source_snapshot"] = synthetic_sources
     return frame_data  # Return the complete aligned synthetic candidate frame

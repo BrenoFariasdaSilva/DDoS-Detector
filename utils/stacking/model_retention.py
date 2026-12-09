@@ -163,6 +163,9 @@ def validate_retirement_context(
                     raise ValueError("unsupported synthetic population identity")
                 context["synthetic_identity_version"] = metadata["synthetic_identity_version"]
                 context["augmentation_policy"] = metadata["augmentation_policy"]
+                for key in ("synthetic_selection_sha256", "synthetic_rows"):
+                    if key in metadata:
+                        context[key] = metadata[key]
             if (
                 context["experiment_mode"] != mode
                 or context["augmentation_ratio"] != ratio

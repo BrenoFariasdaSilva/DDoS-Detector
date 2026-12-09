@@ -1601,6 +1601,7 @@ def load_shared_feature_process_ratio_data(
                 "row_orders": order_descriptor,
             }  # Publish the complete synthetic population and provenance descriptor
             descriptor["dashboard_source_observation"] = frame_data.get("dashboard_source_observation")
+            descriptor["synthetic_source_snapshot"] = frame_data.get("synthetic_source_snapshot")
             _runtime.write_stacking_pca_artifact_atomically(
                 descriptor, descriptor_path, "json"
             )  # Publish metadata only after both complete backing files are durable
@@ -1622,6 +1623,7 @@ def load_shared_feature_process_ratio_data(
             "row_orders": order_shared,
             "shared": True,
             "dashboard_source_observation": descriptor.get("dashboard_source_observation"),
+            "synthetic_source_snapshot": descriptor.get("synthetic_source_snapshot"),
         }  # Return only the current ratio's shared mappings
     except BaseException:  # Release opened shared mappings when publication or reopening fails
         _runtime.close_feature_source_memmap(

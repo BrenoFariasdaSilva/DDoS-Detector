@@ -2857,8 +2857,13 @@ def evaluate_feature_process_augmented_training_task(
             f" TrainAugmented@{int(float(task['augmentation_ratio']) * 100)}%"
         )
         artifact_context = _runtime.build_feature_process_artifact_context(
-            task, process_payload, active_model
-        )  # Require exact split, source, model, and ratio provenance.
+            task,
+            dict(process_payload, synthetic_source_snapshot=ratio_data.get("synthetic_source_snapshot")),
+            active_model,
+        )  # Identify materialized candidate rows even if the input files were subsequently replaced.
+        if "synthetic_selection_sha256" in training_data:
+            artifact_context["synthetic_selection_sha256"] = training_data["synthetic_selection_sha256"]
+            artifact_context["synthetic_rows"] = training_data["synthetic_rows"]
         dataset_name = (
             _runtime.build_filename_safe_dataset_identity(
                 _runtime.resolve_canonical_dataset_identity(str(process_payload["file"]), True)
