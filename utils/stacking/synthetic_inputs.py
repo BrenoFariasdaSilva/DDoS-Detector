@@ -14,6 +14,8 @@ import gc
 import numpy as np
 import pandas as pd
 
+from utils.stacking.augmentation_selection import allocate_policy_quotas
+
 
 def find_data_augmentation_file(
     original_file_path,
@@ -436,7 +438,7 @@ def select_synthetic_training_indices(
     allocate_synthetic_class_quotas: Callable[..., Any],
     report_synthetic_class_allocation: Callable[..., Any],
 ) -> np.ndarray:
-    """Select deterministic synthetic row positions that preserve the original training class proportions.
+    """Select deterministic synthetic row positions according to the configured allocation policy.
 
     :param synthetic_labels: Encoded synthetic labels aligned with candidate rows, with -1 for unusable classes.
     :param original_train_labels: Encoded labels from the fixed original training partition.
@@ -469,19 +471,35 @@ def select_synthetic_training_indices(
     available_counts = {
         class_index: int(len(positions)) for class_index, positions in candidate_positions.items()
     }  # Count usable synthetic rows per class.
-    quotas, effective_ratio = allocate_synthetic_class_quotas(
-        original_counts, available_counts, ratio
-    )  # Allocate proportional quotas within the available synthetic supply.
-
-    if effective_ratio < Fraction(float(ratio)):  # Report every allocation that cannot meet the requested ratio.
-        report_synthetic_class_allocation(
-            original_counts, available_counts, quotas, ratio, effective_ratio, class_labels
-        )  # Disclose requested, available, selected, and combined distributions.
-    if effective_ratio == 0:  # Refuse a run that would contain no synthetic training rows.
-        raise ValueError(
-            f"No synthetic rows can be selected at ratio {ratio} without distorting the original class distribution:"
-            f" available={available_counts}"
-        )  # Surface the exact missing class supply.
+    allocation = config.get("stacking", {}).get("augmentation_allocation", {})
+    if not isinstance(allocation, dict):
+        raise ValueError("stacking.augmentation_allocation must be a mapping")
+    if allocation and allocation != {"policy": "proportional"}:
+        requested, quotas = allocate_policy_quotas(original_counts, available_counts, ratio, allocation, class_labels)
+        print(
+            f"[AUGMENTATION] Policy={allocation.get('policy', 'proportional')} | "
+            f"Budget={round(Fraction(str(ratio)) * len(original_labels))} | "
+            f"Requested={sum(requested.values())} | Selected={sum(quotas.values())}"
+        )
+        for index in classes:
+            label = class_labels[index] if class_labels is not None else index
+            print(
+                f"[AUGMENTATION] Class {label}: original={original_counts[index]} | "
+                f"requested={requested[index]} | available={available_counts[index]} | selected={quotas[index]}"
+            )
+        if not sum(quotas.values()):
+            raise ValueError(f"No synthetic rows meet the configured allocation at ratio {ratio}")
+    else:
+        quotas, effective_ratio = allocate_synthetic_class_quotas(original_counts, available_counts, ratio)
+        if effective_ratio < Fraction(float(ratio)):
+            report_synthetic_class_allocation(
+                original_counts, available_counts, quotas, ratio, effective_ratio, class_labels
+            )
+        if effective_ratio == 0:
+            raise ValueError(
+                f"No synthetic rows can be selected at ratio {ratio} without distorting the original class"
+                f" distribution: available={available_counts}"
+            )
 
     selected_positions = []  # Retain only bounded per-class index vectors.
     for class_index in classes:  # Select every original training class independently.

@@ -410,6 +410,17 @@ stacking: # Stacking experiment settings
   dataset_file_format: "csv" # Supported formats: arff,csv,parquet,txt
   augmentation_file_format: "csv" # Supported formats: arff,csv,parquet,txt
   augmentation_ratios: [0.25, 0.50, 0.75, 1.00] # Augmented-to-original sample ratios for experiments
+  augmentation_allocation:
+    policy: proportional # Legacy proportional allocation with this policy alone
+    # Alternatives: uniform, minority_only, inverse_frequency, sqrt_inverse_frequency, target_count,
+    # validation_difficulty, synthetic_quality, difficulty_quality.
+    # Set limits explicitly for a bounded allocation, including with the proportional policy.
+    # max_synthetic_to_real: 1.0 # Maximum ratio per real training class; default for bounded allocations
+    # min_per_class: 0 # Prioritize this many rows per eligible class within budget and supply
+    # max_per_class: 10000 # Optional hard limit per eligible class
+    # target_count: 3000 # Target-count policy defaults to the largest original training class count
+    # validation_f1: {BENIGN: 0.9, Attack: 0.5} # F1 per original class from a real validation population
+    # synthetic_quality: {BENIGN: 0.7, Attack: 0.9} # Predeclared [0, 1] quality scores by original class
 
   top_n_features_heatmap: 15 # Number of top features to show in generated heatmaps and CSV exports (int)
   combined_files_evaluation: true # Default: combined files evaluation enabled. If false, runs separate_files single-file evaluation mode.
