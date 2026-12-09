@@ -3188,7 +3188,7 @@ def assess_generated_flow_quality(
         "rejected_classes": rejecting_classes,
         "classes": reports,
     }  # Version the expanded diagnostics and preserve strict acceptance decisions.
-    if collision_synthetic:
+    if len(collision_synthetic) > 1:
         result["exact_label_collisions"] = exact_label_collision_report(collision_real, collision_synthetic)
     if persist_report:  # Leave the final quality report untouched during failed or intermediate probes.
         with report_path.open("w", encoding="utf-8") as stream:  # Persist the exact existing report format.
