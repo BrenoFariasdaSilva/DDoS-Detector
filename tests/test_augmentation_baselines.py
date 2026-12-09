@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
 
 from utils.augmentation_baselines import (
     evaluate_augmentation_baselines,
@@ -83,4 +84,44 @@ def test_oversampling_rejects_unknown_class_and_oversized_budget(populations):
             {"minority": 5},
             estimators={"logistic": LogisticRegression()},
             max_training_rows=10,
+        )
+
+
+def test_class_weighting_changes_fit_without_adding_training_rows(populations):
+    real_training, real_validation = populations
+    report = evaluate_augmentation_baselines(
+        real_training,
+        real_validation,
+        {"minority": 2},
+        estimators={"logistic": LogisticRegression()},
+        class_weighted=True,
+    )
+    original = report["arms"]["original_only"]
+    weighted = report["arms"]["class_weighted"]
+    assert weighted["training_intervention"] == "class_weighting"
+    assert weighted["augmented_rows"] == 0
+    assert weighted["augmentation_seconds"] == 0
+    assert (
+        weighted["classifiers"]["logistic"]["training_per_class"]
+        == original["classifiers"]["logistic"]["training_per_class"]
+    )
+    assert weighted["classifiers"]["logistic"]["weighted_f1"] != original["classifiers"]["logistic"]["weighted_f1"]
+
+
+@pytest.mark.parametrize(
+    ("estimator", "error"),
+    [
+        (LogisticRegression(class_weight="balanced"), "requires an unweighted reference"),
+        (KNeighborsClassifier(n_neighbors=1), "does not support sample_weight"),
+    ],
+)
+def test_weighted_baseline_rejects_double_weighting_and_unsupported_models(populations, estimator, error):
+    real_training, real_validation = populations
+    with pytest.raises(ValueError, match=error):
+        evaluate_augmentation_baselines(
+            real_training,
+            real_validation,
+            {"minority": 2},
+            estimators={"model": estimator},
+            class_weighted=True,
         )

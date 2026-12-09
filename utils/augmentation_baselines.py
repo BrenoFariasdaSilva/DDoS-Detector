@@ -5,6 +5,7 @@ from time import perf_counter
 from typing import Any
 
 import numpy as np
+from sklearn.utils.class_weight import compute_sample_weight
 
 from utils.synthetic_utility import LabeledPopulation, evaluate_classifier_validation
 
@@ -63,6 +64,7 @@ def evaluate_augmentation_baselines(
     *,
     estimators: Mapping[str, Any],
     generators: Mapping[str, BaselineGenerator] | None = None,
+    class_weighted: bool = False,
     seed: int = 42,
     workers: int = 1,
     max_training_rows: int = 100_000,
@@ -72,10 +74,21 @@ def evaluate_augmentation_baselines(
     counts = _validate_quotas(labels, quotas)
     if len(labels) + sum(counts.values()) > max_training_rows:
         raise ValueError("The real training and requested augmentation rows exceed max_training_rows")
-    if generators and ({"original_only", "random_oversampling"} & generators.keys()):
+    if generators and ({"original_only", "random_oversampling", "class_weighted"} & generators.keys()):
         raise ValueError("Augmentation generators cannot replace the built-in benchmark arms")
     if not estimators:
         raise ValueError("Specify at least one classifier for the augmentation comparison")
+    if class_weighted:
+        for name, model in estimators.items():
+            if any(
+                value not in (None, "none")
+                for key, value in model.get_params().items()
+                if key.rsplit("__", 1)[-1] == "class_weight"
+            ):
+                raise ValueError(f"Class weighting requires an unweighted reference estimator for {name!r}")
+        weights = compute_sample_weight("balanced", labels)
+    else:
+        weights = None
     classes = np.unique(labels)
     report: dict[str, Any] = {
         "schema_version": 1,
@@ -85,6 +98,8 @@ def evaluate_augmentation_baselines(
         "arms": {},
     }
     arms: dict[str, BaselineGenerator | None] = {"original_only": None, "random_oversampling": random_oversampling}
+    if class_weighted:
+        arms["class_weighted"] = None
     arms.update(generators or {})
     for arm, generate in arms.items():
         added_rows, augmentation_seconds = 0, 0.0
@@ -105,13 +120,22 @@ def evaluate_augmentation_baselines(
         started = perf_counter()
         metrics = {
             name: evaluate_classifier_validation(
-                model, training, real_validation, classes=classes, seed=seed, workers=workers
+                model,
+                training,
+                real_validation,
+                classes=classes,
+                seed=seed,
+                workers=workers,
+                sample_weight=weights if arm == "class_weighted" else None,
             )
             for name, model in estimators.items()
         }
         report["arms"][arm] = {
             "real_training_rows": len(labels),
             "augmented_rows": added_rows,
+            "training_intervention": (
+                "class_weighting" if arm == "class_weighted" else "row_augmentation" if generate else "none"
+            ),
             "validation_rows": len(real_validation.y),
             "augmentation_seconds": augmentation_seconds,
             "training_and_evaluation_seconds": perf_counter() - started,

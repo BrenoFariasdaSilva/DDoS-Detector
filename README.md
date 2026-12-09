@@ -474,6 +474,29 @@ synthetic-quality, and combined difficulty and quality policies. Limits on the s
 candidate rows can reduce the actual budget, which is reported by class. Difficulty scores must come from real
 validation observations. Fix the input scores across the ratio grid when testing nested subsets.
 
+For bounded validation benchmarks in Python, `utils.augmentation_baselines.evaluate_augmentation_baselines`
+compares original-only training, random oversampling, and supplied generation controls at fixed class quotas.
+Use `synthetic_population_control` to compare prevalidated WGAN-GP samples from different model versions
+against these controls without changing the Stacking partitions.
+
+Pass `class_weighted=True` to add inverse-frequency sample weighting on the original training rows for reference
+classifiers that accept sample weights. The report identifies this arm separately and records zero augmented rows.
+
+Optional controls use `utils.interpolation_baselines.make_smote_control` for SMOTE or SMOTENC and
+`utils.generative_baselines.make_tabular_generator_control` for class-wise CTGAN or TVAE. Pass these factories'
+outputs in the benchmark's `generators` mapping. Use a separate experiment environment with the optional
+backends tested here, `imbalanced-learn==0.14.0` and `ctgan==0.13.0`. Interpolation requires an explicit feature
+schema. Declare only interpolation-safe continuous columns and mark discretely encoded columns as categorical.
+Both factories require a domain validator that returns a boolean per added training row. The benchmark requires
+all arms to meet the same selected class quotas. [SMOTENC API](https://imbalanced-learn.org/stable/references/generated/imblearn.over_sampling.SMOTENC.html)
+[CTGAN package](https://pypi.org/project/ctgan/0.13.0/).
+
+For repeated comparisons, pass the benchmark reports to `utils.augmentation_ablation.summarize_paired_ablations`
+as `AblationRun(ratio, source_unit, report)` objects. Use the same source unit for different seeds or repeated
+partitions from the same source. Use distinct source units only for independently collected populations.
+The summary reports deltas paired to the 0% arm and averages repeats within each source unit. Bootstrap
+intervals and Holm-adjusted paired tests require at least five eligible source units.
+
 ### Automatic OOM recovery
 
 Direct runs of `main.py`, `dataset_converter.py`, `dataset_descriptor.py`, `genetic_algorithm.py`, `hyperparameters_optimization.py`, `extratrees.py`, `pca.py`, `rfe.py`, and `wgangp.py` use a lightweight parent process on POSIX systems. It retries only a typed Python/PyTorch allocation failure or a SIGKILL with fresh Linux cgroup OOM evidence; ordinary failures and user cancellation do not retry. `stacking.py` retains its worker-level OOM skip and restart rules through the shared recovery helpers. Windows runs directly because the supervisor requires POSIX process-group cleanup; on systems without cgroup v2 evidence, a bare SIGKILL cannot be classified as OOM.
