@@ -223,7 +223,12 @@ from utils.wgangp_generation_resume import (
 from utils.atomic_file import atomic_write
 from utils.dataset_preprocessing import replace_infinities
 from utils.wgangp_training_identity import describe_training_population, source_revision, stable_source_digest
-from utils.wgangp_training_objectives import MMDReference, fit_class_mmd_references
+from utils.wgangp_training_objectives import (
+    ClassConsistencyReference,
+    MMDReference,
+    fit_class_consistency_references,
+    fit_class_mmd_references,
+)
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
@@ -2095,8 +2100,9 @@ def resolve_fidelity_batch_size(config: Dict) -> int:
     return size
 
 
-OPTIONAL_GENERATOR_OBJECTIVES = ("mmd", "diversity")
+OPTIONAL_GENERATOR_OBJECTIVES = ("mmd", "diversity", "classification")
 MMD_REFERENCES: dict[int, MMDReference] = {}
+CLASS_CONSISTENCY_REFERENCES: dict[int, ClassConsistencyReference] = {}
 
 
 def resolve_optional_generator_weights(config: Dict) -> dict[str, float]:
@@ -3241,6 +3247,7 @@ def build_default_training_and_model_config() -> Dict:
             "fidelity_diagnostics": True,  # Record objective activation, sampled losses and optimizer updates by epoch.
             "mmd_fidelity_weight": 0.0,  # Optional class-conditional multi-kernel distribution matching.
             "diversity_fidelity_weight": 0.0,
+            "classification_fidelity_weight": 0.0,
             "save_every": 5,  # Save checkpoints every N epochs
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
@@ -4094,6 +4101,7 @@ def apply_training_and_model_cli_overrides(args, overrides: Dict) -> None:
         "fidelity_batch_size",
         "mmd_fidelity_weight",
         "diversity_fidelity_weight",
+        "classification_fidelity_weight",
     ):
         value = getattr(args, key, None)
         if value is not None:
@@ -4256,6 +4264,7 @@ def args_to_config_overrides(args):
             "fidelity_batch_size",
             "mmd_fidelity_weight",
             "diversity_fidelity_weight",
+            "classification_fidelity_weight",
         ):
             if getattr(args, key, None) is not None:
                 explicit.append(key)
@@ -6555,6 +6564,12 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     MMD_REFERENCES = (
         fit_class_mmd_references(dataset.X, class_sampler.class_indexes, args.seed, device)
         if any(args._optional_generator_weights.get(f"{name}_fidelity_weight") for name in ("mmd", "diversity"))
+        else {}
+    )
+    global CLASS_CONSISTENCY_REFERENCES
+    CLASS_CONSISTENCY_REFERENCES = (
+        fit_class_consistency_references(dataset.X, class_sampler.class_indexes, args.seed, device)
+        if args._optional_generator_weights.get("classification_fidelity_weight")
         else {}
     )
     class_minimum = int(args.batch_size) // len(class_sampler.class_ids)
@@ -12527,6 +12542,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "fidelity_batch_size",
                 "mmd_fidelity_weight",
                 "diversity_fidelity_weight",
+                "classification_fidelity_weight",
             ]:  # Training params
                 cli_style_overrides.setdefault("training", {})[key] = value
                 if key == "batch_size":  # If direct call sets batch size
@@ -12599,6 +12615,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "fidelity_batch_size",
                 "mmd_fidelity_weight",
                 "diversity_fidelity_weight",
+                "classification_fidelity_weight",
             }
         )
         if "g_embed_dim" in kwargs:

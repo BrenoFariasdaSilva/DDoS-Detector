@@ -11,7 +11,9 @@ import torch
 import wgangp as wg
 from utils.wgangp_training_objectives import (
     MMD_BATCH_LIMIT,
+    class_consistency_loss,
     collapsed_spread_loss,
+    fit_class_consistency_references,
     fit_class_mmd_references,
     fit_mmd_reference,
     multivariate_mmd_loss,
@@ -115,3 +117,31 @@ def test_diversity_penalizes_collapsed_spread_without_rewarding_outliers():
     gradient = collapsed.grad
     assert gradient is not None and torch.isfinite(gradient).all()
     assert gradient.norm() > 0
+
+
+def test_classification_weight_uses_a_frozen_real_reference_and_reaches_generator(monkeypatch):
+    device = torch.device("cpu")
+    features = torch.cat((torch.linspace(-3, -2, 16), torch.linspace(2, 3, 16))).reshape(-1, 1)
+    references = fit_class_consistency_references(features, {0: np.arange(16), 1: np.arange(16, 32)}, 42, device)
+    assert set(references) == {0, 1}
+    assert class_consistency_loss(features[:16], references[0]) < class_consistency_loss(features[16:], references[0])
+    monkeypatch.setattr(wg, "CLASS_CONSISTENCY_REFERENCES", references)
+    generator = wg.Generator(3, 1, 2, hidden_dims=[8], n_resblocks=0)
+    args = SimpleNamespace(latent_dim=3, _mixed_numeric_feature_count=1)
+    config = {
+        "training": {
+            "fidelity_batch_size": 32,
+            "classification_fidelity_weight": 0.5,
+            "moment_fidelity_weight": 0,
+            "correlation_fidelity_weight": 0,
+            "quantile_fidelity_weight": 0,
+        }
+    }
+    diagnostics = FidelityStepDiagnostics(sample_losses=True)
+    loss = dedicated_fidelity_loss(generator, device, args, config, 0, None, _runtime=wg, diagnostics=diagnostics)
+    loss.backward()
+    gradient = generator.embed.weight.grad
+    assert gradient is not None and torch.isfinite(gradient).all() and gradient.abs().sum() > 0
+    assert diagnostics.rows == {"classification": 32}
+    for reference in references.values():
+        assert not reference.coefficients.requires_grad and reference.coefficients.grad is None

@@ -8,7 +8,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from utils.wgangp_training_objectives import MMD_BATCH_LIMIT, collapsed_spread_loss, multivariate_mmd_loss
+from utils.wgangp_training_objectives import (
+    MMD_BATCH_LIMIT,
+    class_consistency_loss,
+    collapsed_spread_loss,
+    multivariate_mmd_loss,
+)
 
 
 @dataclass
@@ -345,6 +350,12 @@ def fidelity_objective_specs(args, config, *, _runtime):
         result["mmd"] = (optional["mmd_fidelity_weight"], 8, _runtime.MMD_REFERENCES)
     if "diversity_fidelity_weight" in optional:
         result["diversity"] = (optional["diversity_fidelity_weight"], 8, _runtime.MMD_REFERENCES)
+    if "classification_fidelity_weight" in optional:
+        result["classification"] = (
+            optional["classification_fidelity_weight"],
+            8,
+            _runtime.CLASS_CONSISTENCY_REFERENCES,
+        )
     return result
 
 
@@ -445,7 +456,11 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
             )
         else:
             bounded_rows = class_rows[class_id][:MMD_BATCH_LIMIT]
-            objective_loss = multivariate_mmd_loss if objective == "mmd" else collapsed_spread_loss
+            objective_loss = {
+                "mmd": multivariate_mmd_loss,
+                "diversity": collapsed_spread_loss,
+                "classification": class_consistency_loss,
+            }[objective]
             value = objective_loss(fake_x[bounded_rows], targets[class_id])
             if diagnostics is not None:
                 diagnostics.observe(objective, len(bounded_rows), value)

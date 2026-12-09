@@ -4,8 +4,61 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
+from sklearn.linear_model import LogisticRegression
+from sklearn.preprocessing import StandardScaler
+from threadpoolctl import threadpool_limits
 
 MMD_BATCH_LIMIT = 128
+
+
+@dataclass(frozen=True)
+class ClassConsistencyReference:
+    """Immutable fitted linear head and standardized encoded-feature coordinates."""
+
+    coefficients: torch.Tensor
+    intercept: torch.Tensor
+    center: torch.Tensor
+    scale: torch.Tensor
+    class_position: int
+
+
+def fit_class_consistency_references(
+    features: torch.Tensor, class_indexes: dict[int, np.ndarray], seed: int, device: torch.device
+) -> dict[int, ClassConsistencyReference]:
+    """Fit on bounded distinct real encoded observations with balanced class weights."""
+    rng = np.random.default_rng(seed + 157)
+    supported = {label: rows for label, rows in sorted(class_indexes.items()) if len(rows) >= 8}
+    if len(supported) < 2:
+        return {}
+    indexes = [rng.choice(rows, size=min(512, len(rows)), replace=False) for rows in supported.values()]
+    selected = features[np.concatenate(indexes)].numpy()
+    labels = np.repeat(np.array(list(supported)), [len(rows) for rows in indexes])
+    model = LogisticRegression(class_weight="balanced", random_state=seed, max_iter=1000)
+    with threadpool_limits(limits=1):
+        scaler = StandardScaler().fit(selected)
+        model.fit(scaler.transform(selected), labels)
+
+    def frozen(values) -> torch.Tensor:
+        return torch.as_tensor(values, device=device, dtype=torch.float32)
+
+    coefficients = frozen(model.coef_)
+    intercept = frozen(model.intercept_)
+    if len(supported) == 2:
+        coefficients = torch.cat((torch.zeros_like(coefficients), coefficients))
+        intercept = torch.cat((torch.zeros_like(intercept), intercept))
+    center, scale = frozen(scaler.mean_), frozen(scaler.scale_)
+    return {
+        int(label): ClassConsistencyReference(coefficients, intercept, center, scale, position)
+        for position, label in enumerate(model.classes_)
+    }
+
+
+def class_consistency_loss(fake: torch.Tensor, reference: ClassConsistencyReference) -> torch.Tensor:
+    """Differentiate through generated encoded inputs while the fitted head is frozen."""
+    logits = torch.nn.functional.linear(
+        (fake.float() - reference.center) / reference.scale, reference.coefficients, reference.intercept
+    )
+    return -torch.log_softmax(logits, dim=1)[:, reference.class_position].mean()
 
 
 @dataclass(frozen=True)
