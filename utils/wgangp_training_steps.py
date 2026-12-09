@@ -8,6 +8,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
+from utils.wgangp_training_objectives import MMD_BATCH_LIMIT, multivariate_mmd_loss
+
 
 @dataclass
 class FidelityStepDiagnostics:
@@ -338,6 +340,9 @@ def fidelity_objective_specs(args, config, *, _runtime):
         if not _runtime.np.isfinite(weight) or weight < 0:
             raise ValueError(f"{key} must be finite and nonnegative")
         result[objective] = (weight, minimum, references)
+    optional = _runtime.resolve_optional_generator_weights(config or {})
+    if "mmd_fidelity_weight" in optional:
+        result["mmd"] = (optional["mmd_fidelity_weight"], 8, _runtime.MMD_REFERENCES)
     return result
 
 
@@ -425,7 +430,7 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
             value = _runtime.class_reference_correlation_loss(
                 fake_x, labels, targets, class_rows=class_rows, reference_cache=reference_cache, diagnostics=diagnostics
             )
-        else:
+        elif objective == "quantile":
             value = _runtime.class_reference_numeric_quantile_loss(
                 fake_x,
                 labels,
@@ -436,6 +441,11 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
                 reference_cache=reference_cache,
                 diagnostics=diagnostics,
             )
+        else:
+            mmd_rows = class_rows[class_id][:MMD_BATCH_LIMIT]
+            value = multivariate_mmd_loss(fake_x[mmd_rows], targets[class_id])
+            if diagnostics is not None:
+                diagnostics.observe("mmd", len(mmd_rows), value)
         loss = loss + weight * value
     return loss
 
@@ -596,6 +606,7 @@ def execute_generator_training_step(
             G, device, args, config, step, reference_cache, _runtime=_runtime, diagnostics=diagnostics
         )
     else:
+        _runtime.resolve_optional_generator_weights(config or {})  # Require a dedicated batch for optional objectives.
         g_loss = minibatch_generator_loss(
             g_loss,
             fake_x,

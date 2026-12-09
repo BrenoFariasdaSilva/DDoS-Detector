@@ -1,0 +1,62 @@
+"""Optional differentiable generator losses in the fitted flow encoding."""
+
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+MMD_BATCH_LIMIT = 128
+
+
+@dataclass(frozen=True)
+class MMDReference:
+    """Fixed class reservoir and RBF kernel statistics in standardized coordinates."""
+
+    values: torch.Tensor
+    center: torch.Tensor
+    scale: torch.Tensor
+    bandwidth: torch.Tensor
+    within: torch.Tensor
+
+
+def _mean_rbf(distances: torch.Tensor, bandwidth: torch.Tensor) -> torch.Tensor:
+    squared = distances.square()
+    kernels = [torch.exp(squared / (-2 * bandwidth * factor)).mean() for factor in (0.5, 1.0, 2.0)]
+    return torch.stack(kernels).mean()
+
+
+@torch.no_grad()
+def fit_mmd_reference(real: torch.Tensor) -> MMDReference:
+    """Fit a bounded reference with a median-distance kernel and a scale floor for near-constant features."""
+    values = real.float()
+    center = values.mean(dim=0)
+    scale = values.std(dim=0, unbiased=False).clamp_min(0.25)
+    normalized = (values - center) / scale
+    distances = torch.cdist(normalized, normalized, compute_mode="donot_use_mm_for_euclid_dist")
+    pairs = torch.triu_indices(len(values), len(values), offset=1, device=values.device)
+    bandwidth = distances[pairs[0], pairs[1]].square().median().clamp_min(0.25)
+    return MMDReference(normalized, center, scale, bandwidth, _mean_rbf(distances, bandwidth))
+
+
+def fit_class_mmd_references(
+    features: torch.Tensor, class_indexes: dict[int, np.ndarray], seed: int, device: torch.device
+) -> dict[int, MMDReference]:
+    """Build fixed class inputs from distinct real rows without altering the sampler or global RNG."""
+    rng = np.random.default_rng(seed + 439)
+    result = {}
+    for class_id, indices in sorted(class_indexes.items()):
+        if len(indices) >= 8:
+            chosen = rng.choice(indices, size=min(MMD_BATCH_LIMIT, len(indices)), replace=False)
+            real = features[torch.as_tensor(chosen, dtype=torch.long)].to(device)
+            result[class_id] = fit_mmd_reference(real)
+    return result
+
+
+def multivariate_mmd_loss(fake: torch.Tensor, reference: MMDReference) -> torch.Tensor:
+    """Evaluate the biased, nonnegative MMD-squared estimate against the fixed real reservoir."""
+    normalized = (fake.float() - reference.center) / reference.scale
+    fake_distances = torch.cdist(normalized, normalized, compute_mode="donot_use_mm_for_euclid_dist")
+    cross_distances = torch.cdist(normalized, reference.values, compute_mode="donot_use_mm_for_euclid_dist")
+    within = _mean_rbf(fake_distances, reference.bandwidth)
+    between = _mean_rbf(cross_distances, reference.bandwidth)
+    return (within + reference.within - 2 * between).clamp_min(0)

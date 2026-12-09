@@ -223,6 +223,7 @@ from utils.wgangp_generation_resume import (
 from utils.atomic_file import atomic_write
 from utils.dataset_preprocessing import replace_infinities
 from utils.wgangp_training_identity import describe_training_population, source_revision, stable_source_digest
+from utils.wgangp_training_objectives import MMDReference, fit_class_mmd_references
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
@@ -1652,7 +1653,12 @@ class ConfigNamespace:
 
 
 def resolve_flow_checkpoint_directory(
-    checkpoint_root: Path, checkpoint_prefix: str, fresh: bool = False, *, fidelity_batch_size: int = 0
+    checkpoint_root: Path,
+    checkpoint_prefix: str,
+    fresh: bool = False,
+    *,
+    fidelity_batch_size: int = 0,
+    config: Optional[Dict] = None,
 ) -> Path:
     """Locate versioned checkpoints while retaining compatible same-representation training runs.
 
@@ -1660,11 +1666,15 @@ def resolve_flow_checkpoint_directory(
     :param checkpoint_prefix: Dataset stem used in generator checkpoint filenames.
     :param fresh: Select the new checkpoint directory when training from scratch.
     :param fidelity_batch_size: Synthetic rows per dedicated class, or zero for historical minibatches.
+    :param config: Effective training configuration when using optional generator objectives.
     :return: Existing compatible checkpoint directory, or the current representation directory for new training.
     """
 
-    if fidelity_batch_size:
-        return checkpoint_root / f"{FLOW_PREPROCESSING_CHECKPOINT_TAG}-fidelity-v1-{fidelity_batch_size}"
+    variant = fidelity_variant_suffix(config) if config is not None else ""
+    if config is None and fidelity_batch_size:
+        variant = f"_fidelity-v1-{fidelity_batch_size}"
+    if variant:
+        return checkpoint_root / f"{FLOW_PREPROCESSING_CHECKPOINT_TAG}-{variant.removeprefix('_')}"
     current = (
         checkpoint_root / FLOW_PREPROCESSING_CHECKPOINT_TAG
     )  # Prefer the current release when it already contains matching generator weights.
@@ -2085,10 +2095,35 @@ def resolve_fidelity_batch_size(config: Dict) -> int:
     return size
 
 
+OPTIONAL_GENERATOR_OBJECTIVES = ("mmd",)
+MMD_REFERENCES: dict[int, MMDReference] = {}
+
+
+def resolve_optional_generator_weights(config: Dict) -> dict[str, float]:
+    """Read enabled optional objective weights and validate their batching dependency."""
+    training = config.get("training", {})
+    weights = {}
+    for objective in OPTIONAL_GENERATOR_OBJECTIVES:
+        key = f"{objective}_fidelity_weight"
+        value = training.get(key, 0.0)
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"training.{key} must be finite and nonnegative")
+        if value:
+            weights[key] = float(value)
+    if weights and not resolve_fidelity_batch_size(config):
+        raise ValueError("Optional generator objectives require --fidelity-batch-size")
+    return weights
+
+
 def fidelity_variant_suffix(config: Dict) -> str:
     """Keep opt-in fidelity artifacts distinct from historical default paths."""
     size = resolve_fidelity_batch_size(config)
-    return f"_fidelity-v1-{size}" if size else ""
+    weights = resolve_optional_generator_weights(config)
+    suffix = f"_fidelity-v1-{size}" if size else ""
+    if weights:
+        key = json.dumps(weights, sort_keys=True, separators=(",", ":"))
+        suffix += "_" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+    return suffix
 
 
 def require_compatible_fidelity_output(args, config: Dict) -> None:
@@ -2103,10 +2138,13 @@ def require_compatible_fidelity_output(args, config: Dict) -> None:
     if path.exists():
         try:
             manifest = json.loads(path.with_suffix(".provenance.json").read_text(encoding="utf-8"))
-            existing_size = manifest["identity"]["settings"].get("fidelity_batch_size", 0)
+            settings = manifest["identity"]["settings"]
+            existing_size = settings.get("fidelity_batch_size", 0)
+            existing_objectives = resolve_optional_generator_weights({"training": settings})
         except (OSError, KeyError, ValueError, AttributeError, TypeError):
             existing_size = None
-        if existing_size != size:
+            existing_objectives = {}
+        if existing_size != size or existing_objectives != resolve_optional_generator_weights(config):
             raise ValueError("Dedicated fidelity generation requires a separate --out_file from existing samples")
 
 
@@ -2152,6 +2190,8 @@ def build_wgangp_provenance(args: Any) -> Dict:
     if fidelity_batch_size:
         settings["fidelity_batch_size"] = fidelity_batch_size
         settings["fidelity_policy"] = "dedicated_class_rotation_v1"
+    weights = getattr(args, "_optional_generator_weights", None)
+    settings.update(resolve_optional_generator_weights(provenance_config) if weights is None else weights)
     sampler_policy = resolve_training_class_sampler_policy(
         provenance_config
     )  # Checkpoint identity must change when the actual class-label training distribution changes.
@@ -3199,6 +3239,7 @@ def build_default_training_and_model_config() -> Dict:
             "correlation_fidelity_weight": 2.0,  # V6 stable class-reference correlation penalty; 0 disables it.
             "fidelity_batch_size": 0,  # Preserve mini-batch objectives by default, opt in with 32 dedicated rows.
             "fidelity_diagnostics": True,  # Record objective activation, sampled losses and optimizer updates by epoch.
+            "mmd_fidelity_weight": 0.0,  # Optional class-conditional multi-kernel distribution matching.
             "save_every": 5,  # Save checkpoints every N epochs
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
@@ -3811,6 +3852,7 @@ def parse_args():
             type=int,
             help="Dedicated synthetic rows per class per objective (32 recommended, 0 uses historical minibatches)",
         )
+        p.add_argument("--mmd-fidelity-weight", type=float, help="Optional class-conditional MMD loss weight")
         p.add_argument(
             "--critic_steps", type=int, default=None, help="Discriminator updates per generator update"
         )  # Add critic steps argument
@@ -4044,7 +4086,7 @@ def apply_training_and_model_cli_overrides(args, overrides: Dict) -> None:
     :return: None
     """
 
-    for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size"):
+    for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size", "mmd_fidelity_weight"):
         value = getattr(args, key, None)
         if value is not None:
             overrides.setdefault("training", {})[key] = value
@@ -4200,7 +4242,7 @@ def args_to_config_overrides(args):
         ):
             if getattr(args, option, None) is not None:
                 explicit.append(field)
-        for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size"):
+        for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size", "mmd_fidelity_weight"):
             if getattr(args, key, None) is not None:
                 explicit.append(key)
         if getattr(args, "use_amp", False):
@@ -6333,6 +6375,7 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     """
 
     args.fidelity_batch_size = resolve_fidelity_batch_size(config)
+    args._optional_generator_weights = resolve_optional_generator_weights(config)
     source = Path(args.csv_path)
     revision = source_revision(source)
     dataset = CSVFlowDataset(
@@ -6493,6 +6536,12 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
         seed=int(getattr(args, "seed", 42)),
         exponent=float(config.get("quality", {}).get("class_sampling_exponent", 0.5)),
         batch_size=(int(args.batch_size) if sampler_policy == "balanced_batch" else None),
+    )
+    global MMD_REFERENCES
+    MMD_REFERENCES = (
+        fit_class_mmd_references(dataset.X, class_sampler.class_indexes, args.seed, device)
+        if args._optional_generator_weights.get("mmd_fidelity_weight")
+        else {}
     )
     class_minimum = int(args.batch_size) // len(class_sampler.class_ids)
     if sampler_policy == "balanced_batch":
@@ -8404,6 +8453,9 @@ def restore_generation_training_settings(args, config: Dict, ckpt: Dict) -> None
             "fidelity_batch_size",
             values={"fidelity_batch_size": settings.get("fidelity_batch_size", 0)},
         )
+        for name in OPTIONAL_GENERATOR_OBJECTIVES:
+            key = f"{name}_fidelity_weight"
+            restore(key, "training", key, values={key: settings.get(key, 0.0)})
         restore(
             "critic_execution",
             "training",
@@ -8432,6 +8484,7 @@ def restore_generation_training_settings(args, config: Dict, ckpt: Dict) -> None
         args.epochs = int((ckpt.get("args") or {}).get("epochs", ckpt["epoch"]))
         config.setdefault("training", {})["epochs"] = args.epochs
     args._generation_provenance_config = config
+    args._optional_generator_weights = resolve_optional_generator_weights(config)
     print(f"[CHECKPOINT] Restored effective training batch_size={args.batch_size}, use_amp={args.use_amp}")
     if changes:
         print("[CHECKPOINT] Restored checkpoint settings: " + ", ".join(changes))
@@ -12458,6 +12511,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "critic_execution",
                 "coalesce_critic_forwards",
                 "fidelity_batch_size",
+                "mmd_fidelity_weight",
             ]:  # Training params
                 cli_style_overrides.setdefault("training", {})[key] = value
                 if key == "batch_size":  # If direct call sets batch size
@@ -12528,6 +12582,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "critic_execution",
                 "coalesce_critic_forwards",
                 "fidelity_batch_size",
+                "mmd_fidelity_weight",
             }
         )
         if "g_embed_dim" in kwargs:
@@ -12612,7 +12667,7 @@ def dispatch_wgangp_execution_mode(args, final_config: Dict) -> None:
                     data_aug_dir / final_config.get("paths", {}).get("checkpoint_subdir", "Checkpoints"),
                     csv_path_obj.stem,
                     fresh=bool(getattr(args, "from_scratch", False)),
-                    fidelity_batch_size=resolve_fidelity_batch_size(final_config),
+                    config=final_config,
                 )  # Discover only class-conditional generator checkpoints.
                 checkpoint_path = (
                     checkpoint_dir / f"{csv_path_obj.stem}_generator_epoch{args.epochs}.pt"
@@ -13141,7 +13196,7 @@ def resolve_checkpoint_after_training(
         data_aug_dir / checkpoint_subdir,
         checkpoint_prefix,
         fresh=bool(getattr(args, "from_scratch", False)),
-        fidelity_batch_size=resolve_fidelity_batch_size(config),
+        config=config,
     )  # Keep checkpoint discovery in the versioned preprocessing namespace.
     checkpoint_path = (
         checkpoint_dir / f"{checkpoint_prefix}_generator_epoch{args.epochs}.pt"

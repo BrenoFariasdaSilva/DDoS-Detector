@@ -192,7 +192,7 @@ def resume_from_checkpoint(
         checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
             csv_path_obj.parent / "Data_Augmentation" / "Checkpoints",
             csv_path_obj.stem,
-            fidelity_batch_size=_runtime.resolve_fidelity_batch_size(config),
+            config=config,
         )  # Resume only compatible class-conditional preprocessing checkpoints.
         checkpoint_prefix = csv_path_obj.stem  # Expected filename prefix
 
@@ -310,7 +310,7 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
 
     namespace_options = {
         "fresh": bool(getattr(args, "from_scratch", False)),
-        "fidelity_batch_size": _runtime.resolve_fidelity_batch_size(config),
+        "config": config,
     }
     checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
         _runtime.Path(args.out_dir) / "Checkpoints", "model", **namespace_options
