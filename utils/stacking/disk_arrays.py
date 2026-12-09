@@ -6,6 +6,9 @@ from pathlib import Path
 import shutil
 
 import numpy as np
+import pandas as pd
+
+from classifiers.lstm import LSTM_ROW_ORDER_COLUMN, LSTM_SOURCE_FILE_COLUMN
 
 
 def allocate_matrix(path, shape, dtype):
@@ -61,6 +64,8 @@ class DiskSyntheticSource:
         self.directory = Path(directory)
         self.matrix = None
         self.labels = None
+        self.source_codes = None
+        self.row_order = None
         self.columns = tuple(columns)
         try:
             numeric = frame.iloc[:0, :-1].select_dtypes(include=np.number)
@@ -74,6 +79,10 @@ class DiskSyntheticSource:
                 ].to_numpy(copy=False)
             self.matrix.flush()
             self.labels = frame.iloc[:, -1].to_numpy(copy=True)
+            if {LSTM_SOURCE_FILE_COLUMN, LSTM_ROW_ORDER_COLUMN}.issubset(frame.columns):
+                codes, _ = pd.factorize(frame[LSTM_SOURCE_FILE_COLUMN], sort=False)
+                self.source_codes = codes.astype(np.int32)
+                self.row_order = frame[LSTM_ROW_ORDER_COLUMN].to_numpy(copy=True)
         except BaseException:
             self.close()
             raise
@@ -86,6 +95,8 @@ class DiskSyntheticSource:
         close_matrix(self.matrix)
         self.matrix = None
         self.labels = None
+        self.source_codes = None
+        self.row_order = None
         shutil.rmtree(self.directory, ignore_errors=True)
 
 

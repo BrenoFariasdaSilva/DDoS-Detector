@@ -154,7 +154,9 @@ class CombinedRunSplits:
             result += load(self.metadata_path, mmap_mode='c')
         return result
 
-    def get_disk_augmented(self, ratio, original_train, original_test, source, scaler, select, chunk_rows):
+    def get_disk_augmented(
+        self, ratio, original_train, original_test, source, scaler, select, chunk_rows, *, include_positions=False
+    ):
         """Keep exactly one ratio's full matrices, isolated from every evaluator.
 
         The same selection and chunked scaler functions used by the uncached
@@ -175,6 +177,8 @@ class CombinedRunSplits:
                 train = merge_scaled_training(
                     original_train, source.matrix, positions, scaler, self.ratio_directory / 'train.dat', chunk_rows
                 )
+                if source.source_codes is not None:
+                    dump(positions, self.ratio_directory / 'synthetic-positions.joblib', compress=0)
                 del positions
                 test = copy_matrix(original_test, self.ratio_directory / 'test.dat', chunk_rows=chunk_rows)
                 dump(labels, self.ratio_directory / 'synthetic-labels.joblib', compress=0)
@@ -195,6 +199,9 @@ class CombinedRunSplits:
             train = np.memmap(self.ratio_directory / 'train.dat', mode='c', dtype=train_dtype, shape=train_shape)
             test = np.memmap(self.ratio_directory / 'test.dat', mode='c', dtype=test_dtype, shape=test_shape)
             labels = load(self.ratio_directory / 'synthetic-labels.joblib', mmap_mode='c')
+            if include_positions:
+                positions = load(self.ratio_directory / 'synthetic-positions.joblib', mmap_mode='c')
+                return train, test, labels, positions
             return train, test, labels
         except BaseException:
             close_matrix(train)

@@ -7,6 +7,7 @@ spill files. The owner is registered before the first disk write.
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
+from classifiers.lstm import LSTM_ROW_ORDER_COLUMN, LSTM_SOURCE_FILE_COLUMN
 
 
 @dataclass
@@ -92,6 +93,7 @@ def prepare_dataset_training_data(
     train_row_metadata, test_row_metadata = data_splits[6:] if needs_lstm_metadata else (None, None)
     del data_splits  # Drop duplicate split references before augmenting.
     pca_fit_row_count = None  # Fit PCA on every training row unless synthetic rows are appended below.
+    synthetic_metadata = None
     if (
         experiment_mode == "original_training_augmented_training"
     ):  # Add synthetic rows only after original split and preprocessing fit.
@@ -111,7 +113,8 @@ def prepare_dataset_training_data(
                 int(config.get("stacking", {}).get("memory_management", {}).get("process_memmap_chunk_rows", 100000)),
             )
             if prepared_original_splits is not None:
-                X_train_scaled, X_test_scaled, y_synthetic = prepared_original_splits.get_disk_augmented(
+                keep_positions = needs_lstm_metadata and source.source_codes is not None
+                augmented = prepared_original_splits.get_disk_augmented(
                     augmentation_ratio,
                     X_train_scaled,
                     X_test_scaled,
@@ -127,7 +130,11 @@ def prepare_dataset_training_data(
                         )
                     ),
                     chunk_rows,
+                    include_positions=keep_positions,
                 )
+                X_train_scaled, X_test_scaled, y_synthetic = augmented[:3]
+                selected_positions = augmented[3] if keep_positions else None
+                del augmented
                 owner.arrays = {
                     "X_train_scaled": X_train_scaled,
                     "X_test_scaled": X_test_scaled,
@@ -153,11 +160,18 @@ def prepare_dataset_training_data(
                     chunk_rows,
                 )
                 X_train_scaled = owner.arrays["X_train_scaled"]
-                del selected_positions
                 owner.arrays["X_test_scaled"] = _runtime.copy_matrix(
                     X_test_scaled, _runtime.Path(spill_dir) / "test.dat", chunk_rows=chunk_rows
                 )
                 X_test_scaled = owner.arrays["X_test_scaled"]
+            if needs_lstm_metadata and source.source_codes is not None and selected_positions is not None:
+                synthetic_metadata = _runtime.pd.DataFrame(
+                    {
+                        "source_file": [f"synthetic:{code}" for code in source.source_codes[selected_positions]],
+                        "row_order": source.row_order[selected_positions],
+                    }
+                )
+            del selected_positions
             del source
         else:
             selected_synthetic = _runtime.select_synthetic_training_samples(
@@ -183,19 +197,25 @@ def prepare_dataset_training_data(
             X_train_scaled = _runtime.np.concatenate(
                 (X_train_scaled, X_synthetic_scaled), axis=0
             )  # Combine original and selected synthetic training features only.
+            if needs_lstm_metadata and {LSTM_SOURCE_FILE_COLUMN, LSTM_ROW_ORDER_COLUMN}.issubset(
+                selected_synthetic.columns
+            ):
+                synthetic_metadata = _runtime.pd.DataFrame(
+                    {
+                        "source_file": "synthetic:" + selected_synthetic[LSTM_SOURCE_FILE_COLUMN].astype(str),
+                        "row_order": selected_synthetic[LSTM_ROW_ORDER_COLUMN].to_numpy(copy=False),
+                    }
+                )
             del selected_synthetic, synthetic_features, X_synthetic_scaled
         y_train = _runtime.np.concatenate((y_train, y_synthetic), axis=0)
-        synthetic_metadata = (
-            _runtime.pd.DataFrame(
-                {
-                    "source_file": "synthetic_training",
-                    "row_order": _runtime.np.arange(len(y_synthetic), dtype=_runtime.np.int64),
-                }
-            )
-            if needs_lstm_metadata
-            else None
-        )
         if needs_lstm_metadata:
+            if synthetic_metadata is None:
+                synthetic_metadata = _runtime.pd.DataFrame(
+                    {
+                        "source_file": "synthetic_training",
+                        "row_order": _runtime.np.arange(len(y_synthetic), dtype=_runtime.np.int64),
+                    }
+                )
             train_row_metadata = _runtime.pd.concat(
                 (train_row_metadata, synthetic_metadata), ignore_index=True
             )  # Preserve row-aligned LSTM metadata.

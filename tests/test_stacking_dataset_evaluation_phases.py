@@ -10,6 +10,9 @@ import pytest
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 import stacking
+from classifiers.lstm import LSTM_ROW_ORDER_COLUMN, LSTM_SOURCE_FILE_COLUMN
+from utils.lstm_sequences import LSTMSequenceMetadataError, build_lstm_sequence_windows
+from utils.stacking.dataset_training_data import FeatureSourceOwner, prepare_dataset_training_data
 
 
 @pytest.fixture
@@ -122,6 +125,57 @@ def test_failed_disk_test_copy_cleans_owned_training_mapping(evaluation_setup, t
         assert grid["current_combination"] == 3
     finally:
         source.close()
+
+
+@pytest.mark.parametrize("disk_backed", [False, True])
+def test_synthetic_windows_never_bridge_combined_candidate_sources(tmp_path, monkeypatch, disk_backed):
+    original = pd.DataFrame({"a": np.arange(20, dtype=float), "Label": ["x", "y"] * 10})
+    synthetic = pd.DataFrame(
+        {
+            "a": [100.0, 101.0, 200.0, 201.0],
+            LSTM_SOURCE_FILE_COLUMN: ["a.csv", "a.csv", "b.csv", "b.csv"],
+            LSTM_ROW_ORDER_COLUMN: [9, 2, 7, 4],
+            "Label": ["x", "y", "x", "y"],
+        }
+    )
+    pool = tmp_path / "pool"
+    pool.mkdir()
+    source = stacking.DiskSyntheticSource(synthetic, ["a"], pool, 1) if disk_backed else synthetic
+    spill = tmp_path / "spill"
+    spill.mkdir()
+    config = {"evaluation": {"random_state": 11}}
+    owner = FeatureSourceOwner()
+    monkeypatch.setattr(stacking, "create_feature_process_temp_directory", lambda *_a, **_kw: spill)
+    try:
+        result = prepare_dataset_training_data(
+            str(tmp_path / "original.csv"),
+            [original],
+            None,
+            source,
+            {"LSTM": object()},
+            False,
+            "original_training_augmented_training",
+            0.25,
+            "combined_files",
+            ["a"],
+            {},
+            config,
+            owner,
+            _runtime=stacking,
+        )
+        assert result is not None and owner.arrays is not None
+        metadata = result.train_row_metadata.tail(4)
+        assert sorted(metadata.groupby("source_file").size()) == [2, 2]
+        assert sorted(metadata.row_order.tolist()) == [2, 4, 7, 9]
+        assert set(metadata.source_file).isdisjoint(result.test_row_metadata.source_file)
+        with pytest.raises(LSTMSequenceMetadataError, match="no windows"):
+            build_lstm_sequence_windows(
+                owner.arrays["X_train_scaled"][-4:], result.y_train[-4:], metadata, sequence_length=3
+            )
+    finally:
+        stacking.cleanup_feature_source_arrays(owner.arrays, config=config)
+        if isinstance(source, stacking.DiskSyntheticSource):
+            source.close()
 
 
 def test_legacy_evaluation_preserves_artifact_labels_and_publication_order(evaluation_setup, monkeypatch):
