@@ -134,3 +134,42 @@ def _validate_evidence(proof: dict, budget: int, validation: str, policy: str) -
         or proof["observations_processed"] < budget
     ):
         raise ValueError("Trial evidence must match the validation policy and actual cumulative update budget")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run a bounded search using an explicitly trusted local experiment evaluator."""
+    import argparse
+    from importlib import import_module
+
+    parser = argparse.ArgumentParser(description=main.__doc__)
+    parser.add_argument("--spec", type=Path, required=True, help="JSON study space, budgets, and validation identity")
+    parser.add_argument("--evaluator", required=True, help="Trusted local module:function")
+    parser.add_argument("--workspace", type=Path, required=True, help="Isolated output directory for trials")
+    parser.add_argument("--time-limit", type=float, required=True, help="Maximum study wall-clock budget in seconds")
+    args = parser.parse_args(argv)
+    try:
+        spec = json.loads(args.spec.read_text(encoding="utf-8"))
+        module, separator, name = args.evaluator.partition(":")
+        if not separator or not name.isidentifier() or not all(part.isidentifier() for part in module.split(".")):
+            raise ValueError("Evaluator must be a trusted local module:function")
+        evaluator = getattr(import_module(module), name)
+        if not callable(evaluator):
+            raise ValueError("Evaluator must be a callable Python function")
+        configs = sample_training_configs(spec["search_space"], seed=spec["seed"], max_trials=spec["max_trials"])
+        report = run_budgeted_study(
+            configs,
+            spec["update_budgets"],
+            evaluator,
+            workspace=args.workspace,
+            real_validation_sha256=spec["real_validation_sha256"],
+            scoring_policy=spec["scoring_policy"],
+            max_seconds=args.time_limit,
+        )
+        print(json.dumps(report, indent=2, allow_nan=False))
+    except (OSError, ImportError, AttributeError, ValueError, KeyError, TypeError) as error:
+        parser.error(str(error))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

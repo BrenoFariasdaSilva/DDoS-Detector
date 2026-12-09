@@ -1,8 +1,12 @@
 """Test equal-update selection, deterministic sampling and study restart."""
 
+import json
+import sys
+from types import ModuleType
+
 import pytest
 
-from utils.wgangp_budget_search import run_budgeted_study, sample_training_configs
+from utils.wgangp_budget_search import main, run_budgeted_study, sample_training_configs
 
 
 def test_sampling_is_bounded_deterministic_and_independent_of_dimension_mapping_order():
@@ -48,3 +52,51 @@ def test_search_rejects_metrics_from_a_final_test_and_an_unequal_update_budget(t
             scoring_policy='utility',
             max_seconds=1,
         )
+
+
+def test_cli_bridges_an_explicit_local_evaluator(tmp_path, monkeypatch, capsys):
+    module = ModuleType("validation_adapter")
+    setattr(
+        module,
+        "evaluate",
+        lambda config, budget, folder, deadline: {
+            "evaluation_population": "real_validation",
+            "real_validation_sha256": "data",
+            "scoring_policy": "policy-v1",
+            "optimizer_updates": budget,
+            "observations_processed": budget * 16,
+            "eligible": True,
+            "score": 0.85,
+        },
+    )
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    spec = tmp_path / "study.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "search_space": {"batch_size": [16]},
+                "seed": 42,
+                "max_trials": 1,
+                "update_budgets": [8],
+                "real_validation_sha256": "data",
+                "scoring_policy": "policy-v1",
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert (
+        main(
+            [
+                "--spec",
+                str(spec),
+                "--workspace",
+                str(tmp_path / "studies"),
+                "--evaluator",
+                "validation_adapter:evaluate",
+                "--time-limit",
+                "10",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["status"] == "complete"

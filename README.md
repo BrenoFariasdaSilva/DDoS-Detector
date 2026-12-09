@@ -489,6 +489,10 @@ class batches and distinct artifact namespaces. Vary one weight at a time when m
 `utils.wgangp_budget_search` provides a restartable Python API for sampling training configurations and
 pruning at common cumulative optimizer update budgets. Its evaluator callback owns the isolated training run,
 resumes its checkpoints, and returns the actual update and observation counts with validation evidence.
+Call it from an installed local evaluator with
+`python -m utils.wgangp_budget_search --spec study.json --evaluator experiment:evaluate --workspace scratch --time-limit 3600`.
+The spec supplies `search_space`, `seed`, `max_trials`, `update_budgets`, `real_validation_sha256`, and
+`scoring_policy`. The evaluator controls training on the supplied experiment data and cooperates with the deadline.
 
 ### Stacking training augmentation
 
