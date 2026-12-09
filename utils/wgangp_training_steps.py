@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from utils.wgangp_training_objectives import MMD_BATCH_LIMIT, multivariate_mmd_loss
+from utils.wgangp_training_objectives import MMD_BATCH_LIMIT, collapsed_spread_loss, multivariate_mmd_loss
 
 
 @dataclass
@@ -343,6 +343,8 @@ def fidelity_objective_specs(args, config, *, _runtime):
     optional = _runtime.resolve_optional_generator_weights(config or {})
     if "mmd_fidelity_weight" in optional:
         result["mmd"] = (optional["mmd_fidelity_weight"], 8, _runtime.MMD_REFERENCES)
+    if "diversity_fidelity_weight" in optional:
+        result["diversity"] = (optional["diversity_fidelity_weight"], 8, _runtime.MMD_REFERENCES)
     return result
 
 
@@ -442,10 +444,11 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
                 diagnostics=diagnostics,
             )
         else:
-            mmd_rows = class_rows[class_id][:MMD_BATCH_LIMIT]
-            value = multivariate_mmd_loss(fake_x[mmd_rows], targets[class_id])
+            bounded_rows = class_rows[class_id][:MMD_BATCH_LIMIT]
+            objective_loss = multivariate_mmd_loss if objective == "mmd" else collapsed_spread_loss
+            value = objective_loss(fake_x[bounded_rows], targets[class_id])
             if diagnostics is not None:
-                diagnostics.observe("mmd", len(mmd_rows), value)
+                diagnostics.observe(objective, len(bounded_rows), value)
         loss = loss + weight * value
     return loss
 

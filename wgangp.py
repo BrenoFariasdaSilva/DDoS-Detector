@@ -2095,7 +2095,7 @@ def resolve_fidelity_batch_size(config: Dict) -> int:
     return size
 
 
-OPTIONAL_GENERATOR_OBJECTIVES = ("mmd",)
+OPTIONAL_GENERATOR_OBJECTIVES = ("mmd", "diversity")
 MMD_REFERENCES: dict[int, MMDReference] = {}
 
 
@@ -3240,6 +3240,7 @@ def build_default_training_and_model_config() -> Dict:
             "fidelity_batch_size": 0,  # Preserve mini-batch objectives by default, opt in with 32 dedicated rows.
             "fidelity_diagnostics": True,  # Record objective activation, sampled losses and optimizer updates by epoch.
             "mmd_fidelity_weight": 0.0,  # Optional class-conditional multi-kernel distribution matching.
+            "diversity_fidelity_weight": 0.0,
             "save_every": 5,  # Save checkpoints every N epochs
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
@@ -3852,7 +3853,8 @@ def parse_args():
             type=int,
             help="Dedicated synthetic rows per class per objective (32 recommended, 0 uses historical minibatches)",
         )
-        p.add_argument("--mmd-fidelity-weight", type=float, help="Optional class-conditional MMD loss weight")
+        for objective in OPTIONAL_GENERATOR_OBJECTIVES:
+            p.add_argument(f"--{objective}-fidelity-weight", type=float, help=f"Optional {objective} loss weight")
         p.add_argument(
             "--critic_steps", type=int, default=None, help="Discriminator updates per generator update"
         )  # Add critic steps argument
@@ -4086,7 +4088,13 @@ def apply_training_and_model_cli_overrides(args, overrides: Dict) -> None:
     :return: None
     """
 
-    for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size", "mmd_fidelity_weight"):
+    for key in (
+        "critic_execution",
+        "coalesce_critic_forwards",
+        "fidelity_batch_size",
+        "mmd_fidelity_weight",
+        "diversity_fidelity_weight",
+    ):
         value = getattr(args, key, None)
         if value is not None:
             overrides.setdefault("training", {})[key] = value
@@ -4242,7 +4250,13 @@ def args_to_config_overrides(args):
         ):
             if getattr(args, option, None) is not None:
                 explicit.append(field)
-        for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size", "mmd_fidelity_weight"):
+        for key in (
+            "critic_execution",
+            "coalesce_critic_forwards",
+            "fidelity_batch_size",
+            "mmd_fidelity_weight",
+            "diversity_fidelity_weight",
+        ):
             if getattr(args, key, None) is not None:
                 explicit.append(key)
         if getattr(args, "use_amp", False):
@@ -6540,7 +6554,7 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     global MMD_REFERENCES
     MMD_REFERENCES = (
         fit_class_mmd_references(dataset.X, class_sampler.class_indexes, args.seed, device)
-        if args._optional_generator_weights.get("mmd_fidelity_weight")
+        if any(args._optional_generator_weights.get(f"{name}_fidelity_weight") for name in ("mmd", "diversity"))
         else {}
     )
     class_minimum = int(args.batch_size) // len(class_sampler.class_ids)
@@ -12512,6 +12526,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "coalesce_critic_forwards",
                 "fidelity_batch_size",
                 "mmd_fidelity_weight",
+                "diversity_fidelity_weight",
             ]:  # Training params
                 cli_style_overrides.setdefault("training", {})[key] = value
                 if key == "batch_size":  # If direct call sets batch size
@@ -12583,6 +12598,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "coalesce_critic_forwards",
                 "fidelity_batch_size",
                 "mmd_fidelity_weight",
+                "diversity_fidelity_weight",
             }
         )
         if "g_embed_dim" in kwargs:

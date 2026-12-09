@@ -17,6 +17,12 @@ class MMDReference:
     scale: torch.Tensor
     bandwidth: torch.Tensor
     within: torch.Tensor
+    capped_spread: torch.Tensor
+
+
+def _bounded_spread(values: torch.Tensor, radius: torch.Tensor) -> torch.Tensor:
+    distances = torch.pdist(values)
+    return (distances / radius).clamp_max(1).mean()
 
 
 def _mean_rbf(distances: torch.Tensor, bandwidth: torch.Tensor) -> torch.Tensor:
@@ -35,7 +41,8 @@ def fit_mmd_reference(real: torch.Tensor) -> MMDReference:
     distances = torch.cdist(normalized, normalized, compute_mode="donot_use_mm_for_euclid_dist")
     pairs = torch.triu_indices(len(values), len(values), offset=1, device=values.device)
     bandwidth = distances[pairs[0], pairs[1]].square().median().clamp_min(0.25)
-    return MMDReference(normalized, center, scale, bandwidth, _mean_rbf(distances, bandwidth))
+    capped_spread = (distances[pairs[0], pairs[1]] / bandwidth.sqrt()).clamp_max(1).mean()
+    return MMDReference(normalized, center, scale, bandwidth, _mean_rbf(distances, bandwidth), capped_spread)
 
 
 def fit_class_mmd_references(
@@ -60,3 +67,9 @@ def multivariate_mmd_loss(fake: torch.Tensor, reference: MMDReference) -> torch.
     within = _mean_rbf(fake_distances, reference.bandwidth)
     between = _mean_rbf(cross_distances, reference.bandwidth)
     return (within + reference.within - 2 * between).clamp_min(0)
+
+
+def collapsed_spread_loss(fake: torch.Tensor, reference: MMDReference) -> torch.Tensor:
+    """Penalize insufficient typical real-class separation, capping each pair's influence."""
+    values = (fake.float() - reference.center) / reference.scale
+    return (reference.capped_spread - _bounded_spread(values, reference.bandwidth.sqrt())).clamp_min(0).square()

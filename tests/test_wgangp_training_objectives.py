@@ -11,6 +11,7 @@ import torch
 import wgangp as wg
 from utils.wgangp_training_objectives import (
     MMD_BATCH_LIMIT,
+    collapsed_spread_loss,
     fit_class_mmd_references,
     fit_mmd_reference,
     multivariate_mmd_loss,
@@ -100,3 +101,17 @@ def test_mmd_provenance_checkpoint_namespace_and_cli(monkeypatch, tmp_path):
     config["training"]["fidelity_batch_size"] = 0
     with pytest.raises(ValueError, match="require --fidelity-batch-size"):
         wg.resolve_optional_generator_weights(config)
+
+
+def test_diversity_penalizes_collapsed_spread_without_rewarding_outliers():
+    real = torch.linspace(-1, 1, 32).reshape(-1, 1)
+    reference = fit_mmd_reference(real)
+    assert collapsed_spread_loss(real, reference).item() < 1e-12
+    assert collapsed_spread_loss(real * 100, reference).item() == 0
+    collapsed = (real * 0.01).requires_grad_()
+    loss = collapsed_spread_loss(collapsed, reference)
+    assert loss.item() > 0
+    loss.backward()
+    gradient = collapsed.grad
+    assert gradient is not None and torch.isfinite(gradient).all()
+    assert gradient.norm() > 0
