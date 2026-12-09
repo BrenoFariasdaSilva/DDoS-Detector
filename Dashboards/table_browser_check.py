@@ -2,6 +2,7 @@
 
 import csv
 import re
+from Dashboards.preferences_check import _wait_storage
 
 
 def check_inventory_table(browser, url):
@@ -12,7 +13,7 @@ def check_inventory_table(browser, url):
     try:
         page = context.new_page()
         page.goto(url)
-        page.get_by_text("DDoS-Detector — Experiment Analytics", exact=True).wait_for(timeout=30000)
+        _wait_storage(page, "Overview", "All datasets")
         sidebar = page.get_by_test_id("stSidebar")
         sidebar.get_by_role("combobox").first.click()
         page.get_by_role("option", name="Data Sources", exact=True).click()
