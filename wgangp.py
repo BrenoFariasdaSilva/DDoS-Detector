@@ -14026,7 +14026,9 @@ if __name__ == "__main__":
         except Exception:  # Ignore logger errors during cleanup
             pass  # Proceed with raising the interrupt
         raise  # Re-raise KeyboardInterrupt to allow upstream handling
-    except BaseException as e:  # Catch everything (including SystemExit) and report
+    except SystemExit:
+        raise  # Argument parser help and usage errors already emitted their own diagnostics.
+    except BaseException as e:
         try:  # Try to log and notify about the fatal error
             print(f"Fatal error: {e}")  # Print the exception message to terminal for logs
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback and message via Telegram
