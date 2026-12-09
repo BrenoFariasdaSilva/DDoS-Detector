@@ -1049,6 +1049,7 @@ training:
   epochs: 60 # Number of training epochs
   batch_size: 64 # Training batch size
   fidelity_batch_size: 0 # Use 32 dedicated synthetic rows per class for guaranteed eligible fidelity objectives
+  fidelity_diagnostics: true # Capture exact activation counts and sample losses at log_interval
   critic_steps: 5 # Number of discriminator updates per generator update
   critic_execution: legacy # Experimental primary critic requires separate CUDA and quality validation
   coalesce_critic_forwards: false # Experimental: paired critic forwards; validate CUDA quality before enabling

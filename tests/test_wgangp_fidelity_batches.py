@@ -1,15 +1,19 @@
 """Regression tests for dedicated differentiable WGAN-GP fidelity batches."""
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
+from tqdm import tqdm
 
 import wgangp as wg
-from utils.wgangp_training_steps import dedicated_fidelity_loss, report_fidelity_eligibility
+from Dashboards.research.wgangp import wgangp_analyses
+from utils.wgangp_training_steps import FidelityStepDiagnostics, dedicated_fidelity_loss, report_fidelity_eligibility
 
 
 def configure_references(monkeypatch, n_classes, device, *, rare=False):
@@ -166,3 +170,103 @@ def test_dedicated_artifact_paths_preserve_historical_output(monkeypatch, tmp_pa
     assert wg.resolve_plot_save_directory(str(historical_root), legacy) != wg.resolve_plot_save_directory(
         str(historical_root), active
     )
+
+
+def test_epoch_diagnostics_preserve_training_state_and_existing_history(monkeypatch):
+    device = torch.device("cpu")
+    configure_references(monkeypatch, 2, device, rare=True)
+    batches = [(torch.tensor([[0.5, -0.5], [0.3, 0.9]]), torch.tensor([0, 1]))] * 2
+    traces = []
+    for enabled in (False, True):
+        torch.manual_seed(17)
+        config = wg.get_default_config()
+        config["training"].update(batch_size=2, fidelity_batch_size=32, fidelity_diagnostics=enabled, log_interval=2)
+        args = wg.ConfigNamespace(config)
+        args._mixed_numeric_feature_count = 2
+        args.latent_dim = 3
+        args.critic_steps = 1
+        generator = wg.Generator(3, 2, 2, hidden_dims=[8], n_resblocks=0)
+        critic = wg.Discriminator(2, 2, hidden_dims=[8])
+        opt_G = torch.optim.Adam(generator.parameters(), lr=0.02)
+        opt_D = torch.optim.Adam(critic.parameters(), lr=0.01)
+        history = {key: [] for key in ("steps", "loss_D", "loss_G", "gp", "D_real", "D_fake", "wasserstein")}
+        with tqdm(batches, disable=True) as progress:
+            end_step = wg.run_batch_training_loop(
+                generator,
+                critic,
+                opt_G,
+                opt_D,
+                None,
+                device,
+                args,
+                config,
+                2,
+                progress,
+                0,
+                history,
+                len(batches),
+                0,
+                wg.training_elapsed_clock(),
+                "",
+            )
+        assert end_step == 2
+        traces.append((history, generator.state_dict(), critic.state_dict(), torch.get_rng_state()))
+
+    historical, baseline_G, baseline_D, baseline_rng = traces[0]
+    observed, observed_G, observed_D, observed_rng = traces[1]
+    assert {key: observed[key] for key in historical} == historical
+    torch.testing.assert_close(observed_G, baseline_G, rtol=0, atol=0)
+    torch.testing.assert_close(observed_D, baseline_D, rtol=0, atol=0)
+    assert torch.equal(observed_rng, baseline_rng)
+
+    record = observed["fidelity_epochs"][0]
+    assert record["optimizer_updates"] == {"generator": 2, "critic": 2}
+    assert record["learning_rates"] == {"generator": [0.02], "critic": [0.01]}
+    assert record["nonfinite_events"] == 0
+    assert record["mean_adversarial_batch_rows"] == 2
+    assert record["max_dedicated_rows_per_update"] == 64
+    assert record["loss_samples"] == 1
+    objective_records = record["objectives"]
+    for name in ("moment", "correlation", "quantile"):
+        summary = objective_records[name]
+        assert summary["activation_frequency"] == 1
+        assert summary["class_contributions"] == 2
+        assert summary["generated_rows_in_contributions"] == 64
+        assert summary["sampled_active_steps"] == 1
+        assert summary["mean_sampled_unweighted_loss"] > 0
+        assert summary["mean_sampled_weighted_loss"] == summary["weight"] * summary["mean_sampled_unweighted_loss"]
+    assert objective_records["categorical"]["status"] == "unavailable_reference"
+    assert objective_records["categorical"]["mean_sampled_unweighted_loss"] is None
+    losses = record["mean_sampled_losses"]
+    assert losses["generator_adversarial"] + sum(
+        row["mean_sampled_weighted_loss"] or 0 for row in objective_records.values()
+    ) == pytest.approx(losses["generator_total"])
+    assert losses["generator_gradient_norm"] > 0
+    assert losses["critic_gradient_norm"] > 0
+
+    restored = json.loads(json.dumps(observed, allow_nan=False))
+    dashboard = wgangp_analyses(pd.DataFrame(), {"metrics_history": restored})
+    assert len([item for item in dashboard if item.title.startswith("Training steps")]) == 6
+    activation = next(item.frame for item in dashboard if item.title == "Fidelity objective activation")
+    assert activation.set_index("objective")["activation_frequency"].to_dict() == {
+        "moment": 1,
+        "correlation": 1,
+        "quantile": 1,
+        "categorical": 0,
+    }
+
+
+def test_valid_zero_categorical_loss_still_counts_as_active():
+    labels = torch.tensor([0])
+    batch = torch.tensor([[1.0, 0.0]])
+    diagnostics = FidelityStepDiagnostics(sample_losses=True)
+    loss = wg.class_reference_moment_loss(
+        batch,
+        labels,
+        {0: (batch[0], torch.zeros(2))},
+        batch.log(),
+        [(0, 2)],
+        diagnostics=diagnostics,
+    )
+    assert loss.item() == diagnostics.losses["categorical"].item() == 0
+    assert diagnostics.classes == {"categorical": 1}

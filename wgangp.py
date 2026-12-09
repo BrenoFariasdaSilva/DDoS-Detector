@@ -3198,6 +3198,7 @@ def build_default_training_and_model_config() -> Dict:
             "correlation_reference_rows_per_class": 4096,  # Stable per-class real reference for correlation loss.
             "correlation_fidelity_weight": 2.0,  # V6 stable class-reference correlation penalty; 0 disables it.
             "fidelity_batch_size": 0,  # Preserve mini-batch objectives by default, opt in with 32 dedicated rows.
+            "fidelity_diagnostics": True,  # Record objective activation, sampled losses and optimizer updates by epoch.
             "save_every": 5,  # Save checkpoints every N epochs
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
@@ -5936,6 +5937,7 @@ def class_reference_moment_loss(
     categorical_groups: Optional[List[tuple]] = None,
     class_rows: Optional[Dict[int, torch.Tensor]] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:  # Separate numeric moments from categorical frequency matching.
     """Match numeric moments and categorical marginal probabilities within each class.
 
@@ -5987,6 +5989,8 @@ def class_reference_moment_loss(
             class_loss = (((mean - numeric_mean) / scale).square()).mean()
             if has_reliable:
                 class_loss = class_loss + (((std - numeric_std) / scale).square())[reliable].mean()
+            if diagnostics is not None:
+                diagnostics.observe("moment", selected_count, class_loss)
         categorical_loss = loss.new_zeros(())  # Average frequency loss per group rather than per expanded column.
         for group_id, (start, stop) in enumerate(categorical_groups or []):
             if cached is None:
@@ -6009,12 +6013,15 @@ def class_reference_moment_loss(
                 categorical_loss + (supported_expected * (supported_expected.log() - predicted_log)).sum()
             )  # Penalize lost empirical mass without forcing rare draws into every batch.
         if categorical_groups:  # Keep frequency weighting independent of group cardinality.
-            class_loss = class_loss + categorical_loss / len(
-                categorical_groups
-            )  # Reuse the configured moment weight for frequency alignment.
+            categorical_component = categorical_loss / len(categorical_groups)
+            if diagnostics is not None:
+                diagnostics.observe("categorical", selected_count, categorical_component)
+            class_loss = class_loss + categorical_component
         loss = loss + class_loss  # Accumulate equally weighted represented classes.
         groups += 1  # Advance the class averaging denominator.
 
+    if diagnostics is not None:
+        diagnostics.normalize(("moment", "categorical"), groups)
     return loss / groups if groups else loss  # Preserve finite zero loss when no class qualifies.
 
 
@@ -6024,6 +6031,7 @@ def class_reference_correlation_loss(
     reference_targets: Dict[int, tuple],
     class_rows: Optional[Dict[int, torch.Tensor]] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Match synthetic per-class correlations to stable, independent real-data reservoirs."""
     loss = fake_x.float().new_zeros(())
@@ -6046,8 +6054,13 @@ def class_reference_correlation_loss(
             if reference_cache is None
             else reference_cache["upper"][int(class_id)]
         )
-        loss = loss + (fake_corr[upper[0], upper[1]] - correlation[upper[0], upper[1]]).square().mean()
+        class_loss = (fake_corr[upper[0], upper[1]] - correlation[upper[0], upper[1]]).square().mean()
+        if diagnostics is not None:
+            diagnostics.observe("correlation", count, class_loss)
+        loss = loss + class_loss
         groups += 1
+    if diagnostics is not None:
+        diagnostics.normalize(("correlation",), groups)
     return loss / groups if groups else loss
 
 
@@ -6124,6 +6137,7 @@ def class_reference_numeric_quantile_loss(
     minimum_class_rows: int = 32,
     class_rows: Optional[Dict[int, torch.Tensor]] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Match central class quantiles and smoothly estimated 99th-percentile excess.
 
@@ -6223,11 +6237,14 @@ def class_reference_numeric_quantile_loss(
         tail_loss = F.smooth_l1_loss(
             fake_excess, reference_excess, beta=0.5, reduction="mean"
         )  # Penalize excess frequency and magnitude rather than an unstable order statistic.
-        loss = (
-            loss + (central_loss * 3.0 + tail_loss * 1.5) / 4.5
-        )  # Retain the previous relative tail emphasis and normalized objective scale.
+        class_loss = (central_loss * 3.0 + tail_loss * 1.5) / 4.5
+        if diagnostics is not None:
+            diagnostics.observe("quantile", count, class_loss)
+        loss = loss + class_loss
         groups += 1  # Include this class in the balanced conditional mean.
 
+    if diagnostics is not None:
+        diagnostics.normalize(("quantile",), groups)
     return loss / groups if groups else loss  # Return a finite zero when no class contributes.
 
 
@@ -6871,6 +6888,8 @@ def class_conditional_moment_loss(
     real_x: torch.Tensor,
     fake_x: torch.Tensor,
     labels: torch.Tensor,
+    *,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Differentiable per-class moment matching on mixed numerical/one-hot feature representations."""
     return wgangp_training_steps.class_conditional_moment_loss(
@@ -6878,6 +6897,7 @@ def class_conditional_moment_loss(
         fake_x,
         labels,
         _runtime=sys.modules[__name__],
+        diagnostics=diagnostics,
     )
 
 
@@ -6885,6 +6905,8 @@ def class_conditional_correlation_loss(
     real_x: torch.Tensor,
     fake_x: torch.Tensor,
     labels: torch.Tensor,
+    *,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Match off-diagonal feature correlations within each sufficiently sampled class."""
     return wgangp_training_steps.class_conditional_correlation_loss(
@@ -6892,6 +6914,7 @@ def class_conditional_correlation_loss(
         fake_x,
         labels,
         _runtime=sys.modules[__name__],
+        diagnostics=diagnostics,
     )
 
 
@@ -6910,6 +6933,8 @@ def execute_generator_training_step(
     config: Optional[Dict] = None,
     reference_cache: Optional[Dict[str, Any]] = None,
     host_labels: Optional[torch.Tensor] = None,
+    *,
+    diagnostics: Optional[wgangp_training_steps.FidelityStepDiagnostics] = None,
 ) -> torch.Tensor:
     """Execute a single generator training step."""
     return wgangp_training_steps.execute_generator_training_step(
@@ -6928,6 +6953,7 @@ def execute_generator_training_step(
         reference_cache,
         host_labels,
         _runtime=sys.modules[__name__],
+        diagnostics=diagnostics,
     )
 
 

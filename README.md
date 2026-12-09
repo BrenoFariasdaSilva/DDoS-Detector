@@ -422,6 +422,18 @@ make stacking-full
 make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
 ```
 
+To train with dedicated class-conditional fidelity batches, run
+`python wgangp.py --mode train --csv_path ./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv --fidelity-batch-size 32`.
+The same flag works in `both` mode. For generation from a dedicated checkpoint, use the matching flag with
+`--csv_path` to select the versioned default output, or specify a separate `--out_file`. The adversarial sampler
+and minibatch size stay the same. Correlation and quantile objectives require at least 32 original observations
+in a class, and correlation also requires at least two variable encoded features.
+
+The WGAN-GP metrics history and dashboard report objective activation counts by epoch and sample loss components
+at `training.log_interval`. Zero loss can coincide with an active objective. Disabled objectives, unavailable
+references and insufficient generated rows have distinct statuses. Loss sampling can be disabled with
+`training.fidelity_diagnostics: false`.
+
 For a newly generated population, pass `--distribution-diagnostic-rows 512` to `wgangp.py` or set
 `quality.distribution_diagnostic_rows: 512` in YAML. The final `.quality.json` contains per-class marginals, matched-size
 real-to-real calibration on disjoint samples of the audit reference, and bounded multivariate diagnostics.

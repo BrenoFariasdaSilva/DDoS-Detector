@@ -4,6 +4,145 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class FidelityStepDiagnostics:
+    """Count contributions on each update and retain losses at the normal log interval."""
+
+    sample_losses: bool
+    classes: dict[str, int] = field(default_factory=dict)
+    rows: dict[str, int] = field(default_factory=dict)
+    losses: dict[str, Any] = field(default_factory=dict)
+    dedicated_rows: int = 0
+
+    def observe(self, name, rows, loss):
+        """Count one class and optionally retain its detached loss."""
+        self.classes[name] = self.classes.get(name, 0) + 1
+        self.rows[name] = self.rows.get(name, 0) + rows
+        if self.sample_losses:
+            detached = loss.detach()
+            self.losses[name] = self.losses[name] + detached if name in self.losses else detached
+
+    def normalize(self, names, denominator):
+        """Use the class-averaging denominator of the differentiated objective."""
+        for name in names:
+            if name in self.losses:
+                self.losses[name] = self.losses[name] / denominator
+
+
+class FidelityEpochDiagnostics:
+    """Aggregate fixed counters and sampled losses without per-update device reads."""
+
+    def __init__(self, args, config, n_classes, *, _runtime):
+        self._runtime = _runtime
+        self._dedicated_size = _runtime.resolve_fidelity_batch_size(config)
+        self._lambda_gp = args.lambda_gp
+        self._critic_steps = args.critic_steps
+        balanced = _runtime.resolve_training_class_sampler_policy(config) == "balanced_batch"
+        self._max_minibatch_rows = -(-args.batch_size // n_classes) if balanced else args.batch_size
+        self._specs = fidelity_objective_specs(args, config, _runtime=_runtime)
+        weight, _, references = self._specs["moment"]
+        if not getattr(args, "_mixed_numeric_feature_count", 0):
+            self._specs["moment"] = (weight, 8, {})
+        self._specs["categorical"] = (weight, 1, references if getattr(args, "_mixed_categorical_groups", []) else {})
+        self._batches = self._loss_samples = self._adversarial_rows = self._dedicated_rows_max = 0
+        self._active: Counter[str] = Counter()
+        self._class_contributions: Counter[str] = Counter()
+        self._generated_rows: Counter[str] = Counter()
+        self._loss_counts: Counter[str] = Counter()
+        self._loss_sums: dict[str, float] = {}
+
+    def record(self, diagnostics, adversarial_rows, G, D, scalars):
+        """Count one completed generator update and its critic updates."""
+        self._batches += 1
+        self._adversarial_rows += adversarial_rows
+        self._dedicated_rows_max = max(self._dedicated_rows_max, diagnostics.dedicated_rows)
+        self._active.update(diagnostics.classes.keys())
+        self._class_contributions.update(diagnostics.classes)
+        self._generated_rows.update(diagnostics.rows)
+        if not diagnostics.sample_losses:
+            return
+        torch = self._runtime.torch
+        for name, model in (("generator", G), ("critic", D)):
+            norms = [
+                torch.linalg.vector_norm(p.grad.detach(), dtype=torch.float64)
+                for p in model.parameters()
+                if p.grad is not None
+            ]
+            if norms:
+                diagnostics.losses[f"{name}_gradient_norm"] = torch.stack(norms).norm()
+        values = torch.stack(list(diagnostics.losses.values())).cpu().tolist()
+        sampled = dict(zip(diagnostics.losses, values))
+        loss_D, loss_G, gp, d_real, d_fake = scalars
+        sampled.update(critic=loss_D, generator_total=loss_G, gradient_penalty=gp, wasserstein=d_real - d_fake)
+        sampled["weighted_gradient_penalty"] = self._lambda_gp * gp
+        self._loss_samples += 1
+        for name, value in sampled.items():
+            self._loss_counts[name] += 1
+            self._loss_sums[name] = self._loss_sums.get(name, 0.0) + value
+
+    def report(self, epoch, step, opt_G, opt_D):
+        """Build a JSON-compatible record without changing the legacy metric arrays."""
+        means = {name: value / self._loss_samples for name, value in self._loss_sums.items()}
+        objectives = {}
+        for name, (weight, minimum, references) in self._specs.items():
+            eligible = len(references) if weight else 0
+            active_steps = self._active[name]
+            fallback = bool(
+                not self._dedicated_size
+                and weight
+                and (
+                    (name == "moment" and not self._runtime.V61_REFERENCE_MOMENTS)
+                    or (name == "correlation" and not self._runtime.V6_REFERENCE_CORRELATIONS)
+                )
+            )
+            if not weight:
+                status = "disabled"
+            elif active_steps:
+                status = "active"
+            elif not eligible and not fallback:
+                status = "unavailable_reference"
+            elif not self._dedicated_size and self._max_minibatch_rows < minimum:
+                status = "insufficient_generated_rows"
+            else:
+                status = "inactive"
+            mean = means.pop(name, None)
+            objectives[name] = {
+                "status": status,
+                "reference_policy": "minibatch_fallback" if fallback else "fixed_reference" if eligible else None,
+                "weight": weight,
+                "eligible_reference_classes": eligible,
+                "minimum_generated_rows": minimum,
+                "active_steps": active_steps,
+                "activation_frequency": active_steps / self._batches,
+                "class_contributions": self._class_contributions[name],
+                "generated_rows_in_contributions": self._generated_rows[name],
+                "sampled_active_steps": self._loss_counts[name],
+                "mean_sampled_unweighted_loss": mean,
+                "mean_sampled_weighted_loss": weight * mean if mean is not None else None,
+            }
+        return {
+            "schema_version": 1,
+            "epoch": epoch + 1,
+            "end_step": step,
+            "mean_adversarial_batch_rows": self._adversarial_rows / self._batches,
+            "dedicated_rows_per_class": self._dedicated_size,
+            "max_dedicated_rows_per_update": self._dedicated_rows_max,
+            "optimizer_updates": {"generator": self._batches, "critic": self._batches * self._critic_steps},
+            "learning_rates": {
+                "generator": [float(group["lr"]) for group in opt_G.param_groups],
+                "critic": [float(group["lr"]) for group in opt_D.param_groups],
+            },
+            "nonfinite_events": 0,  # A nonfinite update fails before it can be recorded as completed.
+            "loss_samples": self._loss_samples,
+            "mean_sampled_losses": means,
+            "objectives": objectives,
+        }
+
 
 def execute_discriminator_training_steps(
     G, D, opt_D, scaler, real_x, labels, device, args, config, n_classes, epoch, step, *, _runtime
@@ -103,7 +242,7 @@ def execute_discriminator_training_steps(
     return loss_D, gp, d_real_score, d_fake_score  # Return discriminator training results
 
 
-def class_conditional_moment_loss(real_x, fake_x, labels, *, _runtime):
+def class_conditional_moment_loss(real_x, fake_x, labels, *, _runtime, diagnostics=None):
     """Differentiable per-class moment matching on mixed numerical/one-hot feature representations.
 
     Compute separate moments for each class to avoid rewarding an incorrect class mixture.
@@ -115,7 +254,8 @@ def class_conditional_moment_loss(real_x, fake_x, labels, *, _runtime):
     fake = fake_x.float()
     for class_id in _runtime.torch.unique(labels):
         selected = labels == class_id
-        if int(selected.sum()) < 8:
+        count = int(selected.sum())
+        if count < 8:
             continue
         reference = real[selected]
         synthesized = fake[selected]
@@ -125,15 +265,19 @@ def class_conditional_moment_loss(real_x, fake_x, labels, *, _runtime):
         synthetic_std = _runtime.torch.sqrt(synthesized.var(dim=0, unbiased=False) + 1e-6)
         # Avoid exploding gradients for genuinely rare binary features and constant real columns.
         scale = reference_std.clamp(min=0.5).detach()
-        objective = objective + (
-            ((synthetic_mean - reference_mean) / scale).square().mean()
-            + ((synthetic_std - reference_std) / scale).square().mean()
-        )
+        class_loss = ((synthetic_mean - reference_mean) / scale).square().mean() + (
+            (synthetic_std - reference_std) / scale
+        ).square().mean()
+        if diagnostics is not None:
+            diagnostics.observe("moment", count, class_loss)
+        objective = objective + class_loss
         groups += 1
+    if diagnostics is not None:
+        diagnostics.normalize(("moment",), groups)
     return objective / groups if groups else objective
 
 
-def class_conditional_correlation_loss(real_x, fake_x, labels, *, _runtime):
+def class_conditional_correlation_loss(real_x, fake_x, labels, *, _runtime, diagnostics=None):
     """Match off-diagonal feature correlations within each sufficiently sampled class.
 
     Excludes constant real features; the independent moment loss handles variance collapse.
@@ -144,7 +288,8 @@ def class_conditional_correlation_loss(real_x, fake_x, labels, *, _runtime):
     real, fake = real_x.detach().float(), fake_x.float()
     for class_id in _runtime.torch.unique(labels):
         selected = labels == class_id
-        if int(selected.sum()) < 16:
+        count = int(selected.sum())
+        if count < 16:
             continue
         reference = real[selected]
         synthesized = fake[selected]
@@ -161,8 +306,13 @@ def class_conditional_correlation_loss(real_x, fake_x, labels, *, _runtime):
         r_corr = r_normalized.T @ r_normalized / len(reference)
         f_corr = f_normalized.T @ f_normalized / len(synthesized)
         upper = _runtime.torch.triu_indices(r_corr.size(0), r_corr.size(1), offset=1, device=r_corr.device)
-        objective = objective + (f_corr[upper[0], upper[1]] - r_corr[upper[0], upper[1]]).square().mean()
+        class_loss = (f_corr[upper[0], upper[1]] - r_corr[upper[0], upper[1]]).square().mean()
+        if diagnostics is not None:
+            diagnostics.observe("correlation", count, class_loss)
+        objective = objective + class_loss
         groups += 1
+    if diagnostics is not None:
+        diagnostics.normalize(("correlation",), groups)
     return objective / groups if groups else objective
 
 
@@ -222,7 +372,7 @@ def report_fidelity_eligibility(args, config, n_classes, balanced_minimum, *, _r
         )
 
 
-def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _runtime):
+def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _runtime, diagnostics=None):
     """Evaluate each applicable objective on one deterministically rotated real-reference class per update."""
     rows = _runtime.resolve_fidelity_batch_size(config)
     specs = fidelity_objective_specs(args, config, _runtime=_runtime)
@@ -238,6 +388,8 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
 
     classes = sorted(set(selected.values()))
     labels = _runtime.torch.tensor(classes, device=device, dtype=_runtime.torch.long).repeat_interleave(rows)
+    if diagnostics is not None:
+        diagnostics.dedicated_rows = len(labels)
     indexes = _runtime.torch.arange(len(labels), device=device).reshape(len(classes), rows)
     class_rows = dict(zip(classes, indexes))
     noise = _runtime.torch.randn(len(labels), args.latent_dim, device=device)
@@ -267,10 +419,11 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
                 getattr(args, "_mixed_categorical_groups", []),
                 class_rows=class_rows,
                 reference_cache=reference_cache,
+                diagnostics=diagnostics,
             )
         elif objective == "correlation":
             value = _runtime.class_reference_correlation_loss(
-                fake_x, labels, targets, class_rows=class_rows, reference_cache=reference_cache
+                fake_x, labels, targets, class_rows=class_rows, reference_cache=reference_cache, diagnostics=diagnostics
             )
         else:
             value = _runtime.class_reference_numeric_quantile_loss(
@@ -281,6 +434,7 @@ def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _
                 minimum_class_rows=minimum,
                 class_rows=class_rows,
                 reference_cache=reference_cache,
+                diagnostics=diagnostics,
             )
         loss = loss + weight * value
     return loss
@@ -299,6 +453,7 @@ def minibatch_generator_loss(
     host_labels,
     *,
     _runtime,
+    diagnostics=None,
 ):
     """Retain historical conditional regularization for checkpoints with minibatch objectives."""
     class_rows = (
@@ -327,9 +482,12 @@ def minibatch_generator_loss(
                 getattr(args, "_mixed_categorical_groups", []),
                 class_rows=class_rows,
                 reference_cache=reference_cache,
+                diagnostics=diagnostics,
             )  # Match category probabilities without imposing one-hot minibatch variance.
         else:
-            g_loss = g_loss + moment_weight * _runtime.class_conditional_moment_loss(real_x, fake_x, gen_labels)
+            g_loss = g_loss + moment_weight * _runtime.class_conditional_moment_loss(
+                real_x, fake_x, gen_labels, diagnostics=diagnostics
+            )
     corr_weight = float((config or {}).get("training", {}).get("correlation_fidelity_weight", 2.0))
     if not _runtime.np.isfinite(corr_weight) or corr_weight < 0:
         raise ValueError("correlation_fidelity_weight must be finite and nonnegative")
@@ -339,10 +497,17 @@ def minibatch_generator_loss(
         stable_targets = _runtime.V6_REFERENCE_CORRELATIONS
         if stable_targets:
             g_loss = g_loss + corr_weight * _runtime.class_reference_correlation_loss(
-                fake_x, gen_labels, stable_targets, class_rows=class_rows, reference_cache=reference_cache
+                fake_x,
+                gen_labels,
+                stable_targets,
+                class_rows=class_rows,
+                reference_cache=reference_cache,
+                diagnostics=diagnostics,
             )
         else:
-            g_loss = g_loss + corr_weight * _runtime.class_conditional_correlation_loss(real_x, fake_x, gen_labels)
+            g_loss = g_loss + corr_weight * _runtime.class_conditional_correlation_loss(
+                real_x, fake_x, gen_labels, diagnostics=diagnostics
+            )
     quantile_weight = float((config or {}).get("training", {}).get("quantile_fidelity_weight", 0.15))
     if not _runtime.np.isfinite(quantile_weight) or quantile_weight < 0:
         raise ValueError("quantile_fidelity_weight must be finite and nonnegative")
@@ -359,6 +524,7 @@ def minibatch_generator_loss(
             minimum_class_rows=quantile_minimum,
             class_rows=class_rows,
             reference_cache=reference_cache,
+            diagnostics=diagnostics,
         )  # Preserve the old 32-row requirement for legacy training.
     return g_loss
 
@@ -380,6 +546,7 @@ def execute_generator_training_step(
     host_labels=None,
     *,
     _runtime,
+    diagnostics=None,
 ):
     """
     Execute a single generator training step.
@@ -422,8 +589,12 @@ def execute_generator_training_step(
         [("generated_samples", fake_x), ("fake_scores", fake_scores)], args, epoch + 1, step + 1, "generator"
     )  # Validate before fidelity/backward in one synchronization.
     g_loss = -fake_scores.float().mean()  # Calculate generator loss with full-precision reduction
+    if diagnostics is not None and diagnostics.sample_losses:
+        diagnostics.losses["generator_adversarial"] = g_loss.detach()
     if _runtime.resolve_fidelity_batch_size(config or {}):
-        g_loss = g_loss + dedicated_fidelity_loss(G, device, args, config, step, reference_cache, _runtime=_runtime)
+        g_loss = g_loss + dedicated_fidelity_loss(
+            G, device, args, config, step, reference_cache, _runtime=_runtime, diagnostics=diagnostics
+        )
     else:
         g_loss = minibatch_generator_loss(
             g_loss,
@@ -437,6 +608,7 @@ def execute_generator_training_step(
             reference_cache,
             host_labels,
             _runtime=_runtime,
+            diagnostics=diagnostics,
         )
     _runtime.require_finite_tensor(
         g_loss, "loss", args, epoch + 1, step + 1, "generator"
@@ -591,8 +763,17 @@ def run_batch_training_loop(
     progress_interval = int(config.get("training", {}).get("progress_description_interval", 25))
     if progress_interval < 1:
         raise ValueError("training.progress_description_interval must be >= 1")
+    collect_diagnostics = config.get("training", {}).get("fidelity_diagnostics", True)
+    if not isinstance(collect_diagnostics, bool):
+        raise ValueError("training.fidelity_diagnostics must be a boolean")
+    epoch_diagnostics = (
+        FidelityEpochDiagnostics(args, config, n_classes, _runtime=_runtime) if collect_diagnostics else None
+    )
+    start_step = step
     reference_cache = None  # Local to this epoch; never serialized or reused across source files.
     for batch_idx, batch in enumerate(pbar):  # Enumerate batches to obtain current batch index
+        log_this_step = step % args.log_interval == 0
+        diagnostics = FidelityStepDiagnostics(log_this_step) if epoch_diagnostics is not None else None
         host_labels = None
         if _runtime.experiment_enabled("host_labels") and len(batch) == 3:
             real_x_batch, labels_batch, host_labels = batch
@@ -632,17 +813,24 @@ def run_batch_training_loop(
             real_x=real_x,
             config=config,
             reference_cache=reference_cache,
+            diagnostics=diagnostics,
             **({"host_labels": host_labels} if host_labels is not None else {}),
         )  # Match class labels and moments to the actual real batch
 
-        if (
-            step % args.log_interval == 0
-        ):  # Extract scalar metrics only at log interval to avoid per-batch CUDA synchronization
+        if log_this_step:  # Extract scalar metrics only at log interval to avoid per-batch CUDA synchronization
             _cached_loss_D, _cached_g_loss, _cached_gp, _cached_d_real, _cached_d_fake = (
                 _runtime.record_training_step_metrics(
                     step, args, metrics_history, loss_D, g_loss, gp, d_real_score, d_fake_score
                 )
             )  # Record metrics and cache scalar values
+        if epoch_diagnostics is not None and diagnostics is not None:
+            epoch_diagnostics.record(
+                diagnostics,
+                real_x.shape[0],
+                G,
+                D,
+                (_cached_loss_D, _cached_g_loss, _cached_gp, _cached_d_real, _cached_d_fake),
+            )
 
         if batch_idx == 0 or (batch_idx + 1) % progress_interval == 0 or batch_idx + 1 == total_steps:
             completed_global_steps = (epoch * total_steps) + (
@@ -683,4 +871,12 @@ def run_batch_training_loop(
 
         step += 1  # Increment global step counter
 
+    if epoch_diagnostics is not None and step > start_step:
+        report = epoch_diagnostics.report(epoch, step, opt_G, opt_D)
+        metrics_history.setdefault("fidelity_epochs", []).append(report)
+        status = " | ".join(
+            f"{name}: {item['status']} ({item['active_steps']}/{step - start_step})"
+            for name, item in report["objectives"].items()
+        )
+        print(f"[TRAINING] Fidelity objective activation for epoch {epoch + 1} | {status}")
     return step  # Return updated step counter
