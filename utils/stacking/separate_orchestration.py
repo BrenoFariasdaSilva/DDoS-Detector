@@ -737,7 +737,13 @@ def _execute_separate_grid(
                 df_sampled = None  # Restore empty lifecycle state before current ratio construction.
             assert_synthetic_namespace(config)
             df_augmented = _runtime.load_and_validate_augmented_data(
-                file, df_original, config=config
+                file,
+                df_original,
+                config=config,
+                include_lstm_metadata=any(
+                    task[3] == "StackingClassifier" or _runtime.is_lstm_classifier_name(task[3])
+                    for task in evaluation_plan
+                ),
             )  # Load augmented contents once for current ratio group.
             assert_synthetic_namespace(config)
             if df_augmented is None:  # Skip current ratio when augmented loading or validation fails.

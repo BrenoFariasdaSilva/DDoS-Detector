@@ -178,6 +178,21 @@ def test_synthetic_windows_never_bridge_combined_candidate_sources(tmp_path, mon
             source.close()
 
 
+def test_separate_synthetic_loader_preserves_cleaned_source_row_positions(tmp_path):
+    source = tmp_path / "original.csv"
+    candidates = tmp_path / "Data_Augmentation" / "Samples" / "original_data_augmented.csv"
+    candidates.parent.mkdir(parents=True)
+    candidates.write_text("a,b,Label\n1,2,x\n,4,y\n3,5,y\n4,6,x\n", encoding="utf-8")
+    original = pd.DataFrame({"a": [1.0, 3.0], "b": [2.0, 5.0], "Label": ["x", "y"]})
+    result = stacking.load_and_validate_augmented_data(
+        str(source), original, config=stacking.get_default_config(), include_lstm_metadata=True
+    )
+    assert result is not None and result.columns[-1] == "Label"
+    assert result[LSTM_SOURCE_FILE_COLUMN].tolist() == [str(candidates.resolve())] * 3
+    assert result[LSTM_ROW_ORDER_COLUMN].tolist() == [0, 2, 3]
+    assert result.Label.tolist() == ["x", "y", "x"]
+
+
 def test_legacy_evaluation_preserves_artifact_labels_and_publication_order(evaluation_setup, monkeypatch):
     """Use the persisted preprocessing and publish durable results before notifications."""
     evaluate, grid, progress = evaluation_setup

@@ -9079,13 +9079,14 @@ def generate_ratio_comparison_report(results_original, all_ratio_results, config
     )
 
 
-def load_and_validate_augmented_data(file, df_original_cleaned, config=None):
+def load_and_validate_augmented_data(file, df_original_cleaned, config=None, *, include_lstm_metadata=False):
     """
     Locates, loads, preprocesses, and validates augmented data for the given file.
 
     :param file: Original file path used to locate the augmented counterpart
     :param df_original_cleaned: Cleaned original dataframe for validation reference
     :param config: Configuration dictionary (uses global CONFIG if None)
+    :param include_lstm_metadata: Preserve source and row order for sequential classifier windows
     :return: Cleaned augmented dataframe, or None if loading or validation fails
     """
 
@@ -9124,6 +9125,10 @@ def load_and_validate_augmented_data(file, df_original_cleaned, config=None):
         ):  # Validate augmented data is compatible with original
             return None  # Signal caller that validation failed
 
+        if include_lstm_metadata:
+            target_index = len(df_augmented_cleaned.columns) - 1
+            df_augmented_cleaned.insert(target_index, LSTM_SOURCE_FILE_COLUMN, str(Path(augmented_file).resolve()))
+            df_augmented_cleaned.insert(target_index + 1, LSTM_ROW_ORDER_COLUMN, df_augmented_cleaned.index.to_numpy())
         return df_augmented_cleaned  # Return the cleaned and validated augmented dataframe
     except Exception as e:
         print(str(e))
