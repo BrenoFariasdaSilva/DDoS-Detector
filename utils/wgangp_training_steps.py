@@ -166,6 +166,203 @@ def class_conditional_correlation_loss(real_x, fake_x, labels, *, _runtime):
     return objective / groups if groups else objective
 
 
+def fidelity_objective_specs(args, config, *, _runtime):
+    """Resolve enabled weights, generated-row minima and distinct real-reference support."""
+    training = (config or {}).get("training", {})
+    numeric_count = getattr(args, "_mixed_numeric_feature_count", 0)
+    categorical = getattr(args, "_mixed_categorical_groups", [])
+    quantile_minimum = 16 if _runtime.resolve_training_class_sampler_policy(config or {}) == "balanced_batch" else 32
+    specs = {
+        "moment": (
+            0.10,
+            8 if numeric_count else 1,
+            _runtime.V61_REFERENCE_MOMENTS if numeric_count or categorical else {},
+        ),
+        "correlation": (2.0, 16, _runtime.V6_REFERENCE_CORRELATIONS),
+        "quantile": (0.15, quantile_minimum, _runtime.V64_REFERENCE_NUMERIC_QUANTILES if numeric_count else {}),
+    }
+    result = {}
+    for objective, (default_weight, minimum, references) in specs.items():
+        key = f"{objective}_fidelity_weight"
+        weight = float(training.get(key, default_weight))
+        if not _runtime.np.isfinite(weight) or weight < 0:
+            raise ValueError(f"{key} must be finite and nonnegative")
+        result[objective] = (weight, minimum, references)
+    return result
+
+
+def report_fidelity_eligibility(args, config, n_classes, balanced_minimum, *, _runtime):
+    """Explain unavailable or structurally inactive objectives before updating the models."""
+    dedicated_size = _runtime.resolve_fidelity_batch_size(config)
+    balanced = _runtime.resolve_training_class_sampler_policy(config) == "balanced_batch"
+    available_max = -(-args.batch_size // n_classes) if balanced else args.batch_size
+    for objective, (weight, minimum, references) in fidelity_objective_specs(args, config, _runtime=_runtime).items():
+        if not weight:
+            status = "disabled"
+        elif not references:
+            status = "unavailable_reference"
+            if not dedicated_size and objective in {"moment", "correlation"}:
+                status += " (historical minibatch fallback, when applicable)"
+        elif dedicated_size:
+            if dedicated_size < minimum:
+                raise ValueError(
+                    f"training.fidelity_batch_size={dedicated_size} cannot activate {objective}; "
+                    f"use at least {minimum} dedicated generated rows per class"
+                )
+            status = "dedicated_rotation"
+        elif available_max < minimum:
+            status = "insufficient_generated_rows (use --fidelity-batch-size 32 for dedicated batches)"
+        elif balanced and balanced_minimum >= minimum:
+            status = "guaranteed_minibatch_support"
+        else:
+            status = "variable_minibatch_support"
+        print(
+            f"[TRAINING] Fidelity {objective}: {status} | eligible_classes={len(references)}/{n_classes} | "
+            f"generated_minimum={minimum} | adversarial_batch={args.batch_size} | dedicated_rows={dedicated_size}"
+        )
+
+
+def dedicated_fidelity_loss(G, device, args, config, step, reference_cache, *, _runtime):
+    """Evaluate each applicable objective on one deterministically rotated real-reference class per update."""
+    rows = _runtime.resolve_fidelity_batch_size(config)
+    specs = fidelity_objective_specs(args, config, _runtime=_runtime)
+    selected = {}
+    for objective, (weight, minimum, references) in specs.items():
+        if weight and references:
+            if rows < minimum:
+                raise ValueError(f"Dedicated {objective} fidelity requires at least {minimum} generated rows")
+            classes = sorted(references)
+            selected[objective] = classes[step % len(classes)]
+    if not selected:
+        return _runtime.torch.zeros((), dtype=_runtime.torch.float32, device=device)
+
+    classes = sorted(set(selected.values()))
+    labels = _runtime.torch.tensor(classes, device=device, dtype=_runtime.torch.long).repeat_interleave(rows)
+    indexes = _runtime.torch.arange(len(labels), device=device).reshape(len(classes), rows)
+    class_rows = dict(zip(classes, indexes))
+    noise = _runtime.torch.randn(len(labels), args.latent_dim, device=device)
+    # Class-homogeneous estimates should use the running statistics used at inference.
+    # Retain training-mode categorical gradients and leave adversarial BatchNorm statistics untouched.
+    batch_norm = [module for module in G.modules() if isinstance(module, _runtime.torch.nn.BatchNorm1d)]
+    training_modes = [module.training for module in batch_norm]
+    try:
+        for module in batch_norm:
+            module.eval()
+        with _runtime.autocast(device.type, enabled=bool(getattr(args, "use_amp", False))):
+            fake_x, log_probability_features = G(noise, labels, return_log_probabilities=True)
+    finally:
+        for module, training in zip(batch_norm, training_modes):
+            module.train(training)
+
+    loss = fake_x.new_zeros((), dtype=_runtime.torch.float32)
+    for objective, class_id in selected.items():
+        weight, minimum, references = specs[objective]
+        targets = {class_id: references[class_id]}
+        if objective == "moment":
+            value = _runtime.class_reference_moment_loss(
+                fake_x,
+                labels,
+                targets,
+                log_probability_features,
+                getattr(args, "_mixed_categorical_groups", []),
+                class_rows=class_rows,
+                reference_cache=reference_cache,
+            )
+        elif objective == "correlation":
+            value = _runtime.class_reference_correlation_loss(
+                fake_x, labels, targets, class_rows=class_rows, reference_cache=reference_cache
+            )
+        else:
+            value = _runtime.class_reference_numeric_quantile_loss(
+                fake_x,
+                labels,
+                targets,
+                getattr(args, "_mixed_numeric_feature_count", 0),
+                minimum_class_rows=minimum,
+                class_rows=class_rows,
+                reference_cache=reference_cache,
+            )
+        loss = loss + weight * value
+    return loss
+
+
+def minibatch_generator_loss(
+    g_loss,
+    fake_x,
+    log_probability_features,
+    gen_labels,
+    real_labels,
+    real_x,
+    args,
+    config,
+    reference_cache,
+    host_labels,
+    *,
+    _runtime,
+):
+    """Retain historical conditional regularization for checkpoints with minibatch objectives."""
+    class_rows = (
+        (
+            _runtime.prepare_fidelity_class_rows(gen_labels, host_labels)
+            if host_labels is not None and real_labels is not None
+            else _runtime.prepare_fidelity_class_rows(gen_labels)
+        )
+        if _runtime.V61_REFERENCE_MOMENTS
+        or _runtime.V6_REFERENCE_CORRELATIONS
+        or _runtime.V64_REFERENCE_NUMERIC_QUANTILES
+        else None
+    )
+    moment_weight = float((config or {}).get("training", {}).get("moment_fidelity_weight", 0.10))
+    if not _runtime.np.isfinite(moment_weight) or moment_weight < 0:
+        raise ValueError("moment_fidelity_weight must be finite and nonnegative")
+    if moment_weight and real_x is not None:
+        if real_labels is None or real_x.shape != fake_x.shape:
+            raise ValueError("Moment matching requires aligned real features and labels")
+        if _runtime.V61_REFERENCE_MOMENTS:
+            g_loss = g_loss + moment_weight * _runtime.class_reference_moment_loss(
+                fake_x,
+                gen_labels,
+                _runtime.V61_REFERENCE_MOMENTS,
+                log_probability_features,
+                getattr(args, "_mixed_categorical_groups", []),
+                class_rows=class_rows,
+                reference_cache=reference_cache,
+            )  # Match category probabilities without imposing one-hot minibatch variance.
+        else:
+            g_loss = g_loss + moment_weight * _runtime.class_conditional_moment_loss(real_x, fake_x, gen_labels)
+    corr_weight = float((config or {}).get("training", {}).get("correlation_fidelity_weight", 2.0))
+    if not _runtime.np.isfinite(corr_weight) or corr_weight < 0:
+        raise ValueError("correlation_fidelity_weight must be finite and nonnegative")
+    if corr_weight and real_x is not None:
+        if real_labels is None or real_x.shape != fake_x.shape:
+            raise ValueError("Correlation matching requires aligned real features and labels")
+        stable_targets = _runtime.V6_REFERENCE_CORRELATIONS
+        if stable_targets:
+            g_loss = g_loss + corr_weight * _runtime.class_reference_correlation_loss(
+                fake_x, gen_labels, stable_targets, class_rows=class_rows, reference_cache=reference_cache
+            )
+        else:
+            g_loss = g_loss + corr_weight * _runtime.class_conditional_correlation_loss(real_x, fake_x, gen_labels)
+    quantile_weight = float((config or {}).get("training", {}).get("quantile_fidelity_weight", 0.15))
+    if not _runtime.np.isfinite(quantile_weight) or quantile_weight < 0:
+        raise ValueError("quantile_fidelity_weight must be finite and nonnegative")
+    if quantile_weight and _runtime.V64_REFERENCE_NUMERIC_QUANTILES:
+        numeric_feature_count = int(getattr(args, "_mixed_numeric_feature_count", 0))
+        quantile_minimum = (
+            16 if _runtime.resolve_training_class_sampler_policy(config or {}) == "balanced_batch" else 32
+        )
+        g_loss = g_loss + quantile_weight * _runtime.class_reference_numeric_quantile_loss(
+            fake_x,
+            gen_labels,
+            _runtime.V64_REFERENCE_NUMERIC_QUANTILES,
+            numeric_feature_count,
+            minimum_class_rows=quantile_minimum,
+            class_rows=class_rows,
+            reference_cache=reference_cache,
+        )  # Preserve the old 32-row requirement for legacy training.
+    return g_loss
+
+
 def execute_generator_training_step(
     G,
     D,
@@ -225,71 +422,22 @@ def execute_generator_training_step(
         [("generated_samples", fake_x), ("fake_scores", fake_scores)], args, epoch + 1, step + 1, "generator"
     )  # Validate before fidelity/backward in one synchronization.
     g_loss = -fake_scores.float().mean()  # Calculate generator loss with full-precision reduction
-    class_rows = (
-        (
-            _runtime.prepare_fidelity_class_rows(gen_labels, host_labels)
-            if host_labels is not None and real_labels is not None
-            else _runtime.prepare_fidelity_class_rows(gen_labels)
-        )
-        if _runtime.V61_REFERENCE_MOMENTS
-        or _runtime.V6_REFERENCE_CORRELATIONS
-        or _runtime.V64_REFERENCE_NUMERIC_QUANTILES
-        else None
-    )
-    moment_weight = float((config or {}).get("training", {}).get("moment_fidelity_weight", 0.10))
-    if not _runtime.np.isfinite(moment_weight) or moment_weight < 0:
-        raise ValueError("moment_fidelity_weight must be finite and nonnegative")
-    if moment_weight and real_x is not None:
-        if real_labels is None or real_x.shape != fake_x.shape:
-            raise ValueError("Moment matching requires aligned real features and labels")
-        if _runtime.V61_REFERENCE_MOMENTS:
-            g_loss = g_loss + moment_weight * _runtime.class_reference_moment_loss(
-                fake_x,
-                gen_labels,
-                _runtime.V61_REFERENCE_MOMENTS,
-                log_probability_features,
-                getattr(args, "_mixed_categorical_groups", []),
-                class_rows=class_rows,
-                reference_cache=reference_cache,
-            )  # Match category probabilities without imposing one-hot minibatch variance.
-        else:
-            g_loss = g_loss + moment_weight * _runtime.class_conditional_moment_loss(real_x, fake_x, gen_labels)
-    corr_weight = float((config or {}).get("training", {}).get("correlation_fidelity_weight", 2.0))
-    if not _runtime.np.isfinite(corr_weight) or corr_weight < 0:
-        raise ValueError("correlation_fidelity_weight must be finite and nonnegative")
-    if corr_weight and real_x is not None:
-        if real_labels is None or real_x.shape != fake_x.shape:
-            raise ValueError("Correlation matching requires aligned real features and labels")
-        stable_targets = _runtime.V6_REFERENCE_CORRELATIONS
-        if stable_targets:
-            g_loss = g_loss + corr_weight * _runtime.class_reference_correlation_loss(
-                fake_x, gen_labels, stable_targets, class_rows=class_rows, reference_cache=reference_cache
-            )
-        else:
-            g_loss = g_loss + corr_weight * _runtime.class_conditional_correlation_loss(real_x, fake_x, gen_labels)
-    quantile_weight = float(
-        (config or {}).get("training", {}).get("quantile_fidelity_weight", 0.15)
-    )  # Resolve independently configurable numeric quantile regularization.
-    if not _runtime.np.isfinite(quantile_weight) or quantile_weight < 0:  # Reject invalid training coefficients.
-        raise ValueError("quantile_fidelity_weight must be finite and nonnegative")
-    if (
-        quantile_weight and _runtime.V64_REFERENCE_NUMERIC_QUANTILES
-    ):  # Match independent numeric distributions without modifying output CSV rows.
-        numeric_feature_count = int(
-            getattr(args, "_mixed_numeric_feature_count", 0)
-        )  # Use the exact numeric prefix from the fitted mixed-type scaler.
-        quantile_minimum = (
-            16 if _runtime.resolve_training_class_sampler_policy(config or {}) == "balanced_batch" else 32
-        )  # Give three- and four-class 64-row batches useful distribution feedback.
-        g_loss = g_loss + quantile_weight * _runtime.class_reference_numeric_quantile_loss(
+    if _runtime.resolve_fidelity_batch_size(config or {}):
+        g_loss = g_loss + dedicated_fidelity_loss(G, device, args, config, step, reference_cache, _runtime=_runtime)
+    else:
+        g_loss = minibatch_generator_loss(
+            g_loss,
             fake_x,
+            log_probability_features,
             gen_labels,
-            _runtime.V64_REFERENCE_NUMERIC_QUANTILES,
-            numeric_feature_count,
-            minimum_class_rows=quantile_minimum,
-            class_rows=class_rows,
-            reference_cache=reference_cache,
-        )  # Preserve the old 32-row requirement for legacy training.
+            real_labels,
+            real_x,
+            args,
+            config,
+            reference_cache,
+            host_labels,
+            _runtime=_runtime,
+        )
     _runtime.require_finite_tensor(
         g_loss, "loss", args, epoch + 1, step + 1, "generator"
     )  # Reject invalid generator loss before backward execution

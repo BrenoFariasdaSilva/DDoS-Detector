@@ -190,7 +190,9 @@ def resume_from_checkpoint(
     if not args.from_scratch and args.csv_path:  # If not forcing from scratch and CSV path provided
         csv_path_obj = _runtime.Path(args.csv_path)  # Create Path object from csv_path
         checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
-            csv_path_obj.parent / "Data_Augmentation" / "Checkpoints", csv_path_obj.stem
+            csv_path_obj.parent / "Data_Augmentation" / "Checkpoints",
+            csv_path_obj.stem,
+            fidelity_batch_size=_runtime.resolve_fidelity_batch_size(config),
         )  # Resume only compatible class-conditional preprocessing checkpoints.
         checkpoint_prefix = csv_path_obj.stem  # Expected filename prefix
 
@@ -302,8 +304,12 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
     :return: Tuple of (checkpoint_dir, checkpoint_prefix, skip_checkpoint).
     """
 
+    namespace_options = {
+        "fresh": bool(getattr(args, "from_scratch", False)),
+        "fidelity_batch_size": _runtime.resolve_fidelity_batch_size(config),
+    }
     checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
-        _runtime.Path(args.out_dir) / "Checkpoints", "model", fresh=bool(getattr(args, "from_scratch", False))
+        _runtime.Path(args.out_dir) / "Checkpoints", "model", **namespace_options
     )  # Default versioned checkpoint directory
     checkpoint_prefix = "model"  # Default prefix for checkpoint files
     skip_checkpoint = False  # Initialize skip flag to False
@@ -330,7 +336,7 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
                 checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
                     csv_path_obj.parent / "Data_Augmentation" / "Checkpoints",
                     csv_path_obj.stem,
-                    fresh=bool(getattr(args, "from_scratch", False)),
+                    **namespace_options,
                 )  # Persist weights separately from historical preprocessing checkpoints.
                 try:  # Guard directory creation against disk-full and other I/O errors
                     _runtime.os.makedirs(checkpoint_dir, exist_ok=True)  # Ensure directory exists
@@ -351,7 +357,7 @@ def resolve_checkpoint_dir_and_prefix(args, config, epoch, *, _runtime):
                 checkpoint_dir = _runtime.resolve_flow_checkpoint_directory(
                     _runtime.Path(args.out_dir) / "Checkpoints",
                     "model",
-                    fresh=bool(getattr(args, "from_scratch", False)),
+                    **namespace_options,
                 )  # Create a versioned checkpoint directory in out_dir
                 try:  # Guard directory creation against disk-full and other I/O errors
                     _runtime.os.makedirs(checkpoint_dir, exist_ok=True)  # Ensure directory exists

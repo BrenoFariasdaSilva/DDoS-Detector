@@ -1640,15 +1640,20 @@ class ConfigNamespace:
 # Functions Definitions:
 
 
-def resolve_flow_checkpoint_directory(checkpoint_root: Path, checkpoint_prefix: str, fresh: bool = False) -> Path:
+def resolve_flow_checkpoint_directory(
+    checkpoint_root: Path, checkpoint_prefix: str, fresh: bool = False, *, fidelity_batch_size: int = 0
+) -> Path:
     """Locate versioned checkpoints while retaining compatible same-representation training runs.
 
     :param checkpoint_root: Parent directory containing version-specific checkpoint folders.
     :param checkpoint_prefix: Dataset stem used in generator checkpoint filenames.
     :param fresh: Select the new checkpoint directory when training from scratch.
+    :param fidelity_batch_size: Synthetic rows per dedicated class, or zero for historical minibatches.
     :return: Existing compatible checkpoint directory, or the current representation directory for new training.
     """
 
+    if fidelity_batch_size:
+        return checkpoint_root / f"{FLOW_PREPROCESSING_CHECKPOINT_TAG}-fidelity-v1-{fidelity_batch_size}"
     current = (
         checkpoint_root / FLOW_PREPROCESSING_CHECKPOINT_TAG
     )  # Prefer the current release when it already contains matching generator weights.
@@ -2061,6 +2066,39 @@ def resolve_training_class_sampler_policy(config: Dict) -> str:
     return policy
 
 
+def resolve_fidelity_batch_size(config: Dict) -> int:
+    """Return the per-class auxiliary batch size, with zero preserving historical minibatch training."""
+    size = config.get("training", {}).get("fidelity_batch_size", 0)
+    if type(size) is not int or not (size == 0 or 8 <= size <= 1024):
+        raise ValueError("training.fidelity_batch_size must be 0 or an integer from 8 to 1024")
+    return size
+
+
+def fidelity_variant_suffix(config: Dict) -> str:
+    """Keep opt-in fidelity artifacts distinct from historical default paths."""
+    size = resolve_fidelity_batch_size(config)
+    return f"_fidelity-v1-{size}" if size else ""
+
+
+def require_compatible_fidelity_output(args, config: Dict) -> None:
+    """Reject a default or existing destination from a different fidelity policy under its output lock."""
+    size = resolve_fidelity_batch_size(config)
+    if not size:
+        return
+    path = Path(args.out_file)
+    default_path = path == Path("generated.csv") or getattr(args, "_default_generation_output", False)
+    if default_path and not path.stem.endswith(fidelity_variant_suffix(config)):
+        raise ValueError(f"Set --fidelity-batch-size {size} with --csv_path or supply a separate --out_file")
+    if path.exists():
+        try:
+            manifest = json.loads(path.with_suffix(".provenance.json").read_text(encoding="utf-8"))
+            existing_size = manifest["identity"]["settings"].get("fidelity_batch_size", 0)
+        except (OSError, KeyError, ValueError, AttributeError, TypeError):
+            existing_size = None
+        if existing_size != size:
+            raise ValueError("Dedicated fidelity generation requires a separate --out_file from existing samples")
+
+
 def build_wgangp_provenance(args: Any) -> Dict:
     """
     Describe source identity and generator training settings without reading large source files.
@@ -2097,6 +2135,12 @@ def build_wgangp_provenance(args: Any) -> Dict:
         name: getattr(args, name, None) for name in fields
     }  # Snapshot resolved model and optimization settings.
     provenance_config = getattr(args, "_generation_provenance_config", None) or CONFIG or {}
+    fidelity_batch_size = getattr(args, "fidelity_batch_size", None)
+    if fidelity_batch_size is None:
+        fidelity_batch_size = resolve_fidelity_batch_size(provenance_config)
+    if fidelity_batch_size:
+        settings["fidelity_batch_size"] = fidelity_batch_size
+        settings["fidelity_policy"] = "dedicated_class_rotation_v1"
     sampler_policy = resolve_training_class_sampler_policy(
         provenance_config
     )  # Checkpoint identity must change when the actual class-label training distribution changes.
@@ -3142,6 +3186,7 @@ def build_default_training_and_model_config() -> Dict:
             "quantile_reference_rows_per_class": 8192,  # Real rows per class for fixed numeric quantile targets.
             "correlation_reference_rows_per_class": 4096,  # Stable per-class real reference for correlation loss.
             "correlation_fidelity_weight": 2.0,  # V6 stable class-reference correlation penalty; 0 disables it.
+            "fidelity_batch_size": 0,  # Preserve mini-batch objectives by default, opt in with 32 dedicated rows.
             "save_every": 5,  # Save checkpoints every N epochs
             "log_interval": 50,  # Log metrics every N steps
             "optimizer_state_check_interval": (
@@ -3750,6 +3795,11 @@ def parse_args():
         p.add_argument("--epochs", type=int, default=None, help="Number of training epochs")  # Add epochs argument
         p.add_argument("--batch_size", type=int, default=None, help="Training batch size")  # Add batch size argument
         p.add_argument(
+            "--fidelity-batch-size",
+            type=int,
+            help="Dedicated synthetic rows per class per objective (32 recommended, 0 uses historical minibatches)",
+        )
+        p.add_argument(
             "--critic_steps", type=int, default=None, help="Discriminator updates per generator update"
         )  # Add critic steps argument
         p.add_argument("--lr", type=float, default=None, help="Learning rate")  # Add learning rate argument
@@ -3982,7 +4032,7 @@ def apply_training_and_model_cli_overrides(args, overrides: Dict) -> None:
     :return: None
     """
 
-    for key in ("critic_execution", "coalesce_critic_forwards"):
+    for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size"):
         value = getattr(args, key, None)
         if value is not None:
             overrides.setdefault("training", {})[key] = value
@@ -4138,7 +4188,7 @@ def args_to_config_overrides(args):
         ):
             if getattr(args, option, None) is not None:
                 explicit.append(field)
-        for key in ("critic_execution", "coalesce_critic_forwards"):
+        for key in ("critic_execution", "coalesce_critic_forwards", "fidelity_batch_size"):
             if getattr(args, key, None) is not None:
                 explicit.append(key)
         if getattr(args, "use_amp", False):
@@ -4472,6 +4522,9 @@ def resolve_plot_save_directory(out_dir: str, config: Dict) -> Path:
         "data_augmentation_dir", "Data_Augmentation"
     )  # Get data augmentation base directory name from config
     plotting_subdir = config.get("plotting", {}).get("subdir", "Plots/metrics")  # Get metrics subdir from config
+    variant = fidelity_variant_suffix(config)
+    if variant:
+        plotting_subdir = Path(plotting_subdir) / variant.removeprefix("_")
     out_path = Path(out_dir)  # Convert provided out_dir to a Path object for safe operations
     if out_path.name == data_aug_subdir:  # If out_dir already ends with the data_augmentation base directory
         save_dir = out_path / plotting_subdir  # Use out_dir plus plotting subdir (avoid duplicating Data_Augmentation)
@@ -4482,6 +4535,8 @@ def resolve_plot_save_directory(out_dir: str, config: Dict) -> Path:
     try:  # Try to create the save directory, but catch exceptions
         save_dir.mkdir(parents=True, exist_ok=True)  # Create save directory with parents if it doesn't exist
     except Exception as e:  # Catch any exception during directory creation
+        if variant:
+            raise  # Never fall back to the historical plot location for a dedicated fidelity run.
         print(str(e))  # Print directory creation error to terminal for visibility
         try:  # Attempt to notify about directory creation error via Telegram
             send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full directory creation error via Telegram
@@ -5015,7 +5070,7 @@ def resolve_results_csv_path(args, config: Dict) -> Optional[Path]:
         data_aug_dir = (
             csv_path_obj.parent / data_aug_subdir
         )  # Construct data augmentation directory under dataset folder
-        return data_aug_dir / "data_augmentation_results.csv"  # Return absolute path to results CSV
+        return data_aug_dir / f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
     except Exception:  # If resolution fails for any reason
         return None  # Return None to indicate path resolution failure
 
@@ -6241,6 +6296,7 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
     :return: Tuple of (dataset, dataloader)
     """
 
+    args.fidelity_batch_size = resolve_fidelity_batch_size(config)
     dataset = CSVFlowDataset(
         args.csv_path, label_col=args.label_col, feature_cols=args.feature_cols
     )  # Load dataset from CSV
@@ -6398,28 +6454,22 @@ def create_dataset_and_dataloader(args, config: Dict, device: torch.device) -> t
             f"batch_size={args.batch_size} | guaranteed minimum rows/class/batch={class_minimum} | "
             "source rows sampled with replacement (no synthetic real records)"
         )
-        print(
-            "[TRAINING] Conditional objectives by minibatch: moment_min=8 | correlation_min=16 | "
-            f"quantile_min=16 | guaranteed_class_rows={class_minimum} | "
-            f"quantile_active={class_minimum >= 16} | correlation_active={class_minimum >= 16}"
-        )
-        if class_minimum < 16 and float(config.get("training", {}).get("correlation_fidelity_weight", 2.0)) > 0:
-            safe_warning(
-                f"Class-balanced batches offer only {class_minimum} rows/class; correlation loss requires >=16"
-                " same-class rows. Increase --batch_size or reduce the number of classes per file."
-            )
     else:
         print(
             "[TRAINING] Real source sampler: weighted_random | prevalence"
             f" exponent={config.get('quality', {}).get('class_sampling_exponent', 0.5)} |"
             f" Classes={len(class_sampler.class_ids)}"
         )
-        report_training_class_coverage(
-            class_sampler,
-            int(args.batch_size),
-            getattr(dataset.label_encoder, "classes_", None),
-            bool(float(config.get("training", {}).get("correlation_fidelity_weight", 2.0)) > 0),
-        )
+        if not args.fidelity_batch_size:
+            report_training_class_coverage(
+                class_sampler,
+                int(args.batch_size),
+                getattr(dataset.label_encoder, "classes_", None),
+                bool(float(config.get("training", {}).get("correlation_fidelity_weight", 2.0)) > 0),
+            )
+    wgangp_training_steps.report_fidelity_eligibility(
+        args, config, len(class_sampler.class_ids), class_minimum, _runtime=sys.modules[__name__]
+    )
     cached_on_gpu = maybe_cache_training_tensors_on_gpu(dataset, device, config, num_workers)
     if cached_on_gpu:
         pin_memory = False  # CUDA tensors are already device-resident; pin_memory only accepts CPU tensors.
@@ -8285,6 +8335,13 @@ def restore_generation_training_settings(args, config: Dict, ckpt: Dict) -> None
     ):
         restore(field, "training", field)
     if settings:
+        restore(
+            "fidelity_batch_size",
+            "training",
+            "fidelity_batch_size",
+            "fidelity_batch_size",
+            values={"fidelity_batch_size": settings.get("fidelity_batch_size", 0)},
+        )
         restore(
             "critic_execution",
             "training",
@@ -11254,7 +11311,7 @@ def generate_generation_quality_outputs(
             X_original_tsne,
             X_generated_tsne,
             tsne_out_dir,
-            dataset_name=Path(args.csv_path).stem,
+            dataset_name=Path(args.csv_path).stem + fidelity_variant_suffix(config),
             config=config,
             original_labels=np.asarray(original_classes),
             generated_labels=np.asarray(generated_classes),
@@ -11514,6 +11571,7 @@ def resolve_generation_results_csv_path(args, config: Dict, args_ck: Dict) -> tu
     :return: Tuple of (results_csv_path, ck_csv_path) where either may be None.
     """
 
+    results_name = f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
     results_csv_path = None  # Initialize results CSV path variable
     ck_csv_path = None  # Initialize checkpoint csv Path placeholder to satisfy static analysis
     if getattr(args, "csv_path", None):  # If csv_path available on args
@@ -11525,9 +11583,7 @@ def resolve_generation_results_csv_path(args, config: Dict, args_ck: Dict) -> tu
             csv_path_obj.parent / data_aug_subdir
         )  # Construct data augmentation directory under dataset folder
         os.makedirs(data_aug_dir, exist_ok=True)  # Ensure data augmentation directory exists before writing
-        results_csv_path = (
-            data_aug_dir / "data_augmentation_results.csv"
-        )  # Use results CSV inside Data_Augmentation dir
+        results_csv_path = data_aug_dir / results_name
     else:  # Try to recover original csv_path from checkpoint args saved in checkpoint
         ck_csv_path = None  # Reset checkpoint csv path
         try:  # Attempt recovery from checkpoint args
@@ -11544,9 +11600,7 @@ def resolve_generation_results_csv_path(args, config: Dict, args_ck: Dict) -> tu
                     os.makedirs(
                         ck_data_aug_dir, exist_ok=True
                     )  # Ensure Data_Augmentation directory exists for checkpoint recover
-                    results_csv_path = (
-                        ck_data_aug_dir / "data_augmentation_results.csv"
-                    )  # Use results CSV inside Data_Augmentation dir for checkpoint
+                    results_csv_path = ck_data_aug_dir / results_name
                 else:  # Empty csv_path value in checkpoint
                     ck_csv_path = None  # Keep as None when value is empty
         except Exception:  # Recovery failed
@@ -11828,6 +11882,7 @@ def generate(args, config: Optional[Dict] = None):
         ckpt, args_ck, scaler, label_encoder, feature_cols, class_distribution, device, file_progress_prefix = (
             normalize_args_and_load_checkpoint(args, config)
         )  # Normalize args, select device, and load checkpoint
+        require_compatible_fidelity_output(args, config)
         if (
             getattr(args, "mode", "gen") == "gen"
             and Path(args.out_file).exists()
@@ -11920,6 +11975,7 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
             args, "file_progress_prefix", f"{BackgroundColors.CYAN}[1/1]{Style.RESET_ALL}"
         )  # Retrieve colored progress prefix from args or use default
 
+        require_compatible_fidelity_output(args, config)
         scaler = dataset.scaler  # Extract fitted scaler from dataset for inverse transform
         args._generation_checkpoint_digest = in_memory_generator_digest(G, scaler)
         label_encoder = dataset.label_encoder  # Extract fitted label encoder from dataset for label decoding
@@ -12318,6 +12374,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "compile",
                 "critic_execution",
                 "coalesce_critic_forwards",
+                "fidelity_batch_size",
             ]:  # Training params
                 cli_style_overrides.setdefault("training", {})[key] = value
                 if key == "batch_size":  # If direct call sets batch size
@@ -12387,6 +12444,7 @@ def build_config_overrides_from_kwargs(kwargs: Dict) -> Dict:
                 "remove_zero_variance",
                 "critic_execution",
                 "coalesce_critic_forwards",
+                "fidelity_batch_size",
             }
         )
         if "g_embed_dim" in kwargs:
@@ -12454,7 +12512,7 @@ def dispatch_wgangp_execution_mode(args, final_config: Dict) -> None:
                     "results_suffix", "_data_augmented"
                 )  # Read output filename suffix from config
                 output_filename = (  # Build output filename by appending suffix to input stem
-                    f"{csv_path_obj.stem}{results_suffix}{csv_path_obj.suffix}"
+                    f"{csv_path_obj.stem}{results_suffix}{fidelity_variant_suffix(final_config)}{csv_path_obj.suffix}"
                 )
                 if args.out_file == "generated.csv":  # Update default output path when still at default value
                     samples_dir = data_aug_dir / final_config.get("paths", {}).get(
@@ -12466,10 +12524,12 @@ def dispatch_wgangp_execution_mode(args, final_config: Dict) -> None:
                     args.out_file = str(
                         samples_dir / output_filename
                     )  # Assign resolved output file path to args for generation
+                    args._default_generation_output = True
                 checkpoint_dir = resolve_flow_checkpoint_directory(
                     data_aug_dir / final_config.get("paths", {}).get("checkpoint_subdir", "Checkpoints"),
                     csv_path_obj.stem,
                     fresh=bool(getattr(args, "from_scratch", False)),
+                    fidelity_batch_size=resolve_fidelity_batch_size(final_config),
                 )  # Discover only class-conditional generator checkpoints.
                 checkpoint_path = (
                     checkpoint_dir / f"{csv_path_obj.stem}_generator_epoch{args.epochs}.pt"
@@ -12749,7 +12809,8 @@ def setup_single_file_output_path(args: Any, config: Dict, csv_path_obj: Path, m
     :return: Path object for the canonical data augmentation output directory.
     """
 
-    if args.out_file == "generated.csv" and mode in [
+    args._default_generation_output = args.out_file == "generated.csv"
+    if args._default_generation_output and mode in [
         "gen",
         "both",
     ]:  # Update default output path when in generation or combined mode
@@ -12763,7 +12824,7 @@ def setup_single_file_output_path(args: Any, config: Dict, csv_path_obj: Path, m
             data_aug_dir, exist_ok=True
         )  # Ensure data augmentation directory exists before output path assignment
         output_filename = (  # Build output filename by appending suffix to input stem
-            f"{csv_path_obj.stem}{results_suffix}{csv_path_obj.suffix}"
+            f"{csv_path_obj.stem}{results_suffix}{fidelity_variant_suffix(config)}{csv_path_obj.suffix}"
         )
         samples_dir = data_aug_dir / config.get("paths", {}).get(
             "data_augmentation_sample_dir", "Samples"
@@ -13005,7 +13066,10 @@ def resolve_checkpoint_after_training(
         "checkpoint_subdir", "Checkpoints"
     )  # Read configured checkpoint subdirectory name
     checkpoint_dir = resolve_flow_checkpoint_directory(
-        data_aug_dir / checkpoint_subdir, checkpoint_prefix, fresh=bool(getattr(args, "from_scratch", False))
+        data_aug_dir / checkpoint_subdir,
+        checkpoint_prefix,
+        fresh=bool(getattr(args, "from_scratch", False)),
+        fidelity_batch_size=resolve_fidelity_batch_size(config),
     )  # Keep checkpoint discovery in the versioned preprocessing namespace.
     checkpoint_path = (
         checkpoint_dir / f"{checkpoint_prefix}_generator_epoch{args.epochs}.pt"
@@ -13231,9 +13295,7 @@ def handle_single_file_mode(
     data_aug_dir = setup_single_file_output_path(
         args, config, csv_path_obj, mode, results_suffix
     )  # Configure output path and retrieve canonical data augmentation directory
-    results_csv_path = (
-        data_aug_dir / "data_augmentation_results.csv"
-    )  # Construct results CSV path inside data augmentation directory
+    results_csv_path = data_aug_dir / f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
     create_results_csv_if_absent(results_csv_path, results_cols)  # Write header to results CSV when file does not exist
     if skip_existing_augmented_output_in_missing_mode(
         args, csv_path_obj, getattr(args, "file_progress_prefix", "[1/1]")
@@ -13298,13 +13360,14 @@ def setup_per_file_output(args: Any, config: Dict, file: str, results_suffix: st
     )  # Construct data augmentation directory path relative to input file
     os.makedirs(data_aug_dir, exist_ok=True)  # Ensure data augmentation directory exists before output file creation
     output_filename = (  # Build output filename by appending suffix to input stem
-        f"{csv_path_obj.stem}{results_suffix}{csv_path_obj.suffix}"
+        f"{csv_path_obj.stem}{results_suffix}{fidelity_variant_suffix(config)}{csv_path_obj.suffix}"
     )
     samples_dir = data_aug_dir / config.get("paths", {}).get(
         "data_augmentation_sample_dir", "Samples"
     )  # Build augmented samples subdirectory path inside data augmentation directory
     os.makedirs(samples_dir, exist_ok=True)  # Ensure augmented samples subdirectory exists before output file creation
     args.out_file = str(samples_dir / output_filename)  # Assign computed output file path to args
+    args._default_generation_output = True
     args.csv_path = file  # Assign current CSV file path to args for train and generate functions
     # One namespace is reused for every source in batch mode: never carry a
     # previous file's sample counts, epoch duration, or metrics into this row.
@@ -13458,7 +13521,7 @@ def process_dataset_path(
         "data_augmentation_dir", "Data_Augmentation"
     )  # Read configured data augmentation base directory name
     data_aug_dir = Path(input_path) / data_aug_subdir  # Construct data augmentation directory path inside dataset root
-    per_dir_results_csv = data_aug_dir / "data_augmentation_results.csv"  # Build path for per-directory results CSV
+    per_dir_results_csv = data_aug_dir / f"data_augmentation_results{fidelity_variant_suffix(config)}.csv"
 
     create_results_csv_if_absent(
         per_dir_results_csv, results_cols
