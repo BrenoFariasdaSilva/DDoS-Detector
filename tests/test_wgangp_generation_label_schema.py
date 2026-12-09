@@ -287,6 +287,41 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.synthetic.assign(x=self.synthetic.x + 1).rename(columns={'Label': 'Category'}).to_csv(path, index=False)
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
 
+    def test_interruption_between_manifest_and_csv_publication_can_retry(self):
+        path = Path(self.args.out_file)
+        replace = os.replace
+        self.args._last_original_preprocessed_num_samples = len(self.real)
+
+        def replace_once(source, target):
+            if Path(target) == path:
+                raise OSError("interrupted while publishing CSV")
+            replace(source, target)
+
+        def publish():
+            wg.postprocess_generated_arrays_to_dataframe(
+                self.args,
+                self.config,
+                self.synthetic,
+                [],
+                self.scaler,
+                self.encoder,
+                self.features,
+                self.device,
+                len(self.synthetic),
+                '',
+            )
+
+        with patch.object(wg.os, 'replace', side_effect=replace_once):
+            with self.assertRaisesRegex(OSError, 'interrupted'):
+                publish()
+        manifest_path = path.with_suffix('.provenance.json')
+        self.assertTrue(manifest_path.exists())
+        self.assertFalse(path.exists())
+        wg.require_compatible_validation_output(self.args, self.config)
+        publish()
+        manifest = json.loads(manifest_path.read_text())
+        self.assertTrue(wg.verify_population_binding(path, manifest, self.args._generation_checkpoint_digest))
+
     def test_both_mode_source_binding_detects_replacement_with_preserved_size_and_mtime(self):
         output = Path(self.args.out_file)
         output.write_text('x,Category\n1,0\n', encoding='utf-8')

@@ -7924,7 +7924,13 @@ def generate_table_image_from_dataframe(df: pd.DataFrame, output_path: Union[str
         raise  # Propagate all exceptions to caller (no silent failures)
 
 
-def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visualizable: bool = True):
+def generate_csv_and_image(
+    df: pd.DataFrame,
+    csv_path: Union[str, Path],
+    is_visualizable: bool = True,
+    *,
+    before_publish: Optional[Callable[[Path], None]] = None,
+):
     """
     Save DataFrame to CSV and optionally generate a zebra-striped PNG table image.
 
@@ -7934,6 +7940,7 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
     :param df: DataFrame to save
     :param csv_path: Destination CSV file path
     :param is_visualizable: Flag indicating whether to generate PNG image
+    :param before_publish: Optional callback for binding provenance to the finalized staging file
     :raises: Propagates IO and image-rendering exceptions
     """
 
@@ -7957,6 +7964,8 @@ def generate_csv_and_image(df: pd.DataFrame, csv_path: Union[str, Path], is_visu
                 )  # Serialize the generated rows before making them visible at the destination.
                 temporary_file.flush()  # Flush Python's buffered output to the file descriptor.
                 os.fsync(temporary_file.fileno())  # Complete the staging file's data write before publishing.
+            if before_publish is not None:
+                before_publish(temporary_csv)
             os.replace(
                 temporary_csv, csv_p
             )  # Atomically publish a complete CSV instead of exposing an in-progress overwrite.
@@ -11709,20 +11718,6 @@ def postprocess_generated_arrays_to_dataframe(
     args._last_generated_num_samples = int(len(df_generated))  # Store synthetic row count for result persistence
     args._last_total_num_samples_after_augmentation = int(original_count + len(df_generated))  # Store total
 
-    safe_log("info", f"Saving {len(output_df)} generated rows to {args.out_file}")  # Log saving
-    generate_csv_and_image(output_df, args.out_file, is_visualizable=True)  # Save CSV
-    from utils.synthetic_dashboard import publish_quality
-
-    publish_quality(
-        args.out_file, dashboard_quality
-    )  # Bounded best-effort evidence; does not change generation decisions.
-    for stale_suffix in (
-        ".recovery.json",
-        ".rejected.csv",
-    ):  # Clean up obsolete failed-run artifacts only AFTER successful accepted CSV publication.
-        stale_file = Path(args.out_file).with_suffix(stale_suffix)  # Resolve only the two known generated sidecars.
-        if stale_file.exists():  # Leave unrelated user data untouched.
-            stale_file.unlink()  # Remove stale recovery and quarantine evidence from an earlier failed execution.
     output_provenance = build_wgangp_provenance(args)  # Keep the original training/checkpoint fingerprint unchanged.
     output_provenance["generation_hardware"] = run_metadata.current_hardware(
         lambda: get_hardware_specifications(device_used=device),
@@ -11742,7 +11737,6 @@ def postprocess_generated_arrays_to_dataframe(
     output_path = Path(args.out_file)
     output_provenance["population"] = {
         "version": 1,
-        "sha256": file_sha256(output_path),
         "generator_sha256": getattr(args, "_generation_checkpoint_digest", None),
         "generator_identity_kind": getattr(args, "_generation_model_identity_kind", None),
         "generator_epoch": getattr(args, "_generation_epoch", None),
@@ -11759,11 +11753,23 @@ def postprocess_generated_arrays_to_dataframe(
             args, "_generation_population_has_legacy_history", None
         )
 
-    def write_manifest(staged: str) -> None:
-        with open(staged, "w", encoding="utf-8") as stream:
-            json.dump(output_provenance, stream, indent=2)
+    def bind_manifest(staged_csv: Path) -> None:
+        output_provenance["population"]["sha256"] = file_sha256(staged_csv)
 
-    atomic_write(output_path.with_suffix(".provenance.json"), write_manifest)
+        def write_manifest(staged: str) -> None:
+            with open(staged, "w", encoding="utf-8") as stream:
+                json.dump(output_provenance, stream, indent=2)
+
+        # Readers reject a mismatched pair if interrupted before the final CSV replacement.
+        atomic_write(output_path.with_suffix(".provenance.json"), write_manifest)
+
+    safe_log("info", f"Saving {len(output_df)} generated rows to {args.out_file}")
+    generate_csv_and_image(output_df, output_path, is_visualizable=True, before_publish=bind_manifest)
+    from utils.synthetic_dashboard import publish_quality
+
+    publish_quality(output_path, dashboard_quality)
+    for stale_suffix in (".recovery.json", ".rejected.csv"):
+        output_path.with_suffix(stale_suffix).unlink(missing_ok=True)
     safe_log("info", f"Successfully saved {len(output_df)} generated rows to {args.out_file}")  # Log saved rows
     print(  # Print saved rows
         f"{file_progress_prefix} {BackgroundColors.GREEN}Saved {BackgroundColors.CYAN}"  # Format prefix
