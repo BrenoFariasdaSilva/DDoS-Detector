@@ -223,6 +223,9 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         manifest = json.loads(Path(self.args.out_file).with_suffix('.provenance.json').read_text())
         self.assertEqual(manifest['sha256'], provenance['sha256'])
         self.assertEqual(manifest['generation_output_label_col'], 'Category')
+        self.assertEqual(manifest['population']['sha256'], file_sha256(self.args.out_file))
+        self.assertEqual(manifest['population']['generator_sha256'], self.args._generation_checkpoint_digest)
+        self.assertEqual(manifest['population']['class_counts'], {'0': 1024, '1': 1024})
         quality = json.loads(Path(self.args.out_file).with_suffix('.quality.json').read_text())
         self.assertTrue(quality['accepted'])
         self.assertEqual(file_sha256(self.source), source_digest)
@@ -251,6 +254,24 @@ class GenerationLabelSchemaTests(unittest.TestCase):
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
         report['accepted'], report['schema_version'] = True, 4
         report_path.write_text(json.dumps(report), encoding='utf-8')
+        self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+
+    def test_content_bound_population_is_invalidated_by_replacement(self):
+        path = Path(self.args.out_file)
+        self.args.n_samples = float(len(self.synthetic))
+        self.args._last_original_preprocessed_num_samples = len(self.real)
+        self.args._last_generation_uniqueness = {'policy': 'exact_decoded_numeric_rows_v1', 'verified': True}
+        self.args._last_generation_selection = {
+            'settings_sha256': wg.build_generation_selection_fingerprint(self.config),
+        }
+        wg.postprocess_generated_arrays_to_dataframe(
+            self.args, self.config, self.synthetic, [], self.scaler, self.encoder,
+            self.features, self.device, len(self.synthetic), '',
+        )
+        self.assertFalse(wg.verify_data_augmentation_file(self.args, self.config))
+        with patch.object(self.args, '_generation_checkpoint_digest', 'different-checkpoint'):
+            self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
+        self.synthetic.assign(x=self.synthetic.x + 1).rename(columns={'Label': 'Category'}).to_csv(path, index=False)
         self.assertTrue(wg.verify_data_augmentation_file(self.args, self.config))
 
     def test_tsne_receives_actual_classes(self):

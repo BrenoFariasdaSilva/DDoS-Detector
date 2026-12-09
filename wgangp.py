@@ -219,6 +219,7 @@ from utils.wgangp_generation_resume import (
     file_sha256,
     locked_generation,
 )
+from utils.atomic_file import atomic_write
 from utils.wgangp_experimental import enabled as experiment_enabled, require_production_path, audit_workers
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
@@ -8058,6 +8059,19 @@ def evaluate_existing_augmentation_file(
     return True  # Regenerate without deleting the prior output before validation succeeds.
 
 
+def verify_population_binding(path: Path, manifest: dict, generator_digest: Optional[str] = None) -> bool:
+    """Validate current population bytes while retaining historical manifest compatibility."""
+    if "population" not in manifest:
+        return True  # Historical manifests cannot attest to the CSV bytes or generator.
+    population = manifest["population"]
+    return (
+        population.get("version") == 1
+        and (generator_digest is None or population.get("generator_sha256") == generator_digest)
+        and population.get("sha256") == file_sha256(path)
+        and population.get("quality_report_sha256") == file_sha256(path.with_suffix(".quality.json"))
+    )
+
+
 def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
     """
     Verify whether the data-augmentation output file exists and matches the
@@ -8117,6 +8131,9 @@ def verify_data_augmentation_file(args, config: Optional[Dict] = None) -> bool:
                 and unique_record.get("verified") is True
                 and (existing_manifest.get("generation_selection") or {}).get("settings_sha256")
                 == build_generation_selection_fingerprint(config)
+                and verify_population_binding(
+                    out_path, existing_manifest, getattr(args, "_generation_checkpoint_digest", None)
+                )
             )  # Never reuse outputs from another uniqueness or candidate selection policy.
         except (
             OSError,
@@ -10826,16 +10843,19 @@ def restore_generation_rng(state, device):
         torch.cuda.set_rng_state(state["cuda"].cpu(), device)
 
 
+def in_memory_generator_digest(G, scaler):
+    """Identify the weights and fitted preprocessing used without a checkpoint file."""
+    digest = hashlib.sha256(pickle.dumps(scaler, protocol=pickle.HIGHEST_PROTOCOL))
+    for name, tensor in unwrap_flow_model(G).state_dict().items():
+        digest.update(name.encode())
+        digest.update(str(tensor.dtype).encode())
+        digest.update(str(tuple(tensor.shape)).encode())
+        digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
+    return digest.hexdigest()
+
+
 def generation_journal_identity(args, G, scaler, requested, feature_cols, device):
-    checkpoint_digest = getattr(args, "_generation_checkpoint_digest", None)
-    if not checkpoint_digest:
-        digest = hashlib.sha256(pickle.dumps(scaler, protocol=pickle.HIGHEST_PROTOCOL))
-        for name, tensor in unwrap_flow_model(G).state_dict().items():
-            digest.update(name.encode())
-            digest.update(str(tensor.dtype).encode())
-            digest.update(str(tuple(tensor.shape)).encode())
-            digest.update(tensor.detach().cpu().contiguous().numpy().tobytes())
-        checkpoint_digest = digest.hexdigest()
+    checkpoint_digest = getattr(args, "_generation_checkpoint_digest", None) or in_memory_generator_digest(G, scaler)
     return {
         "schema": "first_unique_blocks_v2",
         "release": "V6.5.31",  # Inference protocol version; unchanged by training-only releases.
@@ -11318,8 +11338,21 @@ def postprocess_generated_arrays_to_dataframe(
     output_provenance["generation_quality_recovery"] = getattr(
         args, "_last_generation_quality_recovery", None
     )  # Preserve post-audit recovery evidence independently of the compatible model checkpoint.
-    with Path(args.out_file).with_suffix(".provenance.json").open("w", encoding="utf-8") as provenance_file:
-        json.dump(output_provenance, provenance_file, indent=2)
+    output_path = Path(args.out_file)
+    output_provenance["population"] = {
+        "version": 1,
+        "sha256": file_sha256(output_path),
+        "generator_sha256": getattr(args, "_generation_checkpoint_digest", None),
+        "generator_identity_kind": "checkpoint_bytes" if getattr(args, "checkpoint", None) else "model_state",
+        "quality_report_sha256": file_sha256(output_path.with_suffix(".quality.json")),
+        "rows": len(output_df),
+        "class_counts": {str(label): int(count) for label, count in df_generated[args.label_col].value_counts().items()},
+    }
+    def write_manifest(staged: str) -> None:
+        with open(staged, "w", encoding="utf-8") as stream:
+            json.dump(output_provenance, stream, indent=2)
+
+    atomic_write(output_path.with_suffix(".provenance.json"), write_manifest)
     safe_log("info", f"Successfully saved {len(output_df)} generated rows to {args.out_file}")  # Log saved rows
     print(  # Print saved rows
         f"{file_progress_prefix} {BackgroundColors.GREEN}Saved {BackgroundColors.CYAN}"  # Format prefix
@@ -11847,10 +11880,8 @@ def generate_from_in_memory_generator(args, config: Dict, G: nn.Module, dataset:
             args, "file_progress_prefix", f"{BackgroundColors.CYAN}[1/1]{Style.RESET_ALL}"
         )  # Retrieve colored progress prefix from args or use default
 
-        args._generation_checkpoint_digest = (
-            None  # In-memory identity is derived from the actual weights and fitted scaler.
-        )
         scaler = dataset.scaler  # Extract fitted scaler from dataset for inverse transform
+        args._generation_checkpoint_digest = in_memory_generator_digest(G, scaler)
         label_encoder = dataset.label_encoder  # Extract fitted label encoder from dataset for label decoding
         feature_cols = dataset.feature_cols  # Extract feature column names from dataset for DataFrame reconstruction
         if resolve_generation_source_label(args, feature_cols) != dataset.label_col:
@@ -12889,6 +12920,7 @@ def skip_both_mode_when_augmented_output_sufficient(
             and unique_record.get("verified") is True
             and (existing_provenance.get("generation_selection") or {}).get("settings_sha256")
             == build_generation_selection_fingerprint(config)
+            and verify_population_binding(out_path, existing_provenance)
         )  # Reject outputs from another uniqueness or candidate selection policy.
     except (
         OSError,
