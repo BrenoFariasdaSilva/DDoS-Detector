@@ -6,7 +6,11 @@ from typing import Any
 
 import pytest
 
-from utils.stacking.synthetic_provenance import describe_synthetic_source, version_augmented_results
+from utils.stacking.synthetic_provenance import (
+    assert_synthetic_namespace,
+    describe_synthetic_source,
+    version_augmented_results,
+)
 
 
 def test_replaced_historical_population_changes_identity_even_with_same_size_and_mtime(tmp_path):
@@ -60,5 +64,11 @@ def test_augmented_results_are_namespaced_without_mutating_the_historical_root(t
     assert namespace(configured) == namespace(other_workers)
     assert namespace(configured) != namespace(other_estimators)
     assert namespace({**config, "evaluation": {"random_state": 43}}) != first
+    planned = version_augmented_results(
+        config, [original], [synthetic], feature_selection=["x"], hyperparameters={"depth": 1}
+    )
+    assert_synthetic_namespace(planned)
     synthetic.write_text("x,Label\n3,a\n", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="changed after assigning"):
+        assert_synthetic_namespace(planned)
     assert namespace(config) != first

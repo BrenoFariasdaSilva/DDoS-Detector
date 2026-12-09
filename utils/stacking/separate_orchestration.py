@@ -8,7 +8,7 @@ from utils.stacking.augmentation_recovery import restore_cached_ratio_group
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking.pending_metric_order import preserve_model_order
 from utils.stacking.pending_sort import resolve_policy
-from utils.stacking.synthetic_provenance import version_augmented_results
+from utils.stacking.synthetic_provenance import assert_synthetic_namespace, version_augmented_results
 from utils.stacking.grid_planning import (
     GridPlan,
     HyperparameterRuns,
@@ -735,9 +735,11 @@ def _execute_separate_grid(
                 del df_sampled  # Drop prior-ratio DataFrame reference.
                 _runtime.gc.collect()  # Reclaim prior-ratio memory before loading next source.
                 df_sampled = None  # Restore empty lifecycle state before current ratio construction.
+            assert_synthetic_namespace(config)
             df_augmented = _runtime.load_and_validate_augmented_data(
                 file, df_original, config=config
             )  # Load augmented contents once for current ratio group.
+            assert_synthetic_namespace(config)
             if df_augmented is None:  # Skip current ratio when augmented loading or validation fails.
                 active_ratio = augmentation_ratio  # Prevent repeated failed reloads within same ratio group.
                 continue  # Advance without retaining augmented data.

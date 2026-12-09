@@ -686,11 +686,12 @@ def load_feature_process_ratio_frame_data(
     :return: Raw feature, raw label, and encoded label views plus owning DataFrame.
     """
     from utils.synthetic_dashboard import single_source_snapshot, stable_source_observation
-    from utils.stacking.synthetic_provenance import describe_synthetic_source
+    from utils.stacking.synthetic_provenance import assert_synthetic_namespace, describe_synthetic_source
 
     paths = process_payload["augmentation_file_paths"]
     source_before = single_source_snapshot(paths)
     synthetic_sources = [describe_synthetic_source(path) for path in paths]
+    assert_synthetic_namespace(process_payload["config"], observed=synthetic_sources)
     if (
         process_payload["execution_mode"] == "combined_files"
     ):  # Preserve combined-files augmented source assembly semantics

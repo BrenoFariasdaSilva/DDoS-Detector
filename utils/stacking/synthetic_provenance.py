@@ -71,8 +71,10 @@ def version_augmented_results(config, original_paths, synthetic_paths, *, featur
         source, _, digest = describe_source_bytes(path)
         original.append({"name": source.name, "sha256": digest})
     synthetic = []
+    snapshot = []
     for path in synthetic_paths:
         record = describe_synthetic_source(path)
+        snapshot.append(record)
         synthetic.append(
             {
                 "name": Path(record["path"]).name,
@@ -107,6 +109,21 @@ def version_augmented_results(config, original_paths, synthetic_paths, *, featur
         "stacking": {
             **stacking,
             "results_dir": str(Path(stacking.get("results_dir", "Stacking")) / f"Synthetic-v1-{fingerprint}"),
+            "_synthetic_source_snapshot": snapshot,
         },
     }
     return versioned
+
+
+def assert_synthetic_namespace(config: dict, paths=None, *, observed=None) -> None:
+    """Reject input changes before rows are stored under the planned population identity."""
+    expected = config.get("stacking", {}).get("_synthetic_source_snapshot")
+    if expected is None:
+        return
+    if observed is None:
+        observed = [
+            describe_synthetic_source(path)
+            for path in ([record["path"] for record in expected] if paths is None else paths)
+        ]
+    if expected != observed:
+        raise RuntimeError("Synthetic population changed after assigning the augmentation results namespace")
