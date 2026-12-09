@@ -632,6 +632,12 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for commit sta
   </tr>
 </table>
 
+## Methodology comparison dashboard
+
+Run `make dashboards`, then choose **Methodology Comparison** in the existing dashboard navigation. Select one verified Stacking observation report or one active cache family, a run scope, and an evaluation context. The page compares observed configurations within runs, provides separate weighted F1, accuracy, and derived combined-score rankings, and exports the complete four-table analysis as a ZIP. The combined score defaults to `(weighted F1 + accuracy) / 2`.
+
+The comparison evidence control separates strict, metadata-limited historical, and confounded records. A shared test sample count alone does not establish an identical test population. Configuration differences are descriptive and must not be interpreted as causal effects. Cache-only inputs are read without regenerating producer reports; a verified `Statistics/Observations.csv` with its manifest is preferred when present. Missing planned experiments are not inferred unless an authoritative plan is available.
+
 ## License
 
 ### Apache License 2.0

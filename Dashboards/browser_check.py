@@ -104,6 +104,7 @@ def main():
                         "Overview",
                         *[profile.title for profile in PROFILES.values()],
                         "Research Workspace",
+                        "Methodology Comparison",
                         "Data Explorer",
                         "Data Sources",
                         "Metric Definitions",
