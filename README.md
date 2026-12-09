@@ -422,6 +422,14 @@ make stacking-full
 make wgangp CSV_PATH=./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv MODE=train EPOCHS=60
 ```
 
+For a newly generated population, pass `--distribution-diagnostic-rows 512` to `wgangp.py` or set
+`quality.distribution_diagnostic_rows: 512` in YAML. The final `.quality.json` contains per-class marginals, matched-size
+real-to-real calibration on disjoint samples of the audit reference, and bounded multivariate diagnostics.
+Pairwise geometry excludes categorical codes, which have their own marginal and joint frequency distances.
+The centroid-ball support estimates use Euclidean features, following the metric framework of
+[Alaa et al.](https://proceedings.mlr.press/v162/alaa22a.html).
+These descriptive measurements leave the existing domain and statistical acceptance rules unchanged.
+
 ### Stacking training augmentation
 
 Augmentation percentages are relative to the number of original training rows. An exact 25% addition therefore

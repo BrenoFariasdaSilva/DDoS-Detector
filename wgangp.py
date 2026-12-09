@@ -124,6 +124,7 @@ from utils import wgangp_sampling
 from utils import wgangp_training_steps
 from utils import wgangp_checkpoints
 from utils import wgangp_generation_results
+from utils.wgangp_distribution_quality import distribution_quality, validate_diagnostic_rows
 from utils import label_detection
 from utils import file_discovery
 from utils import resource_reporting
@@ -2191,7 +2192,14 @@ def build_quality_policy_fingerprint(config: Dict) -> str:
     policy = {
         key: value
         for key, value in config.get("quality", {}).items()
-        if key not in {"n_quantiles", "fit_sample_rows", "class_sampling_exponent", "plot_samples_per_class"}
+        if key
+        not in {
+            "n_quantiles",
+            "fit_sample_rows",
+            "class_sampling_exponent",
+            "plot_samples_per_class",
+            "distribution_diagnostic_rows",
+        }
     }
     policy[
         "mean_shift_metric_version"
@@ -2420,6 +2428,7 @@ def assess_generated_flow_quality(
     settings = config.get("quality", {})
     if not settings.get("enabled", True):
         raise ValueError("Quality auditing cannot be disabled in the strict flow generation format")
+    diagnostic_rows = validate_diagnostic_rows(settings.get("distribution_diagnostic_rows", 0))
     label = args.label_col
     numeric_columns = [c for c in generated.select_dtypes(include=[np.number]).columns if c != label]
     if not numeric_columns or label not in generated or generated.empty:
@@ -2973,6 +2982,25 @@ def assess_generated_flow_quality(
                 report["quality_flags"].append("possible_training_data_memorization")
         else:
             report["quality_flags"].append("insufficient_reference_or_synthetic_sample")
+        if persist_report and diagnostic_rows and len(reference) and len(sample_values):
+            diagnostic_seed = int(getattr(args, "seed", 42))
+            # Use independent RNG and disjoint source-reservoir halves for descriptive real calibration.
+            calibration = None
+            if len(reference) >= 4:
+                permutation = np.random.default_rng(diagnostic_seed).permutation(len(reference))
+                midpoint = len(permutation) // 2
+                calibration = reference[permutation[midpoint:]]
+                reference = reference[permutation[:midpoint]]
+            report["distribution_diagnostics"] = distribution_quality(
+                reference,
+                sample_values,
+                numeric_columns,
+                categorical_features=category_columns,
+                real_calibration=calibration,
+                sample_rows=sample_limit,
+                pairwise_rows=diagnostic_rows,
+                seed=diagnostic_seed,
+            )
         if report["violations"]:
             report["quality_flags"].append("invalid_individual_feature_domains")
         report["accepted"] = not bool(report["quality_flags"])
@@ -3214,6 +3242,7 @@ def build_default_training_and_model_config() -> Dict:
             "fit_sample_rows": 50000,
             "class_sampling_exponent": 0.5,
             "plot_samples_per_class": 512,
+            "distribution_diagnostic_rows": 0,
             "max_mean_shift": 2.0,
             "max_low_variance_fraction": 0.5,
             "max_correlation_difference": 0.25,
@@ -3376,6 +3405,7 @@ def load_configuration(config_path: Optional[str] = None, cli_overrides: Optiona
         if cli_overrides:  # If CLI overrides provided
             config = deep_merge(config, cli_overrides)  # Merge CLI args (highest priority)
 
+        validate_diagnostic_rows(config.get("quality", {}).get("distribution_diagnostic_rows", 0))
         CONFIG = config  # Store in global variable
         return config  # Return merged configuration
     except Exception as e:
@@ -3837,6 +3867,12 @@ def parse_args():
         p.add_argument(
             "--gen_batch_size", type=int, default=None, help="Generation batch size"
         )  # Add gen_batch_size argument
+        p.add_argument(
+            "--distribution-diagnostic-rows",
+            type=int,
+            default=None,
+            help="Rows per class for final pairwise distribution diagnostics (2–2048, 0 disables)",
+        )
         for key, kind, description in (
             (
                 "max_duplicate_refill_rounds",
@@ -4009,6 +4045,9 @@ def apply_generation_and_data_cli_overrides(args, overrides: Dict) -> None:
     :return: None
     """
 
+    diagnostic_rows = getattr(args, "distribution_diagnostic_rows", None)
+    if diagnostic_rows is not None:
+        overrides.setdefault("quality", {})["distribution_diagnostic_rows"] = validate_diagnostic_rows(diagnostic_rows)
     for key in (
         "max_duplicate_refill_rounds",
         "max_duplicate_draw_multiplier",

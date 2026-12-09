@@ -1094,6 +1094,9 @@ generation:
   small_class_threshold: 100 # Threshold for small class detection
   small_class_min_samples: 10 # Minimum samples for small classes
 
+quality:
+  distribution_diagnostic_rows: 0 # Use 2–2048 rows per class for descriptive final-audit comparisons
+
 dataloader:
   gpu_source_cache_max_fraction: 0.60 # Exact source copies; reserve at least 3 GiB of free VRAM
   gpu_source_cache_reserve_mib: 3072 # Minimum reserved GPU memory for models and training
