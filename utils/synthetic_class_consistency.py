@@ -63,6 +63,8 @@ def evaluate_class_consistency(
             raise ValueError("Probability rows, labels, and class names must align")
         if not np.isfinite(matrix).all() or np.any((matrix < 0) | (matrix > 1)):
             raise ValueError("Class consistency requires finite probabilities in [0, 1]")
+        if not np.allclose(matrix.sum(axis=1), 1):
+            raise ValueError("Class probabilities must sum to one")
         if not np.isin(labels, names).all():
             raise ValueError("Class consistency received a label outside the classifier's known classes")
     report: dict = {"alpha": alpha, "class_calibration": {}, "classes": {}}
