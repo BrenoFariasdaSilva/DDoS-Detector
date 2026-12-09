@@ -1,0 +1,501 @@
+"""Read-only methodology contrasts over canonical Stacking observations.
+
+Each input row is one producer-validated cache identity in one persisted run.
+These are descriptive observational contrasts, never causal estimates.
+"""
+
+from collections import defaultdict
+from itertools import product
+from statistics import mean, median, stdev
+from typing import Any, cast
+
+from utils.stacking import statistics_analysis as stats
+
+MAX_PAIRS = 10_000
+FACTORS = {
+    "Augmentation": "augmentation",
+    "Hyperparameters": "hp",
+    "Feature_Selection": "feature",
+    "Classifiers": "classifier",
+}
+F1 = "weighted_f1_score"
+ACCURACY = "accuracy"
+
+
+def _present(value: Any) -> bool:
+    return stats.text(value) != ""
+
+
+def _identity(row: dict) -> str:
+    return f"{row.get('cache_family', '')}|{row.get('experiment_run', '')}|{row.get('cache_identity', '')}"
+
+
+def _level(row: dict, dimension: str) -> str:
+    return stats.level(row, dimension)
+
+
+def _quality(left: dict, right: dict, dimension: str) -> tuple[str, list[str]]:
+    """Classify known confounds separately from unavailable historical evidence."""
+    differences = []
+    missing = []
+    checked = ["Hardware", "device", "split_identity", "test_identity", "software_revision"]
+    if dimension != "Feature_Selection":
+        checked.append("features_list")
+    if dimension != "Hyperparameters":
+        checked.append("hyperparameters")
+    if dimension != "Augmentation":
+        checked.extend(("generator_identity", "augmentation_policy", "n_samples_train"))
+    for field in checked:
+        a, b = left.get(field), right.get(field)
+        if _present(a) and _present(b):
+            if stats.text(a) != stats.text(b):
+                differences.append(field)
+        elif not _present(a) or not _present(b):
+            missing.append(field)
+    if differences:
+        return "confounded", differences
+    return ("historical" if missing else "strict"), missing
+
+
+def _metrics(left: dict, right: dict) -> dict:
+    result = {}
+    for metric in stats.METRICS:
+        a, b = stats.metric_value(left, metric), stats.metric_value(right, metric)
+        result[f"baseline_{metric}"] = a
+        result[f"candidate_{metric}"] = b
+        result[f"delta_{metric}"] = None if a is None or b is None else b - a
+        if metric in {F1, ACCURACY}:
+            result[f"delta_{metric}_pp"] = None if a is None or b is None else 100 * (b - a)
+    a, b = (stats.metric_value(left, m) for m in (F1, ACCURACY))
+    c, d = (stats.metric_value(right, m) for m in (F1, ACCURACY))
+    result["baseline_combined"] = None if a is None or b is None else (a + b) / 2
+    result["candidate_combined"] = None if c is None or d is None else (c + d) / 2
+    x, y = result["baseline_combined"], result["candidate_combined"]
+    result["delta_combined_pp"] = None if x is None or y is None else 100 * (y - x)
+    return result
+
+
+def analyze_pairs(
+    rows: list[dict], dimension: str, baseline: str, candidate: str, *, limit: int = MAX_PAIRS
+) -> dict[str, list[dict]]:
+    """Match unique factor levels in exact producer contexts and runs."""
+    if dimension not in FACTORS or baseline == candidate:
+        raise ValueError("Choose a supported dimension and two different levels")
+    groups: dict[tuple, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    audit: list[dict[str, Any]] = []
+    for row in rows:
+        key = stats.factor_key(row, dimension)
+        if key is None:
+            audit.append({"identity": _identity(row), "reason": "invalid matching context"})
+            continue
+        level = _level(row, dimension)
+        if level in {baseline, candidate}:
+            groups[key][level].append(row)
+    if len(groups) > limit:
+        raise ValueError("Comparison exceeds exact context budget; narrow the filters")
+    pairs = []
+    for key, levels in groups.items():
+        a, b = levels.get(baseline, []), levels.get(candidate, [])
+        if len(a) != 1 or len(b) != 1:
+            reason = "ambiguous duplicate" if len(a) > 1 or len(b) > 1 else "missing counterpart"
+            audit.append({"context": str(key), "reason": reason, "baseline_count": len(a), "candidate_count": len(b)})
+            continue
+        quality, evidence = _quality(a[0], b[0], dimension)
+        pairs.append(
+            {
+                "dimension": dimension,
+                "baseline": baseline,
+                "candidate": candidate,
+                "experiment_run": a[0]["experiment_run"],
+                "cache_family": a[0]["cache_family"],
+                "dataset": a[0]["dataset"],
+                "baseline_identity": _identity(a[0]),
+                "candidate_identity": _identity(b[0]),
+                "classifier": a[0].get("model_name"),
+                "feature_set": a[0].get("feature_set"),
+                "hyperparameter_mode": a[0].get("hyperparameter_mode"),
+                "quality": quality,
+                "evidence_fields": evidence,
+                **_metrics(a[0], b[0]),
+            }
+        )
+    return {"pairs": pairs, "audit": audit}
+
+
+def paired_summary(pairs: list[dict], metric: str = F1) -> dict:
+    """Summarize valid within-run deltas; n=1 has no dispersion estimate."""
+    values = [p[f"delta_{metric}"] for p in pairs if p.get(f"delta_{metric}") is not None]
+    direction = stats.DIRECTIONS[metric]
+    signed = values if direction == "higher" else [-value for value in values]
+    return {
+        "metric": metric,
+        "n": len(values),
+        "runs": sorted({p["experiment_run"] for p in pairs if p.get(f"delta_{metric}") is not None}),
+        "mean": mean(values) if values else None,
+        "median": median(values) if values else None,
+        "sample_sd": stdev(values) if len(values) > 1 else None,
+        "minimum": min(values) if values else None,
+        "maximum": max(values) if values else None,
+        "improved": sum(v > 0 for v in signed),
+        "unchanged": sum(v == 0 for v in signed),
+        "worsened": sum(v < 0 for v in signed),
+    }
+
+
+def rankings(rows: list[dict], weight: float = 0.5) -> dict[str, list[dict]]:
+    """Three independent observation leaderboards within a user-selected cohort."""
+    if not 0 <= weight <= 1:
+        raise ValueError("Weight must be between zero and one")
+    scored = []
+    for row in rows:
+        if stats.context(row) is None:
+            continue
+        f1, accuracy = stats.metric_value(row, F1), stats.metric_value(row, ACCURACY)
+        scored.append(
+            {**row, "combined_score": None if f1 is None or accuracy is None else weight * f1 + (1 - weight) * accuracy}
+        )
+
+    def ranked(metric: str, secondary: tuple[str, ...]) -> list[dict]:
+        def value(row: dict, name: str) -> float:
+            if name == "combined_score":
+                result = row[name]
+            else:
+                result = stats.metric_value(row, name)
+            return -result if result is not None else float("inf")
+
+        eligible = [row for row in scored if value(row, metric) != float("inf")]
+        eligible.sort(key=lambda row: (value(row, metric), *(value(row, m) for m in secondary), _identity(row)))
+        previous = None
+        rank = 0
+        for position, row in enumerate(eligible, 1):
+            score = value(row, metric)
+            if score != previous:
+                rank = position
+            row = eligible[position - 1] = {**row, "rank": rank}
+            previous = score
+        return eligible
+
+    return {
+        "f1": ranked(F1, (ACCURACY,)),
+        "accuracy": ranked(ACCURACY, (F1,)),
+        "combined": ranked("combined_score", (F1, ACCURACY)),
+    }
+
+
+def ratio_triples(rows: list[dict], ratios: tuple[str, str, str]) -> list[dict]:
+    """Return only complete, unique three-ratio blocks from one run/context."""
+    if len(set(ratios)) != 3:
+        raise ValueError("Choose three distinct ratio levels")
+    groups: dict[tuple, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        key = stats.factor_key(row, "Augmentation")
+        if key is not None:
+            groups[key][_level(row, "Augmentation")].append(row)
+    result = []
+    for key, levels in groups.items():
+        if not all(len(levels[level]) == 1 for level in ratios):
+            continue
+        a, b, c = (levels[level][0] for level in ratios)
+        quality1, evidence1 = _quality(a, b, "Augmentation")
+        quality2, evidence2 = _quality(a, c, "Augmentation")
+        if "confounded" in {quality1, quality2}:
+            continue
+        record = {
+            "experiment_run": a["experiment_run"],
+            "levels": ratios,
+            "identities": tuple(_identity(row) for row in (a, b, c)),
+            "quality": "historical" if "historical" in {quality1, quality2} else "strict",
+            "missing_evidence": sorted(set(evidence1 + evidence2)),
+        }
+        for metric in (F1, ACCURACY):
+            values = [stats.metric_value(row, metric) for row in (a, b, c)]
+            record[metric] = values
+            record[f"deltas_{metric}"] = [
+                None if x is None or y is None else y - x
+                for x, y in ((values[0], values[1]), (values[0], values[2]), (values[1], values[2]))
+            ]
+        combined = [
+            None if f1 is None or acc is None else (f1 + acc) / 2 for f1, acc in zip(record[F1], record[ACCURACY])
+        ]
+        record["combined_score"] = combined
+        record["deltas_combined_score"] = [
+            None if x is None or y is None else y - x
+            for x, y in ((combined[0], combined[1]), (combined[0], combined[2]), (combined[1], combined[2]))
+        ]
+        result.append(record)
+    return result
+
+
+def ratio_triple_audit(rows: list[dict], ratios: tuple[str, str, str]) -> list[dict]:
+    """Explain incomplete, ambiguous, and known-confounded three-ratio contexts."""
+    if len(set(ratios)) != 3:
+        raise ValueError("Choose three distinct ratio levels")
+    groups: dict[tuple, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        key = stats.factor_key(row, "Augmentation")
+        if key is not None:
+            groups[key][_level(row, "Augmentation")].append(row)
+    audit: list[dict[str, Any]] = []
+    for key, levels in groups.items():
+        counts = {level: len(levels[level]) for level in ratios}
+        if any(count != 1 for count in counts.values()):
+            audit.append(
+                {
+                    "context": str(key),
+                    "reason": "ambiguous duplicate" if any(count > 1 for count in counts.values()) else "missing ratio",
+                    "level_counts": counts,
+                }
+            )
+            continue
+        a, b, c = (levels[level][0] for level in ratios)
+        differences = sorted(set(_quality(a, b, "Augmentation")[1] + _quality(a, c, "Augmentation")[1]))
+        if "confounded" in {_quality(a, b, "Augmentation")[0], _quality(a, c, "Augmentation")[0]}:
+            audit.append({"context": str(key), "reason": "confounded", "evidence_fields": differences})
+    return audit
+
+
+def interactions(
+    rows: list[dict], dimensions: tuple[str, str], levels: tuple[tuple[str, str], tuple[str, str]], metric: str = F1
+) -> list[dict]:
+    """Compute difference-in-differences from complete 2x2 blocks only."""
+    a, b = dimensions
+    if a == b or a not in FACTORS or b not in FACTORS:
+        raise ValueError("Choose two distinct supported dimensions")
+    groups: dict[tuple, dict[tuple[str, str], list[dict]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        scope = stats.context(row)
+        if scope is None:
+            continue
+        factors = stats.factors(row)
+        locked = tuple((name, value) for name, value in factors.items() if name not in {FACTORS[a], FACTORS[b]})
+        key = (row["experiment_run"], scope, locked)
+        groups[key][(_level(row, a), _level(row, b))].append(row)
+    output = []
+    for key, cells in groups.items():
+        requested = list(product(*levels))
+        if not all(len(cells[cell]) == 1 for cell in requested):
+            continue
+        r00, r01, r10, r11 = (cells[cell][0] for cell in requested)
+        values = [stats.metric_value(row, metric) for row in (r00, r01, r10, r11)]
+        if any(value is None for value in values):
+            continue
+        m00, m01, m10, m11 = values
+        assert m00 is not None and m01 is not None and m10 is not None and m11 is not None
+        qualities = [
+            _quality(left, right, dimension)[0]
+            for left, right, dimension in ((r00, r10, a), (r01, r11, a), (r00, r01, b), (r10, r11, b))
+        ]
+        if "confounded" in qualities:
+            continue
+        output.append(
+            {
+                "experiment_run": r00["experiment_run"],
+                "dimensions": dimensions,
+                "levels": levels,
+                "metric": metric,
+                "interaction": m11 - m01 - m10 + m00,
+                "values": values,
+                "identities": tuple(_identity(row) for row in (r00, r01, r10, r11)),
+                "quality": "historical" if "historical" in qualities else "strict",
+            }
+        )
+    return output
+
+
+def _selected(row: dict, identity: str) -> bool:
+    return identity in {row.get("cache_identity"), _identity(row)}
+
+
+def _joint_record(left: dict, right: dict) -> dict:
+    before, after = stats.factors(left), stats.factors(right)
+    changed = [name for name in before if before[name] != after[name]]
+    differences = []
+    missing = []
+    if (
+        "augmentation" in changed
+        and {before["augmentation"][0], after["augmentation"][0]} != {stats.ORIGINAL, stats.AUGMENTED}
+        and before["augmentation"][0] != after["augmentation"][0]
+    ):
+        differences.append("evaluation_mode")
+    if "augmentation" in changed and not {before["augmentation"][0], after["augmentation"][0]} <= {
+        stats.ORIGINAL,
+        stats.AUGMENTED,
+    }:
+        differences.append("synthetic_test_mode")
+    checked = ["Hardware", "device", "split_identity", "test_identity", "software_revision"]
+    if "feature" not in changed:
+        checked.append("features_list")
+    if "hp" not in changed:
+        checked.append("hyperparameters")
+    if "augmentation" not in changed:
+        checked.extend(("generator_identity", "augmentation_policy", "n_samples_train"))
+    for field in checked:
+        a, b = left.get(field), right.get(field)
+        if _present(a) and _present(b) and stats.text(a) != stats.text(b):
+            differences.append(field)
+        elif not _present(a) or not _present(b):
+            missing.append(field)
+    quality = "confounded" if differences else "historical" if missing else "strict"
+    return {
+        "experiment_run": left["experiment_run"],
+        "cache_family": left["cache_family"],
+        "dataset": left["dataset"],
+        "baseline_identity": _identity(left),
+        "candidate_identity": _identity(right),
+        "changed_factors": changed,
+        "baseline_factors": before,
+        "candidate_factors": after,
+        "quality": quality,
+        "evidence_fields": differences if differences else missing,
+        **_metrics(left, right),
+    }
+
+
+def joint_configuration_pairs(rows: list[dict], baseline_identity: str, candidate_identity: str) -> dict:
+    """Compare selected identities only in the same family, run, and recorded evaluation context."""
+    if baseline_identity == candidate_identity:
+        raise ValueError("Choose distinct configurations")
+    grouped: dict[tuple, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
+    audit: list[dict[str, Any]] = []
+    for row in rows:
+        side = (
+            "baseline"
+            if _selected(row, baseline_identity)
+            else "candidate" if _selected(row, candidate_identity) else None
+        )
+        if side is None:
+            continue
+        scope = stats.context(row)
+        if scope is None:
+            audit.append({"identity": _identity(row), "reason": "invalid matching context"})
+            continue
+        grouped[(row["experiment_run"], scope)][side].append(row)
+    pairs = []
+    for key, sides in grouped.items():
+        a, b = sides.get("baseline", []), sides.get("candidate", [])
+        if len(a) == len(b) == 1:
+            pairs.append(_joint_record(a[0], b[0]))
+        else:
+            audit.append(
+                {
+                    "context": str(key),
+                    "reason": "ambiguous duplicate" if len(a) > 1 or len(b) > 1 else "missing counterpart",
+                    "baseline_count": len(a),
+                    "candidate_count": len(b),
+                }
+            )
+    return {"pairs": pairs, "audit": audit}
+
+
+def one_factor_removals(rows: list[dict], reference_identity: str) -> dict:
+    """Find observed one-factor alternatives to an explicitly selected reference."""
+    references = [row for row in rows if _selected(row, reference_identity)]
+    if len(references) * len(rows) > 2_000_000:
+        raise ValueError("Ablation exceeds exact comparison budget; narrow the filters")
+    pairs = []
+    audit: list[dict[str, Any]] = []
+    reference_counts: dict[tuple, int] = defaultdict(int)
+    for reference in references:
+        reference_counts[(reference.get("experiment_run"), stats.context(reference))] += 1
+    for reference in references:
+        scope = stats.context(reference)
+        if scope is None:
+            audit.append({"identity": _identity(reference), "reason": "invalid matching context"})
+            continue
+        if reference_counts[(reference["experiment_run"], scope)] != 1:
+            audit.append({"identity": _identity(reference), "reason": "ambiguous reference"})
+            continue
+        ref_factors = stats.factors(reference)
+        candidates: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        for row in rows:
+            if row is reference or row["experiment_run"] != reference["experiment_run"] or stats.context(row) != scope:
+                continue
+            changed = [name for name, value in ref_factors.items() if stats.factors(row)[name] != value]
+            if len(changed) == 1:
+                candidates[(changed[0], str(stats.factors(row)[changed[0]]))].append(row)
+        for level, alternatives in candidates.items():
+            if len(alternatives) != 1:
+                audit.append({"identity": _identity(reference), "level": level, "reason": "ambiguous duplicate"})
+                continue
+            record = _joint_record(reference, alternatives[0])
+            record["reference_identity"] = _identity(reference)
+            pairs.append(record)
+    return {"pairs": pairs, "audit": audit}
+
+
+def aggregate_rankings(rows: list[dict], weight: float = 0.5, *, common_runs: bool = True) -> dict:
+    """Rank per-configuration means within each evaluation context and metric-valid run intersection."""
+    if not 0 <= weight <= 1:
+        raise ValueError("Weight must be between zero and one")
+    grouped: dict[tuple, dict[str, dict[int, dict]]] = defaultdict(lambda: defaultdict(dict))
+    for row in rows:
+        scope = stats.context(row)
+        if scope is None:
+            continue
+        environment = tuple(
+            stats.text(row.get(name))
+            for name in ("Hardware", "device", "split_identity", "test_identity", "software_revision")
+        )
+        key = (row["cache_family"], scope, environment)
+        identity = row["cache_identity"]
+        run = row["experiment_run"]
+        if run in grouped[key][identity]:
+            # Ambiguous duplicate observations cannot enter an aggregate.
+            grouped[key][identity][run] = {}
+        else:
+            grouped[key][identity][run] = row
+    output: dict[str, list[dict]] = {"f1": [], "accuracy": [], "combined": []}
+    for scope, configs in grouped.items():
+        for label in output:
+            eligible: dict[str, dict[int, tuple[dict, float]]] = {}
+            for identity, run_rows in configs.items():
+                valid = {}
+                for run, row in run_rows.items():
+                    f1, acc = stats.metric_value(row, F1), stats.metric_value(row, ACCURACY)
+                    value = (
+                        f1
+                        if label == "f1"
+                        else (
+                            acc
+                            if label == "accuracy"
+                            else (None if f1 is None or acc is None else weight * f1 + (1 - weight) * acc)
+                        )
+                    )
+                    if value is not None:
+                        valid[run] = (row, value)
+                if valid:
+                    eligible[identity] = valid
+            shared = set.intersection(*(set(runs) for runs in eligible.values())) if eligible else set()
+            if common_runs and not shared:
+                continue
+            ranked = []
+            for identity, valid_runs in eligible.items():
+                selected = sorted(shared if common_runs else valid_runs)
+                if not selected:
+                    continue
+                values = [valid_runs[run][1] for run in selected]
+                ranked.append(
+                    {
+                        "cache_identity": identity,
+                        "cache_family": scope[0],
+                        "evaluation_context": scope[1],
+                        "rank_scope": scope,
+                        "environment": scope[2],
+                        "representative": valid_runs[selected[0]][0],
+                        "mean_score": mean(values),
+                        "sample_sd": stdev(values) if len(values) > 1 else None,
+                        "observed_runs": selected,
+                        "n": len(values),
+                        "available_runs": sorted(valid_runs),
+                    }
+                )
+            ranked.sort(key=lambda item: (-cast(float, item["mean_score"]), str(item["cache_identity"])))
+            previous = None
+            rank = 0
+            for position, item in enumerate(ranked, 1):
+                if item["mean_score"] != previous:
+                    rank = position
+                item["rank"] = rank
+                previous = item["mean_score"]
+            output[label].extend(ranked)
+    return output
