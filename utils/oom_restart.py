@@ -133,6 +133,11 @@ def schedule_detached_restart(argv: list[str], cwd: str, attempt: int, delay_sec
     """Start a lightweight waiter that replays an exact argument vector."""
     if not argv or not Path(cwd).is_dir() or attempt < 1 or not math.isfinite(delay_seconds) or delay_seconds < 0:
         raise ValueError("invalid restart context")
+    from utils.boot_recovery import schedule_owned_restart
+
+    owned = schedule_owned_restart(argv, cwd, attempt, delay_seconds)
+    if owned is not None:
+        return owned
     env = os.environ.copy()
     env[AUTO_RESTART_ATTEMPT_ENV] = str(attempt)
     env[RESTART_PAYLOAD_ENV] = json.dumps({"argv": argv, "parent_pid": os.getpid(), "delay_seconds": delay_seconds})

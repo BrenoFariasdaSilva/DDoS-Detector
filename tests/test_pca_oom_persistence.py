@@ -89,7 +89,8 @@ def test_pca_retry_reuses_verified_component_and_does_not_duplicate_report_rows(
     completion_path(checkpoint).unlink()
 
 
-def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch):
+@pytest.mark.parametrize("boot_recovery", [False, True])
+def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch, boot_recovery):
     import pca
     from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
     from utils.oom_supervisor import SUPERVISED_ENV
@@ -112,6 +113,9 @@ def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch):
     saved = []
     monkeypatch.setattr(pca, "save_pca_results", lambda *args: saved.append(args[1]))
     monkeypatch.setattr(pca, "send_exception_via_telegram", lambda *args: None)
+    monkeypatch.delenv("DDOS_DETECTOR_BOOT_RUN_ID", raising=False)
+    if boot_recovery:
+        monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "test-pca-boot-run")
     monkeypatch.setenv(SUPERVISED_ENV, "1")
     calls = []
 
@@ -128,6 +132,8 @@ def test_pca_retry_runs_only_unfinished_component(tmp_path, monkeypatch):
     with pytest.raises(MemoryError):
         pca.run_pca_analysis(str(source), [2, 3], parallel=False)
 
+    if boot_recovery:
+        monkeypatch.setattr(pca.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: 1234567890.0))
     monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "1")
     pca.run_pca_analysis(str(source), [2, 3], parallel=False)
     assert calls == [[2, 3], [3]]
@@ -232,3 +238,36 @@ def test_pca_report_validator_preserves_old_csv_if_source_changes_during_write(t
     with pytest.raises(RuntimeError, match="before result publication"):
         pca.generate_csv_and_image(frame, output, is_visualizable=False)
     assert output.read_text() == "old result\n"
+
+
+def test_pca_boot_identity_preserves_input_and_legacy_owner_checks(tmp_path, monkeypatch):
+    import pca
+
+    source = tmp_path / "input.csv"
+    source.write_text("a,b,label\n1,2,0\n3,4,1\n", encoding="utf-8")
+    monkeypatch.setattr(pca, "cfg", {"seed": 7}, raising=False)
+    monkeypatch.setattr(pca, "CROSS_N_FOLDS", 2)
+    monkeypatch.setattr(pca, "CPU_PROCESSES", 1)
+    monkeypatch.setattr(pca, "N_JOBS", 1)
+    creation_time = [100.0]
+    monkeypatch.setattr(pca.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: creation_time[0]))
+
+    def identity():
+        return pca._pca_recovery_identity(str(source), [1, 2], False, 1, 7, True, True)
+
+    monkeypatch.delenv("DDOS_DETECTOR_BOOT_RUN_ID", raising=False)
+    legacy = identity()
+    creation_time[0] = 200.0
+    assert identity() != legacy
+    monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "first-boot-run")
+    enrolled = identity()
+    creation_time[0] = 300.0
+    assert identity() == enrolled
+    monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "second-boot-run")
+    assert identity() != enrolled
+    monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "first-boot-run")
+    monkeypatch.setattr(pca, "cfg", {"seed": 8}, raising=False)
+    assert identity() != enrolled
+    monkeypatch.setattr(pca, "cfg", {"seed": 7}, raising=False)
+    source.write_text("a,b,label\n9,8,0\n7,6,1\n", encoding="utf-8")
+    assert identity() != enrolled

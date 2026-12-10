@@ -315,3 +315,34 @@ dashboards-test: dashboard-dependencies
 	@"$(DASHBOARD_PYTHON)" -m Dashboards.smoke_check
 
 .PHONY: dashboard dashboards dashboard-dependencies dashboards-test
+
+# User-owned Linux recovery management; these targets never install dependencies.
+boot-recovery-install:
+	@"$(PYTHON)" -m utils.boot_recovery install $(ARGS)
+
+boot-recovery-enable:
+	@"$(PYTHON)" -m utils.boot_recovery enable $(ARGS)
+
+boot-recovery-disable:
+	@"$(PYTHON)" -m utils.boot_recovery disable $(ARGS)
+
+boot-recovery-uninstall:
+	@"$(PYTHON)" -m utils.boot_recovery uninstall $(ARGS)
+
+boot-recovery-status:
+	@"$(PYTHON)" -m utils.boot_recovery status $(ARGS)
+
+boot-recovery-logs:
+	@"$(PYTHON)" -m utils.boot_recovery logs $(ARGS)
+
+boot-recovery-resume:
+	@"$(PYTHON)" -m utils.boot_recovery resume $(ARGS)
+
+boot-recovery-cancel:
+	@"$(PYTHON)" -m utils.boot_recovery cancel $(ARGS)
+
+boot-recovery-test:
+	@"$(PYTHON)" -m utils.boot_recovery test $(ARGS)
+
+.PHONY: boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall
+.PHONY: boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test

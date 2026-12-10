@@ -287,7 +287,8 @@ def test_rfe_explicit_existing_model_is_snapshotted_for_retry(tmp_path, monkeypa
     )
 
 
-def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path, monkeypatch):
+@pytest.mark.parametrize("boot_recovery", [False, True])
+def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path, monkeypatch, boot_recovery):
     import rfe
     from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
     from utils.oom_supervisor import SUPERVISED_ENV
@@ -313,6 +314,9 @@ def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path
     monkeypatch.setattr(rfe, "generate_csv_and_image", lambda frame, path, **kwargs: frame.to_csv(path, index=False))
     monkeypatch.setenv(SUPERVISED_ENV, "1")
     monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "0")
+    monkeypatch.delenv("DDOS_DETECTOR_BOOT_RUN_ID", raising=False)
+    if boot_recovery:
+        monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "test-rfe-boot-run")
     original_selector = rfe.run_rfe_selector
     selection_calls = []
 
@@ -328,13 +332,47 @@ def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path
 
     report = tmp_path / "RFE_Results.csv"
     assert not report.exists()
+    if boot_recovery:
+        monkeypatch.setattr(rfe.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: 1234567890.0))
     monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "1")
     monkeypatch.setattr(rfe, "run_rfe_selector", original_selector)
     rfe.run_rfe(str(source))
     assert report.is_file()
     assert len(pd.read_csv(report)) == 1
+    if boot_recovery:
+        monkeypatch.setattr(rfe.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: 1234567999.0))
     monkeypatch.setenv(AUTO_RESTART_ATTEMPT_ENV, "2")
     monkeypatch.setattr(rfe, "run_rfe_selector", lambda *args, **kwargs: pytest.fail("completed fold refitted"))
     monkeypatch.setattr(rfe, "export_final_model", lambda *args, **kwargs: pytest.fail("final model refitted"))
     rfe.run_rfe(str(source))
     assert len(pd.read_csv(report)) == 1
+
+
+def test_rfe_boot_identity_preserves_input_and_legacy_owner_checks(tmp_path, monkeypatch):
+    import rfe
+
+    source = tmp_path / "input.csv"
+    source.write_text("a,b,label\n1,2,0\n3,4,1\n", encoding="utf-8")
+    monkeypatch.setattr(rfe, "CONFIG", {"seed": 7})
+    creation_time = [100.0]
+    monkeypatch.setattr(rfe.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: creation_time[0]))
+
+    def identity():
+        return rfe._rfe_recovery_identity(source, rfe.file_sha256(source), 1, 1, "random_forest", 7)
+
+    monkeypatch.delenv("DDOS_DETECTOR_BOOT_RUN_ID", raising=False)
+    legacy = identity()
+    creation_time[0] = 200.0
+    assert identity() != legacy
+    monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "first-boot-run")
+    enrolled = identity()
+    creation_time[0] = 300.0
+    assert identity() == enrolled
+    monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "second-boot-run")
+    assert identity() != enrolled
+    monkeypatch.setenv("DDOS_DETECTOR_BOOT_RUN_ID", "first-boot-run")
+    monkeypatch.setattr(rfe, "CONFIG", {"seed": 8})
+    assert identity() != enrolled
+    monkeypatch.setattr(rfe, "CONFIG", {"seed": 7})
+    source.write_text("a,b,label\n9,8,0\n7,6,1\n", encoding="utf-8")
+    assert identity() != enrolled

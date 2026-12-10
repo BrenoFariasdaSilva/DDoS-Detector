@@ -1,6 +1,8 @@
 """Exercise the lightweight supervisor with isolated child processes."""
 
 import json
+import ast
+import hashlib
 import os
 import signal
 import subprocess
@@ -23,6 +25,74 @@ from utils.oom_supervisor import (
 )
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='POSIX process-group supervision only')
+
+
+@pytest.mark.parametrize('module', [False, True])
+@pytest.mark.parametrize('flag', ['-h', '--help'])
+def test_descriptor_help_exits_before_work_and_keeps_source_identity(tmp_path, module, flag):
+    root = Path(__file__).resolve().parents[1]
+    source = root / 'dataset_descriptor.py'
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    config = tmp_path / 'config.yaml'
+    config.write_text('invalid: [ yaml\n')
+    command = [sys.executable, '-W', 'error', *(['-m', 'dataset_descriptor'] if module else [str(source)]), flag]
+    result = subprocess.run(
+        command,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={
+            **os.environ,
+            'PYTHONPATH': str(root),
+            'PYTHONDONTWRITEBYTECODE': '1',
+            'XDG_STATE_HOME': str(tmp_path / 'state'),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert '--boot-recovery' in result.stdout and '--auto-restart-on-oom' in result.stdout
+    tree = ast.parse(source.read_bytes())
+    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'parse_cli_args')
+    options = [
+        ast.literal_eval(value)
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'add_argument'
+        for value in node.args
+    ]
+    assert options and all(option in result.stdout for option in options)
+    assert 'Welcome' not in result.stdout and 'BOOT RECOVERY' not in result.stderr
+    assert list(tmp_path.iterdir()) == [config]
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+
+
+@pytest.mark.parametrize('module', [False, True])
+@pytest.mark.parametrize('flag', ['--version', '-V', '--dry-run', '--dry_run'])
+def test_descriptor_unsupported_inspection_never_falls_through_to_work(tmp_path, module, flag):
+    root = Path(__file__).resolve().parents[1]
+    command = [
+        sys.executable,
+        '-W',
+        'error',
+        *(['-m', 'dataset_descriptor'] if module else [str(root / 'dataset_descriptor.py')]),
+        flag,
+    ]
+    result = subprocess.run(
+        command,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={
+            **os.environ,
+            'PYTHONPATH': str(root),
+            'PYTHONDONTWRITEBYTECODE': '1',
+            'XDG_STATE_HOME': str(tmp_path / 'state'),
+        },
+    )
+    assert result.returncode == 2
+    assert 'no workload was started' in result.stderr
+    assert 'Welcome' not in result.stdout
+    assert not list(tmp_path.iterdir())
 
 
 def test_supervisor_retries_only_the_failed_child(tmp_path, capsys):

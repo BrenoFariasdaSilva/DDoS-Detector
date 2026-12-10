@@ -63,6 +63,34 @@ def test_notifications_respect_disabled_setting_and_missing_credentials(tmp_path
         assert build_oom_notification_callback({}, 'rfe') is None
 
 
+def test_boot_notices_share_sender_and_explicit_provider_without_oom_or_network(tmp_path, monkeypatch):
+    (tmp_path / '.env').write_text('TELEGRAM_API_KEY=dummy\nCHAT_ID=1\n', encoding='utf-8')
+    writes = []
+    fake_stdin = SimpleNamespace(fileno=lambda: 42, close=lambda: None)
+    fake_process = SimpleNamespace(stdin=fake_stdin, poll=lambda: None, wait=lambda: 0)
+
+    def write(_fd, data):
+        writes.append(json.loads(data))
+        return len(data)
+
+    with (
+        patch('utils.oom_notifications.subprocess.Popen', return_value=fake_process) as launch,
+        patch('utils.oom_notifications.os.set_blocking'),
+        patch('utils.oom_notifications.os.write', side_effect=write),
+    ):
+        callback = build_oom_notification_callback({'telegram': {'enabled': True}}, 'pca', str(tmp_path))
+        assert callback is not None
+        event = {'event': 'boot_started', 'execution_id': 'run1', 'attempt': 1, 'max_attempts': 3, 'host': 'host-id'}
+        callback(event)
+        callback(event)
+        callback.close()
+    assert len(writes) == 1
+    assert writes[0]['recovery_kind'] == 'Boot'
+    assert 'host-id' in writes[0]['message']
+    assert 'dummy' not in json.dumps(writes)
+    assert launch.call_args.kwargs['cwd'] == str(tmp_path)
+
+
 def test_outbound_worker_uses_existing_sender_without_polling(monkeypatch):
     queued = []
     instances = []

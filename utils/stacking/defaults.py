@@ -3,6 +3,8 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from utils.oom_policy import STACKING_AUTO_RESTART_ON_OOM_DEFAULT
+
 
 def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
     """
@@ -27,7 +29,7 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
         "skip_combinations": [],  # User-defined combination skip rules, empty by default.
         "only_combinations": [],  # User-defined combination allowlist rules, empty by default.
         # Automatically relaunch with an exact skip rule after confirmed persistent-worker OOM.
-        "auto_restart_on_oom": True,
+        "auto_restart_on_oom": STACKING_AUTO_RESTART_ON_OOM_DEFAULT,
         # Exact match, otherwise one validated transferable experiment per classifier.
         "hpo_artifact_policy": HPO_DEFAULT_POLICY,
         "hpo_experiment_ids": [],  # Optional exact experiment allowlist to resolve multiple compatible searches.

@@ -164,7 +164,11 @@ def _rfe_recovery_identity(source, source_digest, n_select, step, estimator, ran
         "step": step,
         "estimator": estimator,
         "random_state": random_state,
-        "supervisor": (os.getppid(), psutil.Process(os.getppid()).create_time()),
+        "supervisor": (
+            ("boot-v1", os.environ["DDOS_DETECTOR_BOOT_RUN_ID"])
+            if os.environ.get("DDOS_DETECTOR_BOOT_RUN_ID")
+            else (os.getppid(), psutil.Process(os.getppid()).create_time())
+        ),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -2905,8 +2909,11 @@ def run_rfe(csv_path, n_features_to_select=None, step=None, estimator_name=None,
             )
             results_dir, _ = resolve_results_export_path(csv_path)
             RFE_RECOVERY_DIR = os.path.join(results_dir, ".oom_recovery", RFE_RECOVERY_IDENTITY)
-            start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
-            RFE_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{RFE_RECOVERY_IDENTITY[:16]}"
+            if os.environ.get("DDOS_DETECTOR_BOOT_RUN_ID"):
+                RFE_RECOVERY_RUN_TAG = f"boot-{RFE_RECOVERY_IDENTITY[:20]}"
+            else:
+                start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
+                RFE_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{RFE_RECOVERY_IDENTITY[:16]}"
         else:
             RFE_RECOVERY_IDENTITY = None
             RFE_RECOVERY_DIR = None
