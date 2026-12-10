@@ -68,6 +68,12 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
+if __name__ == "__main__":
+    from utils.boot_recovery import maybe_stacking_boot_launch
+
+    maybe_stacking_boot_launch(__file__)
+
+
 from utils import notification_context
 from utils import dataset_preprocessing as dataset_preprocessing  # noqa: F401 - shared runtime namespace dependency
 from utils import dataset_readers as dataset_readers  # noqa: F401 - legacy import
@@ -2277,7 +2283,7 @@ def initialize_logger(config=None):
         global logger  # Access global logger
 
         logs_dir = config.get("paths", {}).get("logs_dir", "./Logs")  # Get logs directory
-        clean = config.get("logging", {}).get("clean", True)  # Get clean flag
+        clean = config.get("logging", {}).get("clean", True) and os.environ.get("DDOS_DETECTOR_BOOT_REPLAY") != "1"
 
         os.makedirs(logs_dir, exist_ok=True)  # Ensure logs directory exists
         log_stem = (

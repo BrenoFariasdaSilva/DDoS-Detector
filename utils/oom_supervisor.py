@@ -71,6 +71,9 @@ def maybe_supervise(
     default_config_paths: tuple[str, ...] = ('config.yaml',),
 ) -> None:
     """Start a supervisor before computational imports for a direct script run."""
+    from utils.boot_recovery import child_handshake, maybe_boot_launch
+
+    child_handshake()
     if os.environ.get(SUPERVISED_ENV) == '1' or any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
         return
     parser = argparse.ArgumentParser(add_help=False)
@@ -112,12 +115,15 @@ def maybe_supervise(
             return False
 
     if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
+        policy = resolve_restart_policy({}, script_name, cli)
+        maybe_boot_launch(script_path, script_name, config_path, {}, cli, policy)
         print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
         return
     config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
     if not isinstance(config, dict):
         raise ValueError('OOM configuration must be a mapping')
     policy = resolve_restart_policy(config, script_name, cli)
+    maybe_boot_launch(script_path, script_name, config_path, config, cli, policy)
     if not policy.enabled or (recovery_allowed is not None and not recovery_allowed(config, sys.argv[1:])):
         return
     if os.name == 'nt':
@@ -220,8 +226,10 @@ def supervise(
         raise ValueError('OOM supervision is disabled or already active')
     if os.name == 'nt':
         raise RuntimeError('primary-process supervision requires POSIX process-group cleanup')
-    execution_id = uuid.uuid4().hex
-    attempts = 0
+    from utils.boot_recovery import REPLAY_ENV, RUN_ENV, child_descriptors, persist_oom_attempt
+
+    execution_id = os.environ.get(RUN_ENV) or uuid.uuid4().hex
+    attempts = int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, '0')) if RUN_ENV in os.environ else 0
     child: subprocess.Popen | None = None
     cancel_status = 0
     critical = False
@@ -279,12 +287,14 @@ def supervise(
             env = os.environ.copy()
             env[SUPERVISED_ENV] = '1'
             env[EXECUTION_ID_ENV] = execution_id
-            env[AUTO_RESTART_ATTEMPT_ENV] = str(attempts)
+            env[AUTO_RESTART_ATTEMPT_ENV] = str(max(attempts, int(os.environ.get(REPLAY_ENV) == '1')))
             env[OOM_MARKER_ENV] = str(marker)
             child = None  # Defer cancellation until a just-launched process has a handle.
             critical = True
             try:
-                child = subprocess.Popen(argv, cwd=cwd, env=env, start_new_session=os.name != 'nt')
+                child = subprocess.Popen(
+                    argv, cwd=cwd, env=env, start_new_session=os.name != 'nt', pass_fds=child_descriptors()
+                )
             except OSError as error:
                 report('restart_failed' if attempts else 'launch_failed', reason=str(error))
                 raise
@@ -338,6 +348,7 @@ def supervise(
                 raise _Cancelled
             time.sleep(delay)
             attempts = attempt
+            persist_oom_attempt(attempts)
     except (KeyboardInterrupt, _Cancelled) as exc:
         release_child()
         report('cancelled', exit_status=cancel_status or 130)

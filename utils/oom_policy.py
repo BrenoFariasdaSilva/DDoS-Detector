@@ -94,6 +94,9 @@ def apply_oom_cli_overrides(config: dict, script: str, cli: argparse.Namespace) 
 
 def add_oom_recovery_arguments(parser: argparse.ArgumentParser) -> None:
     """Register the same optional recovery controls on script parsers."""
+    from utils.boot_policy import add_boot_recovery_arguments
+
+    add_boot_recovery_arguments(parser)
     enabled = parser.add_mutually_exclusive_group()
     enabled.add_argument(
         '--auto-restart-on-oom',

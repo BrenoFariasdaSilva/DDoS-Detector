@@ -1,0 +1,79 @@
+name: Boot recovery regression
+
+on:
+  push:
+    paths:
+      - 'utils/boot_*.py'
+      - 'utils/oom_*.py'
+      - 'tests/test_boot_*.py'
+      - 'tests/test_oom_*.py'
+      - '*.py'
+      - 'Makefile'
+      - 'requirements*.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/boot-recovery.yml'
+  pull_request:
+    paths:
+      - 'utils/boot_*.py'
+      - 'utils/oom_*.py'
+      - 'tests/test_boot_*.py'
+      - 'tests/test_oom_*.py'
+      - '*.py'
+      - 'Makefile'
+      - 'requirements*.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/boot-recovery.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install bounded recovery test dependencies
+        run: >-
+          python -m pip install -c requirements.txt -c requirements-dev.txt
+          pytest PyYAML python-dotenv ruff numpy pandas scikit-learn scipy joblib threadpoolctl
+          psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow matplotlib seaborn
+      - name: Check recovery sources and regression tests
+        run: >-
+          python -m ruff check utils/boot_*.py utils/oom_*.py
+          tests/test_boot_*.py tests/test_oom_*.py
+      - name: Exercise Linux lifecycle without provisioning account services
+        run: >-
+          python -m pytest -ra -W error tests/test_boot_policy.py tests/test_boot_recovery.py
+          tests/test_boot_context.py tests/test_boot_backend.py tests/test_boot_oom_integration.py
+          tests/test_oom_policy.py tests/test_oom_supervisor.py tests/test_oom_restart.py tests/test_oom_notifications.py
+          tests/test_pca_oom_persistence.py tests/test_rfe_oom_persistence.py
+      - name: Run isolated management diagnostic
+        run: python -W error -m utils.boot_recovery test
+      - name: Verify generated user unit syntax without installing it
+        run: |
+          python -W error - <<'PY'
+          import os
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          from utils.boot_backend import Backend
+
+          with tempfile.TemporaryDirectory(prefix='recovery-unit-') as directory:
+              root = Path(directory)
+              state = root / 'state'
+              runtime = root / 'runtime'
+              state.mkdir(mode=0o700)
+              runtime.mkdir(mode=0o700)
+              backend = Backend(Path.cwd(), state, 'syntax-check', 'syntax-check')
+              unit = root / backend.unit_name
+              unit.write_text(backend.unit_text())
+              backend.bootstrap_path.write_text(backend.bootstrap_text())
+              subprocess.run(
+                  ['systemd-analyze', '--user', 'verify', str(unit)],
+                  env={**os.environ, 'XDG_RUNTIME_DIR': str(runtime)}, check=True,
+              )
+          PY

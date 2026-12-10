@@ -17,15 +17,21 @@ from typing import Any
 
 
 class OomNotificationCallback:
-    def __init__(self, script_name: str):
+    def __init__(self, script_name: str, cwd: str | None = None):
         self.script_name = script_name
+        self.cwd = cwd
         self.process: subprocess.Popen | None = None
         self.saw_oom = False
         self.sent: set[tuple[str, object]] = set()
 
     def __call__(self, event: dict[str, object]) -> None:
         kind = str(event.get('event'))
-        if kind == 'confirmed_oom':
+        if kind.startswith('boot_'):
+            message = (
+                f"Boot recovery {kind.removeprefix('boot_')} on host {event.get('host')}; "
+                f"attempt {event.get('attempt')}/{event.get('max_attempts')}. {event.get('reason', '')}"
+            )
+        elif kind == 'confirmed_oom':
             self.saw_oom = True
             message = (
                 f"Confirmed OOM ({event.get('evidence')}), process {event.get('child_pid')}, "
@@ -69,6 +75,7 @@ class OomNotificationCallback:
                 stdin=subprocess.PIPE,
                 start_new_session=True,
                 env=worker_env,
+                cwd=self.cwd,
             )
             assert self.process.stdin is not None
             os.set_blocking(self.process.stdin.fileno(), False)
@@ -76,7 +83,12 @@ class OomNotificationCallback:
         assert self.process.stdin is not None
         data = (
             json.dumps(
-                {'script': self.script_name, 'execution_id': event.get('execution_id'), 'message': message},
+                {
+                    'script': self.script_name,
+                    'execution_id': event.get('execution_id'),
+                    'message': message,
+                    'recovery_kind': 'Boot' if kind.startswith('boot_') else 'OOM',
+                },
                 sort_keys=True,
             ).encode('utf-8')
             + b'\n'
@@ -93,21 +105,24 @@ class OomNotificationCallback:
             self.process.stdin.close()
 
 
-def build_oom_notification_callback(config: dict, script_name: str) -> OomNotificationCallback | None:
+def build_oom_notification_callback(
+    config: dict, script_name: str, cwd: str | None = None
+) -> OomNotificationCallback | None:
     """Enable outbound notices only for configured Telegram runs with credentials."""
     telegram_config = config.get('telegram', {})
     if not isinstance(telegram_config, dict) or telegram_config.get('enabled', True) is not True:
         return None
-    if not Path('.env').is_file():
+    provider = Path(cwd or '.') / '.env'
+    if not provider.is_file():
         return None
     from dotenv import dotenv_values
 
-    credentials = dotenv_values('.env')
+    credentials = dotenv_values(provider)
     if not (os.environ.get('TELEGRAM_API_KEY') or credentials.get('TELEGRAM_API_KEY')) or not (
         os.environ.get('CHAT_ID') or credentials.get('CHAT_ID')
     ):
         return None
-    return OomNotificationCallback(script_name)
+    return OomNotificationCallback(script_name, cwd)
 
 
 def _run_worker() -> None:
@@ -122,7 +137,7 @@ def _run_worker() -> None:
             if bot is None:
                 bot = telegram_bot.TelegramBot()
             prefix = (
-                f"DDoS-Detector OOM recovery - {event['script']} - "
+                f"DDoS-Detector {event.get('recovery_kind', 'OOM')} recovery - {event['script']} - "
                 f"Execution ID: {event['execution_id']}: {event['message']}"
             )
             telegram_bot.enqueue_telegram_messages(

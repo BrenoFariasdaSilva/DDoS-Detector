@@ -1,0 +1,1088 @@
+"""Enroll top-level experiments and recover prior-boot work without a login.
+
+Importing this module does not install services, inspect processes or start work.
+The registry is authoritative for intent; a held inherited run lock is the live
+ownership proof. A changed boot ID permits replay, never an absent PID alone.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import asdict
+import json
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import Any
+import uuid
+
+from utils.boot_policy import BootPolicy, resolve_boot_policy
+from utils.boot_registry import (
+    Registry,
+    RUN_ID,
+    TERMINAL,
+    bind_state_root,
+    boot_identity,
+    host_identity,
+    private_open,
+    require_local_storage,
+    scope_identity,
+    state_path,
+)
+from utils.oom_policy import RestartPolicy
+
+RUN_ENV = 'DDOS_DETECTOR_BOOT_RUN_ID'
+STATE_ENV = 'DDOS_DETECTOR_BOOT_STATE'
+LOCK_ENV = 'DDOS_DETECTOR_BOOT_LOCK_FD'
+REPLAY_ENV = 'DDOS_DETECTOR_BOOT_REPLAY'
+EXPERIMENTS = {
+    'stacking',
+    'main',
+    'wgangp',
+    'genetic_algorithm',
+    'hyperparameters_optimization',
+    'dataset_converter',
+    'dataset_descriptor',
+    'extratrees',
+    'pca',
+    'rfe',
+}
+INSPECTION = {
+    '-h',
+    '--help',
+    '--version',
+    '--dry-run',
+    '--cache-statistics-only',
+    '--prune-completed-models',
+}
+
+
+def announce(event: str, **fields: Any) -> None:
+    """Emit bounded operational metadata, never complete argv/config/environment."""
+    print('[BOOT RECOVERY] ' + json.dumps({'event': event, **fields}, sort_keys=True), file=sys.stderr, flush=True)
+
+
+def boot_notice(registry: Registry, run_id: str, event: str) -> None:
+    """Deduplicate attempted notices; network failures cannot affect execution."""
+    try:
+        with registry.lock('registry'):
+            record = registry.read(run_id)
+            key = [event, record['attempts'], record.get('reason')]
+            if record.get('last_notice') == key:
+                return
+            record['last_notice'] = key
+            registry.write(run_id, record)
+        announce(event, host=registry.host[:12], run_id=run_id, attempt=record['attempts'], reason=record.get('reason'))
+        config_file = record['context'].get('config_file')
+        if config_file is None:
+            return
+        # Do not read a changed configuration or provider merely to notify.
+        from utils.boot_registry import digest
+
+        providers = record['context']['provider_manifest']
+        path = Path(config_file)
+        if providers.get(str(path)) != digest(path):
+            return
+        import yaml
+        from utils.oom_notifications import build_oom_notification_callback
+
+        config = yaml.safe_load(path.read_text())
+        if not isinstance(config, dict):
+            return
+        cwd = record['context']['cwd']
+        provider = Path(cwd) / '.env'
+        if providers.get(str(provider)) is None or digest(provider) != providers[str(provider)]:
+            return
+        callback = build_oom_notification_callback(config, record['context']['script_name'], cwd)
+        if callback is not None:
+            try:
+                callback(
+                    {
+                        'event': f'boot_{event}',
+                        'execution_id': run_id,
+                        'host': registry.host[:12],
+                        'attempt': record['attempts'],
+                        'max_attempts': record['boot_policy']['max_attempts'],
+                        'reason': record.get('reason', ''),
+                    }
+                )
+            finally:
+                callback.close()
+    except Exception:
+        announce('notification_unavailable', run_id=run_id)
+
+
+def process_identity(pid: int) -> str | None:
+    """Use the kernel process start tick, not a potentially recycled PID alone."""
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def child_descriptors() -> tuple[int, ...]:
+    """Explicitly retain ownership through existing OOM subprocess boundaries."""
+    if RUN_ENV not in os.environ:
+        return ()
+    descriptor = int(os.environ[LOCK_ENV])
+    os.fstat(descriptor)
+    return (descriptor,)
+
+
+def inherited_registry() -> tuple[Registry, str] | None:
+    """Validate inherited enrollment before honoring worker/replay markers."""
+    run_id = os.environ.get(RUN_ENV)
+    if run_id is None:
+        return None
+    if not RUN_ID.fullmatch(run_id):
+        raise ValueError('invalid inherited boot run ID')
+    repo = Path(__file__).resolve().parents[1]
+    host = host_identity()
+    state = Path(os.environ[STATE_ENV])
+    registry = Registry(state, repo, host)
+    record = registry.read(run_id)
+    descriptor = int(os.environ[LOCK_ENV])
+    actual = os.fstat(descriptor)
+    expected = (state / f'run-{run_id}.lock').stat()
+    if (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino):
+        raise ValueError('inherited recovery ownership descriptor mismatch')
+    excluded_live = record['state'] == 'cancelled' and not record.get('terminate_requested') and record['started']
+    if (
+        (record['state'] in TERMINAL and not excluded_live)
+        or record['boot'] != boot_identity()
+        or record.get('accept_children', True) is not True
+    ):
+        raise ValueError('inherited recovery is terminal or from a different boot')
+    return registry, run_id
+
+
+def child_handshake() -> None:
+    """Durably acknowledge a real launch before computational imports/work."""
+    if RUN_ENV not in os.environ:
+        return
+    inherited = inherited_registry()
+    assert inherited is not None
+    registry, run_id = inherited
+    with registry.lock('registry'):
+        record = registry.read(run_id)
+        excluded_live = record['state'] == 'cancelled' and not record.get('terminate_requested') and record['started']
+        if record.get('accept_children', True) is not True or (record['state'] in TERMINAL and not excluded_live):
+            raise ValueError('execution closed before child handshake; no scientific work was started')
+        pid, group, session = os.getpid(), os.getpgrp(), os.getsid(0)
+        identity = process_identity(pid)
+        groups = record.setdefault('owned_groups', [])
+        known_group = any(entry['pgid'] == group and entry['boot'] == record['boot'] for entry in groups)
+        if identity is None or (group != pid and not known_group):
+            raise ValueError('child process ownership cannot be verified before scientific work')
+        entry = {'pid': pid, 'pgid': group, 'sid': session, 'start': identity, 'boot': record['boot']}
+        if entry not in groups:
+            groups.append(entry)
+        if record['state'] in {'registered', 'starting'}:
+            record.update(state='running', started=True, started_at=time.time(), readiness_failures=0)
+        registry.write(run_id, record)
+
+
+def persist_oom_attempt(attempt: int) -> None:
+    """Keep OOM exhaustion durable without charging the boot attempt budget."""
+    inherited = inherited_registry()
+    if inherited is not None:
+        registry, run_id = inherited
+        registry.transition(run_id, oom_attempt=attempt)
+
+
+def schedule_owned_restart(argv: list[str], cwd: str, attempt: int, delay: float) -> dict[str, Any] | None:
+    """Let the boot owner retain Stacking's existing detached OOM handoff."""
+    inherited = inherited_registry()
+    if inherited is None:
+        return None
+    registry, run_id = inherited
+    registry.transition(run_id, handoff={'argv': argv, 'cwd': cwd, 'attempt': attempt, 'delay': delay})
+    return {'scheduled': True, 'pid': os.getpid(), 'attempt': attempt}
+
+
+def _overlap(left: str, right: str) -> bool:
+    a, b = Path(left), Path(right)
+    return a == b or a in b.parents or b in a.parents
+
+
+def check_output_ownership(registry: Registry, record: dict[str, Any]) -> None:
+    """Caller holds the host/account admission lock across checking/enrollment."""
+    claims = record['context']['output_claims']
+    for claim in claims:
+        require_local_storage(Path(claim))
+    for path in registry.path.parent.iterdir():
+        if not path.is_dir() or not RUN_ID.fullmatch(path.name):
+            continue
+        if path == registry.path:
+            other = registry
+        else:
+            candidates = [entry for entry in path.glob('*.json') if RUN_ID.fullmatch(entry.stem)]
+            if not candidates:
+                continue
+            with os.fdopen(private_open(candidates[0], os.O_RDONLY), 'rb') as stream:
+                metadata = json.load(stream)['record']
+            other_repo = Path(metadata['repo'])
+            if scope_identity(other_repo, registry.host) != path.name:
+                raise ValueError('foreign installation recovery scope mismatch')
+            other = Registry(path, other_repo, registry.host)
+        for existing in other.records():
+            if existing['run_id'] == record['run_id']:
+                continue
+            if existing['state'] in TERMINAL and not cleanup_barrier(existing):
+                if not other.claim_held(existing['run_id']):
+                    continue
+            other_claims = existing['context']['output_claims']
+            if not claims or not other_claims or any(_overlap(a, b) for a in claims for b in other_claims):
+                raise ValueError(
+                    f'output ownership conflicts with unfinished run {existing["run_id"]}; inspect/cancel it'
+                )
+
+
+def _backend(registry: Registry, policy: BootPolicy | None = None):
+    from utils.boot_backend import Backend
+
+    limits = policy or BootPolicy()
+    return Backend(
+        registry.repo,
+        registry.path,
+        registry.scope,
+        registry.host,
+        readiness_attempts=limits.readiness_attempts,
+        retry_seconds=limits.retry_seconds,
+    )
+
+
+def enroll(
+    registry: Registry,
+    context: dict[str, Any],
+    oom: RestartPolicy,
+    policy: BootPolicy,
+    *,
+    boot: str,
+    ensure: Callable[[str], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Persist original policy before launching; maintenance never self-clears."""
+    record: dict[str, Any] = {
+        'run_id': uuid.uuid4().hex,
+        'state': 'registered',
+        'started': False,
+        'context': context,
+        'oom_policy': asdict(oom),
+        'boot_policy': asdict(policy),
+        'boot_requested': policy.requested(oom),
+        'boot': boot,
+        'created_at': time.time(),
+        'attempts': 0,
+        'readiness_failures': 0,
+        'oom_attempt': 0,
+        'history': [],
+        'owned_groups': [],
+        'accept_children': True,
+        'owner_pid': os.getpid(),
+        'owner_start': process_identity(os.getpid()),
+    }
+    if not record['boot_requested']:
+        raise ValueError('cannot enroll an ineligible experiment')
+    with registry.lock('admission'):
+        check_output_ownership(registry, record)
+        with registry.lock('registry'):
+            maintenance = registry.control()['maintenance']
+        if maintenance:
+            backend = {'operational': False, 'reason': f'account installation maintenance: {maintenance}'}
+        else:
+            try:
+                backend = (ensure or _backend(registry, policy).ensure)(policy.backend)
+            except RuntimeError as error:
+                backend = {'operational': False, 'reason': str(error)}
+        record['backend'] = backend
+        record['protection'] = 'ready' if backend.get('operational') and not context.get('unsafe_reason') else 'blocked'
+        record['reason'] = context.get('unsafe_reason') or backend.get('reason')
+        with registry.lock('registry'):
+            registry.write(record['run_id'], record)
+    announce(
+        'enrolled', run_id=record['run_id'], requested=True, protection=record['protection'], reason=record['reason']
+    )
+    return record
+
+
+def maybe_boot_launch(
+    script_path: str,
+    script_name: str,
+    config_path: Path,
+    config: dict,
+    cli: argparse.Namespace,
+    oom: RestartPolicy,
+) -> None:
+    """Activate only an eligible genuine top-level supported Linux launch."""
+    policy = resolve_boot_policy(config, script_name, cli)
+    requested = policy.requested(oom)
+    if not requested or RUN_ENV in os.environ:
+        return
+    if any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]):
+        return
+    if sys.platform != 'linux':
+        announce('unavailable', requested=True, reason='boot recovery requires supported Linux; workload runs normally')
+        return
+    from utils.boot_context import capture_context
+    from utils.oom_restart import capture_execution_context
+
+    repo = Path(__file__).resolve().parents[1]
+    invocation = capture_execution_context(script_path)
+    if not invocation.get('ok'):
+        raise ValueError(str(invocation.get('reason')))
+    try:
+        host = host_identity()
+        boot = boot_identity()
+        state = state_path(repo, host)
+    except (OSError, ValueError) as error:
+        announce(
+            'BLOCKED', requested=True, reason=str(error), remediation='provide persistent Linux machine and boot IDs'
+        )
+        return
+    bind_state_root(state, host, create=False)
+    try:
+        registry = Registry(state, repo, host)
+    except (OSError, ValueError) as error:
+        if state.exists():
+            raise ValueError(f'cannot safely inspect existing recovery ownership: {error}') from error
+        announce(
+            'BLOCKED',
+            requested=True,
+            reason=str(error),
+            remediation='configure private persistent local XDG_STATE_HOME',
+        )
+        return
+    bind_state_root(state, host, create=True)
+    try:
+        context = capture_context(
+            repo, Path(script_path), script_name, config_path, config, invocation['argv'], Path(invocation['cwd'])
+        )
+    except (OSError, ValueError) as error:
+        if any(record['state'] not in TERMINAL for record in registry.records()):
+            raise ValueError('unsafe context with existing unfinished ownership; cannot launch safely') from error
+        announce('BLOCKED', requested=True, reason=str(error), remediation='repair immutable execution context')
+        return
+    record = enroll(registry, context, oom, policy, boot=boot)
+    raise SystemExit(run_record(registry, record['run_id'], replay=False))
+
+
+def maybe_stacking_boot_launch(script_path: str) -> None:
+    """Cover sequential and persistent-worker Stacking without changing OOM capability."""
+    child_handshake()
+    if RUN_ENV in os.environ or any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]):
+        return
+    import yaml
+    from utils.oom_policy import add_oom_recovery_arguments, resolve_restart_policy
+
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--config', default='config.yaml')
+    add_oom_recovery_arguments(parser)
+    cli, _ = parser.parse_known_args()
+    config_path = Path(cli.config)
+    config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
+    if not isinstance(config, dict):
+        raise ValueError('boot recovery configuration must be a mapping')
+    maybe_boot_launch(
+        script_path, 'stacking', config_path, config, cli, resolve_restart_policy(config, 'stacking', cli)
+    )
+
+
+def _stop_group(child: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
+    """Signal only the session created by this owner and reap the direct child."""
+    try:
+        os.killpg(child.pid, sig)
+    except ProcessLookupError:
+        pass
+    try:
+        child.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        child.wait()
+
+
+def cleanup_owned_groups(registry: Registry, record: dict[str, Any]) -> list[int]:
+    """Release registered descendants even if their OOM parent was SIGKILLed.
+
+    A matching boot, kernel start identity and session leader are mandatory.
+    Unverifiable survivors retain an output barrier instead of risking a signal
+    to another process. The terminal handshake gate is closed before this call.
+    """
+    current_boot = boot_identity()
+    blocked = []
+    groups: dict[int, list[dict[str, Any]]] = {}
+    for member in record.get('owned_groups', []):
+        if member['boot'] != current_boot:
+            continue
+        pid, group = member['pid'], member['pgid']
+        if type(pid) is not int or pid < 1 or type(group) is not int or group < 1:
+            raise ValueError('invalid registered process group')
+        groups.setdefault(group, []).append(member)
+    for group, members in groups.items():
+        try:
+            verified = False
+            for member in members:
+                verified = verified_group_member(member, group)
+                if verified:
+                    break
+            if not verified:
+                if group_active(group):
+                    blocked.append(group)
+                continue
+            os.killpg(group, signal.SIGTERM)
+            deadline = time.monotonic() + 2
+            while group_active(group) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if group_active(group):
+                # Reverify authority after waiting; never signal a recycled group.
+                verified = any(verified_group_member(member, group) for member in members)
+                if verified:
+                    os.killpg(group, signal.SIGKILL)
+                    deadline = time.monotonic() + 2
+                    while group_active(group) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                if group_active(group):
+                    blocked.append(group)
+        except ProcessLookupError:
+            continue
+        except PermissionError:
+            blocked.append(group)
+    return blocked
+
+
+def verified_group_member(member: dict[str, Any], group: int) -> bool:
+    """Require the same kernel process and session before every signal."""
+    try:
+        pid = member['pid']
+        return (
+            process_identity(pid) == member['start']
+            and os.getpgid(pid) == group
+            and os.getsid(pid) == member.get('sid', group)
+        )
+    except ProcessLookupError:
+        return False
+
+
+def group_active(group: int) -> bool:
+    """Treat zombie-only groups as closed; unknown live membership fails closed."""
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        candidates = list(Path('/proc').iterdir())
+    except OSError:
+        return True
+    found = False
+    for path in candidates:
+        if not path.name.isdecimal():
+            continue
+        try:
+            if path.stat().st_uid != os.getuid():
+                continue
+            fields = (path / 'stat').read_text().rsplit(')', 1)[1].split()
+            if int(fields[2]) == group:
+                found = True
+                if fields[0] != 'Z':
+                    return True
+        except PermissionError:
+            return True
+        except (OSError, ValueError, IndexError):
+            continue
+    if found:
+        return False
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def cleanup_barrier(record: dict[str, Any]) -> bool:
+    """Release historical uncertainty only once all registered groups are gone."""
+    return bool(
+        record.get('cleanup_blocked')
+        and record['boot'] == boot_identity()
+        and any(group_active(member['pgid']) for member in record.get('owned_groups', []))
+    )
+
+
+def _log_stream(stream, logger: logging.Logger) -> None:
+    """Drain recovered output in bounded chunks to a rotating private log."""
+    try:
+        while chunk := stream.read(8192):
+            logger.info('%s', chunk.decode('utf-8', errors='replace').rstrip('\n'))
+    finally:
+        stream.close()
+
+
+class PrivateRotatingFileHandler(RotatingFileHandler):
+    """Keep new files private after rollover, independently of inherited umask."""
+
+    def _open(self):
+        descriptor = private_open(Path(self.baseFilename), os.O_CREAT | os.O_WRONLY | os.O_APPEND)
+        return os.fdopen(descriptor, 'a', encoding=self.encoding, errors=self.errors)
+
+
+def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading.Event | None = None) -> int:
+    """Own one run through scientific work and native OOM handoffs."""
+    with registry.lock(f'run-{run_id}', blocking=False) as descriptor:
+        record = registry.read(run_id)
+        observed = record
+        if record['state'] in TERMINAL:
+            return 0
+        env = dict(record['context']['environment']) if replay else os.environ.copy()
+        env.update({RUN_ENV: run_id, STATE_ENV: str(registry.path), LOCK_ENV: str(descriptor)})
+        if replay:
+            env[REPLAY_ENV] = '1'
+        env['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'] = str(record['oom_attempt'])
+        if not record['oom_policy']['enabled']:
+            env['DDOS_DETECTOR_OOM_SUPERVISED'] = '1'
+            env['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'] = str(max(record['oom_attempt'], int(replay)))
+        argv = record.get('next_argv', record['context']['argv'])
+        cwd = record['context']['cwd']
+        interrupted = False
+        cancelled = False
+        child: subprocess.Popen | None = None
+        old_handlers = {}
+
+        def signal_owner(sig, _frame):
+            nonlocal interrupted, cancelled
+            if sig == signal.SIGINT:
+                cancelled = True
+            else:
+                interrupted = True
+            # A handler can interrupt a registry transaction or Popen. Blocking
+            # work is deferred until the owner has released every held lock.
+
+        if threading.current_thread() is threading.main_thread():
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                old_handlers[sig] = signal.signal(sig, signal_owner)
+        registry.transition(run_id, owner_pid=os.getpid(), owner_start=process_identity(os.getpid()))
+        logger = logging.getLogger(f'boot-run.{run_id}')
+        logger.propagate = False
+        logger.setLevel(logging.INFO)
+        handler = None
+        if replay:
+            log_path = registry.path / f'{run_id}.log'
+            os.close(private_open(log_path, os.O_CREAT | os.O_WRONLY | os.O_APPEND))
+            handler = PrivateRotatingFileHandler(log_path, maxBytes=10 * 1024 * 1024, backupCount=2, encoding='utf-8')
+            logger.addHandler(handler)
+        try:
+            first_launch = True
+            while True:
+                if interrupted or cancelled or (stop is not None and stop.is_set()):
+                    registry.transition(run_id, state='cancelled' if cancelled else 'interrupted')
+                    return 130 if cancelled else 143
+                if first_launch and (replay or record.get('protection') == 'ready'):
+                    from utils.boot_context import ContextNotReady, validate_context
+
+                    try:
+                        validate_context(record['context'], registry.repo)
+                    except (ValueError, OSError) as error:
+                        latest = registry.read(run_id)
+                        failures = latest['readiness_failures'] + 1
+                        temporary = isinstance(error, ContextNotReady)
+                        deferred = replay and temporary and failures < record['boot_policy']['readiness_attempts']
+                        updated = registry.transition(
+                            run_id,
+                            state='deferred' if deferred else 'blocked',
+                            boot=latest.get('claim_from_boot', latest['boot']) if replay else latest['boot'],
+                            attempts=max(0, latest['attempts'] - int(replay)),
+                            readiness_failures=failures,
+                            reason=f'pre-launch context: {error}',
+                            next_at=time.time() + record['boot_policy']['retry_seconds'],
+                        )
+                        if updated['state'] in TERMINAL:
+                            return 130 if updated['state'] == 'cancelled' else 0
+                        boot_notice(registry, run_id, 'deferred' if deferred else 'blocked')
+                        return 75 if temporary else 78
+                try:
+                    with registry.lock('admission'), registry.lock('registry'):
+                        current = registry.read(run_id)
+                        observed = current
+                        active_exclusion = (
+                            current['state'] == 'cancelled'
+                            and not current.get('terminate_requested')
+                            and not first_launch
+                        )
+                        if current['state'] in TERMINAL and not active_exclusion:
+                            return 130 if current['state'] == 'cancelled' else 0
+                        if cancelled or interrupted or (stop is not None and stop.is_set()):
+                            if current['state'] not in TERMINAL:
+                                current.update(state='cancelled' if cancelled else 'interrupted')
+                                registry.write(run_id, current)
+                            return 130 if cancelled else 143
+                        if replay and first_launch and registry.control()['maintenance']:
+                            current.update(
+                                state='deferred',
+                                boot=current.get('claim_from_boot', current['boot']),
+                                attempts=max(0, current['attempts'] - 1),
+                                reason='maintenance pause before launch',
+                            )
+                            registry.write(run_id, current)
+                            return 0
+                        child = subprocess.Popen(
+                            argv,
+                            cwd=cwd,
+                            env=env,
+                            start_new_session=True,
+                            pass_fds=(descriptor,),
+                            stdin=subprocess.DEVNULL if replay else None,
+                            stdout=subprocess.PIPE if replay else None,
+                            stderr=subprocess.STDOUT if replay else None,
+                        )
+                        first_launch = False
+                except OSError as error:
+                    if replay:
+                        latest = registry.read(run_id)
+                        registry.transition(
+                            run_id,
+                            state='deferred',
+                            boot=latest.get('claim_from_boot', latest['boot']),
+                            reason=f'launch failed before scientific work: {error}',
+                            next_at=time.time() + record['boot_policy']['retry_seconds'],
+                        )
+                    else:
+                        registry.transition(run_id, state='failed', reason=f'launch failed: {error}')
+                    return 127
+                reader = None
+                if replay:
+                    boot_notice(registry, run_id, 'started')
+                if replay:
+                    reader = threading.Thread(target=_log_stream, args=(child.stdout, logger), daemon=True)
+                    reader.start()
+                while child.poll() is None:
+                    current = registry.read(run_id)
+                    observed = current
+                    if cancelled or (current['state'] == 'cancelled' and current.get('terminate_requested')):
+                        cancelled = True
+                        registry.transition(run_id, state='cancelled', reason='explicit cancellation')
+                        _stop_group(child, signal.SIGINT)
+                    elif interrupted or (stop is not None and stop.is_set()):
+                        interrupted = True
+                        registry.transition(
+                            run_id, state='interrupted', reason='controller stopped; later boot required'
+                        )
+                        _stop_group(child)
+                    else:
+                        time.sleep(0.1)
+                status = child.wait()
+                if reader is not None:
+                    reader.join(timeout=10)
+                    if reader.is_alive():
+                        _stop_group(child)
+                        reader.join(timeout=10)
+                        if reader.is_alive():
+                            raise RuntimeError('owned child output pipe remained open after process cleanup')
+                record = registry.read(run_id)
+                observed = record
+                if cancelled and record['state'] != 'cancelled':
+                    record = registry.transition(run_id, state='cancelled', reason='explicit cancellation')
+                handoff = record.get('handoff')
+                excluded_handoff = record['state'] == 'cancelled' and not record.get('terminate_requested') and handoff
+                if (record['state'] == 'cancelled' or cancelled) and not excluded_handoff:
+                    return 130 if cancelled else (status if status >= 0 else 128 - status)
+                if interrupted or status in {-signal.SIGTERM, 143}:
+                    registry.transition(
+                        run_id, state='interrupted', reason='termination ambiguous; later boot required'
+                    )
+                    return 143
+                if status in {-signal.SIGINT, 130}:
+                    registry.transition(run_id, state='cancelled', reason='interactive cancellation')
+                    return 130
+                if handoff:
+                    if handoff['cwd'] != cwd or handoff['attempt'] <= record['oom_attempt']:
+                        registry.transition(run_id, state='blocked', reason='invalid native OOM handoff')
+                        return 78
+                    argv = handoff['argv']
+                    env['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'] = str(handoff['attempt'])
+                    registry.transition(run_id, next_argv=argv, oom_attempt=handoff['attempt'], handoff=None)
+                    deadline = time.monotonic() + handoff['delay']
+                    while time.monotonic() < deadline and not interrupted and not cancelled:
+                        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+                    continue
+                finished = registry.transition(
+                    run_id,
+                    state='completed' if status == 0 else 'failed',
+                    exit_status=status if status >= 0 else 128 - status,
+                    completed_at=time.time(),
+                )
+                outcome = 'cancelled' if finished['state'] == 'cancelled' else 'completed' if status == 0 else 'failed'
+                announce(outcome, run_id=run_id, exit_status=status)
+                if replay:
+                    boot_notice(registry, run_id, outcome)
+                return status if status >= 0 else 128 - status
+        finally:
+            closed = observed
+            try:
+                try:
+                    closed = registry.transition(run_id, accept_children=False)
+                finally:
+                    try:
+                        if child is not None:
+                            _stop_group(child)
+                    finally:
+                        blocked = cleanup_owned_groups(registry, closed)
+                    if blocked:
+                        try:
+                            registry.transition(
+                                run_id,
+                                cleanup_blocked=True,
+                                reason='descendant cleanup needs verified manual resolution',
+                            )
+                        finally:
+                            announce(
+                                'BLOCKED', run_id=run_id, reason='cannot verify descendant cleanup', groups=blocked
+                            )
+            finally:
+                for sig, previous in old_handlers.items():
+                    signal.signal(sig, previous)
+                if handler is not None:
+                    logger.removeHandler(handler)
+                    handler.close()
+
+
+def prepare_replay(
+    registry: Registry,
+    run_id: str,
+    boot: str,
+    *,
+    validate: Callable[[dict[str, Any], Path], None] | None = None,
+    clock: Callable[[], float] = time.time,
+) -> bool:
+    """Claim only previously acknowledged work after a verified boot boundary."""
+    from utils.boot_context import ContextNotReady, validate_context
+
+    with registry.lock('admission'):
+        with registry.lock('registry'):
+            record = registry.read(run_id)
+            if registry.control()['maintenance'] or record['state'] in TERMINAL | {'blocked', 'exhausted'}:
+                return False
+            if record['boot'] == boot or not record['started'] or not record['boot_requested']:
+                return False
+            if clock() < record.get('next_at', 0):
+                return False
+            policy = BootPolicy(**record['boot_policy'])
+            if record['attempts'] >= policy.max_attempts:
+                record.update(state='exhausted', reason='boot launch attempt budget exhausted; explicit retry required')
+                registry.write(run_id, record)
+                return False
+        try:
+            check_output_ownership(registry, record)
+            (validate or validate_context)(record['context'], registry.repo)
+        except ContextNotReady as error:
+            failures = record['readiness_failures'] + 1
+            registry.transition(
+                run_id,
+                state='blocked' if failures >= policy.readiness_attempts else 'deferred',
+                readiness_failures=failures,
+                reason=str(error),
+                next_at=clock() + policy.retry_seconds,
+            )
+            boot_notice(registry, run_id, 'blocked' if failures >= policy.readiness_attempts else 'deferred')
+            return False
+        except (ValueError, OSError) as error:
+            registry.transition(run_id, state='blocked', reason=str(error))
+            boot_notice(registry, run_id, 'blocked')
+            return False
+        with registry.lock('registry'):
+            current = registry.read(run_id)
+            if registry.control()['maintenance'] or current['state'] in TERMINAL:
+                return False
+            history = deque(current['history'], maxlen=100)
+            history.append({'from_boot': current['boot'], 'to_boot': boot, 'at': clock(), 'reason': 'boot boundary'})
+            current.update(
+                state='starting',
+                owned_groups=[],
+                accept_children=True,
+                claim_from_boot=current['boot'],
+                boot=boot,
+                attempts=current['attempts'] + 1,
+                history=list(history),
+                next_at=0,
+            )
+            registry.write(run_id, current)
+        return True
+
+
+def recover(
+    registry: Registry,
+    *,
+    dry_run: bool = False,
+    run_id: str | None = None,
+    daemon: bool = False,
+    stop: threading.Event | None = None,
+) -> dict[str, Any]:
+    """Admission is bounded; deferred runs progress without another login."""
+    stop = stop or threading.Event()
+    boot = boot_identity()
+    with registry.lock('controller', blocking=False):
+        records = registry.records()
+        if run_id is not None:
+            records = [record for record in records if record['run_id'] == run_id]
+            if not records:
+                raise ValueError('unknown run ID')
+        if dry_run:
+            return {
+                'dry_run': True,
+                'runs': [
+                    {'run_id': record['run_id'], 'state': record['state'], 'prior_boot': record['boot'] != boot}
+                    for record in records
+                ],
+            }
+        active: dict[str, Future] = {}
+        launched = []
+        with ThreadPoolExecutor(max_workers=100, thread_name_prefix='boot-run') as executor:
+            while not stop.is_set():
+                for key, future in list(active.items()):
+                    if future.done():
+                        future.result()
+                        del active[key]
+                records = registry.records()
+                occupied, capacity = recovery_admission(registry, records, boot, set(active))
+                if registry.control()['maintenance'] == 'uninstall' and not occupied:
+                    break
+                for record in records:
+                    identity = record['run_id']
+                    if run_id is not None and identity != run_id:
+                        continue
+                    if identity in active or len(occupied) >= capacity:
+                        continue
+                    try:
+                        with registry.lock(f'run-{identity}', blocking=False):
+                            ready = prepare_replay(registry, identity, boot)
+                    except BlockingIOError:
+                        continue
+                    if ready:
+                        launched.append(identity)
+                        occupied.add(identity)
+                        active[identity] = executor.submit(run_record, registry, identity, replay=True, stop=stop)
+                if not daemon and not active:
+                    break
+                stop.wait(1)
+        return {'launched': launched, 'boot': boot}
+
+
+def recovery_admission(
+    registry: Registry,
+    records: list[dict[str, Any]],
+    boot: str,
+    active: set[str],
+) -> tuple[set[str], int]:
+    """Count surviving inherited claims after a controller crash before admitting work."""
+    occupied = set(active)
+    limits = []
+    for record in records:
+        run_id = record['run_id']
+        live = run_id in active
+        if cleanup_barrier(record):
+            live = True
+            occupied.add(run_id)
+        if record['boot'] == boot and record['attempts'] > 0 and not live:
+            if registry.claim_held(run_id):
+                live = True
+                occupied.add(run_id)
+        eligible = (
+            record['boot'] != boot
+            and record['started']
+            and record['boot_requested']
+            and record['state'] not in TERMINAL | {'blocked', 'exhausted'}
+        )
+        if live or eligible:
+            limits.append(BootPolicy(**record['boot_policy']).max_concurrent)
+    return occupied, min(limits, default=1)
+
+
+def management(argv: list[str] | None = None) -> int:
+    """Keep diagnostics read-only; administrative controls persist explicitly."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        'action',
+        choices=(
+            'install',
+            'enable',
+            'disable',
+            'uninstall',
+            'status',
+            'logs',
+            'resume',
+            'cancel',
+            'daemon',
+            'test',
+        ),
+    )
+    parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument('--state', type=Path)
+    parser.add_argument('--host')
+    parser.add_argument('--scope')
+    parser.add_argument('--backend', choices=('auto', 'systemd', 'cron'), default='auto')
+    parser.add_argument('--run-id')
+    parser.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--retry', action='store_true', help='Retry a blocked/exhausted run after remediation')
+    parser.add_argument('--terminate', action='store_true', help='Cancel and signal only a verified owned process')
+    args = parser.parse_args(argv)
+    if args.terminate and args.action != 'cancel':
+        parser.error('--terminate requires cancel --run-id')
+    if args.retry and (args.action != 'resume' or not args.run_id or args.dry_run):
+        parser.error('--retry requires resume --run-id and cannot be used with --dry-run')
+    if args.dry_run and args.action != 'resume':
+        parser.error('--dry-run is supported only by resume')
+    if args.run_id is not None and not RUN_ID.fullmatch(args.run_id):
+        parser.error('--run-id must be a registered 32-character hexadecimal identity')
+    if args.action == 'test':
+        import tempfile
+
+        with tempfile.TemporaryDirectory(prefix='ddos-boot-diagnostic-') as temporary:
+            root = Path(temporary)
+            registry = Registry(root / 'scope', root, 'isolated-diagnostic', check_storage=False)
+            with registry.lock('registry'):
+                registry.write('control', {'maintenance': 'diagnostic'})
+            assert registry.control()['maintenance'] == 'diagnostic'
+            print(json.dumps({'isolated_registry': 'passed', 'boot_execution_proven': False}))
+        return 0
+    if sys.platform != 'linux':
+        print(json.dumps({'status': 'BLOCKED', 'reason': 'no-login boot recovery requires supported Linux'}))
+        return 2
+    host = host_identity()
+    repo = args.repo.resolve()
+    if repo != Path(__file__).resolve().parents[1] or (args.host is not None and args.host != host):
+        print(json.dumps({'status': 'BLOCKED', 'reason': 'host or checkout guard mismatch'}))
+        return 2
+    if args.scope is not None and args.scope != scope_identity(repo, host):
+        raise ValueError('installation guard mismatch')
+    state = args.state or state_path(repo, host)
+    bind_state_root(state, host, create=False)
+    if args.action in {'status', 'logs', 'resume', 'cancel', 'disable', 'uninstall'} and not state.exists():
+        if args.action in {'status', 'logs'}:
+            print(json.dumps({'installed': False, 'registered': [], 'boot_execution_proven': False}))
+            return 0
+    registry = Registry(state, repo, host, create=args.action in {'install', 'enable', 'disable', 'uninstall'})
+    if args.action in {'install', 'enable'}:
+        bind_state_root(state, host, create=True)
+    backend = _backend(registry)
+    if args.action in {'install', 'enable'}:
+        with registry.lock('admission'):
+            with registry.lock('registry'):
+                if args.action == 'install' and registry.control()['maintenance']:
+                    raise ValueError('maintenance pause is persistent; use enable explicitly')
+                if args.action == 'enable':
+                    registry.write('control', {'maintenance': None})
+            result = backend.ensure(args.backend)
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result.get('operational') else 2
+    if args.action in {'disable', 'uninstall'}:
+        with registry.lock('admission'):
+            with registry.lock('registry'):
+                registry.write('control', {'maintenance': args.action, 'at': time.time()})
+            result = backend.uninstall() if args.action == 'uninstall' else {'maintenance': 'disable'}
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result.get('success', True) else 2
+    if args.action == 'status':
+        records = registry.records()
+        print(
+            json.dumps(
+                {
+                    'backend': backend.status(),
+                    'maintenance': registry.control()['maintenance'],
+                    'boot': boot_identity(),
+                    'scope': registry.scope,
+                    'boot_execution_proven': False,
+                    'registered': [
+                        {
+                            key: record.get(key)
+                            for key in (
+                                'run_id',
+                                'state',
+                                'boot',
+                                'started',
+                                'boot_requested',
+                                'oom_policy',
+                                'boot_policy',
+                                'protection',
+                                'reason',
+                                'attempts',
+                                'readiness_failures',
+                                'history',
+                                'exit_status',
+                            )
+                        }
+                        | {
+                            'script': record['context'].get('script_name'),
+                            'live_owned': registry.claim_held(record['run_id']),
+                            'owner_pid': record.get('owner_pid'),
+                            'cleanup_blocked': cleanup_barrier(record),
+                            'owned_groups': record.get('owned_groups', []),
+                        }
+                        for record in records
+                    ],
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+    if args.action == 'logs':
+        paths = sorted(registry.path.glob('*.log'))
+        if args.run_id:
+            if not RUN_ID.fullmatch(args.run_id):
+                raise ValueError('invalid run ID')
+            paths = [registry.path / f'{args.run_id}.log']
+        for path in paths:
+            if path.is_file():
+                with path.open('rb') as stream:
+                    stream.seek(max(0, path.stat().st_size - 65536))
+                    print(stream.read().decode('utf-8', errors='replace'))
+        return 0
+    if args.action == 'cancel':
+        if not args.run_id:
+            raise ValueError('cancel requires --run-id')
+        record = registry.update(args.run_id, state='cancelled', reason='explicit management cancellation')
+        if args.terminate:
+            if (
+                record['boot'] != boot_identity()
+                or not record.get('owner_start')
+                or process_identity(record['owner_pid']) != record['owner_start']
+            ):
+                raise ValueError('cancellation persisted; live process ownership cannot be proven, no signal sent')
+            registry.update(args.run_id, terminate_requested=True)
+        return 0
+    if args.retry:
+        if args.action != 'resume' or not args.run_id or args.dry_run:
+            raise ValueError('--retry requires resume --run-id and cannot be used with --dry-run')
+        record = registry.read(args.run_id)
+        if record['state'] not in {'blocked', 'exhausted', 'deferred'}:
+            raise ValueError('retry is restricted to remediated blocked/exhausted/deferred runs')
+        registry.update(args.run_id, state='deferred', attempts=0, readiness_failures=0, next_at=0)
+    stop = threading.Event()
+    old_handlers = {}
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        old_handlers[sig] = signal.signal(sig, lambda _sig, _frame: stop.set())
+    try:
+        result = recover(registry, dry_run=args.dry_run, run_id=args.run_id, daemon=args.action == 'daemon', stop=stop)
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    finally:
+        for sig, previous in old_handlers.items():
+            signal.signal(sig, previous)
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(management())
+    except (OSError, ValueError, RuntimeError, KeyError) as error:
+        announce('BLOCKED', reason=str(error))
+        raise SystemExit(2) from error

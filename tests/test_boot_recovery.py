@@ -1,0 +1,614 @@
+"""Exercise durable policy, real process ownership and reboot admission safely."""
+
+import json
+import os
+import signal
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from utils import boot_recovery as recovery
+from utils import boot_registry
+from utils.boot_context import ContextError, ContextNotReady
+from utils.boot_policy import BootPolicy
+from utils.boot_registry import Registry, scope_identity
+from utils.oom_policy import RestartPolicy
+
+pytestmark = pytest.mark.skipif(os.name == 'nt', reason='Linux/POSIX flock and process-group ownership')
+REPO = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def registry(tmp_path, monkeypatch):
+    monkeypatch.setenv('PYTHONPATH', str(REPO))
+    monkeypatch.setattr(boot_registry, 'require_local_storage', lambda _path: None)
+    monkeypatch.setattr(recovery, 'require_local_storage', lambda _path: None)
+    monkeypatch.setattr(recovery, 'boot_identity', lambda: 'boot-two')
+    monkeypatch.setattr(recovery, 'host_identity', lambda: 'test-host')
+    monkeypatch.setattr('utils.boot_context.validate_context', lambda *_args: None)
+    scope = scope_identity(REPO, 'test-host')
+    return Registry(tmp_path / 'host' / scope, REPO, 'test-host')
+
+
+def context(tmp_path, *, code=None):
+    """A bounded trusted fixture acknowledges start via the production registry."""
+    script = tmp_path / 'dummy experiment.py'
+    body = (
+        'import os, pathlib, sys\n'
+        'from utils.boot_registry import Registry\n'
+        'r = Registry(pathlib.Path(os.environ["DDOS_DETECTOR_BOOT_STATE"]), '
+        f'pathlib.Path({str(REPO)!r}), "test-host", check_storage=False)\n'
+        'run = os.environ["DDOS_DETECTOR_BOOT_RUN_ID"]\n'
+        'r.transition(run, state="running", started=True)\n'
+    )
+    script.write_text(body + (code or 'sys.exit(0)\n'), encoding='utf-8')
+    return {
+        'argv': [sys.executable, str(script)],
+        'cwd': str(tmp_path),
+        'environment': {'PATH': os.defpath, 'HOME': str(tmp_path), 'PYTHONPATH': str(REPO)},
+        'output_claims': [str(tmp_path / 'output')],
+        'unsafe_reason': None,
+    }
+
+
+def enroll(registry, tmp_path, *, policy=None, oom=True, code=None):
+    return recovery.enroll(
+        registry,
+        context(tmp_path, code=code),
+        RestartPolicy(enabled=oom),
+        policy or BootPolicy(),
+        boot='boot-one',
+        ensure=lambda _choice: {'operational': True, 'backend': 'isolated'},
+    )
+
+
+def acknowledge(registry, record):
+    return registry.update(record['run_id'], state='running', started=True)
+
+
+def test_authenticated_records_reject_tampering_schema_and_foreign_scope(registry, tmp_path):
+    record = enroll(registry, tmp_path)
+    run_id = record['run_id']
+    path = registry.path / f'{run_id}.json'
+    original = path.read_bytes()
+    envelope = json.loads(original)
+    envelope['record']['context']['argv'] = ['/bin/sh', '-c', 'untrusted']
+    path.write_text(json.dumps(envelope))
+    with pytest.raises(ValueError, match='authentication'):
+        registry.read(run_id)
+    path.write_bytes(original)
+    with registry.lock('registry'):
+        registry.write(run_id, {**registry.read(run_id), 'state': 'completed'})
+    with pytest.raises(ValueError, match='resurrected'):
+        registry.update(run_id, state='running')
+    foreign = Registry(registry.path, tmp_path / 'different clone', 'test-host', check_storage=False)
+    with pytest.raises(ValueError, match='mismatch'):
+        foreign.read(run_id)
+
+
+def test_private_permissions_symlinks_and_path_traversal_fail_closed(registry, tmp_path):
+    record = enroll(registry, tmp_path)
+    path = registry.path / f'{record["run_id"]}.json'
+    assert registry.path.stat().st_mode & 0o777 == 0o700
+    assert path.stat().st_mode & 0o777 == 0o600
+    for invalid in ('../other', '/absolute', 'x' * 32):
+        with pytest.raises(ValueError):
+            registry.read(invalid)
+    path.chmod(0o644)
+    with pytest.raises(ValueError, match='0600'):
+        registry.read(record['run_id'])
+    path.unlink()
+    path.symlink_to(tmp_path / 'elsewhere')
+    with pytest.raises(OSError):
+        registry.read(record['run_id'])
+
+
+def test_atomic_publication_failure_preserves_committed_record(registry, monkeypatch):
+    with registry.lock('registry'):
+        registry.write('control', {'maintenance': None})
+    original = registry.control()
+
+    def fail_replace(_source, _target):
+        raise OSError('injected crash before publication')
+
+    monkeypatch.setattr(boot_registry.os, 'replace', fail_replace)
+    with registry.lock('registry'), pytest.raises(OSError, match='injected'):
+        registry.write('control', {'maintenance': 'disable'})
+    assert registry.control() == original
+    assert not list(registry.path.glob('.control.json.*'))
+
+
+def test_state_root_binding_prevents_hidden_ownership_and_is_read_only_for_diagnostics(tmp_path):
+    home = tmp_path / 'account'
+    first = tmp_path / 'first-root' / 'scope'
+    second = tmp_path / 'second-root' / 'scope'
+    boot_registry.bind_state_root(first, 'host', create=False, home=home)
+    assert not home.exists()
+    boot_registry.bind_state_root(first, 'host', create=True, home=home)
+    boot_registry.bind_state_root(first, 'host', create=True, home=home)
+    with pytest.raises(ValueError, match='state root changed'):
+        boot_registry.bind_state_root(second, 'host', create=True, home=home)
+    with pytest.raises(ValueError, match='state root changed'):
+        boot_registry.bind_state_root(second, 'host', create=False, home=home)
+
+
+def test_no_backend_and_maintenance_are_truthful_without_aborting_science(registry, tmp_path):
+    calls = []
+
+    def unavailable(choice):
+        calls.append(choice)
+        raise RuntimeError('no no-login backend allowed')
+
+    original_context = context(tmp_path)
+    record = recovery.enroll(
+        registry,
+        original_context,
+        RestartPolicy(),
+        BootPolicy(),
+        boot='boot-one',
+        ensure=unavailable,
+    )
+    assert record['boot_requested'] is True and record['protection'] == 'blocked'
+    assert recovery.run_record(registry, record['run_id'], replay=False) == 0
+    assert registry.read(record['run_id'])['state'] == 'completed'
+    with registry.lock('registry'):
+        registry.write('control', {'maintenance': 'uninstall'})
+    record = recovery.enroll(
+        registry,
+        original_context,
+        RestartPolicy(),
+        BootPolicy(),
+        boot='boot-one',
+        ensure=unavailable,
+    )
+    assert len(calls) == 1
+    assert record['protection'] == 'blocked' and 'maintenance' in record['reason']
+
+
+@pytest.mark.parametrize('state', ['completed', 'cancelled', 'failed', 'blocked', 'exhausted'])
+def test_terminal_excluded_and_exhausted_runs_do_not_replay(registry, tmp_path, state):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    registry.update(record['run_id'], state=state)
+    assert not recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=lambda *_: None)
+
+
+def test_only_acknowledged_prior_boot_work_is_claimed_once(registry, tmp_path):
+    record = enroll(registry, tmp_path)
+    run_id = record['run_id']
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None)
+    acknowledge(registry, record)
+    assert not recovery.prepare_replay(registry, run_id, 'boot-one', validate=lambda *_: None)
+    assert recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None)
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None)
+    assert registry.read(run_id)['attempts'] == 1
+    assert registry.read(run_id)['history'][0]['reason'] == 'boot boundary'
+    assert recovery.prepare_replay(registry, run_id, 'boot-three', validate=lambda *_: None)
+    assert registry.read(run_id)['attempts'] == 2
+
+
+def test_readiness_is_bounded_and_does_not_charge_launch_budget(registry, tmp_path):
+    record = acknowledge(registry, enroll(registry, tmp_path, policy=BootPolicy(readiness_attempts=2)))
+    run_id = record['run_id']
+
+    def delayed(*_args):
+        raise ContextNotReady('data mount not ready')
+
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=delayed, clock=lambda: 100)
+    assert registry.read(run_id)['state'] == 'deferred'
+    assert registry.read(run_id)['attempts'] == 0
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=delayed, clock=lambda: 101)
+    assert registry.read(run_id)['readiness_failures'] == 1
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=delayed, clock=lambda: 131)
+    assert registry.read(run_id)['state'] == 'blocked'
+    assert registry.read(run_id)['readiness_failures'] == 2
+
+
+def test_incompatibility_blocks_and_attempt_exhaustion_survives_controller_restart(registry, tmp_path):
+    record = acknowledge(registry, enroll(registry, tmp_path, policy=BootPolicy(max_attempts=1)))
+    run_id = record['run_id']
+
+    def incompatible(*_args):
+        raise ContextError('dataset bytes changed')
+
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=incompatible)
+    assert registry.read(run_id)['state'] == 'blocked'
+    registry.update(run_id, state='deferred')
+    assert recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None)
+    reopened = Registry(registry.path, REPO, 'test-host')
+    assert not recovery.prepare_replay(reopened, run_id, 'boot-three', validate=lambda *_: None)
+    assert reopened.read(run_id)['state'] == 'exhausted'
+
+
+def test_pause_prevents_replay_but_does_not_cancel_existing_run(registry, tmp_path):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    with registry.lock('registry'):
+        registry.write('control', {'maintenance': 'disable'})
+    assert not recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=lambda *_: None)
+    assert registry.read(record['run_id'])['state'] == 'running'
+    with registry.lock('registry'):
+        registry.write('control', {'maintenance': None})
+    assert recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=lambda *_: None)
+
+
+def test_pause_between_claim_and_spawn_defers_without_starting_science(registry, tmp_path):
+    output = tmp_path / 'must-not-exist'
+    record = acknowledge(registry, enroll(registry, tmp_path, code=f'pathlib.Path({str(output)!r}).touch()\n'))
+    assert recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=lambda *_: None)
+    with registry.lock('registry'):
+        registry.write('control', {'maintenance': 'disable'})
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    assert not output.exists()
+    updated = registry.read(record['run_id'])
+    assert updated['boot'] == 'boot-one' and updated['attempts'] == 0
+    assert updated['state'] == 'deferred'
+    with registry.lock('registry'):
+        registry.write('control', {'maintenance': None})
+    assert recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=lambda *_: None)
+
+
+@pytest.mark.parametrize('temporary,expected,status', [(True, 'deferred', 75), (False, 'blocked', 78)])
+def test_changed_context_after_claim_is_checked_before_spawning(
+    registry, tmp_path, monkeypatch, temporary, expected, status
+):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    run_id = record['run_id']
+    assert recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None)
+
+    def changed(*_args):
+        raise (ContextNotReady('GPU temporarily unavailable') if temporary else ContextError('config changed'))
+
+    monkeypatch.setattr('utils.boot_context.validate_context', changed)
+    assert recovery.run_record(registry, run_id, replay=True) == status
+    updated = registry.read(run_id)
+    assert updated['state'] == expected and updated['boot'] == 'boot-one'
+    assert updated['attempts'] == 0
+    assert updated['readiness_failures'] == 1
+
+
+def test_cancellation_wins_race_with_late_context_failure(registry, tmp_path, monkeypatch):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    run_id = record['run_id']
+    assert recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None)
+
+    def cancelled_while_checking(*_args):
+        registry.update(run_id, state='cancelled')
+        raise ContextError('configuration changed while checking')
+
+    monkeypatch.setattr('utils.boot_context.validate_context', cancelled_while_checking)
+    assert recovery.run_record(registry, run_id, replay=True) == 130
+    assert registry.read(run_id)['state'] == 'cancelled'
+
+
+def test_late_readiness_failures_remain_bounded_across_successful_claims(registry, tmp_path, monkeypatch):
+    record = acknowledge(registry, enroll(registry, tmp_path, policy=BootPolicy(readiness_attempts=2)))
+    run_id = record['run_id']
+
+    def delayed(*_args):
+        raise ContextNotReady('device disappeared before launch')
+
+    monkeypatch.setattr('utils.boot_context.validate_context', delayed)
+    for expected in ('deferred', 'blocked'):
+        assert recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None, clock=lambda: 10**12)
+        assert recovery.run_record(registry, run_id, replay=True) == 75
+        assert registry.read(run_id)['state'] == expected
+    assert registry.read(run_id)['readiness_failures'] == 2
+    assert registry.read(run_id)['attempts'] == 0
+    assert not recovery.prepare_replay(registry, run_id, 'boot-two', validate=lambda *_: None, clock=lambda: 10**12)
+
+
+def test_live_boot_exclusion_preserves_native_oom_owner_and_budget(registry, tmp_path, monkeypatch):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    run_id = record['run_id']
+    registry.update(
+        run_id,
+        state='cancelled',
+        boot='boot-two',
+        owned_groups=[
+            {
+                'pid': os.getpgrp(),
+                'pgid': os.getpgrp(),
+                'sid': os.getsid(0),
+                'start': 'test-parent',
+                'boot': 'boot-two',
+            }
+        ],
+    )
+    monkeypatch.setattr(recovery, 'process_identity', lambda _pid: 'test-start')
+    with registry.lock(f'run-{run_id}') as descriptor:
+        monkeypatch.setenv(recovery.RUN_ENV, run_id)
+        monkeypatch.setenv(recovery.STATE_ENV, str(registry.path))
+        monkeypatch.setenv(recovery.LOCK_ENV, str(descriptor))
+        recovery.child_handshake()
+        recovery.persist_oom_attempt(1)
+        assert registry.read(run_id)['state'] == 'cancelled'
+        assert registry.read(run_id)['oom_attempt'] == 1
+        registry.update(run_id, terminate_requested=True)
+        with pytest.raises(ValueError, match='terminal'):
+            recovery.inherited_registry()
+
+
+def test_live_excluded_native_handoff_preserves_tombstone_during_maintenance(registry, tmp_path):
+    output = tmp_path / 'native-oom-finished'
+    code = (
+        'if os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] == "0":\n'
+        '    r.update(run, state="cancelled", handoff={"argv": [sys.executable, *sys.argv], '
+        '"cwd": str(pathlib.Path.cwd()), "attempt": 1, "delay": 0})\n'
+        '    with r.lock("registry"): r.write("control", {"maintenance": "disable"})\n'
+        'else:\n'
+        f'    pathlib.Path({str(output)!r}).touch()\n'
+    )
+    record = enroll(registry, tmp_path, code=code)
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    assert output.exists()
+    assert registry.read(record['run_id'])['state'] == 'cancelled'
+    assert registry.read(record['run_id'])['oom_attempt'] == 1
+    assert registry.control()['maintenance'] == 'disable'
+
+
+def test_unknown_output_scope_cannot_bypass_existing_writer_claim(registry, tmp_path):
+    record = enroll(registry, tmp_path)
+    unknown = dict(record['context'], output_claims=[], unsafe_reason='unknown output layout')
+    with pytest.raises(ValueError, match='conflicts'):
+        recovery.enroll(registry, unknown, RestartPolicy(), BootPolicy(), boot='boot-one', ensure=lambda _: {})
+
+
+def test_controller_restart_counts_surviving_recovered_children_for_admission(registry, tmp_path):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    registry.update(record['run_id'], boot='boot-two', attempts=1)
+    with registry.lock(f'run-{record["run_id"]}') as descriptor:
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'], pass_fds=(descriptor,))
+    try:
+        occupied, capacity = recovery.recovery_admission(registry, registry.records(), 'boot-two', set())
+        assert occupied == {record['run_id']} and capacity == 1
+        # Deliberate exclusion changes replay intent, not the surviving writer's admission slot.
+        registry.update(record['run_id'], state='cancelled')
+        assert recovery.recovery_admission(registry, registry.records(), 'boot-two', set())[0] == occupied
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
+    assert recovery.recovery_admission(registry, registry.records(), 'boot-two', set())[0] == set()
+
+
+def test_cleanup_rechecks_pid_start_group_and_session_before_escalating(registry, monkeypatch):
+    membership = iter([101, 202])
+    activity = iter([False, True, True])
+    signals = []
+    monkeypatch.setattr(recovery, 'process_identity', lambda _pid: 'start')
+    monkeypatch.setattr(recovery.os, 'getpgid', lambda _pid: next(membership))
+    monkeypatch.setattr(recovery.os, 'getsid', lambda _pid: 101)
+    monkeypatch.setattr(recovery, 'group_active', lambda _group: next(activity))
+    monkeypatch.setattr(recovery.os, 'killpg', lambda group, sig: signals.append((group, sig)))
+    record = {'owned_groups': [{'pid': 101, 'pgid': 101, 'sid': 101, 'start': 'start', 'boot': 'boot-two'}]}
+    assert recovery.cleanup_owned_groups(registry, record) == [101]
+    assert signals == [(101, signal.SIGTERM)]
+
+
+def test_cleanup_barrier_releases_resolved_output_claim_without_resurrecting_run(registry, tmp_path, monkeypatch):
+    record = enroll(registry, tmp_path)
+    registry.update(
+        record['run_id'],
+        state='failed',
+        boot='boot-two',
+        cleanup_blocked=True,
+        owned_groups=[{'pid': 101, 'pgid': 101, 'sid': 101, 'start': 'start', 'boot': 'boot-two'}],
+    )
+    monkeypatch.setattr(recovery, 'group_active', lambda _group: True)
+    with pytest.raises(ValueError, match='conflicts'):
+        enroll(registry, tmp_path)
+    occupied, _ = recovery.recovery_admission(registry, registry.records(), 'boot-two', set())
+    assert occupied == {record['run_id']}
+    monkeypatch.setattr(recovery, 'group_active', lambda _group: False)
+    assert enroll(registry, tmp_path)['run_id'] != record['run_id']
+    assert registry.read(record['run_id'])['state'] == 'failed'
+
+
+def test_registry_close_failure_still_cleans_child_and_restores_signal_handlers(registry, tmp_path, monkeypatch):
+    record = enroll(registry, tmp_path)
+    original = registry.transition
+    cleanup = recovery._stop_group
+    cleaned = []
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    def unavailable(run_id, **fields):
+        if fields.get('accept_children') is False:
+            raise OSError('registry unavailable during owner close')
+        return original(run_id, **fields)
+
+    def stop(child, sig=signal.SIGTERM):
+        cleaned.append(child.pid)
+        return cleanup(child, sig)
+
+    monkeypatch.setattr(registry, 'transition', unavailable)
+    monkeypatch.setattr(recovery, '_stop_group', stop)
+    with pytest.raises(OSError, match='owner close'):
+        recovery.run_record(registry, record['run_id'], replay=False)
+    assert cleaned
+    assert all(signal.getsignal(sig) == handler for sig, handler in previous.items())
+
+
+def test_read_only_registry_does_not_create_missing_state_or_lock(registry, tmp_path):
+    absent = tmp_path / 'absent'
+    with pytest.raises(ValueError, match='not initialized'):
+        Registry(absent, REPO, 'test-host', create=False)
+    assert not absent.exists()
+    (registry.path / 'registry.lock').unlink()
+    Registry(registry.path, REPO, 'test-host', create=False)
+    assert not (registry.path / 'registry.lock').exists()
+
+
+def test_notice_deduplication_persists_and_notification_failure_does_not_change_state(registry, tmp_path, monkeypatch):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    notices = []
+    monkeypatch.setattr(recovery, 'announce', lambda event, **_fields: notices.append(event))
+    recovery.boot_notice(registry, record['run_id'], 'started')
+    reopened = Registry(registry.path, REPO, 'test-host')
+    recovery.boot_notice(reopened, record['run_id'], 'started')
+    assert notices == ['started']
+    assert registry.read(record['run_id'])['state'] == 'running'
+    config = tmp_path / 'config.yaml'
+    provider = tmp_path / '.env'
+    config.write_text('telegram: {enabled: true}\n')
+    provider.write_text('TELEGRAM_API_KEY=dummy\nCHAT_ID=1\n')
+    registry.update(
+        record['run_id'],
+        context={
+            'config_file': str(config),
+            'provider_manifest': {
+                str(config): boot_registry.digest(config),
+                str(provider): boot_registry.digest(provider),
+            },
+            'cwd': str(tmp_path),
+            'script_name': 'pca',
+        },
+    )
+
+    def unavailable(*_args):
+        raise RuntimeError('notification provider offline')
+
+    monkeypatch.setattr('utils.oom_notifications.build_oom_notification_callback', unavailable)
+    recovery.boot_notice(registry, record['run_id'], 'deferred')
+    assert notices == ['started', 'deferred', 'notification_unavailable']
+    assert registry.read(record['run_id'])['state'] == 'running'
+
+
+def test_overlapping_outputs_conflict_across_installations_and_live_cancellation(registry, tmp_path):
+    record = enroll(registry, tmp_path)
+    with pytest.raises(ValueError, match='conflicts'):
+        enroll(registry, tmp_path)
+    other_repo = tmp_path / 'other clone'
+    other = Registry(registry.path.parent / scope_identity(other_repo, 'test-host'), other_repo, 'test-host')
+    with pytest.raises(ValueError, match='conflicts'):
+        recovery.enroll(other, record['context'], RestartPolicy(), BootPolicy(), boot='boot-one', ensure=lambda _: {})
+    registry.update(record['run_id'], state='cancelled')
+    with registry.lock(f'run-{record["run_id"]}'):
+        with pytest.raises(ValueError, match='conflicts'):
+            enroll(registry, tmp_path)
+    assert enroll(registry, tmp_path)['run_id'] != record['run_id']
+
+
+@pytest.mark.parametrize(
+    'exit_code,expected,status', [(0, 'completed', 0), (7, 'failed', 7), (143, 'interrupted', 143)]
+)
+def test_real_child_completion_failure_and_shutdown_exit_semantics(registry, tmp_path, exit_code, expected, status):
+    record = enroll(registry, tmp_path, code=f'sys.exit({exit_code})\n')
+    assert recovery.run_record(registry, record['run_id'], replay=False) == status
+    assert registry.read(record['run_id'])['state'] == expected
+    assert registry.read(record['run_id'])['started'] is True
+
+
+def test_recovered_child_keeps_exact_arguments_and_bounded_persistent_logs(registry, tmp_path):
+    output = tmp_path / 'arguments.json'
+    record = enroll(
+        registry,
+        tmp_path,
+        code=f'pathlib.Path({str(output)!r}).write_text(__import__("json").dumps(sys.argv[1:]))\nprint("recovered")\n',
+    )
+    args = ['space here', 'ação', '$(touch should-not-exist)', 'quote"', '%literal']
+    record['context']['argv'].extend(args)
+    with registry.lock('registry'):
+        registry.write(record['run_id'], record)
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    assert json.loads(output.read_text()) == args
+    assert 'recovered' in (registry.path / f'{record["run_id"]}.log').read_text()
+    assert not (tmp_path / 'should-not-exist').exists()
+
+
+def test_lock_is_retained_by_child_after_parent_descriptor_closes(registry):
+    with registry.lock('inherited') as descriptor:
+        child = subprocess.Popen(
+            [sys.executable, '-c', 'import time; time.sleep(1)'],
+            pass_fds=(descriptor,),
+        )
+    try:
+        with pytest.raises(BlockingIOError):
+            with registry.lock('inherited', blocking=False):
+                pytest.fail('child lost the inherited ownership claim')
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
+    with registry.lock('inherited', blocking=False):
+        pass
+
+
+def test_same_boot_daemon_restart_and_dry_run_do_not_launch(registry, tmp_path, monkeypatch):
+    record = acknowledge(registry, enroll(registry, tmp_path))
+    registry.update(record['run_id'], boot='boot-two')
+    assert recovery.recover(registry)['launched'] == []
+    registry.update(record['run_id'], boot='boot-one')
+    inspection = recovery.recover(registry, dry_run=True)
+    assert inspection['runs'][0]['prior_boot'] is True
+    assert registry.read(record['run_id'])['attempts'] == 0
+    monkeypatch.setattr('utils.boot_context.validate_context', lambda *_args: None)
+    assert recovery.recover(registry)['launched'] == [record['run_id']]
+    assert recovery.recover(registry)['launched'] == []
+
+
+def test_cancel_excludes_running_work_without_implicit_termination(registry, tmp_path):
+    completed = tmp_path / 'completed'
+    record = enroll(registry, tmp_path, code=f'import time\ntime.sleep(.5)\npathlib.Path({str(completed)!r}).touch()\n')
+    result = []
+    thread = threading.Thread(
+        target=lambda: result.append(recovery.run_record(registry, record['run_id'], replay=False))
+    )
+    thread.start()
+    deadline = time.monotonic() + 5
+    while not registry.read(record['run_id'])['started'] and time.monotonic() < deadline:
+        time.sleep(0.01)
+    registry.update(record['run_id'], state='cancelled')
+    thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert result == [0] and completed.exists()
+    assert registry.read(record['run_id'])['state'] == 'cancelled'
+
+
+def test_cancel_one_controller_job_does_not_terminate_another(registry, tmp_path):
+    first = tmp_path / 'first'
+    second = tmp_path / 'second'
+    first.mkdir()
+    second.mkdir()
+    records = [enroll(registry, path, code='import time\ntime.sleep(.5)\n') for path in (first, second)]
+    results = {}
+    threads = [
+        threading.Thread(
+            target=lambda record=record: results.update(
+                {
+                    record['run_id']: recovery.run_record(
+                        registry,
+                        record['run_id'],
+                        replay=False,
+                    )
+                }
+            )
+        )
+        for record in records
+    ]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + 5
+    while not all(registry.read(record['run_id'])['started'] for record in records) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    registry.update(records[0]['run_id'], state='cancelled', terminate_requested=True)
+    for thread in threads:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    assert results[records[0]['run_id']] == 130
+    assert results[records[1]['run_id']] == 0
+    assert registry.read(records[1]['run_id'])['state'] == 'completed'
+
+
+def test_all_real_entrypoints_reach_early_shared_hook_and_imports_remain_inert():
+    for name in recovery.EXPERIMENTS:
+        source = (REPO / f'{name}.py').read_text()
+        assert 'if __name__ == "__main__":' in source
+        assert 'maybe_stacking_boot_launch(__file__)' in source if name == 'stacking' else 'maybe_supervise(' in source
+    child = subprocess.run(
+        [sys.executable, '-c', 'import utils.boot_recovery; import utils.boot_registry'],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert child.stdout == child.stderr == ''
