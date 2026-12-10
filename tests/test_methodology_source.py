@@ -1,13 +1,16 @@
 """Read-only methodology source contracts."""
 
 import csv
+import hashlib
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from Dashboards.catalog import discover
 from Dashboards.readers import ArtifactError
-from Dashboards.research.methodology_source import load_source, source_options
+from Dashboards.research.methodology_source import load_source, load_source_with_audit, source_options
 from Dashboards.research import methodology_source
 
 
@@ -85,7 +88,8 @@ def test_selected_source_cannot_escape_root(tmp_path):
             load_source(root, relative)
 
 
-def test_concurrent_family_replacement_is_rejected(tmp_path, monkeypatch):
+@pytest.mark.parametrize("loader", [load_source, load_source_with_audit])
+def test_concurrent_family_replacement_is_rejected(tmp_path, monkeypatch, loader):
     cache = tmp_path / "Stacking" / "Cache_Results"
     cache.mkdir(parents=True)
     first = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
@@ -107,7 +111,7 @@ def test_concurrent_family_replacement_is_rejected(tmp_path, monkeypatch):
 
     monkeypatch.setattr(methodology_source, "read_bytes", concurrent_read)
     with pytest.raises(ArtifactError, match="changed during reading"):
-        load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
+        loader(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
 
 
 def test_missing_attack_scope_is_not_invented(tmp_path):
@@ -117,3 +121,74 @@ def test_missing_attack_scope_is_not_invented(tmp_path):
     _cache(path, attack="")
     with pytest.raises(ArtifactError, match="lacks attack scope"):
         load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
+
+
+def test_audit_keeps_valid_run_but_excludes_conflict_and_malformed_file(tmp_path):
+    cache = tmp_path / "Stacking" / "Cache_Results"
+    cache.mkdir(parents=True)
+    first = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
+    second = cache / "CACHE_A-Stacking_Classifiers_Results_Run_2.csv"
+    third = cache / "CACHE_A-Stacking_Classifiers_Results_Run_3.csv"
+    _cache(first)
+    with first.open("a", encoding="utf-8") as stream:
+        stream.write(
+            "test,separate_files,Original,original_only,0.0,[],Full Features,RF,"
+            "Default Hyperparameters,1,split,100,0.95,0.9\n"
+        )
+    _cache(second, run=2)
+    third.write_text("broken,header\nonly-one-value\n")
+    result = load_source_with_audit(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
+    assert [row["experiment_run"] for row in result["rows"]] == [2]
+    assert len(result["audit"]) == 3
+    assert sum("Ambiguous duplicate" in item["reason"] for item in result["audit"]) == 2
+    assert any("Invalid cache CSV" in item["reason"] for item in result["audit"])
+
+
+def test_verified_export_is_offered_before_cache():
+    artifacts = [
+        SimpleNamespace(
+            producer="stacking",
+            kind="csv",
+            path="D/Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv",
+        ),
+        SimpleNamespace(producer="stacking", kind="csv", path="D/Stacking/Statistics/Within_Runs/Observations.csv"),
+    ]
+    assert [option[2] for option in source_options(artifacts)] == ["export", "cache"]
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_verified_export_reports_newer_cache_as_potentially_stale(tmp_path, nested):
+    cache = tmp_path / "Stacking" / "Cache_Results"
+    cache.mkdir(parents=True)
+    primary = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
+    _cache(primary)
+    row = load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")[0]
+    statistics = tmp_path / "Stacking" / "Statistics"
+    report = statistics / "Within_Runs" / "Observations.csv" if nested else statistics / "Observations.csv"
+    report.parent.mkdir(parents=True)
+    with report.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(row))
+        writer.writeheader()
+        writer.writerow(row)
+    digest = hashlib.sha256(report.read_bytes()).hexdigest()
+    manifest = statistics / "Manifest.csv"
+    with manifest.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=["status", "snapshot_started_utc", "file", "sha256", "rows"])
+        writer.writeheader()
+        writer.writerow(
+            dict(
+                status="complete",
+                snapshot_started_utc="2026-12-10T00:00:00Z",
+                file="Within_Runs/Observations.csv" if nested else "Observations.csv",
+                sha256=digest,
+                rows=1,
+            )
+        )
+    later = report.stat().st_mtime_ns + 1_000_000_000
+    os.utime(primary, ns=(later, later))
+    relative = "Stacking/Statistics/Within_Runs/Observations.csv" if nested else "Stacking/Statistics/Observations.csv"
+    result = load_source_with_audit(tmp_path, relative)
+    assert len(result["rows"]) == 1
+    assert result["audit"][0]["severity"] == "warning"
+    assert "Potentially stale" in result["audit"][0]["reason"]
+    assert len(load_source(tmp_path, relative)) == 1

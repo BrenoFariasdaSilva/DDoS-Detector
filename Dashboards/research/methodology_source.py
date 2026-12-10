@@ -44,7 +44,7 @@ def source_options(artifacts):
             if family not in seen:
                 seen.add(family)
                 options.append((f"Active cache: {path.parent / parsed[0]}", artifact.path, "cache"))
-    return options
+    return sorted(options, key=lambda option: (option[2] != "export", option[0]))
 
 
 def _identity(row):
@@ -87,17 +87,50 @@ def _identity(row):
 
 def load_source(root, relative_path):
     """Load a complete verified export or one bounded active cache family."""
+    result = load_source_with_audit(root, relative_path)
+    errors = [item for item in result["audit"] if item.get("severity") != "warning"]
+    if errors:
+        raise ArtifactError(errors[0]["reason"])
+    return result["rows"]
+
+
+def load_source_with_audit(root, relative_path):
+    """Retain valid cache observations and explain excluded rows and files."""
     selected_file = safe_path(root, relative_path)
     selected = PurePosixPath(relative_path)
     if selected.name == "Observations.csv" and "statistics" in {part.lower() for part in selected.parts}:
-        return verified_observation_frame(root, relative_path).to_dict("records")
+        export_rows = verified_observation_frame(root, relative_path).to_dict("records")
+        export_audit = []
+        statistics = next((parent for parent in selected_file.parents if parent.name.casefold() == "statistics"), None)
+        cache = (
+            statistics.parent / "Cache_Results" if statistics is not None else selected_file.parent / "Cache_Results"
+        )
+        if cache.is_dir() and not cache.is_symlink():
+            newer = [
+                path.name
+                for path in cache.iterdir()
+                if _cache_member(PurePosixPath(path)) is not None
+                and path.lstat().st_mtime_ns > selected_file.stat().st_mtime_ns
+            ]
+            if newer:
+                export_audit.append(
+                    {
+                        "source_artifact": relative_path,
+                        "source_row": None,
+                        "reason": f"Potentially stale export: {len(newer)} newer active cache files",
+                        "severity": "warning",
+                    }
+                )
+        return {"rows": export_rows, "audit": export_audit, "source_kind": "export"}
     parsed = _cache_member(selected)
     if parsed is None:
         raise ArtifactError("Select a supported observation source")
     family = parsed[0]
     directory = selected_file.parent
     rows: list[dict[str, Any]] = []
-    seen = set()
+    audit: list[dict] = []
+    seen: dict[tuple, dict] = {}
+    conflicts = set()
 
     def members():
         return [
@@ -120,30 +153,63 @@ def load_source(root, relative_path):
         relative = (selected.parent / path.name).as_posix()
         content = read_bytes(root, relative)
         digests[relative] = hashlib.sha256(content).digest()
-        table = parse_artifact_table(content, relative, max_rows=MAX_SOURCE_ROWS)
+        try:
+            table = parse_artifact_table(content, relative, max_rows=MAX_SOURCE_ROWS)
+        except (UnicodeError, ValueError) as exc:
+            audit.append({"source_artifact": relative, "source_row": None, "reason": f"Invalid cache CSV: {exc}"})
+            continue
         if table.truncated or len(rows) + len(table.rows) > MAX_SOURCE_ROWS:
             raise ArtifactError("Cache family exceeds complete analysis row budget")
         for source_row, values in enumerate(table.rows, start=2):
             row: dict[str, Any] = dict(zip(table.columns, values))
-            if row.get("experiment_run") and int(row["experiment_run"]) != member[1]:
-                raise ArtifactError("Cache row contradicts filename run")
+            try:
+                if row.get("experiment_run") and int(row["experiment_run"]) != member[1]:
+                    raise ArtifactError("Cache row contradicts filename run")
+                identity = json.dumps(_identity(row))
+            except (ValueError, TypeError) as exc:
+                audit.append({"source_artifact": relative, "source_row": source_row, "reason": str(exc)})
+                continue
             row.update(
                 cache_family=family,
                 experiment_run=member[1],
-                cache_identity=json.dumps(_identity(row)),
+                cache_identity=identity,
                 source_artifact=relative,
                 source_row=source_row,
             )
-            key = (family, row["cache_identity"], member[1])
+            if len(canonical_observations(pd.DataFrame([row]))) != 1:
+                audit.append(
+                    {
+                        "source_artifact": relative,
+                        "source_row": source_row,
+                        "reason": "Cache observation fails canonical validation",
+                    }
+                )
+                continue
+            key = (family, identity, member[1])
             if key in seen:
-                raise ArtifactError("Ambiguous duplicate cache observation")
-            seen.add(key)
-            rows.append(row)
+                audit.append(
+                    {
+                        "source_artifact": relative,
+                        "source_row": source_row,
+                        "reason": "Ambiguous duplicate cache observation",
+                    }
+                )
+                if key not in conflicts:
+                    prior = seen[key]
+                    audit.append(
+                        {
+                            "source_artifact": prior["source_artifact"],
+                            "source_row": prior["source_row"],
+                            "reason": "Ambiguous duplicate cache observation",
+                        }
+                    )
+                    conflicts.add(key)
+                continue
+            seen[key] = row
     if fingerprint(members()) != before:
         raise ArtifactError("Cache family changed during reading; refresh")
     for relative, digest in digests.items():
         if hashlib.sha256(read_bytes(root, relative)).digest() != digest:
             raise ArtifactError("Cache family changed during reading; refresh")
-    if rows and len(canonical_observations(pd.DataFrame(rows))) != len(rows):
-        raise ArtifactError("Cache observations fail canonical validation")
-    return rows
+    rows = [row for key, row in seen.items() if key not in conflicts]
+    return {"rows": rows, "audit": audit, "source_kind": "cache"}
