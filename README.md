@@ -573,7 +573,12 @@ worker subprocesses, dry runs, dashboards and Stacking maintenance commands do n
 Experiments started before enrollment are not adopted retrospectively.
 
 OOM policy uses the existing shared resolver: CLI overrides script settings, which override shared settings and
-framework defaults; Stacking's legacy OOM controls remain recognized. Enrollment follows the requested effective
+framework defaults; Stacking's legacy OOM controls remain recognized. Its native default
+`stacking.auto_restart_on_oom: true` also applies when that legacy key is absent, so a shared
+`execution.oom_recovery.enabled: false` alone does not disable Stacking. Use
+`stacking.oom_recovery.enabled: false`, `stacking.auto_restart_on_oom: false` or
+`--no-auto-restart-on-oom` to disable it explicitly. Early boot enrollment and native recovery resolve this
+same effective policy. Enrollment follows the requested effective
 policy even where native OOM handling cannot catch a particular failure. In particular, sequential Stacking is
 eligible despite the coordinator OOM supervision gap. Standalone boot recovery leaves OOM restart disabled.
 

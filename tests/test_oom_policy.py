@@ -7,6 +7,8 @@ import pytest
 
 from utils.oom_policy import RestartPolicy, add_oom_recovery_arguments, apply_oom_cli_overrides, resolve_restart_policy
 from utils.stacking import cli_config
+from utils.stacking.defaults import get_default_stacking_config
+from utils import configuration
 
 
 def test_policy_precedence_and_legacy_stacking_toggle():
@@ -81,3 +83,31 @@ def test_stacking_cli_uses_shared_options_and_preserves_legacy_toggle():
     )
     with pytest.raises(ValueError, match='delay'):
         resolve_restart_policy(config, 'stacking', argparse.Namespace(oom_restart_delay=-1))
+
+
+@pytest.mark.parametrize('shared', [False, True])
+@pytest.mark.parametrize('legacy', [None, False, True])
+@pytest.mark.parametrize('specific', [None, False, True])
+@pytest.mark.parametrize('cli_enabled', [None, False, True])
+def test_raw_stacking_policy_matches_native_default_merge(shared, legacy, specific, cli_enabled):
+    raw: dict[str, Any] = {'execution': {'oom_recovery': {'enabled': shared, 'max_restart_attempts': 4}}}
+    if legacy is not None:
+        raw.setdefault('stacking', {})['auto_restart_on_oom'] = legacy
+    if specific is not None:
+        raw.setdefault('stacking', {})['oom_recovery'] = {'enabled': specific}
+
+    def merge(base, override):
+        return configuration.merge_dicts(base, override, merge)
+
+    native_defaults = {'stacking': get_default_stacking_config(HPO_DEFAULT_POLICY='exact_or_single')}
+    native = merge(native_defaults, raw)
+    cli = argparse.Namespace(auto_restart_on_oom=cli_enabled)
+    expected = native_defaults['stacking']['auto_restart_on_oom'] if legacy is None else legacy
+    if specific is not None:
+        expected = specific
+    if cli_enabled is not None:
+        expected = cli_enabled
+    early_policy = resolve_restart_policy(raw, 'stacking', cli)
+    assert early_policy == resolve_restart_policy(native, 'stacking', cli)
+    assert early_policy.enabled is expected
+    assert early_policy.max_restart_attempts == 4

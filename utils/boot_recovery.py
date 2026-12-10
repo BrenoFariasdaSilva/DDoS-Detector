@@ -944,6 +944,9 @@ def management(argv: list[str] | None = None) -> int:
     if args.run_id is not None and not RUN_ID.fullmatch(args.run_id):
         parser.error('--run-id must be a registered 32-character hexadecimal identity')
     if args.action == 'test':
+        if sys.platform == 'win32':
+            print(json.dumps({'status': 'BLOCKED', 'reason': 'isolated registry diagnostic requires POSIX file locks'}))
+            return 2
         import tempfile
 
         with tempfile.TemporaryDirectory(prefix='ddos-boot-diagnostic-') as temporary:

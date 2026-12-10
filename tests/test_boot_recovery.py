@@ -17,6 +17,7 @@ from utils.boot_context import ContextError, ContextNotReady
 from utils.boot_policy import BootPolicy
 from utils.boot_registry import Registry, scope_identity
 from utils.oom_policy import RestartPolicy
+from utils.boot_backend import Backend
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='Linux/POSIX flock and process-group ownership')
 REPO = Path(__file__).resolve().parents[1]
@@ -612,3 +613,108 @@ def test_all_real_entrypoints_reach_early_shared_hook_and_imports_remain_inert()
         check=True,
     )
     assert child.stdout == child.stderr == ''
+
+
+@pytest.mark.parametrize('action', ['test', 'status', 'install'])
+def test_unsupported_windows_cli_never_touches_registry_or_services(monkeypatch, capsys, action):
+    monkeypatch.setattr(recovery.sys, 'platform', 'win32')
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError('unsupported CLI must not inspect or create recovery state')
+
+    monkeypatch.setattr(recovery, 'Registry', forbidden)
+    assert recovery.management([action]) == 2
+    assert json.loads(capsys.readouterr().out)['status'] == 'BLOCKED'
+
+
+@pytest.mark.parametrize('entry', ['pca', 'stacking'])
+def test_ordinary_oom_launch_provisions_and_enrolls_without_an_install_step(registry, tmp_path, monkeypatch, entry):
+    from utils import boot_registry as registry_module
+    from utils import oom_supervisor
+
+    config = tmp_path / 'config.yaml'
+    config.write_text('execution: {}\n')
+    home = tmp_path / 'account'
+    home.mkdir(mode=0o700)
+    crontab = ['# unrelated job\n15 * * * * /bin/true\n']
+    calls = []
+
+    def command(argv, **kwargs):
+        calls.append(argv)
+        if argv[0] == 'loginctl':
+            return subprocess.CompletedProcess(argv, 0, 'yes\n', '')
+        if argv[0] == 'systemctl':
+            active = '--user' not in argv
+            return subprocess.CompletedProcess(argv, 0 if active else 1, 'active\n' if active else '', '')
+        if argv == ['crontab', '-l']:
+            return subprocess.CompletedProcess(argv, 0, crontab[0], '')
+        if argv == ['crontab', '-']:
+            crontab[0] = kwargs['input']
+            return subprocess.CompletedProcess(argv, 0, '', '')
+        raise AssertionError(f'unexpected backend command: {argv}')
+
+    backend = Backend(
+        REPO,
+        registry.path,
+        registry.scope,
+        registry.host,
+        runner=command,
+        home=home,
+        config_home=home / '.config',
+        platform='linux',
+        bootstrap_python=sys.executable,
+    )
+    captured = context(tmp_path)
+    monkeypatch.setattr(recovery.sys, 'platform', 'linux')
+    monkeypatch.setattr(recovery, 'state_path', lambda *_args: registry.path)
+    monkeypatch.setattr(recovery, '_backend', lambda *_args: backend)
+    monkeypatch.setattr('utils.boot_context.capture_context', lambda *_args: captured)
+    monkeypatch.setattr(
+        recovery,
+        'bind_state_root',
+        lambda state, host, **kwargs: registry_module.bind_state_root(
+            state,
+            host,
+            home=home,
+            **kwargs,
+        ),
+    )
+
+    def launch(*flags):
+        path = REPO / f'{entry}.py'
+        arguments = [str(path), '--config', str(config), *flags]
+        monkeypatch.setattr(sys, 'argv', arguments)
+        monkeypatch.setattr(sys, 'orig_argv', [sys.executable, *arguments])
+        if entry == 'stacking':
+            recovery.maybe_stacking_boot_launch(str(path))
+        else:
+            oom_supervisor.maybe_supervise(str(path), entry)
+
+    for _ in range(2):
+        with pytest.raises(SystemExit) as completed:
+            launch()
+        assert completed.value.code == 0
+    records = registry.records()
+    assert len(records) == 2 and all(record['state'] == 'completed' for record in records)
+    assert all(record['boot_requested'] and record['oom_policy']['enabled'] for record in records)
+    assert crontab[0].count('@reboot') == 1 and '# unrelated job' in crontab[0]
+    config.write_text('execution: {oom_recovery: {enabled: false}}\n')
+    expected = 2
+    if entry == 'stacking':
+        with pytest.raises(SystemExit) as native_default:
+            launch()
+        assert native_default.value.code == 0
+        expected += 1  # The native legacy default overrides the shared disable.
+    else:
+        launch()
+    before = len(calls)
+    launch('--no-auto-restart-on-oom')
+    assert len(registry.records()) == expected and len(calls) == before
+    with pytest.raises(ValueError, match='cannot be disabled'):
+        launch('--auto-restart-on-oom', '--boot-recovery', 'disabled')
+    assert len(registry.records()) == expected and len(calls) == before
+    with pytest.raises(SystemExit) as standalone:
+        launch('--no-auto-restart-on-oom', '--boot-recovery', 'enabled')
+    assert standalone.value.code == 0
+    assert any(record['oom_policy']['enabled'] is False for record in registry.records())
+    assert crontab[0].count('@reboot') == 1

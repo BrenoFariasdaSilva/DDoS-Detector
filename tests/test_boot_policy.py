@@ -9,12 +9,15 @@ from utils.boot_policy import BootPolicy, resolve_boot_policy
 from utils.oom_policy import resolve_restart_policy
 
 
+@pytest.mark.parametrize('script', ['pca', 'stacking'])
 @pytest.mark.parametrize('oom', [True, False])
 @pytest.mark.parametrize('boot', ['auto', 'enabled', 'disabled'])
-def test_required_policy_matrix(oom, boot):
+def test_required_policy_matrix(script, oom, boot):
     config = {'execution': {'oom_recovery': {'enabled': oom}, 'boot_recovery': {'policy': boot}}}
-    restart = resolve_restart_policy(config, 'stacking')
-    policy = resolve_boot_policy(config, 'stacking')
+    if script == 'stacking':
+        config['stacking'] = {'oom_recovery': {'enabled': oom}}
+    restart = resolve_restart_policy(config, script)
+    policy = resolve_boot_policy(config, script)
     if oom and boot == 'disabled':
         with pytest.raises(ValueError, match='cannot be disabled'):
             policy.requested(restart)
@@ -57,3 +60,15 @@ def test_boot_precedence_and_invalid_settings():
             BootPolicy(**values)
     with pytest.raises(ValueError):
         resolve_boot_policy({'execution': {'boot_recovery': {'unknown': 1}}}, 'pca')
+
+
+def test_native_stacking_legacy_default_keeps_boot_requested_when_shared_policy_is_disabled():
+    config: dict[str, Any] = {'execution': {'oom_recovery': {'enabled': False}}}
+    restart = resolve_restart_policy(config, 'stacking')
+    assert restart.enabled is True
+    assert resolve_boot_policy(config, 'stacking').requested(restart) is True
+    config['execution']['boot_recovery'] = {'policy': 'disabled'}
+    with pytest.raises(ValueError, match='cannot be disabled'):
+        resolve_boot_policy(config, 'stacking').requested(restart)
+    config['stacking'] = {'oom_recovery': {'enabled': False}}
+    assert not resolve_boot_policy(config, 'stacking').requested(resolve_restart_policy(config, 'stacking'))

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
+STACKING_AUTO_RESTART_ON_OOM_DEFAULT = True
+
 CLI_POLICY_FIELDS = {
     'auto_restart_on_oom': 'enabled',
     'oom_max_restart_attempts': 'max_restart_attempts',
@@ -52,7 +54,7 @@ class RestartPolicy:
 
 
 def resolve_restart_policy(config: dict, script: str, cli: argparse.Namespace | None = None) -> RestartPolicy:
-    """Apply CLI, script, shared, then framework defaults in that order."""
+    """Resolve CLI over script and shared policy, including native script defaults."""
     execution = config.get('execution', {})
     script_config = config.get(script, {})
     if not isinstance(execution, dict) or not isinstance(script_config, dict):
@@ -62,8 +64,8 @@ def resolve_restart_policy(config: dict, script: str, cli: argparse.Namespace | 
     if not isinstance(shared, dict) or not isinstance(specific, dict):
         raise ValueError('OOM recovery sections must be mappings')
     values: dict[str, Any] = dict(shared)
-    if script == 'stacking' and 'auto_restart_on_oom' in script_config:
-        values['enabled'] = script_config['auto_restart_on_oom']
+    if script == 'stacking':
+        values['enabled'] = script_config.get('auto_restart_on_oom', STACKING_AUTO_RESTART_ON_OOM_DEFAULT)
     if script == 'stacking' and 'oom_max_restart_attempts' in script_config:
         values['max_restart_attempts'] = script_config['oom_max_restart_attempts']
     values.update(specific)
