@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
+from typing import Any
 
 import yaml
 
@@ -64,6 +66,51 @@ def exit_if_memory_exhaustion(exc: BaseException) -> None:
     raise SystemExit(MEMORY_ERROR_EXIT) from exc
 
 
+def _print_descriptor_help(script_path: str) -> None:
+    """Render native literal declarations without importing the workload.
+
+    The descriptor ignores unknown help flags. Reading its declarations keeps
+    help inert without changing source bytes used by native artifact identities.
+    Dynamic declarations fail closed rather than falling through to training.
+    """
+    tree = ast.parse(Path(script_path).read_bytes())
+    declaration = next(
+        (node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == 'parse_cli_args'), None
+    )
+    if declaration is None:
+        raise ValueError('descriptor CLI declarations are unavailable; no workload was started')
+    parser = argparse.ArgumentParser(prog=Path(script_path).name, description='Dataset descriptor options')
+    builtins = {'int': int, 'float': float, 'str': str}
+    count = 0
+    for node in ast.walk(declaration):
+        if (
+            not isinstance(node, ast.Call)
+            or not isinstance(node.func, ast.Attribute)
+            or node.func.attr != 'add_argument'
+        ):
+            continue
+        try:
+            options = [ast.literal_eval(value) for value in node.args]
+            if not options or not all(isinstance(value, str) and value.startswith('-') for value in options):
+                raise ValueError('non-literal option')
+            keywords: dict[str, Any] = {}
+            for keyword in node.keywords:
+                if keyword.arg is None:
+                    raise ValueError('dynamic keyword expansion')
+                if keyword.arg == 'type' and isinstance(keyword.value, ast.Name):
+                    keywords[keyword.arg] = builtins[keyword.value.id]
+                else:
+                    keywords[keyword.arg] = ast.literal_eval(keyword.value)
+            parser.add_argument(*options, **keywords)
+            count += 1
+        except (ValueError, TypeError, KeyError) as error:
+            raise ValueError('descriptor help requires literal CLI declarations; no workload was started') from error
+    if not count:
+        raise ValueError('descriptor CLI inventory is empty; no workload was started')
+    add_oom_recovery_arguments(parser)
+    parser.print_help()
+
+
 def maybe_supervise(
     script_path: str,
     script_name: str,
@@ -71,6 +118,19 @@ def maybe_supervise(
     default_config_paths: tuple[str, ...] = ('config.yaml',),
 ) -> None:
     """Start a supervisor before computational imports for a direct script run."""
+    if script_name == 'dataset_descriptor' and any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
+        _print_descriptor_help(script_path)
+        raise SystemExit(0)
+    if script_name == 'dataset_descriptor':
+        unsupported = next(
+            (arg for arg in sys.argv[1:] if arg.split('=', 1)[0] in {'--version', '-V', '--dry-run', '--dry_run'}), None
+        )
+        if unsupported is not None:
+            print(
+                f'{script_name}: {unsupported.split("=", 1)[0]} is not supported; no workload was started. Use --help.',
+                file=sys.stderr,
+            )
+            raise SystemExit(2)
     from utils.boot_recovery import child_handshake, maybe_boot_launch
 
     child_handshake()
