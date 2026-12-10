@@ -1,6 +1,8 @@
 """Read-only methodology comparisons over one explicitly selected result source."""
 
 from pathlib import Path
+from datetime import datetime, timezone
+import json
 
 import pandas as pd
 import plotly.express as px
@@ -9,7 +11,7 @@ import streamlit as st
 from Dashboards.analytics import export_csv
 from Dashboards.research import methodology_analysis as analysis
 from Dashboards.research.methodology_export import four_table_zip
-from Dashboards.research.methodology_source import load_source, source_options
+from Dashboards.research.methodology_source import load_source_with_audit, source_options
 from Dashboards.research.exports import figure_bytes
 from Dashboards.table_view import interactive_table
 from Dashboards.theme import plotly_chart
@@ -19,7 +21,17 @@ level = analysis.level
 
 
 def _frame(rows):
-    return pd.DataFrame(rows) if rows else pd.DataFrame()
+    frame = pd.DataFrame(rows) if rows else pd.DataFrame()
+    for column in frame:
+        if frame[column].map(lambda value: isinstance(value, (dict, list, tuple))).any():
+            frame[column] = frame[column].map(
+                lambda value: (
+                    json.dumps(value, ensure_ascii=False, default=str)
+                    if isinstance(value, (dict, list, tuple))
+                    else value
+                )
+            )
+    return frame
 
 
 def _csv(frame):
@@ -152,6 +164,11 @@ def methodology_page(root: Path, artifacts) -> None:
     """Choose one source and cohort, then render only the requested analysis."""
     st.header("Methodology Comparison")
     st.caption("Observed results only. Matched configuration differences are descriptive, not causal estimates.")
+    if st.button("Reset methodology controls", key="method-reset"):
+        for name in list(st.session_state):
+            if name.startswith("method-") and name != "method-reset":
+                del st.session_state[name]
+        st.rerun()
     options = source_options(artifacts)
     if not options:
         st.info("No supported Stacking observation reports or active cache results in this dataset scope.")
@@ -160,14 +177,32 @@ def methodology_page(root: Path, artifacts) -> None:
     if st.button("Refresh methodology source"):
         st.rerun()
     try:
-        rows = load_source(root, choice[1])
+        source = load_source_with_audit(root, choice[1])
+        rows = source["rows"]
     except (OSError, ValueError, KeyError) as error:
         st.error(f"Source cannot be analyzed as a complete snapshot: {error}")
         return
+    source_audit = source["audit"]
+    exclusions = [entry for entry in source_audit if entry.get("severity") != "warning"]
+    if source_audit:
+        st.warning(
+            f"Source audit: {len(exclusions)} excluded records and "
+            f"{len(source_audit) - len(exclusions)} warnings. Inspect Coverage and audit."
+        )
     if not rows:
         st.info("No completed canonical observations in this source.")
+        if source_audit:
+            interactive_table(_frame(source_audit), key=f"method:empty-source-audit:{choice[1]}")
         return
-    st.caption(f"{choice[2]} · {choice[1]} · {len(rows):,} completed observations")
+    member = next((item for item in artifacts if item.path == choice[1]), None)
+    modified = (
+        datetime.fromtimestamp(member.modified_ns / 1e9, timezone.utc).isoformat() if member is not None else "unknown"
+    )
+    verification = "verified manifest" if choice[2] == "export" else "stable cache snapshot at load"
+    st.caption(
+        f"{verification} · {choice[1]} · {len(rows):,} completed observations · "
+        f"selected catalog member modified {modified}"
+    )
     runs = sorted({row["experiment_run"] for row in rows})
     selected_runs = st.multiselect("Runs", runs, default=[1] if 1 in runs else runs[:1], key=f"method-runs:{choice[1]}")
     if not selected_runs:
@@ -176,16 +211,24 @@ def methodology_page(root: Path, artifacts) -> None:
     rows = [row for row in rows if row["experiment_run"] in selected_runs]
     with st.expander("Cohort filters · evaluation, classifier, features, optimization", expanded=False):
         for field, label in (
+            ("dataset", "Dataset"),
             ("execution_mode", "Execution mode"),
             ("cv_method", "Evaluation protocol"),
+            ("attack_types_combined", "Attack scope"),
             ("classifier_type", "Classifier type"),
             ("model_name", "Model"),
             ("feature_set", "Feature selection"),
             ("hyperparameter_mode", "Hyperparameters"),
+            ("device", "Device"),
+            ("Hardware", "Hardware and OS"),
         ):
             values = sorted({str(row.get(field)) for row in rows if row.get(field) not in (None, "")})
             if len(values) > 1:
-                default = values[:1] if field in {"execution_mode", "cv_method"} else values
+                default = (
+                    values[:1]
+                    if field in {"dataset", "execution_mode", "cv_method", "attack_types_combined"}
+                    else values
+                )
                 chosen = st.multiselect(label, values, default=default, key=f"method-filter:{choice[1]}:{field}")
                 rows = [row for row in rows if str(row.get(field)) in chosen]
     st.caption(
@@ -212,7 +255,7 @@ def methodology_page(root: Path, artifacts) -> None:
     baseline = st.selectbox("Baseline", levels, key=f"method-baseline:{dimension}") if levels else None
     candidates = [value for value in levels if value != baseline]
     candidate = st.selectbox("Candidate", candidates, key=f"method-candidate:{dimension}") if candidates else None
-    weight = st.slider("Combined score: weighted F1 share", 0.0, 1.0, 0.5, 0.05)
+    weight = st.slider("Combined score: weighted F1 share", 0.0, 1.0, 0.5, 0.05, key="method-weight")
     try:
         result = (
             analysis.analyze_pairs(rows, dimension, baseline, candidate)
@@ -235,6 +278,7 @@ def methodology_page(root: Path, artifacts) -> None:
         "Comparison evidence",
         ("Strict only", "Strict and historical", "All for audit"),
         index=1,
+        key="method-evidence",
         help="Historical matches lack complete verification metadata; confounded pairs are exploratory.",
     )
     if evidence == "Strict only":
@@ -242,6 +286,23 @@ def methodology_page(root: Path, artifacts) -> None:
     elif evidence == "Strict and historical":
         pairs = [pair for pair in pairs if pair["quality"] != "confounded"]
     ranked = analysis.rankings(rows, weight=weight)
+    best_f1 = max(ranked["f1"], key=lambda row: float(row["weighted_f1_score"]), default=None)
+    summary_columns = st.columns(4)
+    summary_columns[0].metric("Observed configurations", len(rows))
+    summary_columns[1].metric("Selected runs", len(set(row["experiment_run"] for row in rows)))
+    summary_columns[2].metric("Matched pairs shown", len(pairs))
+    summary_columns[3].metric(
+        "Best observed weighted F1", f"{float(best_f1['weighted_f1_score']):.6f}" if best_f1 else "N/A"
+    )
+    if best_f1:
+        st.caption(
+            "Best F1 observation: "
+            + " · ".join(
+                str(best_f1.get(name, "unknown"))
+                for name in ("model_name", "feature_set", "hyperparameter_mode", "augmentation_ratio", "experiment_run")
+            )
+            + ". This is an observed score within the selected scope, not an estimated effect."
+        )
     tables = {
         "matched_comparison": _frame(pairs),
         "best_f1": _frame(ranked["f1"]),
@@ -295,8 +356,11 @@ def methodology_page(root: Path, artifacts) -> None:
             "Joint configuration",
             "One-factor alternatives",
             "Aggregate rankings",
+            "Repeated runs and statistics",
+            "Performance trade-offs",
             "Coverage and audit",
         ),
+        key="method-view",
     )
     if view in ("Matched comparison", "Best weighted F1", "Best accuracy", "Best combined"):
         key = {
@@ -309,7 +373,19 @@ def methodology_page(root: Path, artifacts) -> None:
         if frame.empty:
             st.info("No eligible observations for this view.")
             return
-        interactive_table(frame, key=f"method:{key}:{choice[1]}", scope=f"{len(frame):,} complete analytical rows")
+        if key != "matched_comparison":
+            st.caption(
+                "Scores and rank numbers are ordered within each rank_scope cohort; compare ranks only within a cohort."
+            )
+            top_n = st.selectbox("Display top observations", ("All", 10, 25, 50, 100), key=f"method-top:{key}")
+            displayed = frame if top_n == "All" else frame.groupby("rank_scope", sort=False).head(top_n)
+        else:
+            displayed = frame
+        interactive_table(
+            displayed,
+            key=f"method:{key}:{choice[1]}",
+            scope=f"Displaying {len(displayed):,} of {len(frame):,} analytical rows; CSV is complete",
+        )
         st.download_button("Download complete table (CSV)", _csv(frame), f"{key}.csv", "text/csv")
         if key == "matched_comparison":
             _paired_chart(pairs, metric, dimension, baseline, rows, evidence)
@@ -318,7 +394,9 @@ def methodology_page(root: Path, artifacts) -> None:
             {level(row, "Augmentation") for row in rows if level(row, "Augmentation")},
             key=lambda item: -1 if item == "Original" else float(item.removeprefix("Augmented ")),
         )
-        chosen = st.multiselect("Observed ratios", ratios, default=ratios[:3], max_selections=3)
+        chosen = st.multiselect(
+            "Observed ratios", ratios, default=ratios[:3], max_selections=3, key="method-triple-ratios"
+        )
         frame = (
             _frame(analysis.ratio_triples(rows, (chosen[0], chosen[1], chosen[2])))
             if len(chosen) == 3
@@ -337,12 +415,16 @@ def methodology_page(root: Path, artifacts) -> None:
     elif view == "Interactions":
         st.info("Choose two factors and complete observed levels to inspect four-cell interactions.")
         factors = ("Augmentation", "Hyperparameters", "Feature_Selection")
-        first = st.selectbox("Factor A", factors)
-        second = st.selectbox("Factor B", [factor for factor in factors if factor != first])
+        first = st.selectbox("Factor A", factors, key="method-factor-a")
+        second = st.selectbox("Factor B", [factor for factor in factors if factor != first], key="method-factor-b")
         a_levels = sorted({level(row, first) for row in rows})
         b_levels = sorted({level(row, second) for row in rows})
-        a = st.multiselect("Two A levels", a_levels, default=a_levels[:2], max_selections=2)
-        b = st.multiselect("Two B levels", b_levels, default=b_levels[:2], max_selections=2)
+        a = st.multiselect(
+            "Two A levels", a_levels, default=a_levels[:2], max_selections=2, key="method-factor-a-levels"
+        )
+        b = st.multiselect(
+            "Two B levels", b_levels, default=b_levels[:2], max_selections=2, key="method-factor-b-levels"
+        )
         if len(a) == len(b) == 2:
             frame = _frame(analysis.interactions(rows, (first, second), ((a[0], a[1]), (b[0], b[1])), metric))
             if frame.empty:
@@ -359,14 +441,19 @@ def methodology_page(root: Path, artifacts) -> None:
             )
             for row in rows
         }
-        reference = st.selectbox("Reference configuration", identities, format_func=lambda item: labels[item])
+        reference = st.selectbox(
+            "Reference configuration", identities, format_func=lambda item: labels[item], key="method-reference"
+        )
         if view == "Joint configuration":
             remaining = [item for item in identities if item != reference]
             if not remaining:
                 st.info("Choose a cohort with at least two observed configurations.")
                 return
             candidate_identity = st.selectbox(
-                "Candidate configuration", remaining, format_func=lambda item: labels[item]
+                "Candidate configuration",
+                remaining,
+                format_func=lambda item: labels[item],
+                key="method-joint-candidate",
             )
             comparison = analysis.joint_configuration_pairs(rows, reference, candidate_identity)
         else:
@@ -382,9 +469,9 @@ def methodology_page(root: Path, artifacts) -> None:
             interactive_table(frame, key=f"method:{view}:{choice[1]}")
             st.download_button("Download comparisons (CSV)", _csv(frame), "configuration-comparison.csv", "text/csv")
     elif view == "Aggregate rankings":
-        common = st.checkbox("Require common observed runs", value=True)
+        common = st.checkbox("Require common observed runs", value=True, key="method-common-runs")
         aggregate = analysis.aggregate_rankings(rows, weight=weight, common_runs=common)
-        name = st.selectbox("Aggregate metric", ("f1", "accuracy", "combined"))
+        name = st.selectbox("Aggregate metric", ("f1", "accuracy", "combined"), key="method-aggregate-metric")
         frame = _frame(aggregate[name])
         st.caption(
             "Ranks are local to each recorded evaluation and environment cohort. Configuration means over observed"
@@ -395,7 +482,76 @@ def methodology_page(root: Path, artifacts) -> None:
         else:
             interactive_table(frame, key=f"method:aggregate:{name}:{choice[1]}")
             st.download_button("Download aggregate rankings (CSV)", _csv(frame), "aggregate-rankings.csv", "text/csv")
+    elif view == "Repeated runs and statistics":
+        frame = _frame(analysis.paired_configuration_summaries(pairs, metric, tuple(selected_runs)))
+        st.caption(
+            "One row per configuration contrast; one paired delta per valid run. SD requires at least two runs. "
+            "Intervals and hypothesis tests are withheld without independent replication evidence."
+        )
+        if frame.empty:
+            st.info("No metric-valid paired runs in this cohort and evidence view.")
+        else:
+            interactive_table(frame, key=f"method:repeated:{choice[1]}")
+            st.download_button("Download repeated-run summaries (CSV)", _csv(frame), "paired-runs.csv", "text/csv")
+    elif view == "Performance trade-offs":
+        quality_metrics = [name for name in metrics if DIRECTIONS[name] == "higher"]
+        cost_metrics = [name for name in metrics if DIRECTIONS[name] == "lower"]
+        if not quality_metrics or not cost_metrics:
+            st.info("This source has no complete quality and runtime metric pair.")
+            return
+        quality = st.selectbox(
+            "Quality objective (maximize)", quality_metrics, format_func=_metric_label, key="method-quality-objective"
+        )
+        cost = st.selectbox(
+            "Runtime objective (minimize)", cost_metrics, format_func=_metric_label, key="method-cost-objective"
+        )
+        frame = _frame(analysis.pareto_tradeoff(rows, quality, cost))
+        st.caption(
+            "Complete cases only. Pareto flags are computed within the same run, evaluation context, and "
+            "recorded environment; equal points remain nondominated. Runtime is not a speedup claim."
+        )
+        if frame.empty:
+            st.info("No observations have both selected metrics in the same valid scope.")
+        else:
+            interactive_table(frame, key=f"method:pareto:{choice[1]}")
+            st.download_button("Download trade-offs (CSV)", _csv(frame), "performance-tradeoffs.csv", "text/csv")
+            plotly_chart(
+                px.scatter(
+                    frame.head(500),
+                    x="cost",
+                    y="quality",
+                    color="pareto_optimal",
+                    hover_data=["identity", "run"],
+                    labels={"cost": _metric_label(cost), "quality": _metric_label(quality)},
+                ),
+                width="stretch",
+                key="method-pareto-chart",
+            )
+            if len(frame) > 500:
+                st.caption(f"Chart shows 500 of {len(frame):,} deterministic points; table and export are complete.")
+        feature_frame = _frame(analysis.feature_count_tradeoff(rows, quality))
+        if not feature_frame.empty:
+            st.subheader("Feature count versus performance")
+            interactive_table(feature_frame, key=f"method:feature-count:{choice[1]}")
+            plotly_chart(
+                px.scatter(
+                    feature_frame.head(500),
+                    x="feature_count",
+                    y="score",
+                    color="feature_count_kind",
+                    hover_data=["identity", "experiment_run"],
+                ),
+                width="stretch",
+                key="method-feature-count-chart",
+            )
     else:
         st.caption("Available completed observations; absent tasks are not inferred without a verified plan.")
-        st.metric("Excluded or unmatched decisions", len(result["audit"]))
-        interactive_table(_frame(result["audit"] if result["audit"] else rows), key=f"method:audit:{choice[1]}")
+        st.metric("Source exclusions and matching decisions", len(source_audit) + len(result["audit"]))
+        if source_audit:
+            st.subheader("Source audit")
+            interactive_table(_frame(source_audit), key=f"method:source-audit:{choice[1]}")
+        if result["audit"]:
+            st.subheader("Matching audit")
+            interactive_table(_frame(result["audit"]), key=f"method:matching-audit:{choice[1]}")
+        if not source_audit and not result["audit"]:
+            interactive_table(_frame(rows), key=f"method:observations:{choice[1]}")
