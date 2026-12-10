@@ -11,6 +11,7 @@ from statistics import mean, median, stdev
 from typing import Any, cast
 
 from utils.stacking import statistics_analysis as stats
+from Dashboards.research.pareto import nondominated
 
 MAX_PAIRS = 10_000
 FACTORS = {
@@ -118,6 +119,13 @@ def analyze_pairs(
                 "dataset": a[0]["dataset"],
                 "baseline_identity": _identity(a[0]),
                 "candidate_identity": _identity(b[0]),
+                "baseline_cache_identity": a[0]["cache_identity"],
+                "candidate_cache_identity": b[0]["cache_identity"],
+                "evaluation_context": stats.context(a[0]),
+                "environment": tuple(
+                    stats.text(a[0].get(name))
+                    for name in ("Hardware", "device", "split_identity", "test_identity", "software_revision")
+                ),
                 "classifier": a[0].get("model_name"),
                 "feature_set": a[0].get("feature_set"),
                 "hyperparameter_mode": a[0].get("hyperparameter_mode"),
@@ -290,7 +298,7 @@ def interactions(
         locked = tuple((name, value) for name, value in factors.items() if name not in {FACTORS[a], FACTORS[b]})
         key = (row["experiment_run"], scope, locked)
         groups[key][(_level(row, a), _level(row, b))].append(row)
-    output = []
+    output: list[dict] = []
     for key, cells in groups.items():
         requested = list(product(*levels))
         if not all(len(cells[cell]) == 1 for cell in requested):
@@ -362,6 +370,13 @@ def _joint_record(left: dict, right: dict) -> dict:
         "dataset": left["dataset"],
         "baseline_identity": _identity(left),
         "candidate_identity": _identity(right),
+        "baseline_cache_identity": left["cache_identity"],
+        "candidate_cache_identity": right["cache_identity"],
+        "evaluation_context": stats.context(left),
+        "environment": tuple(
+            stats.text(left.get(name))
+            for name in ("Hardware", "device", "split_identity", "test_identity", "software_revision")
+        ),
         "changed_factors": changed,
         "baseline_factors": before,
         "candidate_factors": after,
@@ -518,4 +533,137 @@ def aggregate_rankings(rows: list[dict], weight: float = 0.5, *, common_runs: bo
                 item["rank"] = rank
                 previous = item["mean_score"]
             output[label].extend(ranked)
+    return output
+
+
+def paired_configuration_summaries(
+    pairs: list[dict], metric: str = F1, selected_runs: tuple[int, ...] | None = None
+) -> list[dict]:
+    """Summarize the same directional contrast over distinct persisted runs."""
+    if metric not in stats.METRICS:
+        raise ValueError("Unsupported metric")
+    grouped: dict[tuple, dict[int, list[float]]] = defaultdict(lambda: defaultdict(list))
+    provenance: dict[tuple, dict[int, list[tuple]]] = defaultdict(lambda: defaultdict(list))
+    for pair in pairs:
+        value = pair.get(f"delta_{metric}")
+        if value is None:
+            continue
+        key = (
+            pair.get("cache_family"),
+            pair.get("dataset"),
+            pair.get("evaluation_context"),
+            pair.get("baseline_cache_identity"),
+            pair.get("candidate_cache_identity"),
+            pair.get("quality"),
+        )
+        grouped[key][pair["experiment_run"]].append(value)
+        provenance[key][pair["experiment_run"]].append(pair.get("environment") or ())
+    result = []
+    for key, by_run in grouped.items():
+        valid = {run: values[0] for run, values in by_run.items() if len(values) == 1}
+        if not valid:
+            continue
+        values = [valid[run] for run in sorted(valid)]
+        environment_names = ("Hardware", "device", "split_identity", "test_identity", "software_revision")
+        environment_by_run = {run: dict(zip(environment_names, provenance[key][run][0])) for run in sorted(valid)}
+        variation = [
+            name
+            for name in ("Hardware", "device", "software_revision")
+            if len({environment_by_run[run].get(name, "") for run in valid}) > 1
+        ]
+        result.append(
+            {
+                "cache_family": key[0],
+                "dataset": key[1],
+                "evaluation_context": key[2],
+                "environment_by_run": environment_by_run,
+                "environment_variation": variation,
+                "baseline_cache_identity": key[3],
+                "candidate_cache_identity": key[4],
+                "quality": key[5],
+                "metric": metric,
+                "n": len(values),
+                "run_ids": sorted(valid),
+                "missing_runs": sorted(set(selected_runs or ()) - set(valid)),
+                "mean_delta": mean(values),
+                "median_delta": median(values),
+                "sample_sd": stdev(values) if len(values) > 1 else None,
+                "minimum": min(values),
+                "maximum": max(values),
+                "ci_lower": None,
+                "ci_upper": None,
+                "duplicate_run_exclusions": sorted(run for run, items in by_run.items() if len(items) > 1),
+            }
+        )
+    return sorted(
+        result,
+        key=lambda item: (
+            str(item["baseline_cache_identity"]),
+            str(item["candidate_cache_identity"]),
+            str(item["evaluation_context"]),
+        ),
+    )
+
+
+def pareto_tradeoff(rows: list[dict], metric: str = F1, cost_metric: str = "elapsed_time_s") -> list[dict]:
+    """Flag exact nondominated, complete-case observations within comparable run cohorts."""
+    if metric not in stats.METRICS or stats.DIRECTIONS[metric] != "higher":
+        raise ValueError("Quality metric must be higher-is-better")
+    if cost_metric not in stats.METRICS or stats.DIRECTIONS[cost_metric] != "lower":
+        raise ValueError("Cost metric must be lower-is-better")
+    grouped: dict[tuple, list[tuple[dict, float, float]]] = defaultdict(list)
+    for row in rows:
+        context = stats.context(row)
+        quality, cost = stats.metric_value(row, metric), stats.metric_value(row, cost_metric)
+        if context is None or quality is None or cost is None:
+            continue
+        environment = tuple(
+            stats.text(row.get(name))
+            for name in ("Hardware", "device", "split_identity", "test_identity", "software_revision")
+        )
+        grouped[(row["experiment_run"], context, environment)].append((row, cost, quality))
+    output: list[dict] = []
+    for scope, records in grouped.items():
+        flags = nondominated([item[1] for item in records], [item[2] for item in records])
+        output.extend(
+            {
+                "identity": _identity(row),
+                "run": row["experiment_run"],
+                "scope": scope,
+                "cost_metric": cost_metric,
+                "cost": cost,
+                "quality_metric": metric,
+                "quality": quality,
+                "pareto_optimal": flag,
+            }
+            for (row, cost, quality), flag in zip(records, flags)
+        )
+    return output
+
+
+def feature_count_tradeoff(rows: list[dict], metric: str = F1) -> list[dict]:
+    """Return complete-case feature-count points; PCA counts remain components."""
+    if metric not in stats.METRICS:
+        raise ValueError("Unsupported metric")
+    output = []
+    for row in rows:
+        score = stats.metric_value(row, metric)
+        count = stats.finite_number(row.get("n_features"))
+        context = stats.context(row)
+        if score is None or count is None or count <= 0 or not count.is_integer() or context is None:
+            continue
+        output.append(
+            {
+                "identity": _identity(row),
+                "experiment_run": row["experiment_run"],
+                "evaluation_context": context,
+                "feature_set": row.get("feature_set"),
+                "feature_count": int(count),
+                "feature_count_kind": (
+                    "components" if "PCA" in stats.text(row.get("feature_set")).upper() else "selected features"
+                ),
+                "metric": metric,
+                "score": score,
+            }
+        )
     return output

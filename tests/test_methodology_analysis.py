@@ -252,3 +252,69 @@ def test_ratio_levels_preserve_persisted_decimal_identity():
     assert analysis.level(distinct, "Augmentation") == "Augmented 0.25000000000000001"
     pairs = analysis.analyze_pairs([baseline, candidate, distinct], "Augmentation", "Original", "Augmented 0.25")
     assert len(pairs["pairs"]) == 1
+
+
+def test_configuration_paired_runs_are_metric_specific():
+    observations = [
+        row(1),
+        row(1, ratio=0.25, f1=0.9),
+        row(2),
+        row(2, ratio=0.25, f1=0.8),
+        row(3),
+        row(3, ratio=0.25, f1=None),
+    ]
+    pairs = analysis.analyze_pairs(observations, "Augmentation", "Original", "Augmented 0.25")["pairs"]
+    summaries = analysis.paired_configuration_summaries(pairs, selected_runs=(1, 2, 3))
+    assert len(summaries) == 1
+    result = summaries[0]
+    assert result["n"] == 2 and result["run_ids"] == [1, 2] and result["missing_runs"] == [3]
+    assert result["mean_delta"] == pytest.approx((0.009513 - 0.090487) / 2)
+    assert result["sample_sd"] == pytest.approx(0.1 / 2**0.5)
+    assert result["ci_lower"] is None
+    single = analysis.paired_configuration_summaries(pairs[:1])[0]
+    assert single["n"] == 1 and single["sample_sd"] is None and single["ci_upper"] is None
+
+
+def test_repeated_runs_keep_distinct_persisted_splits_together():
+    evidence = {
+        "Hardware": "CPU",
+        "device": "cpu",
+        "software_revision": "rev1",
+        "features_list": '["a"]',
+        "hyperparameters": '{"C": 1}',
+    }
+    observations = [
+        row(1, split_identity="split-1", test_identity="test-1", **evidence),
+        row(1, ratio=0.25, f1=0.9, split_identity="split-1", test_identity="test-1", **evidence),
+        row(2, split_identity="split-2", test_identity="test-2", **evidence),
+        row(2, ratio=0.25, f1=0.8, split_identity="split-2", test_identity="test-2", **evidence),
+    ]
+    pairs = analysis.analyze_pairs(observations, "Augmentation", "Original", "Augmented 0.25")["pairs"]
+    result = analysis.paired_configuration_summaries(pairs)[0]
+    assert result["n"] == 2 and result["run_ids"] == [1, 2]
+    assert result["environment_by_run"][1]["split_identity"] == "split-1"
+    assert result["environment_by_run"][2]["test_identity"] == "test-2"
+    assert result["environment_variation"] == []
+    observations[3]["Hardware"] = "CUDA"
+    changed = analysis.analyze_pairs(observations, "Augmentation", "Original", "Augmented 0.25")["pairs"]
+    assert changed[1]["quality"] == "confounded"
+
+
+def test_pareto_ties_missing_cost_and_feature_count():
+    rows = [
+        row(model="A", f1=0.9, elapsed_time_s=10, n_features=12),
+        row(model="B", f1=0.9, elapsed_time_s=10, n_features=7),
+        row(model="C", f1=0.8, elapsed_time_s=12, n_features=3),
+        row(model="D", f1=0.95, elapsed_time_s=20, n_features=None),
+        row(model="E", f1=0.99, elapsed_time_s=None, n_features=5),
+        row(2, model="F", f1=0.7, elapsed_time_s=1, n_features=2),
+    ]
+    points = analysis.pareto_tradeoff(rows)
+    assert len(points) == 5
+    assert [point["pareto_optimal"] for point in points[:4]] == [True, True, False, True]
+    assert points[-1]["pareto_optimal"] is True  # Separate run cohort.
+    features = analysis.feature_count_tradeoff(rows)
+    assert len(features) == 5
+    assert {item["feature_count"] for item in features} == {12, 7, 3, 5, 2}
+    pca = analysis.feature_count_tradeoff([row(feature="PCA Components", n_features=6)])[0]
+    assert pca["feature_count_kind"] == "components"
