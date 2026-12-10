@@ -2,14 +2,15 @@
 
 import json
 import hashlib
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pandas as pd
 
 from Dashboards.readers import ArtifactError, parse_artifact_table, read_bytes, safe_path
+from Dashboards.provenance import verified_member
 from Dashboards.research.identity import canonical_observations
-from Dashboards.research.observation_snapshot import verified_observation_frame
+from Dashboards.research.observation_snapshot import complete_observation_frame
 from utils.stacking.statistics_cache import parse_logical_run_filename
 
 MAX_SOURCE_ROWS = 150_000
@@ -99,7 +100,10 @@ def load_source_with_audit(root, relative_path):
     selected_file = safe_path(root, relative_path)
     selected = PurePosixPath(relative_path)
     if selected.name == "Observations.csv" and "statistics" in {part.lower() for part in selected.parts}:
-        export_rows = verified_observation_frame(root, relative_path).to_dict("records")
+        statistics_index = next(index for index, part in enumerate(selected.parts) if part.casefold() == "statistics")
+        manifest = Path(*selected.parts[: statistics_index + 1], "Manifest.csv").as_posix()
+        verified = verified_member(root, manifest, relative_path)
+        export_rows = complete_observation_frame(verified, relative_path).to_dict("records")
         export_audit = []
         statistics = next((parent for parent in selected_file.parents if parent.name.casefold() == "statistics"), None)
         cache = (
@@ -121,7 +125,12 @@ def load_source_with_audit(root, relative_path):
                         "severity": "warning",
                     }
                 )
-        return {"rows": export_rows, "audit": export_audit, "source_kind": "export"}
+        return {
+            "rows": export_rows,
+            "audit": export_audit,
+            "source_kind": "export",
+            "source_digests": {relative_path: hashlib.sha256(verified).hexdigest()},
+        }
     parsed = _cache_member(selected)
     if parsed is None:
         raise ArtifactError("Select a supported observation source")
@@ -212,4 +221,9 @@ def load_source_with_audit(root, relative_path):
         if hashlib.sha256(read_bytes(root, relative)).digest() != digest:
             raise ArtifactError("Cache family changed during reading; refresh")
     rows = [row for key, row in seen.items() if key not in conflicts]
-    return {"rows": rows, "audit": audit, "source_kind": "cache"}
+    return {
+        "rows": rows,
+        "audit": audit,
+        "source_kind": "cache",
+        "source_digests": {relative: digest.hex() for relative, digest in digests.items()},
+    }

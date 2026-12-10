@@ -54,6 +54,11 @@ def test_cache_family_is_read_only_and_run_scoped(tmp_path):
     assert len(options) == 1 and options[0][2] == "cache"
     rows = load_source(tmp_path, options[0][1])
     assert [(row["experiment_run"], row["weighted_f1_score"]) for row in rows] == [(1, "0.8"), (2, "0.85")]
+    audited = load_source_with_audit(tmp_path, options[0][1])
+    assert (
+        audited["source_digests"]["dataset/Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv"]
+        == hashlib.sha256(first.read_bytes()).hexdigest()
+    )
     assert {path.name: path.read_bytes() for path in cache.iterdir() if path.is_file()} == before
 
 
@@ -189,6 +194,7 @@ def test_verified_export_reports_newer_cache_as_potentially_stale(tmp_path, nest
     relative = "Stacking/Statistics/Within_Runs/Observations.csv" if nested else "Stacking/Statistics/Observations.csv"
     result = load_source_with_audit(tmp_path, relative)
     assert len(result["rows"]) == 1
+    assert result["source_digests"][relative] == digest
     assert result["audit"][0]["severity"] == "warning"
     assert "Potentially stale" in result["audit"][0]["reason"]
     assert len(load_source(tmp_path, relative)) == 1
