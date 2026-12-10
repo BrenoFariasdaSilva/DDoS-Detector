@@ -27,7 +27,7 @@ def output_path(path: Path, real_results: bool) -> Path:
 
 def main():
     """Launch loopback-only Streamlit and capture each page with Chromium."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
@@ -104,6 +104,7 @@ def main():
                         "Overview",
                         *[profile.title for profile in PROFILES.values()],
                         "Research Workspace",
+                        "Methodology Comparison",
                         "Data Explorer",
                         "Data Sources",
                         "Metric Definitions",
@@ -122,6 +123,8 @@ def main():
                             raise AssertionError(f"Application error on {name}")
                         if name == "Overview":
                             page.locator(".js-plotly-plot").first.wait_for(timeout=30000)
+                        if name == "Methodology Comparison" and args.results_root:
+                            page.get_by_text("Selected cohort:", exact=False).wait_for(timeout=30000)
                         for appearance, color in (("Light", "#F5F9FE"), ("Dark", "#0B121C")):
                             page.get_by_test_id("stSidebar").get_by_text(appearance, exact=True).click()
                             page.wait_for_function(
@@ -166,6 +169,105 @@ def main():
                                         path=args.output / f"research-{mode_index:02d}-{appearance.lower()}.png",
                                         full_page=True,
                                     )
+                        if name == "Methodology Comparison" and args.results_root:
+                            view = page.get_by_role("combobox", name="Analysis view")
+                            view.press("ArrowDown")
+                            view.fill("Coverage and audit")
+                            view.press("ArrowDown")
+                            page.get_by_role("option", name="Coverage and audit", exact=True).click()
+                            plan_heading = page.get_by_role("heading", name="Planned task coverage")
+                            plan_heading.wait_for(timeout=30000)
+                            if page.get_by_test_id("stException").count():
+                                raise AssertionError("Methodology plan coverage raised an application error")
+                            plan_heading.evaluate(
+                                "(element) => element.scrollIntoView({block: 'start', behavior: 'instant'})"
+                            )
+                            page.screenshot(path=args.output / "methodology-plan-coverage.png")
+                            view.press("ArrowDown")
+                            view.fill("Source discrepancy")
+                            view.press("ArrowDown")
+                            page.get_by_role("option", name="Source discrepancy", exact=True).click()
+                            missing_report = page.get_by_text("Discrepancy counts are unknown.", exact=False).first
+                            missing_report.wait_for(timeout=30000)
+                            if page.get_by_test_id("stException").count():
+                                raise AssertionError("Methodology source discrepancy raised an application error")
+                            missing_report.evaluate(
+                                "(element) => element.scrollIntoView({block: 'center', behavior: 'instant'})"
+                            )
+                            page.screenshot(path=args.output / "methodology-source-discrepancy.png")
+                            page.set_viewport_size({"width": 390, "height": 844})
+                            page.get_by_test_id("stExpandSidebarButton").wait_for(timeout=30000)
+                            page.wait_for_function(
+                                "document.querySelector('[data-testid=stSidebar]')?.getBoundingClientRect().right <= 1"
+                            )
+                            page.get_by_role("heading", name="Methodology Comparison").scroll_into_view_if_needed()
+                            page.screenshot(path=args.output / "methodology-mobile.png")
+                            if page.evaluate(
+                                "document.documentElement.scrollWidth > document.documentElement.clientWidth + 2"
+                            ):
+                                raise AssertionError("Methodology mobile page overflows horizontally")
+                            page.set_viewport_size({"width": 1500, "height": 1000})
+                            view.press("ArrowDown")
+                            view.fill("Matched comparison")
+                            view.press("ArrowDown")
+                            page.get_by_role("option", name="Matched comparison", exact=True).click()
+                            evidence = page.get_by_role("combobox", name="Comparison evidence")
+                            evidence.press("ArrowDown")
+                            evidence.fill("All for audit")
+                            evidence.press("ArrowDown")
+                            page.get_by_role("option", name="All for audit", exact=True).click()
+                            page.get_by_text("Download complete four-table analysis", exact=True).click()
+                            page.get_by_role("button", name="Prepare four tables").click()
+                            download_button = page.get_by_role("button", name="Download four tables (ZIP)")
+                            download_button.wait_for(timeout=30000)
+                            with page.expect_download() as transfer:
+                                download_button.click()
+                            if transfer.value.suggested_filename != "methodology-comparison.zip":
+                                raise AssertionError("Methodology four-table export has an unexpected filename")
+                            chart = page.get_by_role("combobox", name="Paired chart")
+                            chart.press("ArrowDown")
+                            chart.fill("Paired dumbbell")
+                            chart.press("ArrowDown")
+                            page.get_by_role("option", name="Paired dumbbell", exact=True).click()
+                            page.wait_for_function(
+                                "[...document.querySelectorAll('.js-plotly-plot')].some(plot => "
+                                "plot.data?.length === 3 && plot.data.every(trace => trace.type === 'scatter'))",
+                                timeout=30000,
+                            )
+                            if page.get_by_test_id("stException").count():
+                                raise AssertionError("Methodology paired chart raised an application error")
+                            chart.evaluate("(element) => element.scrollIntoView({block: 'start', behavior: 'instant'})")
+                            page.screenshot(path=args.output / "methodology-paired-chart.png")
+                            view.press("ArrowDown")
+                            view.fill("Absolute heatmap")
+                            view.press("ArrowDown")
+                            page.get_by_role("option", name="Absolute heatmap", exact=True).click()
+                            page.wait_for_function(
+                                "[...document.querySelectorAll('.js-plotly-plot')].some(plot => "
+                                "plot.data?.some(trace => trace.type === 'heatmap'))",
+                                timeout=30000,
+                            )
+                            if page.get_by_test_id("stException").count():
+                                raise AssertionError("Methodology absolute heatmap raised an application error")
+                            page.get_by_role("combobox", name="Heatmap run").evaluate(
+                                "(element) => element.scrollIntoView({block: 'start', behavior: 'instant'})"
+                            )
+                            page.screenshot(path=args.output / "methodology-absolute-heatmap.png")
+                            page.get_by_role("button", name="Reset methodology controls").click()
+                            try:
+                                page.wait_for_function(
+                                    "document.querySelector('input[aria-label=\"Analysis view\"]')?.value "
+                                    "=== 'Overview'",
+                                    timeout=30000,
+                                )
+                            except PlaywrightTimeoutError as exc:
+                                raise AssertionError(
+                                    f"Methodology reset did not select Overview: {view.input_value()!r}"
+                                ) from exc
+                            if evidence.input_value() != "Strict and historical":
+                                raise AssertionError("Methodology reset did not restore comparison evidence")
+                            if page.get_by_test_id("stException").count():
+                                raise AssertionError("Methodology reset raised an application error")
                     dashboard = page.get_by_test_id("stSidebar").get_by_role("combobox").first
                     dashboard.click()
                     page.get_by_role("option", name="Overview", exact=True).click()

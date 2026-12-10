@@ -23,6 +23,7 @@ from Dashboards.theme import theme_css
 from Dashboards.sections import artifact_section
 from Dashboards.table_view import interactive_table
 from Dashboards.research.workspace import research_workspace
+from Dashboards.research.methodology_page import methodology_page
 from Dashboards.views import (
     artifact_view,
     converter_view,
@@ -81,6 +82,7 @@ def main() -> None:
         "Overview",
         *[profile.title for profile in PROFILES.values()],
         "Research Workspace",
+        "Methodology Comparison",
         "Data Explorer",
         "Data Sources",
         "Metric Definitions",
@@ -128,6 +130,10 @@ def main() -> None:
 
     if page == "Research Workspace":
         research_workspace(root, selected)
+        return
+
+    if page == "Methodology Comparison":
+        methodology_page(root, selected)
         return
 
     if page == "Overview":

@@ -632,6 +632,16 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for commit sta
   </tr>
 </table>
 
+## Methodology comparison dashboard
+
+Run `make dashboards`, then choose **Methodology Comparison** in the existing dashboard navigation. Select one verified Stacking observation report or one active cache family, a run scope, and an evaluation context. The page compares observed configurations within runs, provides separate weighted F1, accuracy, and derived combined-score rankings, and exports the complete four-table analysis as a ZIP. The combined score defaults to `(weighted F1 + accuracy) / 2`.
+
+**Coverage and audit** reconciles a stable producer-published plan with the selected source when a compatible plan exists. Its denominator counts eligible planned identities for the plan's declared run; planner-skipped identities are shown separately, and other runs have unknown expected totals until their own plans are available. Filters absent from the plan cannot support a filtered expected-task percentage. **Source discrepancy** compares a manifest-verified observation report with a stable active cache family from the same result root. It reports exact matches, changed native fields, and rows present in only one source without merging either source. A newer cache-only observation does not invalidate a historical report. The repeated-run view remains descriptive unless strict matched pairs, distinct persisted split and test identities, stable environments, and an explicit independent-run declaration support optional paired intervals and Holm-adjusted tests.
+
+The page also offers same-run 2×2 interaction cells, observed absolute and paired-delta heatmaps, feature-count and runtime trade-offs, selected-feature overlap where original feature lists exist, and complete CSV/escaped-LaTeX publication bundles. Scores and deltas retain native precision; any tail trimming is shown separately as sensitivity analysis. Missing cells remain unavailable rather than zero, and PCA components are not treated as selected original features. Exported tables omit credential-named metadata and private absolute paths while retaining numeric scores.
+
+The comparison evidence control separates strict, metadata-limited historical, and confounded records. A shared test sample count alone does not establish an identical test population. Configuration differences are descriptive and must not be interpreted as causal effects. Cache-only inputs are read without regenerating producer reports; a verified `Statistics/Observations.csv` with its manifest is preferred when present. Missing planned experiments are not inferred unless an authoritative plan is available.
+
 ## License
 
 ### Apache License 2.0
