@@ -220,3 +220,35 @@ def test_lower_is_better_summary_direction_and_environment_cohorts():
     ranked = analysis.aggregate_rankings(rows)
     assert len(ranked["f1"]) == 2
     assert {item["environment"][0] for item in ranked["f1"]} == {"CPU", "CUDA"}
+
+
+def test_observation_rankings_are_context_local():
+    rows = [
+        row(model="A", f1=0.8, Hardware="CPU"),
+        row(model="B", f1=0.9, Hardware="CPU"),
+        row(model="C", f1=0.99, Hardware="CUDA"),
+        row(2, model="D", f1=1, Hardware="CPU"),
+    ]
+    ranked = analysis.rankings(rows)["f1"]
+    assert [item["rank"] for item in ranked] == [1, 2, 1, 1]
+    assert len({str(item["rank_scope"]) for item in ranked}) == 3
+
+
+def test_triple_rejects_conflict_between_positive_ratios():
+    rows = [row(), row(ratio=0.25, Hardware="CPU"), row(ratio=0.5, Hardware="CUDA")]
+    levels = ("Original", "Augmented 0.25", "Augmented 0.5")
+    assert analysis.ratio_triples(rows, levels) == []
+    assert analysis.ratio_triple_audit(rows, levels)[0]["reason"] == "confounded"
+
+
+def test_ratio_levels_preserve_persisted_decimal_identity():
+    baseline = row()
+    candidate = row(ratio=0.25)
+    distinct = row(ratio=0.25)
+    identity = json.loads(distinct["cache_identity"])
+    identity[3] = "0.25000000000000001"
+    distinct["cache_identity"] = json.dumps(identity)
+    assert analysis.level(candidate, "Augmentation") == "Augmented 0.25"
+    assert analysis.level(distinct, "Augmentation") == "Augmented 0.25000000000000001"
+    pairs = analysis.analyze_pairs([baseline, candidate, distinct], "Augmentation", "Original", "Augmented 0.25")
+    assert len(pairs["pairs"]) == 1

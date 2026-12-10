@@ -6,6 +6,7 @@ These are descriptive observational contrasts, never causal estimates.
 
 from collections import defaultdict
 from itertools import product
+import json
 from statistics import mean, median, stdev
 from typing import Any, cast
 
@@ -31,7 +32,13 @@ def _identity(row: dict) -> str:
 
 
 def _level(row: dict, dimension: str) -> str:
+    if dimension == "Augmentation":
+        identity = json.loads(row["cache_identity"])
+        return "Original" if identity[2] == stats.ORIGINAL else f"Augmented {identity[3]}"
     return stats.level(row, dimension)
+
+
+level = _level
 
 
 def _quality(left: dict, right: dict, dimension: str) -> tuple[str, list[str]]:
@@ -146,13 +153,23 @@ def rankings(rows: list[dict], weight: float = 0.5) -> dict[str, list[dict]]:
     """Three independent observation leaderboards within a user-selected cohort."""
     if not 0 <= weight <= 1:
         raise ValueError("Weight must be between zero and one")
-    scored = []
+    cohorts: dict[tuple, list[dict]] = defaultdict(list)
     for row in rows:
-        if stats.context(row) is None:
+        context = stats.context(row)
+        if context is None:
             continue
         f1, accuracy = stats.metric_value(row, F1), stats.metric_value(row, ACCURACY)
-        scored.append(
-            {**row, "combined_score": None if f1 is None or accuracy is None else weight * f1 + (1 - weight) * accuracy}
+        environment = tuple(
+            stats.text(row.get(name))
+            for name in ("Hardware", "device", "split_identity", "test_identity", "software_revision")
+        )
+        scope = (context, environment, row["experiment_run"])
+        cohorts[scope].append(
+            {
+                **row,
+                "combined_score": None if f1 is None or accuracy is None else weight * f1 + (1 - weight) * accuracy,
+                "rank_scope": scope,
+            }
         )
 
     def ranked(metric: str, secondary: tuple[str, ...]) -> list[dict]:
@@ -163,17 +180,20 @@ def rankings(rows: list[dict], weight: float = 0.5) -> dict[str, list[dict]]:
                 result = stats.metric_value(row, name)
             return -result if result is not None else float("inf")
 
-        eligible = [row for row in scored if value(row, metric) != float("inf")]
-        eligible.sort(key=lambda row: (value(row, metric), *(value(row, m) for m in secondary), _identity(row)))
-        previous = None
-        rank = 0
-        for position, row in enumerate(eligible, 1):
-            score = value(row, metric)
-            if score != previous:
-                rank = position
-            row = eligible[position - 1] = {**row, "rank": rank}
-            previous = score
-        return eligible
+        result = []
+        for scope in sorted(cohorts, key=str):
+            eligible = [row for row in cohorts[scope] if value(row, metric) != float("inf")]
+            eligible.sort(key=lambda row: (value(row, metric), *(value(row, m) for m in secondary), _identity(row)))
+            previous = None
+            rank = 0
+            for position, row in enumerate(eligible, 1):
+                score = value(row, metric)
+                if score != previous:
+                    rank = position
+                eligible[position - 1] = {**row, "rank": rank}
+                previous = score
+            result.extend(eligible)
+        return result
 
     return {
         "f1": ranked(F1, (ACCURACY,)),
@@ -196,16 +216,15 @@ def ratio_triples(rows: list[dict], ratios: tuple[str, str, str]) -> list[dict]:
         if not all(len(levels[level]) == 1 for level in ratios):
             continue
         a, b, c = (levels[level][0] for level in ratios)
-        quality1, evidence1 = _quality(a, b, "Augmentation")
-        quality2, evidence2 = _quality(a, c, "Augmentation")
-        if "confounded" in {quality1, quality2}:
+        checks = [_quality(left, right, "Augmentation") for left, right in ((a, b), (a, c), (b, c))]
+        if any(quality == "confounded" for quality, _ in checks):
             continue
         record = {
             "experiment_run": a["experiment_run"],
             "levels": ratios,
             "identities": tuple(_identity(row) for row in (a, b, c)),
-            "quality": "historical" if "historical" in {quality1, quality2} else "strict",
-            "missing_evidence": sorted(set(evidence1 + evidence2)),
+            "quality": "historical" if any(quality == "historical" for quality, _ in checks) else "strict",
+            "missing_evidence": sorted(set(field for _, fields in checks for field in fields)),
         }
         for metric in (F1, ACCURACY):
             values = [stats.metric_value(row, metric) for row in (a, b, c)]
@@ -248,8 +267,9 @@ def ratio_triple_audit(rows: list[dict], ratios: tuple[str, str, str]) -> list[d
             )
             continue
         a, b, c = (levels[level][0] for level in ratios)
-        differences = sorted(set(_quality(a, b, "Augmentation")[1] + _quality(a, c, "Augmentation")[1]))
-        if "confounded" in {_quality(a, b, "Augmentation")[0], _quality(a, c, "Augmentation")[0]}:
+        checks = [_quality(left, right, "Augmentation") for left, right in ((a, b), (a, c), (b, c))]
+        differences = sorted(set(field for _, fields in checks for field in fields))
+        if any(quality == "confounded" for quality, _ in checks):
             audit.append({"context": str(key), "reason": "confounded", "evidence_fields": differences})
     return audit
 
