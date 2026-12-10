@@ -177,7 +177,11 @@ def _pca_recovery_identity(
         "cv_folds": CROSS_N_FOLDS,
         "cpu_processes": CPU_PROCESSES,
         "n_jobs": N_JOBS,
-        "supervisor": (os.getppid(), psutil.Process(os.getppid()).create_time()),
+        "supervisor": (
+            ("boot-v1", os.environ["DDOS_DETECTOR_BOOT_RUN_ID"])
+            if os.environ.get("DDOS_DETECTOR_BOOT_RUN_ID")
+            else (os.getppid(), psutil.Process(os.getppid()).create_time())
+        ),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
@@ -2648,8 +2652,11 @@ def run_pca_analysis(
             PCA_RECOVERY_CSV_PATH = csv_path
             PCA_RECOVERY_INPUT_SHA = input_digest
             PCA_RECOVERY_INPUT_STAT = (before_stat.st_size, before_stat.st_mtime_ns, before_stat.st_ctime_ns)
-            start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
-            PCA_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{PCA_RECOVERY_IDENTITY[:16]}"
+            if os.environ.get("DDOS_DETECTOR_BOOT_RUN_ID"):
+                PCA_RECOVERY_RUN_TAG = f"boot-{PCA_RECOVERY_IDENTITY[:20]}"
+            else:
+                start = datetime.datetime.fromtimestamp(psutil.Process(os.getppid()).create_time())
+                PCA_RECOVERY_RUN_TAG = f"{start:%Y-%m-%d_%H_%M_%S}.{PCA_RECOVERY_IDENTITY[:16]}"
             _pca_prepare_run_file()
             if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0:
                 for n_components in requested_components:
