@@ -46,7 +46,12 @@ def _metric_label(metric):
 
 def _paired_chart(pairs, metric, dimension, baseline, rows, evidence):
     """Render one requested view from exact paired observations."""
-    choices = ["Sorted paired delta", "Baseline vs candidate", "Paired delta distribution"]
+    choices = [
+        "Sorted paired delta",
+        "Baseline vs candidate",
+        "Paired delta distribution",
+        "Classifier by feature heatmap",
+    ]
     if dimension == "Augmentation" and baseline == "Original":
         choices.append("Augmentation dose response")
     chart_type = st.selectbox("Paired chart", choices, key="method-chart-type")
@@ -98,6 +103,32 @@ def _paired_chart(pairs, metric, dimension, baseline, rows, evidence):
             "Each point averages only observed same-run pairs at that ratio. Pair populations and n may differ;"
             " no values are interpolated at unobserved ratios."
         )
+    elif chart_type == "Classifier by feature heatmap":
+        if not {"classifier", "feature_set"}.issubset(frame.columns):
+            st.info("Classifier and feature labels are unavailable for a heatmap.")
+            return
+        cells = frame.groupby(["classifier", "feature_set"], dropna=False)[delta].agg(["mean", "size"]).reset_index()
+        values = cells.pivot(index="classifier", columns="feature_set", values="mean")
+        counts = cells.pivot(index="classifier", columns="feature_set", values="size").reindex_like(values)
+        figure = px.imshow(
+            values,
+            aspect="auto",
+            color_continuous_scale="RdBu",
+            color_continuous_midpoint=0,
+            labels={"color": f"Mean paired Δ {label}"},
+        )
+        figure.update_traces(
+            customdata=counts.to_numpy(),
+            hovertemplate=(
+                "Classifier: %{y}<br>Feature set: %{x}<br>Mean paired Δ: %{z}<br>Pairs: %{customdata}<extra></extra>"
+            ),
+        )
+        st.caption(
+            "Cells average complete eligible pairs equally; the hover shows pair count. Blank cells have no "
+            "eligible pairs and are distinct from a zero delta."
+        )
+        with st.expander("Heatmap cell counts and values"):
+            interactive_table(cells, key="method-heatmap-cells", scope="Observed matched pairs per cell")
     else:
         display = frame.head(500)
         if chart_type == "Sorted paired delta":
