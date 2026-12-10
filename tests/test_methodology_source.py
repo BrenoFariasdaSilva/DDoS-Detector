@@ -11,14 +11,14 @@ from Dashboards.research.methodology_source import load_source, source_options
 from Dashboards.research import methodology_source
 
 
-def _cache(path: Path, *, run=1, score="0.8"):
+def _cache(path: Path, *, run=1, score="0.8", attack="[]"):
     row = dict(
         dataset="test",
         execution_mode="separate_files",
         data_source="Original",
         experiment_mode="original_only",
         augmentation_ratio="0.0",
-        attack_types_combined="[]",
+        attack_types_combined=attack,
         feature_set="Full Features",
         model_name="RF",
         hyperparameter_mode="Default Hyperparameters",
@@ -107,4 +107,13 @@ def test_concurrent_family_replacement_is_rejected(tmp_path, monkeypatch):
 
     monkeypatch.setattr(methodology_source, "read_bytes", concurrent_read)
     with pytest.raises(ArtifactError, match="changed during reading"):
+        load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
+
+
+def test_missing_attack_scope_is_not_invented(tmp_path):
+    cache = tmp_path / "Stacking" / "Cache_Results"
+    cache.mkdir(parents=True)
+    path = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
+    _cache(path, attack="")
+    with pytest.raises(ArtifactError, match="lacks attack scope"):
         load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")

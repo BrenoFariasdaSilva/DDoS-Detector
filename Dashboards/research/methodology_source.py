@@ -67,13 +67,12 @@ def _identity(row):
     except ValueError as exc:
         raise ArtifactError("Invalid augmentation ratio") from exc
     attacks = row.get("attack_types_combined", "")
-    if attacks:
-        decoded = json.loads(attacks)
-        if not isinstance(decoded, list):
-            raise ArtifactError("Invalid attack scope")
-        attack_key = json.dumps(sorted(map(str, decoded))) if decoded else "None"
-    else:
-        attack_key = "None"
+    if not attacks:
+        raise ArtifactError("Cache row lacks attack scope metadata")
+    decoded = json.loads(attacks)
+    if not isinstance(decoded, list):
+        raise ArtifactError("Invalid attack scope")
+    attack_key = json.dumps(sorted(map(str, decoded))) if decoded else "None"
     return [
         row["execution_mode"],
         row["data_source"],
