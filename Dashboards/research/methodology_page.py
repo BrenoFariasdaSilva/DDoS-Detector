@@ -197,7 +197,7 @@ def methodology_page(root: Path, artifacts) -> None:
     st.caption("Observed results only. Matched configuration differences are descriptive, not causal estimates.")
     if st.button("Reset methodology controls", key="method-reset"):
         for name in list(st.session_state):
-            if name.startswith("method-") and name != "method-reset":
+            if isinstance(name, str) and name.startswith("method-") and name != "method-reset":
                 del st.session_state[name]
         st.rerun()
     options = source_options(artifacts)
