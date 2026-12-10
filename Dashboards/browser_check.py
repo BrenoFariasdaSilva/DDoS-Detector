@@ -123,6 +123,8 @@ def main():
                             raise AssertionError(f"Application error on {name}")
                         if name == "Overview":
                             page.locator(".js-plotly-plot").first.wait_for(timeout=30000)
+                        if name == "Methodology Comparison" and args.results_root:
+                            page.get_by_text("Selected cohort:", exact=False).wait_for(timeout=30000)
                         for appearance, color in (("Light", "#F5F9FE"), ("Dark", "#0B121C")):
                             page.get_by_test_id("stSidebar").get_by_text(appearance, exact=True).click()
                             page.wait_for_function(

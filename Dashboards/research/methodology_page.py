@@ -1,8 +1,5 @@
 """Read-only methodology comparisons over one explicitly selected result source."""
 
-import io
-import json
-import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -11,10 +8,14 @@ import streamlit as st
 
 from Dashboards.analytics import export_csv
 from Dashboards.research import methodology_analysis as analysis
+from Dashboards.research.methodology_export import four_table_zip
 from Dashboards.research.methodology_source import load_source, source_options
+from Dashboards.research.exports import figure_bytes
 from Dashboards.table_view import interactive_table
 from Dashboards.theme import plotly_chart
-from utils.stacking.statistics_analysis import METRICS, level
+from utils.stacking.statistics_analysis import DIRECTIONS, METRICS
+
+level = analysis.level
 
 
 def _frame(rows):
@@ -25,28 +26,127 @@ def _csv(frame):
     return export_csv(frame.columns, frame.itertuples(index=False, name=None))
 
 
-def _four_table_zip(tables, source, scope, weight):
-    """Export complete analytical tables in memory, with reproducibility metadata."""
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name, frame in tables.items():
-            archive.writestr(f"{name}.csv", _csv(frame))
-        archive.writestr(
-            "manifest.json",
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "source": source,
-                    "scope": scope,
-                    "combined_f1_weight": weight,
-                    "delta_orientation": "candidate minus baseline",
-                    "rows": {name: len(frame) for name, frame in tables.items()},
-                },
-                indent=2,
-                allow_nan=False,
-            ),
+def _metric_label(metric):
+    name = metric.replace("_", " ").title()
+    unit = "seconds" if metric.endswith("_s") else "fraction (0–1)"
+    return f"{name} ({unit}; {DIRECTIONS[metric]} is better)"
+
+
+def _paired_chart(pairs, metric, dimension, baseline, rows, evidence):
+    """Render one requested view from exact paired observations."""
+    choices = ["Sorted paired delta", "Baseline vs candidate", "Paired delta distribution"]
+    if dimension == "Augmentation" and baseline == "Original":
+        choices.append("Augmentation dose response")
+    chart_type = st.selectbox("Paired chart", choices, key="method-chart-type")
+    source_pairs = pairs
+    if chart_type == "Augmentation dose response":
+        source_pairs = []
+        ratios = sorted(
+            {level(row, "Augmentation") for row in rows if level(row, "Augmentation") != "Original"},
+            key=lambda item: float(item.removeprefix("Augmented ")),
         )
-    return output.getvalue()
+        for ratio in ratios:
+            try:
+                found = analysis.analyze_pairs(rows, "Augmentation", "Original", ratio)["pairs"]
+            except ValueError as error:
+                st.warning(f"Dose response requires a narrower cohort: {error}")
+                return
+            if evidence == "Strict only":
+                found = [pair for pair in found if pair["quality"] == "strict"]
+            elif evidence == "Strict and historical":
+                found = [pair for pair in found if pair["quality"] != "confounded"]
+            source_pairs.extend(found)
+    frame = _frame(source_pairs)
+    delta = f"delta_{metric}"
+    before, after = f"baseline_{metric}", f"candidate_{metric}"
+    if frame.empty or delta not in frame:
+        st.info("No metric-valid matched pairs for this chart.")
+        return
+    frame = frame.dropna(subset=[delta]).copy()
+    if frame.empty:
+        st.info("The matched pairs have no valid values for this metric.")
+        return
+    frame = frame.sort_values(["baseline_identity", "candidate_identity"], kind="stable")
+    label = _metric_label(metric)
+    if chart_type == "Augmentation dose response":
+        frame["ratio"] = frame["candidate"].str.removeprefix("Augmented ").astype(float)
+        grouped = frame.groupby("ratio", as_index=False).agg(delta=(delta, "mean"), n=(delta, "size"))
+        figure = px.scatter(
+            grouped,
+            x="ratio",
+            y="delta",
+            hover_data=["n"],
+            labels={
+                "ratio": "Augmentation ratio (fraction of real training count)",
+                "delta": f"Mean paired Δ {label}",
+                "n": "Eligible pairs",
+            },
+        )
+        st.caption(
+            "Each point averages only observed same-run pairs at that ratio. Pair populations and n may differ;"
+            " no values are interpolated at unobserved ratios."
+        )
+    else:
+        display = frame.head(500)
+        if chart_type == "Sorted paired delta":
+            display = display.sort_values(delta)
+            display["pair"] = range(1, len(display) + 1)
+            figure = px.bar(
+                display,
+                x="pair",
+                y=delta,
+                color="quality",
+                hover_data=["baseline_identity", "candidate_identity", "experiment_run"],
+                labels={
+                    "pair": "Observed pair, sorted by delta",
+                    delta: f"Candidate − baseline {label}",
+                    "quality": "Evidence",
+                },
+            )
+        elif chart_type == "Baseline vs candidate":
+            figure = px.scatter(
+                display,
+                x=before,
+                y=after,
+                color="quality",
+                hover_data=["baseline_identity", "candidate_identity", "experiment_run"],
+                labels={before: f"Baseline {label}", after: f"Candidate {label}", "quality": "Evidence"},
+            )
+            extent = [
+                min(display[before].min(), display[after].min()),
+                max(display[before].max(), display[after].max()),
+            ]
+            figure.add_shape(
+                type="line",
+                x0=extent[0],
+                y0=extent[0],
+                x1=extent[1],
+                y1=extent[1],
+                line={"dash": "dash", "color": "gray"},
+            )
+        else:
+            figure = px.box(
+                display,
+                y=delta,
+                points="all",
+                color="quality",
+                labels={delta: f"Candidate − baseline {label}", "quality": "Evidence"},
+            )
+        if len(frame) > 500:
+            st.caption(
+                f"Chart shows the first 500 of {len(frame):,} deterministic pairs. Table and CSV contain all pairs."
+            )
+    plotly_chart(figure, width="stretch", key="method-paired-chart")
+    with st.expander("Publication figure export"):
+        format_name = st.selectbox("Figure format", ("png", "svg", "pdf"), key="method-figure-format")
+        if st.button("Prepare figure", key="method-prepare-figure"):
+            try:
+                rendered = figure_bytes(figure, format_name)
+            except (ValueError, RuntimeError, OSError, ImportError) as error:
+                st.warning(f"Static figure unavailable: {error}")
+            else:
+                st.download_button("Download figure", rendered, f"methodology-pairs.{format_name}",
+                                   on_click="ignore")
 
 
 def methodology_page(root: Path, artifacts) -> None:
@@ -75,19 +175,20 @@ def methodology_page(root: Path, artifacts) -> None:
         st.info("Select at least one run.")
         return
     rows = [row for row in rows if row["experiment_run"] in selected_runs]
-    for field, label in (
-        ("execution_mode", "Execution mode"),
-        ("cv_method", "Evaluation protocol"),
-        ("classifier_type", "Classifier type"),
-        ("model_name", "Model"),
-        ("feature_set", "Feature selection"),
-        ("hyperparameter_mode", "Hyperparameters"),
-    ):
-        values = sorted({str(row.get(field)) for row in rows if row.get(field) not in (None, "")})
-        if len(values) > 1:
-            default = values[:1] if field in {"execution_mode", "cv_method"} else values
-            chosen = st.multiselect(label, values, default=default, key=f"method-filter:{choice[1]}:{field}")
-            rows = [row for row in rows if str(row.get(field)) in chosen]
+    with st.expander("Cohort filters · evaluation, classifier, features, optimization", expanded=False):
+        for field, label in (
+            ("execution_mode", "Execution mode"),
+            ("cv_method", "Evaluation protocol"),
+            ("classifier_type", "Classifier type"),
+            ("model_name", "Model"),
+            ("feature_set", "Feature selection"),
+            ("hyperparameter_mode", "Hyperparameters"),
+        ):
+            values = sorted({str(row.get(field)) for row in rows if row.get(field) not in (None, "")})
+            if len(values) > 1:
+                default = values[:1] if field in {"execution_mode", "cv_method"} else values
+                chosen = st.multiselect(label, values, default=default, key=f"method-filter:{choice[1]}:{field}")
+                rows = [row for row in rows if str(row.get(field)) in chosen]
     st.caption(
         f"Selected cohort: {len(rows):,} observations across {len(set(row['experiment_run'] for row in rows))} runs"
     )
@@ -98,7 +199,7 @@ def methodology_page(root: Path, artifacts) -> None:
     if not metrics:
         st.warning("No supported metric columns in these observations.")
         return
-    metric = st.selectbox("Metric", metrics, key="method-metric")
+    metric = st.selectbox("Metric", metrics, format_func=_metric_label, key="method-metric")
     dimension = st.selectbox(
         "Contrast factor",
         ("Augmentation", "Hyperparameters", "Feature_Selection", "Classifiers"),
@@ -150,12 +251,12 @@ def methodology_page(root: Path, artifacts) -> None:
     }
     with st.expander("Download complete four-table analysis"):
         if st.button("Prepare four tables", key="method-prepare-tables"):
-            st.download_button(
-                "Download four tables (ZIP)",
-                _four_table_zip(
+            try:
+                bundle = four_table_zip(
                     tables,
-                    choice[1],
-                    {
+                    source=choice[1],
+                    source_kind=choice[2],
+                    scope={
                         "runs": selected_runs,
                         "dimension": dimension,
                         "baseline": baseline,
@@ -163,12 +264,19 @@ def methodology_page(root: Path, artifacts) -> None:
                         "metric": metric,
                         "evidence": evidence,
                     },
-                    weight,
-                ),
-                "methodology-comparison.zip",
-                "application/zip",
-                on_click="ignore",
-            )
+                    weight=weight,
+                    verification="verified_manifest" if choice[2] == "export" else "stable_cache_snapshot",
+                )
+            except ValueError as error:
+                st.warning(str(error))
+            else:
+                st.download_button(
+                    "Download four tables (ZIP)",
+                    bundle,
+                    "methodology-comparison.zip",
+                    "application/zip",
+                    on_click="ignore",
+                )
     st.metric("Displayed matched pairs", len(pairs))
     summary = analysis.paired_summary(pairs, metric)
     st.caption(
@@ -204,18 +312,8 @@ def methodology_page(root: Path, artifacts) -> None:
             return
         interactive_table(frame, key=f"method:{key}:{choice[1]}", scope=f"{len(frame):,} complete analytical rows")
         st.download_button("Download complete table (CSV)", _csv(frame), f"{key}.csv", "text/csv")
-        delta = f"delta_{metric}"
-        if key == "matched_comparison" and delta in frame and "candidate" in frame:
-            chart = frame.dropna(subset=[delta]).copy()
-            if not chart.empty:
-                chart["contrast"] = chart["candidate"].astype(str)
-                plotly_chart(
-                    px.bar(chart.head(500), x="contrast", y=delta, title="Paired change (candidate − baseline)"),
-                    width="stretch",
-                    key="method-paired-chart",
-                )
-                if len(chart) > 500:
-                    st.caption(f"Chart displays 500 of {len(chart):,} pairs; table and export are complete.")
+        if key == "matched_comparison":
+            _paired_chart(pairs, metric, dimension, baseline, rows, evidence)
     elif view == "Augmentation triples":
         ratios = sorted(
             {level(row, "Augmentation") for row in rows if level(row, "Augmentation")},
