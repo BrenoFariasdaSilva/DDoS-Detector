@@ -76,6 +76,11 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
       - [Windows](#windows-2)
     - [Dependencies/Requirements](#dependenciesrequirements)
   - [Usage](#usage)
+    - [Automatic OOM recovery](#automatic-oom-recovery)
+    - [Automatic recovery after Linux reboot](#automatic-recovery-after-linux-reboot)
+      - [Recovery management](#recovery-management)
+      - [Server setup and verification](#server-setup-and-verification)
+      - [Disposable proof of unattended boot](#disposable-proof-of-unattended-boot)
     - [Runtime controls and provenance](#runtime-controls-and-provenance)
     - [Completed model retention](#completed-model-retention)
   - [Results](#results)
@@ -557,6 +562,263 @@ Recovery replays the same script, arguments, working directory, and configuratio
 Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combination`, `--only-combination`, and `--disable-explainability`.
 
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
+
+### Automatic recovery after Linux reboot
+
+On supported Linux hosts, **effective OOM restart automatically requests boot recovery**. A normal
+`python script.py` launch provisions or verifies a user-owned backend and durably enrolls the logical run
+before computational work. No additional recovery flag, installation command or interactive prompt is required.
+`python -m script` and the existing Make targets use the same entry-point hooks. Help/version, imports,
+worker subprocesses, dry runs, dashboards and Stacking maintenance commands do not install or enroll anything.
+Experiments started before enrollment are not adopted retrospectively.
+
+OOM policy uses the existing shared resolver: CLI overrides script settings, which override shared settings and
+framework defaults; Stacking's legacy OOM controls remain recognized. Enrollment follows the requested effective
+policy even where native OOM handling cannot catch a particular failure. In particular, sequential Stacking is
+eligible despite the coordinator OOM supervision gap. Standalone boot recovery leaves OOM restart disabled.
+
+| Effective OOM restart | `--boot-recovery` / configured policy | Boot behavior | OOM behavior |
+| --- | --- | --- | --- |
+| Enabled by default, configuration or CLI | Unspecified / `auto` | Automatically provision and enroll | Enabled |
+| Enabled | `enabled` | Same backend and logical run | Enabled |
+| Enabled | `disabled` | Reject the conflicting settings before launch | Launch rejected |
+| Disabled | Unspecified / `auto` | No enrollment or provisioning solely for this run | Disabled |
+| Disabled | `enabled` | Automatically provision and enroll this standalone run | Disabled |
+| Disabled | `disabled` | No enrollment | Disabled |
+
+An existing configuration without the new namespace follows this matrix. Optional operational settings are:
+
+```yaml
+execution:
+  boot_recovery:
+    policy: auto
+    backend: auto
+    max_attempts: 3
+    readiness_attempts: 12
+    retry_seconds: 30
+    max_concurrent: 1
+```
+
+A script's `<script>.boot_recovery` mapping overrides shared values; `--boot-recovery auto|enabled|disabled`
+overrides the policy. Extra Trees uses the `extra_trees` configuration section. Positive integer limits are
+bounded to 1–100; the retry interval is 1–3600 seconds. Boot launch attempts and readiness failures are persisted
+separately from the native OOM attempt budget. Ordinary configuration/scientific failures are terminal, and
+blocked or exhausted jobs require deliberate remediation and a selected retry. Manager restarts and subsequent
+boots do not reset these budgets.
+
+`auto` prefers a usable `systemd --user` manager with verified lingering. Installation may attempt
+`loginctl --no-ask-password enable-linger` for the current account, without sudo; lingering allows that account's
+user manager to run without a login and can keep its other enabled user services active after logout.
+If this backend is unavailable, verified user cron is the fallback. Only one backend is managed per
+host/account/checkout scope. Systemd installs an enabled `ddos-recovery-*.service` under the user's systemd
+configuration directory, attached to `default.target`. Cron installs a uniquely marked personal `@reboot` entry
+and preserves unrelated entries. Installation enables future boot dispatch; it does not start registered work.
+Both backends invoke a private, host-guarded bootstrap with absolute interpreter and checkout paths and a minimal
+environment. Neither depends on an SSH session, shell profile, graphical login or external monitoring computer.
+
+Backend setup is idempotent and serialized. An intentional maintenance pause or uninstall persists across
+ordinary launches and boots; automatic setup never clears it. OOM-disabled launches also leave previously
+installed protection and other enrolled runs alone. A denied lingering request, unusable user manager, forbidden
+crontab, unsupported platform or unsafe context produces a prominent `[BOOT RECOVERY]` diagnostic. Requested
+protection, installed/enabled integration and actual operational status are separate values. A safe original
+experiment can continue with a truthful blocked status; conflicting artifact ownership fails closed.
+On macOS and Windows, boot provisioning is unavailable and normal experiment/OOM behavior remains applicable.
+
+Recovery state is private: owned directories use mode 0700 and records/logs use 0600. The default scope is
+`${XDG_STATE_HOME:-$HOME/.local/state}/ddos-detector/<machine-identity>/<installation-scope>`.
+Supported storage must provide local persistent filesystem locking, atomic rename and fsync; network/shared
+state storage and volatile filesystems are rejected. Output ownership is also checked against supported local
+persistent storage. Host/account guards prevent a shared home from dispatching another host's jobs, and checkout
+identity prevents recovery from an unintended clone. A binding in the account's canonical home under
+`.config/ddos-detector/hosts` prevents changing `HOME`, `XDG_STATE_HOME` or `--state` from hiding unfinished
+ownership records. Restore the original state location after a mismatch; automatic state-root migration is not
+supported. Keep the registry and history when repairing infrastructure.
+
+The state machine is `registered → running`, followed by `completed`, `failed`, `cancelled` or `interrupted`.
+A verified later kernel boot can move eligible acknowledged work through `deferred → starting → running`;
+failed compatibility checks yield `blocked`, and depleted boot attempts yield `exhausted`. A record without an
+acknowledged start is never assumed to have been running at shutdown. Per-run locks, inherited ownership
+handshakes and output claims prevent duplicate live writers across normal launches, controllers and OOM handoffs.
+Each child registers its PID, kernel start identity, process group and boot before scientific imports. Closing an
+owner rejects late handshakes and cleans verified descendant groups even if the OOM supervisor was killed.
+Unverifiable survivors retain an output/admission barrier; a read-only liveness check releases that barrier only
+after the groups are gone, without reviving a terminal run or signalling a reused PID.
+Records are atomically replaced and fsynced. A completed native unit is reused only with validated native
+completion evidence; a crash between final artifact publication and registry completion may replay the outer
+entry point and validate/reuse those units rather than infer success from an output directory.
+
+The controller admits one recovered workload by default, with deterministic registry ordering and continued
+admission of deferred work while its daemon remains available. `max_concurrent` raises the controller's admission
+capacity; pending/live recovered runs use the most restrictive enrolled limit. Surviving inherited claims still
+occupy slots after a controller restart. Scientific arguments and native worker configuration are preserved. Overlapping
+output claims are rejected regardless of this capacity. Readiness checks cover the original working directory,
+interpreter, input storage and enrolled CUDA runtime/device identities. Missing resources defer within bounded
+limits; changing devices, falling back from CUDA to CPU or changing scientific inputs is forbidden.
+
+Exact argv, working directory, interpreter, source/configuration digests, installed dependency versions and
+scientific input manifests are checked before replay. Directory manifests detect newly discovered source files;
+selector/HPO metadata and lookup candidates are included where applicable. The original configuration is not
+silently replaced by a newly edited YAML file: an edit blocks replay. No automatic checkout, dependency upgrade,
+artifact migration or relaxed deserialization occurs. The registry stores allowlisted nonsecret environment
+values and hashes private `.env` providers, without copying credentials. Transient Telegram credentials are not
+persisted; optional recovery notifications rely on existing private providers and never gate local training.
+Manual changes inside site-packages without a version change are outside the installed-version comparison.
+
+Recovery granularity remains native; it cannot continue an arbitrary machine instruction:
+
+| Entry point / Make target | Reused progress after compatible replay | Unfinished work |
+| --- | --- | --- |
+| `stacking.py` / `stacking`, `stacking-full` | Validated model/feature/hyperparameter/data-source/ratio/run cache units, in sequential and persistent-worker modes | Rerun an unfinished estimator/unit; preserve existing OOM skip handoffs |
+| `main.py` / `main` | Completed model metric/report bundles | Rerun an unfinished model and regenerate deterministic summaries |
+| `wgangp.py` / `wgangp` | Paired saved training checkpoints, optimizer/scaler/RNG state; journaled accepted generation blocks | Repeat an unfinished epoch or uncommitted quality work |
+| `genetic_algorithm.py` / `genetic_algorithm` | Saved generations/runs, fitness cache and Python/NumPy RNG state | Repeat work after the last durable generation |
+| `hyperparameters_optimization.py` / `hyperparameters_optimization` | Validated trials/folds and result upserts | Rerun an unfinished fold/trial |
+| `dataset_converter.py` / `dataset_converter` | Validated prepared input and completed atomic format outputs | Repeat an unfinished conversion; in-place conversion is blocked |
+| `dataset_descriptor.py` / `dataset_descriptor` | Validated complete report/image bundles | Repeat an unfinished report |
+| `extratrees.py` / `extratrees` | Validated completed selection CSV | Repeat an unfinished selection |
+| `pca.py` / `pca` | Completed component checkpoints and fitted estimator objects | Repeat an unfinished component; enrolled ownership/tags remain stable across boots |
+| `rfe.py` / `rfe` | Completed fold records and verified fitted model bundle | Repeat an unfinished fold; enrolled ownership/tags remain stable across boots |
+
+Replay is blocked for destructive or nonresumable settings such as GA `--no-resume`, WGAN `--from_scratch`,
+forced generation or disabled generation journaling, in-place conversion and Stacking cached-rerun allocation.
+Explicit CLI settings are retained and rejected as unsafe rather than silently removed. Source hashes and native
+serialization identities remain strict; pre-enrollment interrupted PCA/RFE supervisor namespaces are not migrated.
+A native checkpoint with missing/incompatible integrity evidence is not certified as reusable progress.
+
+`SIGINT`/Ctrl-C records cancellation; use the management cancellation command for durable exclusion.
+An ambiguous `SIGTERM` (including exit 143), owner disappearance or controller stop preserves interruption and
+requires a later boot for replay. An observed child `SIGKILL` without a native OOM handoff is a failed run; a missing
+owner alone remains ambiguous. This protects orderly shutdown from being misclassified as deliberate cancellation, while a service
+restart in the same boot does not restart dead work automatically. External process kills cannot always reveal
+operator intent. Cancelling through management persists intent before any optional verified signal. Pausing or
+uninstalling recovery does not terminate an already running experiment.
+
+#### Recovery management
+
+These Make targets call the same tested CLI, forward `ARGS`, propagate failures and do not install dependencies
+or start training as a side effect of diagnostics:
+
+```bash
+make boot-recovery-status
+make boot-recovery-logs
+make boot-recovery-test
+make boot-recovery-install                         # Optional proactive setup; normal eligible launch does this
+make boot-recovery-disable                         # Persist maintenance pause; keep history and active work
+make boot-recovery-enable                          # Explicitly clear maintenance and verify/setup backend
+make boot-recovery-uninstall                       # Remove only managed integration; persist administrative opt-out
+make boot-recovery-resume ARGS="--dry-run"          # Inspect registered state; no workload starts
+make boot-recovery-resume ARGS="--run-id RUN_ID"    # Guarded eligible recovery after a verified later boot
+make boot-recovery-resume ARGS="--run-id RUN_ID --retry"  # Reset selected retry budgets after remediation
+make boot-recovery-cancel ARGS="--run-id RUN_ID"    # Durable exclusion; leave current process running
+make boot-recovery-cancel ARGS="--run-id RUN_ID --terminate"  # Also request verified owned-process cancellation
+```
+
+Replace `RUN_ID` with the registered 32-character hexadecimal ID shown by status. A cancelled, completed or failed
+run cannot be resurrected with enable/resume/retry. `--retry` is restricted to a selected blocked, exhausted or
+deferred run, cannot accompany `--dry-run`, and still enforces boot, ownership and compatibility checks.
+`--backend systemd|cron|auto` is available on install/enable; switching an existing integration requires deliberate
+uninstall followed by enable with the selected backend. Uninstall preserves history, unrelated units/crontab
+entries and lingering itself. Cron has no atomic compare-and-swap interface: concurrent edits are checked by
+rereading, but a final replacement race remains an operating-system interface limitation.
+
+The direct equivalents are `python -m utils.boot_recovery ACTION` with the same options; use the exact experiment
+interpreter, or `make PYTHON="/absolute/path/to/python" boot-recovery-status`. Status is JSON and reports original
+OOM/boot policy, maintenance, backend, kernel boot identity and per-run states/reasons/attempt history.
+`boot_execution_proven: false` / `boot_proven: false` deliberately remain false until an independent actual boot
+exercise establishes the deployment: a configured unit, mocked boot ID, active cron daemon or successful registry
+diagnostic does not prove unattended boot execution. The CLI does not automatically certify such external proof.
+Recovery logs rotate in private state storage; `boot-recovery-logs` reads their bounded tails. Systemd also records
+service output in the user journal. Use `systemctl --user list-unit-files 'ddos-recovery-*.service'` to identify the
+owned unit and `journalctl --user -u UNIT_NAME` for its journal, checking the matching installation first.
+
+#### Server setup and verification
+
+The previously checked accounts on `delta` (`brenofarias`) and `ai-core-04` (`a2300516`) had lingering enabled and
+an active cron daemon. Those observations are historical capability checks, not deployment or reboot evidence.
+No production server was changed or rebooted during local implementation. Revalidate each account independently.
+After safely updating an idle checkout, activate that server's existing experiment environment and open its actual
+repository directory; do not guess another server's path or interpreter.
+
+On **delta**, in the existing checkout under the `brenofarias` account:
+
+```bash
+test "$(id -un)" = brenofarias
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+experiment_python="$(python3 -c 'import sys; print(sys.executable)')"
+printf 'Repository: %s\nInterpreter: %s\n' "$repo_root" "$experiment_python"
+"$experiment_python" --version
+loginctl show-user "$(id -u)" --property=Linger
+systemctl --user show-environment >/dev/null
+systemctl is-active cron
+"$experiment_python" -m utils.boot_recovery status
+"$experiment_python" stacking.py --auto-restart-on-oom
+```
+
+On **ai-core-04**, in that account's existing checkout and activated experiment environment:
+
+```bash
+test "$(id -un)" = a2300516
+repo_root="$(git rev-parse --show-toplevel)"
+cd "$repo_root"
+experiment_python="$(python3 -c 'import sys; print(sys.executable)')"
+printf 'Repository: %s\nInterpreter: %s\n' "$repo_root" "$experiment_python"
+"$experiment_python" --version
+loginctl show-user "$(id -u)" --property=Linger
+systemctl --user show-environment >/dev/null
+systemctl is-active cron
+"$experiment_python" -m utils.boot_recovery status
+"$experiment_python" stacking.py --auto-restart-on-oom
+```
+
+The final line is the ordinary experiment launch, with automatic enrollment; append that run's normal scientific
+arguments unchanged. If a systemd capability check fails, inspect the selected fallback rather than assuming a
+login-only service protects the workload. On either server, optional proactive setup and later inspection are:
+
+```bash
+"$experiment_python" -m utils.boot_recovery install --backend auto
+"$experiment_python" -m utils.boot_recovery status
+"$experiment_python" -m utils.boot_recovery logs
+"$experiment_python" -m utils.boot_recovery resume --dry-run
+# Deliberate administrative actions, only when desired:
+"$experiment_python" -m utils.boot_recovery disable
+"$experiment_python" -m utils.boot_recovery enable
+"$experiment_python" -m utils.boot_recovery uninstall
+```
+
+These commands require neither sudo nor deployment to `/etc/systemd/system`. If account policy denies both
+no-login backends, the status must remain blocked until the hosting administrator permits an appropriate backend.
+Home/data mounts, executable environments and required GPUs must be available at boot. Software recovery begins
+only after Linux starts; automatic hardware power-on after an outage is a BIOS/UEFI, hypervisor or infrastructure
+responsibility. Encrypted/unmounted homes, failed disks and unavailable devices can prevent recovery.
+
+#### Disposable proof of unattended boot
+
+`make boot-recovery-test` uses temporary isolated registry state and reports `boot_execution_proven: false`; it
+never reboots the host, provisions a backend or runs a real experiment. Local tests with injected Linux
+capabilities, controlled boot IDs and bounded subprocesses exercise policy, ownership and crash transitions.
+They are not a genuine Linux reboot or a no-login systemd deployment test; actual boot behavior remains unverified
+until the following deployment exercise succeeds in a disposable Linux VM.
+
+1. Use an isolated VM with a normal non-root account, a disposable checkout/environment and synthetic data only.
+   Record `/proc/sys/kernel/random/boot_id`, `id -u`, the checkout SHA and the selected interpreter. Install/verify
+   the backend with that account and check lingering or the managed personal crontab. Keep VM console/hypervisor
+   access available independently of the experiment's login session.
+2. Start a bounded synthetic experiment through one of the normal entry points. Verify its registry record has
+   `started: true`, the expected output ownership and ready protection. Save the run ID and its native checkpoint
+   evidence. A run that completed before the interruption is not a valid interrupted-work test.
+3. While that acknowledged dummy workload is running, use the VM's console/hypervisor to perform a controlled
+   reboot or simulated power loss. Never perform this experiment on either production research server.
+4. Allow the VM to boot without opening SSH, a console login, a graphical session or manually invoking Python.
+   Observe the backend through out-of-band VM facilities where available; wait for the configured readiness and
+   admission windows. Do not mistake the act of logging in to inspect state for proof that dispatch happened earlier.
+5. Afterward, read the journal/private logs and result evidence. Verify a new real kernel boot ID, the same logical
+   run ID, a boot-boundary history entry, an unattended launch timestamp preceding any login, bounded attempt
+   counts, no competing writer and native progress/result uniqueness. Compare the synthetic uninterrupted baseline
+   at the documented checkpoint granularity. Archive the VM test evidence separately from scientific results.
+6. In the disposable VM, verify repeated controller invocation does not duplicate that run; test maintenance,
+   cancel and uninstall, then destroy only the disposable resources. Successful installation/cron startup alone
+   is not a substitute for this end-to-end evidence.
 
 ### Runtime controls and provenance
 
