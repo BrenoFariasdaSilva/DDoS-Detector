@@ -145,8 +145,7 @@ def _paired_chart(pairs, metric, dimension, baseline, rows, evidence):
             except (ValueError, RuntimeError, OSError, ImportError) as error:
                 st.warning(f"Static figure unavailable: {error}")
             else:
-                st.download_button("Download figure", rendered, f"methodology-pairs.{format_name}",
-                                   on_click="ignore")
+                st.download_button("Download figure", rendered, f"methodology-pairs.{format_name}", on_click="ignore")
 
 
 def methodology_page(root: Path, artifacts) -> None:
