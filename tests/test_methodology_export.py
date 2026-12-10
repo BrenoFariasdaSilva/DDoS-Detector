@@ -36,6 +36,8 @@ def test_four_table_zip_contains_complete_rows_and_manifest():
         assert manifest["source"]["verification"] == "verified_manifest"
         assert manifest["scope"]["runs"] == [1]
         assert manifest["files"]["matched_comparison.csv"] == hashlib.sha256(csv_bytes).hexdigest()
+        assert manifest["metric_units"]["weighted_f1_score"] == "fraction"
+        assert manifest["metric_units"]["elapsed_time_s"] == "seconds"
 
 
 @pytest.mark.parametrize("source", ["/private/results.csv", "../results.csv"])

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from Dashboards.analytics import export_csv
+from utils.stacking.statistics_analysis import METRICS
 
 TABLES = ("matched_comparison", "best_f1", "best_accuracy", "best_combined")
 MAX_TABLE_BYTES = 32 * 1024**2
@@ -56,8 +57,10 @@ def four_table_zip(
         "combined_score": {"formula": "w * weighted_f1_score + (1 - w) * accuracy", "w": weight},
         "delta_orientation": "candidate minus baseline",
         "delta_pp_formula": "100 * (candidate - baseline)",
+        "metric_units": {metric: "seconds" if metric.endswith("_s") else "fraction" for metric in METRICS},
         "row_counts": {name: len(tables[name]) for name in TABLES},
         "csv_representation": "spreadsheet-safe, complete analytical rows",
+        "display_sampling": "No analytical table rows are sampled in this bundle",
         "files": {name: hashlib.sha256(content).hexdigest() for name, content in members.items()},
     }
     members["manifest.json"] = json.dumps(
