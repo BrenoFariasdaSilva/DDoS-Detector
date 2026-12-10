@@ -40,7 +40,7 @@ jobs:
         run: >-
           python -m pip install -c requirements.txt -c requirements-dev.txt
           pytest PyYAML python-dotenv ruff numpy pandas scikit-learn scipy joblib threadpoolctl
-          psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow matplotlib seaborn
+          psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow matplotlib seaborn filelock
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py

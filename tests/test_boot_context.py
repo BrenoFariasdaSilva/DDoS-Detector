@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -60,7 +61,16 @@ def checkout(tmp_path, monkeypatch):
         check=True,
         capture_output=True,
     )
-    for key in ('PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'PYTHONINSPECT'):
+    for key in (
+        'PYTHONPATH',
+        'PYTHONHOME',
+        'PYTHONSTARTUP',
+        'PYTHONINSPECT',
+        'LD_PRELOAD',
+        'LD_LIBRARY_PATH',
+        'DYLD_INSERT_LIBRARIES',
+        'DYLD_LIBRARY_PATH',
+    ):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(boot_context, '_gpu_inventory', lambda *_: [])
     monkeypatch.setattr(boot_context, '_gpu_runtime', lambda *_: {'cuda_available': False, 'device_count': 0})
@@ -76,6 +86,17 @@ def capture(repo, name='pca', config=None, arguments=(), module=False):
     return boot_context.capture_context(
         repo, repo / filename, name, repo / 'config.yaml', config, command + list(arguments), repo
     )
+
+
+@pytest.mark.parametrize('key', ['LD_PRELOAD', 'LD_LIBRARY_PATH', 'DYLD_INSERT_LIBRARIES', 'DYLD_LIBRARY_PATH'])
+def test_unfingerprinted_native_library_environment_blocks_replay(checkout, monkeypatch, key):
+    # Inject the captured environment without loading libraries into fixture subprocesses.
+    environment = {**os.environ, key: '/unverified/native-libraries'}
+    monkeypatch.setattr(boot_context, 'os', SimpleNamespace(**{**vars(os), 'environ': environment}))
+    context = capture(checkout)
+    assert context['unsafe_reason'] == 'unfingerprinted inherited native-library environment'
+    with pytest.raises(boot_context.ContextError, match='unfingerprinted inherited native-library environment'):
+        boot_context.validate_context(context, checkout)
 
 
 @pytest.mark.parametrize('module', [False, True])
