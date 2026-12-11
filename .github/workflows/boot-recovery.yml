@@ -61,7 +61,7 @@ jobs:
           python -m pip install -c requirements.txt -c requirements-dev.txt
           pytest PyYAML python-dotenv ruff numpy pandas scikit-learn scipy joblib threadpoolctl
           psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow matplotlib seaborn filelock
-          liac-arff lightgbm shap lime xgboost fastparquet scapy==2.7.0
+          liac-arff lightgbm shap lime xgboost fastparquet setproctitle scapy==2.7.0
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py

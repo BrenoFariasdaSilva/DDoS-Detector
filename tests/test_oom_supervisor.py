@@ -117,7 +117,8 @@ def test_progress_notification_proof_matches_the_successful_attempt(tmp_path, mo
     validated = tmp_path / 'validated.txt'
     script = tmp_path / 'progress_worker.py'
     script.write_text(
-        'import json, os\n'
+        'import json, os, sys\n'
+        f'sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n'
         'from pathlib import Path\n'
         'from utils.oom_notifications import PROGRESS_ENV, notify_native_progress\n'
         'from utils.oom_supervisor import run_with_oom_status\n'
