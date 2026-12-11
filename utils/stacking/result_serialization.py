@@ -244,6 +244,42 @@ def serialize_result_hyperparameters(
     return None  # Return no payload when no parameter source exists.
 
 
+def normalize_result_feature_metadata(row: dict, *, json, feature_columns_without_lstm_metadata) -> dict:
+    """Exclude reserved sequence metadata from verified classifier feature descriptions.
+
+    :param row: Existing result or cache row containing feature metadata.
+    :return: A normalized copy without modifying historical model measurements.
+    """
+
+    normalized = dict(row)  # Keep the input record unchanged.
+    for column in ("features_list", "top_features"):  # Normalize both canonical and duplicate feature metadata.
+        raw = normalized.get(column)  # Read the existing serialized or materialized feature list.
+        if not isinstance(raw, (list, tuple, str)):  # Preserve absent and unsupported legacy values.
+            continue  # Leave unrelated metadata unchanged.
+        try:  # Decode JSON feature lists without interpreting arbitrary strings as code.
+            parsed = json.loads(raw) if isinstance(raw, str) else list(raw)  # Preserve feature order.
+        except (TypeError, ValueError):  # Preserve unrecognized legacy serialization.
+            continue  # Avoid destructive reconstruction of unfamiliar feature data.
+        if not isinstance(parsed, list) or not all(
+            isinstance(name, str) for name in parsed
+        ):  # Require a genuine ordered name list.
+            continue  # Retain unrelated serialized values unchanged.
+        features = feature_columns_without_lstm_metadata(parsed)  # Exclude only the two reserved LSTM metadata names.
+        if len(features) == len(parsed):  # Avoid rewriting unaffected historical feature fields.
+            continue  # Preserve original field representation.
+        reported_count: Any = normalized.get("n_features")  # Read the historical measured feature count.
+        try:  # Require a trustworthy count before rewriting an existing completed result.
+            numeric_count = int(reported_count)  # Interpret the count without changing it.
+        except (ValueError, TypeError, OverflowError):  # Leave ambiguous historical rows unchanged.
+            continue  # Do not fabricate a feature count.
+        if numeric_count != len(features):  # A model may actually have consumed the metadata columns.
+            continue  # Preserve incompatible historical results for explicit investigation.
+        normalized[column] = (
+            json.dumps(features) if isinstance(raw, str) else features
+        )  # Preserve the serialized field type.
+    return normalized  # Return safely corrected metadata with metrics and counts unchanged.
+
+
 def parse_historical_feature_names(result_entry, *, ast, json):
     """
     Parse the ordered feature schema persisted by one historical result row.
@@ -337,6 +373,7 @@ def deserialize_cache_dataframe(
 
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
             "cache_provenance": cache_row_value("cache_provenance", None),
+            "cache_schema_version": cache_row_value("cache_schema_version", None),
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
             "dataset": cache_row_value("dataset", ""),  # Restore dataset identity metadata.
             "execution_mode": execution_mode_row,  # Restore execution-mode metadata.

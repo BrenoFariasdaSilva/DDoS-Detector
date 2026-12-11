@@ -906,8 +906,10 @@ class ResumeLifecycleTests(unittest.TestCase):
             [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
         )
         self.assertIsNone(stacking.feature_process_cache_result(task, recovered, self.attacks))
-        trusted = {**self.config, "stacking": {**self.config["stacking"], "trust_legacy_cache": True}}
-        accepted = reconcile(self.dataset, trusted, stacking)
+        from utils.stacking.cache_migration import migrate_dataset
+
+        migrate_dataset(self.dataset, self.config, mode="apply", runtime=stacking)
+        accepted = reconcile(self.dataset, self.config, stacking)
         self.assertIsNotNone(stacking.feature_process_cache_result(task, accepted, self.attacks))
         other_run = stacking.build_experiment_run_config(self.config, 2)
         self.assertFalse(reconcile(self.dataset, other_run, stacking))
@@ -1138,49 +1140,69 @@ class ResumeLifecycleTests(unittest.TestCase):
     def test_explicit_legacy_trust_persists_without_claiming_verification(self) -> None:
         import json
         from utils.stacking.canonical_cache import metadata
+        from utils.stacking.cache_migration_cli import ensure_startup_migration
 
         self.evaluate(self.config, ["KNN"])
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))
         for suffix in ("", ".bak"):
-            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance"])
+            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance", "cache_schema_version"])
             frame.to_csv(str(path) + suffix, index=False)
-        trusted = {**self.config, "stacking": {**self.config["stacking"], "trust_legacy_cache": True}}
+        ensure_startup_migration(self.dataset, self.config, stacking)
         with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-            self.assertEqual(len(self.evaluate(trusted, ["KNN"])), 1)
+            self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
         committed = pd.read_csv(path)
         self.assertEqual(len(committed), 1)
+        self.assertEqual(path.read_bytes(), Path(str(path) + ".bak").read_bytes())
         encoded_proof = committed.loc[0, "cache_provenance"]
         assert isinstance(encoded_proof, str)
         proof = json.loads(encoded_proof)
-        self.assertEqual(proof["status"], "legacy_trusted")
-        self.assertEqual(proof["historical_provenance"], "unavailable")
+        self.assertEqual(proof["status"], "migrated")
+        self.assertEqual(proof["association_kind"], "owner_authorized_schema_migration")
+        self.assertNotIn("original", proof["available_evidence"])
+        self.assertNotIn("synthetic", proof["available_evidence"])
         cache = stacking.load_cache_results(self.dataset, self.config)
         task = self.tasks(1)[1]
         stacking.cache_identity.bind_task_models(
             [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
         )
-        self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
-        self.assertTrue(all(metadata(row)["status"] == "legacy_trusted" for row in cache.values()))
+        self.assertIsNotNone(stacking.feature_process_cache_result(task, cache, self.attacks))
+        self.assertTrue(all(metadata(row)["status"] == "migrated" for row in cache.values()))
 
     def test_failed_trust_publication_does_not_authorize_memory(self) -> None:
+        from copy import deepcopy
         from utils.stacking.canonical_cache import metadata
+        from utils.stacking.cache_migration import migrate_dataset
 
         self.evaluate(self.config, ["KNN"])
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))
         for suffix in ("", ".bak"):
-            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance"])
+            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance", "cache_schema_version"])
             frame.to_csv(str(path) + suffix, index=False)
-        trusted = {**self.config, "stacking": {**self.config["stacking"], "trust_legacy_cache": True}}
-        cache = stacking.load_cache_results(self.dataset, trusted)
+        migration_config = deepcopy(self.config)
+        for key in (
+            "_synthetic_identity",
+            "_original_source_snapshot",
+            "_synthetic_source_snapshot",
+            "_cache_original_sources",
+        ):
+            migration_config["stacking"].pop(key, None)
+        migrate_dataset(self.dataset, migration_config, mode="apply", runtime=stacking)
+        cache = stacking.load_cache_results(self.dataset, self.config)
         task = self.tasks(1)[1]
         stacking.cache_identity.bind_task_models(
             [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
         )
-        with mock.patch.object(stacking, "persist_cache_result_entry", side_effect=PermissionError("denied")) as writer:
+        before = {str(p): p.read_bytes() for p in (path, Path(str(path) + ".bak"))}
+        proofs = [metadata(row) for row in cache.values()]
+        self.assertTrue(all(proof["unbound_inputs"] for proof in proofs))
+        with mock.patch.object(
+            stacking, "persist_cache_dataframe_atomically", side_effect=PermissionError("denied")
+        ) as writer:
             for _ in range(2):
                 with self.assertRaises(PermissionError):
                     stacking.feature_process_cache_result(task, cache, self.attacks)
-                self.assertTrue(all(metadata(row) is None for row in cache.values()))
+                self.assertEqual([metadata(row) for row in cache.values()], proofs)
+                self.assertEqual(before, {str(p): p.read_bytes() for p in (path, Path(str(path) + ".bak"))})
             self.assertEqual(writer.call_count, 2)
 
     def test_normal_load_with_canonical_dated_snapshots_reuses_held_lock(self) -> None:
@@ -1208,15 +1230,16 @@ class ResumeLifecycleTests(unittest.TestCase):
 
     def test_quoted_false_does_not_authorize_legacy_reuse(self) -> None:
         from utils.stacking.canonical_cache import acceptance
+        from utils.stacking.cache_migration import migrate_row
 
         row = make_cache_result(1)
-        for value in (False, "false", "true", "invalid", 1):
+        migrated, status = migrate_row(row, {})
+        self.assertEqual(status, "migratable")
+        for value in (False, True, "false", "true", "invalid", 1):
             with self.subTest(value=value):
-                self.assertEqual(acceptance(row, {"stacking": {"trust_legacy_cache": value}}), "unverified_provenance")
-        self.assertEqual(
-            acceptance(row, {"stacking": {"trust_legacy_cache": True}}),
-            "legacy_trusted",
-        )
+                config = {"stacking": {"trust_legacy_cache": value}}
+                self.assertEqual(acceptance(row, config), "unverified_provenance")
+                self.assertEqual(acceptance(migrated, config), "migrated")
 
     def test_verified_external_adoption_survives_interrupted_cache_notice(self) -> None:
         current, historical = self.historical_snapshot()
@@ -1407,7 +1430,13 @@ class ResumeLifecycleTests(unittest.TestCase):
             "per_class_f1_scores": json.dumps([{"class_label": value, "f1_score": 1.0} for value in (0, 1)]),
         }
         self.assertEqual(methodology_status(encoded, key, task, self.config), "unresolved_class_mapping")
-        self.assertEqual(methodology_status(encoded, key, task, trusted), "compatible")
+        self.assertEqual(methodology_status(encoded, key, task, trusted), "unresolved_class_mapping")
+        from utils.stacking.cache_migration import migrate_row
+
+        historical = {k: value for k, value in encoded.items() if k not in ("cache_provenance", "cache_schema_version")}
+        migrated, status = migrate_row(historical, self.config)
+        self.assertEqual(status, "migratable")
+        self.assertEqual(methodology_status(migrated, key, task, self.config), "compatible")
 
     def test_bare_producer_does_not_fabricate_input_provenance(self) -> None:
         from utils.stacking.canonical_cache import computed_provenance, acceptance

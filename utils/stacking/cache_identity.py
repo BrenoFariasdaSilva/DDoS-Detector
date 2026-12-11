@@ -16,6 +16,10 @@ import re
 import pandas as pd
 
 
+class UnsupportedCacheSchemaError(ValueError):
+    """A newer cache must never be overwritten by an older reader or backup."""
+
+
 class ResumeCache(dict):
     """A run-local mapping with provenance supplied by the loader, never by CSV fields."""
 
@@ -25,6 +29,8 @@ class ResumeCache(dict):
     authorize_legacy: Callable | None = None
     reconciliation: list[dict]
     artifact_summaries: list[dict]
+    migration_report: dict
+    migration_on_disk: dict
 
 
 def scientific_parameters(parameters):
@@ -154,6 +160,25 @@ def register_result(cache, key, row):
     cache[key] = row
 
 
+def coalesce_cache(cache, blocked=None):
+    """Coalesce compatible evidence and withhold every genuinely conflicting identity."""
+    blocked = set(blocked or ())
+    observed: dict[tuple, tuple[tuple, dict]] = {}
+    for key, row in cache.items():
+        identity = (key[:8], result_variant(row)[:-1])
+        if identity in observed:
+            if not merge_measurements(observed[identity][1], row):
+                blocked.add(identity)
+        else:
+            observed[identity] = (key[:8], dict(row))
+    cache.conflicts = blocked
+    cache.clear()
+    for identity, (key, row) in observed.items():
+        if identity not in blocked:
+            register_result(cache, key, row)
+    return cache
+
+
 def bind_task_models(tasks, model_maps, serialize):
     """Record effective estimator inputs before dispatch, including feature-specific HPO."""
     for task in tasks:
@@ -215,7 +240,9 @@ def select_result(cache, key, task, *, sequence=False):
             proof = metadata(item[1])
         except (TypeError, ValueError):
             return 4
-        return {"verified": 0, "legacy_trusted": 1, "historical": 2}.get(str((proof or {}).get("status")), 3)
+        return {"verified": 0, "migrated": 1, "legacy_trusted": 2, "historical": 3}.get(
+            str((proof or {}).get("status")), 3
+        )
 
     candidates = [(identity, row) for identity, row in cache.items() if identity[: len(key)] == key]
     ordered = sorted(candidates, key=precedence)
@@ -233,7 +260,7 @@ def select_result(cache, key, task, *, sequence=False):
         if context is not None:
             from utils.stacking.canonical_cache import acceptance
 
-            if acceptance(row, context) not in ("verified", "legacy_trusted"):
+            if acceptance(row, context) not in ("verified", "legacy_trusted", "migrated"):
                 continue
         if "accuracy" in row and any(
             row.get(name) is None

@@ -23,7 +23,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    'utils/stacking/cache_storage.py': ('f717c7eac89d6d341ae447024239dcd92177d41b3bd83c0c3a03e61fccfe966c', 10),
+    'utils/stacking/cache_storage.py': ('482b812ddfb3c201d9e538492246e06ec68f6039b78bcb5a426e9fdfa83e91c0', 10),
     'utils/stacking/classifier_hyperparameters.py': (
         '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
         12,
@@ -62,8 +62,8 @@ ALLOCATION_GUARDS = {
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
     'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
-    'utils/stacking/result_metadata.py': ('a116972311dfa6156ab135633395c5f257176aa1b8ab11a1fee36335734b89c8', 3),
-    'utils/stacking/result_serialization.py': ('4a71af32f291d65c9bd73e823fe69eaa9e5f25aaa966471f202751e6a581d6ae', 8),
+    'utils/stacking/result_metadata.py': ('35f528ab2d1099cd17ba07ec758dbce6a237c354ab187c3486ac70f87baf1d31', 3),
+    'utils/stacking/result_serialization.py': ('b8222491e7e5c1884572364cbda30f98605d646482da0e39202ba70fc3f0d88b', 8),
     'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
@@ -173,6 +173,37 @@ def _digest(node):
 # Exact inverses for reviewed cache routing, pure diagnostics and notification labels.
 _CANONICAL_OPERATIONAL_EDITS = {
     'stacking.py': {
+        '79a6ff7fc92961bb3d58c1bd028deba7f2ffb9aabf69838dfa7adbcbb6f2a125': (
+            'def normalize_result_feature_metadata(row: dict) -> dict:\n    """Exclude reserved sequence metadata from'
+            ' verified classifier feature descriptions.\n\n    :param row: Existing result or cache row containing'
+            ' feature metadata.\n    :return: A normalized copy without modifying historical model measurements.\n   '
+            ' """\n\n    normalized = dict(row)  # Keep the input record unchanged.\n    for column in'
+            ' ("features_list", "top_features"):  # Normalize both canonical and duplicate feature metadata.\n       '
+            ' raw = normalized.get(column)  # Read the existing serialized or materialized feature list.\n        if'
+            ' not isinstance(raw, (list, tuple, str)):  # Preserve absent and unsupported legacy values.\n           '
+            ' continue  # Leave unrelated metadata unchanged.\n        try:  # Decode JSON feature lists without'
+            ' interpreting arbitrary strings as code.\n            parsed = json.loads(raw) if isinstance(raw, str)'
+            ' else list(raw)  # Preserve feature order.\n        except (TypeError, ValueError):  # Preserve'
+            ' unrecognized legacy serialization.\n            continue  # Avoid destructive reconstruction of'
+            ' unfamiliar feature data.\n        if not isinstance(parsed, list) or not all(\n           '
+            ' isinstance(name, str) for name in parsed\n        ):  # Require a genuine ordered name list.\n           '
+            ' continue  # Retain unrelated serialized values unchanged.\n        features ='
+            ' feature_columns_without_lstm_metadata(parsed)  # Exclude only the two reserved LSTM metadata names.\n    '
+            '    if len(features) == len(parsed):  # Avoid rewriting unaffected historical feature fields.\n           '
+            ' continue  # Preserve original field representation.\n        reported_count: Any ='
+            ' normalized.get("n_features")  # Read the historical measured feature count.\n        try:  # Require a'
+            ' trustworthy count before rewriting an existing completed result.\n            numeric_count ='
+            ' int(reported_count)  # Interpret the count without changing it.\n        except (ValueError, TypeError,'
+            ' OverflowError):  # Leave ambiguous historical rows unchanged.\n            continue  # Do not fabricate a'
+            ' feature count.\n        if numeric_count != len(features):  # A model may actually have consumed the'
+            ' metadata columns.\n            continue  # Preserve incompatible historical results for explicit'
+            ' investigation.\n        normalized[column] = (\n            json.dumps(features) if isinstance(raw, str)'
+            ' else features\n        )  # Preserve the serialized field type.\n    return normalized  # Return safely'
+            ' corrected metadata with metrics and counts unchanged.\n'
+        ),
+        'ac5a37c7bc0c11818da638dfa6db6f70eb6f2f342a15b206e82968da8ff426fd': None,
+        '26bcf35a38675e640157781ecee03bb6a08640c3dca02b22cfb6101a0f43f27e': None,
+        'cf1aad339a4705dfaffb70e5f110812bcd2355e47cd7de0b328264a0798bafe9': None,
         '18c04446ab6243abd17a5139b09c00e4c83df3c1867483da3379900184f19840': (
             "models = classifier_catalog.stacking_prototypes(config)\nclassifiers_list = config.get('stacking',"
             " {}).get('enabled_classifiers', None)\nif classifiers_list is None:\n    return {name: model for name,"
@@ -191,7 +222,7 @@ _CANONICAL_OPERATIONAL_EDITS = {
         'be4fced84c32a05426d36d043437bfece5a294b6ce1df6f208b68b01a6745914': None,
         '22446f8012879d006be36e10b7a11cf9f74d0aaae09b05dc30ff3cc753871a10': None,
         'eea38ce592108ed0b001760438676b9cccba9a699f0bed9e2a7a02ede74a0ba9': None,
-        '70bdcb9f43bd7ef69bf8f9bb2e3433ee3ad6d52941805b7e303b67b547198d14': None,
+        'bbfdc6a4c2c6d9c84e67435cde6b2a920b7ae7ea4acd24c6d1506bbabfb9408f': None,
         '44b28257ce5d6196d18943b098fdf762c7ef88bd9f3a97ad08d691c1cbf4a105': 'return cached_msg, telegram_msg',
     },
 }

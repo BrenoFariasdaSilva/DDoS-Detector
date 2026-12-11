@@ -913,16 +913,31 @@ until the following deployment exercise succeeds in a disposable Linux VM.
 - **Hardware provenance:** Report host labels use `CPU | Cores: N | RAM: X GB | OS: system release` (physical cores where detectable; host RAM in GiB). Experiment-row `Hardware`/`hardware` describes the execution host; report-level labels (including `Report_Hardware`) describe the report writer, not every contributing experiment. Recovered rows retain recorded hardware or remain unknown; HPO records the winning trial's host. WGAN-GP preserves structured GPU/device metadata and records generation hardware in provenance. Conversion metadata records its host separately; raw datasets, numerical confusion matrices and feature-usage matrices retain their schemas.
 - **Compatibility:** Existing entry-point signatures, serialized estimator paths, cache identities and caller-owned recovery/locking policies matter for resumed experiments. Shared helpers do not imply identical policy across producers. Validate pinned dependencies and representative CPU/GPU runs before changing performance settings or restarting a worker; use a separate checkout for validation while experiments are active.
 
-### Historical result cache reconciliation
+### Historical result cache migration and recovery
 
-Each dataset has one authoritative result-cache directory, `<dataset>/Stacking/Cache_Results`, with the existing `_Run_N.csv` primary and `.bak` filenames. Scientific provenance is stored with individual result identities in the same atomic CSV snapshot. Different synthetic populations coexist without satisfying or overwriting one another. Artifact namespaces remain available for inputs, models and other provenance-sensitive artifacts. Recovery also inspects applicable legacy names, dated snapshots and existing `Synthetic-v1-*` caches without deleting the originals.
+Each dataset has one authoritative result-cache directory, `<dataset>/Stacking/Cache_Results`, with the existing `_Run_N.csv` primary and `.bak` filenames. Normal startup automatically migrates compatible historical records to the current versioned schema before cache planning. The original production command needs no migration or legacy flag. Migration preserves metrics, scientific identities, recorded hardware and historical evidence; it reconciles equivalent copies without counting backups as additional experiments. Obsolete augmented-testing results remain in their historical sources and cannot satisfy augmented-training tasks. Incompatible scientific identities, conflicting results and corrupt metrics cannot authorize recovery.
 
-Strict recovery is the default. `--trust-legacy-cache` or `stacking.trust_legacy_cache: true` explicitly authorizes structurally compatible historical rows whose complete provenance was not recorded. Such recoveries are reported as `LEGACY TRUSTED`, separately from `VERIFIED`. Trust remains scoped to the dataset, run, execution mode and available scientific identity. Known contradictions, changed ordered features or estimator parameters, corrupt metrics and conflicting results are rejected. Enabling trust does not manufacture missing input digests or certify historical source code. Normal execution durably records accepted authorization with the result; a dry run never records authorization.
+A migrated result carries the schema version, migration origin and available evidence. `[CACHE] [MIGRATED]` means an authorized schema migration, while `[CACHE] [VERIFIED]` identifies independently verified provenance. Migration does not invent missing historical fingerprints, seeds or source revisions. Missing current input context is bound durably when normal recovery first validates the actual inputs; subsequent contradictions reject reuse. Distinct synthetic populations retain separate result identities. Artifact namespaces remain available for inputs and models. The old `--trust-legacy-cache` and YAML `stacking.trust_legacy_cache` inputs are deprecated no-op aliases.
 
-Use the normal `stacking.py` arguments with `--cache-recovery-only` to inspect all configured runs in the foreground. It applies the production configuration, grid, skip/inclusion rules and cache matcher, then exits before training, predictions, optimization, notifications, watchers or result writes. The default output summarizes sources, verified and legacy-trusted hits, pending work, unresolved checks, conflicts and duplicates. `--cache-recovery-format json` or `csv` writes detailed decisions to standard output. Redirect that output only to a separate report location.
+The standalone utility uses the same migration engine without importing `stacking.py`, constructing classifiers or loading production matrices. Preview is the default. Omit `--experiment-runs` to inspect all discovered runs; standalone `--experiment-runs 1 3` selects those exact indices. Preview and verification leave source files unchanged. Apply publishes validated canonical primary/backup snapshots transactionally and preserves recovery evidence. Repeating a completed migration performs no rewrites. If repair or exclusion requires a rollback source, a single content-addressed original is retained under `<dataset>/Stacking/Cache_Migration_Originals`, outside active discovery; keep it until canonical verification and your backup retention requirements are satisfied. Existing dated snapshots are preserved. Unknown newer schemas and unsafe or incomplete verification return a nonzero exit status.
 
 ```bash
-venv/bin/python -B stacking.py --cache-recovery-only --trust-legacy-cache \
+venv/bin/python -B -W error migrate_stacking_cache.py \
+  --dataset-path ./Datasets/CICDDoS2019/01-12/ --dry-run
+
+venv/bin/python -B -W error migrate_stacking_cache.py \
+  --dataset-path ./Datasets/CICDDoS2019/01-12/ --apply
+
+venv/bin/python -B -W error migrate_stacking_cache.py \
+  --dataset-path ./Datasets/CICDDoS2019/01-12/ --verify-only --format json
+```
+
+The migration summary counts primary experiments separately from backup and dated-snapshot copies. Its file audit includes old/new schema, rows, columns, field renames, sizes, SHA-256 hashes, metric preservation and backup consistency. Future schema changes belong in the shared versioned migration engine and must retain these validation and idempotency guarantees.
+
+Use the normal `stacking.py` arguments with `--cache-recovery-only` to inspect all configured runs in the foreground. It applies the production grid, skip/inclusion rules and cache matcher, then exits before training, predictions, optimization, notifications, watchers or result writes. The report distinguishes recovery available on disk from expected recovery after automatic migration and says whether migration is required. `--cache-recovery-format json` or `csv` includes detailed decisions; redirect output to a separate report location.
+
+```bash
+venv/bin/python -B -W error stacking.py --cache-recovery-only \
   --dataset-path ./Datasets/CICDDoS2019/01-12/ --combined-files \
   --experiment-runs 5 --feature-sets full,pca,rfe,ga,extra_trees \
   --enable-augmentation --test-augmentation --enable-feature-selection \
@@ -931,7 +946,7 @@ venv/bin/python -B stacking.py --cache-recovery-only --trust-legacy-cache \
   --skip-combination '0||svm||extra_trees&random_forest||pca&gradient_boosting||full&lstm||pca&lstm||optimized&ft_transformer||optimized&tabular_resnet||optimized&resnet18||optimized&autoencoder||optimized&lstm'
 ```
 
-The metadata-only diagnostic can infer legacy schema, class scope and cleaned population cardinality from consistent original-only measurements. It independently reads saved selector artifacts and current estimator settings. Missing synthetic source bytes, PCA basis or preprocessing evidence remain explicit legacy uncertainty. In strict mode, unavailable current input fingerprints are unresolved. If the input schema is unavailable, the report labels its configured-grid count as an upper bound and classifies the affected tasks as unresolved. It never silently loads full production matrices to resolve those checks. Review all unresolved and rejected decisions before starting expensive training.
+The metadata-only diagnostic can infer legacy schema, class scope and cleaned population cardinality from consistent original-only measurements. It independently reads saved selector artifacts and current estimator settings. Missing synthetic source bytes, PCA basis or preprocessing evidence remain explicit uncertainty. If the input schema is unavailable, the report labels its configured-grid count as an upper bound and classifies affected tasks as unresolved. It never silently loads full production matrices to resolve those checks.
 
 ### Completed model retention
 

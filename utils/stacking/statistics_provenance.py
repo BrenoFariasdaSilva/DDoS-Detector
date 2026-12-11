@@ -29,7 +29,7 @@ def payload(row):
         return None
     if proof["status"] == "verified":
         context = proof.get("context")
-    elif proof["status"] == "legacy_trusted":
+    elif proof["status"] in ("legacy_trusted", "migrated"):
         context = proof.get("scope")
     else:
         context = proof.get("available_evidence", {})

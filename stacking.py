@@ -86,6 +86,7 @@ from utils import resource_reporting
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+from utils.stacking.cache_migration_cli import ensure_startup_migration
 import arff as arff  # noqa: F401 - legacy import
 import argparse  # For parsing command-line arguments
 import ast  # For safely evaluating Python literals
@@ -706,39 +707,10 @@ def assert_predictive_feature_schema(
 
 
 def normalize_result_feature_metadata(row: dict) -> dict:
-    """Exclude reserved sequence metadata from verified classifier feature descriptions.
-
-    :param row: Existing result or cache row containing feature metadata.
-    :return: A normalized copy without modifying historical model measurements.
-    """
-
-    normalized = dict(row)  # Keep the input record unchanged.
-    for column in ("features_list", "top_features"):  # Normalize both canonical and duplicate feature metadata.
-        raw = normalized.get(column)  # Read the existing serialized or materialized feature list.
-        if not isinstance(raw, (list, tuple, str)):  # Preserve absent and unsupported legacy values.
-            continue  # Leave unrelated metadata unchanged.
-        try:  # Decode JSON feature lists without interpreting arbitrary strings as code.
-            parsed = json.loads(raw) if isinstance(raw, str) else list(raw)  # Preserve feature order.
-        except (TypeError, ValueError):  # Preserve unrecognized legacy serialization.
-            continue  # Avoid destructive reconstruction of unfamiliar feature data.
-        if not isinstance(parsed, list) or not all(
-            isinstance(name, str) for name in parsed
-        ):  # Require a genuine ordered name list.
-            continue  # Retain unrelated serialized values unchanged.
-        features = feature_columns_without_lstm_metadata(parsed)  # Exclude only the two reserved LSTM metadata names.
-        if len(features) == len(parsed):  # Avoid rewriting unaffected historical feature fields.
-            continue  # Preserve original field representation.
-        reported_count: Any = normalized.get("n_features")  # Read the historical measured feature count.
-        try:  # Require a trustworthy count before rewriting an existing completed result.
-            numeric_count = int(reported_count)  # Interpret the count without changing it.
-        except (ValueError, TypeError, OverflowError):  # Leave ambiguous historical rows unchanged.
-            continue  # Do not fabricate a feature count.
-        if numeric_count != len(features):  # A model may actually have consumed the metadata columns.
-            continue  # Preserve incompatible historical results for explicit investigation.
-        normalized[column] = (
-            json.dumps(features) if isinstance(raw, str) else features
-        )  # Preserve the serialized field type.
-    return normalized  # Return safely corrected metadata with metrics and counts unchanged.
+    """Normalize feature metadata through the shared production cache codec."""
+    return result_serialization.normalize_result_feature_metadata(
+        row, json=json, feature_columns_without_lstm_metadata=feature_columns_without_lstm_metadata
+    )
 
 
 def is_lstm_classifier_name(model_name: Any) -> bool:
@@ -11829,6 +11801,12 @@ def main(config=None):
         dataset_paths = [
             path for paths in datasets.values() for path in (paths if isinstance(paths, list) else [paths])
         ]  # Flatten resolved dataset paths without changing processing inputs
+
+        migration_inputs = (
+            [config["execution"]["csv_file"]] if config.get("execution", {}).get("csv_file") else dataset_paths
+        )
+        for path in migration_inputs:
+            ensure_startup_migration(str(path), config, sys.modules[__name__])
         dataset_paths_display = ", ".join(
             os.path.relpath(str(path)) for path in dataset_paths
         )  # Format resolved paths consistently with existing startup output

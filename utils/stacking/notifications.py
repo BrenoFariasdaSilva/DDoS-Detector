@@ -132,9 +132,7 @@ def build_cached_telegram_result_messages(
     proof = metadata(cached_result)
     status = (proof or {}).get("status")
     label = (
-        "[CACHE] [VERIFIED]"
-        if status == "verified"
-        else "[CACHE] [LEGACY TRUSTED]" if status == "legacy_trusted" else "[CACHE]"
+        "[CACHE] [VERIFIED]" if status == "verified" else "[CACHE] [MIGRATED]" if status == "migrated" else "[CACHE]"
     )
     return f"{label} {cached_msg}", telegram_msg.replace("[CACHE]", label, 1)
 

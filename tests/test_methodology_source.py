@@ -200,7 +200,7 @@ def test_verified_export_reports_newer_cache_as_potentially_stale(tmp_path, nest
     assert len(load_source(tmp_path, relative)) == 1
 
 
-def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
+def _assert_cache_populations_share_a_canonical_file(tmp_path, status):
     import json
 
     cache = tmp_path / "dataset" / "Stacking" / "Cache_Results"
@@ -213,10 +213,22 @@ def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
     for population in ("a", "b"):
         proof = {
             "version": 1,
-            "status": "verified",
+            "status": status,
             "identity": "fixture",
-            "context": {"original": ["source"], "synthetic": [population], "seed": 42},
+            ("scope" if status == "migrated" else "context"): {
+                "original": ["source"],
+                "synthetic": [population],
+                "seed": 42,
+            },
         }
+        if status == "migrated":
+            from utils.stacking.cache_migration import migrate_row
+            from utils.stacking.canonical_cache import metadata
+
+            config = {"stacking": {"_synthetic_identity": {"original": ["source", population]}}}
+            migrated, decision = migrate_row(original, config)
+            assert decision == "migratable"
+            proof = metadata(migrated)
         records.append({**original, "cache_provenance": json.dumps(proof)})
     with path.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(records[0]))
@@ -228,3 +240,11 @@ def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
     assert len(result["rows"]) == 2
     assert not result["audit"]
     assert path.read_bytes() == before
+
+
+def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
+    _assert_cache_populations_share_a_canonical_file(tmp_path, "verified")
+
+
+def test_migrated_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
+    _assert_cache_populations_share_a_canonical_file(tmp_path, "migrated")

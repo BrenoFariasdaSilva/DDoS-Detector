@@ -62,13 +62,24 @@ def metadata(row):
     if (
         not isinstance(value, dict)
         or value.get("version") != 1
-        or value.get("status") not in ("verified", "legacy_trusted", "historical")
+        or value.get("status") not in ("verified", "legacy_trusted", "historical", "migrated")
     ):
         raise ValueError("Invalid cache provenance")
-    if value["status"] in ("verified", "legacy_trusted"):
+    if value["status"] in ("verified", "legacy_trusted", "migrated"):
         context = value.get("context") if value["status"] == "verified" else value.get("scope")
         if not isinstance(context, dict) or not isinstance(value.get("identity"), str):
             raise ValueError("Invalid cache provenance context or identity")
+    if value["status"] == "migrated":
+        if (
+            not isinstance(value.get("available_evidence"), dict)
+            or not isinstance(value.get("unbound_inputs"), list)
+            or any(field not in ("original", "synthetic", "pca_policy") for field in value["unbound_inputs"])
+            or len(value["unbound_inputs"]) != len(set(value["unbound_inputs"]))
+            or not isinstance(value.get("decision_id"), str)
+            or not re.fullmatch(r"[a-f0-9]{64}", value["decision_id"])
+            or value.get("association_kind") != "owner_authorized_schema_migration"
+        ):
+            raise ValueError("Invalid migrated cache association")
     if value["status"] == "historical" and not isinstance(value.get("available_evidence"), dict):
         raise ValueError("Invalid historical cache evidence")
     json.dumps(value, allow_nan=False)
@@ -216,7 +227,22 @@ def acceptance(row, config):
         proof = metadata(row)
     except (ValueError, TypeError):
         return "invalid_or_corrupt"
-    trust = config.get("stacking", {}).get("trust_legacy_cache", False) is True
+    if proof is not None and proof.get("known_incompatibility"):
+        return "incompatible_scientific_identity"
+    if proof is not None and proof["status"] == "migrated":
+        if proof["identity"] != base_identity(row):
+            return "incompatible_scientific_identity"
+        expected = scientific_context(config, row)
+        missing = False
+        for context in (proof.get("available_evidence", {}), proof["scope"]):
+            for key, recorded in context.items():
+                if key not in expected:
+                    continue
+                if expected[key] is None:
+                    missing = True
+                elif digest(expected[key]) != digest(recorded):
+                    return "incompatible_scientific_identity"
+        return "unresolved_provenance" if missing else "migrated"
     if proof is not None and proof["status"] == "historical":
         if proof.get("identity") is not None and proof["identity"] != base_identity(row):
             return "incompatible_scientific_identity"
@@ -228,7 +254,7 @@ def acceptance(row, config):
             return "incompatible_scientific_identity"
         if any(expected.get(key) is None and value is not None for key, value in evidence.items()):
             return "unresolved_provenance"
-        return "legacy_trusted" if trust else "unverified_provenance"
+        return "unverified_provenance"
     if proof is None:
         evidence = row.get("_legacy_context", {})
         expected = scientific_context(config, row)
@@ -236,7 +262,7 @@ def acceptance(row, config):
             return "incompatible_scientific_identity"
         if any(expected.get(k) is None and v is not None for k, v in evidence.items()):
             return "unresolved_provenance"
-        return "legacy_trusted" if trust else "unverified_provenance"
+        return "unverified_provenance"
     available = proof.get("available_evidence", {})
     if "seed" in available and available["seed"] != config.get("evaluation", {}).get("random_state", 42):
         return "incompatible_scientific_identity"
@@ -260,9 +286,9 @@ def acceptance(row, config):
     if missing:
         return "unresolved_provenance"
     if historical_missing:
-        return "legacy_trusted" if trust else "unverified_provenance"
+        return "unverified_provenance"
     if proof["status"] == "legacy_trusted":
-        return "legacy_trusted" if trust else "unverified_provenance"
+        return "unverified_provenance"
     return "verified"
 
 
@@ -299,8 +325,8 @@ def methodology_status(row, key, task, config=None):
         except (ValueError, OverflowError):
             numeric = False
         if numeric and len(labels) == len(wanted):
-            trusted = (config or {}).get("stacking", {}).get("trust_legacy_cache", False) is True
-            return "compatible" if trusted or config is None else "unresolved_class_mapping"
+            authorized = (metadata(row) or {}).get("status") == "migrated"
+            return "compatible" if authorized or config is None else "unresolved_class_mapping"
         return "incompatible_class_labels"
     except (ValueError, TypeError, KeyError):
         return "invalid_or_corrupt"
@@ -367,13 +393,12 @@ def read_snapshot(path, config, runtime):
             ) == runtime.get_current_experiment_run(config):
                 descriptor = evidence.get("identity", {})
                 for row in rows.values():
-                    if metadata(row) is None:
-                        available = {k: descriptor[k] for k in ("original", "seed") if k in descriptor}
-                        if row.get("experiment_mode") != "original_only":
-                            available.update(
-                                {k: descriptor[k] for k in ("synthetic", "allocation", "selection") if k in descriptor}
-                            )
-                        row["_legacy_context"] = available
+                    available = {k: descriptor[k] for k in ("original", "seed") if k in descriptor}
+                    if row.get("experiment_mode") != "original_only":
+                        available.update(
+                            {k: descriptor[k] for k in ("synthetic", "allocation", "selection") if k in descriptor}
+                        )
+                    row["_legacy_context"] = available
         if observed != (revision(path), revision(receipt)):
             raise RuntimeError("Cache changed during reconciliation")
         counts = frame.attrs.get(
@@ -387,7 +412,13 @@ def read_snapshot(path, config, runtime):
 
 def reconcile(reference, config, runtime, current=None):
     """Read and deduplicate scoped snapshots with no writes or model operations."""
-    from utils.stacking.cache_identity import ResumeCache, register_result, result_variant, merge_measurements
+    from utils.stacking.cache_identity import (
+        ResumeCache,
+        register_result,
+        result_variant,
+        merge_measurements,
+        coalesce_cache,
+    )
     from utils.stacking.synthetic_provenance import assert_synthetic_namespace
 
     assert_synthetic_namespace(config)
@@ -458,37 +489,22 @@ def reconcile(reference, config, runtime, current=None):
                     "status": acceptance(row, config),
                 }
             )
-    observed_results: dict[tuple, tuple[tuple, dict]] = {}
-    for key, row in output.items():
-        identity = (key[:8], result_variant(row)[:-1])
-        if identity in observed_results:
-            if not merge_measurements(observed_results[identity][1], row):
-                blocked.add(identity)
-        else:
-            observed_results[identity] = (key[:8], dict(row))
-    output.conflicts = blocked
-    output.clear()
-    for identity, (key, row) in observed_results.items():
-        if identity not in blocked:
-            register_result(output, key, row)
+    coalesce_cache(output, blocked)
     if current is not None and not config.get("execution", {}).get("cache_recovery_only", False):
 
         def authorize(row):
-            proof = metadata(row)
             status = acceptance(row, config)
-            if status not in ("verified", "legacy_trusted"):
+            if status == "migrated":
+                from utils.stacking.cache_migration import bind_migrated_result
+
+                bound = bind_migrated_result(reference, row, config, _runtime=runtime)
+                row.update(bound)
+                return
+            if status != "verified":
                 return
             canonical = str(cache_path(reference, config, runtime).resolve())
-            needs_trust = status == "legacy_trusted" and (
-                proof is None
-                or proof["status"] != "legacy_trusted"
-                or digest(proof.get("scope")) != digest(scientific_context(config, row))
-            )
-            needs_adoption = row.get("_cache_origin") != canonical
-            if needs_trust or needs_adoption:
+            if row.get("_cache_origin") != canonical:
                 authorized = dict(row)
-                if needs_trust:
-                    authorized["cache_provenance"] = legacy_authorization(row, config)
                 runtime.persist_cache_result_entry(reference, authorized, None, config=config)
                 authorized["_cache_origin"] = canonical
                 row.update(authorized)

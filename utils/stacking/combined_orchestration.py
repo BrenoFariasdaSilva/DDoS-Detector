@@ -173,6 +173,9 @@ def process_combined_files_evaluation(
         combined_dataset_reference = combined_dataset_identity.rstrip(
             "/"
         )  # Use directory path text without trailing separator for path APIs.
+        from utils.stacking.cache_migration_cli import ensure_startup_migration
+
+        ensure_startup_migration(combined_dataset_reference, config, _runtime)
         model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
         if model_recovery_enabled and not config.get("stacking", {}).get("automl_only", False):  # Gate recovery.
             recovery_runs = (  # Restrict recovery to caches used by this loaded combined population.
