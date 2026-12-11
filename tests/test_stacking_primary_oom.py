@@ -15,15 +15,22 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='POSIX primary-process supervision')
 
 
-def _fixture(tmp_path, mode, maximum=2):
+def _fixture(tmp_path, mode, maximum=2, config_suffix='.yaml', enabled=None):
     """Keep only immutable-context discovery and boot provisioning outside the fixture."""
     launch = tmp_path / 'entry with spaces ü'
     launch.mkdir()
     script = launch / 'stacking_fixture.py'
-    (launch / 'config.yaml').write_text(
+    config_text = (
         'telegram:\n  enabled: false\nstacking:\n  oom_recovery:\n'
         f'    max_restart_attempts: {maximum}\n    restart_delay_seconds: 0\n'
     )
+    if enabled is not None:
+        config_text += f'  auto_restart_on_oom: {str(enabled).lower()}\n'
+    if config_suffix == '.json':
+        import yaml
+
+        config_text = json.dumps(yaml.safe_load(config_text))
+    (launch / ('config' + config_suffix)).write_text(config_text)
     script.write_text(textwrap.dedent(f'''\
             import json
             import os
@@ -35,7 +42,11 @@ def _fixture(tmp_path, mode, maximum=2):
             from utils.oom_restart import capture_execution_context, schedule_detached_restart
             root = Path({str(tmp_path)!r})
             mode = {mode!r}
-            boot_recovery.maybe_boot_launch = lambda *_args: None
+            def boot_policy(*args):
+                policy = args[5]
+                (root / 'boot-policy.json').write_text(json.dumps(
+                    {{'enabled': policy.enabled, 'maximum': policy.max_restart_attempts}}))
+            boot_recovery.maybe_boot_launch = boot_policy
             boot_context.capture_context = lambda *_args: {{'fixture_context': True}}
             def validate(context, repo):
                 assert context == {{'fixture_context': True}}
@@ -117,13 +128,15 @@ def _fixture(tmp_path, mode, maximum=2):
     return script, environment
 
 
-def _run(tmp_path, mode, maximum=2, module=False):
-    script, environment = _fixture(tmp_path, mode, maximum)
+def _run(tmp_path, mode, maximum=2, module=False, config_suffix='.yaml', enabled=None, extra_args=()):
+    script, environment = _fixture(tmp_path, mode, maximum, config_suffix, enabled)
     invocation = ['-m', script.stem] if module else [str(script)]
+    if config_suffix != '.yaml':
+        invocation += ['--config', str(script.parent / ('config' + config_suffix))]
     if module:
         environment['PYTHONPATH'] = str(script.parent) + os.pathsep + environment['PYTHONPATH']
     completed = subprocess.run(
-        [sys.executable, *invocation, '--process-name', 'literal $(value); ü'],
+        [sys.executable, *invocation, *extra_args, '--process-name', 'literal $(value); ü'],
         cwd=tmp_path,
         env=environment,
         text=True,
@@ -240,3 +253,79 @@ def test_only_the_coordinator_can_publish_its_typed_allocation_marker(tmp_path, 
     assert completed.returncode == status, completed.stderr
     assert len(rows) == 1
     assert not any(event['event'] in {'confirmed_oom', 'restart_scheduled', 'recovered'} for event in events)
+
+
+@pytest.mark.parametrize('suffix', ['.settings', '.json'])
+def test_custom_config_suffix_preserves_enabled_retry_policy(tmp_path, suffix):
+    completed, rows, _events = _run(tmp_path, 'typed', maximum=1, config_suffix=suffix)
+    assert completed.returncode == 0, completed.stderr
+    assert [row['attempt'] for row in rows] == [0, 1]
+    assert json.loads((tmp_path / 'boot-policy.json').read_text()) == {'enabled': True, 'maximum': 1}
+
+
+@pytest.mark.parametrize('suffix', ['.settings', '.json'])
+def test_custom_config_suffix_preserves_disabled_oom_and_boot_policy(tmp_path, suffix):
+    completed, rows, events = _run(tmp_path, 'typed', maximum=1, config_suffix=suffix, enabled=False)
+    assert completed.returncode == 1, completed.stderr
+    assert [row['attempt'] for row in rows] == [0]
+    assert events == []
+    assert json.loads((tmp_path / 'boot-policy.json').read_text()) == {'enabled': False, 'maximum': 1}
+
+
+@pytest.mark.parametrize('suffix', ['.settings', '.json'])
+def test_custom_config_suffix_retains_cli_precedence_and_configured_budget(tmp_path, suffix):
+    completed, rows, events = _run(
+        tmp_path, 'typed', maximum=1, config_suffix=suffix, enabled=True, extra_args=('--no-auto-restart-on-oom',)
+    )
+    assert completed.returncode == 1, completed.stderr
+    assert [row['attempt'] for row in rows] == [0]
+    assert events == []
+    assert json.loads((tmp_path / 'boot-policy.json').read_text()) == {'enabled': False, 'maximum': 1}
+
+
+def _run_symlink_config(tmp_path, enabled, explicit=False):
+    """Give native symlink defaults and the resolved target conflicting policies."""
+    script, environment = _fixture(tmp_path, 'typed', maximum=1, enabled=False if explicit else not enabled)
+    directory = tmp_path / 'symlink entry'
+    directory.mkdir()
+    entry = directory / script.name
+    entry.symlink_to(script)
+
+    def write_config(path, value):
+        path.write_text(
+            json.dumps(
+                {
+                    'telegram': {'enabled': False},
+                    'stacking': {
+                        'auto_restart_on_oom': value,
+                        'oom_recovery': {'max_restart_attempts': 1, 'restart_delay_seconds': 0},
+                    },
+                }
+            )
+        )
+
+    write_config(directory / 'config.yaml', enabled)
+    argv = [sys.executable, str(entry)]
+    if explicit:
+        config = tmp_path / 'explicit.settings'
+        write_config(config, True)
+        argv += ['--config', str(config)]
+    completed = subprocess.run(argv, cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=20)
+    rows = [json.loads(line) for line in (tmp_path / 'attempts.jsonl').read_text().splitlines()]
+    policy = json.loads((tmp_path / 'boot-policy.json').read_text())
+    return completed, rows, policy
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_symlink_entry_preserves_native_adjacent_default_config(tmp_path, enabled):
+    completed, rows, policy = _run_symlink_config(tmp_path, enabled)
+    assert policy == {'enabled': enabled, 'maximum': 1}
+    assert completed.returncode == (0 if enabled else 1), completed.stderr
+    assert [row['attempt'] for row in rows] == ([0, 1] if enabled else [0])
+
+
+def test_explicit_config_overrides_symlink_and_target_defaults(tmp_path):
+    completed, rows, policy = _run_symlink_config(tmp_path, False, explicit=True)
+    assert policy == {'enabled': True, 'maximum': 1}
+    assert completed.returncode == 0, completed.stderr
+    assert [row['attempt'] for row in rows] == [0, 1]

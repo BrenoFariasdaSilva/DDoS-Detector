@@ -541,9 +541,7 @@ def maybe_stacking_boot_launch(script_path: str) -> None:
         return
     from utils.oom_supervisor import maybe_supervise
 
-    maybe_supervise(
-        script_path, 'stacking', default_config_paths=(str(Path(script_path).resolve().parent / 'config.yaml'),)
-    )
+    maybe_supervise(script_path, 'stacking', default_config_paths=(str(Path(script_path).parent / 'config.yaml'),))
 
 
 def _stop_group(child: subprocess.Popen, sig: int = signal.SIGTERM) -> None:

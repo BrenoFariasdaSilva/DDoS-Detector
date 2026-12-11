@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 
+import psutil
 import pytest
 
 from utils import boot_recovery as recovery
@@ -1024,8 +1025,6 @@ def test_optional_cleanup_notification_metadata_failure_keeps_scientific_exit(re
 
 
 def test_outbound_worker_cannot_hold_recovered_scientific_output_open(registry, tmp_path):
-    import psutil
-
     marker = tmp_path / 'notification-worker.json'
     code = (
         'import json, subprocess, time, psutil\n'

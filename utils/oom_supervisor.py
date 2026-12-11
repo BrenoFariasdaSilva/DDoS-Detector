@@ -267,7 +267,7 @@ def maybe_supervise(
         except OSError:
             return False
 
-    if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
+    if script_name != 'stacking' and config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
         policy = resolve_restart_policy({}, script_name, cli)
         prepare_launch_notifications({}, script_name, cli=cli)
         maybe_boot_launch(script_path, script_name, config_path, {}, cli, policy)
