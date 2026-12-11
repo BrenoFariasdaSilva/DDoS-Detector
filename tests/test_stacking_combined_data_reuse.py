@@ -372,16 +372,18 @@ class CombinedReuseTests(unittest.TestCase):
         self.assertFalse(list((self.root / 'new-results' / 'Array_Cache').glob('FeatureSource_*')))
         resumed, _, _, _ = run(True, 'new-results', resume=True)
         self.assertEqual(len(resumed), len(updated))
-        # A trusted execution receipt travels with its immutable historical snapshot.
-        historical = self.root / 'new-results' / 'Cache_Results'
+        # Existing artifact namespaces remain readable, but new result writes stay canonical.
+        canonical = self.root / 'new-results' / 'Cache_Results'
+        sources = sorted(path for path in canonical.glob('*.csv*') if path.name.endswith(('.csv', '.csv.bak')))
+        self.assertEqual(len(sources), 4)
+        historical = self.root / 'new-results' / 'Synthetic-v1-preserved' / 'Cache_Results'
         historical.mkdir(parents=True, exist_ok=True)
         moved = []
-        for source in sorted((self.root / 'new-results').glob('Synthetic-v1-*/Cache_Results/*.csv*')):
-            if source.name.endswith(('.csv', '.csv.bak', '.provenance.json')):
-                destination = historical / source.name
-                self.assertFalse(destination.exists())
-                source.rename(destination)
-                moved.append(destination)
+        for source in sources:
+            destination = historical / source.name
+            self.assertFalse(destination.exists())
+            source.rename(destination)
+            moved.append(destination)
         self.assertTrue(moved)
         before = {str(path): path.read_bytes() for path in moved}
         with mock.patch.object(NearestCentroid, 'predict', side_effect=AssertionError('historical prediction')):

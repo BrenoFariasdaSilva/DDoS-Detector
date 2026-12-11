@@ -134,6 +134,7 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
             "cache_scope": "current_run",
             "missing_metrics": "last",
         },
+        "trust_legacy_cache": False,  # Owner-authorized structural recovery with unavailable provenance.
         "model_recovery": False,  # Disable historical persisted-model recovery unless explicitly enabled.
         # Avoid persistent classifier binaries after complete evaluation unless a consumer needs them.
         "keep_trained_models": False,

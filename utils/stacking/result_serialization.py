@@ -336,6 +336,7 @@ def deserialize_cache_dataframe(
         )
 
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
+            "cache_provenance": cache_row_value("cache_provenance", None),
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
             "dataset": cache_row_value("dataset", ""),  # Restore dataset identity metadata.
             "execution_mode": execution_mode_row,  # Restore execution-mode metadata.
@@ -739,6 +740,8 @@ def flatten_and_serialize_results(
             row.get("data_augmentation_enabled", False),
         )
 
+        if isinstance(row.get("cache_provenance"), dict):
+            row["cache_provenance"] = json.dumps(row["cache_provenance"], sort_keys=True, allow_nan=False)
         flat_rows.append(row)  # Append the processed row to the flat list
     return flat_rows  # Return the list of flattened and serialized rows
 

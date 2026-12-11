@@ -9,6 +9,10 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
+import json
+import math
+
+from utils.stacking.canonical_cache import metadata, base_identity
 
 from typing import Any
 
@@ -1163,6 +1167,39 @@ def recover_metrics_from_stacking_model(
                 del X_test_raw  # Drop raw feature references after inference.
 
 
+def _historical_cache_entry(frame, row_index):
+    """Keep recovered scores and filename maintenance distinct from a new computation."""
+    entry = frame.loc[row_index].to_dict()
+    if metadata(entry) is not None:
+        return entry
+    evidence = entry.get("_legacy_context")
+    evidence = dict(evidence) if isinstance(evidence, dict) else {}
+    seeds = set()
+    for field in ("seed", "random_state", "evaluation_seed", "split_seed", "run_seed"):
+        value = entry.get(field)
+        if value is None or str(value).strip().lower() in ("", "nan", "none", "<na>"):
+            continue
+        number = float(value)
+        if isinstance(value, bool) or not math.isfinite(number) or not number.is_integer():
+            raise ValueError("Invalid historical seed")
+        seeds.add(int(number))
+    if len(seeds) > 1:
+        raise ValueError("Conflicting historical seeds")
+    if seeds:
+        seed = seeds.pop()
+        if "seed" in evidence and evidence["seed"] != seed:
+            raise ValueError("Conflicting historical seed evidence")
+        evidence["seed"] = seed
+    proof = {"version": 1, "status": "historical", "identity": base_identity(entry), "available_evidence": evidence}
+    if "cache_provenance" not in frame:
+        frame["cache_provenance"] = None
+    elif frame["cache_provenance"].dtype != "object":
+        frame["cache_provenance"] = frame["cache_provenance"].astype("object")
+    frame.at[row_index, "cache_provenance"] = json.dumps(proof, sort_keys=True, allow_nan=False)
+    entry["cache_provenance"] = proof
+    return entry
+
+
 def backfill_saved_model_metrics(
     result_df,
     csv_path,
@@ -1380,7 +1417,7 @@ def backfill_saved_model_metrics(
             recovered_df.at[row_index, "exported_model_filename"] = (
                 model_filename  # Reuse validated association without another search or prediction.
             )
-        result_entry = recovered_df.loc[row_index].to_dict()  # Preserve every unrelated historical row value.
+        result_entry = _historical_cache_entry(recovered_df, row_index)  # Preserve historical provenance.
         with _runtime.report_historical_recovery_stage(
             row_entry, progress, "Cache persistence", config
         ):  # Trace writes.
@@ -1535,7 +1572,9 @@ def recover_loaded_cache_model_metrics(
                             "object"
                         )  # Convert column.  # Finish dtype conversion.
                     recovered_df.at[row_index, "exported_model_filename"] = proven_filename  # Set basename.
-                    result_entry = recovered_df.loc[row_index].to_dict()  # Preserve unrelated values.
+                    result_entry = _historical_cache_entry(
+                        recovered_df, row_index
+                    )  # Filename evidence does not prove new inputs.
                     _runtime.persist_cache_result_entry(
                         csv_path, result_entry, cache_dict, config=run_config
                     )  # Commit row.

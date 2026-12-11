@@ -11,6 +11,24 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
     """Register pipeline, feature, cache, and memory options in legacy order."""
     parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
     parser.add_argument(
+        "--cache-recovery-only",
+        action="store_true",
+        default=None,
+        help="Report recovery for every configured run without training or modifying artifacts",
+    )
+    parser.add_argument(
+        "--trust-legacy-cache",
+        action="store_true",
+        default=None,
+        help="Authorize structurally compatible historical results with unavailable provenance",
+    )
+    parser.add_argument(
+        "--cache-recovery-format",
+        choices=("summary", "json", "csv"),
+        default="summary",
+        help="Read-only recovery report format, written to standard output",
+    )
+    parser.add_argument(
         '--skip-train-if-model-exists',
         dest='skip_train',
         action='store_true',
@@ -400,6 +418,12 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
 
 def apply_execution_overrides(config, cli_args):
     """Apply execution, dataset, method and retention overrides."""
+    for name in ("cache_recovery_only", "trust_legacy_cache"):
+        if getattr(cli_args, name, None) is not None:
+            section = "execution" if name == "cache_recovery_only" else "stacking"
+            config.setdefault(section, {})[name] = bool(getattr(cli_args, name))
+    if getattr(cli_args, "cache_recovery_format", None) is not None:
+        config.setdefault("execution", {})["cache_recovery_format"] = cli_args.cache_recovery_format
     if hasattr(cli_args, "verbose") and cli_args.verbose:  # Verbose flag
         config["execution"]["verbose"] = True
     if hasattr(cli_args, "skip_train") and cli_args.skip_train:  # Skip train flag

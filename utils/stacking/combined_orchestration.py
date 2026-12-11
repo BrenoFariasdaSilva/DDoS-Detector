@@ -438,7 +438,22 @@ def process_combined_files_evaluation(
                 ],
             )  # Send concise all-skipped summary.
             return  # Avoid cache recovery, matrices, workers, and result writes.
-        if not rerun_cached_experiments and any(item[2] is not None for item in evaluation_plan):
+        from utils.stacking.synthetic_provenance import describe_source_bytes
+
+        source_records = [describe_source_bytes(path) for path in original_files_list]
+        config = {
+            **config,
+            "stacking": {
+                **config.get("stacking", {}),
+                "_cache_original_sources": [
+                    {"name": source.name, "sha256": checksum} for source, _, checksum in source_records
+                ],
+                "_original_source_snapshot": [
+                    (str(source), revision, checksum) for source, revision, checksum in source_records
+                ],
+            },
+        }
+        if any(item[2] is not None for item in evaluation_plan):
             config = version_augmented_results(
                 config,
                 original_files_list,
@@ -447,6 +462,7 @@ def process_combined_files_evaluation(
                     [ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features]
                 ),
                 hyperparameters=_runtime.normalize_metadata_for_json([params for _, _, params in hp_runs]),
+                namespace=not rerun_cached_experiments,
             )
         publish_runtime_plan(
             _runtime,

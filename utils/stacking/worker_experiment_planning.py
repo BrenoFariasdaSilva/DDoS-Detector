@@ -225,8 +225,10 @@ def feature_process_cache_result(
     :param attack_types_combined: Combined attack scope, or None.
     :return: Compatible cached result dictionary, or None.
     """
-    if task.get("experiment_mode") == "original_training_augmented_training" and not getattr(
-        cache_dict, "synthetic_namespace", False
+    if (
+        task.get("experiment_mode") == "original_training_augmented_training"
+        and not getattr(cache_dict, "synthetic_namespace", False)
+        and getattr(cache_dict, "context_config", None) is None
     ):
         if not task.get("collect_committed"):
             return None
