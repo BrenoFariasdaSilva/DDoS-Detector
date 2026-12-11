@@ -4,6 +4,8 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+
 
 def determine_files_to_process(csv_file, input_path, config, *, _runtime):
     """
@@ -34,6 +36,7 @@ def determine_files_to_process(csv_file, input_path, config, *, _runtime):
                 else:  # CSV override does not belong to this path
                     return []  # Return empty list to skip this path
             except Exception:  # If validation fails
+                _exit_if_coordinator_memory_exhaustion()
                 return []  # Return empty list on error
         else:  # No CLI override, scan directory for dataset files
             dataset_format = config.get("stacking", {}).get(
@@ -46,6 +49,7 @@ def determine_files_to_process(csv_file, input_path, config, *, _runtime):
                 input_path, file_extension=dataset_extension, config=config
             )  # Get list of dataset files to process
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise

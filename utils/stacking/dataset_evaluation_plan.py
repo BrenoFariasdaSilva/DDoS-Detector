@@ -4,6 +4,7 @@ The ordered experiment plan and its result fingerprints are computed independent
 of matrix allocation, classifier construction and feature iteration.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -306,6 +307,7 @@ def forecast_pending_evaluation(
                     f" result(s) from previous run.{_runtime.Style.RESET_ALL}"
                 )
         except Exception:
+            _exit_if_coordinator_memory_exhaustion()
             cache_dict = {}
         _runtime.initialize_new_best_result_state(
             effective_cache_ref, cache_dict, config=config

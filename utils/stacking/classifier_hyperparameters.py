@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -163,9 +164,11 @@ def extract_hyperparameter_optimization_results(
                     try:  # Try to parse best_params as JSON first
                         best_params = json.loads(best_params_raw)  # Parse JSON string if possible
                     except Exception:  # If JSON parsing fails, try ast.literal_eval as a fallback
+                        _exit_if_coordinator_memory_exhaustion()
                         try:  # Try to parse using ast.literal_eval
                             best_params = ast.literal_eval(best_params_raw)  # Safely evaluate string to Python literal
                         except Exception:  # If both parsing attempts fail
+                            _exit_if_coordinator_memory_exhaustion()
                             best_params = None  # Leave as None if parsing fails
 
                 optimization_runtime_seconds = selected_row_runtime_seconds(
@@ -197,6 +200,7 @@ def extract_hyperparameter_optimization_results(
                     "source_artifact": str(hyperparams_path),
                 }
             except Exception:  # Catch any unexpected errors during row parsing
+                _exit_if_coordinator_memory_exhaustion()
                 continue  # Skip problematic rows silently
 
         verbose_output(
@@ -207,6 +211,7 @@ def extract_hyperparameter_optimization_results(
         )
         return results  # Return the normalized results mapping
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -277,9 +282,11 @@ def apply_hyperparameters_to_models(
                     try:  # Try JSON decode
                         params = json.loads(params)  # Parse JSON if possible
                     except Exception:  # Fallback to literal evaluation
+                        _exit_if_coordinator_memory_exhaustion()
                         try:  # Try to parse using ast.literal_eval
                             params = ast.literal_eval(params)  # Safely evaluate string to Python literal
                         except Exception:  # If both parsing attempts fail
+                            _exit_if_coordinator_memory_exhaustion()
                             params = None  # Leave as None if parsing fails
 
                 if not isinstance(params, dict):  # Ensure parameters are valid dictionary
@@ -314,15 +321,18 @@ def apply_hyperparameters_to_models(
                         config=config,
                     )  # Inform success
                 except Exception as e:  # If applying fails
+                    _exit_if_coordinator_memory_exhaustion()
                     print(
                         f"{BackgroundColors.YELLOW}Failed to apply hyperparameters to"
                         f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}"
                     )  # Warn user
             except Exception:  # Catch any unexpected errors for this model
+                _exit_if_coordinator_memory_exhaustion()
                 continue  # Skip problematic entries silently
 
         return models_map  # Return updated model mapping
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -363,9 +373,11 @@ def resolve_hyperparameters_for_model(
         try:  # Prefer JSON for exported artifact payloads.
             params = json.loads(params)  # Decode JSON parameters.
         except Exception:  # Fall back to Python literal parsing for legacy payloads.
+            _exit_if_coordinator_memory_exhaustion()
             try:  # Parse legacy literal dictionaries safely.
                 params = ast.literal_eval(params)  # Decode Python-literal parameters.
             except Exception:  # Treat undecodable payloads as unavailable.
+                _exit_if_coordinator_memory_exhaustion()
                 params = None  # Normalize invalid serialized parameters.
 
     if not isinstance(params, dict):  # Reject missing or invalid parameter payloads.
@@ -449,6 +461,7 @@ def build_optimized_hyperparameter_models(
         try:  # Apply the optimized parameters to the classifier instance.
             model.set_params(**params)  # Apply optimized parameters.
         except Exception as e:  # Skip this optimized classifier when parameters are incompatible.
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{BackgroundColors.YELLOW}[WARNING] Optimized hyperparameter branch skipped for"
                 f" {BackgroundColors.CYAN}{model_name}{BackgroundColors.YELLOW}: parameters could not be applied"

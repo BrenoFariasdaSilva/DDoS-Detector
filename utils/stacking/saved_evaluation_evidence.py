@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -475,6 +476,7 @@ def recover_saved_evaluation_metrics(
         except ArtifactFingerprintMismatch:  # Reject whole bundle after any materially different aggregate evidence.
             raise  # Do not accept a lower-priority representation from mismatched bundle.
         except Exception as exc:  # Preserve diagnostic and try next exact representation.
+            _exit_if_coordinator_memory_exhaustion()
             last_error = exc  # Retain strongest available rejection reason.
     if last_error is not None:  # Emit clear diagnostic after every exact representation fails.
         raise ValueError(str(last_error))  # Reject bundle for this row without mutation.
@@ -561,6 +563,7 @@ def per_class_f1_value_is_valid(value: Any, *, has_serialized_value: Callable[..
             labels.append(label_identity)  # Track class identity.
         return len(labels) == len(set(labels))  # Accept only unique deterministic class labels.
     except Exception:  # Treat malformed JSON or values as invalid.
+        _exit_if_coordinator_memory_exhaustion()
         return False  # Allow exact artifact recovery to replace invalid payload.
 
 
@@ -590,6 +593,7 @@ def backfill_saved_evaluation_metrics(
                 row_entry, artifact_root
             )  # Reuse exact Task 3 raw counts even when metrics are already complete.
         except Exception as exc:  # Reject unproven matrix publication without changing metric recovery priority.
+            _exit_if_coordinator_memory_exhaustion()
             experiment_id = row_entry.get("experiment_id", "unknown")  # Identify the affected historical row.
             print(
                 f"{BackgroundColors.YELLOW}[CONFUSION MATRIX RECOVERY REJECTED] {experiment_id}: {exc}{Style.RESET_ALL}"
@@ -602,6 +606,7 @@ def backfill_saved_evaluation_metrics(
         try:  # Keep one rejected artifact from blocking other rows.
             recovered_metrics = recover_saved_evaluation_metrics(row_entry, artifact_root)  # Attempt exact recovery.
         except Exception as exc:  # Reject identity or aggregate mismatches without mutation.
+            _exit_if_coordinator_memory_exhaustion()
             experiment_id = row_entry.get("experiment_id", "unknown")  # Identify rejected historical row.
             message = f"[ARTIFACT RECOVERY REJECTED] {experiment_id}: {exc}"  # Build clear diagnostic.
             print(f"{BackgroundColors.YELLOW}{message}{Style.RESET_ALL}")  # Emit rejection.

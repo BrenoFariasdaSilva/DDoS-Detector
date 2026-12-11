@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -168,6 +169,7 @@ def stacking_model_artifact_pair_is_valid(
             return False  # Reject truncated or replaced model content
         return metadata.get("model_sha256") == calculate_file_sha256(model_path)  # Require byte-level synchronization
     except Exception:
+        _exit_if_coordinator_memory_exhaustion()
         return False  # Treat unreadable pairs as incomplete so they can be safely replaced
 
 

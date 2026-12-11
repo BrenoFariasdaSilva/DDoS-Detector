@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -240,6 +241,7 @@ def get_stacking_output_dir(
     try:
         common = os.path.commonpath([str(dataset_root.resolve()), str(stacking_dir.resolve())])
     except Exception:
+        _exit_if_coordinator_memory_exhaustion()
         raise RuntimeError("Invalid paths provided for stacking directory validation")
     if common != str(dataset_root.resolve()):
         raise RuntimeError("Resolved stacking directory is not inside the dataset root")
@@ -264,6 +266,7 @@ def validate_output_path(base_dir: str, target_path: str) -> None:
     try:
         common = os.path.commonpath([base_dir, target_path])
     except Exception:
+        _exit_if_coordinator_memory_exhaustion()
         raise RuntimeError("Invalid paths provided for validation")
 
     if common != base_dir:

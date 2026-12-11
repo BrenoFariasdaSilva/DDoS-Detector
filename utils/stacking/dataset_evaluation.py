@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -344,6 +345,7 @@ def iterate_feature_sets_sequentially(
                 # provenance.
             )
         except Exception as e:  # Skip PCA mode when transformation fails.
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{_runtime.BackgroundColors.YELLOW}[WARNING] PCA Components skipped because transformation failed for"
                 f" {_runtime.BackgroundColors.CYAN}{file}{_runtime.BackgroundColors.YELLOW}:"

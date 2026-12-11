@@ -5,6 +5,7 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -262,6 +263,7 @@ def automl_objective(
         except _runtime.optuna.exceptions.TrialPruned:  # Handle Optuna pruning
             raise  # Re-raise pruning exception
         except Exception as e:  # Handle other errors gracefully
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}AutoML trial failed for {model_name}:"
                 f" {e}{_runtime.Style.RESET_ALL}",
@@ -269,6 +271,7 @@ def automl_objective(
             )  # Log the trial failure
             return 0.0  # Return zero score for failed trials
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -488,11 +491,13 @@ def automl_stacking_objective(
         except _runtime.optuna.exceptions.TrialPruned:  # Handle Optuna pruning
             raise  # Re-raise pruning exception
         except Exception as e:  # Handle other errors gracefully
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}AutoML stacking trial failed: {e}{_runtime.Style.RESET_ALL}"
             )  # Log the failure
             return 0.0  # Return zero for failed trials
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -822,6 +827,7 @@ def evaluate_automl_model_on_test(
                         y_test, y_proba, multi_class="ovr", average="weighted"
                     )  # Compute combined files evaluation ROC-AUC
         except Exception:  # If ROC-AUC computation fails
+            _exit_if_coordinator_memory_exhaustion()
             roc_auc = None  # Keep as None
 
         _runtime.log_training_phase(
@@ -869,6 +875,7 @@ def evaluate_automl_model_on_test(
             "elapsed_time_s": int(round(elapsed)),  # Elapsed time in seconds
         }  # Return metrics dictionary
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise

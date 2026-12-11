@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -86,6 +87,7 @@ def result_file_schema_is_current(
             return columns[: len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
         return columns == expected_columns  # Require exact cache schema ordering.
     except Exception:  # Let normal validation report unreadable or malformed files.
+        _exit_if_coordinator_memory_exhaustion()
         return False  # Treat unreadable headers as noncanonical.
 
 
@@ -130,6 +132,7 @@ def resolve_persisted_augmentation_ratio(
     try:  # Normalize numeric ratio payloads.
         return float(augmentation_ratio)  # Return numeric ratio value.
     except Exception:  # Preserve non-numeric legacy payloads without guessing.
+        _exit_if_coordinator_memory_exhaustion()
         return augmentation_ratio  # Return original ratio payload.
 
 
@@ -169,6 +172,7 @@ def resolve_persisted_data_augmentation_enabled(
             float(resolved_ratio) > 0.0 if has_serialized_value(resolved_ratio) else False
         )  # Treat only positive numeric ratios as augmented.
     except Exception:  # Fall back to payload presence for non-numeric legacy ratios.
+        _exit_if_coordinator_memory_exhaustion()
         ratio_active = has_serialized_value(resolved_ratio)  # Treat meaningful legacy ratio payload as augmented.
 
     return resolve_boolean_value(

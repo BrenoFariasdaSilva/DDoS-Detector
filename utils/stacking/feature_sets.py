@@ -3,6 +3,8 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+
 
 def verify_selected_features_exist(
     selected_features,
@@ -280,6 +282,7 @@ def assemble_feature_sets(
             )  # Apply PCA transformation if applicable
         except Exception as e:  # Skip PCA mode when transformation fails
             # Report PCA transformation failure
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{BackgroundColors.YELLOW}[WARNING] PCA Components skipped because transformation failed for"
                 f" {BackgroundColors.CYAN}{file}{BackgroundColors.YELLOW}: {e}{Style.RESET_ALL}"

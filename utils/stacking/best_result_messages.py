@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from collections.abc import Mapping
 from colorama import Style
@@ -173,6 +174,7 @@ def resolve_result_metric_float(result_entry: Mapping | pd.Series, metric_name: 
             return None  # Return no comparable value.
         return metric_float  # Return the finite comparable value.
     except Exception:  # Treat malformed values as unavailable.
+        _exit_if_coordinator_memory_exhaustion()
         return None  # Return no comparable value.
 
 

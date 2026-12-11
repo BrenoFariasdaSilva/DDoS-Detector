@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
 
 from typing import Any
@@ -340,6 +341,7 @@ def load_existing_model_if_available(
             with open(metadata_path, "r", encoding="utf-8") as metadata_file:
                 metadata = _runtime.json.load(metadata_file)
         except Exception as exc:
+            _exit_if_coordinator_memory_exhaustion()
             return None, f"classifier metadata is unreadable: {exc}"
         if not isinstance(metadata, dict):
             return None, "classifier metadata root is not a JSON object"
@@ -357,6 +359,7 @@ def load_existing_model_if_available(
                 return None, "classifier artifact SHA-256 is incompatible"
             bundle = _runtime.load_classifier_bundle(model_path, legacy_loader=_runtime.load)
         except Exception as exc:
+            _exit_if_coordinator_memory_exhaustion()
             return None, f"classifier artifact is unreadable: {exc}"
         if not isinstance(bundle, dict):
             return None, "classifier artifact root is not a dictionary"
@@ -441,6 +444,7 @@ def load_existing_model_if_available(
         )
         return bundle, None
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -496,6 +500,7 @@ def load_stacking_pca_cache(
         with open(metadata_path, "r", encoding="utf-8") as file_obj:  # Open the companion provenance metadata.
             metadata = _runtime.json.load(file_obj)  # Parse the metadata JSON payload.
     except Exception as exc:  # Treat corrupted metadata as a safe cache miss.
+        _exit_if_coordinator_memory_exhaustion()
         print(
             f"{_runtime.BackgroundColors.YELLOW}[WARNING] Fitted PCA cache rejected because metadata could not be"
             f" parsed at {_runtime.BackgroundColors.CYAN}{metadata_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -543,6 +548,7 @@ def load_stacking_pca_cache(
             transformer_path
         )  # Load the fitted PCA transformer through the existing joblib dependency.
     except Exception as exc:  # Treat corrupted or incompatible joblib content as a safe cache miss.
+        _exit_if_coordinator_memory_exhaustion()
         print(
             f"{_runtime.BackgroundColors.YELLOW}[WARNING] Fitted PCA cache rejected because transformer joblib could"
             f" not be loaded at {_runtime.BackgroundColors.CYAN}{transformer_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -648,6 +654,7 @@ def save_stacking_pca_cache(
         )  # Confirm both final artifacts were published.
         return True  # Report successful cache persistence.
     except Exception as exc:  # Preserve PCA evaluation when artifact persistence fails.
+        _exit_if_coordinator_memory_exhaustion()
         print(
             f"{_runtime.BackgroundColors.YELLOW}[WARNING] Failed to save fitted PCA transformer cache; evaluation will"
             f" continue with the in-memory transformer: {exc}{_runtime.Style.RESET_ALL}"
@@ -736,6 +743,7 @@ def resolve_historical_stacking_model_artifact(
                                 f"exported_model_filename is incompatible: {mismatch_reason}"
                             )
                     except Exception as exc:
+                        _exit_if_coordinator_memory_exhaustion()
                         direct_reason = (  # Preserve malformed companion reason.
                             f"exported_model_filename metadata is invalid: {exc}"
                         )
@@ -1321,6 +1329,7 @@ def backfill_saved_model_metrics(
             )  # Finish the rejection event.
             continue  # Preserve authoritative aggregates and empty fields.
         except RuntimeError as exc:  # Distinguish populations the metadata cannot prove.
+            _exit_if_coordinator_memory_exhaustion()
             outcomes["evaluation_data_unavailable"] += 1  # Count exact reconstruction skips.
             metric_cache[result_identity] = {
                 "status": "skipped",
@@ -1336,6 +1345,7 @@ def backfill_saved_model_metrics(
         except (
             Exception
         ) as exc:  # Treat integrity, preprocessing, or identity failures as rejection before persistence.
+            _exit_if_coordinator_memory_exhaustion()
             outcomes["evaluation_data_unavailable"] += 1  # Count unprovable exact evaluation inputs.
             metric_cache[result_identity] = {
                 "status": "rejected",

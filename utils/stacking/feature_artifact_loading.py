@@ -5,6 +5,7 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -449,6 +450,7 @@ def extract_genetic_algorithm_features(
 
             return ga_features  # Return the list of GA features
         except Exception as e:  # If there is an error loading or parsing the file
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{_runtime.BackgroundColors.RED}Error loading/parsing GA features from"
                 f" {_runtime.BackgroundColors.CYAN}{ga_results_path}{_runtime.BackgroundColors.RED}:"
@@ -456,6 +458,7 @@ def extract_genetic_algorithm_features(
             )
             return None  # Return None if there was an error
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -600,6 +603,7 @@ def extract_principal_component_analysis_features(
             )
             return None  # Return None if required column is missing
         except Exception as e:  # Handle other errors (loading, parsing, etc.)
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{_runtime.BackgroundColors.RED}Error loading/parsing PCA features from"
                 f" {_runtime.BackgroundColors.CYAN}{pca_results_path}{_runtime.BackgroundColors.RED}:"
@@ -607,6 +611,7 @@ def extract_principal_component_analysis_features(
             )
             return None  # Return None if there was an error
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -721,6 +726,7 @@ def extract_recursive_feature_elimination_features(
                 return None  # Return None if the file is empty
 
         except Exception as e:  # If there is an error loading or parsing the file
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{_runtime.BackgroundColors.RED}Error loading/parsing RFE features from"
                 f" {_runtime.BackgroundColors.CYAN}{rfe_runs_path}{_runtime.BackgroundColors.RED}:"
@@ -728,6 +734,7 @@ def extract_recursive_feature_elimination_features(
             )
             return None  # Return None if there was an error
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise

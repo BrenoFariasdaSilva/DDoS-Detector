@@ -17,6 +17,9 @@ on:
       - 'tests/test_oom_*.py'
       - 'tests/test_recovery_*.py'
       - 'tests/test_stacking_oom_decision.py'
+      - 'tests/test_stacking_primary_oom.py'
+      - 'tests/test_stacking_allocation_boundaries.py'
+      - 'utils/stacking/worker_lifecycle.py'
       - '*.py'
       - 'Makefile'
       - 'requirements*.txt'
@@ -38,6 +41,9 @@ on:
       - 'tests/test_oom_*.py'
       - 'tests/test_recovery_*.py'
       - 'tests/test_stacking_oom_decision.py'
+      - 'tests/test_stacking_primary_oom.py'
+      - 'tests/test_stacking_allocation_boundaries.py'
+      - 'utils/stacking/worker_lifecycle.py'
       - '*.py'
       - 'Makefile'
       - 'requirements*.txt'
@@ -74,6 +80,8 @@ jobs:
           tests/test_pca_oom_persistence.py tests/test_rfe_oom_persistence.py
           tests/test_recovery_notifications.py tests/test_recovery_notification_queue.py
           tests/test_recovery_native_progress.py tests/test_recovery_source_compatibility.py
+          tests/test_oom_victim_evidence.py tests/test_stacking_primary_oom.py
+          tests/test_stacking_allocation_boundaries.py
           tests/test_stacking_oom_decision.py tests/test_main_oom_persistence.py
           tests/test_converter_oom_atomicity.py tests/test_descriptor_oom_persistence.py
           tests/test_extratrees_oom_recovery.py

@@ -1008,6 +1008,9 @@ def send_exception_via_telegram(exc_type, exc_value, exc_tb):  # Custom exceptio
     :return: None
     """
 
+    from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion
+
+    exit_if_coordinator_memory_exhaustion(exc_value)
     try:  # Attempt to format the traceback into a string for the message
         tb = "".join(traceback.format_exception(exc_type, exc_value, exc_tb))  # Traceback string
     except Exception as e:  # Formatting may fail, provide safe fallback and notify minimally
