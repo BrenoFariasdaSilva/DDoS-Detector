@@ -40,11 +40,11 @@ ENSURE_LOG_DIR := @mkdir -p $(LOG_DIR) 2>/dev/null || $(PYTHON_CMD) -c "import o
 #   - The caller is responsible for tailing the log file
 #   - If DETACH is not set, runs the script normally
 ifeq ($(OS), Windows) # Windows
-RUN_AND_LOG = "$(PYTHON)" $(1)
+RUN_AND_LOG = "$(PYTHON)" -m utils.service_setup run-experiment $(1)
 else
 RUN_AND_LOG = \
 if [ -z "$(DETACH)" ]; then \
-	"$(PYTHON)" $(1); \
+	"$(PYTHON)" -m utils.service_setup run-experiment $(1); \
 else \
 	set -- $(1); \
 	if [ -n "$(LOG_FILE)" ]; then \
@@ -52,7 +52,7 @@ else \
 	else \
 		ACTIVE_LOG_FILE="$(LOG_DIR)/$$(basename "$$1" .py).log"; \
 	fi; \
-	nohup "$(PYTHON)" -u "$$@" </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1 & \
+	PYTHONUNBUFFERED=1 nohup "$(PYTHON)" -m utils.service_setup run-experiment "$$@" </dev/null >>"$$ACTIVE_LOG_FILE" 2>&1 & \
 	ACTIVE_PID=$$!; \
 	sleep 2; \
 	if ! kill -0 "$$ACTIVE_PID" 2>/dev/null; then \
@@ -170,6 +170,11 @@ dependencies: $(VENV)
 	@echo "Installing/Updating Python dependencies..."
 	"$(PYTHON)" -m pip install --no-user -r requirements.txt
 	"$(PYTHON)" -m utils.table_images
+	$(MAKE) services-setup
+
+# Configure supported user services after dependency installation succeeds.
+services-setup:
+	@"$(PYTHON)" -m utils.service_setup
 
 # Development tools are separate from pinned production and dashboard dependencies.
 dev-dependencies: $(VENV)
@@ -364,4 +369,4 @@ telegram-queue-service:
 telegram-relay-service:
 	@"$(PYTHON)" -m utils.telegram_relay serve $(ARGS)
 
-.PHONY: all check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test
+.PHONY: all check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup

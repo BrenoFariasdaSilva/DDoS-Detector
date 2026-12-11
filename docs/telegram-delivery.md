@@ -148,6 +148,8 @@ DDOS_RELAY_A_SECRET=PRIVATE_HOST_A_SECRET
 DDOS_RELAY_B_SECRET=PRIVATE_HOST_B_SECRET
 XDG_STATE_HOME=/home/USER/.local/state/ddos-telegram-authority
 PTB_TIMEDELTA=true
+DDOS_TELEGRAM_RELAY_LISTEN_HOST=APPROVED_PRIVATE_INTERFACE
+DDOS_TELEGRAM_RELAY_LISTEN_PORT=APPROVED_USER_PORT
 ```
 
 Do not put producer routing variables in `authority.env`. Set file modes:
@@ -172,97 +174,81 @@ PTB_TIMEDELTA=true
 ```
 
 Host B uses `DDOS_TELEGRAM_RELAY_PRODUCER=host-b`. Both hosts use the same alias
-and authorized destination. Each process must receive these routing variables
-before it starts; putting them only in a service's environment does not configure
-experiments launched from another shell. Export the environment or use the
-experiment's explicit dotenv provider. Producer records contain no bot token,
+and authorized destination. The experiment Make targets automatically load the selected producer environment before
+launching the original script, so routing does not depend on the calling shell.
+Direct `python script.py` invocations bypass Make; export this environment or use
+the explicit dotenv provider for those launches. Producer records contain no bot token,
 and the protocol transmits only the bot alias; the existing producer API still
 resolves its bot credential to preserve configuration compatibility.
 
-### Persistent user services
+### Automatic user service setup
 
-Install exactly one controlling service per role. The unit examples use
-`APPROVED_USER_PORT`, `USER` and the established repository path as placeholders;
-replace them before installation. On the coordinator, create
-`~/.config/systemd/user/ddos-telegram-relay.service`:
-
-```ini
-[Unit]
-Description=Durable Telegram relay
-After=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=%h/src/DDoS-Detector
-EnvironmentFile=%h/.config/ddos-telegram/authority.env
-ExecStart=%h/src/DDoS-Detector/venv/bin/python -m utils.telegram_relay serve --state-dir %h/.local/state/ddos-telegram-authority/relay --config %h/.config/ddos-telegram/relay.json --host 0.0.0.0 --port APPROVED_USER_PORT --cert %h/.config/ddos-telegram/relay.crt --key %h/.config/ddos-telegram/relay.key
-Restart=on-failure
-RestartSec=5
-UMask=0077
-TimeoutStopSec=60
-
-[Install]
-WantedBy=default.target
-```
-
-Bind to an approved private interface instead of `0.0.0.0` when available.
-On each producer, create `~/.config/systemd/user/ddos-telegram-producer.service`:
-
-```ini
-[Unit]
-Description=Durable Telegram producer transfer
-After=network-online.target
-
-[Service]
-Type=simple
-WorkingDirectory=%h/src/DDoS-Detector
-EnvironmentFile=%h/.config/ddos-telegram/producer.env
-ExecStart=%h/src/DDoS-Detector/venv/bin/python -m utils.telegram_delivery serve --role producer
-Restart=on-failure
-RestartSec=5
-UMask=0077
-TimeoutStopSec=60
-
-[Install]
-WantedBy=default.target
-```
-
-Enable the applicable unit after configuration and planned cutover:
+After placing the private role files above on each host, run the ordinary setup:
 
 ```sh
-systemctl --user daemon-reload
-systemctl --user enable --now ddos-telegram-relay.service
-systemctl --user status ddos-telegram-relay.service
-journalctl --user -u ddos-telegram-relay.service --no-pager -n 50
-loginctl show-user "$USER" -p Linger
+cd "$HOME/src/DDoS-Detector"
+make dependencies
 ```
 
-On producer hosts use `ddos-telegram-producer.service` in those commands.
-The coordinator may run both units with separate environment/state roots.
-No-login boot operation requires an existing user manager with lingering or
-another verified host startup mechanism. If `Linger=no`, user-service enablement
-alone does not prove boot-without-login recovery. Ask the host owner to authorize
-that prerequisite if the account cannot enable lingering itself. Do not install
-a duplicate cron job alongside an enabled systemd unit.
+Dependency installation finishes before Make calls `services-setup`. On Linux,
+this installs and enables the existing boot-recovery backend for effective OOM/
+boot policies. It never starts or replays registered experiments, changes retry
+budgets, or clears a deliberate maintenance pause. OOM supervision remains part
+of each experiment; no second OOM supervisor service is created.
 
-Where user systemd/lingering is unavailable but the host already supports user
-`@reboot` cron, a user-managed fallback can start the same foreground command from
-a private launcher that loads its explicit environment. Verify the host's cron
-boot semantics and process supervision before relying on it. A detached `nohup`
-process alone does not establish reboot recovery. Local sender recovery was
-verified in a disposable Debian 13 ARM64 QEMU guest with user lingering: one
-durably accepted event survived a forced guest reset, the kernel boot ID changed,
-and the user service retried and confirmed delivery through a mock API without
-an SSH or interactive login. No production host was accessed or rebooted. This
-verifies that tested guest configuration; it does not establish the startup
-configuration of another machine or a macOS host reboot.
+Telegram setup discovers `authority.env`, `producer.env`, and `local.env` under
+`${XDG_CONFIG_HOME:-$HOME/.config}/ddos-telegram`. The coordinator can have both
+an authority and a producer file, with separate state roots. A local file cannot
+be combined with relay roles. Without these files, the checkout's private `.env`
+is used for single-host delivery, or producer delivery if any relay routing
+variable is present. Incomplete producer configuration never selects a local
+sender. Files must belong to the account, be regular files rather than symlinks,
+and have mode 0600. Environment values are literal; use absolute paths.
 
-For single-host local mode, omit every `DDOS_TELEGRAM_RELAY_*` variable, supply
-an explicit local environment file, and use the producer unit template with
-`ExecStart=... -m utils.telegram_delivery serve --role local`. Mac users can run
-the same foreground service under an existing user LaunchAgent. No macOS service
-is installed automatically; a GUI login LaunchAgent is not a powered-off or
-pre-login availability guarantee.
+Setup validates all selected roles before installing any Telegram units, then
+writes host/account/checkout-scoped units and guarded launchers. It enables and
+starts configured Telegram services, verifies active status, and leaves active
+instances running without restarting them. The ordinary experiment Make targets also pass the selected producer/local environment
+to the original script before its recovery enrollment. No `systemctl` commands are
+required for normal installation. To repeat only service setup without reinstalling packages:
+
+```sh
+make services-setup
+```
+
+The printed JSON identifies the exact unit for status and journal inspection.
+Service units and launchers contain private environment file paths, not tokens.
+The launcher checks its machine/account/checkout identity before reading secrets
+or launching delivery, including when home directories are shared between hosts.
+Experiment recovery stores only the selected provider path and file fingerprints,
+including referenced producer secrets and CA files. It restores notification
+routing after reboot without putting credentials in recovery records or changing
+scientific environment controls. Changed or unavailable providers block replay
+for inspection; setup does not silently migrate an existing recovery state root.
+Do not move the checkout or interpreter after setup. Configuration changes to an
+already running service require a planned restart; setup does not interrupt it.
+
+Setup attempts noninteractive user lingering without sudo and verifies it. Denied
+permission, an unavailable user manager, invalid role files or conflicting manually
+installed units produce a blocked result and a failing Make target. Boot recovery
+can use its existing verified cron fallback; Telegram service supervision currently
+requires systemd with lingering. An administrator may still need to grant that host
+prerequisite. macOS and Windows report a clear skip and install no Linux services.
+Missing Telegram credentials are reported as not configured, never as delivery
+protection. Setup cannot choose a coordinator address, authenticate a TLS identity,
+create real bot credentials, arrange routing or adopt old running experiments.
+
+Use a planned cutover after old workloads can be stopped. Never run old direct
+senders alongside the new relay. Existing manually installed `ddos-telegram-*.service`
+units must be reviewed and migrated before automatic installation; setup refuses to
+overwrite them or create a competing sender. Keep pending state during migration.
+The existing recovery disable/uninstall controls remain persistent across setup.
+For a Telegram pause, disable its policy before repeating dependency setup and stop
+the exact printed unit; queued work remains on disk.
+
+No-login startup of the existing guarded recovery launcher was verified in a
+disposable Debian guest with genuine reset and lingering, without SSH or login.
+That evidence does not certify another host's permissions or startup configuration.
 
 ## Inspection, retry and repair
 

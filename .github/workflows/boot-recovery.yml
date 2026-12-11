@@ -4,6 +4,9 @@ on:
   push:
     paths:
       - 'utils/boot_*.py'
+      - 'utils/service_setup.py'
+      - 'tests/test_service_setup.py'
+      - 'tests/test_quality_targets.py'
       - 'utils/oom_*.py'
       - 'utils/telegram_*.py'
       - 'tests/test_telegram_*.py'
@@ -29,6 +32,9 @@ on:
   pull_request:
     paths:
       - 'utils/boot_*.py'
+      - 'utils/service_setup.py'
+      - 'tests/test_service_setup.py'
+      - 'tests/test_quality_targets.py'
       - 'utils/oom_*.py'
       - 'utils/telegram_*.py'
       - 'tests/test_telegram_*.py'
@@ -73,11 +79,13 @@ jobs:
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py
+          utils/service_setup.py tests/test_service_setup.py tests/test_quality_targets.py
           utils/telegram_*.py tests/test_telegram_*.py
           tests/test_boot_*.py tests/test_oom_*.py tests/test_recovery_*.py
       - name: Exercise Linux lifecycle without provisioning account services
         run: >-
           python -m pytest -ra -W error tests/test_boot_policy.py tests/test_boot_recovery.py
+          tests/test_service_setup.py tests/test_quality_targets.py
           tests/test_boot_context.py tests/test_boot_backend.py tests/test_boot_oom_integration.py
           tests/test_oom_policy.py tests/test_oom_supervisor.py tests/test_oom_restart.py tests/test_oom_notifications.py
           tests/test_pca_oom_persistence.py tests/test_rfe_oom_persistence.py

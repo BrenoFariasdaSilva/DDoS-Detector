@@ -223,7 +223,7 @@ def _credentials(config: dict[str, Any], producer: str) -> tuple[str, dict[str, 
     entry = config['producers'].get(producer)
     if not isinstance(entry, dict):
         raise PermissionError('unauthorized producer')
-    secret = os.environ.get(entry.get('secret_env', ''), '')
+    secret = telegram_queue.environment().get(entry.get('secret_env', ''), '')
     if len(secret) < 32:
         raise ValueError('relay producer secret must contain at least 32 characters')
     return secret, entry
@@ -239,7 +239,7 @@ def validate_config(config: Any) -> dict[str, Any]:
         _identifier(alias, 'bot alias')
         if not isinstance(bot, dict) or set(bot) != {'token_env', 'default_chat_id'}:
             raise ValueError('invalid relay bot configuration')
-        if not os.environ.get(bot['token_env']):
+        if not telegram_queue.environment().get(bot['token_env']):
             raise ValueError('relay bot credential unavailable')
         _identifier(bot['default_chat_id'], 'default destination')
     for producer in config['producers']:
@@ -335,7 +335,9 @@ class RelayHandler(BaseHTTPRequestHandler):
 
                     bot = self.server.config['bots'][original['bot']]
                     retry_queued(
-                        os.environ[bot['token_env']], bot['default_chat_id'], authority_event_id(producer, item_id)
+                        telegram_queue.environment()[bot['token_env']],
+                        bot['default_chat_id'],
+                        authority_event_id(producer, item_id),
                     )
                 self.server.wake.set()
                 self._reply(200, {'item_id': item_id, 'status': 'retry_requested'})
@@ -393,7 +395,7 @@ def delivery_status(store: RelayStore, config: dict[str, Any], producer: str, it
     if bot is None:
         status.update(status='bridge_blocked', last_error='configured_bot_removed')
         return status
-    path, lock_path = telegram_queue.queue_paths(os.environ[bot['token_env']], bot['default_chat_id'])
+    path, lock_path = telegram_queue.queue_paths(telegram_queue.environment()[bot['token_env']], bot['default_chat_id'])
     with telegram_queue.locked(lock_path):
         record = next(
             (
@@ -425,17 +427,17 @@ def relay_configured() -> bool:
 
 
 def _client_settings() -> tuple[str, str, str, ssl.SSLContext]:
-    url = os.environ.get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
+    url = telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_URL', '').rstrip('/')
     parsed = urlsplit(url)
     if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('relay URL must use authenticated HTTPS')
     if parsed.path or parsed.query or parsed.fragment:
         raise ValueError('relay URL must be an HTTPS origin')
-    producer = _identifier(os.environ.get('DDOS_TELEGRAM_RELAY_PRODUCER'), 'producer')
-    secret = _private_text(os.environ['DDOS_TELEGRAM_RELAY_SECRET_FILE']).strip()
+    producer = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_PRODUCER'), 'producer')
+    secret = _private_text(telegram_queue.environment()['DDOS_TELEGRAM_RELAY_SECRET_FILE']).strip()
     if len(secret) < 32:
         raise ValueError('relay secret must contain at least 32 characters')
-    context = ssl.create_default_context(cafile=os.environ.get('DDOS_TELEGRAM_RELAY_CA_FILE'))
+    context = ssl.create_default_context(cafile=telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_CA_FILE'))
     return url, producer, secret, context
 
 
@@ -478,7 +480,7 @@ def transfer_pending(token: str, chat_id: str) -> bool:
     """Transfer a bounded local batch without a producer lock during HTTP or backoff."""
     path, lock_path = telegram_queue.queue_paths(token, chat_id)
     try:
-        alias = _identifier(os.environ.get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias')
+        alias = _identifier(telegram_queue.environment().get('DDOS_TELEGRAM_RELAY_BOT'), 'bot alias')
     except ValueError:
         with telegram_queue.locked(lock_path):
             records = telegram_queue.read_queue(path)
@@ -558,7 +560,7 @@ def forward_pending(store: RelayStore, config: dict[str, Any]) -> int:
     for producer, event in store.pending():
         try:
             bot = config['bots'][event['bot']]
-            token, chat = os.environ[bot['token_env']], bot['default_chat_id']
+            token, chat = telegram_queue.environment()[bot['token_env']], bot['default_chat_id']
             record = event['record']
             stream = record.get('stream_id')
             telegram_queue.enqueue(
@@ -635,7 +637,9 @@ def main(argv: list[str] | None = None) -> int:
                     from utils.oom_notifications import _kick_drainer
 
                     for bot in config['bots'].values():
-                        _kick_drainer(os.getcwd(), (os.environ[bot['token_env']], bot['default_chat_id']))
+                        _kick_drainer(
+                            os.getcwd(), (telegram_queue.environment()[bot['token_env']], bot['default_chat_id'])
+                        )
                     server.wake.wait(5)
             except KeyboardInterrupt:
                 pass
