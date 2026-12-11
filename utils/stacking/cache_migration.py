@@ -28,7 +28,6 @@ from utils.stacking.cache_identity import (
     coalesce_cache,
     UnsupportedCacheSchemaError,
 )
-from utils.stacking.cache_runtime import CacheRuntime
 
 SCHEMA_VERSION = 2
 CURRENT_MODES = {"original_only", "original_training_augmented_training"}
@@ -544,7 +543,10 @@ def _migrate_reference(dataset, config, *, mode="preview", runs=None, runtime=No
     if mode not in ("preview", "apply", "verify"):
         raise ValueError(f"Unknown migration mode: {mode}")
     started = time.monotonic()
-    runtime = runtime or CacheRuntime(config)
+    if runtime is None:
+        from utils.stacking.cache_runtime import CacheRuntime
+
+        runtime = CacheRuntime(config)
     discovered = discover_runs(dataset, config, runtime) if runs is None else sorted(set(runs))
     report = {
         "dataset": str(Path(dataset).resolve()),
@@ -666,7 +668,10 @@ def _migrate_reference(dataset, config, *, mode="preview", runs=None, runtime=No
 
 def preview_cache(reference, config, runtime=None):
     """Return the exact in-memory migration used by read-only recovery diagnostics."""
-    runtime = runtime or CacheRuntime(config)
+    if runtime is None:
+        from utils.stacking.cache_runtime import CacheRuntime
+
+        runtime = CacheRuntime(config)
     from utils.stacking.historical_cache import snapshot_lock
 
     path = canonical_cache.cache_path(reference, config, runtime)
@@ -844,7 +849,10 @@ def _references(dataset, config, runtime):
 
 def migrate_dataset(dataset, config, *, mode="preview", runs=None, runtime=None):
     """Migrate every legitimate result family under the selected dataset directory."""
-    runtime = runtime or CacheRuntime(config)
+    if runtime is None:
+        from utils.stacking.cache_runtime import CacheRuntime
+
+        runtime = CacheRuntime(config)
     started = time.monotonic()
     reports = [
         _migrate_reference(reference, config, mode=mode, runs=runs, runtime=runtime)

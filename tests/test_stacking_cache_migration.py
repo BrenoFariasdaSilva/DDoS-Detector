@@ -132,6 +132,30 @@ class CacheMigrationTests(unittest.TestCase):
         verified = migration.migrate_dataset(str(self.dataset), self.config, mode="verify", runtime=self.runtime)
         self.assertFalse(any(item.get("error") for item in verified["runs"]))
 
+    def test_pure_policy_import_does_not_require_the_terminal_runtime(self):
+        code = """
+import importlib.abc
+import json
+import sys
+
+class NoTerminalRuntime(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'utils.stacking.cache_runtime' or fullname.split('.')[0] == 'colorama':
+            raise AssertionError('Pure migration policy imported terminal runtime: ' + fullname)
+sys.meta_path.insert(0, NoTerminalRuntime())
+from utils.stacking.cache_migration import migrate_row
+from utils.stacking.canonical_cache import metadata
+migrated, decision = migrate_row(json.loads(sys.argv[1]), {})
+assert decision == 'migratable'
+assert metadata(migrated)['status'] == 'migrated'
+"""
+        subprocess.run(
+            [sys.executable, "-B", "-W", "error", "-c", code, json.dumps(row())],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
     def test_standalone_import_does_not_import_training_modules(self):
         code = (
             "from utils.stacking.cache_runtime import CacheRuntime; from utils.stacking.cache_migration import"
