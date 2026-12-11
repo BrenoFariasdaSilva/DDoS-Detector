@@ -5,7 +5,8 @@ on:
     paths:
       - 'utils/boot_*.py'
       - 'utils/oom_*.py'
-      - 'utils/telegram_queue.py'
+      - 'utils/telegram_*.py'
+      - 'tests/test_telegram_*.py'
       - 'utils/notification_context.py'
       - 'utils/execution_identity.py'
       - 'utils/stacking/notifications.py'
@@ -29,7 +30,8 @@ on:
     paths:
       - 'utils/boot_*.py'
       - 'utils/oom_*.py'
-      - 'utils/telegram_queue.py'
+      - 'utils/telegram_*.py'
+      - 'tests/test_telegram_*.py'
       - 'utils/notification_context.py'
       - 'utils/execution_identity.py'
       - 'utils/stacking/notifications.py'
@@ -71,6 +73,7 @@ jobs:
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py
+          utils/telegram_*.py tests/test_telegram_*.py
           tests/test_boot_*.py tests/test_oom_*.py tests/test_recovery_*.py
       - name: Exercise Linux lifecycle without provisioning account services
         run: >-
@@ -79,6 +82,7 @@ jobs:
           tests/test_oom_policy.py tests/test_oom_supervisor.py tests/test_oom_restart.py tests/test_oom_notifications.py
           tests/test_pca_oom_persistence.py tests/test_rfe_oom_persistence.py
           tests/test_recovery_notifications.py tests/test_recovery_notification_queue.py
+          tests/test_telegram_delivery.py tests/test_telegram_relay.py tests/test_telegram_delivery_cli.py
           tests/test_recovery_native_progress.py tests/test_recovery_source_compatibility.py
           tests/test_oom_victim_evidence.py tests/test_stacking_primary_oom.py
           tests/test_stacking_allocation_boundaries.py

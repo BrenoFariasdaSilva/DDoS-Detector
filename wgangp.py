@@ -239,6 +239,8 @@ from utils.wgangp_experimental import enabled as experiment_enabled, require_pro
 from utils.process_name import set_runtime_process_name  # Apply optional htop-visible process identities.
 from zoneinfo import ZoneInfo  # Format ETA finish timestamps in Sao Paulo local time
 
+accept_telegram_message = telegram_module.accept_telegram_message  # Preserve the dynamic runtime export.
+
 psutil = (
     __import__("psutil") if __import__("importlib").util.find_spec("psutil") else None
 )  # Import psutil if available, otherwise set to None
@@ -3842,6 +3844,12 @@ def setup_telegram_bot(config: Optional[Dict] = None):
     :return: None.
     """
 
+    global TELEGRAM_BOT
+    previous_bot = TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    if getattr(telegram_module, "TELEGRAM_BOT", None) is previous_bot:
+        telegram_module.TELEGRAM_BOT = None
+
     try:
         if config is None:  # If no config provided
             config = CONFIG or get_default_config()  # Use global or default config
@@ -3853,12 +3861,15 @@ def setup_telegram_bot(config: Optional[Dict] = None):
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
 
-        verify_dot_env_file(config)  # Verify if the .env file exists
-
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+        if config.get("telegram", {}).get("verify_env", True):
+            verify_dot_env_file(config)  # Verify the same repository provider used by the client.
 
         try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
+            TELEGRAM_BOT = TelegramBot(
+                env_file=notification_context.telegram_env_file(
+                    __file__, config.get("telegram", {}).get("verify_env", True)
+                )
+            )
             notification_context.publish_device_context(
                 telegram_module, __file__, system_name=platform.system, basename=os.path.basename
             )

@@ -112,3 +112,10 @@ def test_outbound_worker_uses_existing_sender_without_polling(provider, monkeypa
     assert 'Recovered' in messages[0] and 'Final' in messages[1]
     assert all('run2' in message for message in messages)
     assert len(launches) == 2
+
+
+def test_legacy_equal_text_without_event_ids_is_not_proven_duplicate(provider, monkeypatch):
+    event = {'script': 'rfe', 'execution_id': 'run2', 'message': 'Restart scheduled'}
+    monkeypatch.setattr(sys, 'stdin', io.StringIO((json.dumps(event) + '\n') * 2))
+    notices._run_worker()
+    assert len(queued_messages()) == 2

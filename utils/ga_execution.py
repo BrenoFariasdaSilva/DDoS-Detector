@@ -92,6 +92,10 @@ RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS = (
 TYPING_SOURCE_SEMANTIC_DIGESTS = {
     (
         'genetic_algorithm.py',
+        '97047b4ab485ab13c441d8db6535344fb7bb08f8ba20551ec2b8cb14d8d0beb8',
+    ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
+    (
+        'genetic_algorithm.py',
         '9d1d3220739c58bf0fd084c62f5a98c2ff17a3695654f34d49bd19b5040d468b',
     ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
     (

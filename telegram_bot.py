@@ -14,7 +14,8 @@ Description :
     Key features include:
         - Loading configuration from .env file
         - Sending messages to a specified Telegram chat
-        - Handling long messages by splitting into parts
+        - Durable local acceptance and authenticated cross-host relay handoff
+        - Handling long messages with persisted per-part acknowledgements
         - Error handling for message sending failures
         - Integration with sound notification system (optional)
 
@@ -22,22 +23,19 @@ Usage:
     As a module:
         from telegram_bot import TelegramBot
         bot = TelegramBot()
-        bot.send_messages(["Hello", "World"])
+        asyncio.run(bot.send_messages(["Hello", "World"]))
 
     Standalone:
         1. Create a .env file in the project root with TELEGRAM_API_KEY and CHAT_ID.
         2. Install dependencies: pip install python-telegram-bot python-dotenv
-        3. Run the script: $ python telegram_bot.py
+        3. Explicitly queue a test: $ python telegram_bot.py --send-test
         4. Outputs are sent to the Telegram chat specified in .env.
 
 Outputs:
-    - Messages sent to Telegram chat (no local files generated)
+    - Private durable outbox records and independently dispatched Telegram messages
 
 TODOs:
     - Add support for sending images or files
-    - Implement message queuing for batch processing
-    - Add retry mechanism for failed sends
-    - Support multiple chat IDs for different notifications
 
 Dependencies:
     - Python >= 3.8
@@ -62,12 +60,16 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 from utils import notification_context, runtime_logging, telegram_queue
 import atexit  # For playing a sound when the program finishes
+import argparse
 import asyncio  # For asynchronous operations
 import hashlib  # For non-secret local Telegram lock and bus names
 import json  # For process-local inbound message fan-out
+import logging
 import math  # Validate provider retry deadlines before persisting them.
 import os  # For environment variables and file operations
 import platform  # For getting the operating system name
+import random  # Retry jitter is independent of scientific random generators.
+import re
 import queue  # For thread-safe inbound Telegram message delivery
 import socket  # For getting the local IP address
 import sys  # For system-level hooks and excepthook manipulation
@@ -80,7 +82,7 @@ from typing import Any  # For narrow queue item annotations
 from colorama import Style  # For coloring the terminal
 from dotenv import load_dotenv  # For loading .env file
 from telegram import Bot  # For Telegram bot operations
-from telegram.error import BadRequest, RetryAfter  # For handling Telegram errors
+from telegram.error import BadRequest, Forbidden, InvalidToken, RetryAfter  # For handling Telegram errors
 
 # Telegram Configuration:
 TELEGRAM_DEVICE_INFO = ""  # Device info for Telegram messages, set by calling script
@@ -91,6 +93,23 @@ TELEGRAM_QUEUE_RETRY_BASE_SECONDS = 5.0  # Base delay for retryable Telegram del
 TELEGRAM_QUEUE_RETRY_MAX_SECONDS = 300.0  # Maximum retry delay for retryable Telegram delivery failures
 TELEGRAM_QUEUE_RATE_LIMIT_MAX_SLEEP_SECONDS = 60.0  # Maximum in-lock sleep for Telegram RetryAfter handling
 TELEGRAM_QUEUE_RATE_LIMIT_ATTEMPTS = 3  # Immediate RetryAfter retries before returning work to the queue
+
+
+class _TransportLogFilter(logging.Filter):
+    """Remove credential-bearing URLs before dependency records reach any handler."""
+
+    def filter(self, record):
+        message = record.getMessage()
+        message = re.sub(r"(/bot)[^/\s\"']+", r"\1[redacted]", message)
+        record.msg, record.args = message, ()
+        return True
+
+
+def _redact_transport_logs() -> None:
+    for name in ('httpx', 'httpcore.connection', 'httpcore.http11', 'httpcore.http2', 'telegram._bot'):
+        logger = logging.getLogger(name)
+        if not any(isinstance(item, _TransportLogFilter) for item in logger.filters):
+            logger.addFilter(_TransportLogFilter())
 
 
 # Macros:
@@ -166,6 +185,7 @@ class TelegramBot:
 
         self.TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_API_KEY")  # Get the Telegram bot token
         self.CHAT_ID = os.getenv("CHAT_ID")  # Get the chat ID
+        self._control_bot_token = os.getenv("DDOS_TELEGRAM_CONTROL_API_KEY")
 
         missing_vars = []  # List to track missing variables
         if not self.TELEGRAM_BOT_TOKEN:  # If TELEGRAM_API_KEY is missing
@@ -180,6 +200,7 @@ class TelegramBot:
             )
             self.bot = None  # Set bot to None if tokens are missing
         elif self.TELEGRAM_BOT_TOKEN and self.CHAT_ID:  # If both tokens are present
+            _redact_transport_logs()
             self.bot = Bot(token=self.TELEGRAM_BOT_TOKEN)  # Initialize the Telegram bot
         else:  # If tokens are missing but no specific missing_vars identified (unlikely)
             print(f"{BackgroundColors.RED}Bot initialization failed due to configuration errors.{Style.RESET_ALL}")
@@ -198,108 +219,66 @@ class TelegramBot:
         return chat_id  # Return the provided chat_id
 
     async def send_message(self, text, chat_id=None):
-        """
-        Sends a message via Telegram bot.
-
-        :param text: The message text to send
-        :param chat_id: The chat ID to send the message to (optional, uses self.CHAT_ID if not provided)
-        :return: None
-        """
-
-        chat_id = self.get_chat_id(chat_id)  # Get the chat ID to use
-
-        if chat_id is None:  # If chat ID is not set
-            print(f"{BackgroundColors.RED}Chat ID not set.{Style.RESET_ALL}")
-            return  # Exit the function
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Sending message to chat ID {BackgroundColors.CYAN}{chat_id}{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        if self.bot:  # If the bot is initialized
-            async with self.bot:  # Use the bot context
-                await self.bot.send_message(
-                    text=text, chat_id=chat_id, parse_mode="MarkdownV2"
-                )  # Send the message with MarkdownV2 parse mode
-        else:  # If the bot is not initialized
-            print(f"{BackgroundColors.RED}Bot not initialized.{Style.RESET_ALL}")
+        """Durably accept MarkdownV2 content; delivery runs independently."""
+        self._accept_messages([text], chat_id)
 
     async def send_long_message(self, text, chat_id=None):
-        """
-        Sends a long message by splitting it into parts if it exceeds 4096 characters.
-
-        :param text: The message text to send
-        :param chat_id: The chat ID to send the message to (optional, uses self.CHAT_ID if not provided)
-        :return: None
-        """
-
-        chat_id = self.get_chat_id(chat_id)  # Get the chat ID to use
-
-        if chat_id is None:  # If chat ID is not set
-            print(f"{BackgroundColors.RED}Chat ID not set.{Style.RESET_ALL}")
-            return  # Exit the function
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Sending long message to chat ID {BackgroundColors.CYAN}{chat_id}{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        MAX_MESSAGE_LENGTH = 4096  # Maximum message length for Telegram
-        parts = [
-            text[i : i + MAX_MESSAGE_LENGTH] for i in range(0, len(text), MAX_MESSAGE_LENGTH)
-        ]  # Split the text into parts
-        if self.bot:  # If the bot is initialized
-            async with self.bot:  # Use the bot context
-                for part in parts:  # Send each part
-                    try:  # Try to send the message part
-                        await self.bot.send_message(
-                            chat_id=chat_id, text=part, parse_mode="MarkdownV2"
-                        )  # Send the message part with MarkdownV2 parse mode
-                    except BadRequest as e:  # Handle BadRequest error
-                        print(f"{BackgroundColors.RED}Failed to send message part: {type(e).__name__}{Style.RESET_ALL}")
-                        raise  # Preserve queued work until Telegram confirms delivery
-        else:  # If the bot is not initialized
-            print(f"{BackgroundColors.RED}Bot not initialized.{Style.RESET_ALL}")
+        """Durably accept all parts without performing network I/O in this loop."""
+        self._accept_messages([text], chat_id)
 
     async def run_bot(self, messages, chat_id=None):
-        """
-        Runs the bot to send messages.
-
-        :param messages: List of message strings
-        :param chat_id: The chat ID to send messages to (optional, uses self.CHAT_ID if not provided)
-        :return: None
-        """
-
-        chat_id = self.get_chat_id(chat_id)  # Get the chat ID to use
-
-        if chat_id is None:  # If chat ID is not set
-            print(f"{BackgroundColors.RED}Chat ID not set.{Style.RESET_ALL}")
-            return  # Exit the function
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Running Telegram bot to send messages to chat ID"
-            f" {BackgroundColors.CYAN}{chat_id}{Style.RESET_ALL}"
-        )  # Output the verbose message
-
-        text = "\n".join(messages)  # Join messages into a single string
-        await self.send_long_message(text, chat_id)  # Send the long message
+        """Keep the public async entry point on the common durable outbound path."""
+        self._accept_messages([messages] if isinstance(messages, str) else list(messages), chat_id)
 
     async def send_messages(self, messages, chat_id=None):
-        """
-        Asynchronous wrapper to send messages.
+        """Accept messages locally or raise; return None for async API compatibility."""
+        self._accept_messages([messages] if isinstance(messages, str) else list(messages), chat_id)
 
-        :param messages: List of message strings or a single string
-        :param chat_id: The chat ID to send messages to (optional)
-        :return: None
-        """
+    def _accept_messages(self, messages, chat_id=None):
+        if not self.TELEGRAM_BOT_TOKEN or not self.get_chat_id(chat_id):
+            raise RuntimeError("Telegram credentials unavailable; notification not accepted")
+        enqueue_telegram_messages(self, messages, chat_id)
+        try:
+            from utils.oom_notifications import _kick_drainer
 
-        if isinstance(messages, str):  # If a single string is provided
-            messages = [messages]  # Convert it to a list
+            _kick_drainer(os.getcwd(), (str(self.TELEGRAM_BOT_TOKEN), str(self.CHAT_ID)))
+        except Exception:
+            print("Telegram notification accepted; dispatcher unavailable, restart the delivery service.")
 
-        if not self.TELEGRAM_BOT_TOKEN or not self.CHAT_ID:  # If the Telegram bot token or chat ID is not set
-            print(f"{BackgroundColors.RED}TELEGRAM_API_KEY or CHAT_ID not set.{Style.RESET_ALL}")
-            return  # Exit the function
+    async def _send_transport_part(self, text, chat_id, parse_mode="MarkdownV2"):
+        """Transport-only primitive: a fresh bounded client, verified recipient and API ACK."""
+        if not self.TELEGRAM_BOT_TOKEN or not chat_id:
+            raise RuntimeError("Telegram credentials unavailable")
 
-        await self.run_bot(messages, chat_id)  # Run the bot to send messages
+        token = self.TELEGRAM_BOT_TOKEN
+
+        async def request():
+            async with Bot(token=token) as client:
+                message = await client.send_message(
+                    text=text,
+                    chat_id=chat_id,
+                    parse_mode=parse_mode,
+                    read_timeout=15,
+                    write_timeout=15,
+                    connect_timeout=10,
+                    pool_timeout=5,
+                )
+                recipient = getattr(message, "chat", None)
+                actual = getattr(recipient, "id", None)
+                expected = str(chat_id)
+                matches = str(actual) == expected
+                if expected.startswith("@"):
+                    matches = str(getattr(recipient, "username", "")).lower() == expected[1:].lower()
+                if not matches or not isinstance(getattr(message, "message_id", None), int):
+                    raise RuntimeError("Telegram acknowledgement missing or recipient mismatch")
+                return {
+                    "message_id": message.message_id,
+                    "chat_id": actual,
+                    "chat_type": getattr(recipient, "type", None),
+                    "confirmed_at": time.time(),
+                }
+
+        return await asyncio.wait_for(request(), timeout=30)
 
     def start_inbound_listener(self, callback=None, poll_timeout_seconds=10, retry_delay_seconds=5):
         """
@@ -411,7 +390,7 @@ class TelegramBot:
 
         if self._inbound_lock_path and self._inbound_bus_path:  # Already initialized
             return  # Preserve existing paths
-        identity = f"{self.TELEGRAM_BOT_TOKEN}:{self.CHAT_ID}".encode(
+        identity = f"{self._control_token()}:{self.CHAT_ID}".encode(
             "utf-8", errors="ignore"
         )  # Include token only in memory.
         digest = hashlib.sha256(identity).hexdigest()[:24]  # Non-secret stable key for local filenames.
@@ -609,9 +588,10 @@ class TelegramBot:
         :return: None
         """
 
-        assert self.TELEGRAM_BOT_TOKEN is not None
+        control_token = self._control_token()
+        assert control_token is not None
         polling_bot = Bot(
-            token=self.TELEGRAM_BOT_TOKEN
+            token=control_token
         )  # Use a separate bot instance so outbound sends keep their existing context behavior
         safe_poll_timeout = max(1, int(poll_timeout_seconds))  # Avoid tight polling loops
         safe_retry_delay = max(1, int(retry_delay_seconds))  # Avoid tight retry loops on network failures
@@ -734,6 +714,10 @@ class TelegramBot:
                 f" {self._safe_inbound_error(e)}{Style.RESET_ALL}"
             )  # Report without stopping polling
 
+    def _control_token(self):
+        """Allow each command host its own inbound bot while sharing outbound authority."""
+        return getattr(self, "_control_bot_token", None) or self.TELEGRAM_BOT_TOKEN
+
     def _safe_inbound_error(self, error):
         """
         Return an inbound-listener error string with Telegram token redacted.
@@ -744,7 +728,10 @@ class TelegramBot:
 
         message = str(error)  # Preserve existing concise error reporting.
         token = str(self.TELEGRAM_BOT_TOKEN or "")  # Resolve configured token without logging it.
-        return message.replace(token, "[redacted]") if token else message  # Remove token if any dependency included it.
+        if token:
+            message = message.replace(token, "[redacted]")
+        control_token = self._control_token()
+        return message.replace(control_token, "[redacted]") if control_token else message
 
 
 def verbose_output(true_string="", false_string=""):
@@ -858,6 +845,7 @@ def enqueue_telegram_messages(
         target_chat_id=chat_id,
         event_id=event_id,
         stream_id=stream_id,
+        context={"script": str(RUNNING_CODE), "execution_id": str(EXECUTION_ID), "event_kind": "notification"},
     )
 
 
@@ -878,29 +866,38 @@ def resolve_telegram_retry_delay(error: Exception, attempts: int) -> float:
         if math.isfinite(delay):
             return max(1.0, delay)
     delay = TELEGRAM_QUEUE_RETRY_BASE_SECONDS * (2 ** min(63, max(0, attempts - 1)))
-    return min(delay, TELEGRAM_QUEUE_RETRY_MAX_SECONDS)
+    return min(delay * random.SystemRandom().uniform(1.0, 1.2), TELEGRAM_QUEUE_RETRY_MAX_SECONDS)
 
 
-def send_telegram_payload(bot: TelegramBot, messages: list[str], chat_id: Any = None) -> None:
-    """Use the existing async bot transport without sleeping after rate limiting."""
+def send_telegram_payload(
+    bot: TelegramBot, messages: list[str], chat_id: Any = None, *, parse_mode: str | None = "MarkdownV2"
+) -> dict[str, Any]:
+    """Send exactly one persisted part using an internal, acknowledged transport."""
     if getattr(bot, "bot", None) is None:
         raise RuntimeError("Bot not initialized.")
-    asyncio.run(bot.send_messages(messages, chat_id))
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("Synchronous dispatcher cannot run inside an active event loop")
+    return asyncio.run(bot._send_transport_part("\n".join(messages), bot.get_chat_id(chat_id), parse_mode))
 
 
 def defer_telegram_queue_item(item: dict[str, Any], error: Exception) -> bool:
     """Persist retry evidence without storing or printing provider credential text."""
     kind = type(error).__name__
     item["last_error"] = kind
-    if isinstance(error, BadRequest):
+    if isinstance(error, (BadRequest, Forbidden, InvalidToken)):
         item["status"] = "rejected"
         item["rejected_at"] = time.time()
         print(f"Telegram outbound message rejected permanently ({kind}); record retained for inspection.")
         return True
-    attempts = int(item.get("attempts", 0) or 0) + 1
+    attempts = int(item.get("attempts", 0) or 0) + (0 if item.get("status") == "sending" else 1)
     delay = resolve_telegram_retry_delay(error, attempts)
     item["attempts"] = attempts
     item["next_attempt_at"] = time.time() + delay
+    item["status"] = "deferred"
     print(f"Telegram outbound delivery deferred for {delay:.1f}s ({kind}).")
     return True
 
@@ -910,68 +907,181 @@ def find_due_telegram_queue_index(items: list[dict[str, Any]], now: float) -> An
     return telegram_queue.find_due_index(items, now)
 
 
+def _pacing_intervals(chat_id: Any) -> tuple[float, float]:
+    """Conservative free-tier limits; negative numeric IDs include group destinations."""
+    intervals = []
+    minimum_chat = 3.1 if str(chat_id).startswith(("-", "@")) else 1.05
+    for name, minimum in (
+        ("DDOS_TELEGRAM_BOT_INTERVAL_SECONDS", 0.04),
+        ("DDOS_TELEGRAM_CHAT_INTERVAL_SECONDS", minimum_chat),
+    ):
+        value = float(os.environ.get(name, str(minimum)))
+        if not math.isfinite(value) or value < minimum:
+            raise ValueError(f"{name} must be finite and at least {minimum} seconds")
+        intervals.append(value)
+    return intervals[0], intervals[1]
+
+
 def drain_telegram_queue(bot: TelegramBot) -> bool:
-    """Serialize consumers separately so network delays never hold a producer lock."""
-    if next_due_telegram_retry(bot) is None:
-        return True
+    """Send due parts with short mutations and one host-wide request permit per bot."""
+    from utils.telegram_relay import relay_configured, transfer_pending
+
+    if relay_configured():
+        return transfer_pending(str(bot.TELEGRAM_BOT_TOKEN), str(bot.CHAT_ID))
+    token, chat = str(bot.TELEGRAM_BOT_TOKEN or ""), str(bot.CHAT_ID or "")
     queue_path, lock_path = resolve_telegram_queue_paths(bot)
-    with telegram_queue.locked(queue_path + ".delivery.lock", blocking=False) as delivery_lock:
-        if delivery_lock is None:
-            return False
-        while True:
-            lock = acquire_telegram_queue_lock(lock_path)
-            try:
+    authority_path, permit_path = telegram_queue.authority_paths(token, chat)
+    while True:
+        # A kernel-held permit cannot expire while an earlier process still owns a request.
+        with telegram_queue.locked(permit_path, blocking=False) as permit:
+            if permit is None:
+                return False
+            controls = read_telegram_queue(authority_path)
+            control: dict[str, Any] = (
+                controls[0] if controls else {"bot_not_before": 0, "chats": {}, "streams": {}, "sequence": 0}
+            )
+            now = time.time()
+            with telegram_queue.locked(lock_path):
                 items = read_telegram_queue(queue_path)
-                due_index = find_due_telegram_queue_index(items, time.time())
-                if due_index is None:
-                    return True
-                item = items[due_index]
-                if not item.get("item_id"):
-                    item["item_id"] = uuid.uuid4().hex
+                quarantined = False
+                for record in items:
+                    try:
+                        telegram_queue.validate_pending_record(record)
+                    except (ValueError, TypeError, UnicodeError):
+                        record.update(status="quarantined", last_error="InvalidPendingRecord", quarantined_at=now)
+                        quarantined = True
+                if quarantined:
                     write_telegram_queue(queue_path, items)
-                item = dict(item)
-            finally:
-                release_telegram_queue_lock(lock)
+                    print("Telegram malformed pending record quarantined; inspect retained queue state.")
+                if control.get("credential_blocked") or float(control["bot_not_before"]) > now:
+                    return True
+                candidates = []
+                for index, record in telegram_queue._pending_heads(items):
+                    target = str(record["chat_id"] if record.get("chat_id") is not None else chat)
+                    if (
+                        max(
+                            float(record.get("next_attempt_at", 0) or 0),
+                            telegram_queue.destination_deadline(control["chats"], target),
+                        )
+                        <= now
+                    ):
+                        stream = str(record.get("stream_id") or record.get("pid") or "legacy")
+                        candidates.append((control["streams"].get(stream, 0), index, stream))
+                if not candidates:
+                    return True
+                _, index, stream = min(candidates)
+                item = dict(items[index])
+                item.setdefault("item_id", uuid.uuid4().hex)
+                item.setdefault(
+                    "parts",
+                    telegram_queue.message_parts(list(item.get("messages", [])), item.get("parse_mode", "MarkdownV2")),
+                )
+                part_index = next((i for i, p in enumerate(item["parts"]) if p.get("status") != "confirmed"), None)
+                if part_index is None:
+                    raise ValueError("Invalid Telegram part state; record retained")
+                part = item["parts"][part_index]
+                target = item["chat_id"] if item.get("chat_id") is not None else chat
+                try:
+                    bot_interval, chat_interval = _pacing_intervals(target)
+                except (ValueError, TypeError, OverflowError):
+                    item.update(status="blocked", last_error="InvalidPacingConfiguration")
+                    items[index] = item
+                    write_telegram_queue(queue_path, items)
+                    print("Telegram pacing configuration invalid; notification retained blocked before transport.")
+                    continue
+                if item.get("status") == "sending":
+                    item["ambiguous_attempts"] = int(item.get("ambiguous_attempts", 0)) + 1
+                item.update(
+                    status="sending",
+                    attempts=int(item.get("attempts", 0)) + 1,
+                    attempt_id=uuid.uuid4().hex,
+                    attempt_started_at=now,
+                    next_attempt_at=now + 60,
+                )
+                # If the process dies, retain an uncertain attempt and a conservative
+                # recovery hold. A live process still owns the kernel request permit.
+                control["bot_not_before"] = now + 60
+                write_telegram_queue(authority_path, [control])
+                items[index] = item
+                write_telegram_queue(queue_path, items)
             failure = None
+            acknowledgement = None
             try:
-                send_telegram_payload(bot, list(item.get("messages", [])), item.get("chat_id"))
+                # The compatibility primitive verifies the real API ACK before returning.
+                if part.get("parse_mode", "MarkdownV2") == "MarkdownV2":
+                    acknowledgement = send_telegram_payload(bot, [part["text"]], target)
+                else:
+                    acknowledgement = send_telegram_payload(
+                        bot, [part["text"]], target, parse_mode=part.get("parse_mode")
+                    )
             except Exception as error:
                 failure = error
                 defer_telegram_queue_item(item, error)
-            lock = acquire_telegram_queue_lock(lock_path)
-            try:
+                if (
+                    isinstance(error, BadRequest)
+                    and part.get("parse_mode") == "MarkdownV2"
+                    and any(
+                        fragment in str(error).lower() for fragment in ("parse entities", "can't parse", "too long")
+                    )
+                ):
+                    part["text"] = re.sub(r"\\([\\_*\[\]()~`>#+=|{}.!-])", r"\1", part["text"])
+                    part["parse_mode"] = None
+                    item["status"] = "pending"
+                    item["last_error"] = "MarkdownV2LiteralFallback"
+                    item["next_attempt_at"] = 0
+                if not isinstance(error, (BadRequest, Forbidden, InvalidToken, RetryAfter)):
+                    item["ambiguous_attempts"] = int(item.get("ambiguous_attempts", 0)) + 1
+            completed = time.time()
+            control["bot_not_before"] = completed + bot_interval
+            control["chats"][str(target)] = completed + chat_interval
+            if acknowledgement and acknowledgement.get("chat_id") is not None:
+                canonical = str(acknowledgement["chat_id"])
+                control["chats"][canonical] = max(float(control["chats"].get(canonical, 0)), completed + chat_interval)
+            control["sequence"] += 1
+            control["streams"][stream] = control["sequence"]
+            if isinstance(failure, RetryAfter):
+                control["bot_not_before"] = max(control["bot_not_before"], item["next_attempt_at"])
+            if isinstance(failure, InvalidToken):
+                control["credential_blocked"] = True
+            with telegram_queue.locked(lock_path):
                 items = read_telegram_queue(queue_path)
                 current_index = next(
                     (i for i, record in enumerate(items) if record.get("item_id") == item["item_id"]), None
                 )
-                if current_index is not None:
-                    if failure is not None:
-                        items[current_index] = item
-                        if isinstance(failure, RetryAfter):
-                            deadline = item["next_attempt_at"]
-                            items = [record for record in items if record.get("status") != "cooldown"]
-                            items.append({"status": "cooldown", "next_attempt_at": deadline})
-                    else:
+                if current_index is None:
+                    raise RuntimeError("Telegram pending record disappeared before acknowledgement")
+                if failure is None:
+                    part.update(status="confirmed", acknowledgement=acknowledgement or {}, confirmed_at=completed)
+                    item["next_attempt_at"] = 0
+                    item["status"] = "pending"
+                    if all(p.get("status") == "confirmed" for p in item["parts"]):
                         receipt = telegram_queue.receipt(item)
                         if receipt is None:
                             items.pop(current_index)
                         else:
                             items[current_index] = receipt
-                    write_telegram_queue(queue_path, items)
-            finally:
-                release_telegram_queue_lock(lock)
-            if isinstance(failure, RetryAfter):
-                return True
+                    else:
+                        items[current_index] = item
+                else:
+                    items[current_index] = item
+                    if isinstance(failure, RetryAfter):
+                        items = [record for record in items if record.get("status") != "cooldown"]
+                        items.append({"status": "cooldown", "next_attempt_at": item["next_attempt_at"]})
+                write_telegram_queue(authority_path, [control])
+                write_telegram_queue(queue_path, items)
+            # Release the permit before any pacing, backoff, or selection of another part.
+        if isinstance(failure, RetryAfter):
+            return True
 
 
-def send_telegram_message(bot, messages, condition=True):
+def accept_telegram_message(bot, messages, condition=True, *, event_id=None, stream_id=None):
     """
-    Sends a message via Telegram bot if configured and condition is met.
+    Durably accept a notification if configured and the condition is met.
 
     :param bot: TelegramBot instance
     :param messages: List of messages to send
     :param condition: Additional condition to verify before sending
-    :return: None
+    :return: True after durable local acceptance, False otherwise; never a delivery acknowledgement.
     """
 
     bot_token = getattr(bot, "TELEGRAM_BOT_TOKEN", None) if bot is not None else None  # Get bot token
@@ -988,14 +1098,29 @@ def send_telegram_message(bot, messages, condition=True):
                 )
                 for msg in messages
             ]
-            stream = notification_context.notification_stream_id(RUNNING_CODE, EXECUTION_ID) if EXECUTION_ID else None
-            enqueue_telegram_messages(bot, prefixed_messages, stream_id=stream)
+            stream = stream_id or (
+                notification_context.notification_stream_id(RUNNING_CODE, EXECUTION_ID) if EXECUTION_ID else None
+            )
+            enqueue_telegram_messages(bot, prefixed_messages, event_id=event_id, stream_id=stream)
             from utils.oom_notifications import _kick_drainer
 
-            _kick_drainer(os.getcwd(), (str(bot_token), str(chat_id_val)))
+            try:
+                _kick_drainer(os.getcwd(), (str(bot_token), str(chat_id_val)))
+            except Exception:
+                print("Telegram notification accepted; dispatcher unavailable, restart the delivery service.")
+            return True
         except Exception as e:  # Preserve experiment flow after Telegram queue or delivery failure
             error_text = f"Telegram outbound send lifecycle failed: {type(e).__name__}"
             print(f"{BackgroundColors.YELLOW}{error_text}{Style.RESET_ALL}")  # Report failure
+            return False
+    if condition:
+        print("Telegram notification not accepted: credentials unavailable.")
+    return False
+
+
+def send_telegram_message(bot, messages, condition=True):
+    """Backward-compatible notification wrapper; use accept_telegram_message for status."""
+    accept_telegram_message(bot, messages, condition)
 
 
 def send_exception_via_telegram(exc_type, exc_value, exc_tb):  # Custom exception handler exposed for global use
@@ -1125,6 +1250,13 @@ async def main():
     :return: None
     """
 
+    parser = argparse.ArgumentParser(description="Inspect Telegram CLI usage; send a test only by explicit request.")
+    parser.add_argument("--send-test", action="store_true", help="durably queue a real Telegram test notification")
+    args = parser.parse_args()
+    if not args.send_test:
+        parser.print_help()
+        return
+
     print(
         f"{BackgroundColors.CLEAR_TERMINAL}{BackgroundColors.BOLD}{BackgroundColors.GREEN}Welcome to the"
         f" {BackgroundColors.CYAN}Telegram Bot Notification{BackgroundColors.GREEN} program!{Style.RESET_ALL}",
@@ -1142,7 +1274,7 @@ async def main():
 
     if messages:  # If there are messages to send
         await bot.send_messages(messages)  # Send messages
-        print(f"{BackgroundColors.GREEN}Messages sent to Telegram chat.{Style.RESET_ALL}")
+        print(f"{BackgroundColors.GREEN}Messages durably queued for Telegram delivery.{Style.RESET_ALL}")
 
     print(
         f"\n{BackgroundColors.BOLD}{BackgroundColors.GREEN}Program finished.{Style.RESET_ALL}"

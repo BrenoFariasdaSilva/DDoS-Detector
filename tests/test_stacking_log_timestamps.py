@@ -374,8 +374,8 @@ class StackingLogTimestampTests(
             "elapsed_time_s": 65,
         }  # Build one persisted scalar result
         with mock.patch.object(
-            stacking, "send_telegram_message"
-        ) as telegram_send:  # Capture the established Telegram body before transport formatting
+            stacking, "accept_telegram_message", return_value=True
+        ) as telegram_send:  # Capture the established Telegram body before durable acceptance
             self.assertTrue(
                 stacking.send_feature_process_result_notification(task, result_entry, "computed", 240, set())
             )  # Send one application-level completion attempt

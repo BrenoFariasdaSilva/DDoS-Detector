@@ -342,12 +342,13 @@ def _event_id(event: dict[str, Any]) -> str:
 
 def _kick_drainer(cwd: str, credentials: tuple[str, str] | None = None) -> None:
     global _DRAINER
-    from utils.telegram_queue import worker_launch
+    from utils.telegram_queue import notify_worker, worker_launch
 
     resolved = credentials or _credentials(cwd)
     if resolved is None:
         return
     token, chat = resolved
+    notify_worker(token, chat)
     with worker_launch(token, chat) as lease:
         if lease is None:
             return
@@ -423,6 +424,7 @@ class OomNotificationCallback:
                 [escape_markdown_v2(message)],
                 event_id=event_id,
                 stream_id=notification_stream_id(self.script_name, str(payload.get('execution_id', ''))),
+                context={'script': self.script_name, 'execution_id': payload.get('execution_id'), 'event_kind': kind},
             )
             self.sent.add(event_id)
             try:
@@ -599,7 +601,7 @@ def _run_worker() -> None:
                 f"DDoS-Detector {event.get('recovery_kind', 'OOM')} recovery - {event['script']} - "
                 f"Execution ID: {event['execution_id']}: {event['message']}"
             )
-            identity = hashlib.sha256(message.encode()).hexdigest()
+            identity = event.get('event_id') or uuid.uuid4().hex  # Equal text alone does not prove a duplicate.
             enqueue(
                 token,
                 chat,
@@ -615,7 +617,7 @@ def _run_worker() -> None:
 def _drain_worker() -> None:
     """Own one existing-queue retry lifecycle without exit/enqueue races."""
     import telegram_bot
-    from utils.telegram_queue import release_worker, worker_launch, worker_next_due
+    from utils.telegram_queue import WorkerWakeup, release_worker, worker_launch, worker_next_due
 
     credentials = _credentials(os.getcwd())
     if credentials is None:
@@ -631,7 +633,9 @@ def _drain_worker() -> None:
             descriptor = os.dup(lease.fileno())
     else:
         descriptor = int(raw_descriptor)
+    wakeup = None
     try:
+        wakeup = WorkerWakeup(token, chat)
         bot = telegram_bot.TelegramBot()
         while True:
             due = worker_next_due(token, chat, descriptor)
@@ -639,7 +643,7 @@ def _drain_worker() -> None:
                 descriptor = None
                 return
             if due > time.time():
-                time.sleep(min(30.0, max(0.1, due - time.time())))
+                wakeup.wait(min(30.0, max(0.1, due - time.time())))
                 continue
             try:
                 if telegram_bot.drain_telegram_queue(bot) is False:
@@ -648,6 +652,8 @@ def _drain_worker() -> None:
                 _diagnostic('outbound delivery unavailable; pending messages remain durable')
                 time.sleep(5.0)
     finally:
+        if wakeup is not None:
+            wakeup.close()
         if descriptor is not None:
             release_worker(token, chat, descriptor)
 

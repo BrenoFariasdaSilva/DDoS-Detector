@@ -513,24 +513,38 @@ def verify_dot_env_file():
         raise  # Re-raise to preserve original failure semantics
 
 
-def setup_telegram_bot():
+def setup_telegram_bot(config=None):
     """
     Sets up the Telegram bot for progress messages.
 
+    :param config: Effective shared notification configuration, or the active script configuration.
     :return: None
     """
+
+    global TELEGRAM_BOT
+    previous_bot = TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    if getattr(telegram_module, "TELEGRAM_BOT", None) is previous_bot:
+        telegram_module.TELEGRAM_BOT = None
+    config = {} if config is None else config
+    if not config.get("telegram", {}).get("enabled", True):
+        return
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        verify_dot_env_file()  # Verify if the .env file exists
-
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+        if config.get("telegram", {}).get("verify_env", True):
+            verify_dot_env_file()  # Verify the same repository provider used by the client.
 
         try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
+            TELEGRAM_BOT = TelegramBot(
+                env_file=notification_context.telegram_env_file(
+                    __file__, config.get("telegram", {}).get("verify_env", True)
+                )
+            )
+            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Route imported exception hooks through this producer.
             notification_context.publish_device_context(
                 telegram_module, __file__, system_name=platform.system, basename=os.path.basename
             )
@@ -4684,7 +4698,7 @@ def main():
             cli_args_ns, config
         )  # Determine low memory mode based on CLI and config settings
 
-        setup_telegram_bot()  # Initialize Telegram bot for progress notifications
+        setup_telegram_bot(config)  # Use the effective CLI/file configuration for notification policy.
         send_telegram_message(
             TELEGRAM_BOT, [f"Starting Dataset Descriptor at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"]
         )  # Send start notification via Telegram

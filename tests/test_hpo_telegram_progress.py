@@ -186,3 +186,31 @@ def test_memory_failure_retries_only_unfinished_trials(search_args, parallel, mo
     result = run_search(*search_args, n_jobs=2, parallel_trials=parallel, progress=lambda _: None)
     assert evaluated == [2]
     assert result['n_trials'] == 2
+
+
+def test_failed_acceptance_retains_original_milestone_for_retry():
+    attempts = []
+    accepted = []
+
+    def send(message):
+        attempts.append(message)
+        if len(attempts) == 2:
+            return False
+        accepted.append(message)
+        return True
+
+    observer = SearchNotifier(send, "fixture", 10)
+    observer(SearchProgress("recovered", 0, 100, 0))
+    observer(SearchProgress("durable", 10, 100, 1))
+    assert observer._last_block == 0
+    observer(SearchProgress("durable", 20, 100, 2))
+    assert attempts[1] == attempts[2]
+    assert ["Saved 10/100" in text for text in accepted] == [False, True, False]
+    assert "Saved 20/100" in accepted[-1]
+    assert observer._last_block == 2
+
+
+def test_notify_reports_explicit_acceptance_and_failure(caplog):
+    assert notify(lambda _: True, "accepted") is True
+    assert notify(lambda _: False, "rejected") is False
+    assert "not accepted" in caplog.text

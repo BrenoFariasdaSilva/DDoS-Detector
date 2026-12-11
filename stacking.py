@@ -321,6 +321,7 @@ from sklearn.tree import (  # noqa: E402, F401 - shared runtime namespace
 # preserve the lightweight CLI bootstrap; shared runtime namespace dependency
 from telegram_bot import (  # noqa: E402, F401
     TelegramBot,  # shared runtime namespace dependency
+    accept_telegram_message as accept_telegram_message,
     send_exception_via_telegram,  # shared runtime namespace dependency
     send_telegram_message,  # shared runtime namespace dependency
     setup_global_exception_hook,  # noqa: F401 - shared runtime namespace dependency
@@ -2363,6 +2364,12 @@ def setup_telegram_bot(config=None, start_inbound_listener=False):
     :return: None.
     """
 
+    global TELEGRAM_BOT
+    previous_bot = TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    if getattr(telegram_module, "TELEGRAM_BOT", None) is previous_bot:
+        telegram_module.TELEGRAM_BOT = None
+
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
@@ -2376,12 +2383,15 @@ def setup_telegram_bot(config=None, start_inbound_listener=False):
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}", config=config
         )  # Output the verbose message
 
-        verify_dot_env_file(config)  # Verify if the .env file exists
-
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+        if config.get("telegram", {}).get("verify_env", True):
+            verify_dot_env_file(config)  # Verify the same repository provider used by the client.
 
         try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
+            TELEGRAM_BOT = TelegramBot(
+                env_file=notification_context.telegram_env_file(
+                    __file__, config.get("telegram", {}).get("verify_env", True)
+                )
+            )
             telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Share the initialized bot with the imported exception sender
             notification_context.publish_device_context(
                 telegram_module, __file__, system_name=platform.system, basename=os.path.basename

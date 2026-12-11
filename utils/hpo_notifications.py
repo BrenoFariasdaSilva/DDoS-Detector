@@ -31,37 +31,58 @@ class TelegramSettings:
         return cls(enabled, verify_env, pct)
 
 
-def notify(send: Callable[[str], None], message: str) -> None:
-    """Isolate optional delivery failures, without hiding user interruption."""
+def notify(send: Callable[[str], object], message: str) -> bool:
+    """Report durable acceptance while isolating failures and preserving interruption.
+
+    Legacy callbacks returning None are accepted for compatibility. Production
+    senders return an explicit boolean after the local outbox commit.
+    """
     try:
-        send(message)
+        if send(message) is False:
+            logging.getLogger(__name__).warning("HPO Telegram notification not accepted")
+            return False
+        return True
     except Exception:
         logging.getLogger(__name__).warning("HPO Telegram notification failed")
+        return False
 
 
 class SearchNotifier:
     """Report recovery, newly crossed milestones and final model publication."""
 
-    def __init__(self, send: Callable[[str], None], context: str, progress_pct: int):
+    def __init__(self, send: Callable[[str], object], context: str, progress_pct: int):
         self._send = send
         self._context = context
         self._interval = progress_pct
         self._last_block = 0
+        self._queued_block = 0
+        self._pending: list[tuple[str, int]] = []
 
     def __call__(self, event: SearchProgress) -> None:
         percent = event.completed * 100 // event.total
         block = percent // self._interval if self._interval else 0
         counts = f"{event.completed}/{event.total} trials ({percent}%)"
         if event.phase == "recovered":
-            self._last_block = block
+            self._queued_block = block
             message = f"Search started | Recovered {counts} | Pending {event.total - event.completed}"
         elif event.phase == "durable":
-            if not self._interval or block <= self._last_block:
+            if not self._interval or block <= self._queued_block:
+                self._flush()
                 return
-            self._last_block = block
+            self._queued_block = block
             message = f"Search progress | Saved {counts} | Elapsed {event.elapsed:.0f}s"
         elif event.phase == "refit":
             message = f"All trials saved ({event.total}); fitting and exporting winning model"
         else:
             message = f"All trials saved ({event.total}); reusing verified model export"
-        notify(self._send, f"HPO | {self._context} | {message}")
+        self._pending.append((f"HPO | {self._context} | {message}", block))
+        self._flush()
+
+    def _flush(self) -> None:
+        """Retry the original unaccepted payload before later eligible events."""
+        while self._pending:
+            message, block = self._pending[0]
+            if not notify(self._send, message):
+                return
+            self._last_block = max(self._last_block, block)
+            self._pending.pop(0)

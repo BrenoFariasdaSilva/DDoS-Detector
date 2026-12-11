@@ -19,6 +19,7 @@ class NotificationCoordinatorRuntime(Protocol):
     Path: Any
     Style: Any
     TELEGRAM_BOT: Any
+    accept_telegram_message: Any
     build_cached_telegram_result_messages: Callable[..., Any]
     build_feature_process_training_eta_message: Callable[..., Any]
     build_feature_process_training_start_message: Callable[..., Any]
@@ -384,14 +385,7 @@ def send_feature_process_training_start_notification(
             return True  # Treat malformed start event as handled for deterministic worker release.
         if global_id in notified_training_start_global_ids:  # Suppress duplicate start events inside one coordinator.
             return True  # Avoid a second start delivery attempt for one combination.
-        notified_training_start_global_ids.add(
-            global_id
-        )  # Reserve the sole start delivery attempt before external I/O.
         eta_label = str(status.get("initial_eta") or "unavailable")  # Use only worker-supplied factual ETA text.
-        if eta_label == "unavailable":  # Record that this attempt needs one later factual ETA update.
-            training_start_unavailable_global_ids.add(
-                global_id
-            )  # Track only combinations whose start notification lacked ETA.
         message_task = {
             **task,
             "active_workers": status.get("active_workers"),
@@ -404,9 +398,10 @@ def send_feature_process_training_start_notification(
             message_task, dynamic_total, eta_label, resource_snapshot
         )  # Build message from authoritative task fields.
         try:  # Isolate Telegram transport from scientific training.
-            _runtime.send_telegram_message(
-                _runtime.TELEGRAM_BOT, telegram_msg
-            )  # Send through the established coordinator-owned Telegram path.
+            if _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True:
+                notified_training_start_global_ids.add(global_id)  # Suppress only durably accepted duplicates.
+                if eta_label == "unavailable":
+                    training_start_unavailable_global_ids.add(global_id)
         except Exception:  # Preserve existing Telegram failure isolation under patched senders.
             pass  # Keep training flow valid when notification delivery fails.
         return True  # Report handled start event.
@@ -454,7 +449,6 @@ def send_feature_process_training_eta_notification(
         not eta_label or eta_label == "unavailable" or eta_label == "0s"
     ):  # Reject unavailable or completion-only ETA labels.
         return True  # Preserve one meaningful follow-up ETA only.
-    notified_training_eta_global_ids.add(global_id)  # Reserve the sole ETA delivery attempt before external I/O.
     message_task = {
         **task,
         "active_workers": status.get("active_workers"),
@@ -466,9 +460,8 @@ def send_feature_process_training_eta_notification(
         message_task, dynamic_total, eta_label, resource_snapshot
     )  # Build message from authoritative task fields and factual ETA.
     try:  # Isolate Telegram transport from scientific training.
-        _runtime.send_telegram_message(
-            _runtime.TELEGRAM_BOT, telegram_msg
-        )  # Send through the established coordinator-owned Telegram path.
+        if _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True:
+            notified_training_eta_global_ids.add(global_id)  # Failed local acceptance remains retryable.
     except Exception:  # Preserve existing Telegram failure isolation under patched senders.
         pass  # Keep training flow valid when notification delivery fails.
     return True  # Report handled ETA event.
@@ -532,7 +525,6 @@ def send_feature_process_result_notification(
     )  # Require one authoritative dynamic plan identity for every notification
     if not identity_matches:  # Isolate malformed notification metadata from scientific completion
         return False  # Avoid sending stale or cross-feature result data
-    notified_global_ids.add(global_id)  # Reserve the sole application-level delivery attempt before external I/O
     if event == "computed":  # Restore the historical fresh-completion wording
         combination_header = _runtime.build_telegram_combination_header(
             task["feature_set"],
@@ -559,27 +551,32 @@ def send_feature_process_result_notification(
             task["hyperparameters_enabled"],
             task["execution_mode"],
         )  # Reuse the existing cache message construction
+    accepted = False
     try:  # Isolate Telegram transport from completed scientific work
-        _runtime.send_telegram_message(
-            _runtime.TELEGRAM_BOT, telegram_msg
-        )  # Send through the established host, OS, and script-prefixed utility
+        accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True
+        if accepted:
+            notified_global_ids.add(global_id)  # Reserve only after durable local acceptance.
     except (
         Exception
     ):  # Preserve the utility's existing silent delivery-failure semantics under patched or alternate senders
         pass  # Keep persisted result, status, and future cache recovery valid
-    is_new_best = False  # Default cached and noncomputed events to no artifact publication.
-    if event == "computed":  # Limit new-best detection to newly completed worker results.
-        is_new_best = _runtime.notify_new_best_result_if_applicable(
-            result_entry
-        )  # Compare and notify from the coordinator after durable persistence.
-    if (
-        new_best_decision is not None
-    ):  # Return authoritative comparison outcome through tiny shared state instead of transporting evaluation vectors.
+    comparison_key = "_coordinator_new_best_decision"
+    comparison_already_recorded = comparison_key in task
+    if not comparison_already_recorded:
+        task[comparison_key] = (
+            bool(_runtime.notify_new_best_result_if_applicable(result_entry)) if event == "computed" else False
+        )  # Scientific comparison is independent from retrying durable notification acceptance.
+    is_new_best = task[comparison_key]
+    publication_key = "_coordinator_new_best_decision_published"
+    if new_best_decision is not None and not task.get(
+        publication_key, False
+    ):  # A late notification retry must not overwrite the shared decision slot of a later task.
         with new_best_decision.get_lock():  # Serialize decision publication with worker reads.
             new_best_decision.value = (
                 global_id if is_new_best else -global_id
             )  # Encode positive new-best and negative non-best outcomes for this task.
-    return True  # Report that this combination consumed its one notification attempt
+        task[publication_key] = True
+    return accepted  # Scientific completion and new-best decisions do not depend on notification acceptance.
 
 
 def handle_feature_process_result_notification(
@@ -633,9 +630,12 @@ def handle_feature_process_result_notification(
             new_best_decision is not None and global_id is not None
         ):  # Ensure malformed notification data cannot leave worker waiting indefinitely.
             with new_best_decision.get_lock():  # Serialize fallback decision publication with worker reads.
-                if abs(int(new_best_decision.value)) != int(
+                task = tasks_by_global_id.get(global_id) or {}
+                if not task.get("_coordinator_new_best_decision_published", False) and abs(
+                    int(new_best_decision.value)
+                ) != int(
                     global_id
-                ):  # Preserve only an outcome already published for this exact task.
+                ):  # Leave later tasks' slots intact when replaying an already-published decision.
                     new_best_decision.value = -int(
                         global_id
                     )  # Release worker with non-best outcome when coordinator could not compare the row.

@@ -232,24 +232,50 @@ def verify_dot_env_file():
         raise
 
 
-def setup_telegram_bot():
+def setup_telegram_bot(config=None):
     """
     Set up the Telegram bot for progress messages.
 
+    :param config: Effective shared notification configuration, or the active script configuration.
     :return: None.
     """
+
+    global TELEGRAM_BOT
+    previous_bot = TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    if getattr(telegram_module, "TELEGRAM_BOT", None) is previous_bot:
+        telegram_module.TELEGRAM_BOT = None
+    if config is None:
+        import yaml
+
+        selected = getattr(globals().get("runtime_args"), "config", None) or "config.yaml"
+        try:
+            path = Path(selected)
+            config = yaml.safe_load(path.read_text(encoding="utf-8")) or {} if path.is_file() else {}
+        except (OSError, ValueError, yaml.YAMLError):
+            print("Telegram setup blocked: notification configuration could not be read.")
+            return
+    if not isinstance(config, dict):
+        print("Telegram setup blocked: notification configuration must be a mapping.")
+        return
+    if not config.get("telegram", {}).get("enabled", True):
+        return
 
     try:
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        verify_dot_env_file()  # Verify if the .env file exists
-
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+        if config.get("telegram", {}).get("verify_env", True):
+            verify_dot_env_file()  # Verify the same repository provider used by the client.
 
         try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
+            TELEGRAM_BOT = TelegramBot(
+                env_file=notification_context.telegram_env_file(
+                    __file__, config.get("telegram", {}).get("verify_env", True)
+                )
+            )
+            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Route imported exception hooks through this producer.
             notification_context.publish_device_context(
                 telegram_module, __file__, system_name=platform.system, basename=os.path.basename
             )
@@ -2475,7 +2501,9 @@ if __name__ == "__main__":
         parser.add_argument(
             "--process-name", type=str, default=None, help="Process title displayed by htop and similar tools"
         )  # Allow concurrent runs to have distinct operating-system identities.
-        parser.add_argument("--config", default=None, help="YAML path for the shared OOM recovery policy")
+        parser.add_argument(
+            "--config", default=None, help="YAML path for shared OOM recovery and Telegram notification policy"
+        )
         add_oom_recovery_arguments(parser)
         runtime_args = parser.parse_args()  # Parse the main script runtime options.
         set_runtime_process_name(

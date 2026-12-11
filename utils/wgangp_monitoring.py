@@ -58,10 +58,12 @@ def init_telegram_progress(args, config, start_epoch, *, _runtime):
     )  # Retrieve telegram config dict from merged config
     telegram_enabled = bool(telegram_cfg.get("enabled", True))  # Whether telegram notifications are enabled
     try:  # Parse progress_pct from config, ensuring valid integer percentage between 1 and 100
-        progress_pct = int(telegram_cfg.get("progress_pct", 10) or 10)  # Percentage step for notifications (default 10)
+        progress_pct = int(telegram_cfg.get("progress_pct", 10))  # Percentage step for notifications (default 10)
     except Exception:  # Catch any exception during parsing
         progress_pct = 10  # Fallback to 10% on parse error
-    if progress_pct <= 0 or progress_pct > 100:  # If percentage is invalid
+    if progress_pct == 0:
+        return telegram_enabled, 101, 0  # Zero disables periodic progress, preserving separate lifecycle notices.
+    if progress_pct < 0 or progress_pct > 100:  # If percentage is invalid
         progress_pct = 10  # Sanitize invalid percentage values
 
     next_notify = progress_pct  # Initialize next notification threshold
@@ -136,7 +138,8 @@ def send_epoch_telegram_notifications(
                     f" {_runtime.Path(args.csv_path).name if args.csv_path else 'unknown file'}"
                     + _runtime.format_training_progress_timing(args, completed_epochs, 1, elapsed_seconds)
                 )
-                _runtime.send_telegram_message(_runtime.TELEGRAM_BOT, msg)
+                if _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, msg) is not True:
+                    return next_notify  # Retry the milestone when durable local acceptance failed.
                 if percent == 100:
                     next_notify = 101  # Mark the final notification as sent.
                 else:
