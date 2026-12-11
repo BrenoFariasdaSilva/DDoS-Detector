@@ -62,6 +62,7 @@ INSPECTION = {
     '--version',
     '--dry-run',
     '--cache-statistics-only',
+    '--cache-recovery-only',
     '--prune-completed-models',
 }
 
@@ -550,9 +551,30 @@ def maybe_boot_launch(
     raise SystemExit(run_record(registry, record['run_id'], replay=False))
 
 
+def stacking_recovery_requested(script_path: str, argv: list[str] | None = None) -> bool:
+    """Recognize read-only Stacking intent before any supervision or logging starts."""
+    arguments = sys.argv[1:] if argv is None else argv
+    if '--cache-recovery-only' in arguments:
+        return True
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument('--config', default=str(Path(script_path).parent / 'config.yaml'))
+    parsed, _ = parser.parse_known_args(arguments)
+    try:
+        import yaml
+
+        config = yaml.safe_load(Path(parsed.config).read_text()) or {}
+        return (
+            isinstance(config, dict)
+            and isinstance(config.get('execution'), dict)
+            and config['execution'].get('cache_recovery_only') is True
+        )
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        return False  # Normal configuration validation reports unreadable or malformed files.
+
+
 def maybe_stacking_boot_launch(script_path: str) -> None:
     """Enter shared supervision before Stacking's scientific imports."""
-    if any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]):
+    if any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]) or stacking_recovery_requested(script_path):
         return
     from utils.oom_supervisor import maybe_supervise
 

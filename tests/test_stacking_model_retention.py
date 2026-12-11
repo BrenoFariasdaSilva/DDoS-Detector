@@ -20,6 +20,7 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 import stacking
+from utils.stacking.synthetic_provenance import version_augmented_results
 
 
 class RetentionPolicyTests(unittest.TestCase):
@@ -278,6 +279,15 @@ class HistoricalPruningTests(unittest.TestCase):
         self.assertTrue(model.is_file())
 
     def run_sequential(self, cache, *, keep=False):
+        # Direct evaluator calls need the source binding normally supplied by orchestration.
+        self.config = version_augmented_results(
+            self.config,
+            [self.source],
+            [self.synthetic_source],
+            feature_selection=False,
+            hyperparameters=False,
+            namespace=False,
+        )
         self.config['stacking']['keep_trained_models'] = keep
         self.config['stacking']['memory_management']['disk_forest_min_train_nbytes'] = 0
         self.config['stacking']['memory_management']['spill_min_array_nbytes'] = 0
@@ -323,6 +333,7 @@ class HistoricalPruningTests(unittest.TestCase):
         cache: dict[Any, Any] = {}
         results, _ = self.run_sequential(cache)
         row = results[('Full Features', 'Random Forest')]
+        self.assertEqual(row['cache_provenance']['status'], 'verified')
         self.assertFalse(row.get('exported_model_filename'))
         self.assertFalse(list(self.root.rglob('*_model.joblib')))
         self.assertFalse(list(self.root.rglob('trees.zip')))
@@ -415,6 +426,132 @@ class HistoricalPruningTests(unittest.TestCase):
         self.synthetic_source.write_text('changed')
         self.assertEqual(self.prune(apply=True)['deleted'], 0)
         self.assertTrue(model.is_file())
+
+
+class HistoricalCacheProvenanceTests(unittest.TestCase):
+    @staticmethod
+    def historical_row():
+        row: dict[str, Any] = {
+            "experiment_id": "historical-fixture",
+            "experiment_run": 1,
+            "experiment_mode": "original_only",
+            "execution_mode": "separate_files",
+            "data_source": "Original",
+            "dataset": "dataset.csv",
+            "augmentation_ratio": 0.0,
+            "feature_set": "Full Features",
+            "model_name": "Random Forest",
+            "model": "RandomForestClassifier",
+            "classifier_type": "Individual",
+            "hyperparameter_mode": "Default Hyperparameters",
+            "hyperparameters_enabled": False,
+            "features_list": ["x"],
+            "hyperparameters": {},
+            "attack_types_combined": None,
+            "n_features": 1,
+            "n_samples_train": 8,
+            "n_samples_test": 2,
+            "elapsed_time_s": 1.0,
+            "cv_method": "StratifiedKFold(n_splits=10)",
+        }
+        row.update(
+            {
+                name: 0.75
+                for name in ("accuracy", "weighted_precision", "weighted_recall", "weighted_f1_score", "fpr", "fnr")
+            }
+        )
+        return row
+
+    def test_metric_maintenance_does_not_claim_current_source_provenance(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from utils.stacking import model_artifacts
+        from utils.stacking.canonical_cache import metadata
+
+        row = self.historical_row()
+        row.update(
+            experiment_run=1,
+            exported_model_filename=None,
+            macro_f1_score=float("nan"),
+            per_class_f1_scores='[{"class_label":"A","f1_score":0.75}]',
+        )
+        frame = stacking.normalize_stacking_metric_columns(pd.DataFrame([row]))
+        runtime = SimpleNamespace(**vars(stacking))
+        runtime.report_historical_recovery_stage = lambda *args: nullcontext()
+        runtime.verbose_output = lambda *args, **kwargs: None
+        runtime.recover_metrics_from_stacking_model = mock.Mock(
+            return_value=({**frame.iloc[0].to_dict(), "macro_f1_score": 0.75}, "historic.joblib")
+        )
+        committed = []
+
+        def persist(reference, entry, cache, config=None):
+            proof = metadata(entry)
+            self.assertIsNotNone(proof)
+            self.assertEqual(proof["status"], "historical")
+            self.assertNotIn("context", proof)
+            committed.append(entry.copy())
+
+        runtime.persist_cache_result_entry = persist
+        runtime.synchronize_historical_recovery_to_final = mock.Mock()
+        config = stacking.get_default_config()
+        config["stacking"]["_cache_original_sources"] = [{"name": "current.csv", "sha256": "current"}]
+        result, outcomes = model_artifacts.backfill_saved_model_metrics(
+            frame, "dataset.csv", config, None, [], None, {}, _runtime=runtime
+        )
+        self.assertEqual(outcomes["recovered"], 1)
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(result.loc[0, "macro_f1_score"], 0.75)
+
+    def test_filename_only_maintenance_does_not_claim_current_source_provenance(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from utils.stacking import model_artifacts
+        from utils.stacking.canonical_cache import metadata
+
+        row = self.historical_row()
+        row.update(
+            experiment_run=1,
+            exported_model_filename=None,
+            macro_f1_score=float("nan"),
+            per_class_f1_scores='[{"class_label":"A","f1_score":0.75}]',
+        )
+        frame = stacking.normalize_stacking_metric_columns(pd.DataFrame([row]))
+        runtime = SimpleNamespace(**vars(stacking))
+        runtime.verbose_output = lambda *args, **kwargs: None
+        key = stacking.build_cache_identity_from_row(row)
+        runtime.load_cache_results = mock.Mock(return_value={key: row})
+        runtime.get_cache_file_path = mock.Mock(return_value="cache.csv")
+        runtime.cache_file_lock = lambda *args, **kwargs: nullcontext()
+        runtime.read_validated_cache_file = mock.Mock(return_value=(frame, {key: row}))
+        runtime.backfill_saved_model_metrics = lambda result, *a, **kw: (
+            result,
+            {"recovered": 0, "no_compatible_model": 1, "fingerprint_rejected": 0, "evaluation_data_unavailable": 0},
+        )
+        runtime.backfill_exported_model_filenames = lambda result, *a, **kw: (
+            result.assign(exported_model_filename="historic.joblib"),
+            {"recovered": 1, "no_exact_artifact": 0, "incompatible": 0, "ambiguous": 0},
+        )
+        runtime.HISTORICAL_MODEL_PROVENANCE_ATTEMPTS = set()
+        runtime.HISTORICAL_MODEL_RECOVERY_OUTCOMES = {}
+        runtime.HISTORICAL_EVALUATION_SPLITS = {}
+        runtime.HISTORICAL_MODEL_ARTIFACT_METADATA = {}
+        committed = []
+
+        def persist(reference, entry, cache, config=None):
+            proof = metadata(entry)
+            self.assertEqual(proof["status"], "historical")
+            self.assertNotIn("context", proof)
+            committed.append(entry.copy())
+
+        runtime.persist_cache_result_entry = persist
+        runtime.synchronize_historical_recovery_to_final = mock.Mock()
+        config = stacking.get_default_config()
+        config["stacking"]["_cache_original_sources"] = [{"name": "current.csv", "sha256": "current"}]
+        recovered = model_artifacts.recover_loaded_cache_model_metrics(
+            "dataset.csv", None, [], None, config, _runtime=runtime
+        )
+        self.assertEqual(len(committed), 1)
+        self.assertEqual(next(iter(recovered.values()))["exported_model_filename"], "historic.joblib")
 
 
 if __name__ == '__main__':

@@ -181,3 +181,26 @@ def test_symlinked_output_rejected(tmp_path):
     with pytest.raises(ValueError, match='Unsafe statistics directory'):
         export.publish_statistics(root, {}, [])
     assert not list(destination.iterdir())
+
+
+def test_reports_preserve_population_context_columns(tmp_path):
+    cache = tmp_path / "Stacking" / "Cache_Results"
+    cache.mkdir(parents=True)
+    path = cache / "CACHE-A_Run_1.csv"
+    rows = [cache_row(1, 0.0, 0.7), cache_row(1, 0.25, 0.8), cache_row(1, 0.25, 0.9)]
+    for row, population in zip(rows, (None, "a", "b"), strict=True):
+        context = {"original": ["source"], "seed": 42}
+        if population is not None:
+            context.update(synthetic=[population], allocation={"policy": "proportional"}, selection="legacy")
+        row["cache_provenance"] = json.dumps(
+            {"version": 1, "status": "verified", "identity": "fixture", "context": context}
+        )
+    pd.DataFrame(rows).to_csv(path, index=False)
+    result = export.refresh_cache_statistics(str(path), {}, *callbacks())
+    assert result is not None
+    root = tmp_path / "Stacking" / "Statistics"
+    pairs = read_csv(root / "Augmentation" / "Matched_Pairs.csv")
+    assert len(pairs) == 2
+    assert len({row["candidate_scientific_context"] for row in pairs}) == 2
+    summaries = read_csv(root / "Augmentation" / "Matched_Run_Summary.csv")
+    assert len({row["candidate_scientific_context"] for row in summaries}) == 2

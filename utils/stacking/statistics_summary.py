@@ -24,6 +24,7 @@ EXPERIMENT_CONFIGURATION_COLUMNS = [  # Preserve non-result columns useful for i
     "cv_method",  # Include cross-validation method metadata.
     "hyperparameters",  # Include persisted estimator parameter metadata for auditability.
     "features_list",  # Include canonical feature payload for auditability.
+    "cache_provenance",  # Preserve the evidence scope of canonical population variants.
 ]  # Finish deterministic configuration column order.
 
 AGGREGATED_METRICS = [  # Limit statistics to result metrics and code-backed runtime fields.

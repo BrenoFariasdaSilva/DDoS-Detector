@@ -915,20 +915,23 @@ until the following deployment exercise succeeds in a disposable Linux VM.
 
 ### Historical result cache reconciliation
 
-A training-augmentation run reads its current `Synthetic-v1-*` cache and the matching dataset's historical root primary, backup and dated snapshots. Historical rows need an execution receipt before reuse. Matching metrics, dimensions, names and ratios alone do not identify the synthetic population.
+Each dataset has one authoritative result-cache directory, `<dataset>/Stacking/Cache_Results`, with the existing `_Run_N.csv` primary and `.bak` filenames. Scientific provenance is stored with individual result identities in the same atomic CSV snapshot. Different synthetic populations coexist without satisfying or overwriting one another. Artifact namespaces remain available for inputs, models and other provenance-sensitive artifacts. Recovery also inspects applicable legacy names, dated snapshots and existing `Synthetic-v1-*` caches without deleting the originals.
 
-Successful new cache publications record `.provenance.json` receipts binding the snapshot bytes, experiment run, source population descriptor, numerical dependency versions, scientific code and settings. A receipt remains usable only for the exact matching execution contract. Appending to an older cache without such evidence does not certify its pre-existing rows. Preserve receipts with their original cache snapshots when archiving results. Receipt files are trusted execution records, not a mechanism for manually declaring old results equivalent. Do not create them from current input hashes and assume that those inputs produced historical rows.
+Strict recovery is the default. `--trust-legacy-cache` or `stacking.trust_legacy_cache: true` explicitly authorizes structurally compatible historical rows whose complete provenance was not recorded. Such recoveries are reported as `LEGACY TRUSTED`, separately from `VERIFIED`. Trust remains scoped to the dataset, run, execution mode and available scientific identity. Known contradictions, changed ordered features or estimator parameters, corrupt metrics and conflicting results are rejected. Enabling trust does not manufacture missing input digests or certify historical source code. Normal execution durably records accepted authorization with the result; a dry run never records authorization.
 
-Historical recovery reads the old files without rewriting, moving or deleting them. New computed results still commit exclusively to the active run's namespace. Missing proof is reported as `unverified_provenance`. Collect the original execution's input digests, feature/PCA and preprocessing records, model settings, run seed, scientific source revision and dependency versions before determining whether a legacy result can be certified. If those records are unavailable, preserve the result for analysis and leave it ineligible for resume.
-
-For a read-only inventory of one run, use the exact relative results directory from its execution log. This command does not train, send notifications, migrate files or create output directories.
+Use the normal `stacking.py` arguments with `--cache-recovery-only` to inspect all configured runs in the foreground. It applies the production configuration, grid, skip/inclusion rules and cache matcher, then exits before training, predictions, optimization, notifications, watchers or result writes. The default output summarizes sources, verified and legacy-trusted hits, pending work, unresolved checks, conflicts and duplicates. `--cache-recovery-format json` or `csv` writes detailed decisions to standard output. Redirect that output only to a separate report location.
 
 ```bash
-python -m utils.stacking.historical_cache --dataset-path ./Datasets/CICDDoS2019/01-12/ \
-  --config config.yaml --experiment-run 1 --results-dir "Stacking/Synthetic-v1-<fingerprint>"
+venv/bin/python -B stacking.py --cache-recovery-only --trust-legacy-cache \
+  --dataset-path ./Datasets/CICDDoS2019/01-12/ --combined-files \
+  --experiment-runs 5 --feature-sets full,pca,rfe,ga,extra_trees \
+  --enable-augmentation --test-augmentation --enable-feature-selection \
+  --enable-hyperparameters --disable-stacking --disable-automl \
+  --disable-model-recovery --disable-explainability \
+  --skip-combination '0||svm||extra_trees&random_forest||pca&gradient_boosting||full&lstm||pca&lstm||optimized&ft_transformer||optimized&tabular_resnet||optimized&resnet18||optimized&autoencoder||optimized&lstm'
 ```
 
-Replace `<fingerprint>` with the recorded value and repeat for runs 1 through 5. The standalone inventory has no active evaluation plan or original execution proof and does not certify historical equivalence. Inspect the discovered root/current primary and backup paths, invalid/duplicate counts and rejection reasons. Before starting expensive training, compare the normal startup's canonical, skipped, recovered and pending counts. Stop if a required source has changed, a proven identity conflicts, or an expected historical hit lacks its original proof. Keep ratio-zero rows excluded by user skip rules separate from recovered eligible tasks.
+The metadata-only diagnostic can infer legacy schema, class scope and cleaned population cardinality from consistent original-only measurements. It independently reads saved selector artifacts and current estimator settings. Missing synthetic source bytes, PCA basis or preprocessing evidence remain explicit legacy uncertainty. In strict mode, unavailable current input fingerprints are unresolved. If the input schema is unavailable, the report labels its configured-grid count as an upper bound and classifies the affected tasks as unresolved. It never silently loads full production matrices to resolve those checks. Review all unresolved and rejected decisions before starting expensive training.
 
 ### Completed model retention
 

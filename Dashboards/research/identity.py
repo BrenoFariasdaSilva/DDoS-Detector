@@ -4,6 +4,7 @@ import json
 
 from utils.stacking.statistics_analysis import context, text
 from Dashboards.analytics import finite_number
+from utils.stacking.statistics_provenance import observation_variant
 
 
 def consistent_identity(row, identity):
@@ -76,7 +77,7 @@ def canonical_observations(frame):
                 return []
             row["experiment_run"] = run
             row["cache_identity"] = json.dumps(identity)
-            key = (row["cache_family"], row["cache_identity"], run)
+            key = (row["cache_family"], row["cache_identity"], run, observation_variant(row))
             if key in seen or context(row) is None:
                 return []
             seen.add(key)

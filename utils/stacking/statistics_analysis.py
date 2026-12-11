@@ -5,6 +5,8 @@ from itertools import combinations
 import json
 from typing import Any, TypedDict
 
+from utils.stacking.statistics_provenance import cohort, observation_variant
+
 from utils.stacking.statistics_summary import AGGREGATED_METRICS, calculate_metric_statistics, finite_number
 
 METRICS = tuple(metric[0] for metric in AGGREGATED_METRICS)
@@ -35,7 +37,8 @@ def metric_value(row: dict, metric: str) -> float | None:
 def observations(groups: dict) -> list[dict]:
     """Flatten a production-deduplicated family/identity/run snapshot."""
     rows = []
-    for (family, identity), group in groups.items():
+    for key, group in groups.items():
+        family, identity = key[:2]
         for run, row in sorted(group["run_rows"].items()):
             clean = dict(row)
             clean.update(cache_family=family, experiment_run=run, cache_identity=json.dumps(identity))
@@ -86,6 +89,7 @@ def repeated_groups(rows: list[dict]) -> dict:
             scope if scope is not None else ("unknown", run),
             text(row.get("model")),
             text(row.get("classifier_type")),
+            observation_variant(row),
         )
         group = grouped.setdefault(key, {"representative": row, "runs": set(), "run_rows": {}})
         group["runs"].add(run)
@@ -110,7 +114,7 @@ def run_deltas(groups: dict) -> list[dict]:
                     "n_samples_test",
                 )
             }
-            row.update(baseline_run=first, experiment_run=second)
+            row.update(baseline_run=first, experiment_run=second, scientific_context=observation_variant(before))
             for metric in METRICS:
                 left, right = metric_value(before, metric), metric_value(after, metric)
                 row[f"baseline_{metric}"] = left
@@ -125,6 +129,9 @@ def factor_key(row: dict, dimension: str) -> tuple | None:
     scope = context(row)
     if scope is None:
         return None
+    scientific = cohort(row, dimension)
+    if scientific:
+        scope = (*scope, scientific)
     values = factors(row)
     experiment, source, ratio = values["augmentation"]
     if not all(values[key][0] for key in values):
@@ -216,6 +223,8 @@ def matched_pairs(rows: list[dict], dimension: str) -> list[dict]:
                 candidate=level(right, dimension),
                 baseline_identity=left["cache_identity"],
                 candidate_identity=right["cache_identity"],
+                baseline_scientific_context=observation_variant(left),
+                candidate_scientific_context=observation_variant(right),
             )
             for name in (
                 "feature_set",
@@ -257,9 +266,11 @@ def paired_summary(pairs: list[dict]) -> list[dict]:
         "candidate",
         "baseline_identity",
         "candidate_identity",
+        "baseline_scientific_context",
+        "candidate_scientific_context",
     )
     for pair in pairs:
-        groups[tuple(pair[field] for field in fields)].append(pair)
+        groups[tuple(pair.get(field) for field in fields)].append(pair)
     results = []
     for key, members in groups.items():
         for metric in METRICS:

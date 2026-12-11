@@ -3830,28 +3830,7 @@ def get_models(config=None):
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
 
-        models = classifier_catalog.stacking_prototypes(config)
-
-        classifiers_list = config.get("stacking", {}).get(
-            "enabled_classifiers", None
-        )  # Read optional classifier filter list from config
-
-        if classifiers_list is None:  # If no classifier filter key is present, preserve original behavior
-            return {
-                name: model
-                for name, model in models.items()
-                if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
-            }  # Preserve the original nine-classifier default without enabling expensive neural models
-
-        unique_classifiers = list(
-            dict.fromkeys(classifiers_list)
-        )  # Deduplicate classifiers list while preserving insertion order
-        filtered_models = {
-            k: v for k, v in models.items() if k in unique_classifiers
-        }  # Retain only classifiers whose names appear in the filter list
-
-        # Return filtered models dictionary, may be empty if all names were invalid or list was empty
-        return filtered_models
+        return classifier_catalog.enabled_stacking_prototypes(config)
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -5759,9 +5738,11 @@ def get_cache_file_path(csv_path, config=None, experiment_run: Optional[int] = N
         else:  # Preserve single-file cache naming behavior.
             dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Get base dataset name.
             cache_filename_prefix = cache_prefix  # Preserve configured single-file cache prefix.
+        from utils.stacking.canonical_cache import canonical_config
+
         stacking_output_dir = get_stacking_output_dir(
-            csv_path, config
-        )  # Get stacking results directory from config-aware path resolver
+            csv_path, canonical_config(config)
+        )  # Result caches share one canonical destination while other artifacts retain their namespaces.
         output_dir = os.path.join(
             stacking_output_dir, cache_results_subdir
         )  # Build cache directory inside the stacking results directory
@@ -11777,6 +11758,10 @@ def main(config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None
     """
+    if (config or CONFIG).get("execution", {}).get("cache_recovery_only", False):
+        from utils.stacking.cache_recovery import run
+
+        return run(config or CONFIG, sys.modules[__name__])
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
 
@@ -11954,6 +11939,11 @@ if __name__ == "__main__":
 
     :return: None
     """
+
+    if sys.modules["utils.boot_recovery"].stacking_recovery_requested(__file__):
+        from utils.stacking.cache_recovery import cli
+
+        raise SystemExit(cli(sys.modules[__name__]))
 
     try:  # Protect top-level execution to ensure errors are reported and notified
         cli_args = parse_cli_args()  # Parse command-line arguments into namespace

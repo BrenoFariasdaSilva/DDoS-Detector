@@ -336,6 +336,7 @@ def deserialize_cache_dataframe(
         )
 
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
+            "cache_provenance": cache_row_value("cache_provenance", None),
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
             "dataset": cache_row_value("dataset", ""),  # Restore dataset identity metadata.
             "execution_mode": execution_mode_row,  # Restore execution-mode metadata.
@@ -627,18 +628,23 @@ def deduplicate_cache_dataframe(df, *, build_cache_identity_from_row):
     if df.empty:  # Return immediately when no cache rows exist.
         return df  # Preserve empty DataFrame schema.
 
-    from utils.stacking.cache_identity import result_variant
+    from utils.stacking.cache_identity import result_variant, measurement_token, merge_measurements
 
-    deduped_df = df.copy()  # Work on a copy before adding the transient identity column.
-    # Build one identity per cache row.
-    deduped_df["cache_identity"] = deduped_df.apply(
-        lambda row: (build_cache_identity_from_row(row), result_variant(row)), axis=1
-    )
-    # Keep the most recent row for each resume identity.
-    deduped_df = deduped_df.drop_duplicates(subset=["cache_identity"], keep="last")
-    deduped_df = deduped_df.drop(columns=["cache_identity"])  # Remove transient identity column before writing.
-
-    return deduped_df  # Return deduplicated cache rows.
+    representatives: dict[tuple, dict] = {}
+    conflicts: dict[tuple, dict] = {}
+    for row in df.to_dict("records"):
+        identity = (build_cache_identity_from_row(row), result_variant(row)[:-1])
+        previous = representatives.get(identity)
+        if previous is None:
+            representatives[identity] = row
+            continue
+        enriched = dict(row)
+        if merge_measurements(enriched, previous):
+            representatives[identity] = enriched
+        else:
+            # Preserve every contradictory measurement so recovery can reject the identity.
+            conflicts[(identity, measurement_token(row))] = row
+    return df.__class__([*representatives.values(), *conflicts.values()], columns=df.columns)
 
 
 def flatten_and_serialize_results(
@@ -739,6 +745,8 @@ def flatten_and_serialize_results(
             row.get("data_augmentation_enabled", False),
         )
 
+        if isinstance(row.get("cache_provenance"), dict):
+            row["cache_provenance"] = json.dumps(row["cache_provenance"], sort_keys=True, allow_nan=False)
         flat_rows.append(row)  # Append the processed row to the flat list
     return flat_rows  # Return the list of flattened and serialized rows
 

@@ -64,8 +64,10 @@ def describe_synthetic_source(path: str | Path) -> dict:
     return result
 
 
-def version_augmented_results(config, original_paths, synthetic_paths, *, feature_selection, hyperparameters) -> dict:
-    """Keep each scientific augmentation grid in a separately addressable results directory."""
+def version_augmented_results(
+    config, original_paths, synthetic_paths, *, feature_selection, hyperparameters, namespace=True
+) -> dict:
+    """Bind augmented inputs and optionally isolate non-result execution artifacts."""
     original = []
     original_snapshot = []
     for path in original_paths:
@@ -110,7 +112,11 @@ def version_augmented_results(config, original_paths, synthetic_paths, *, featur
         **config,
         "stacking": {
             **stacking,
-            "results_dir": str(Path(stacking.get("results_dir", "Stacking")) / f"Synthetic-v1-{fingerprint}"),
+            "results_dir": (
+                str(Path(stacking.get("results_dir", "Stacking")) / f"Synthetic-v1-{fingerprint}")
+                if namespace
+                else stacking.get("results_dir", "Stacking")
+            ),
             "_synthetic_source_snapshot": snapshot,
             "_synthetic_identity": identity,
             "_original_source_snapshot": original_snapshot,

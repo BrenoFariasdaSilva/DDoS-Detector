@@ -59,6 +59,20 @@ def stacking_prototypes(config: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def enabled_stacking_prototypes(config: dict[str, Any]) -> dict[str, Any]:
+    """Apply the existing enabled-classifier policy without notification side effects."""
+    models = stacking_prototypes(config)
+    names = config.get("stacking", {}).get("enabled_classifiers")
+    if names is None:
+        return {
+            name: model
+            for name, model in models.items()
+            if name not in ("FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM")
+        }
+    enabled = set(names)
+    return {name: model for name, model in models.items() if name in enabled}
+
+
 def create_automl(name, params, config, random_state, n_jobs):
     """Delegate AutoML's established per-classifier parameter policy."""
     if name not in AUTOML_NAMES:

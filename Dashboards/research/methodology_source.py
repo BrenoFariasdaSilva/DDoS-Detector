@@ -10,6 +10,7 @@ import pandas as pd
 from Dashboards.readers import ArtifactError, parse_artifact_table, read_bytes, safe_path
 from Dashboards.provenance import verified_member
 from Dashboards.research.identity import canonical_observations
+from utils.stacking.statistics_provenance import observation_variant
 from Dashboards.research.observation_snapshot import complete_observation_frame
 from utils.stacking.statistics_cache import parse_logical_run_filename
 
@@ -194,7 +195,7 @@ def load_source_with_audit(root, relative_path):
                     }
                 )
                 continue
-            key = (family, identity, member[1])
+            key = (family, identity, member[1], observation_variant(row))
             if key in seen:
                 audit.append(
                     {

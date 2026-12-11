@@ -63,6 +63,8 @@ def get_cache_results_csv_columns(
         config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
     ) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
+    if "cache_provenance" not in columns:
+        columns.append("cache_provenance")
     return columns
 
 

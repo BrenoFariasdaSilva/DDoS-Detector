@@ -1,0 +1,516 @@
+"""Read-only recovery planning using the production grid and cache matcher.
+
+Original-only cache rows can supply legacy population metadata when independent
+input summaries are unavailable. This is structural evidence, never input proof.
+Feature-selection artifacts and estimator settings remain independently checked.
+"""
+
+from collections import defaultdict
+from contextlib import redirect_stdout
+import copy
+import csv
+from functools import partial
+import inspect
+import io
+import json
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+from typing import Any
+
+from utils.stacking import canonical_cache, feature_artifact_loading, run_configuration
+from utils.stacking.cache_identity import ResumeCache, bind_task_models, parameters_match
+from utils.stacking.grid_planning import select_configured_grid
+
+FIELDS = (
+    "canonical",
+    "skipped",
+    "eligible",
+    "historical_candidates",
+    "verified",
+    "legacy_trusted",
+    "recovered",
+    "pending",
+    "unresolved",
+    "incompatible",
+    "corrupt",
+    "corrupt_sources",
+    "conflicting",
+    "duplicates",
+)
+
+
+def _quiet_runtime(runtime):
+    """Bind metadata readers to inert notification seams without mutating global runtime state."""
+    facade = SimpleNamespace(**vars(runtime))
+    facade.send_exception_via_telegram = lambda *args, **kwargs: None
+    facade.send_telegram_message = lambda *args, **kwargs: None
+    facade.get_models = runtime.classifier_catalog.enabled_stacking_prototypes
+    facade.verify_filepath_exists = lambda path: Path(path).exists()
+    facade.verbose_output = lambda *args, **kwargs: None
+    facade.get_files_to_process = partial(
+        runtime.dataset_discovery.get_files_to_process,
+        BackgroundColors=runtime.BackgroundColors,
+        CONFIG=runtime.CONFIG,
+        send_exception_via_telegram=facade.send_exception_via_telegram,
+        verbose_output=facade.verbose_output,
+        verify_filepath_exists=facade.verify_filepath_exists,
+    )
+    for name, function in vars(feature_artifact_loading).items():
+        if inspect.isfunction(function) and "_runtime" in inspect.signature(function).parameters:
+            setattr(facade, name, partial(function, _runtime=facade))
+    module = runtime.classifier_hyperparameters
+    for name in ("extract_hyperparameter_optimization_results", "build_optimized_hyperparameter_models"):
+        function = getattr(module, name)
+        callbacks = {
+            key: getattr(facade, key)
+            for key, parameter in inspect.signature(function).parameters.items()
+            if parameter.kind == inspect.Parameter.KEYWORD_ONLY
+        }
+        setattr(facade, name, partial(function, **callbacks))
+    return facade
+
+
+def _references(config, runtime):
+    """Resolve explicit inputs without preparing any matrices or creating output paths."""
+    execution = config.get("execution", {})
+    value = execution.get("dataset_path") or execution.get("csv_file")
+    if not value:
+        raise ValueError("--cache-recovery-only requires --dataset-path or --csv")
+    path = Path(value)
+    if not path.exists():
+        raise ValueError(f"Dataset path does not exist: {path}")
+    mode = execution.get("execution_mode", "combined_files")
+    refs = []
+    if mode in ("combined_files", "both"):
+        refs.append((str(path if path.is_dir() else path.parent), "combined_files"))
+    if mode in ("separate_files", "both"):
+        paths = (
+            [str(path)] if path.is_file() else _quiet_runtime(runtime).get_files_to_process(str(path), config=config)
+        )
+        refs.extend((name, "separate_files") for name in paths)
+        if not paths and mode == "separate_files":
+            raise ValueError("No separate-file inputs found; supply an existing --csv or dataset file")
+    return refs
+
+
+def _consistent(rows, getter):
+    """Accept a metadata value only when all independent records agree."""
+    values = {json.dumps(getter(row), sort_keys=True): getter(row) for row in rows}
+    return next(iter(values.values())) if len(values) == 1 else None
+
+
+def _population(reference, rows, mode, runtime):
+    """Infer bounded legacy schema and split cardinality from original-only measurements."""
+    originals = [
+        row
+        for row in rows
+        if row.get("experiment_mode") == "original_only"
+        and not runtime.is_lstm_classifier_name(row.get("model_name"))
+        and row.get("execution_mode") == mode
+        and os.path.abspath(str(row.get("dataset", ""))) == os.path.abspath(reference)
+    ]
+    full = [row for row in originals if row.get("feature_set") == "Full Features"]
+    names = _consistent(full, lambda row: row["features_list"]) if full else None
+    count = _consistent(originals, lambda row: int(row["n_samples_train"]) + int(row["n_samples_test"]))
+    attacks = (
+        _consistent(
+            originals,
+            lambda row: sorted(
+                json.loads(row["attack_types_combined"])
+                if isinstance(row.get("attack_types_combined"), str)
+                else row.get("attack_types_combined") or []
+            ),
+        )
+        if mode == "combined_files"
+        else None
+    )
+    if names is None and Path(reference).is_file() and Path(reference).suffix.lower() == ".csv":
+        names = runtime.feature_columns_without_lstm_metadata(
+            [
+                column
+                for column in runtime.pd.read_csv(reference, nrows=0).columns
+                if column not in ("attack_type", "Label", "label")
+            ]
+        )
+    return names or [], count, attacks
+
+
+def _features(reference, config, names, runtime):
+    """Use the same saved selector artifacts and normalization as normal execution."""
+    if not names:
+        features = config.get("stacking", {}).get("feature_sets_config", {})
+        enabled = [
+            ("Full Features", "use_full"),
+            ("Extra Trees Features", "use_extra_trees"),
+            ("GA Features", "use_ga"),
+            ("PCA Components", "use_pca"),
+            ("RFE Features", "use_rfe"),
+        ]
+        modes = [name for name, key in enabled if features.get(key, True)]
+        if not config.get("stacking", {}).get("methods", {}).get("feature_selection", True):
+            modes = ["Full Features"]
+        return modes, {name: {"feature_names": [], "feature_count": 0} for name in modes}
+    if not config.get("stacking", {}).get("methods", {}).get("feature_selection", True):
+        return ["Full Features"], runtime.build_feature_process_metadata(names, None, None, None, None)
+    reader = _quiet_runtime(runtime)
+    artifact_reference = str(Path(reference) / "metadata.csv") if Path(reference).is_dir() else reference
+    ga, pca, rfe, extra = reader.load_feature_selection_results(artifact_reference, config)
+    if not config.get("stacking", {}).get("methods", {}).get("feature_selection", True):
+        ga, pca, rfe, extra = None, None, None, None
+    ga, rfe, extra = runtime.feature_matrix_preparation.sanitize_and_verify_feature_selections(
+        ga,
+        rfe,
+        extra,
+        names,
+        config,
+        CONFIG=config,
+        sanitize_feature_names=partial(runtime.feature_names.sanitize_feature_names, scalar_string=True),
+        send_exception_via_telegram=lambda *args: None,
+        verbose_output=lambda *args, **kwargs: None,
+        verify_selected_features_exist=runtime.verify_selected_features_exist,
+    )
+    modes = runtime.list_grid_feature_modes(ga, pca, rfe, extra, names, config=config)
+    return modes, runtime.build_feature_process_metadata(names, ga, pca, rfe, extra)
+
+
+def _row_detail(row, status, reason, source=None):
+    """Keep detailed reports bounded to identity, source and decision fields."""
+    fields = (
+        "experiment_run",
+        "execution_mode",
+        "feature_set",
+        "model_name",
+        "augmentation_ratio",
+        "hyperparameters_enabled",
+    )
+    return {**{name: row.get(name) for name in fields}, "status": status, "reason": reason, "source": source}
+
+
+def _mismatch(task, row, config, runtime):
+    """Explain available scientific contradictions without replacing the production matcher."""
+    reasons = []
+    policy = canonical_cache.acceptance(row, config)
+    if policy not in ("verified", "legacy_trusted"):
+        reasons.append(policy)
+    if policy == "incompatible_scientific_identity":
+        proof = canonical_cache.metadata(row)
+        recorded = (proof or {}).get("context") or (proof or {}).get("scope") or row.get("_legacy_context", {})
+        current = canonical_cache.scientific_context(config, row)
+        if isinstance(recorded, dict):
+            reasons.extend(
+                "provenance." + field
+                for field, value in recorded.items()
+                if value is not None
+                and current.get(field) is not None
+                and canonical_cache.digest(value) != canonical_cache.digest(current[field])
+            )
+    if os.path.abspath(row["dataset"]) != os.path.abspath(task["dataset"]):
+        reasons.append("dataset_identity")
+    if row.get("experiment_run") != task["experiment_run"]:
+        reasons.append("experiment_run")
+    if row.get("features_list") != task["expected_feature_names"]:
+        reasons.append("ordered_features")
+    if row.get("n_features") != task["expected_n_features"]:
+        reasons.append("feature_count")
+    if "expected_model" in task and not parameters_match(task, row):
+        reasons.append("effective_estimator_parameters")
+    if not runtime.is_lstm_classifier_name(task["classifier_name"]):
+        for field in ("n_samples_train", "n_samples_test"):
+            if task.get("expected_" + field) is not None and row.get(field) != task["expected_" + field]:
+                reasons.append(field)
+        if task.get("original_train_count") is not None:
+            original = task["original_train_count"]
+            if not original < row["n_samples_train"] <= original + round(original * task["augmentation_ratio"]):
+                reasons.append("augmented_training_cardinality")
+    return ",".join(reasons) or "conflicting_or_incomplete_result"
+
+
+def _run(reference, mode, config, runtime, population_rows, cache=None):
+    """Apply the production plan and matcher to one logical run."""
+    if cache is None:
+        cache = canonical_cache.reconcile(reference, config, runtime)
+    rows = list(cache.values())
+    run_index = runtime.get_current_experiment_run(config)
+    names, count, attacks = _population(reference, population_rows, mode, runtime)
+    modes, metadata = _features(reference, config, names, runtime)
+    methods = config.get("stacking", {}).get("methods", {})
+    reader = _quiet_runtime(runtime)
+    hp_runs: list[tuple] = [(False, reader.get_models(config=config), {})]
+    if methods.get("hyperparameter_optimization", True):
+        optimized, parameters = reader.build_optimized_hyperparameter_models(reference, config=config)
+        if optimized:
+            hp_runs.append((True, optimized, parameters))
+    augmented = methods.get("augmentation", True) and config.get("execution", {}).get("test_data_augmentation", False)
+    ratios = config.get("stacking", {}).get("augmentation_ratios", []) if augmented else []
+    grid = select_configured_grid(
+        hp_runs,
+        ratios,
+        modes,
+        methods.get("stacking", True),
+        config,
+        build_plan=runtime.build_evaluation_plan,
+        retain_ensemble=runtime.retain_stacking_classifier_plan,
+        apply_only=runtime.apply_only_combination_rules,
+        format_only_summary=runtime.format_only_summary_line,
+        apply_skip=runtime.apply_skip_combination_rules,
+        get_run=runtime.get_current_experiment_run,
+        warn=lambda message: None,
+    )
+    tasks = runtime.build_feature_process_plan(
+        grid.plan,
+        metadata,
+        count or 0,
+        reference,
+        mode,
+        run_index,
+        grid.skip_summary.get("global_ids"),
+        grid.skip_summary.get("canonical_total"),
+    )
+    bind_task_models(
+        tasks, {enabled: models for enabled, models, _ in hp_runs}, runtime.serialize_effective_estimator_parameters
+    )
+    summary: dict[str, Any] = dict.fromkeys(FIELDS, 0)
+    summary.update(
+        dataset=reference,
+        mode=mode,
+        run=run_index,
+        seed=config.get("evaluation", {}).get("random_state", 42),
+        canonical=grid.skip_summary["canonical_total"],
+        skipped=grid.skip_summary["skipped"],
+        eligible=len(tasks),
+    )
+    ledger = cache.reconciliation
+    summary["duplicates"] = sum(entry["status"] == "duplicate_equivalent" for entry in ledger)
+    summary["conflicting"] = sum(entry["status"] == "conflicting_duplicate" for entry in ledger)
+    summary["corrupt_sources"] = sum(
+        entry["status"] == "invalid_or_corrupt" and entry.get("row") is None for entry in ledger
+    )
+    summary["corrupt"] = sum(source.get("invalid", 0) for source in cache.artifact_summaries)
+    summary["historical_candidates"] = len(rows)
+    details = []
+    candidate_index: dict[tuple, list] = defaultdict(list)
+    source_index: dict[tuple, str] = {}
+    for identity, row in cache.items():
+        candidate_index[identity[:8]].append((identity, row))
+    for entry in ledger:
+        if entry.get("row") is not None:
+            row = entry["row"]
+            token = (canonical_cache.digest(canonical_cache.base_identity(row)), canonical_cache.provenance_token(row))
+            source_index.setdefault(token, entry["path"])
+    eligible_keys = set()
+    summary["plan_complete"] = bool(names)
+    for task in tasks:
+        key = runtime.build_resume_cache_key(
+            mode,
+            task["data_source_label"],
+            task["experiment_mode"],
+            task["augmentation_ratio"],
+            attacks,
+            task["feature_set"],
+            task["classifier_name"],
+            task["hyperparameters_enabled"],
+        )
+        eligible_keys.add(key)
+        if not names:
+            summary["unresolved"] += 1
+            details.append(
+                _row_detail(
+                    {**task, "model_name": task["classifier_name"]},
+                    "unresolved",
+                    "input_schema_unavailable_configured_grid_upper_bound",
+                )
+            )
+            continue
+        selected = candidate_index.get(key, [])
+        candidates = [row for _, row in selected]
+        if candidates and (
+            count is None
+            or not metadata[task["feature_set"]]["feature_names"]
+            or (mode == "combined_files" and attacks is None)
+        ):
+            summary["unresolved"] += 1
+            details.append(
+                _row_detail(
+                    {**task, "model_name": task["classifier_name"]},
+                    "unresolved",
+                    "missing_independent_population_or_feature_metadata",
+                )
+            )
+            continue
+        scoped = ResumeCache(selected)
+        scoped.context_config = config
+        scoped.synthetic_namespace = cache.synthetic_namespace
+        scoped.conflicts = getattr(cache, "conflicts", set())
+        match = runtime.feature_process_cache_result(task, scoped, attacks)
+        if match is not None:
+            status = canonical_cache.acceptance(match, config)
+            summary["verified" if status == "verified" else "legacy_trusted"] += 1
+            summary["recovered"] += 1
+            source = source_index.get(
+                (canonical_cache.digest(canonical_cache.base_identity(match)), canonical_cache.provenance_token(match))
+            )
+            details.append(_row_detail(match, status, "production_cache_match", source))
+        elif (
+            candidates
+            and any(canonical_cache.metadata(row) is not None for row in candidates)
+            and not config.get("stacking", {}).get("_cache_original_sources")
+        ):
+            summary["unresolved"] += 1
+            details.append(
+                _row_detail(
+                    {**task, "model_name": task["classifier_name"]},
+                    "unresolved",
+                    "current_input_fingerprints_unavailable_without_dataset_scan",
+                )
+            )
+        else:
+            summary["pending"] += 1
+            reason = (
+                "no_matching_completed_result"
+                if not candidates
+                else ";".join(sorted({_mismatch(task, row, config, runtime) for row in candidates}))
+            )
+            details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "pending", reason))
+    incompatible_ids = set()
+    for entry in ledger:
+        row = entry.get("row")
+        if row is None:
+            details.append(
+                _row_detail(
+                    {"experiment_run": run_index, "execution_mode": mode},
+                    "rejected",
+                    entry.get("error", entry["status"]),
+                    entry["path"],
+                )
+            )
+            continue
+        key = runtime.build_cache_identity_from_row(row)
+        status = entry["status"]
+        if row.get("experiment_mode") not in ("original_only", "original_training_augmented_training"):
+            reason = "incompatible_experiment_mode"
+            incompatible_ids.add(canonical_cache.digest(canonical_cache.base_identity(row)))
+        elif key[:8] not in eligible_keys:
+            reason = "excluded_by_current_plan"
+        elif status == "incompatible_scientific_identity":
+            reason = "known_scientific_contradiction"
+            incompatible_ids.add(canonical_cache.digest(canonical_cache.base_identity(row)))
+        elif status in ("duplicate_equivalent", "conflicting_duplicate", "invalid_or_corrupt"):
+            reason = status
+        else:
+            details.append(
+                _row_detail(row, "source_candidate", status + "_requires_production_task_match", entry["path"])
+            )
+            continue
+        details.append(
+            _row_detail(row, "rejected" if status != "duplicate_equivalent" else status, reason, entry["path"])
+        )
+    summary["incompatible"] = len(incompatible_ids)
+    assert summary["eligible"] == summary["recovered"] + summary["pending"] + summary["unresolved"]
+    summary["sources"] = cache.artifact_summaries
+    summary["metadata_policy"] = (
+        "Original-only rows supply consistent legacy schema, class scope and split cardinality; selector artifacts and"
+        " current estimator parameters are checked independently. Missing source/PCA proof remains legacy uncertainty."
+    )
+    return summary, details
+
+
+def run(config, runtime, *, emit=True):
+    """Inspect all configured runs without starting the normal execution lifecycle."""
+    config = copy.deepcopy(config)
+    config.setdefault("execution", {})["cache_recovery_only"] = True
+    config["execution"]["verbose"] = False
+    reports, details = [], []
+    with redirect_stdout(io.StringIO()):
+        refs = _references(config, runtime)
+        for reference, mode in refs:
+            prepared = []
+            snapshots = []
+            runs = runtime.validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1))
+            for index in range(1, runs + 1):
+                run_config = runtime.build_experiment_run_config(config, index)
+                run_config["execution"]["execution_mode"] = mode
+                cache = canonical_cache.reconcile(reference, run_config, runtime)
+                prepared.extend(cache.values())
+                snapshots.append((run_config, cache))
+            for run_config, cache in snapshots:
+                summary, records = _run(reference, mode, run_config, runtime, prepared, cache)
+                reports.append(summary)
+                details.extend(records)
+    totals = {field: sum(report[field] for report in reports) for field in FIELDS}
+    result = {"runs": reports, "totals": totals, "details": details}
+    if emit:
+        render(result, config.get("execution", {}).get("cache_recovery_format", "summary"))
+    return result
+
+
+def render(result, format_name="summary"):
+    """Print concise human output or machine-readable details to standard output."""
+    if format_name == "json":
+        print(json.dumps(result, sort_keys=True, allow_nan=False))
+    elif format_name == "csv":
+        writer = csv.DictWriter(
+            sys.stdout,
+            fieldnames=(
+                "experiment_run",
+                "execution_mode",
+                "feature_set",
+                "model_name",
+                "augmentation_ratio",
+                "hyperparameters_enabled",
+                "status",
+                "reason",
+                "source",
+            ),
+        )
+        writer.writeheader()
+        writer.writerows(result["details"])
+    else:
+        for report in result["runs"]:
+            print(
+                f"[CACHE RECOVERY] Run {report['run']} | Seed {report['seed']} | {report['mode']} | {report['dataset']}"
+            )
+            print("  " + " | ".join(f"{name}={report[name]}" for name in FIELDS))
+            if not report["plan_complete"]:
+                print("  Plan unresolved. Counts are the configured-grid upper bound; input schema is unavailable.")
+            print(
+                f"  [CACHE - VERIFIED] {report['verified']} | [CACHE - LEGACY TRUSTED] {report['legacy_trusted']} |"
+                f" [CACHE - UNRESOLVED] {report['unresolved']}"
+            )
+            for source in report["sources"]:
+                print(f"  Source {source['kind']} {source['path']} | valid={source['valid']}")
+        print("[CACHE TOTAL] " + " | ".join(f"{name}={result['totals'][name]}" for name in FIELDS))
+        print(
+            "[CACHE - REJECTED] See incompatible/corrupt/conflicting counts; detailed reasons are available with"
+            " --cache-recovery-format json or csv."
+        )
+        print(
+            "Corrupt rows and duplicate counts describe source records; corrupt_sources counts unreadable files."
+            " Recovered counts describe unique eligible tasks."
+        )
+        print("Legacy trust authorizes available structural evidence. It does not verify missing input provenance.")
+
+
+def cli(runtime):
+    """Merge normal arguments while keeping diagnostic errors out of notification paths."""
+    try:
+        args = runtime.parse_cli_args()
+        defaults = runtime.get_default_config()
+        path = Path(args.config) if args.config else Path(runtime.__file__).parent / "config.yaml"
+        loaded = runtime.yaml.safe_load(path.read_text()) if path.is_file() else {}
+        loaded = loaded or {}
+        names = inspect.signature(run_configuration.merge_configs).parameters
+        dependencies = {
+            name: getattr(runtime, name)
+            for name in names
+            if name not in ("defaults", "file_config", "cli_args", "send_exception_via_telegram")
+        }
+        config = run_configuration.merge_configs(
+            defaults, loaded, args, **dependencies, send_exception_via_telegram=lambda *a: None
+        )
+        run(config, runtime)
+        return 0
+    except Exception as error:
+        print(f"[CACHE - REJECTED] {error}", file=sys.stderr)
+        return 2

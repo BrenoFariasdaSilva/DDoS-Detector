@@ -72,3 +72,20 @@ def test_augmented_results_are_namespaced_without_mutating_the_historical_root(t
     with pytest.raises(RuntimeError, match="changed after assigning"):
         assert_synthetic_namespace(planned)
     assert namespace(config) != first
+
+
+def test_rerun_provenance_can_bind_inputs_without_changing_artifact_directory(tmp_path):
+    original = tmp_path / "original.csv"
+    synthetic = tmp_path / "synthetic.csv"
+    original.write_text("x,Label\n1,a\n")
+    synthetic.write_text("x,Label\n2,b\n")
+    config = {"stacking": {"results_dir": "Stacking/HPO-v1-current"}}
+    result = version_augmented_results(
+        config, [original], [synthetic], feature_selection=[], hyperparameters={}, namespace=False
+    )
+    assert result["stacking"]["results_dir"] == config["stacking"]["results_dir"]
+    assert (
+        result["stacking"]["_synthetic_identity"]["synthetic"][0]["sha256"]
+        == describe_synthetic_source(synthetic)["sha256"]
+    )
+    assert "_synthetic_identity" not in config["stacking"]

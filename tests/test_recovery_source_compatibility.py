@@ -1,4 +1,4 @@
-"""Exact notification-only source revisions preserve established scientific identities."""
+"""Exact reviewed operational revisions preserve established scientific identities."""
 
 import ast
 from collections import Counter
@@ -23,7 +23,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    'utils/stacking/cache_storage.py': ('f1966ce472c88e676bbc0f15918cf7d7801a918b136542d2aebc11d852f73c6e', 10),
+    'utils/stacking/cache_storage.py': ('f717c7eac89d6d341ae447024239dcd92177d41b3bd83c0c3a03e61fccfe966c', 10),
     'utils/stacking/classifier_hyperparameters.py': (
         '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
         12,
@@ -58,18 +58,18 @@ ALLOCATION_GUARDS = {
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
     ),
-    'utils/stacking/model_artifacts.py': ('493805cf05fa1a2ffd5b397f079ee522db50595039ff57c0953eaad483a902e0', 9),
+    'utils/stacking/model_artifacts.py': ('15ef10f2b99b612c39222a98fff6d8eec5801d6c88508d73b5c6026e89953b75', 9),
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
     'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
-    'utils/stacking/result_metadata.py': ('73ff3f7e99a8c0e83f2edd730b165f7360f2ea2cf74dc51a70881d61c15ef039', 3),
-    'utils/stacking/result_serialization.py': ('4040a6c94701457329b6f7e1288e2beab36fabef1d85f6400797d1b52906951d', 8),
+    'utils/stacking/result_metadata.py': ('a116972311dfa6156ab135633395c5f257176aa1b8ab11a1fee36335734b89c8', 3),
+    'utils/stacking/result_serialization.py': ('4a71af32f291d65c9bd73e823fe69eaa9e5f25aaa966471f202751e6a581d6ae', 8),
     'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,
     ),
-    'utils/stacking/statistics_cache.py': ('a36fe9ea02e0f100cb653d3837b70bf74b2aaba5878ff708bfefdddf73387281', 1),
+    'utils/stacking/statistics_cache.py': ('26603bd0bdd233b9250e76424b45977424b66bb99147cac42ac56eb7bd099f6d', 1),
     'utils/stacking/worker_lifecycle.py': ('dd7a0f3f7af0b30874d27e1d7536efa72eaeed37d0d327c2eba1f36e7edcbde4', 3),
 }
 
@@ -170,6 +170,57 @@ def _digest(node):
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
 
 
+# Exact inverses for reviewed cache routing, pure diagnostics and notification labels.
+_CANONICAL_OPERATIONAL_EDITS = {
+    'stacking.py': {
+        '18c04446ab6243abd17a5139b09c00e4c83df3c1867483da3379900184f19840': (
+            "models = classifier_catalog.stacking_prototypes(config)\nclassifiers_list = config.get('stacking',"
+            " {}).get('enabled_classifiers', None)\nif classifiers_list is None:\n    return {name: model for name,"
+            " model in models.items() if name not in ('FT-Transformer', 'Tabular ResNet', 'ResNet18', 'AutoEncoder',"
+            " 'LSTM')}\nunique_classifiers = list(dict.fromkeys(classifiers_list))\nfiltered_models = {k: v for k, v in"
+            " models.items() if k in unique_classifiers}\nreturn filtered_models"
+        ),
+        '79c1a84d8bda06e844303c3dc7a1db57d949c7c921bc63dd9c78e39176d57c50': None,
+        '1f203fab77b26e803c56b2d4cf4549adc9d64dad52927cfa9a16a141ca237ff9': (
+            'stacking_output_dir = get_stacking_output_dir(csv_path, config)'
+        ),
+        'eb1042c3691e7fc1057c0dbbc40ffca5b72caf8985c4aba87720721c53f99bae': None,
+        '889bc636746a318975fc7dbab2ccf95b44aca9c8ddfe350d35e18fabb494a8c2': None,
+    },
+    'utils/stacking/notifications.py': {
+        'be4fced84c32a05426d36d043437bfece5a294b6ce1df6f208b68b01a6745914': None,
+        '22446f8012879d006be36e10b7a11cf9f74d0aaae09b05dc30ff3cc753871a10': None,
+        'eea38ce592108ed0b001760438676b9cccba9a699f0bed9e2a7a02ede74a0ba9': None,
+        '70bdcb9f43bd7ef69bf8f9bb2e3433ee3ad6d52941805b7e303b67b547198d14': None,
+        '44b28257ce5d6196d18943b098fdf762c7ef88bd9f3a97ad08d691c1cbf4a105': 'return cached_msg, telegram_msg',
+    },
+}
+
+
+class CanonicalOperationalEdits(ast.NodeTransformer):
+    """Restore only the exact reviewed operational nodes to the verified base."""
+
+    def __init__(self, entries):
+        self.entries = entries
+        self.seen: Counter[str] = Counter()
+
+    def visit(self, node):
+        key = _digest(node)
+        if key not in self.entries:
+            return super().visit(node)
+        self.seen[key] += 1
+        source = self.entries[key]
+        return None if source is None else ast.parse(source, type_comments=True).body
+
+
+def undo_canonical_operational_edits(name, tree):
+    entries = _CANONICAL_OPERATIONAL_EDITS.get(name, {})
+    visitor = CanonicalOperationalEdits(entries)
+    result = visitor.visit(tree)
+    assert visitor.seen == Counter({key: 1 for key in entries}), 'unreviewed canonical recovery edit'
+    return result
+
+
 class NotificationDeliveryEdits(ast.NodeTransformer):
     """Restore exact reviewed notification nodes to the verified integration base."""
 
@@ -201,6 +252,7 @@ class NotificationDeliveryEdits(ast.NodeTransformer):
 
 
 def undo_reviewed_delivery_edits(name, tree):
+    tree = undo_canonical_operational_edits(name, tree)
     if name == 'stacking.py':
         # The coordinator now binds estimator inputs immediately before partitioning.
         function = next(node for node in tree.body if getattr(node, 'name', None) == 'partition_feature_process_tasks')

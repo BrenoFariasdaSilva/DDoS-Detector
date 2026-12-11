@@ -163,6 +163,18 @@ def _run_separate_dataset(
     _runtime,
 ) -> None:
     """Prepare, execute and publish a single dataset grid with its own failure boundary."""
+    from utils.stacking.synthetic_provenance import describe_source_bytes
+
+    if _runtime.Path(file).is_file():
+        source, revision, checksum = describe_source_bytes(file)
+        config = {
+            **config,
+            "stacking": {
+                **config.get("stacking", {}),
+                "_cache_original_sources": [{"name": source.name, "sha256": checksum}],
+                "_original_source_snapshot": [(str(source), revision, checksum)],
+            },
+        }
     rerun_cached_experiments = rerun_count > 0
     grid_progress = None  # Initialize shared progress state for safe cleanup
     try:  # Protect individual-file orchestration
@@ -383,13 +395,14 @@ def _run_separate_dataset(
             del df_original  # Release already-loaded dataset before continuing to next file.
             _runtime.gc.collect()  # Reclaim dataset memory after intentional all-skipped exit.
             return  # Move to next file without cache recovery, matrices, workers, or result writes.
-        if not rerun_cached_experiments and any(item[2] is not None for item in evaluation_plan):
+        if any(item[2] is not None for item in evaluation_plan):
             config = version_augmented_results(
                 config,
                 [file],
                 [artifacts["augmented_file"]],
                 feature_selection=_runtime.normalize_metadata_for_json([ga_sel, pca_n, rfe_sel, extra_trees_sel]),
                 hyperparameters=_runtime.normalize_metadata_for_json([params for _, _, params in hp_runs]),
+                namespace=not rerun_cached_experiments,
             )
         publish_runtime_plan(_runtime, file, config, evaluation_plan, skip_summary, "separate_files", None)
         metric_sort_active = not rerun_cached_experiments and resolve_policy(config).enabled
