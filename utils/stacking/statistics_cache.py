@@ -118,7 +118,7 @@ def read_logical_cache_dataframe(
                     try:
                         frame, _ = read_validated_cache_file(
                             str(path),
-                            config=config,
+                            config={**config, "_statistics_only": True},
                             expected_experiment_run=run_number,
                         )
                         frames.append(frame)

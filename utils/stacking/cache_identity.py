@@ -154,7 +154,7 @@ def select_result(cache, key, task, *, sequence=False):
     return None
 
 
-def validated_rows(frame, run, runtime, source):
+def validated_rows(frame, run, runtime, source, *, statistics_only=False):
     """Validate raw fields before defaults or duplicate resolution can hide corrupt rows."""
     frame.columns = frame.columns.str.strip()
     records = []
@@ -187,7 +187,7 @@ def validated_rows(frame, run, runtime, source):
                 if not value.is_integer() or value <= 0:
                     raise ValueError(field)
             for field in ("accuracy", "weighted_f1_score", "weighted_precision", "weighted_recall", "fpr", "fnr"):
-                if field not in row and field not in ("accuracy", "weighted_f1_score"):
+                if statistics_only and field not in row and field not in ("accuracy", "weighted_f1_score"):
                     continue  # Historical statistics exports may contain only the two comparison metrics.
                 if not 0 <= float(row[field]) <= 1:
                     raise ValueError(field)

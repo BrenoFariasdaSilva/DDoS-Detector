@@ -826,6 +826,17 @@ class ResumeLifecycleTests(unittest.TestCase):
             self.assertEqual(len(self.evaluate(self.config, list(self.models))), 2)
         self.assertEqual(fitted, ["Nearest Centroid", "KNN"])
 
+    def test_statistics_only_primary_cannot_mask_a_complete_backup(self) -> None:
+        self.evaluate(self.config, ["KNN"])
+        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
+        frame = pd.read_csv(path).drop(columns=["weighted_precision", "weighted_recall", "fpr", "fnr"])
+        frame.assign(accuracy=0.25).to_csv(path, index=False)
+        recovered = stacking.load_cache_results(self.dataset, self.config)
+        self.assertEqual(next(iter(recovered.values()))["accuracy"], 1.0)
+        frame.to_csv(path, index=False)
+        Path(str(path) + ".bak").unlink()
+        self.assertFalse(stacking.load_cache_results(self.dataset, self.config))
+
     def test_unreadable_pair_is_not_overwritten(self) -> None:
         self.evaluate(self.config, ["KNN"])
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))

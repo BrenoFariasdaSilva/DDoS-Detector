@@ -137,7 +137,9 @@ def read_validated_cache_file(
             raw_df["features_list"] = raw_df["top_features"]
         else:
             raw_df["features_list"] = raw_df["features_list"].fillna(raw_df["top_features"])
-    raw_df = validated_rows(raw_df, run_index, _runtime, cache_path)
+    raw_df = validated_rows(
+        raw_df, run_index, _runtime, cache_path, statistics_only=config.get("_statistics_only", False)
+    )
     prepared_df = _runtime.prepare_cache_dataframe(
         raw_df, config=config, expected_experiment_run=run_index, source_path=cache_path
     )  # Normalize legacy and current schemas through the production path.

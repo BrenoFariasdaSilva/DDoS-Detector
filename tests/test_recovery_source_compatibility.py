@@ -23,7 +23,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    'utils/stacking/cache_storage.py': ('de5222ec6d2126ec3d7d162f08b5460e71e8dc268ca3e2ebc5643005062244b8', 10),
+    'utils/stacking/cache_storage.py': ('f80d271e926dadefe065404ab4f0bd819a198b265aa8b4ec3f138b254882cca4', 10),
     'utils/stacking/classifier_hyperparameters.py': (
         '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
         12,
@@ -69,7 +69,7 @@ ALLOCATION_GUARDS = {
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,
     ),
-    'utils/stacking/statistics_cache.py': ('3860a883620219730163f31eaf1d128de264fe906c3960716863c252413cdc13', 1),
+    'utils/stacking/statistics_cache.py': ('a36fe9ea02e0f100cb653d3837b70bf74b2aaba5878ff708bfefdddf73387281', 1),
     'utils/stacking/worker_lifecycle.py': ('dd7a0f3f7af0b30874d27e1d7536efa72eaeed37d0d327c2eba1f36e7edcbde4', 3),
 }
 
