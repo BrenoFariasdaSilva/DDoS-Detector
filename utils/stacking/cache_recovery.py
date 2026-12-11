@@ -29,7 +29,9 @@ FIELDS = (
     "eligible",
     "historical_candidates",
     "verified",
-    "legacy_trusted",
+    "migrated",
+    "on_disk_recovered",
+    "after_migration_recovered",
     "recovered",
     "pending",
     "unresolved",
@@ -192,7 +194,7 @@ def _mismatch(task, row, config, runtime):
     """Explain available scientific contradictions without replacing the production matcher."""
     reasons = []
     policy = canonical_cache.acceptance(row, config)
-    if policy not in ("verified", "legacy_trusted"):
+    if policy not in ("verified", "migrated"):
         reasons.append(policy)
     if policy == "incompatible_scientific_identity":
         proof = canonical_cache.metadata(row)
@@ -290,8 +292,13 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
     summary["corrupt"] = sum(source.get("invalid", 0) for source in cache.artifact_summaries)
     summary["historical_candidates"] = len(rows)
     details = []
+    on_disk_cache = getattr(cache, "migration_on_disk", cache)
+    raw_index: dict[tuple, list] = defaultdict(list)
+    for identity, row in on_disk_cache.items():
+        raw_index[identity[:8]].append((identity, row))
     candidate_index: dict[tuple, list] = defaultdict(list)
     source_index: dict[tuple, str] = {}
+    source_by_base: dict[str, str] = {}
     for identity, row in cache.items():
         candidate_index[identity[:8]].append((identity, row))
     for entry in ledger:
@@ -299,6 +306,7 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
             row = entry["row"]
             token = (canonical_cache.digest(canonical_cache.base_identity(row)), canonical_cache.provenance_token(row))
             source_index.setdefault(token, entry["path"])
+            source_by_base.setdefault(token[0], entry["path"])
     eligible_keys = set()
     summary["plan_complete"] = bool(names)
     for task in tasks:
@@ -346,16 +354,21 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
         match = runtime.feature_process_cache_result(task, scoped, attacks)
         if match is not None:
             status = canonical_cache.acceptance(match, config)
-            summary["verified" if status == "verified" else "legacy_trusted"] += 1
+            summary["verified" if status == "verified" else "migrated"] += 1
             summary["recovered"] += 1
-            source = source_index.get(
-                (canonical_cache.digest(canonical_cache.base_identity(match)), canonical_cache.provenance_token(match))
-            )
+            summary["after_migration_recovered"] += 1
+            raw_selected = raw_index.get(key, [])
+            raw_scoped = ResumeCache(raw_selected)
+            raw_scoped.context_config = config
+            raw_scoped.synthetic_namespace = getattr(on_disk_cache, "synthetic_namespace", True)
+            raw_scoped.conflicts = getattr(on_disk_cache, "conflicts", set())
+            if runtime.feature_process_cache_result(task, raw_scoped, attacks) is not None:
+                summary["on_disk_recovered"] += 1
+            base = canonical_cache.digest(canonical_cache.base_identity(match))
+            source = source_index.get((base, canonical_cache.provenance_token(match))) or source_by_base.get(base)
             details.append(_row_detail(match, status, "production_cache_match", source))
-        elif (
-            candidates
-            and any(canonical_cache.metadata(row) is not None for row in candidates)
-            and not config.get("stacking", {}).get("_cache_original_sources")
+        elif candidates and any(
+            canonical_cache.acceptance(row, config) == "unresolved_provenance" for row in candidates
         ):
             summary["unresolved"] += 1
             details.append(
@@ -409,9 +422,12 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
     summary["incompatible"] = len(incompatible_ids)
     assert summary["eligible"] == summary["recovered"] + summary["pending"] + summary["unresolved"]
     summary["sources"] = cache.artifact_summaries
+    summary["migration"] = getattr(cache, "migration_report", None)
+    summary["migration_required"] = bool((summary["migration"] or {}).get("migration_required", False))
     summary["metadata_policy"] = (
         "Original-only rows supply consistent legacy schema, class scope and split cardinality; selector artifacts and"
-        " current estimator parameters are checked independently. Missing source/PCA proof remains legacy uncertainty."
+        " current estimator parameters are checked independently. Missing historical input/PCA proof remains migration"
+        " uncertainty."
     )
     return summary, details
 
@@ -431,7 +447,15 @@ def run(config, runtime, *, emit=True):
             for index in range(1, runs + 1):
                 run_config = runtime.build_experiment_run_config(config, index)
                 run_config["execution"]["execution_mode"] = mode
-                cache = canonical_cache.reconcile(reference, run_config, runtime)
+                from utils.stacking.cache_migration import preview_cache
+
+                raw = canonical_cache.reconcile(reference, run_config, runtime)
+                cache = preview_cache(reference, run_config, runtime)
+                cache.migration_on_disk = raw
+                if not getattr(cache, "reconciliation", None):
+                    cache.reconciliation = raw.reconciliation
+                if not getattr(cache, "artifact_summaries", None):
+                    cache.artifact_summaries = raw.artifact_summaries
                 prepared.extend(cache.values())
                 snapshots.append((run_config, cache))
             for run_config, cache in snapshots:
@@ -475,8 +499,13 @@ def render(result, format_name="summary"):
             if not report["plan_complete"]:
                 print("  Plan unresolved. Counts are the configured-grid upper bound; input schema is unavailable.")
             print(
-                f"  [CACHE - VERIFIED] {report['verified']} | [CACHE - LEGACY TRUSTED] {report['legacy_trusted']} |"
+                f"  [CACHE - VERIFIED] {report['verified']} | [CACHE - MIGRATED] {report['migrated']} |"
                 f" [CACHE - UNRESOLVED] {report['unresolved']}"
+            )
+            print(
+                f"  Migration required: {'Yes' if report['migration_required'] else 'No'} | available on"
+                f" disk={report['on_disk_recovered']} | expected after automatic"
+                f" migration={report['after_migration_recovered']}"
             )
             for source in report["sources"]:
                 print(f"  Source {source['kind']} {source['path']} | valid={source['valid']}")
@@ -489,7 +518,10 @@ def render(result, format_name="summary"):
             "Corrupt rows and duplicate counts describe source records; corrupt_sources counts unreadable files."
             " Recovered counts describe unique eligible tasks."
         )
-        print("Legacy trust authorizes available structural evidence. It does not verify missing input provenance.")
+        print(
+            "Authorized schema migration preserves available structural evidence. It does not independently verify"
+            " missing historical input provenance."
+        )
 
 
 def cli(runtime):

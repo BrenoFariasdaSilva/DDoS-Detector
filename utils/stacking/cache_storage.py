@@ -12,7 +12,13 @@ from threading import RLock
 import copy
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
-from utils.stacking.cache_identity import ResumeCache, register_result, result_variant, validated_rows
+from utils.stacking.cache_identity import (
+    ResumeCache,
+    register_result,
+    result_variant,
+    validated_rows,
+    UnsupportedCacheSchemaError,
+)
 from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
@@ -158,6 +164,12 @@ def _read_validated_cache_file(
     raw_df = _runtime.pd.read_csv(
         cache_path, low_memory=low_memory, float_precision="round_trip"
     )  # Parse the complete CSV before trusting its contents.
+    from utils.stacking.cache_migration import SCHEMA_VERSION
+
+    if "cache_schema_version" in raw_df:
+        versions = _runtime.pd.to_numeric(raw_df["cache_schema_version"], errors="coerce")
+        if (versions > SCHEMA_VERSION).any():
+            raise UnsupportedCacheSchemaError(f"Unsupported cache schema version newer than {SCHEMA_VERSION}")
     if raw_df.empty:  # Reject header-only or truncated cache files without recoverable entries.
         raise ValueError("Cache file contains no result rows")  # Surface empty cache content to recovery logic.
     source_columns = {
@@ -296,6 +308,8 @@ def migrate_legacy_cache_file_for_run(
                     cache_path, config=config
                 )  # Accept only validated run 1 rows.
             except Exception as exc:  # Keep invalid primary from blocking legacy adoption.
+                if isinstance(exc, UnsupportedCacheSchemaError):
+                    raise
                 _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Run 1 cache is unavailable during legacy migration at"
@@ -308,6 +322,8 @@ def migrate_legacy_cache_file_for_run(
                     backup_path, config=config
                 )  # Accept only validated backup rows.
             except Exception as exc:  # Keep invalid backup from blocking legacy adoption.
+                if isinstance(exc, UnsupportedCacheSchemaError):
+                    raise
                 _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Run 1 cache backup is unavailable during legacy"
@@ -323,6 +339,8 @@ def migrate_legacy_cache_file_for_run(
                 )  # Normalize legacy rows to the current schema.
                 legacy_frames.append(legacy_df)  # Retain valid legacy rows for merging.
             except Exception as exc:  # Ignore unusable legacy sources without deleting them.
+                if isinstance(exc, UnsupportedCacheSchemaError):
+                    raise
                 _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Legacy result source is unusable at"
@@ -429,6 +447,8 @@ def load_cache_results(
                 except (
                     Exception
                 ) as exc:  # Preserve corruption, truncation, permission, and schema failures for fallback reporting.
+                    if isinstance(exc, UnsupportedCacheSchemaError):
+                        raise
                     _exit_if_coordinator_memory_exhaustion()
                     primary_error = exc  # Store the exact primary error without discarding it silently.
                     print(
@@ -456,6 +476,8 @@ def load_cache_results(
                         backup_path, config=config, expected_experiment_run=run_index
                     )  # Validate the backup through the same production path.
                 except Exception as exc:  # Preserve the exact backup failure for accurate cache-miss reporting.
+                    if isinstance(exc, UnsupportedCacheSchemaError):
+                        raise
                     _exit_if_coordinator_memory_exhaustion()
                     backup_error = exc  # Store the exact backup validation failure.
             else:  # Represent an absent backup accurately.
@@ -555,6 +577,8 @@ def load_cache_results(
             )  # Report that both recovery sources failed.
             return reconcile(csv_path, config, _runtime, ResumeCache())
     except Exception as e:
+        if isinstance(e, UnsupportedCacheSchemaError):
+            raise
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -604,9 +628,13 @@ def remove_cache_file(
             try:
                 refresh_dataset_statistics(csv_path, config, _runtime=_runtime)
             except Exception as exc:
+                if isinstance(exc, UnsupportedCacheSchemaError):
+                    raise
                 # Derived reports cannot invalidate a completed, durable experiment.
                 print(f"[CACHE STATISTICS] Report refresh failed: {exc}")
     except Exception as e:
+        if isinstance(e, UnsupportedCacheSchemaError):
+            raise
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -851,6 +879,8 @@ def persist_cache_dataframe_atomically(
         _runtime.replace_cache_file_atomically(backup_temporary, backup_path)  # Publish backup after primary commit.
         backup_temporary = None  # Mark the backup staging path as consumed by atomic replacement.
     except Exception as exc:  # Surface publication failures without rolling back a committed primary.
+        if isinstance(exc, UnsupportedCacheSchemaError):
+            raise
         if primary_published:  # Report any split state caused by backup synchronization failure.
             print(  # Report primary remains authoritative after backup failure.
                 f"{_runtime.BackgroundColors.YELLOW}Warning: Cache backup synchronization failed after primary commit"
@@ -976,6 +1006,8 @@ def persist_cache_result_entry(
             cache_ref_file, resume_key, config=config
         )  # Verify the real resume loader can recover the exact identity.
     except Exception as e:  # If cache persistence or recovery verification fails.
+        if isinstance(e, UnsupportedCacheSchemaError):
+            raise
         publish_cache_event(_runtime, cache_ref_file, config, resume_key, "persistence_failed")
         print(
             f"{_runtime.BackgroundColors.RED}Failed to persist cache result for identity {resume_key}:"
@@ -1052,6 +1084,9 @@ def save_cache_result_entry(
         run_index = _runtime.get_current_experiment_run(config)  # Resolve the active run for cache writes.
         assert_synthetic_namespace(config)
 
+        from utils.stacking.cache_migration import SCHEMA_VERSION
+
+        result_entry["cache_schema_version"] = SCHEMA_VERSION
         flat_rows = _runtime.flatten_and_serialize_results(
             [result_entry]
         )  # Flatten and serialize entry using same pipeline as final results
@@ -1092,6 +1127,8 @@ def save_cache_result_entry(
                             cache_path, config=config, expected_experiment_run=run_index
                         )  # Accept only fully validated primary content.
                     except Exception as exc:  # Exclude corrupt, truncated, unreadable, or invalid primary content.
+                        if isinstance(exc, UnsupportedCacheSchemaError):
+                            raise
                         _exit_if_coordinator_memory_exhaustion()
                         primary_error = exc  # Preserve the exact primary validation failure.
 
@@ -1101,6 +1138,8 @@ def save_cache_result_entry(
                             backup_path, config=config, expected_experiment_run=run_index
                         )  # Accept only fully validated backup content.
                     except Exception as exc:  # Exclude invalid backup content from authoritative merging and rollback.
+                        if isinstance(exc, UnsupportedCacheSchemaError):
+                            raise
                         _exit_if_coordinator_memory_exhaustion()
                         backup_error = exc  # Preserve the exact backup validation failure.
 
@@ -1169,6 +1208,8 @@ def save_cache_result_entry(
                     cache_path, combined_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
                 )  # Publish primary and backup through the centralized transaction path.
         except Exception as e:  # If any cache write operation fails
+            if isinstance(e, UnsupportedCacheSchemaError):
+                raise
             _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Warning: Failed to save result to cache"
@@ -1178,6 +1219,8 @@ def save_cache_result_entry(
             )  # Log cache write failure before propagating the exception
             raise  # Propagate cache write failure so completed atomic results are not treated as safely persisted
     except Exception as e:  # Catch any unexpected errors in the cache saving process
+        if isinstance(e, UnsupportedCacheSchemaError):
+            raise
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))  # Log the error message for debugging
         _runtime.send_exception_via_telegram(
@@ -1256,6 +1299,8 @@ def persist_final_results_dataframe_atomically(
                     _runtime.os.unlink(backup_path)  # Remove the backup created by the failed transaction.
                     _runtime.sync_cache_parent_directory(backup_path)  # Synchronize removal metadata where supported.
             except Exception as rollback_error:  # Report rollback degradation explicitly.
+                if isinstance(rollback_error, UnsupportedCacheSchemaError):
+                    raise
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Final-result backup rollback could not restore the"
                     " pre-transaction state at"

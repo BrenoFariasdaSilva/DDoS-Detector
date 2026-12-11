@@ -30,7 +30,6 @@ class CacheDiagnosticTests(unittest.TestCase):
         self.config["stacking"].update(
             enabled_classifiers=["KNN"],
             experiment_runs=5,
-            trust_legacy_cache=True,
             methods={
                 "augmentation": True,
                 "feature_selection": False,
@@ -121,9 +120,16 @@ class CacheDiagnosticTests(unittest.TestCase):
         self.assertEqual([report["seed"] for report in result["runs"]], [42, 43, 44, 45, 46])
         self.assertEqual([report["recovered"] for report in result["runs"]], [5] * 5)
         self.assertEqual(result["totals"]["verified"], 0)
-        self.assertEqual(result["totals"]["legacy_trusted"], 25)
+        self.assertEqual(result["totals"]["migrated"], 25)
+        self.assertEqual(result["totals"]["on_disk_recovered"], 0)
+        self.assertEqual(result["totals"]["after_migration_recovered"], 25)
         self.assertEqual(result["totals"]["duplicates"], 25)
         for report in result["runs"]:
+            self.assertEqual(report["migrated"], 5)
+            self.assertEqual(report["verified"], 0)
+            self.assertEqual(report["on_disk_recovered"], 0)
+            self.assertEqual(report["after_migration_recovered"], 5)
+            self.assertTrue(report["migration_required"])
             self.assertEqual(report["eligible"], report["recovered"] + report["pending"] + report["unresolved"])
         self.assertEqual(before, self.snapshot())
 
@@ -134,7 +140,6 @@ class CacheDiagnosticTests(unittest.TestCase):
             "0",
             "--test-augmentation",
             "--enable-augmentation",
-            "--trust-legacy-cache",
             "--combined-files",
             "--experiment-runs",
             "5",
@@ -146,15 +151,23 @@ class CacheDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["totals"]["canonical"], 25)
         self.assertEqual(result["totals"]["skipped"], 5)
         self.assertEqual(result["totals"]["eligible"], 20)
-        self.assertEqual(result["totals"]["legacy_trusted"], 20)
+        self.assertEqual(result["totals"]["migrated"], 20)
         self.assertEqual(result["totals"]["pending"], 0)
 
     def test_strict_policy_does_not_falsely_verify_historical_rows(self):
-        self.config["stacking"]["trust_legacy_cache"] = False
-        with self.forbidden_operations():
-            result = cache_recovery.run(self.config, stacking, emit=False)
-        self.assertEqual(result["totals"]["recovered"], 0)
-        self.assertEqual(result["totals"]["pending"], 25)
+        before = self.snapshot()
+        for alias in (None, False, True):
+            with self.subTest(deprecated_alias=alias):
+                self.config["stacking"].pop("trust_legacy_cache", None)
+                if alias is not None:
+                    self.config["stacking"]["trust_legacy_cache"] = alias
+                with self.forbidden_operations():
+                    result = cache_recovery.run(self.config, stacking, emit=False)
+                self.assertEqual(result["totals"]["recovered"], 25)
+                self.assertEqual(result["totals"]["migrated"], 25)
+                self.assertEqual(result["totals"]["verified"], 0)
+                self.assertEqual(result["totals"]["pending"], 0)
+                self.assertEqual(before, self.snapshot())
 
     def test_wrong_dataset_metadata_is_not_used_for_population_inference(self):
         self.config["stacking"]["experiment_runs"] = 1
@@ -194,7 +207,6 @@ class CacheDiagnosticTests(unittest.TestCase):
             "--enable-augmentation",
             "--test-augmentation",
             "--cache-recovery-only",
-            "--trust-legacy-cache",
             "--cache-recovery-format",
             "json",
         ]
@@ -203,7 +215,18 @@ class CacheDiagnosticTests(unittest.TestCase):
         with self.forbidden_operations(), mock.patch("sys.argv", args), redirect_stdout(output):
             self.assertEqual(cache_recovery.cli(stacking), 0)
         result = json.loads(output.getvalue())
-        self.assertEqual(result["totals"]["legacy_trusted"], 25)
+        self.assertEqual(result["totals"]["migrated"], 25)
+        self.assertEqual(result["totals"]["verified"], 0)
+        alias_output = io.StringIO()
+        with (
+            self.forbidden_operations(),
+            mock.patch("sys.argv", [*args, "--trust-legacy-cache"]),
+            redirect_stdout(alias_output),
+        ):
+            self.assertEqual(cache_recovery.cli(stacking), 0)
+        alias_result = json.loads(alias_output.getvalue())
+        self.assertEqual(alias_result["totals"], result["totals"])
+        self.assertEqual(alias_result["details"], result["details"])
         self.assertEqual(before, self.snapshot())
         args[args.index(self.dataset)] = str(self.root / "missing")
         with self.forbidden_operations(), mock.patch("sys.argv", args), mock.patch("sys.stderr", io.StringIO()):
@@ -247,18 +270,45 @@ class CacheDiagnosticTests(unittest.TestCase):
 
     def test_invalid_yaml_trust_value_does_not_enable_authorization(self):
         path = self.root / "invalid.yaml"
-        path.write_text("stacking:\n  trust_legacy_cache: 'yes'\n")
+        settings = "stacking:\n  enabled_classifiers: [KNN]\n"
+        path.write_text(settings + "  trust_legacy_cache: 'yes'\n")
         args = [
             "stacking.py",
             "--cache-recovery-only",
             "--dataset-path",
             self.dataset,
             "--combined-files",
+            "--experiment-runs",
+            "5",
+            "--disable-feature-selection",
+            "--disable-hyperparameters",
+            "--disable-stacking",
+            "--disable-automl",
+            "--enable-augmentation",
+            "--test-augmentation",
+            "--cache-recovery-format",
+            "json",
             "--config",
             str(path),
         ]
-        with self.forbidden_operations(), mock.patch("sys.argv", args), mock.patch("sys.stderr", io.StringIO()):
-            self.assertEqual(cache_recovery.cli(stacking), 2)
+        results = []
+        for include_alias in (True, False):
+            if not include_alias:
+                path.write_text(settings)
+            before = self.snapshot()
+            with (
+                self.forbidden_operations(),
+                mock.patch("sys.argv", args),
+                redirect_stdout(io.StringIO()) as output,
+            ):
+                self.assertEqual(cache_recovery.cli(stacking), 0)
+            result = json.loads(output.getvalue())
+            self.assertEqual(result["totals"]["migrated"], 25)
+            self.assertEqual(result["totals"]["verified"], 0)
+            self.assertEqual(before, self.snapshot())
+            results.append(result)
+        self.assertEqual(results[0]["totals"], results[1]["totals"])
+        self.assertEqual(results[0]["details"], results[1]["details"])
 
     def test_yaml_inspection_is_detected_before_supervision(self):
         from utils.boot_recovery import stacking_recovery_requested, maybe_stacking_boot_launch
@@ -276,7 +326,7 @@ class CacheDiagnosticTests(unittest.TestCase):
     def test_summary_and_detailed_csv_are_explicit_about_legacy_trust(self):
         with self.forbidden_operations():
             result = cache_recovery.run(self.config, stacking, emit=False)
-        for format_name, expected in (("summary", "[CACHE - LEGACY TRUSTED]"), ("csv", "production_cache_match")):
+        for format_name, expected in (("summary", "[CACHE - MIGRATED]"), ("csv", "production_cache_match")):
             with redirect_stdout(io.StringIO()) as output:
                 cache_recovery.render(result, format_name)
             self.assertIn(expected, output.getvalue())

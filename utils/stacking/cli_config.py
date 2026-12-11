@@ -20,7 +20,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         "--trust-legacy-cache",
         action="store_true",
         default=None,
-        help="Authorize structurally compatible historical results with unavailable provenance",
+        help="Deprecated compatibility alias; automatic cache migration no longer requires this option",
     )
     parser.add_argument(
         "--cache-recovery-format",
@@ -418,10 +418,8 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
 
 def apply_execution_overrides(config, cli_args):
     """Apply execution, dataset, method and retention overrides."""
-    for name in ("cache_recovery_only", "trust_legacy_cache"):
-        if getattr(cli_args, name, None) is not None:
-            section = "execution" if name == "cache_recovery_only" else "stacking"
-            config.setdefault(section, {})[name] = bool(getattr(cli_args, name))
+    if getattr(cli_args, "cache_recovery_only", None) is not None:
+        config.setdefault("execution", {})["cache_recovery_only"] = bool(cli_args.cache_recovery_only)
     if getattr(cli_args, "cache_recovery_format", None) is not None:
         config.setdefault("execution", {})["cache_recovery_format"] = cli_args.cache_recovery_format
     if hasattr(cli_args, "verbose") and cli_args.verbose:  # Verbose flag

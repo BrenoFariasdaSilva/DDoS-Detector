@@ -262,8 +262,7 @@ def merge_configs(
         cache_storage.statistics_enabled(config)  # Reject invalid report configuration before training.
         if not isinstance(config.get("stacking", {}).get("keep_trained_models", False), bool):
             raise ValueError("stacking.keep_trained_models must be a boolean")
-        if not isinstance(config.get("stacking", {}).get("trust_legacy_cache", False), bool):
-            raise ValueError("stacking.trust_legacy_cache must be a boolean")
+        config.setdefault("stacking", {}).pop("trust_legacy_cache", None)  # Deprecated YAML compatibility alias.
         if cli_args is None:  # If no CLI args
             pending_sort.apply_cli_policy(config, None)
             config = apply_stacking_only_mode(config)  # Apply a stacking-only setting supplied by config.yaml.

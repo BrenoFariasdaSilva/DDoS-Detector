@@ -164,7 +164,9 @@ def _run_separate_dataset(
 ) -> None:
     """Prepare, execute and publish a single dataset grid with its own failure boundary."""
     from utils.stacking.synthetic_provenance import describe_source_bytes
+    from utils.stacking.cache_migration_cli import ensure_startup_migration
 
+    ensure_startup_migration(file, config, _runtime)
     if _runtime.Path(file).is_file():
         source, revision, checksum = describe_source_bytes(file)
         config = {

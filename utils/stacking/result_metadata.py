@@ -65,6 +65,8 @@ def get_cache_results_csv_columns(
         columns.append("hpo_parameter_sources")
     if "cache_provenance" not in columns:
         columns.append("cache_provenance")
+    if "cache_schema_version" not in columns:
+        columns.append("cache_schema_version")
     return columns
 
 
