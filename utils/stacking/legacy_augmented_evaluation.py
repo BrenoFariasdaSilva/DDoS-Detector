@@ -1,5 +1,6 @@
 """Evaluate sampled augmented rows against persisted original-trained models."""
 
+from utils.stacking.classifier_result_reporting import EvaluationState
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -291,7 +292,7 @@ def evaluate_legacy_augmented_data(
             preprocessing_time_s = (
                 _runtime.time.perf_counter() - preprocessing_started_at
             )  # Stop augmented preprocessing timer before model prediction.
-            training_ram_stats: dict[Any, Any] = {}
+            training_ram_stats = EvaluationState()
             if model_name == "StackingClassifier":
                 metrics = _runtime.evaluate_stacking_classifier(
                     loaded_model,
@@ -378,6 +379,7 @@ def evaluate_legacy_augmented_data(
                 config,
                 _runtime=_runtime,
             )
+            training_ram_stats.publish()
             all_results[(name, model_name)] = result_entry
             progress_bar.update(1)
             current_combination += 1

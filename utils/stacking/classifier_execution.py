@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.stacking.classifier_result_reporting import EvaluationState, report_evaluation
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any
 
@@ -528,7 +529,6 @@ def evaluate_stacking_classifier(
                 _runtime.BackgroundColors.GREEN
             }){_runtime.Style.RESET_ALL}"
         )
-        print(msg)  # Print the summary message to console
         notification_origin = (
             "[COMPUTED] Model fitted and evaluated in this run"
             if fit_model
@@ -540,9 +540,9 @@ def evaluate_stacking_classifier(
         telegram_msg = (  # Combine provenance, evaluation identity, and metrics
             f"{notification_origin} | {notification_label}\n{msg}"
         )
-        _runtime.send_telegram_message(
-            _runtime.TELEGRAM_BOT, telegram_msg
-        )  # Send the provenance-aware stacking-classifier result
+        report_evaluation(
+            training_ram_stats, msg, telegram_msg, send=_runtime.send_telegram_message, bot=_runtime.TELEGRAM_BOT
+        )
 
         return (
             acc,
@@ -913,6 +913,7 @@ def run_individual_classifiers_for_feature_set(
     :return: Tuple (results_dict, next_current_combination) where results_dict maps (name, model_name) to result entries
     """
 
+    training_ram_stats: EvaluationState | None = None
     try:
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
@@ -1254,7 +1255,7 @@ def run_individual_classifiers_for_feature_set(
             _runtime.write_memory_phase_event(
                 "before_classifier_fit", config=config, **phase_metadata, event_outcome="starting"
             )  # Publish classifier fit start
-            training_ram_stats: dict[Any, Any] | None = {}  # Hold RAM statistics for this classifier fit only.
+            training_ram_stats = EvaluationState()
 
             metrics = _runtime.evaluate_individual_classifier(
                 active_model,  # Use the fitted clone for this atomic classifier.
@@ -1346,6 +1347,7 @@ def run_individual_classifiers_for_feature_set(
             _runtime.persist_cache_result_entry(
                 cache_ref_file, result_entry, cache_dict, config=config
             )  # Persist this atomic classifier result immediately and register its resume identity
+            training_ram_stats.publish()
             _runtime.remove_eta_pending_run_experiment_task(
                 active_pending_duration_tasks, current_combination
             )  # Remove persisted work from future pending-run ETA.
@@ -1453,7 +1455,8 @@ def run_individual_classifiers_for_feature_set(
             if rf_array_dir is not None:
                 _runtime.cleanup_feature_process_directory(rf_array_dir, rf_owned_arrays)
                 rf_array_dir = None
-            active_model = artifact_context = metrics = training_ram_stats = model_X_train = model_X_test = (
+            training_ram_stats = None
+            active_model = artifact_context = metrics = model_X_train = model_X_test = (
                 None  # Release fitted estimator and per-classifier inputs before the next fit.
             )
             _runtime.gc.collect()  # Reclaim estimator-owned memory before the next atomic classifier
@@ -1564,6 +1567,7 @@ def run_stacking_evaluation_for_feature_set(
         result dict
     """
 
+    stacking_ram_stats: EvaluationState | None = None
     try:
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
@@ -1728,7 +1732,7 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.write_memory_phase_event(
             "before_classifier_fit", config=config, **phase_metadata, event_outcome="starting"
         )  # Publish stacking fit start
-        stacking_ram_stats: dict[Any, Any] | None = {}  # Hold RAM statistics for this stacking fit only.
+        stacking_ram_stats = EvaluationState()
         training_eta_callback = _runtime.cast(
             _runtime.Optional[_runtime.Callable[[str, _runtime.Optional[float]], None]], None
         )  # Route sequential stacking ETA only when its training start is eligible.
@@ -1868,21 +1872,6 @@ def run_stacking_evaluation_for_feature_set(
             stacking_metrics[7] if len(stacking_metrics) > 7 else None
         )  # Extract stacking predictions from metrics tuple for plot generation
 
-        try:  # Attempt to generate metric plots for stacking model
-            file_path_obj = _runtime.Path(file)  # Create Path object for the dataset file
-            feature_analysis_dir = (
-                file_path_obj.parent / "Feature_Analysis"
-            )  # Build Feature_Analysis directory path for outputs
-            stacking_output_dir = _runtime.get_stacking_output_dir(
-                str(file_path_obj), config
-            )  # Get stacking output directory path from config
-            _runtime.generate_and_save_metric_plots(
-                y_test, s_y_pred, config.get("stacking", {}), stacking_output_dir
-            )  # Generate and save metric plots to stacking output directory
-        except Exception:  # If metric plot generation fails
-            _exit_if_coordinator_memory_exhaustion()
-            pass  # Continue without plotting
-
         phase_runtime_fields = _runtime.build_runtime_phase_fields(
             config, name, "StackingClassifier", hyperparameters_enabled, preprocessing_time_s, stacking_ram_stats
         )  # Build phase runtime fields before immediate cache persistence.
@@ -1920,6 +1909,22 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.persist_cache_result_entry(
             cache_ref_file, stacking_result_entry, cache_dict, config=config
         )  # Persist this atomic stacking result immediately and register its resume identity
+        stacking_ram_stats.publish()
+        try:  # Attempt to generate metric plots for stacking model
+            file_path_obj = _runtime.Path(file)  # Create Path object for the dataset file
+            feature_analysis_dir = (
+                file_path_obj.parent / "Feature_Analysis"
+            )  # Build Feature_Analysis directory path for outputs
+            stacking_output_dir = _runtime.get_stacking_output_dir(
+                str(file_path_obj), config
+            )  # Get stacking output directory path from config
+            _runtime.generate_and_save_metric_plots(
+                y_test, s_y_pred, config.get("stacking", {}), stacking_output_dir
+            )  # Generate and save metric plots to stacking output directory
+        except Exception:  # If metric plot generation fails
+            _exit_if_coordinator_memory_exhaustion()
+            pass  # Continue without plotting
+
         _runtime.remove_eta_pending_run_experiment_task(
             active_pending_duration_tasks, current_combination
         )  # Remove persisted stacking work from future pending-run ETA.
@@ -2048,7 +2053,8 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.write_memory_phase_event(
             "before_memory_cleanup", config=config, **phase_metadata, event_outcome="starting"
         )  # Publish stacking cleanup start
-        active_stacking_model = artifact_context = stacking_ram_stats = (
+        stacking_ram_stats = None
+        active_stacking_model = artifact_context = (
             None  # Release fitted stacking, artifact metadata, and RAM statistics before returning.
         )
         _runtime.gc.collect()  # Reclaim any released stacking temporaries before returning
@@ -2355,7 +2361,7 @@ def evaluate_feature_process_original_task(
         "total_combinations": task["total_combinations"],
         "sequence_metadata": sequence_metadata,
     }  # Build compact existing watcher metadata without matrices
-    training_ram_stats: dict[Any, Any] | None = {}  # Hold only this classifier's bounded RAM statistics
+    training_ram_stats = EvaluationState()  # Hold only this classifier's bounded RAM statistics
 
     def active_workers_callback():
         return _runtime.format_active_workers_suffix(
@@ -2458,6 +2464,7 @@ def evaluate_feature_process_original_task(
     _runtime.persist_cache_result_entry(
         process_payload["cache_ref_file"], result_entry, cache_dict, config=process_payload["config"]
     )  # Persist and verify this completed result immediately through the process-safe cache transaction
+    training_ram_stats.publish()
     retention_matrix_prefix = None
     if not _runtime.completed_classifier_requires_retention(
         process_payload["config"],
@@ -2691,7 +2698,7 @@ def evaluate_feature_process_augmented_task(
     _runtime.log_feature_process_combination(
         task, status_state, "Bounded transformation and prediction completed"
     )  # Confirm complete bounded inference before metrics
-    training_ram_stats: dict[Any, Any] | None = {}  # Hold the established loaded-model evaluation RAM record shape
+    training_ram_stats = EvaluationState()
     _runtime.log_feature_process_combination(
         task, status_state, "Metrics started"
     )  # Announce persisted-model metrics after bounded prediction
@@ -2778,6 +2785,7 @@ def evaluate_feature_process_augmented_task(
     _runtime.persist_cache_result_entry(
         process_payload["cache_ref_file"], result_entry, cache_dict, config=process_payload["config"]
     )  # Persist and verify this completed result immediately
+    training_ram_stats.publish()
     _runtime.log_feature_process_combination(
         task, status_state, "Persistence completed"
     )  # Confirm augmented result durability
@@ -2873,7 +2881,7 @@ def evaluate_feature_process_augmented_training_task(
             if process_payload["execution_mode"] == "combined_files"
             else _runtime.os.path.basename(_runtime.os.path.dirname(process_payload["file"]))
         )  # Resolve existing dataset artifact directory.
-        training_ram_stats: dict = {}  # Retain bounded training resource measurements.
+        training_ram_stats = EvaluationState()  # Retain bounded training resource measurements.
 
         def cancellation_checker():
             return _runtime.feature_process_runtime_skip_requested(
@@ -2960,6 +2968,7 @@ def evaluate_feature_process_augmented_training_task(
         _runtime.persist_cache_result_entry(
             process_payload["cache_ref_file"], result_entry, cache_dict, config=process_payload["config"]
         )  # Persist ratio-specific metric result atomically.
+        training_ram_stats.publish()
         from utils.synthetic_dashboard import publish_utility
 
         publish_utility(_runtime, process_payload, task, ratio_data, training_data, result_entry)

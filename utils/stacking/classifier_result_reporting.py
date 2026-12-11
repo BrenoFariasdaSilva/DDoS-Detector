@@ -13,6 +13,31 @@ import json
 import os
 
 
+class EvaluationState(dict):
+    """Carry measurements and a pending result message across the cache commit."""
+
+    notification: Callable[[], None] | None = None
+
+    def publish(self) -> None:
+        """Deliver a completed evaluation at most once."""
+        notify, self.notification = self.notification, None
+        if notify is not None:
+            notify()
+
+
+def report_evaluation(state, message, telegram_message, *, send, bot):
+    """Defer cache-backed results while preserving standalone evaluation reporting."""
+
+    def publish():
+        print(message)
+        send(bot, telegram_message)
+
+    if isinstance(state, EvaluationState):
+        state.notification = publish
+    else:
+        publish()
+
+
 def build_classifier_result_entry(
     model_class,
     file,

@@ -614,5 +614,118 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(self.temporary_artifacts(), [])  # Verify concurrent transaction cleanup.
 
 
+class ResumeLifecycleTests(unittest.TestCase):
+    """Exercise real result storage and classifiers without model exports or external messages."""
+
+    def setUp(self) -> None:
+        from sklearn.neighbors import KNeighborsClassifier, NearestCentroid
+        from utils.stacking.synthetic_provenance import version_augmented_results
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        original = self.root / "original.csv"
+        synthetic = self.root / "synthetic.csv"
+        original.write_text("x,label\n1,a\n")
+        synthetic.write_text("x,label\n2,b\n")
+        self.dataset = str(self.root) + "/"
+        self.configs = [
+            version_augmented_results(
+                stacking.build_experiment_run_config(
+                    {"stacking": {"model_recovery": False}, "telegram": {"enabled": False}}, run
+                ),
+                [original],
+                [synthetic],
+                feature_selection=[],
+                hyperparameters=[{}],
+            )
+            for run in range(1, 6)
+        ]
+        self.config = self.configs[0]
+        self.models = {"Nearest Centroid": NearestCentroid(), "KNN": KNeighborsClassifier(n_jobs=1)}
+        self.features = ["a", "b"]
+        self.attacks = ["A", "B"]
+        self.messages = self.enterContext(mock.patch.object(stacking, "send_telegram_message"))
+        for name in (
+            "send_exception_via_telegram",
+            "notify_new_best_result_if_applicable",
+            "persist_per_run_confusion_matrix_artifacts_safely",
+            "build_stacking_model_artifact_context",
+            "write_memory_phase_event",
+            "schedule_cached_classifier_explainability",
+            "should_export_completed_classifier",
+        ):
+            self.enterContext(mock.patch.object(stacking, name, return_value=False))
+
+    def tasks(self, run: int) -> list:
+        return stacking.build_feature_process_plan(
+            [("Full Features", False, 0.25, name) for name in self.models],
+            {"Full Features": {"feature_count": 2, "feature_names": self.features}},
+            10,
+            self.dataset,
+            "combined_files",
+            run,
+        )
+
+    def evaluate(self, config: dict, names: list) -> dict:
+        x = np.arange(20, dtype=float).reshape(10, 2)
+        y = np.repeat([0, 1], 5)
+        test = x[[0, 9]]
+        return stacking.run_individual_classifiers_for_feature_set(
+            "Full Features",
+            {name: self.models[name] for name in names},
+            x,
+            y,
+            test,
+            y[[0, 9]],
+            test,
+            2,
+            self.dataset,
+            "combined_files",
+            self.attacks,
+            "TrainingAugmented@25%_CombinedFiles",
+            "fixture",
+            "original_training_augmented_training",
+            0.25,
+            {},
+            None,
+            mock.Mock(classes_=np.array(self.attacks)),
+            None,
+            self.features,
+            "label",
+            [],
+            self.features,
+            len(names),
+            1,
+            mock.Mock(),
+            config=config,
+            cache_dict=stacking.load_cache_results(self.dataset, config),
+            cache_ref_file=self.dataset,
+        )[0]
+
+    def test_restart_after_commit_before_notification(self) -> None:
+        def interrupt(bot, message):
+            if "[COMPUTED]" in str(message):
+                for suffix in ("", ".bak"):
+                    path = stacking.get_cache_file_path(self.dataset, self.config) + suffix
+                    self.assertEqual(len(stacking.read_validated_cache_file(path, self.config)[1]), 1)
+                raise InterruptedError("after commit")
+
+        self.messages.side_effect = interrupt
+        with self.assertRaisesRegex(InterruptedError, "after commit"):
+            self.evaluate(self.config, list(self.models))
+        self.messages.side_effect = None
+        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
+            self.assertEqual(len(self.evaluate(self.config, ["Nearest Centroid"])), 1)
+        self.assertIn("[CACHE]", str(self.messages.call_args))
+
+    def test_failed_write_never_announces_success(self) -> None:
+        with mock.patch.object(stacking, "replace_cache_file_atomically", side_effect=PermissionError("read only")):
+            with self.assertRaises(PermissionError):
+                self.evaluate(self.config, ["KNN"])
+        self.assertNotIn("[COMPUTED]", str(self.messages.call_args_list))
+        self.assertFalse(stacking.load_cache_results(self.dataset, self.config))
+
+
 if __name__ == "__main__":  # Support direct focused test execution.
     unittest.main()  # Run the cache recovery test suite.
