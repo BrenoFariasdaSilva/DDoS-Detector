@@ -8950,25 +8950,71 @@ class SweepLockUnavailable(SweepLockError):
     """The configured filesystem or lock backend cannot provide exclusion."""
 
 
-def acquire_sweep_lock(csv_path, sweep_lock=None):
-    from filelock import FileLock, Timeout
+class SweepLock:
+    """Own the fixed output lock and the configured state-directory lock."""
 
-    state_dir = Path(resolve_ga_output_dir(csv_path)) / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"]
-    lock_path = state_dir / "ga-sweep.lock"
+    def __init__(self, paths):
+        from contextlib import ExitStack
+
+        self.paths = paths
+        self._held = ExitStack()
+        self.acquired = False
+
+    def acquire(self):
+        from contextlib import ExitStack
+        from filelock import FileLock
+
+        if self.acquired:
+            raise RuntimeError("GA output lock is already acquired")
+        with ExitStack() as held:
+            for path in self.paths:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                held.enter_context(FileLock(str(path), timeout=0))
+            self._held = held.pop_all()
+            self.acquired = True
+
+    def release(self):
+        self._held.close()
+        self.acquired = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, _type, _value, _traceback):
+        self.release()
+
+
+def acquire_sweep_lock(csv_path, sweep_lock=None):
+    from filelock import FileLock, Timeout, UnixFileLock
+
     try:
-        state_dir.mkdir(parents=True, exist_ok=True)
-        sweep_lock = sweep_lock or FileLock(str(lock_path), timeout=0)
-        sweep_lock.acquire()
+        output_dir = Path(resolve_ga_output_dir(csv_path)).resolve()
+        canonical = (output_dir / "ga_progress" / "ga-sweep.lock").resolve()
+        configured = (
+            output_dir / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"] / "ga-sweep.lock"
+        ).resolve()
+    except (OSError, RuntimeError) as error:
+        raise SweepLockUnavailable(f"GA cannot resolve output lock: {error}") from error
+    paths = tuple(dict.fromkeys((canonical, configured)))
+    if sweep_lock is not None:
+        if type(sweep_lock) is not SweepLock or sweep_lock.paths != paths or not sweep_lock.acquired:
+            raise ValueError("Sweep lock belongs to a different GA output scope")
+        return sweep_lock
+    if os.name == "posix" and FileLock is not UnixFileLock:
+        raise SweepLockUnavailable("GA requires a kernel-backed file lock on POSIX")
+    lock = SweepLock(paths)
+    try:
+        lock.acquire()
     except Timeout as error:
         raise SweepLockBusy(
-            f"GA output is already owned or draining: {state_dir.parent}; lock: {lock_path}. "
+            f"GA output is already owned or draining: {output_dir}; lock: {error.lock_file}. "
             "Inspect the active run with `make boot-recovery-status`, cancel a verified managed run "
             "with `make boot-recovery-cancel ARGS='--run-id ID --terminate'`, then retry after release. "
             "For an unmanaged holder, verify its process and lock ownership before stopping it."
         ) from error
     except (OSError, NotImplementedError) as error:
-        raise SweepLockUnavailable(f"GA cannot safely acquire output lock {lock_path}: {error}") from error
-    return sweep_lock
+        raise SweepLockUnavailable(f"GA cannot safely acquire output lock {paths}: {error}") from error
+    return lock
 
 
 def run_population_sweep(
@@ -9550,8 +9596,7 @@ def run_genetic_algorithm(config=None, csv_path=None):
             csv_path
         )  # Read all GA run parameters from CONFIG
 
-        if not skip_train:
-            sweep_lock = acquire_sweep_lock(csv_path)
+        sweep_lock = acquire_sweep_lock(csv_path)
 
         start_time = log_ga_run_start(
             dataset_name

@@ -111,14 +111,119 @@ def test_sweep_admission_refuses_live_owner_before_start_and_reuses_lock_path(tm
         stderr.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="patches the POSIX lock backend")
 def test_sweep_admission_reports_lock_backend_failure(tmp_path):
     import genetic_algorithm as ga
 
     config = ga.get_default_config()
     config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
-    with patch.object(ga, "CONFIG", config), patch("filelock.FileLock", side_effect=OSError("lock unavailable")):
+    with (
+        patch.object(ga, "CONFIG", config),
+        patch("filelock.UnixFileLock._acquire", side_effect=OSError("lock unavailable")),
+    ):
         with pytest.raises(ga.SweepLockUnavailable, match="cannot safely acquire output lock"):
             ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX lock backend")
+def test_sweep_rejects_soft_lock_backend(tmp_path):
+    import filelock
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
+    with patch.object(ga, "CONFIG", config), patch.object(filelock, "FileLock", filelock.SoftFileLock):
+        with pytest.raises(ga.SweepLockUnavailable, match="kernel-backed"):
+            ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX file lock and process signal")
+@pytest.mark.parametrize("held_lock", ["ga_progress", "custom_progress"])
+def test_custom_state_directory_obeys_fixed_and_configured_lock(tmp_path, held_lock):
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path / "results")
+    config["genetic_algorithm"]["progress"]["state_dir_name"] = "custom_progress"
+    lock_path = tmp_path / "results" / held_lock / "ga-sweep.lock"
+    lock_path.parent.mkdir(parents=True)
+    with FileLock(str(lock_path), timeout=0), patch.object(ga, "CONFIG", config):
+        with pytest.raises(ga.SweepLockBusy):
+            ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+    with patch.object(ga, "CONFIG", config):
+        lock = ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+        assert len(lock.paths) == 2
+        lock.release()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX symlink behavior")
+def test_sweep_deduplicates_symlinked_lock_paths(tmp_path):
+    import genetic_algorithm as ga
+
+    output_dir = tmp_path / "results"
+    state_dir = output_dir / "custom_progress"
+    state_dir.mkdir(parents=True)
+    (output_dir / "ga_progress").symlink_to(state_dir, target_is_directory=True)
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(output_dir)
+    config["genetic_algorithm"]["progress"]["state_dir_name"] = "custom_progress"
+    with patch.object(ga, "CONFIG", config):
+        lock = ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+        try:
+            assert len(lock.paths) == 1
+        finally:
+            lock.release()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX symlink behavior")
+def test_sweep_reports_symlink_loop_as_unavailable(tmp_path):
+    import genetic_algorithm as ga
+
+    output_dir = tmp_path / "results"
+    output_dir.mkdir()
+    (output_dir / "ga_progress").symlink_to("ga_progress", target_is_directory=True)
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(output_dir)
+    with patch.object(ga, "CONFIG", config):
+        with pytest.raises(ga.SweepLockUnavailable, match="cannot resolve output lock"):
+            ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+
+
+def test_skip_train_refuses_busy_output_before_start(tmp_path):
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
+    lock_path = tmp_path / "ga_progress" / "ga-sweep.lock"
+    lock_path.parent.mkdir(parents=True)
+    with (
+        FileLock(str(lock_path), timeout=0),
+        patch.object(ga, "CONFIG", config),
+        patch.object(ga, "initialize_run_ga_config", return_value=str(tmp_path / "dataset.csv")),
+        patch.object(ga, "extract_ga_run_parameters", return_value=(2, 2, 2, 0.5, 0.01, 1, True, "dataset")),
+        patch.object(ga, "log_ga_run_start") as start,
+        patch.object(ga, "handle_skip_train_if_model_exists") as skip,
+    ):
+        with pytest.raises(ga.SweepLockBusy):
+            ga.run_genetic_algorithm(config=config, csv_path=str(tmp_path / "dataset.csv"))
+        start.assert_not_called()
+        skip.assert_not_called()
+
+
+def test_sweep_rejects_foreign_lock_token(tmp_path):
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
+    with patch.object(ga, "CONFIG", config), patch.object(ga, "log_sweep_start") as start:
+        with pytest.raises(ValueError, match="different GA output scope"):
+            ga.run_population_sweep("dataset", str(tmp_path / "dataset.csv"), sweep_lock=object())
+        start.assert_not_called()
+        released = ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+        released.release()
+        with pytest.raises(ValueError, match="different GA output scope"):
+            ga.run_population_sweep("dataset", str(tmp_path / "dataset.csv"), sweep_lock=released)
+        start.assert_not_called()
 
 
 def test_semantic_identity_and_verified_legacy_archive():

@@ -93,6 +93,10 @@ TYPING_SOURCE_SEMANTIC_DIGESTS = {
     # GA admission now acquires the same sweep lock before preparation; evaluation and persisted state are unchanged.
     (
         'genetic_algorithm.py',
+        '427bbbbcb553d24bff5b5b49487d7e41532821ee7aa381c6d0d41bc582513004',
+    ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
+    (
+        'genetic_algorithm.py',
         '73ec00f497335f4e949e06fdc5ccb52e791ca5ccd827def26f4e524bb1dd96a7',
     ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
     (

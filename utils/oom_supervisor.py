@@ -527,7 +527,7 @@ def supervise(
                 raise _Cancelled
             if launch_allowed is not None and not launch_allowed():
                 report('launch_refused', reason='configuration_or_script_changed')
-                return 78
+                return 79 if script == 'genetic_algorithm' else 78
             marker.unlink(missing_ok=True)
             handoff_path.unlink(missing_ok=True)
             progress_path = Path(marker_directory.name) / f'native-progress-{attempts}.json'

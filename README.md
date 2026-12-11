@@ -694,7 +694,8 @@ Explicit CLI settings are retained and rejected as unsafe rather than silently r
 serialization identities remain strict; pre-enrollment interrupted PCA/RFE supervisor namespaces are not migrated.
 A native checkpoint with missing/incompatible integrity evidence is not certified as reusable progress.
 
-GA admits one coordinator per configured output directory through `ga_progress/ga-sweep.lock`.
+GA admits one coordinator per output directory through the fixed `ga_progress/ga-sweep.lock`.
+With a custom progress state directory it also locks that directory's `ga-sweep.lock`, in that order.
 On Linux, the pinned `filelock` uses a kernel `flock`; an unlocked lock file may remain after a stop and is reused.
 A competing coordinator is refused with exit code 75 before GA preparation and scientific start notices.
 An unavailable lock or filesystem returns 78; inspect permissions and storage before retrying.

@@ -128,8 +128,8 @@ SOURCE_BASELINES = {
     },
 }
 
-GA_LOCK_REVIEWED_SOURCE_AST = '77af8d450c181b562eb9f4cd75803cf9ec378117dd47042bba79100e31d78cf0'
-GA_LOCK_REVIEWED_DELIVERY_AST = 'f118c0794ae324509a4a3b2b82ce155f2b26c6346272578b989817eee5aad99b'
+GA_LOCK_REVIEWED_SOURCE_AST = '634a0b6982228dec4b7353696d4e3abd225eca0a3ea04b800c2709cbf52f95d8'
+GA_LOCK_REVIEWED_DELIVERY_AST = 'd11268f77e5e57952683d4271f90db2da4cf5e3842f1f0590e22e8236aeef8f4'
 
 NOTIFICATION_CALLS = {
     'main.py': {'1b9e869d7095895624bb1bbf1f88a89d0c47bf663e6e82bd29204d23a594134d': 1},
@@ -331,6 +331,7 @@ def test_ga_lock_admission_preserves_other_module_nodes():
         'SweepLockError',
         'SweepLockBusy',
         'SweepLockUnavailable',
+        'SweepLock',
         'acquire_sweep_lock',
         'run_population_sweep',
         'run_genetic_algorithm',
