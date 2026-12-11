@@ -1,5 +1,7 @@
 """Evaluate sampled augmented rows against persisted original-trained models."""
 
+from utils.stacking.cache_identity import bind_task_models, select_result
+from utils.stacking.classifier_result_reporting import EvaluationState
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -14,6 +16,7 @@ class LegacyAugmentedEvaluationRuntime(Protocol):
     Style: Any
     build_classifier_result_entry: Callable[..., Any]
     build_filename_safe_dataset_identity: Callable[..., Any]
+    build_resume_cache_key: Callable[..., Any]
     build_runtime_phase_fields: Callable[..., Any]
     build_stacking_model_artifact_context: Callable[..., Any]
     build_telegram_combination_header: Callable[..., Any]
@@ -181,8 +184,35 @@ def evaluate_legacy_augmented_data(
                     "Augmented LSTM testing is unsupported in the current persisted-model row-batch path:"
                     " missing sequence-level augmented artifact flow with source_file and row_order metadata"
                 )
+            key = _runtime.build_resume_cache_key(
+                execution_mode_str,
+                data_source_label,
+                experiment_mode,
+                augmentation_ratio,
+                attack_types_combined,
+                name,
+                model_name,
+                hyperparameters_enabled,
+            )
+            task = {
+                "dataset": file,
+                "experiment_run": _runtime.get_current_experiment_run(config),
+                "feature_set": name,
+                "classifier_name": model_name,
+                "hyperparameters_enabled": hyperparameters_enabled,
+                "expected_n_features": len(subset_feature_names),
+                "expected_feature_names": subset_feature_names,
+                "expected_n_samples_train": original_train_count,
+                "expected_n_samples_test": len(y_augmented_raw),
+            }
+            bind_task_models(
+                [task],
+                {hyperparameters_enabled: {model_name: model_prototype}},
+                _runtime.serialize_effective_estimator_parameters,
+            )
+            candidate = select_result(cache_dict, key, task)
             recovered, current_combination = _runtime.recover_cached_individual_classifier_result(
-                cache_dict,
+                {key: candidate} if candidate is not None else {},
                 execution_mode_str,
                 data_source_label,
                 experiment_mode,
@@ -291,7 +321,7 @@ def evaluate_legacy_augmented_data(
             preprocessing_time_s = (
                 _runtime.time.perf_counter() - preprocessing_started_at
             )  # Stop augmented preprocessing timer before model prediction.
-            training_ram_stats: dict[Any, Any] = {}
+            training_ram_stats = EvaluationState()
             if model_name == "StackingClassifier":
                 metrics = _runtime.evaluate_stacking_classifier(
                     loaded_model,
@@ -378,6 +408,7 @@ def evaluate_legacy_augmented_data(
                 config,
                 _runtime=_runtime,
             )
+            training_ram_stats.publish()
             all_results[(name, model_name)] = result_entry
             progress_bar.update(1)
             current_combination += 1

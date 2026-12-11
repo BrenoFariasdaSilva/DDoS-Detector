@@ -10175,6 +10175,7 @@ def partition_feature_process_tasks(
     :return: Tuple of cached result mapping and pending tasks partitioned by feature set.
     """
 
+    cache_identity.bind_task_models(tasks, model_maps, serialize_effective_estimator_parameters)
     return runtime_planning.partition_feature_process_tasks(
         tasks,
         cache_dict,

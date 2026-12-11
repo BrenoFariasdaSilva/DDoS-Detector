@@ -8,6 +8,7 @@ from utils.stacking.augmentation_recovery import restore_cached_ratio_group
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking.pending_metric_order import preserve_model_order
 from utils.stacking.pending_sort import resolve_policy
+from utils.stacking.cache_identity import matching_grid_cache
 from utils.stacking.synthetic_provenance import assert_synthetic_namespace, version_augmented_results
 from utils.stacking.grid_planning import (
     GridPlan,
@@ -427,6 +428,9 @@ def _run_separate_dataset(
             if all(name in feature_metadata_by_name for name in feature_mode_names)
             else []
         )  # Build complete validation descriptors only when every active feature mode is known.
+        orchestration_cache = matching_grid_cache(
+            cache_tasks, orchestration_cache, None, {enabled: models for enabled, models, _ in hp_runs}, _runtime
+        )
         fully_cached_ratios = _runtime.resolve_fully_cached_ratios(
             cache_tasks, orchestration_cache, None
         )  # Skip source loading only when the normal provenance policy accepts every ratio task.

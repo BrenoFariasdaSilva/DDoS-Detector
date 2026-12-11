@@ -5,6 +5,7 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+from utils.stacking.classifier_result_reporting import report_evaluation
 from collections.abc import Callable
 from typing import Any, Protocol
 
@@ -342,7 +343,6 @@ def evaluate_individual_classifier(
         msg = f"{msg}{
                 _runtime.format_metric_comparison_suffix(f1, elapsed_time, _runtime.ACTIVE_METRIC_COMPARISON_BASELINES)
             }"  # Show like-for-like historical comparisons when cached baselines exist.
-        print(msg)  # Print the summary message to console
         notification_origin = (
             "[COMPUTED] Model fitted and evaluated in this run"
             if fit_model
@@ -354,9 +354,9 @@ def evaluate_individual_classifier(
         telegram_msg = (  # Combine provenance, evaluation identity, and metrics
             f"{notification_origin} | {notification_label}\n{msg}"
         )
-        _runtime.send_telegram_message(
-            _runtime.TELEGRAM_BOT, telegram_msg
-        )  # Send the provenance-aware individual-classifier result
+        report_evaluation(
+            training_ram_stats, msg, telegram_msg, send=_runtime.send_telegram_message, bot=_runtime.TELEGRAM_BOT
+        )
 
         return (
             acc,

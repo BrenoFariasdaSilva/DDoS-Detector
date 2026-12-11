@@ -290,7 +290,9 @@ def deserialize_cache_dataframe(
     :return: Dictionary mapping full resume identities to result entries.
     """
 
-    cache_dict = {}  # Initialize the resume dictionary returned to production callers.
+    from utils.stacking.cache_identity import ResumeCache, register_result
+
+    cache_dict = ResumeCache()  # Initialize the resume dictionary returned to production callers.
 
     for _, row in df_cache.iterrows():  # Deserialize every validated cache row.
 
@@ -434,7 +436,7 @@ def deserialize_cache_dataframe(
                 result_entry[column] = coerce_runtime_seconds(cache_row_value(column))
         if "hpo_parameter_sources" in row.index and cache_row_value("hpo_parameter_sources") is not None:
             result_entry["hpo_parameter_sources"] = str(cache_row_value("hpo_parameter_sources"))
-        cache_dict[cache_key] = result_entry  # Register the latest row for this resume identity.
+        register_result(cache_dict, cache_key, result_entry)  # Register the latest row for this resume identity.
 
     return cache_dict  # Return all validated and deserialized cache entries.
 
@@ -625,9 +627,13 @@ def deduplicate_cache_dataframe(df, *, build_cache_identity_from_row):
     if df.empty:  # Return immediately when no cache rows exist.
         return df  # Preserve empty DataFrame schema.
 
+    from utils.stacking.cache_identity import result_variant
+
     deduped_df = df.copy()  # Work on a copy before adding the transient identity column.
     # Build one identity per cache row.
-    deduped_df["cache_identity"] = deduped_df.apply(build_cache_identity_from_row, axis=1)
+    deduped_df["cache_identity"] = deduped_df.apply(
+        lambda row: (build_cache_identity_from_row(row), result_variant(row)), axis=1
+    )
     # Keep the most recent row for each resume identity.
     deduped_df = deduped_df.drop_duplicates(subset=["cache_identity"], keep="last")
     deduped_df = deduped_df.drop(columns=["cache_identity"])  # Remove transient identity column before writing.

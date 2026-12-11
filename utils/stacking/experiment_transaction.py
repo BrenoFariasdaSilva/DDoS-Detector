@@ -1026,7 +1026,7 @@ def collect_feature_process_results(
         if int(task["global_id"]) in skipped_global_ids:  # Runtime skip intentionally produces no successful row
             continue  # Preserve current-execution-only skip semantics without poisoning cache
         result_entry = _runtime.feature_process_cache_result(
-            task, final_cache, process_payload["attack_types_combined"]
+            {**task, "collect_committed": True}, final_cache, process_payload["attack_types_combined"]
         )  # Recover the exact final shape-compatible row
         if result_entry is None:  # Reject a missing or incompatible final combination
             raise RuntimeError(

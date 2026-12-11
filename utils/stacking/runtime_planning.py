@@ -418,6 +418,7 @@ def build_feature_process_plan(
                 "expected_n_features": descriptor["feature_count"],
                 "expected_feature_names": list(descriptor["feature_names"]),
                 "expected_n_samples_train": expected_train_count if augmentation_ratio is None else None,
+                "original_train_count": expected_train_count if augmentation_ratio is not None else None,
                 "expected_n_samples_test": expected_test_count,
                 "requires_model_artifact": False,
             }
