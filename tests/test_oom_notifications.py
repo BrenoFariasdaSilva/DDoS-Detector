@@ -1,109 +1,101 @@
-"""Supervisor Telegram notices are isolated from retry timing and polling."""
+"""Supervisor notices reuse the durable outbound queue without network waits."""
 
 import io
 import json
+import re
 import sys
-from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
 
-from utils.oom_notifications import _run_worker, build_oom_notification_callback
+import pytest
+
+from utils import oom_notifications as notices
+from utils import telegram_queue
 
 
-def test_notifications_follow_oom_lifecycle_without_blocking_on_network(tmp_path, monkeypatch):
+@pytest.fixture
+def provider(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / '.env').write_text('TELEGRAM_API_KEY=dummy\nCHAT_ID=1\n', encoding='utf-8')
-    writes = []
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
+    for key in (notices.CONTEXT_ENV, notices.START_REASON_ENV, notices.EXECUTION_ENV, 'TELEGRAM_API_KEY', 'CHAT_ID'):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / '.env').write_text('TELEGRAM_API_KEY=dummy\nCHAT_ID=1\n')
     launches = []
-    fake_stdin = SimpleNamespace(fileno=lambda: 42, close=lambda: None)
-    fake_process = SimpleNamespace(stdin=fake_stdin, poll=lambda: None, wait=lambda: 0)
+    monkeypatch.setattr(notices, '_kick_drainer', lambda *args: launches.append(args))
+    monkeypatch.setattr(notices, '_local_ip', lambda: '192.0.2.1')
+    return tmp_path, launches
 
-    def launch(*args, **kwargs):
-        launches.append((args, kwargs))
-        return fake_process
 
-    def write(_fd, data):
-        writes.append(json.loads(data))
-        return len(data)
+def queued_messages():
+    path, _ = telegram_queue.queue_paths('dummy', '1')
+    return [
+        re.sub(r'\\(.)', r'\1', record['messages'][0])
+        for record in telegram_queue.read_queue(path)
+        if record.get('messages')
+    ]
 
-    with (
-        patch('utils.oom_notifications.subprocess.Popen', side_effect=launch),
-        patch('utils.oom_notifications.os.set_blocking'),
-        patch('utils.oom_notifications.os.write', side_effect=write),
+
+def test_notifications_follow_oom_lifecycle_without_blocking_on_network(provider):
+    _, launches = provider
+    callback = notices.build_oom_notification_callback({'telegram': {'enabled': True}}, 'wgangp')
+    assert callback is not None
+    event = {
+        'execution_id': 'run1',
+        'attempt': 0,
+        'max_attempts': 2,
+        'child_pid': 123,
+        'exit_status': 86,
+        'evidence': 'typed_allocation_failure',
+    }
+    callback({**event, 'event': 'started'})
+    assert launches == []
+    callback({**event, 'event': 'confirmed_oom'})
+    callback({**event, 'event': 'confirmed_oom'})
+    callback({**event, 'event': 'restart_scheduled', 'next_attempt': 1, 'delay_seconds': 1})
+    callback({**event, 'event': 'oom_restarted', 'attempt': 1, 'oom_attempt': 1, 'entry_ack': True})
+    callback({**event, 'event': 'recovered', 'attempt': 1, 'oom_attempt': 1})
+    callback.close()
+    messages = queued_messages()
+    assert len(messages) == 4
+    for actual, expected in zip(
+        messages, ['OOM DETECTED', 'OOM RESTART SCHEDULED', 'OOM RESTARTED', 'RECOVERY COMPLETED']
     ):
-        callback = build_oom_notification_callback({'telegram': {'enabled': True}}, 'wgangp')
-        assert callback is not None
-        event = {
-            'execution_id': 'run1',
-            'attempt': 0,
-            'max_attempts': 2,
-            'child_pid': 123,
-            'exit_status': 86,
-            'evidence': 'typed_allocation_failure',
-        }
-        callback({**event, 'event': 'started'})
-        assert launches == []
-        callback({**event, 'event': 'confirmed_oom'})
-        callback({**event, 'event': 'confirmed_oom'})
-        callback({**event, 'event': 'restart_scheduled', 'next_attempt': 1, 'delay_seconds': 1})
-        callback({**event, 'event': 'restart_started', 'attempt': 1})
-        callback({**event, 'event': 'recovered', 'attempt': 1})
-        callback.close()
-    assert len(launches) == 1
-    assert len(writes) == 4
-    assert all(item['script'] == 'wgangp' and item['execution_id'] == 'run1' for item in writes)
-    assert all('TELEGRAM_API_KEY' not in item['message'] for item in writes)
+        assert expected in actual
+        assert 'wgangp.py' in actual and 'run1' in actual
+        assert 'TELEGRAM_API_KEY' not in actual
+    assert 'Previous PID: 123' in messages[0]
 
 
 def test_notifications_respect_disabled_setting_and_missing_credentials(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    assert build_oom_notification_callback({'telegram': {'enabled': False}}, 'rfe') is None
-    assert build_oom_notification_callback({}, 'rfe') is None
-    (tmp_path / '.env').write_text('OTHER=1\n', encoding='utf-8')
-    with patch.dict('os.environ', {'TELEGRAM_API_KEY': '', 'CHAT_ID': ''}):
-        assert build_oom_notification_callback({}, 'rfe') is None
+    monkeypatch.delenv('TELEGRAM_API_KEY', raising=False)
+    monkeypatch.delenv('CHAT_ID', raising=False)
+    assert notices.build_oom_notification_callback({'telegram': {'enabled': False}}, 'rfe') is None
+    assert notices.build_oom_notification_callback({}, 'rfe') is None
+    (tmp_path / '.env').write_text('OTHER=1\n')
+    assert notices.build_oom_notification_callback({}, 'rfe') is None
+    monkeypatch.setenv('TELEGRAM_API_KEY', 'environment-only-test-token')
+    monkeypatch.setenv('CHAT_ID', 'test-chat')
+    (tmp_path / '.env').unlink()
+    assert notices.build_oom_notification_callback({}, 'rfe') is not None
 
 
-def test_boot_notices_share_sender_and_explicit_provider_without_oom_or_network(tmp_path, monkeypatch):
-    (tmp_path / '.env').write_text('TELEGRAM_API_KEY=dummy\nCHAT_ID=1\n', encoding='utf-8')
-    writes = []
-    fake_stdin = SimpleNamespace(fileno=lambda: 42, close=lambda: None)
-    fake_process = SimpleNamespace(stdin=fake_stdin, poll=lambda: None, wait=lambda: 0)
-
-    def write(_fd, data):
-        writes.append(json.loads(data))
-        return len(data)
-
-    with (
-        patch('utils.oom_notifications.subprocess.Popen', return_value=fake_process) as launch,
-        patch('utils.oom_notifications.os.set_blocking'),
-        patch('utils.oom_notifications.os.write', side_effect=write),
-    ):
-        callback = build_oom_notification_callback({'telegram': {'enabled': True}}, 'pca', str(tmp_path))
-        assert callback is not None
-        event = {'event': 'boot_started', 'execution_id': 'run1', 'attempt': 1, 'max_attempts': 3, 'host': 'host-id'}
-        callback(event)
-        callback(event)
-        callback.close()
-    assert len(writes) == 1
-    assert writes[0]['recovery_kind'] == 'Boot'
-    assert 'host-id' in writes[0]['message']
-    assert 'dummy' not in json.dumps(writes)
-    assert launch.call_args.kwargs['cwd'] == str(tmp_path)
+def test_boot_notices_share_sender_and_explicit_provider_without_oom_or_network(provider, monkeypatch):
+    directory, launches = provider
+    monkeypatch.setattr(notices.socket, 'gethostname', lambda: 'fixture-server')
+    callback = notices.build_oom_notification_callback({'telegram': {'enabled': True}}, 'pca', str(directory))
+    assert callback is not None
+    event = {'event': 'boot_started', 'execution_id': 'run1', 'attempt': 1, 'max_attempts': 3}
+    callback(event)
+    callback(event)
+    callback.close()
+    messages = queued_messages()
+    assert len(messages) == 1
+    assert 'BOOT RECOVERY STARTED' in messages[0] and 'fixture' in messages[0]
+    assert 'dummy' not in messages[0]
+    assert all(args[0] == str(directory) for args in launches)
 
 
-def test_outbound_worker_uses_existing_sender_without_polling(monkeypatch):
-    queued = []
-    instances = []
-    telegram = ModuleType('telegram_bot')
-
-    def make_bot():
-        instances.append(object())
-        return instances[-1]
-
-    setattr(telegram, 'TelegramBot', make_bot)
-    setattr(telegram, 'enqueue_telegram_messages', lambda bot, messages: queued.append((bot, messages)))
-    setattr(telegram, 'escape_markdown_v2', lambda message: message)
-    setattr(telegram, 'strip_ansi', lambda message: message)
+def test_outbound_worker_uses_existing_sender_without_polling(provider, monkeypatch):
+    _, launches = provider
     monkeypatch.setattr(
         sys,
         'stdin',
@@ -114,15 +106,9 @@ def test_outbound_worker_uses_existing_sender_without_polling(monkeypatch):
             + '\n'
         ),
     )
-    fake_drainer = SimpleNamespace(poll=lambda: None, wait=lambda: 0)
-    with (
-        patch.dict(sys.modules, {'telegram_bot': telegram}),
-        patch('utils.oom_notifications.subprocess.Popen', return_value=fake_drainer) as launch,
-    ):
-        _run_worker()
-    assert len(instances) == 1
-    assert len(queued) == 2
-    assert all(bot is instances[0] for bot, _ in queued)
-    assert 'Recovered' in queued[0][1][0]
-    assert 'Final' in queued[1][1][0]
-    launch.assert_called_once()
+    notices._run_worker()
+    messages = queued_messages()
+    assert len(messages) == 2
+    assert 'Recovered' in messages[0] and 'Final' in messages[1]
+    assert all('run2' in message for message in messages)
+    assert len(launches) == 2

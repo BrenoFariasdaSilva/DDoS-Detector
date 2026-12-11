@@ -139,7 +139,18 @@ def schedule_detached_restart(argv: list[str], cwd: str, attempt: int, delay_sec
     if owned is not None:
         return owned
     env = os.environ.copy()
+    from utils.oom_notifications import CONTEXT_ENV, START_REASON_ENV
+
+    env['PYTHONPATH'] = str(Path(__file__).resolve().parents[1]) + os.pathsep + env.get('PYTHONPATH', '')
     env[AUTO_RESTART_ATTEMPT_ENV] = str(attempt)
+    env[START_REASON_ENV] = 'oom'
+    try:
+        context = json.loads(env.get(CONTEXT_ENV, '{}'))
+        if isinstance(context, dict):
+            context.update(attempt=attempt, oom_attempt=attempt, previous_pid=os.getpid())
+            env[CONTEXT_ENV] = json.dumps(context, sort_keys=True)
+    except (TypeError, ValueError):
+        print('[OOM RECOVERY] Notification context unavailable', file=sys.stderr, flush=True)
     env[RESTART_PAYLOAD_ENV] = json.dumps({"argv": argv, "parent_pid": os.getpid(), "delay_seconds": delay_seconds})
     process = subprocess.Popen(
         [sys.executable, str(Path(__file__).resolve())],
@@ -169,7 +180,16 @@ def _run_waiter() -> None:
     while os.getppid() == parent_pid:
         time.sleep(0.2)
     time.sleep(payload["delay_seconds"])
-    os.execvpe(argv[0], argv, os.environ)
+    try:
+        os.execvpe(argv[0], argv, os.environ)
+    except OSError:
+        try:
+            from utils.oom_notifications import emit_recovery_event
+
+            emit_recovery_event('restart_failed', reason='detached restart executable could not be launched')
+        except Exception:
+            print('[OOM RECOVERY] Telegram notification failed', file=sys.stderr, flush=True)
+        raise
 
 
 if __name__ == "__main__":

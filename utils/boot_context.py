@@ -36,6 +36,8 @@ SCRIPT_NAMES = {
 }
 CPU_ONLY_SCRIPTS = {'dataset_converter', 'dataset_descriptor', 'extra_trees', 'genetic_algorithm', 'pca', 'rfe'}
 ENVIRONMENT_KEYS = {
+    'DDOS_DETECTOR_OOM_EXECUTION_ID',
+    'DDOS_DETECTOR_RECOVERY_NOTICE_CONTEXT',
     'HOME',
     'PATH',
     'USER',

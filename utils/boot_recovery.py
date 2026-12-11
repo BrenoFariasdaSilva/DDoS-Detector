@@ -71,54 +71,157 @@ def announce(event: str, **fields: Any) -> None:
     print('[BOOT RECOVERY] ' + json.dumps({'event': event, **fields}, sort_keys=True), file=sys.stderr, flush=True)
 
 
-def boot_notice(registry: Registry, run_id: str, event: str) -> None:
-    """Deduplicate attempted notices; network failures cannot affect execution."""
+def _notice_diagnostic(event: str, **fields: Any) -> None:
     try:
-        with registry.lock('registry'):
-            record = registry.read(run_id)
-            key = [event, record['attempts'], record.get('reason')]
-            if record.get('last_notice') == key:
-                return
-            record['last_notice'] = key
-            registry.write(run_id, record)
-        announce(event, host=registry.host[:12], run_id=run_id, attempt=record['attempts'], reason=record.get('reason'))
-        config_file = record['context'].get('config_file')
-        if config_file is None:
-            return
-        # Do not read a changed configuration or provider merely to notify.
-        from utils.boot_registry import digest
-
-        providers = record['context']['provider_manifest']
-        path = Path(config_file)
-        if providers.get(str(path)) != digest(path):
-            return
-        import yaml
-        from utils.oom_notifications import build_oom_notification_callback
-
-        config = yaml.safe_load(path.read_text())
-        if not isinstance(config, dict):
-            return
-        cwd = record['context']['cwd']
-        provider = Path(cwd) / '.env'
-        if providers.get(str(provider)) is None or digest(provider) != providers[str(provider)]:
-            return
-        callback = build_oom_notification_callback(config, record['context']['script_name'], cwd)
-        if callback is not None:
-            try:
-                callback(
-                    {
-                        'event': f'boot_{event}',
-                        'execution_id': run_id,
-                        'host': registry.host[:12],
-                        'attempt': record['attempts'],
-                        'max_attempts': record['boot_policy']['max_attempts'],
-                        'reason': record.get('reason', ''),
-                    }
-                )
-            finally:
-                callback.close()
+        announce(event, **fields)
     except Exception:
-        announce('notification_unavailable', run_id=run_id)
+        pass
+
+
+def boot_notice(
+    registry: Registry, run_id: str, event: str, *, current_boot: str | None = None, reason_override: str | None = None
+) -> None:
+    """Acknowledge a notice only after acceptance by the existing durable queue."""
+    try:
+        from utils.oom_notifications import CONTEXT_ENV, build_oom_notification_callback
+
+        record = registry.read(run_id)
+        if event == 'completed' and (
+            record.get('notification_cleanup_verified') is not True or record.get('cleanup_blocked')
+        ):
+            return
+        context = record['context']
+        raw = context.get('environment', {}).get(CONTEXT_ENV, '{}')
+        notice = json.loads(raw)
+        if not isinstance(notice, dict):
+            notice = {}
+        note_reason = reason_override if reason_override is not None else record.get('reason')
+        proof = record.get('notification_progress')
+        verified_progress = (
+            isinstance(proof, dict)
+            and proof.get('execution_id') == notice.get('execution_id', run_id.upper())
+            and proof.get('boot_attempt') == record['attempts']
+            and proof.get('oom_attempt') == record.get('oom_attempt', 0)
+            and isinstance(proof.get('checkpoint'), str)
+            and isinstance(proof.get('progress'), str)
+            and bool(proof['progress'])
+        )
+        if event == 'resumed' and (
+            not verified_progress or not isinstance(proof, dict) or proof.get('recovery_kind') != 'boot'
+        ):
+            return
+        stamps = record.get('notice_events', {})
+        stamp = stamps.get(event, {})
+        matching_stamp = (
+            stamp.get('boot_attempt') == record['attempts']
+            and stamp.get('oom_attempt') == record.get('oom_attempt', 0)
+            and stamp.get('reason') == note_reason
+        )
+        boot = current_boot or (stamp.get('boot') if matching_stamp else None) or record['boot']
+        key = [event, boot, record['attempts'], record.get('oom_attempt', 0), note_reason]
+        if record.get('last_notice') == key or key in record.get('notice_receipts', []):
+            return
+        if not matching_stamp or stamp.get('boot') != boot:
+            timestamp = record.get('completed_at', time.time()) if event in {'completed', 'failed'} else time.time()
+            if event == 'resumed' and isinstance(proof, dict):
+                timestamp = proof.get('observed_at', timestamp)
+            stamp = {
+                'boot': boot,
+                'boot_attempt': record['attempts'],
+                'oom_attempt': record.get('oom_attempt', 0),
+                'reason': note_reason,
+                'timestamp': timestamp,
+            }
+            registry.transition(run_id, notice_events={**stamps, event: stamp})
+        if record.get('last_local_notice') != key:
+            registry.transition(run_id, last_local_notice=key)
+            _notice_diagnostic(event, run_id=run_id, attempt=record['attempts'], reason=note_reason)
+        if 'telegram_enabled' in notice:
+            config = {'telegram': {'enabled': notice['telegram_enabled']}}
+        else:
+            # Legacy records have no notification snapshot; do not trust edited YAML.
+            from utils.boot_registry import digest
+            import yaml
+
+            config_file = context.get('config_file')
+            if config_file is None:
+                return
+            path = Path(config_file)
+            if context.get('provider_manifest', {}).get(str(path)) != digest(path):
+                return
+            config = yaml.safe_load(path.read_text())
+            if not isinstance(config, dict):
+                return
+        callback = build_oom_notification_callback(config, context['script_name'], context['cwd'])
+        if callback is None:
+            return
+        oom_attempt = record.get('oom_attempt', 0)
+        payload = {
+            **notice,
+            'event': f'boot_{event}',
+            'execution_id': notice.get('execution_id', run_id.upper()),
+            'boot_id': boot,
+            'timestamp_epoch': stamp['timestamp'],
+            'attempt': record['attempts'],
+            'boot_attempt': record['attempts'],
+            'oom_attempt': oom_attempt,
+            'max_attempts': record['boot_policy']['max_attempts'],
+            'previous_pid': record.get('previous_pid'),
+            'child_pid': record.get('last_child_pid'),
+            'reason': note_reason or 'Host boot ID changed; prior unfinished experiment',
+        }
+        if record.get('notification_start_reason') == 'oom' and (
+            event in {'completed', 'failed'} or (event == 'blocked' and current_boot is None)
+        ):
+            payload['attempt'] = oom_attempt
+            payload['max_attempts'] = record['oom_policy']['max_restart_attempts']
+        if event in {'detected', 'started'}:
+            payload['reason'] = 'Host boot ID changed; prior unfinished experiment'
+        elif event == 'completed':
+            payload['reason'] = 'Recovered experiment exited successfully'
+        if verified_progress and isinstance(proof, dict):
+            payload.update({key: proof[key] for key in ('checkpoint', 'progress') if key in proof})
+            if event == 'resumed' and isinstance(proof.get('observed_at'), (int, float)):
+                payload['timestamp_epoch'] = proof['observed_at']
+        try:
+            accepted = callback(payload)
+        finally:
+            callback.close()
+        if accepted is True:
+            receipts = record.get('notice_receipts', [])
+            registry.transition(run_id, last_notice=key, notice_receipts=[*receipts, key][-100:])
+        else:
+            _notice_diagnostic('notification_unavailable', run_id=run_id, reason='notice not durably acknowledged')
+    except Exception:
+        _notice_diagnostic('notification_unavailable', run_id=run_id)
+
+
+def reconcile_notifications(registry: Registry) -> None:
+    """Retry durable progress evidence and wake the same outbound queue after boot."""
+    from utils.oom_notifications import CONTEXT_ENV, _kick_drainer
+
+    directories = set()
+    for record in registry.records():
+        try:
+            context = record['context']
+            notice = json.loads(context.get('environment', {}).get(CONTEXT_ENV, '{}'))
+            if notice.get('telegram_enabled'):
+                directories.add(context['cwd'])
+            proof = record.get('notification_progress')
+            if isinstance(proof, dict) and record['attempts'] > 0 and proof.get('boot_attempt') == record['attempts']:
+                boot_notice(registry, record['run_id'], 'resumed')
+            if record['attempts'] > 0 or record.get('oom_attempt', 0) > 0:
+                if record.get('cleanup_blocked'):
+                    boot_notice(registry, record['run_id'], 'blocked')
+                elif record['state'] in {'completed', 'failed', 'blocked', 'exhausted', 'deferred'}:
+                    boot_notice(registry, record['run_id'], record['state'])
+        except Exception:
+            _notice_diagnostic('notification_unavailable', run_id=record.get('run_id'))
+    for directory in directories:
+        try:
+            _kick_drainer(directory)
+        except Exception:
+            _notice_diagnostic('notification_unavailable', reason='pending outbound queue remains durable')
 
 
 def process_identity(pid: int) -> str | None:
@@ -172,6 +275,8 @@ def child_handshake() -> None:
     inherited = inherited_registry()
     assert inherited is not None
     registry, run_id = inherited
+    from utils.oom_notifications import CONTEXT_ENV, START_REASON_ENV
+
     with registry.lock('registry'):
         record = registry.read(run_id)
         excluded_live = record['state'] == 'cancelled' and not record.get('terminate_requested') and record['started']
@@ -188,7 +293,19 @@ def child_handshake() -> None:
             groups.append(entry)
         if record['state'] in {'registered', 'starting'}:
             record.update(state='running', started=True, started_at=time.time(), readiness_failures=0)
+        record['last_child_pid'] = pid
+        record['notification_start_reason'] = os.environ.get(START_REASON_ENV, 'normal')
+        try:
+            notice_context = json.loads(os.environ.get(CONTEXT_ENV, '{}'))
+            previous_pid = notice_context.get('previous_pid')
+            if type(previous_pid) is int and previous_pid > 0:
+                record['previous_pid'] = previous_pid
+        except (ValueError, TypeError, AttributeError):
+            pass
         registry.write(run_id, record)
+
+    if os.environ.get(START_REASON_ENV) == 'boot':
+        boot_notice(registry, run_id, 'started')
 
 
 def persist_oom_attempt(attempt: int) -> None:
@@ -196,7 +313,13 @@ def persist_oom_attempt(attempt: int) -> None:
     inherited = inherited_registry()
     if inherited is not None:
         registry, run_id = inherited
-        registry.transition(run_id, oom_attempt=attempt)
+        registry.transition(
+            run_id,
+            oom_attempt=attempt,
+            notification_progress=None,
+            notification_start_reason='oom',
+            notification_cleanup_verified=False,
+        )
 
 
 def schedule_owned_restart(argv: list[str], cwd: str, attempt: int, delay: float) -> dict[str, Any] | None:
@@ -287,6 +410,7 @@ def enroll(
         'history': [],
         'owned_groups': [],
         'accept_children': True,
+        'notification_cleanup_verified': False,
         'owner_pid': os.getpid(),
         'owner_start': process_identity(os.getpid()),
     }
@@ -311,6 +435,8 @@ def enroll(
     announce(
         'enrolled', run_id=record['run_id'], requested=True, protection=record['protection'], reason=record['reason']
     )
+    if record['protection'] == 'blocked':
+        boot_notice(registry, record['run_id'], 'blocked')
     return record
 
 
@@ -324,6 +450,11 @@ def maybe_boot_launch(
 ) -> None:
     """Activate only an eligible genuine top-level supported Linux launch."""
     policy = resolve_boot_policy(config, script_name, cli)
+    from utils.oom_notifications import emit_recovery_event
+
+    def blocked_notice(reason: str) -> None:
+        emit_recovery_event('boot_blocked', reason=reason, attempt=0, max_attempts=policy.max_attempts)
+
     requested = policy.requested(oom)
     if not requested or RUN_ENV in os.environ:
         return
@@ -331,6 +462,7 @@ def maybe_boot_launch(
         return
     if sys.platform != 'linux':
         announce('unavailable', requested=True, reason='boot recovery requires supported Linux; workload runs normally')
+        blocked_notice('Automatic boot recovery requires supported Linux; normal experiment continues')
         return
     from utils.boot_context import capture_context
     from utils.oom_restart import capture_execution_context
@@ -338,6 +470,7 @@ def maybe_boot_launch(
     repo = Path(__file__).resolve().parents[1]
     invocation = capture_execution_context(script_path)
     if not invocation.get('ok'):
+        blocked_notice(str(invocation.get('reason')))
         raise ValueError(str(invocation.get('reason')))
     try:
         host = host_identity()
@@ -347,12 +480,18 @@ def maybe_boot_launch(
         announce(
             'BLOCKED', requested=True, reason=str(error), remediation='provide persistent Linux machine and boot IDs'
         )
+        blocked_notice(str(error))
         return
-    bind_state_root(state, host, create=False)
+    try:
+        bind_state_root(state, host, create=False)
+    except (ValueError, OSError) as error:
+        blocked_notice(str(error))
+        raise
     try:
         registry = Registry(state, repo, host)
     except (OSError, ValueError) as error:
         if state.exists():
+            blocked_notice(str(error))
             raise ValueError(f'cannot safely inspect existing recovery ownership: {error}') from error
         announce(
             'BLOCKED',
@@ -360,13 +499,19 @@ def maybe_boot_launch(
             reason=str(error),
             remediation='configure private persistent local XDG_STATE_HOME',
         )
+        blocked_notice(str(error))
         return
-    bind_state_root(state, host, create=True)
+    try:
+        bind_state_root(state, host, create=True)
+    except (ValueError, OSError) as error:
+        blocked_notice(str(error))
+        raise
     try:
         context = capture_context(
             repo, Path(script_path), script_name, config_path, config, invocation['argv'], Path(invocation['cwd'])
         )
     except (OSError, ValueError) as error:
+        blocked_notice(str(error))
         if any(record['state'] not in TERMINAL for record in registry.records()):
             raise ValueError('unsafe context with existing unfinished ownership; cannot launch safely') from error
         announce('BLOCKED', requested=True, reason=str(error), remediation='repair immutable execution context')
@@ -378,7 +523,12 @@ def maybe_boot_launch(
 def maybe_stacking_boot_launch(script_path: str) -> None:
     """Cover sequential and persistent-worker Stacking without changing OOM capability."""
     child_handshake()
-    if RUN_ENV in os.environ or any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]):
+    if any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]):
+        return
+    from utils.oom_notifications import notify_entry_started, prepare_launch_notifications
+
+    if RUN_ENV in os.environ:
+        notify_entry_started()
         return
     import yaml
     from utils.oom_policy import add_oom_recovery_arguments, resolve_restart_policy
@@ -391,9 +541,11 @@ def maybe_stacking_boot_launch(script_path: str) -> None:
     config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
     if not isinstance(config, dict):
         raise ValueError('boot recovery configuration must be a mapping')
+    prepare_launch_notifications(config, 'stacking', cli=cli)
     maybe_boot_launch(
         script_path, 'stacking', config_path, config, cli, resolve_restart_policy(config, 'stacking', cli)
     )
+    notify_entry_started()
 
 
 def _stop_group(child: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
@@ -546,6 +698,25 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
             return 0
         env = dict(record['context']['environment']) if replay else os.environ.copy()
         env.update({RUN_ENV: run_id, STATE_ENV: str(registry.path), LOCK_ENV: str(descriptor)})
+        from utils.oom_notifications import CONTEXT_ENV, EXECUTION_ENV, START_REASON_ENV
+
+        notice = json.loads(record['context']['environment'].get(CONTEXT_ENV, '{}'))
+        notice.update(
+            execution_id=notice.get('execution_id', run_id.upper()),
+            boot_attempt=record['attempts'],
+            oom_attempt=record['oom_attempt'],
+            attempt=record['attempts'] if replay else record['oom_attempt'],
+            max_attempts=(
+                record['boot_policy']['max_attempts'] if replay else record['oom_policy']['max_restart_attempts']
+            ),
+            boot_max_attempts=record['boot_policy']['max_attempts'],
+            oom_max_attempts=record['oom_policy']['max_restart_attempts'],
+            previous_pid=record.get('previous_pid'),
+            recovery_kind='boot' if replay else 'normal',
+        )
+        env[CONTEXT_ENV] = json.dumps(notice, sort_keys=True)
+        env[EXECUTION_ENV] = notice['execution_id']
+        env[START_REASON_ENV] = 'boot' if replay else 'normal'
         if replay:
             env[REPLAY_ENV] = '1'
         env['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'] = str(record['oom_attempt'])
@@ -557,6 +728,7 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
         interrupted = False
         cancelled = False
         child: subprocess.Popen | None = None
+        finished_notice: str | None = None
         old_handlers = {}
 
         def signal_owner(sig, _frame):
@@ -583,6 +755,7 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
             logger.addHandler(handler)
         try:
             first_launch = True
+            next_progress_notice = 0.0
             while True:
                 if interrupted or cancelled or (stop is not None and stop.is_set()):
                     registry.transition(run_id, state='cancelled' if cancelled else 'interrupted')
@@ -658,16 +831,18 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                         )
                     else:
                         registry.transition(run_id, state='failed', reason=f'launch failed: {error}')
+                    boot_notice(registry, run_id, 'deferred' if replay else 'failed')
                     return 127
                 reader = None
-                if replay:
-                    boot_notice(registry, run_id, 'started')
                 if replay:
                     reader = threading.Thread(target=_log_stream, args=(child.stdout, logger), daemon=True)
                     reader.start()
                 while child.poll() is None:
                     current = registry.read(run_id)
                     observed = current
+                    if replay and current.get('notification_progress') and time.monotonic() >= next_progress_notice:
+                        boot_notice(registry, run_id, 'resumed')
+                        next_progress_notice = time.monotonic() + 5.0
                     if cancelled or (current['state'] == 'cancelled' and current.get('terminate_requested')):
                         cancelled = True
                         registry.transition(run_id, state='cancelled', reason='explicit cancellation')
@@ -706,11 +881,34 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                     return 130
                 if handoff:
                     if handoff['cwd'] != cwd or handoff['attempt'] <= record['oom_attempt']:
-                        registry.transition(run_id, state='blocked', reason='invalid native OOM handoff')
+                        registry.transition(
+                            run_id,
+                            state='blocked',
+                            reason='invalid native OOM handoff',
+                            notification_start_reason='oom',
+                        )
+                        boot_notice(registry, run_id, 'blocked')
                         return 78
                     argv = handoff['argv']
                     env['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'] = str(handoff['attempt'])
-                    registry.transition(run_id, next_argv=argv, oom_attempt=handoff['attempt'], handoff=None)
+                    notice.update(
+                        oom_attempt=handoff['attempt'],
+                        attempt=handoff['attempt'],
+                        previous_pid=record.get('last_child_pid'),
+                        recovery_kind='oom',
+                        max_attempts=record['oom_policy']['max_restart_attempts'],
+                    )
+                    env[CONTEXT_ENV] = json.dumps(notice, sort_keys=True)
+                    env[START_REASON_ENV] = 'oom'
+                    registry.transition(
+                        run_id,
+                        next_argv=argv,
+                        oom_attempt=handoff['attempt'],
+                        handoff=None,
+                        notification_progress=None,
+                        notification_start_reason='oom',
+                        notification_cleanup_verified=False,
+                    )
                     deadline = time.monotonic() + handoff['delay']
                     while time.monotonic() < deadline and not interrupted and not cancelled:
                         time.sleep(min(0.1, max(0, deadline - time.monotonic())))
@@ -723,14 +921,16 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                 )
                 outcome = 'cancelled' if finished['state'] == 'cancelled' else 'completed' if status == 0 else 'failed'
                 announce(outcome, run_id=run_id, exit_status=status)
-                if replay:
-                    boot_notice(registry, run_id, outcome)
+                if replay or record['oom_attempt'] > 0:
+                    finished_notice = outcome
                 return status if status >= 0 else 128 - status
         finally:
             closed = observed
+            closure_committed = False
             try:
                 try:
                     closed = registry.transition(run_id, accept_children=False)
+                    closure_committed = True
                 finally:
                     try:
                         if child is not None:
@@ -744,10 +944,22 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                                 cleanup_blocked=True,
                                 reason='descendant cleanup needs verified manual resolution',
                             )
+                            boot_notice(registry, run_id, 'blocked')
                         finally:
                             announce(
                                 'BLOCKED', run_id=run_id, reason='cannot verify descendant cleanup', groups=blocked
                             )
+                    elif closure_committed and finished_notice is not None:
+                        try:
+                            registry.transition(run_id, notification_cleanup_verified=True, cleanup_blocked=False)
+                        except Exception:
+                            _notice_diagnostic(
+                                'notification_unavailable', reason='cleanup proof publication unavailable'
+                            )
+                        else:
+                            if replay:
+                                boot_notice(registry, run_id, 'resumed')
+                            boot_notice(registry, run_id, finished_notice)
             finally:
                 for sig, previous in old_handlers.items():
                     signal.signal(sig, previous)
@@ -780,7 +992,13 @@ def prepare_replay(
             if record['attempts'] >= policy.max_attempts:
                 record.update(state='exhausted', reason='boot launch attempt budget exhausted; explicit retry required')
                 registry.write(run_id, record)
-                return False
+                exhausted = True
+            else:
+                exhausted = False
+        boot_notice(registry, run_id, 'detected', current_boot=boot)
+        if exhausted:
+            boot_notice(registry, run_id, 'exhausted', current_boot=boot)
+            return False
         try:
             check_output_ownership(registry, record)
             (validate or validate_context)(record['context'], registry.repo)
@@ -793,11 +1011,13 @@ def prepare_replay(
                 reason=str(error),
                 next_at=clock() + policy.retry_seconds,
             )
-            boot_notice(registry, run_id, 'blocked' if failures >= policy.readiness_attempts else 'deferred')
+            boot_notice(
+                registry, run_id, 'blocked' if failures >= policy.readiness_attempts else 'deferred', current_boot=boot
+            )
             return False
         except (ValueError, OSError) as error:
             registry.transition(run_id, state='blocked', reason=str(error))
-            boot_notice(registry, run_id, 'blocked')
+            boot_notice(registry, run_id, 'blocked', current_boot=boot)
             return False
         with registry.lock('registry'):
             current = registry.read(run_id)
@@ -810,6 +1030,10 @@ def prepare_replay(
                 owned_groups=[],
                 accept_children=True,
                 claim_from_boot=current['boot'],
+                previous_pid=current.get('last_child_pid', current.get('owner_pid')),
+                notification_progress=None,
+                notification_start_reason='boot',
+                notification_cleanup_verified=False,
                 boot=boot,
                 attempts=current['attempts'] + 1,
                 history=list(history),
@@ -844,10 +1068,15 @@ def recover(
                     for record in records
                 ],
             }
+        reconcile_notifications(registry)
         active: dict[str, Future] = {}
         launched = []
+        next_notice_reconciliation = time.monotonic() + 30.0
         with ThreadPoolExecutor(max_workers=100, thread_name_prefix='boot-run') as executor:
             while not stop.is_set():
+                if time.monotonic() >= next_notice_reconciliation:
+                    reconcile_notifications(registry)
+                    next_notice_reconciliation = time.monotonic() + 30.0
                 for key, future in list(active.items()):
                     if future.done():
                         future.result()
@@ -860,7 +1089,24 @@ def recover(
                     identity = record['run_id']
                     if run_id is not None and identity != run_id:
                         continue
-                    if identity in active or len(occupied) >= capacity:
+                    if identity in active:
+                        continue
+                    if len(occupied) >= capacity:
+                        if (
+                            record['boot'] != boot
+                            and record['started']
+                            and record['boot_requested']
+                            and record['state'] not in TERMINAL | {'blocked', 'exhausted'}
+                            and not registry.control()['maintenance']
+                        ):
+                            boot_notice(registry, identity, 'detected', current_boot=boot)
+                            boot_notice(
+                                registry,
+                                identity,
+                                'deferred',
+                                current_boot=boot,
+                                reason_override='Awaiting an available recovery admission slot',
+                            )
                         continue
                     try:
                         with registry.lock(f'run-{identity}', blocking=False):

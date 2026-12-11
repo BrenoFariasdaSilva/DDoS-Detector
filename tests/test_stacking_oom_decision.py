@@ -3,6 +3,9 @@
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
+import hashlib
+
+import pytest
 
 from utils.oom_restart import next_restart_attempt
 from utils.oom_policy import resolve_restart_policy
@@ -125,3 +128,107 @@ def test_restart_limit_exhaustion_preserves_failure(monkeypatch):
     assert decision['restart_scheduled'] == 'No'
     assert decision['restart_reason'] == 'maximum OOM restart attempts exhausted'
     runtime.schedule_detached_restart.assert_not_called()
+
+
+@pytest.mark.parametrize('outcome', ['scheduled', 'blocked', 'exhausted', 'launcher-failed'])
+def test_confirmed_oom_notifications_follow_actual_scheduling_decision(monkeypatch, outcome):
+    runtime = _runtime()
+    events = []
+    monkeypatch.delenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', raising=False)
+    monkeypatch.setattr(runtime_recovery, '_recovery_notice', lambda kind, **fields: events.append((kind, fields)))
+    if outcome == 'blocked':
+        runtime.build_exact_oom_skip_rule.return_value = {'ok': False, 'missing': ['classifier']}
+    elif outcome == 'exhausted':
+        monkeypatch.setenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', '3')
+    elif outcome == 'launcher-failed':
+        runtime.schedule_detached_restart.side_effect = OSError('launcher unavailable')
+    if outcome == 'launcher-failed':
+        with pytest.raises(OSError, match='launcher unavailable'):
+            runtime_recovery.schedule_oom_restart_if_needed(
+                {'exitcode': -9, 'child_pid': 77}, {}, _payload(), {}, _runtime=runtime
+            )
+    else:
+        runtime_recovery.schedule_oom_restart_if_needed(
+            {'exitcode': -9, 'child_pid': 77}, {}, _payload(), {}, _runtime=runtime
+        )
+    expected = {
+        'scheduled': 'restart_scheduled',
+        'blocked': 'launch_refused',
+        'exhausted': 'retry_exhausted',
+        'launcher-failed': 'restart_failed',
+    }
+    assert [kind for kind, _ in events] == ['confirmed_oom', expected[outcome]]
+    assert events[0][1]['previous_pid'] == 77
+    assert events[0][1]['max_attempts'] == 3
+    if outcome == 'scheduled':
+        assert events[1][1]['next_attempt'] == 1
+        assert events[1][1]['delay_seconds'] == 10.0
+
+
+def test_unconfirmed_worker_kill_never_generates_oom_notice(monkeypatch):
+    notice = Mock()
+    monkeypatch.setattr(runtime_recovery, '_recovery_notice', notice)
+    runtime_recovery.schedule_oom_restart_if_needed({'exitcode': -9}, {}, _payload(), {}, _runtime=_runtime(False))
+    notice.assert_not_called()
+
+
+def test_recovery_notification_failure_does_not_change_restart_decision(monkeypatch):
+    from utils import oom_notifications
+
+    monkeypatch.delenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', raising=False)
+    monkeypatch.setattr(oom_notifications, 'emit_recovery_event', Mock(side_effect=OSError('queue unavailable')))
+    decision = runtime_recovery.schedule_oom_restart_if_needed(
+        {'exitcode': -9}, {}, _payload(), {}, _runtime=_runtime()
+    )
+    assert decision['restart_scheduled'] == 'Yes'
+
+
+def test_prepared_logical_identity_still_targets_telegram_skip_commands(monkeypatch):
+    from utils.execution_identity import assign_execution_id
+    from utils.oom_notifications import CONTEXT_ENV, EXECUTION_ENV, prepare_launch_notifications
+    from utils.telegram_control import parse_skip_command
+
+    monkeypatch.delenv(EXECUTION_ENV, raising=False)
+    monkeypatch.delenv(CONTEXT_ENV, raising=False)
+    monkeypatch.delenv('DDOS_DETECTOR_BOOT_RUN_ID', raising=False)
+    config = {'telegram': {'enabled': False}}
+    prepare_launch_notifications(config, 'stacking')
+    execution_id = assign_execution_id(config)
+    target = {'global_id': 1}
+    registry = SimpleNamespace(get=lambda *_: target, find_by_metadata=lambda *_: [])
+    command = parse_skip_command(f'skip execution={execution_id} combination=1')
+    resolved, outcome = runtime_recovery.resolve_runtime_skip_command_target(command, execution_id, registry=registry)
+    assert resolved is target
+    assert outcome == 'matched'
+
+
+@pytest.mark.parametrize(
+    ('start_reason', 'decision', 'expected'),
+    [
+        ('normal', None, False),
+        ('oom', None, True),
+        ('oom', 'scheduled', False),
+        ('oom', 'blocked', False),
+        ('oom', 'exhausted', False),
+    ],
+)
+def test_generic_failure_notice_does_not_override_specific_oom_outcome(monkeypatch, start_reason, decision, expected):
+    from utils.oom_notifications import START_REASON_ENV
+
+    monkeypatch.setenv(START_REASON_ENV, start_reason)
+    notice = Mock()
+    monkeypatch.setattr(runtime_recovery, '_recovery_notice', notice)
+    runtime = SimpleNamespace(
+        hashlib=hashlib,
+        STACKING_FAILURE_TELEGRAM_IDENTITIES=set(),
+        OOM_RESTART_SCHEDULED=decision == 'scheduled',
+        TELEGRAM_BOT=None,
+        send_telegram_message=Mock(),
+        build_stacking_failure_notification=Mock(return_value='legacy failure detail'),
+    )
+    context = {} if decision is None else {'oom_restart': {'confirmed_oom': 'Yes', 'restart_reason': decision}}
+    assert runtime_recovery.report_stacking_execution_failure(
+        'fixture', ValueError('failure'), context, _runtime=runtime
+    )
+    assert notice.called is expected
+    runtime.send_telegram_message.assert_called_once()
