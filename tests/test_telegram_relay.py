@@ -1,0 +1,398 @@
+"""Real TLS handoff with independent producer stores and durable relay receipts."""
+
+from contextlib import contextmanager
+import json
+import os
+import socket
+import ssl
+import subprocess
+import sys
+import threading
+from urllib.error import HTTPError, URLError
+
+import pytest
+
+from utils import telegram_queue
+from utils import telegram_relay as relay
+
+SECRET = 'isolated-producer-secret-with-at-least-32-characters'
+
+
+def event(identity='event-1', chat='1', text='literal \\!'):
+    return {
+        'item_id': identity,
+        'bot': 'research',
+        'chat_id': chat,
+        'record': {'item_id': identity, 'messages': [text], 'chat_id': chat, 'stream_id': 'run-1', 'created_at': 123.0},
+    }
+
+
+def config():
+    return {
+        'bots': {'research': {'token_env': 'RELAY_TEST_BOT', 'default_chat_id': '1'}},
+        'producers': {'host-a': {'secret_env': 'RELAY_TEST_SECRET', 'destinations': {'research': ['1', '2']}}},
+    }
+
+
+@pytest.fixture
+def credentials(monkeypatch):
+    monkeypatch.setenv('RELAY_TEST_BOT', '100000:fixture-not-a-real-token')
+    monkeypatch.setenv('RELAY_TEST_SECRET', SECRET)
+
+
+@pytest.fixture
+def tls_files(tmp_path):
+    certificate, key = tmp_path / 'cert.pem', tmp_path / 'key.pem'
+    result = subprocess.run(
+        [
+            'openssl',
+            'req',
+            '-x509',
+            '-newkey',
+            'rsa:2048',
+            '-nodes',
+            '-days',
+            '1',
+            '-keyout',
+            str(key),
+            '-out',
+            str(certificate),
+            '-subj',
+            '/CN=localhost',
+            '-addext',
+            'subjectAltName=DNS:localhost,IP:127.0.0.1',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return certificate, key
+
+
+@contextmanager
+def running_server(tmp_path, tls_files, port=0):
+    certificate, key = tls_files
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certificate, key)
+    store = relay.RelayStore(str(tmp_path / 'authority'))
+    with relay.RelayHTTPServer(('127.0.0.1', port), store, config(), context) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield server, store
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+def configure_client(monkeypatch, tmp_path, tls_files, port):
+    secret = tmp_path / 'producer.secret'
+    secret.write_text(SECRET)
+    secret.chmod(0o600)
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_URL', f'https://localhost:{port}')
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_PRODUCER', 'host-a')
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_SECRET_FILE', str(secret))
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_CA_FILE', str(tls_files[0]))
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_BOT', 'research')
+
+
+def test_store_receipt_survives_restart_and_rejects_identity_conflict(tmp_path):
+    directory = str(tmp_path / 'authority')
+    store = relay.RelayStore(directory)
+    original = event()
+    receipt = store.accept('host-a', original)
+    restarted = relay.RelayStore(directory)
+    assert restarted.accept('host-a', original) == receipt
+    assert restarted.pending() == [('host-a', original)]
+    assert restarted.status('host-b', original['item_id']) is None
+    with pytest.raises(ValueError, match='different payload'):
+        restarted.accept('host-a', event(text='changed'))
+    assert restarted.pending() == [('host-a', original)]
+    assert restarted.path.stat().st_mode & 0o777 == 0o600
+
+
+def test_https_auth_authorization_idempotency_and_certificate_verification(
+    tmp_path, monkeypatch, credentials, tls_files
+):
+    with running_server(tmp_path, tls_files) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        accepted = relay.submit_event(event())
+        assert accepted['status'] == 'relay_accepted'
+        assert relay.submit_event(event()) == accepted
+        assert len(store.pending()) == 1
+        with pytest.raises(HTTPError) as forbidden:
+            relay.submit_event(event('unauthorized', chat='3'))
+        assert forbidden.value.code == 403
+        forbidden.value.close()
+        with pytest.raises(HTTPError) as conflict:
+            relay.submit_event(event(text='changed'))
+        assert conflict.value.code == 409
+        conflict.value.close()
+        monkeypatch.delenv('DDOS_TELEGRAM_RELAY_CA_FILE')
+        with pytest.raises(URLError):
+            relay.submit_event(event('untrusted'))
+        assert len(store.pending()) == 1
+
+
+def test_transfer_preserves_outbox_when_relay_offline_and_commits_receipt_after_reconnect(
+    tmp_path, monkeypatch, credentials, tls_files
+):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'producer'))
+    with socket.socket() as unavailable:
+        unavailable.bind(('127.0.0.1', 0))
+        port = unavailable.getsockname()[1]
+        configure_client(monkeypatch, tmp_path, tls_files, port)
+    telegram_queue.enqueue('fixture-token', '1', ['first'], event_id='lifecycle')
+    path, _ = telegram_queue.queue_paths('fixture-token', '1')
+    assert relay.transfer_pending('fixture-token', '1') is False
+    queued = telegram_queue.read_queue(path)
+    assert queued[0]['messages'] == ['first'] and queued[0]['attempts'] == 1
+    assert 'relay_receipt' not in queued[0]
+    queued[0]['next_attempt_at'] = 0
+    telegram_queue.write_queue(path, queued)
+    with running_server(tmp_path, tls_files, port=port) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        assert relay.transfer_pending('fixture-token', '1') is True
+        accepted = telegram_queue.read_queue(path)[0]
+        assert accepted['status'] == 'relay_accepted'
+        assert accepted['messages'] == ['first']
+        assert accepted['relay_receipt']['item_id'] == accepted['item_id']
+        assert len(store.pending()) == 1
+        assert relay.transfer_pending('fixture-token', '1') is True
+        assert len(store.pending()) == 1
+
+
+def test_bridge_retries_after_relay_commit_and_retains_original_context(tmp_path, monkeypatch, credentials):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'authority-outbox'))
+    from utils import oom_notifications
+
+    monkeypatch.setattr(oom_notifications, '_kick_drainer', lambda *args: None)
+    store = relay.RelayStore(str(tmp_path / 'authority'))
+    store.accept('host-a', event())
+    assert relay.forward_pending(store, config()) == 1
+    token = os.environ['RELAY_TEST_BOT']
+    path, _ = telegram_queue.queue_paths(token, '1')
+    records = telegram_queue.read_queue(path)
+    assert len(records) == 1
+    assert records[0]['context']['producer'] == 'host-a'
+    assert records[0]['context']['original_created_at'] == 123.0
+    assert records[0]['messages'] == event()['record']['messages']
+    assert records[0]['event_id'] == relay.authority_event_id('host-a', 'event-1')
+    # Recreate the uncertain boundary: authority commit survived; relay bridge ACK did not.
+    with store._connect() as connection:
+        connection.execute('UPDATE events SET forwarded_at=NULL')
+    assert relay.forward_pending(store, config()) == 1
+    assert len(telegram_queue.read_queue(path)) == 1
+
+
+def test_three_independent_producer_processes_use_one_tls_authority(tmp_path, monkeypatch, credentials, tls_files):
+    with running_server(tmp_path, tls_files) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        commands = []
+        for index, script in enumerate(('ga', 'hpo', 'stacking')):
+            environment = os.environ.copy()
+            environment['XDG_STATE_HOME'] = str(tmp_path / f'host-{index}')
+            source = (
+                'import json; from utils import telegram_queue as q; '
+                'from utils.telegram_relay import transfer_pending; '
+                f'q.enqueue("fixture-token", "1", ["{script}"], event_id="{script}"); '
+                'assert transfer_pending("fixture-token", "1"); '
+                'p,_=q.queue_paths("fixture-token","1"); '
+                'print(json.dumps(q.read_queue(p)))'
+            )
+            commands.append(
+                subprocess.Popen(
+                    [sys.executable, '-W', 'error', '-c', source],
+                    env=environment,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            )
+        accepted_ids = []
+        for process in commands:
+            stdout, stderr = process.communicate(timeout=20)
+            assert process.returncode == 0, stderr
+            assert stderr == ''
+            records = json.loads(stdout)
+            assert len(records) == 1 and records[0]['status'] == 'relay_accepted'
+            accepted_ids.append(records[0]['item_id'])
+        pending = store.pending()
+        assert len(pending) == 3
+        assert {value['item_id'] for _, value in pending} == set(accepted_ids)
+        assert {value['record']['messages'][0] for _, value in pending} == {'ga', 'hpo', 'stacking'}
+
+
+def test_client_rejects_plaintext_and_credential_bearing_urls(tmp_path, monkeypatch):
+    for address in ('http://localhost:8000', 'https://user:pass@localhost:8000', 'https://localhost/path'):
+        monkeypatch.setenv('DDOS_TELEGRAM_RELAY_URL', address)
+        with pytest.raises(ValueError):
+            relay.submit_event(event())
+
+
+@pytest.mark.parametrize(
+    'field,value',
+    [
+        ('created_at', True),
+        ('created_at', -1),
+        ('created_at', float('inf')),
+        ('pid', '100'),
+        ('schema_version', 0),
+        ('parse_mode', ['HTML']),
+        ('context', []),
+        ('event_id', {}),
+        ('chat_id', 'other'),
+    ],
+)
+def test_untrusted_record_schema_rejects_invalid_values(field, value):
+    invalid = event()
+    invalid['record'][field] = value
+    with pytest.raises(ValueError):
+        relay.validate_event(invalid)
+
+
+def test_poisoned_bridge_prefix_does_not_starve_healthy_tail(tmp_path, monkeypatch, credentials):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'authority-outbox'))
+    from utils import oom_notifications
+
+    monkeypatch.setattr(oom_notifications, '_kick_drainer', lambda *args: None)
+    store = relay.RelayStore(str(tmp_path / 'authority'))
+    for index in range(100):
+        invalid = event(f'poison-{index}')
+        invalid['bot'] = 'removed-bot'
+        store.accept('host-a', invalid)
+    store.accept('host-a', event('healthy'))
+    assert relay.forward_pending(store, config()) == 0
+    status = relay.delivery_status(store, config(), 'host-a', 'poison-0')
+    assert status is not None and status['status'] == 'bridge_blocked'
+    assert relay.forward_pending(store, config()) == 1
+    assert store.pending() == []
+    assert store.retry('host-a', 'poison-0')
+    assert len(store.pending()) == 1
+    assert store.pending()[0][1]['item_id'] == 'poison-0'
+
+
+def test_end_to_end_status_distinguishes_handoff_pending_blocked_and_confirmed(tmp_path, monkeypatch, credentials):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'authority-outbox'))
+    from utils import oom_notifications
+
+    monkeypatch.setattr(oom_notifications, '_kick_drainer', lambda *args: None)
+    store = relay.RelayStore(str(tmp_path / 'authority'))
+    store.accept('host-a', event())
+    accepted = relay.delivery_status(store, config(), 'host-a', 'event-1')
+    assert accepted is not None and accepted['status'] == 'relay_accepted'
+    relay.forward_pending(store, config())
+    pending = relay.delivery_status(store, config(), 'host-a', 'event-1')
+    assert pending is not None and pending['status'] == 'pending'
+    token = os.environ['RELAY_TEST_BOT']
+    path, _ = telegram_queue.queue_paths(token, '1')
+    records = telegram_queue.read_queue(path)
+    records[0].update(status='rejected', last_error='Forbidden')
+    telegram_queue.write_queue(path, records)
+    rejected = relay.delivery_status(store, config(), 'host-a', 'event-1')
+    assert rejected is not None and rejected['status'] == 'rejected'
+    records[0]['status'] = 'delivered'
+    records[0]['parts'][0].update(status='confirmed', acknowledgement={'message_id': 123, 'chat_id': 1})
+    telegram_queue.write_queue(path, records)
+    confirmed = relay.delivery_status(store, config(), 'host-a', 'event-1')
+    assert confirmed is not None and confirmed['status'] == 'delivered'
+    assert confirmed['parts'][0]['acknowledgement']['message_id'] == 123
+    assert 'messages' not in json.dumps(confirmed)
+    assert token not in json.dumps(confirmed)
+
+
+def test_permanent_transfer_failure_is_visible_and_does_not_block_healthy_destination(
+    tmp_path, monkeypatch, credentials, tls_files
+):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'producer'))
+    with running_server(tmp_path, tls_files) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        telegram_queue.enqueue('fixture-token', '1', ['forbidden'], target_chat_id='3')
+        telegram_queue.enqueue('fixture-token', '1', ['healthy'], target_chat_id='1')
+        assert relay.transfer_pending('fixture-token', '1') is False
+        path, _ = telegram_queue.queue_paths('fixture-token', '1')
+        records = telegram_queue.read_queue(path)
+        assert records[0]['status'] == 'blocked'
+        assert records[0]['last_error'] == 'relay_http_403'
+        assert records[0]['messages'] == ['forbidden']
+        assert records[1]['status'] == 'relay_accepted'
+        assert len(store.pending()) == 1
+        assert store.pending()[0][1]['record']['messages'] == ['healthy']
+        assert relay.transfer_pending('fixture-token', '1') is True
+        assert telegram_queue.read_queue(path)[0]['attempts'] == 1
+
+
+def test_deferred_stream_head_prevents_later_handoff_but_other_stream_progresses(
+    tmp_path, monkeypatch, credentials, tls_files
+):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'producer'))
+    with running_server(tmp_path, tls_files) as (server, store):
+        configure_client(monkeypatch, tmp_path, tls_files, server.server_port)
+        telegram_queue.enqueue('fixture-token', '1', ['head'], stream_id='ordered')
+        telegram_queue.enqueue('fixture-token', '1', ['tail'], stream_id='ordered')
+        telegram_queue.enqueue('fixture-token', '1', ['unrelated'], stream_id='independent')
+        path, _ = telegram_queue.queue_paths('fixture-token', '1')
+        records = telegram_queue.read_queue(path)
+        records[0]['next_attempt_at'] = 9999999999
+        telegram_queue.write_queue(path, records)
+        assert relay.transfer_pending('fixture-token', '1')
+        accepted = store.pending()
+        assert len(accepted) == 1 and accepted[0][1]['record']['messages'] == ['unrelated']
+        records = telegram_queue.read_queue(path)
+        assert records[1].get('status', 'pending') == 'pending'
+        records[0]['next_attempt_at'] = 0
+        telegram_queue.write_queue(path, records)
+        assert relay.transfer_pending('fixture-token', '1')
+        assert relay.transfer_pending('fixture-token', '1')
+        assert [value['record']['messages'][0] for _, value in store.pending()] == ['unrelated', 'head', 'tail']
+
+
+def test_late_failed_transfer_cannot_regress_concurrently_accepted_receipt(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'producer'))
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_URL', 'https://relay.example.test:18443')
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_PRODUCER', 'host-a')
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_BOT', 'research')
+    telegram_queue.enqueue('fixture-token', '1', ['immutable event'], event_id='concurrent')
+    path, _ = telegram_queue.queue_paths('fixture-token', '1')
+    first_submitted = threading.Event()
+    accepted_elsewhere = threading.Event()
+    thread_result = []
+
+    def interleaved_submit(value):
+        if threading.current_thread().name == 'late-transfer':
+            first_submitted.set()
+            assert accepted_elsewhere.wait(5)
+            raise OSError('response lost after competing receipt committed')
+        return {
+            'version': 1,
+            'producer': 'host-a',
+            'item_id': value['item_id'],
+            'payload_hash': relay._digest(value),
+            'status': 'relay_accepted',
+        }
+
+    monkeypatch.setattr(relay, 'submit_event', interleaved_submit)
+    late = threading.Thread(
+        target=lambda: thread_result.append(relay.transfer_pending('fixture-token', '1')), name='late-transfer'
+    )
+    late.start()
+    try:
+        assert first_submitted.wait(5)
+        assert relay.transfer_pending('fixture-token', '1')
+        committed = telegram_queue.read_queue(path)
+        assert committed[0]['status'] == 'relay_accepted'
+    finally:
+        accepted_elsewhere.set()
+        late.join(timeout=5)
+    assert not late.is_alive()
+    assert thread_result == [False]
+    assert telegram_queue.read_queue(path) == committed
+
+
+def test_relay_commit_requests_directory_durable_sqlite_mode(tmp_path):
+    from contextlib import closing
+
+    store = relay.RelayStore(str(tmp_path / 'relay'))
+    with closing(store._connect()) as connection:
+        assert connection.execute('PRAGMA synchronous').fetchone() == (3,)

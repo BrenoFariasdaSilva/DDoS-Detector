@@ -217,7 +217,7 @@ Ancillary modules: `training_progress.py` and `classifier_eta.py` report progres
 - **Performance and memory:** CPU/GPU resource management, disk-backed arrays, execution-local dataset reuse, low-memory mode and automatic OOM recovery.
 - **Caching and recovery:** Persistent experiment results, checkpoint-based GA recovery, parallel feature-mask evaluation and opt-in hybrid CPU scheduling; the remainder-aware GA candidate requires validation before production use.
 - **Explainable AI (XAI):** SHAP, LIME, permutation and feature importance, PDP, ICE and surrogate models.
-- **Monitoring and notifications:** Progress tracking, ETA estimation, sound alerts, Telegram notifications and validated stacking runtime controls. See [HPO Telegram notification implementation](utils/hpo_notifications.py).
+- **Monitoring and notifications:** Progress tracking, ETA estimation, sound alerts, Telegram notifications and validated stacking runtime controls. See [durable local and cross-host Telegram delivery](docs/telegram-delivery.md) and [HPO notification policy](utils/hpo_notifications.py).
 - **Statistical reporting:** Cache-wide experiment comparisons, across-run statistics and a report-only CLI. See [stacking cache statistics](utils/stacking/statistics_analysis.py).
 - **Dashboards:** Independent, read-only Streamlit interface for exploring experiment artifacts without starting training or inference. See [dashboard entry point](Dashboards/app.py).
 

@@ -15,11 +15,15 @@ import math
 import os
 from pathlib import Path
 import socket
+import select
 import stat
+import sys
 import tempfile
 import time
 from typing import Any, Iterator
 import uuid
+from datetime import datetime
+from dataclasses import dataclass
 
 from utils.notification_context import escape_markdown_v2
 
@@ -71,11 +75,29 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
     if not root.is_absolute():
         raise ValueError('Telegram state directory must be absolute')
     scope = hashlib.sha256(f'{_host_identity()}\0{_uid()}'.encode()).hexdigest()[:24]
+    relay_url = os.environ.get('DDOS_TELEGRAM_RELAY_URL')
+    if relay_selected():
+        producer_scope = f'{relay_url}\0{os.environ.get("DDOS_TELEGRAM_RELAY_PRODUCER", "")}'
+        scope += '-producer-' + hashlib.sha256(producer_scope.encode()).hexdigest()[:16]
     directory = root / 'ddos-detector' / 'telegram' / scope
     for owned in (root / 'ddos-detector', root / 'ddos-detector' / 'telegram', directory):
         _private_directory(owned)
     digest = hashlib.sha256(f'{token}:{chat_id}'.encode('utf-8', errors='ignore')).hexdigest()[:24]
     return str(directory / f'{digest}.jsonl'), str(directory / f'{digest}.lock')
+
+
+def relay_selected() -> bool:
+    """Any routing setting selects producer mode, including incomplete configuration."""
+    return any(
+        name in os.environ
+        for name in (
+            'DDOS_TELEGRAM_RELAY_URL',
+            'DDOS_TELEGRAM_RELAY_PRODUCER',
+            'DDOS_TELEGRAM_RELAY_SECRET_FILE',
+            'DDOS_TELEGRAM_RELAY_CA_FILE',
+            'DDOS_TELEGRAM_RELAY_BOT',
+        )
+    )
 
 
 def _open_private(path: str | Path, flags: int) -> int:
@@ -84,7 +106,8 @@ def _open_private(path: str | Path, flags: int) -> int:
         info = os.fstat(descriptor)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != _uid():
             raise RuntimeError('Telegram queue file is not privately owned')
-        os.fchmod(descriptor, 0o600)
+        if stat.S_IMODE(info.st_mode) != 0o600:
+            os.fchmod(descriptor, 0o600)
     except BaseException:
         os.close(descriptor)
         raise
@@ -181,6 +204,8 @@ def _legacy_paths(token: str, chat_id: str) -> tuple[str, str]:
 
 
 def _migrate_legacy(path: str, token: str, chat_id: str) -> None:
+    if os.environ.get('DDOS_TELEGRAM_MIGRATE_LEGACY') != '1':
+        return
     legacy, legacy_lock = _legacy_paths(token, chat_id)
     try:
         info = Path(legacy).lstat()
@@ -202,6 +227,15 @@ def _migrate_legacy(path: str, token: str, chat_id: str) -> None:
             original = read_queue(legacy)
             if not original:
                 return
+            # Migration is an explicit stopped-producer cutover; retain exact original bytes.
+            archive = legacy + '.archive-' + uuid.uuid4().hex
+            source = _open_private(legacy, os.O_RDONLY)
+            target = _open_private(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
+            with os.fdopen(source, 'rb') as reader, os.fdopen(target, 'wb') as writer:
+                writer.write(reader.read())
+                writer.flush()
+                os.fsync(writer.fileno())
+            _sync_directory(archive)
             for record in original:
                 record.setdefault('item_id', 'legacy-' + uuid.uuid4().hex)
                 if 'last_error' in record:
@@ -222,6 +256,87 @@ def _redact(message: str, token: str) -> str:
     return message.replace(token, '[redacted]').replace(escape_markdown_v2(token), '[redacted]')
 
 
+@dataclass(frozen=True)
+class Acceptance:
+    """Local durable commit receipt; this is never a Telegram delivery ACK."""
+
+    accepted: bool
+    item_id: str
+    event_id: str | None
+    created: bool
+    state: str
+
+
+def accept(
+    token: str,
+    chat_id: str,
+    messages: list[str],
+    *,
+    target_chat_id: Any = None,
+    event_id: str | None = None,
+    stream_id: str | None = None,
+    parse_mode: str | None = 'MarkdownV2',
+    context: dict[str, Any] | None = None,
+) -> Acceptance:
+    """Durably enqueue once per event ID without importing a bot or calling the network."""
+    if event_id is not None and (not isinstance(event_id, str) or not event_id or len(event_id) > 1024):
+        raise ValueError('invalid Telegram lifecycle event identity')
+    if stream_id is not None and (not isinstance(stream_id, str) or not stream_id or len(stream_id) > 1024):
+        raise ValueError('invalid Telegram notification stream identity')
+    if not isinstance(messages, list) or not all(isinstance(message, str) for message in messages):
+        raise ValueError('Telegram messages must be a list of strings')
+    validate_destination(target_chat_id)
+    path, lock_path = queue_paths(token, chat_id)
+    with locked(lock_path):
+        _migrate_legacy(path, token, chat_id)
+        records = read_queue(path)
+        existing = next(
+            (record for record in records if event_id is not None and record.get('event_id') == event_id), None
+        )
+        if existing is not None:
+            # A previous rename may be visible after its durability barrier failed.
+            descriptor = _open_private(path, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            _sync_directory(path)
+            return Acceptance(True, existing['item_id'], event_id, False, existing.get('status', 'pending'))
+        item_id = uuid.uuid4().hex
+        sequence_path = path + '.sequence'
+        counters = read_queue(sequence_path)
+        sequence = int(counters[0]['sequence']) + 1 if counters else 1
+        write_queue(sequence_path, [{'sequence': sequence}])
+        captured_context = {
+            'script': Path(sys.argv[0]).name,
+            'execution_id': os.environ.get('DDOS_DETECTOR_OOM_EXECUTION_ID'),
+            'event_kind': 'notification',
+            **(context or {}),
+            'source_sequence': sequence,
+        }
+        records.append(
+            {
+                'item_id': item_id,
+                'event_id': event_id,
+                'stream_id': stream_id,
+                'created_at': time.time(),
+                'created_local': datetime.now().astimezone().isoformat(),
+                'schema_version': 2,
+                'host': socket.gethostname(),
+                'context': captured_context,
+                'pid': os.getpid(),
+                'chat_id': target_chat_id,
+                'messages': [_redact(message, token) for message in messages],
+                'parse_mode': parse_mode,
+                'parts': message_parts([_redact(message, token) for message in messages], parse_mode),
+                'attempts': 0,
+                'next_attempt_at': 0.0,
+            }
+        )
+        write_queue(path, records)
+    return Acceptance(True, item_id, event_id, True, 'pending')
+
+
 def enqueue(
     token: str,
     chat_id: str,
@@ -230,46 +345,168 @@ def enqueue(
     target_chat_id: Any = None,
     event_id: str | None = None,
     stream_id: str | None = None,
+    parse_mode: str | None = 'MarkdownV2',
+    context: dict[str, Any] | None = None,
 ) -> bool:
-    """Durably enqueue once per event ID without importing a bot or calling the network."""
-    if event_id is not None and (not isinstance(event_id, str) or not event_id or len(event_id) > 1024):
-        raise ValueError('invalid Telegram lifecycle event identity')
-    if stream_id is not None and (not isinstance(stream_id, str) or not stream_id or len(stream_id) > 1024):
-        raise ValueError('invalid Telegram notification stream identity')
-    if not isinstance(messages, list) or not all(isinstance(message, str) for message in messages):
-        raise ValueError('Telegram messages must be a list of strings')
-    path, lock_path = queue_paths(token, chat_id)
-    with locked(lock_path):
-        _migrate_legacy(path, token, chat_id)
-        records = read_queue(path)
-        if event_id is not None and any(record.get('event_id') == event_id for record in records):
-            return False
-        records.append(
-            {
-                'item_id': uuid.uuid4().hex,
-                'event_id': event_id,
-                'stream_id': stream_id,
-                'created_at': time.time(),
-                'pid': os.getpid(),
-                'chat_id': target_chat_id,
-                'messages': [_redact(message, token) for message in messages],
-                'attempts': 0,
-                'next_attempt_at': 0.0,
-            }
+    """Compatibility adapter returning whether the durable event was newly inserted."""
+    return accept(
+        token,
+        chat_id,
+        messages,
+        target_chat_id=target_chat_id,
+        event_id=event_id,
+        stream_id=stream_id,
+        parse_mode=parse_mode,
+        context=context,
+    ).created
+
+
+def message_parts(messages: list[str], parse_mode: str | None = 'MarkdownV2') -> list[dict[str, Any]]:
+    """Split at Unicode and Markdown escape boundaries using a conservative UTF-16 budget.
+
+    Producers supply literal escaped MarkdownV2. Rich markup that spans a split
+    may be rejected by Telegram; the sender retains it for explicit repair.
+    """
+    text = '\n'.join(messages)
+    parts = []
+    start = index = units = 0
+    while index < len(text):
+        end = index + (2 if parse_mode == 'MarkdownV2' and text[index] == '\\' and index + 1 < len(text) else 1)
+        cost = len(text[index:end].encode('utf-16-le')) // 2
+        if units + cost > 4096:
+            parts.append({'text': text[start:index], 'parse_mode': parse_mode, 'status': 'pending'})
+            start, units = index, 0
+        units += cost
+        index = end
+    if start < len(text):
+        parts.append({'text': text[start:], 'parse_mode': parse_mode, 'status': 'pending'})
+    if not parts:
+        raise ValueError('empty Telegram notification')
+    return parts
+
+
+def validate_pending_record(record: dict[str, Any]) -> None:
+    """Reject unusable pending payloads without interpreting or dropping their content."""
+    if record.get('status') in {'delivered', 'rejected', 'blocked', 'quarantined', 'relay_accepted', 'cooldown'}:
+        return
+    if record.get('status', 'pending') not in {'pending', 'deferred', 'sending'}:
+        raise ValueError('unknown pending state')
+    if record.get('schema_version', 1) not in (1, 2):
+        raise ValueError('unsupported schema version')
+    validate_destination(record.get('chat_id'))
+    messages = record.get('messages')
+    if not isinstance(messages, list) or not messages or not all(isinstance(text, str) for text in messages):
+        raise ValueError('invalid message list')
+    mode = record.get('parse_mode', 'MarkdownV2')
+    if mode not in (None, 'MarkdownV2', 'Markdown', 'HTML'):
+        raise ValueError('unsupported parse mode')
+    stream = record.get('stream_id')
+    if stream is not None and (not isinstance(stream, str) or not stream or len(stream) > 1024):
+        raise ValueError('invalid stream identity')
+    if type(record.get('attempts', 0)) is not int or record.get('attempts', 0) < 0:
+        raise ValueError('invalid attempts')
+    parts = record.get('parts')
+    if parts is None:
+        message_parts(messages, mode)
+    elif (
+        not isinstance(parts, list)
+        or not parts
+        or any(
+            not isinstance(part, dict)
+            or not isinstance(part.get('text'), str)
+            or not part.get('text')
+            or part.get('status') not in {'pending', 'confirmed'}
+            or part.get('parse_mode', mode) not in (None, 'MarkdownV2', 'Markdown', 'HTML')
+            for part in parts
         )
-        write_queue(path, records)
-    return True
+        or all(part.get('status') == 'confirmed' for part in parts)
+    ):
+        raise ValueError('invalid part state')
+
+
+def validate_destination(destination: Any) -> None:
+    """Only None selects the default; malformed overrides must never route elsewhere."""
+    if destination is not None and (
+        type(destination) not in (int, str) or not str(destination).strip() or str(destination) == '0'
+    ):
+        raise ValueError('invalid Telegram destination override')
+
+
+def authority_paths(token: str, chat_id: str) -> tuple[str, str]:
+    """Share one local send permit and cooldown across all destinations of a bot."""
+    path, _ = queue_paths(token, chat_id)
+    prefix = Path(path).parent / ('bot-' + hashlib.sha256(token.encode()).hexdigest()[:24])
+    return str(prefix) + '.jsonl', str(prefix) + '.send.lock'
+
+
+def notify_worker(token: str, chat_id: str) -> None:
+    """Wake an existing local dispatcher without blocking a producer on a reader."""
+    path = queue_paths(token, chat_id)[0] + '.wake'
+    try:
+        descriptor = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except (FileNotFoundError, OSError):
+        return  # The durable queue remains the source of truth when no reader is running.
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISFIFO(info.st_mode) or info.st_uid != _uid():
+            raise RuntimeError('Telegram wakeup path is not a privately owned FIFO')
+        try:
+            os.write(descriptor, b'1')
+        except (BlockingIOError, BrokenPipeError):
+            pass  # A full pipe already contains a wakeup.
+    finally:
+        os.close(descriptor)
+
+
+class WorkerWakeup:
+    """Private event-driven wakeup; queue deadlines still survive any lost signal."""
+
+    def __init__(self, token: str, chat_id: str):
+        path = queue_paths(token, chat_id)[0] + '.wake'
+        try:
+            os.mkfifo(path, mode=0o600)
+            _sync_directory(path)
+        except FileExistsError:
+            pass
+        self.descriptor = os.open(path, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+        info = os.fstat(self.descriptor)
+        if not stat.S_ISFIFO(info.st_mode) or info.st_uid != _uid():
+            os.close(self.descriptor)
+            raise RuntimeError('Telegram wakeup path is not a privately owned FIFO')
+        os.fchmod(self.descriptor, 0o600)
+
+    def wait(self, timeout: float) -> None:
+        if select.select([self.descriptor], [], [], timeout)[0]:
+            while True:
+                try:
+                    if not os.read(self.descriptor, 4096):
+                        break
+                except BlockingIOError:
+                    break
+
+    def close(self) -> None:
+        os.close(self.descriptor)
 
 
 def receipt(item: dict[str, Any]) -> dict[str, Any] | None:
-    """Retain only deduplication evidence after a lifecycle or legacy item is delivered."""
-    if item.get('event_id') is None and not str(item.get('item_id', '')).startswith('legacy-'):
-        return None
+    """Compact delivered payloads while retaining each event's inspectable API confirmation."""
     return {
         'item_id': item['item_id'],
         'event_id': item.get('event_id'),
+        'stream_id': item.get('stream_id'),
         'status': 'delivered',
         'delivered_at': time.time(),
+        'parts': [{key: value for key, value in part.items() if key != 'text'} for part in item.get('parts', [])],
+        'created_at': item.get('created_at'),
+        'created_local': item.get('created_local'),
+        'schema_version': item.get('schema_version', 1),
+        'pid': item.get('pid'),
+        'chat_id': item.get('chat_id'),
+        'attempts': item.get('attempts', 0),
+        'ambiguous_attempts': item.get('ambiguous_attempts', 0),
+        'last_error': item.get('last_error'),
+        'context': item.get('context', {}),
+        'host': item.get('host'),
     }
 
 
@@ -279,7 +516,34 @@ def next_due(token: str, chat_id: str) -> float | None:
     with locked(lock_path):
         _migrate_legacy(path, token, chat_id)
         records = read_queue(path)
-    return _pending_deadline(records)
+    return effective_deadline(records, token, chat_id)
+
+
+def effective_deadline(records: list[dict[str, Any]], token: str, chat_id: str) -> float | None:
+    """Combine per-item deadlines with shared bot and destination pacing."""
+    controls = read_queue(authority_paths(token, chat_id)[0])
+    control = controls[0] if controls else {}
+    if control.get('credential_blocked'):
+        return None
+    bot_due = float(control.get('bot_not_before', 0))
+    chats = control.get('chats', {})
+    deadlines = [
+        max(
+            float(record.get('next_attempt_at', 0) or 0),
+            bot_due,
+            destination_deadline(chats, str(record['chat_id'] if record.get('chat_id') is not None else chat_id)),
+        )
+        for _, record in _pending_heads(records)
+    ]
+    legacy_due = _pending_deadline(records)
+    return max(min(deadlines), legacy_due or 0) if deadlines else None
+
+
+def destination_deadline(chats: dict[str, Any], destination: str) -> float:
+    """An unresolved username can alias any known chat; wait conservatively until resolved."""
+    if destination.startswith('@'):
+        return max((float(value) for value in chats.values()), default=0.0)
+    return float(chats.get(destination, 0))
 
 
 def _pending_deadline(records: list[dict[str, Any]]) -> float | None:
@@ -294,12 +558,13 @@ def _pending_deadline(records: list[dict[str, Any]]) -> float | None:
 def _pending_heads(records: list[dict[str, Any]]) -> Iterator[tuple[int, dict[str, Any]]]:
     seen: set[str] = set()
     for index, record in enumerate(records):
-        if record.get('status') in {'delivered', 'rejected', 'cooldown'}:
+        if record.get('status') in {'delivered', 'rejected', 'blocked', 'quarantined', 'relay_accepted', 'cooldown'}:
             continue
         stream = record.get('stream_id')
         if stream is not None:
             if not isinstance(stream, str) or not stream:
-                raise ValueError('invalid persisted Telegram notification stream')
+                yield index, record  # Let the dispatcher quarantine poison without blocking healthy streams.
+                continue
             if stream in seen:
                 continue
             seen.add(stream)
@@ -365,7 +630,7 @@ def worker_next_due(token: str, chat_id: str, descriptor: int) -> float | None:
     with locked(lock_path):
         _verify_worker(path, descriptor)
         _migrate_legacy(path, token, chat_id)
-        deadline = _pending_deadline(read_queue(path))
+        deadline = effective_deadline(read_queue(path), token, chat_id)
         if deadline is None:
             os.close(descriptor)
         return deadline

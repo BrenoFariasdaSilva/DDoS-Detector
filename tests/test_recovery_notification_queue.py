@@ -23,6 +23,7 @@ CHAT = 'fixture-chat'
 @pytest.fixture(autouse=True)
 def private_queue(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('DDOS_TELEGRAM_MIGRATE_LEGACY', '1')
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'state'))
     monkeypatch.delenv('TELEGRAM_API_KEY', raising=False)
     monkeypatch.delenv('CHAT_ID', raising=False)
@@ -33,8 +34,12 @@ def private_queue(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def transport():
-    return importlib.import_module('telegram_bot')
+def transport(monkeypatch):
+    module = importlib.import_module('telegram_bot')
+    # These storage/concurrency fixtures mock transport; pacing is tested against a real mock API separately.
+    monkeypatch.setattr(module, '_pacing_intervals', lambda _: (0.0, 0.0))
+    monkeypatch.setattr(module.random.SystemRandom, 'uniform', lambda *_: 1.0)
+    return module
 
 
 @pytest.fixture
@@ -106,7 +111,8 @@ def test_non_event_messages_keep_legacy_removal_semantics(transport, bot, monkey
     monkeypatch.setattr(transport, 'send_telegram_payload', lambda *_: None)
     assert transport.enqueue_telegram_messages(bot, ['ordinary message'])
     transport.drain_telegram_queue(bot)
-    assert records() == []
+    assert len(records()) == 1 and records()[0]['status'] == 'delivered'
+    assert 'messages' not in records()[0] and all('text' not in part for part in records()[0]['parts'])
 
 
 def test_existing_sender_never_calls_network_on_scientific_thread(transport, bot, monkeypatch, tmp_path):
@@ -447,9 +453,15 @@ def test_enqueue_synchronizes_file_and_directory(monkeypatch):
 
 
 def test_published_event_survives_directory_sync_failure(monkeypatch):
-    telegram_queue.queue_paths(TOKEN, CHAT)
+    queue_path, _ = telegram_queue.queue_paths(TOKEN, CHAT)
     original = telegram_queue._sync_directory
-    monkeypatch.setattr(telegram_queue, '_sync_directory', Mock(side_effect=OSError('directory sync unavailable')))
+
+    def fail_queue_directory_sync(path):
+        if str(path) == queue_path:
+            raise OSError('directory sync unavailable')
+        original(path)
+
+    monkeypatch.setattr(telegram_queue, '_sync_directory', fail_queue_directory_sync)
     with pytest.raises(OSError, match='directory sync unavailable'):
         telegram_queue.enqueue(TOKEN, CHAT, ['published'], event_id='published')
     monkeypatch.setattr(telegram_queue, '_sync_directory', original)
@@ -462,11 +474,19 @@ def test_lost_delivery_ack_preserves_pending_record(transport, bot, monkeypatch)
     monkeypatch.setattr(transport, 'send_telegram_payload', lambda *_: sent.append(True))
     transport.enqueue_telegram_messages(bot, ['pending acknowledgement'], event_id='ack')
     original = transport.write_telegram_queue
-    monkeypatch.setattr(transport, 'write_telegram_queue', Mock(side_effect=OSError('ack persistence failed')))
+
+    def lose_ack(path, items):
+        if any(record.get('status') == 'delivered' for record in items):
+            raise OSError('ack persistence failed')
+        original(path, items)
+
+    monkeypatch.setattr(transport, 'write_telegram_queue', lose_ack)
     with pytest.raises(OSError, match='ack persistence failed'):
         transport.drain_telegram_queue(bot)
     assert len(sent) == 1 and records()[0].get('status') != 'delivered'
     monkeypatch.setattr(transport, 'write_telegram_queue', original)
+    recovered_at = records()[0]['next_attempt_at'] + 1
+    monkeypatch.setattr(transport.time, 'time', lambda: recovered_at)
     transport.drain_telegram_queue(bot)
     assert len(sent) == 2
     assert records()[0]['status'] == 'delivered'
