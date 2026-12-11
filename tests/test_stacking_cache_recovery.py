@@ -945,7 +945,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         _, historical = self.historical_snapshot()
         backup = Path(str(historical) + ".bak")
         frame = pd.read_csv(backup)
-        scores = json.loads(frame.loc[0, "per_class_f1_scores"])
+        scores = json.loads(str(frame.loc[0, "per_class_f1_scores"]))
         for score in scores:
             self.assertEqual(score["f1_score"], 1.0)
             score["f1_score"] = 1
