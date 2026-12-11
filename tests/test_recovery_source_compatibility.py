@@ -128,6 +128,9 @@ SOURCE_BASELINES = {
     },
 }
 
+GA_LOCK_REVIEWED_SOURCE_AST = '634a0b6982228dec4b7353696d4e3abd225eca0a3ea04b800c2709cbf52f95d8'
+GA_LOCK_REVIEWED_DELIVERY_AST = 'd11268f77e5e57952683d4271f90db2da4cf5e3842f1f0590e22e8236aeef8f4'
+
 NOTIFICATION_CALLS = {
     'main.py': {'1b9e869d7095895624bb1bbf1f88a89d0c47bf663e6e82bd29204d23a594134d': 1},
     'dataset_converter.py': {'789c38f8a9fd7be0a691eb95ea6690e5cea3c077f87be9e0600dd5c53cc89fa5': 2},
@@ -317,14 +320,35 @@ def original_tree(name, text=None):
 
 
 @pytest.mark.parametrize("name", SOURCE_BASELINES)
-def test_reviewed_hooks_leave_every_original_scientific_ast_unchanged(name):
-    assert _digest(original_tree(name)) == SOURCE_BASELINES[name]["ast"]
+def test_reviewed_entry_sources_match_expected_ast(name):
+    expected = GA_LOCK_REVIEWED_SOURCE_AST if name == 'genetic_algorithm.py' else SOURCE_BASELINES[name]["ast"]
+    assert _digest(original_tree(name)) == expected
+
+
+def test_ga_lock_admission_preserves_other_module_nodes():
+    tree = ast.parse((ROOT / 'genetic_algorithm.py').read_text(), type_comments=True)
+    changed = {
+        'SweepLockError',
+        'SweepLockBusy',
+        'SweepLockUnavailable',
+        'SweepLock',
+        'acquire_sweep_lock',
+        'run_population_sweep',
+        'run_genetic_algorithm',
+        'main',
+    }
+    untouched = [node for node in tree.body[:-1] if getattr(node, 'name', None) not in changed]
+    assert (
+        _digest(ast.Module(body=untouched, type_ignores=[]))
+        == '9b12036e092829a16550b708ce41c85b82302cf9b8f79fb45f834c3f610a3f41'
+    )
 
 
 @pytest.mark.parametrize("name", SOURCE_BASELINES)
 def test_additional_executable_changes_are_not_treated_as_notification_edits(name):
     text = (ROOT / name).read_text() + "\n_unreviewed_scientific_setting = 1\n"
-    assert _digest(original_tree(name, text)) != SOURCE_BASELINES[name]["ast"]
+    expected = GA_LOCK_REVIEWED_SOURCE_AST if name == 'genetic_algorithm.py' else SOURCE_BASELINES[name]["ast"]
+    assert _digest(original_tree(name, text)) != expected
 
 
 def test_notification_guards_and_call_arguments_require_exact_review():
@@ -436,10 +460,15 @@ def test_coordinator_allocation_escapes_preserve_every_native_fallback_ast(name)
 
 
 @pytest.mark.parametrize('name', DELIVERY_SOURCE_EDITS['modules'])
-def test_delivery_edits_restore_the_verified_integration_base_ast(name):
+def test_delivery_edits_match_reviewed_source_ast(name):
     tree = ast.parse((ROOT / name).read_text(), type_comments=True)
     restored = undo_reviewed_delivery_edits(name, tree)
-    assert _digest(restored) == DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
+    expected = (
+        GA_LOCK_REVIEWED_DELIVERY_AST
+        if name == 'genetic_algorithm.py'
+        else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
+    )
+    assert _digest(restored) == expected
 
 
 @pytest.mark.parametrize('name', DELIVERY_SOURCE_EDITS['modules'])

@@ -554,6 +554,54 @@ def test_real_child_completion_failure_and_shutdown_exit_semantics(registry, tmp
     assert registry.read(record['run_id'])['started'] is True
 
 
+@pytest.mark.parametrize('replay,attempts', [(False, 0), (True, 2)])
+@pytest.mark.parametrize('exit_status', [75, 78])
+def test_ga_lock_refusal_blocks_without_spending_boot_attempt(registry, tmp_path, replay, attempts, exit_status):
+    selected = context(tmp_path, code=f'sys.exit({exit_status})\n')
+    selected['script_name'] = 'genetic_algorithm'
+    record = recovery.enroll(
+        registry,
+        selected,
+        RestartPolicy(enabled=False),
+        BootPolicy(policy='enabled'),
+        boot='boot-one',
+        ensure=lambda _choice: {'operational': True, 'backend': 'isolated'},
+    )
+    if attempts:
+        registry.update(record['run_id'], attempts=attempts)
+    assert recovery.run_record(registry, record['run_id'], replay=replay) == exit_status
+    finished = registry.read(record['run_id'])
+    assert finished['state'] == 'blocked'
+    assert finished['attempts'] == attempts - int(replay)
+    assert finished['exit_status'] == exit_status
+
+
+def test_ga_configuration_drift_is_not_reported_as_lock_failure(registry, tmp_path):
+    selected = context(
+        tmp_path,
+        code=(
+            'from utils.oom_supervisor import supervise\n'
+            'from utils.oom_policy import RestartPolicy\n'
+            'sys.exit(supervise([sys.executable, "-c", "pass"], os.getcwd(), '
+            'RestartPolicy(enabled=True), launch_allowed=lambda: False, script_name="genetic_algorithm"))\n'
+        ),
+    )
+    selected['script_name'] = 'genetic_algorithm'
+    record = recovery.enroll(
+        registry,
+        selected,
+        RestartPolicy(enabled=True),
+        BootPolicy(policy='enabled'),
+        boot='boot-one',
+        ensure=lambda _choice: {'operational': True, 'backend': 'isolated'},
+    )
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 79
+    finished = registry.read(record['run_id'])
+    assert finished['state'] == 'blocked'
+    assert finished['reason'] == 'GA configuration or script changed before launch'
+    assert finished['attempts'] == 0
+
+
 def test_recovered_child_keeps_exact_arguments_and_bounded_persistent_logs(registry, tmp_path):
     output = tmp_path / 'arguments.json'
     record = enroll(

@@ -527,7 +527,7 @@ def supervise(
                 raise _Cancelled
             if launch_allowed is not None and not launch_allowed():
                 report('launch_refused', reason='configuration_or_script_changed')
-                return 78
+                return 79 if script == 'genetic_algorithm' else 78
             marker.unlink(missing_ok=True)
             handoff_path.unlink(missing_ok=True)
             progress_path = Path(marker_directory.name) / f'native-progress-{attempts}.json'
@@ -622,6 +622,12 @@ def supervise(
                 if cancel_status:
                     report('cancelled', exit_status=cancel_status)
                 return cancel_status or 0
+            if script == 'genetic_algorithm' and status in {75, 78}:
+                refused_pid = child.pid
+                release_child()
+                reason = 'GA output lock is busy' if status == 75 else 'GA output lock is unavailable'
+                report('launch_refused', child_pid=refused_pid, exit_status=status, reason=reason)
+                return cancel_status or status
             marker_payload = marker.read_bytes() if marker.exists() else b''
             if script == 'stacking':
                 try:

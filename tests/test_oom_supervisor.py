@@ -289,6 +289,29 @@ def test_supervisor_stops_at_limit_without_repeating_unrelated_failures(tmp_path
     assert output.read_text() == 'run\n'
 
 
+@pytest.mark.parametrize('exit_status', [75, 78])
+def test_ga_lock_refusal_does_not_retry_or_report_oom(tmp_path, exit_status):
+    attempts = tmp_path / 'attempts.txt'
+    script = tmp_path / 'ga_fixture.py'
+    script.write_text(
+        'from pathlib import Path\n'
+        'import sys\n'
+        'with Path(sys.argv[1]).open("a") as stream: stream.write("started\\n")\n'
+        f'sys.exit({exit_status})\n'
+    )
+    events: list[dict[str, object]] = []
+    status = supervise(
+        [sys.executable, str(script), str(attempts)],
+        str(tmp_path),
+        RestartPolicy(max_restart_attempts=3, restart_delay_seconds=0),
+        script_name='genetic_algorithm',
+        notification_callback=events.append,
+    )
+    assert status == exit_status
+    assert attempts.read_text() == 'started\n'
+    assert [(event['event'], event['attempt']) for event in events] == [('launch_refused', 0)]
+
+
 def test_supervisor_refuses_retry_after_config_drift(tmp_path):
     script = tmp_path / 'worker.py'
     script.write_text(

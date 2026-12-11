@@ -987,6 +987,25 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                     while time.monotonic() < deadline and not interrupted and not cancelled:
                         time.sleep(min(0.1, max(0, deadline - time.monotonic())))
                     continue
+                if record['context'].get('script_name') == 'genetic_algorithm' and status in {75, 78, 79}:
+                    reason = (
+                        'GA output lock admission refused'
+                        if status == 75
+                        else (
+                            'GA output lock unavailable'
+                            if status == 78
+                            else 'GA configuration or script changed before launch'
+                        )
+                    )
+                    registry.transition(
+                        run_id,
+                        state='blocked',
+                        reason=f'{reason}; inspect the output scope before retry' if status != 79 else reason,
+                        exit_status=status,
+                        attempts=max(0, record['attempts'] - int(replay)),
+                    )
+                    boot_notice(registry, run_id, 'blocked')
+                    return status
                 finished = registry.transition(
                     run_id,
                     state='completed' if status == 0 else 'failed',
