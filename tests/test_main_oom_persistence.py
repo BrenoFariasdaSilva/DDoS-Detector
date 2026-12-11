@@ -34,6 +34,9 @@ def test_main_preserves_prior_report_when_csv_export_fails(tmp_path, monkeypatch
 def test_main_reuses_only_matching_complete_model_results(tmp_path, monkeypatch):
     import main
 
+    notices = []
+    monkeypatch.setattr(main, "record_validated_recovery", lambda *args: notices.append(args))
+
     class ToyModel:
         def get_params(self, deep=True):
             return {'seed': 42}
@@ -68,6 +71,7 @@ def test_main_reuses_only_matching_complete_model_results(tmp_path, monkeypatch)
     _, recovered = main.train_and_evaluate_models(*args, use_cv=False)
     assert recovered == first
     assert len(calls) == 1
+    assert len(notices) == 1
 
     (tmp_path / 'Results' / '01-Toy-Extended_metrics.csv').write_text('corrupt')
     main.train_and_evaluate_models(*args, use_cv=False)
@@ -85,6 +89,7 @@ def test_main_reuses_only_matching_complete_model_results(tmp_path, monkeypatch)
     monkeypatch.setattr(main, 'MAIN_INPUT_IDENTITY', main._main_source_identity((str(source),)))
     main.train_and_evaluate_models(*args, use_cv=False)
     assert len(calls) == 5
+    assert len(notices) == 1  # Rejected/corrupted artifacts caused computation, not recovery acknowledgements.
 
 
 def test_main_image_export_preserves_previous_complete_image(tmp_path, monkeypatch):

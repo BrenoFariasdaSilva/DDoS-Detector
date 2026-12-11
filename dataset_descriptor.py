@@ -76,6 +76,8 @@ from utils.atomic_file import atomic_write
 from utils.oom_artifact import (
     bundle_completed_matches,
     file_sha256,
+    record_validated_recovery,
+    scientific_source_sha256,
     output_lock,
     publish_bundle_completion,
 )
@@ -4106,7 +4108,7 @@ def _descriptor_report_identity(config, input_files, output, low_memory):
     digest.update(json.dumps(config, sort_keys=True, default=str).encode("utf-8"))
     digest.update(str(output.resolve()).encode("utf-8"))
     digest.update(str(low_memory).encode("utf-8"))
-    digest.update(bytes.fromhex(file_sha256(Path(__file__).resolve())))
+    digest.update(bytes.fromhex(scientific_source_sha256(Path(__file__).resolve())))
     for filename in input_files:
         source = Path(filename).resolve()
         digest.update(str(source).encode("utf-8"))
@@ -4129,6 +4131,7 @@ def generate_dataset_report(
     with output_lock(report):
         identity = _descriptor_report_identity(cfg, files, report, low_memory)
         if int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0 and bundle_completed_matches(report, identity):
+            record_validated_recovery(str(report), "Validated complete dataset report bundle")
             print(f"[OOM RECOVERY] Reusing completed dataset report: {report}")
             return True
         artifacts: list[Path | None] = []

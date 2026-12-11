@@ -290,6 +290,9 @@ def test_rfe_explicit_existing_model_is_snapshotted_for_retry(tmp_path, monkeypa
 @pytest.mark.parametrize("boot_recovery", [False, True])
 def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path, monkeypatch, boot_recovery):
     import rfe
+
+    notices = []
+    monkeypatch.setattr(rfe, "record_validated_recovery", lambda *args: notices.append(args))
     from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
     from utils.oom_supervisor import SUPERVISED_ENV
 
@@ -338,6 +341,8 @@ def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path
     monkeypatch.setattr(rfe, "run_rfe_selector", original_selector)
     rfe.run_rfe(str(source))
     assert report.is_file()
+    assert len(notices) == 1
+    assert "fold 1/2" in notices[0][1]
     assert len(pd.read_csv(report)) == 1
     if boot_recovery:
         monkeypatch.setattr(rfe.psutil, "Process", lambda *_: SimpleNamespace(create_time=lambda: 1234567999.0))
@@ -346,6 +351,8 @@ def test_real_rfe_cv_retry_reuses_folds_and_model_without_duplicate_row(tmp_path
     monkeypatch.setattr(rfe, "export_final_model", lambda *args, **kwargs: pytest.fail("final model refitted"))
     rfe.run_rfe(str(source))
     assert len(pd.read_csv(report)) == 1
+    assert sum("fold" in progress for _, progress in notices) == 3
+    assert sum("final-model" in progress for _, progress in notices) == 1
 
 
 def test_rfe_boot_identity_preserves_input_and_legacy_owner_checks(tmp_path, monkeypatch):

@@ -34,6 +34,7 @@ from utils.oom_artifact import (
     completed_matches as completed_result_matches,
     completion_path,
     file_sha256,
+    record_validated_recovery,
     output_lock as result_output_lock,
     publish_completion,
 )
@@ -1580,6 +1581,7 @@ def _run_extra_trees_feature_selection_unlocked(config: dict, csv_path: str) -> 
         and int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, "0")) > 0
         and completed_result_matches(csv_output, identity)
     ):
+        record_validated_recovery(str(csv_output), "Validated completed Extra Trees selection")
         print(f"[OOM RECOVERY] Reusing completed Extra Trees result: {csv_output}")
         send_telegram_notice(TELEGRAM_BOT, f"Recovered completed Extra Trees result: {csv_output}")
         return csv_output

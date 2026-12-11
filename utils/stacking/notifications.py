@@ -3,6 +3,8 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from utils.oom_artifact import record_validated_recovery
+
 
 def build_telegram_combination_header(
     name,
@@ -124,6 +126,7 @@ def build_cached_telegram_result_messages(
         "[CACHE] Recovered saved result without fit, prediction, or metric recomputation |"
         f" {combination_header}\n{cached_msg}"
     )
+    record_validated_recovery(f"{feature_set_name}/{model_name}", combination_header)
     return cached_msg, telegram_msg  # Return identical console and Telegram representations
 
 

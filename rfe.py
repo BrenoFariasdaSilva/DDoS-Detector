@@ -70,6 +70,8 @@ from utils.oom_artifact import (
     completed_matches,
     completion_path,
     file_sha256,
+    record_validated_recovery,
+    scientific_source_sha256,
     output_lock,
     publish_bundle_completion,
     publish_completion,
@@ -158,7 +160,7 @@ def _rfe_recovery_identity(source, source_digest, n_select, step, estimator, ran
     payload = {
         "dataset": str(source),
         "dataset_sha256": source_digest,
-        "script_sha256": file_sha256(Path(__file__)),
+        "script_sha256": scientific_source_sha256(Path(__file__)),
         "config": CONFIG,
         "n_features_to_select": n_select,
         "step": step,
@@ -2139,6 +2141,7 @@ def get_final_model(csv_path, X_train, y_train, top_features, feature_columns):
             _rfe_assert_source_unchanged(csv_path, verify_bytes=True)
             recovered = _rfe_load_verified_model(csv_path, top_features)
             if recovered is not None:
+                record_validated_recovery(RFE_RECOVERY_IDENTITY, "Validated RFE final-model and scaler bundle")
                 print("[OOM RECOVERY] Reusing verified RFE final model")
                 return recovered
         loaded_hyperparams = None
@@ -2553,6 +2556,7 @@ def run_cv_fold_loop(
                 fold_supports.append(np.asarray(recovered["support"], dtype=int))
                 total_elapsed += recovered["metrics"][6]
                 total_feature_extraction += recovered["feature_time"]
+                record_validated_recovery(RFE_RECOVERY_IDENTITY, f"Validated RFE fold {fold_idx}/{n_splits}")
                 runtime_progress.emit_progress_record(
                     f"[OOM RECOVERY] Reusing completed RFE fold {fold_idx}/{n_splits}"
                 )

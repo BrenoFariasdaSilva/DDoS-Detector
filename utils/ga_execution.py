@@ -87,9 +87,13 @@ RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS = (
 )
 
 
-# Exact reviewed typing and OOM supervision edits preserve the existing scientific/cache identity.
+# Exact reviewed typing, OOM supervision and notification edits preserve scientific/cache identity.
 # Any further executable AST change falls outside this finite compatibility map.
 TYPING_SOURCE_SEMANTIC_DIGESTS = {
+    (
+        'genetic_algorithm.py',
+        '9d1d3220739c58bf0fd084c62f5a98c2ff17a3695654f34d49bd19b5040d468b',
+    ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
     (
         'genetic_algorithm.py',
         'e697877b7cf9bda1fbf15658bc1cb41aff11f1bb9c88f659be1872d1100e3578',

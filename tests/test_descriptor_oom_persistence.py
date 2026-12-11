@@ -70,6 +70,8 @@ def test_descriptor_propagates_allocation_failure_from_table_image(tmp_path, mon
 
 
 def test_descriptor_reuses_only_matching_complete_report_bundle(tmp_path, monkeypatch):
+    notices = []
+    monkeypatch.setattr(descriptor, "record_validated_recovery", lambda *args: notices.append(args))
     source = tmp_path / "input.csv"
     source.write_text("value\n1\n", encoding="utf-8")
     report = tmp_path / "Dataset_Description" / "_description.csv"
@@ -91,12 +93,15 @@ def test_descriptor_reuses_only_matching_complete_report_bundle(tmp_path, monkey
     monkeypatch.setenv(descriptor.AUTO_RESTART_ATTEMPT_ENV, "1")
     assert descriptor.generate_dataset_report(str(source))
     assert len(calls) == 1
+    assert len(notices) == 1
+    assert notices[0][0] == str(report)
     plot.write_bytes(b"corrupt")
     assert descriptor.generate_dataset_report(str(source))
     assert len(calls) == 2
     source.write_text("value\n2\n", encoding="utf-8")
     assert descriptor.generate_dataset_report(str(source))
     assert len(calls) == 3
+    assert len(notices) == 1
 
 
 def test_descriptor_reuses_real_report_and_summary_after_retry(tmp_path, monkeypatch):

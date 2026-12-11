@@ -92,6 +92,9 @@ def test_in_place_cleaning_keeps_source_when_interrupted(tmp_path, monkeypatch):
 def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
     import dataset_converter as converter
 
+    notices = []
+    monkeypatch.setattr(converter, "record_validated_recovery", lambda *args: notices.append(args))
+
     source = tmp_path / 'input.csv'
     source.write_text(' feature , Label \n 1 , 0 \n 2 , 1 \n')
     source_bytes = source.read_bytes()
@@ -124,12 +127,15 @@ def test_in_place_conversion_reuses_only_verified_target(tmp_path, monkeypatch):
     monkeypatch.setattr(converter, 'clean_file', lambda *args: pytest.fail('verified conversion repeated'))
     converter.process_single_input_file(1, params)
     assert target.read_bytes() == original
+    assert len(notices) == 1
+    assert notices[0][0] == str(target)
     assert not work_file.exists()
     target.write_text('partial')
     monkeypatch.setattr(converter, 'clean_file', original_clean)
     converter.process_dataset_file(1, 1, str(source), str(tmp_path), 'in-place', ['txt'], None)
     assert target.read_bytes() == original
     assert source.read_bytes() == source_bytes
+    assert len(notices) == 1  # Rebuilding the corrupted target is not restored progress.
 
 
 @pytest.mark.parametrize('in_place', [False, True])

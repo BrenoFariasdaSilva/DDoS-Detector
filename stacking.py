@@ -75,6 +75,7 @@ if __name__ == "__main__":
 
 
 from utils import notification_context
+from utils.oom_artifact import record_recovery_completion
 from utils import dataset_preprocessing as dataset_preprocessing  # noqa: F401 - shared runtime namespace dependency
 from utils import dataset_readers as dataset_readers  # noqa: F401 - legacy import
 from utils import label_detection as label_detection  # noqa: F401 - legacy import
@@ -11853,6 +11854,7 @@ def main(config=None):
             config=config, terminate=False
         )  # Wait for asynchronous explainability artifacts before final program reporting
         normal_completion = True  # Mark successful explainability finalization before final success reporting.
+        record_recovery_completion()
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
         print(

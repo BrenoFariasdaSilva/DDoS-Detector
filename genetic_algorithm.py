@@ -80,6 +80,7 @@ if __name__ == "__main__":
 
 
 from utils import notification_context
+from utils.oom_artifact import record_validated_recovery
 from utils import dataset_preprocessing
 from utils import dataset_readers
 from utils import file_discovery
@@ -2366,6 +2367,7 @@ def load_cached_run_if_any(
         if previous is not None:
             random.setstate(previous["random_state"])
             np.random.set_state(previous["numpy_state"])
+            record_validated_recovery(state_id, f"Completed GA run {run}; Python and NumPy RNG restored")
             print(f"[GA] Recovered completed run {run} ({state_id[:8]})", flush=True)
             return previous, state_id
     return None, state_id
@@ -3019,6 +3021,7 @@ def load_and_apply_generation_state(toolbox, population, output_dir, state_id, r
     random.setstate(payload["random_state"])
     np.random.set_state(payload["numpy_state"])
     start = payload["gen"] + 1
+    record_validated_recovery(state_id, f"GA generation {payload['gen']} for run {run}; RNG restored")
     print(f"[GA] Recovered generation {payload['gen']} for run {run}; next={start}", flush=True)
     return start, payload["history"]
 

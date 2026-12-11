@@ -4,6 +4,8 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from utils.oom_artifact import record_validated_recovery
+
 
 def load_and_restore_generator_state(g_checkpoint_path, device, G, opt_G, scaler, *, _runtime):
     """
@@ -259,6 +261,10 @@ def resume_from_checkpoint(
                         _runtime.torch.cuda.set_rng_state_all(
                             [state.cpu() for state in rng_state["cuda"]]
                         )  # Restore each participating device's random stream.
+                    record_validated_recovery(
+                        str(g_checkpoint_path),
+                        f"Paired training checkpoint epoch {start_epoch}, step {step}; optimizer and RNG restored",
+                    )
                     print(
                         f"{_runtime.BackgroundColors.GREEN}✓ Resuming training from epoch {start_epoch} (step"
                         f" {step}){_runtime.Style.RESET_ALL}"
