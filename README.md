@@ -694,6 +694,19 @@ Explicit CLI settings are retained and rejected as unsafe rather than silently r
 serialization identities remain strict; pre-enrollment interrupted PCA/RFE supervisor namespaces are not migrated.
 A native checkpoint with missing/incompatible integrity evidence is not certified as reusable progress.
 
+GA admits one coordinator per configured output directory through `ga_progress/ga-sweep.lock`.
+On Linux, the pinned `filelock` uses a kernel `flock`; an unlocked lock file may remain after a stop and is reused.
+A competing coordinator is refused with exit code 75 before GA preparation and scientific start notices.
+An unavailable lock or filesystem returns 78; inspect permissions and storage before retrying.
+Managed recovery treats exits 75 and 78 as admission refusals without spending OOM or boot retry attempts.
+The detached Make target only confirms that its outer process started; inspect its log and recovery status for admission.
+Do not remove or replace the lock file. For a managed run, inspect `make boot-recovery-status`, select its exact
+`run_id`, then use `make boot-recovery-cancel ARGS="--run-id RUN_ID --terminate"` if that run should stop.
+Wait until status shows the owner and its descendants released before relaunching with the same scientific options.
+For an unmanaged holder, inspect the exact lock with `stat`, `findmnt -T`, `lslocks`, `lsof --` or `fuser -v --`
+where available, and correlate its PID, parent, group, session and start time with `ps` before taking action.
+Missing process output alone does not prove release, and cross-host lock behavior depends on the filesystem.
+
 `SIGINT`/Ctrl-C records cancellation; use the management cancellation command for durable exclusion.
 An ambiguous `SIGTERM` (including exit 143), owner disappearance or controller stop preserves interruption and
 requires a later boot for replay. An observed child `SIGKILL` without a native OOM handoff is a failed run; a missing
