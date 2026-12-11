@@ -9,7 +9,10 @@ import json
 from pathlib import Path
 import pickle
 import random
+import select
+import signal
 import sqlite3
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -32,6 +35,90 @@ from utils.ga_execution import (
     run_state_id,
     semantic_sources,
 )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a POSIX file lock and process signal")
+@pytest.mark.parametrize("stop", ["orderly", "killed"])
+def test_sweep_admission_refuses_live_owner_before_start_and_reuses_lock_path(tmp_path, stop):
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path / "results")
+    state = tmp_path / "results" / config["genetic_algorithm"]["progress"]["state_dir_name"]
+    state.mkdir(parents=True)
+    lock_path = state / "ga-sweep.lock"
+    source = (
+        "from filelock import FileLock\n"
+        "import sys\n"
+        "with FileLock(sys.argv[1], timeout=0):\n"
+        "    print('READY', flush=True)\n"
+        "    sys.stdin.readline()\n"
+    )
+    holder = subprocess.Popen(
+        [sys.executable, "-c", source, str(lock_path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    stdin, stdout, stderr = holder.stdin, holder.stdout, holder.stderr
+    assert stdin is not None and stdout is not None and stderr is not None
+    try:
+        assert select.select([stdout], [], [], 10)[0], stderr.read() if holder.poll() is not None else ""
+        assert stdout.readline().strip() == "READY"
+        inode = lock_path.stat().st_ino
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(ga, "CONFIG", config))
+            stack.enter_context(
+                patch.object(ga, "initialize_run_ga_config", return_value=str(tmp_path / "dataset.csv"))
+            )
+            stack.enter_context(
+                patch.object(ga, "extract_ga_run_parameters", return_value=(2, 2, 2, 0.5, 0.01, 1, False, "dataset"))
+            )
+            start = stack.enter_context(patch.object(ga, "log_ga_run_start"))
+            with pytest.raises(ga.SweepLockBusy, match="already owned or draining"):
+                ga.run_genetic_algorithm(config=config, csv_path=str(tmp_path / "dataset.csv"))
+            start.assert_not_called()
+            sweep_start = stack.enter_context(patch.object(ga, "log_sweep_start"))
+            with pytest.raises(ga.SweepLockBusy, match="already owned or draining"):
+                ga.run_population_sweep("dataset", str(tmp_path / "dataset.csv"))
+            sweep_start.assert_not_called()
+            assert lock_path.stat().st_ino == inode
+            independent = config["genetic_algorithm"]["export"]["results_dir"]
+            config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path / "other-results")
+            other_lock = ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+            other_lock.release()
+            config["genetic_algorithm"]["export"]["results_dir"] = independent
+        if stop == "orderly":
+            stdin.write("stop\n")
+            stdin.flush()
+            assert holder.wait(timeout=10) == 0
+        else:
+            holder.kill()
+            assert holder.wait(timeout=10) == -signal.SIGKILL
+        with patch.object(ga, "CONFIG", config):
+            lock = ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
+            try:
+                assert lock_path.stat().st_ino == inode
+            finally:
+                lock.release()
+    finally:
+        if holder.poll() is None:
+            holder.send_signal(signal.SIGKILL)
+            holder.wait(timeout=10)
+        stdin.close()
+        stdout.close()
+        stderr.close()
+
+
+def test_sweep_admission_reports_lock_backend_failure(tmp_path):
+    import genetic_algorithm as ga
+
+    config = ga.get_default_config()
+    config["genetic_algorithm"]["export"]["results_dir"] = str(tmp_path)
+    with patch.object(ga, "CONFIG", config), patch("filelock.FileLock", side_effect=OSError("lock unavailable")):
+        with pytest.raises(ga.SweepLockUnavailable, match="cannot safely acquire output lock"):
+            ga.acquire_sweep_lock(str(tmp_path / "dataset.csv"))
 
 
 def test_semantic_identity_and_verified_legacy_archive():

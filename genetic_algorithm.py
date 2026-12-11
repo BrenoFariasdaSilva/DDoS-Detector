@@ -8938,6 +8938,39 @@ def generate_sweep_visualization_artifacts(
         raise  # Re-raise to preserve original failure semantics
 
 
+class SweepLockError(Exception):
+    """The selected GA output scope could not be admitted safely."""
+
+
+class SweepLockBusy(SweepLockError):
+    """Another coordinator still owns the selected GA output scope."""
+
+
+class SweepLockUnavailable(SweepLockError):
+    """The configured filesystem or lock backend cannot provide exclusion."""
+
+
+def acquire_sweep_lock(csv_path, sweep_lock=None):
+    from filelock import FileLock, Timeout
+
+    state_dir = Path(resolve_ga_output_dir(csv_path)) / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"]
+    lock_path = state_dir / "ga-sweep.lock"
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        sweep_lock = sweep_lock or FileLock(str(lock_path), timeout=0)
+        sweep_lock.acquire()
+    except Timeout as error:
+        raise SweepLockBusy(
+            f"GA output is already owned or draining: {state_dir.parent}; lock: {lock_path}. "
+            "Inspect the active run with `make boot-recovery-status`, cancel a verified managed run "
+            "with `make boot-recovery-cancel ARGS='--run-id ID --terminate'`, then retry after release. "
+            "For an unmanaged holder, verify its process and lock ownership before stopping it."
+        ) from error
+    except (OSError, NotImplementedError) as error:
+        raise SweepLockUnavailable(f"GA cannot safely acquire output lock {lock_path}: {error}") from error
+    return sweep_lock
+
+
 def run_population_sweep(
     dataset_name,
     csv_path,
@@ -8948,6 +8981,7 @@ def run_population_sweep(
     mutpb=0.01,
     runs=None,
     progress_bar=None,
+    sweep_lock=None,
 ):
     """
     Executes a genetic algorithm (GA) for feature selection across multiple population sizes and runs.
@@ -8971,6 +9005,9 @@ def run_population_sweep(
     :param progress_bar: Optional tqdm progress bar instance to update with progress.
     :return: Dictionary mapping population sizes to their results including runs and divergence.
     """
+
+    state_dir = Path(resolve_ga_output_dir(csv_path)) / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"]
+    sweep_lock = acquire_sweep_lock(csv_path, sweep_lock)
 
     try:
         runs = log_sweep_start(
@@ -8998,14 +9035,10 @@ def run_population_sweep(
         GA_FITNESS_ID, GA_RUN_ID = ga_sweep_identity(data, csv_path)
         GA_RUN_ID = identity(GA_RUN_ID, min_pop, max_pop, runs, n_generations, cxpb, mutpb)
         GA_CV_SPLITS = None
-        state_dir = Path(resolve_ga_output_dir(csv_path)) / CONFIG["genetic_algorithm"]["progress"]["state_dir_name"]
-        state_dir.mkdir(parents=True, exist_ok=True)
         start_run_time = time.perf_counter()
         # Use an exclusive sweep lock: prevent concurrent coordinators overwriting the same checkpoints.
-        from filelock import FileLock
-
         try:
-            with FileLock(str(state_dir / "ga-sweep.lock"), timeout=0):
+            with sweep_lock:
                 migration, old_software, migration_kind = ga_recovery_source()
                 if migration_kind == "raw-v3":
                     old_fitness, old_run_base = ga_sweep_identity(data, csv_path, old_software)
@@ -9146,6 +9179,8 @@ def run_population_sweep(
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
+    finally:
+        sweep_lock.release()
 
 
 def to_seconds(obj):
@@ -9507,12 +9542,16 @@ def run_genetic_algorithm(config=None, csv_path=None):
     :return: Dictionary with sweep results
     """
 
+    sweep_lock = None
     try:
         csv_path = initialize_run_ga_config(config, csv_path)  # Resolve CONFIG, CPU_PROCESSES, and csv_path defaults
 
         n_generations, min_pop, max_pop, cxpb, mutpb, runs, skip_train, dataset_name = extract_ga_run_parameters(
             csv_path
         )  # Read all GA run parameters from CONFIG
+
+        if not skip_train:
+            sweep_lock = acquire_sweep_lock(csv_path)
 
         start_time = log_ga_run_start(
             dataset_name
@@ -9535,6 +9574,7 @@ def run_genetic_algorithm(config=None, csv_path=None):
             mutpb=mutpb,
             runs=runs,
             progress_bar=None,
+            sweep_lock=sweep_lock,
         )  # Execute population sweep across configured population size range and run count
 
         finalize_ga_run(
@@ -9542,10 +9582,15 @@ def run_genetic_algorithm(config=None, csv_path=None):
         )  # Print timing, log verbose results, send completion notification, register sound callback
 
         return sweep_results  # Return sweep results
+    except SweepLockError:
+        raise
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
+    finally:
+        if sweep_lock is not None:
+            sweep_lock.release()
 
 
 def main():
@@ -9590,6 +9635,8 @@ def main():
             csv_path = "./Datasets/CICDDoS2019/01-12/DrDoS_DNS.csv"  # Default CSV path
 
         run_genetic_algorithm(config=CONFIG, csv_path=csv_path)  # Run genetic algorithm with configuration
+    except SweepLockError:
+        raise
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
@@ -9605,6 +9652,9 @@ if __name__ == "__main__":
 
     try:  # Protect main execution to ensure errors are reported and notified
         main()  # Call the main function
+    except SweepLockError as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(75 if isinstance(error, SweepLockBusy) else 78) from None
     except KeyboardInterrupt:  # User-initiated interrupt
         try:  # Attempt friendly shutdown notification on interrupt
             print("Execution interrupted by user (KeyboardInterrupt)")  # Inform terminal about user interrupt

@@ -90,6 +90,11 @@ RAW_V3_COMPATIBLE_SEMANTIC_DIGESTS = (
 # Exact reviewed typing, OOM supervision and notification edits preserve scientific/cache identity.
 # Any further executable AST change falls outside this finite compatibility map.
 TYPING_SOURCE_SEMANTIC_DIGESTS = {
+    # GA admission now acquires the same sweep lock before preparation; evaluation and persisted state are unchanged.
+    (
+        'genetic_algorithm.py',
+        '73ec00f497335f4e949e06fdc5ccb52e791ca5ccd827def26f4e524bb1dd96a7',
+    ): 'd9a341126b931283f62a2c2be1dc48a42f6b8abba3f8fd004960c827308cb952',
     (
         'genetic_algorithm.py',
         '97047b4ab485ab13c441d8db6535344fb7bb08f8ba20551ec2b8cb14d8d0beb8',
