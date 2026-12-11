@@ -68,7 +68,14 @@ from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
 from utils.atomic_file import atomic_write, cleanup_staged
-from utils.oom_artifact import completed_matches, file_sha256, output_lock, publish_completion
+from utils.oom_artifact import (
+    completed_matches,
+    file_sha256,
+    output_lock,
+    publish_completion,
+    record_validated_recovery,
+    scientific_source_sha256,
+)
 from utils.oom_policy import add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV, capture_oom_baseline, oom_kill_delta
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion, is_memory_exhaustion
@@ -166,7 +173,7 @@ def _pca_recovery_identity(
     payload = {
         "dataset": str(source),
         "dataset_sha256": dataset_sha256 if dataset_sha256 is not None else file_sha256(source),
-        "script_sha256": file_sha256(Path(__file__)),
+        "script_sha256": scientific_source_sha256(Path(__file__)),
         "config": globals().get("cfg"),
         "n_components": n_components,
         "parallel": parallel,
@@ -215,6 +222,7 @@ def _pca_load_checkpoint(n_components):
                 result = pickle.load(stream)
             if not isinstance(result, dict) or result.get("n_components") != n_components:
                 return None
+            record_validated_recovery(str(checkpoint), f"Validated PCA component {n_components}")
             return result
         except (OSError, ValueError, pickle.UnpicklingError, EOFError):
             return None

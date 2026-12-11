@@ -5,8 +5,18 @@ on:
     paths:
       - 'utils/boot_*.py'
       - 'utils/oom_*.py'
+      - 'utils/telegram_queue.py'
+      - 'utils/notification_context.py'
+      - 'utils/execution_identity.py'
+      - 'utils/stacking/notifications.py'
+      - 'utils/stacking/runtime_recovery.py'
+      - 'utils/hpo_progress.py'
+      - 'utils/wgangp_checkpoints.py'
+      - 'utils/ga_execution.py'
       - 'tests/test_boot_*.py'
       - 'tests/test_oom_*.py'
+      - 'tests/test_recovery_*.py'
+      - 'tests/test_stacking_oom_decision.py'
       - '*.py'
       - 'Makefile'
       - 'requirements*.txt'
@@ -16,8 +26,18 @@ on:
     paths:
       - 'utils/boot_*.py'
       - 'utils/oom_*.py'
+      - 'utils/telegram_queue.py'
+      - 'utils/notification_context.py'
+      - 'utils/execution_identity.py'
+      - 'utils/stacking/notifications.py'
+      - 'utils/stacking/runtime_recovery.py'
+      - 'utils/hpo_progress.py'
+      - 'utils/wgangp_checkpoints.py'
+      - 'utils/ga_execution.py'
       - 'tests/test_boot_*.py'
       - 'tests/test_oom_*.py'
+      - 'tests/test_recovery_*.py'
+      - 'tests/test_stacking_oom_decision.py'
       - '*.py'
       - 'Makefile'
       - 'requirements*.txt'
@@ -41,16 +61,22 @@ jobs:
           python -m pip install -c requirements.txt -c requirements-dev.txt
           pytest PyYAML python-dotenv ruff numpy pandas scikit-learn scipy joblib threadpoolctl
           psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow matplotlib seaborn filelock
+          liac-arff lightgbm shap lime xgboost fastparquet setproctitle scapy==2.7.0
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py
-          tests/test_boot_*.py tests/test_oom_*.py
+          tests/test_boot_*.py tests/test_oom_*.py tests/test_recovery_*.py
       - name: Exercise Linux lifecycle without provisioning account services
         run: >-
           python -m pytest -ra -W error tests/test_boot_policy.py tests/test_boot_recovery.py
           tests/test_boot_context.py tests/test_boot_backend.py tests/test_boot_oom_integration.py
           tests/test_oom_policy.py tests/test_oom_supervisor.py tests/test_oom_restart.py tests/test_oom_notifications.py
           tests/test_pca_oom_persistence.py tests/test_rfe_oom_persistence.py
+          tests/test_recovery_notifications.py tests/test_recovery_notification_queue.py
+          tests/test_recovery_native_progress.py tests/test_recovery_source_compatibility.py
+          tests/test_stacking_oom_decision.py tests/test_main_oom_persistence.py
+          tests/test_converter_oom_atomicity.py tests/test_descriptor_oom_persistence.py
+          tests/test_extratrees_oom_recovery.py
       - name: Run isolated management diagnostic
         run: python -W error -m utils.boot_recovery test
       - name: Verify generated user unit syntax without installing it

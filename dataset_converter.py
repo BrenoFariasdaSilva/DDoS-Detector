@@ -91,7 +91,13 @@ from pathlib import Path  # For handling file paths
 from utils.conversion_integrity import inspect_source
 from utils.conversion_metadata import observed_conversion  # Record conversion metadata without changing output data.
 from utils.atomic_file import atomic_write
-from utils.oom_artifact import completed_matches, file_sha256, output_lock
+from utils.oom_artifact import (
+    completed_matches,
+    file_sha256,
+    output_lock,
+    record_validated_recovery,
+    scientific_source_sha256,
+)
 from utils.oom_policy import add_oom_recovery_arguments
 from utils.oom_restart import AUTO_RESTART_ATTEMPT_ENV
 from utils.oom_supervisor import SUPERVISED_ENV, exit_if_memory_exhaustion
@@ -2104,6 +2110,8 @@ def process_dataset_file(
             )  # Compute full target path for candidate output format using normalized dest_dir
             if conversion_needed(target_path, source_identity):
                 needed_targets.append(fmt)  # Append format when output file does not exist and conversion is required
+            elif source_identity is not None:
+                record_validated_recovery(target_path, f"Validated completed {fmt} conversion")
 
         if not needed_targets:  # Verify whether any conversion is required after existence verifies
             return  # Return early when the file is already standardized and no conversions are necessary
@@ -2471,6 +2479,8 @@ def process_single_input_file(idx: int, params: dict) -> None:
             )  # Build expected target path for each candidate format using normalized dest_dir
             if conversion_needed(target_path, source_identity):
                 needed_targets.append(fmt)  # Add format to needed_targets when output file does not exist
+            elif source_identity is not None:
+                record_validated_recovery(target_path, f"Validated completed {fmt} conversion")
 
         if not needed_targets:  # Verify whether any output formats actually need to be generated
             return  # Return early when file is already standardized and no conversion is required
@@ -2618,7 +2628,7 @@ def conversion_source_identity(input_path: str) -> str | None:
     payload = {
         "source": str(source),
         "source_sha256": file_sha256(source),
-        "script_sha256": file_sha256(Path(__file__).resolve()),
+        "script_sha256": scientific_source_sha256(Path(__file__).resolve()),
         "config": DEFAULTS,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()

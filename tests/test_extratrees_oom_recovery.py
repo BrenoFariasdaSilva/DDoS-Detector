@@ -27,8 +27,11 @@ def test_completed_result_reuse_requires_matching_sources_and_artifact(tmp_path)
     with (
         patch.dict(os.environ, {extratrees.SUPERVISED_ENV: '1', extratrees.AUTO_RESTART_ATTEMPT_ENV: '1'}),
         patch.object(extratrees, 'load_dataset', side_effect=AssertionError('completed work repeated')),
+        patch.object(extratrees, 'record_validated_recovery') as acknowledgement,
     ):
         assert extratrees.run_extra_trees_feature_selection(config, str(source)) == result_path
+    acknowledgement.assert_called_once()
+    assert acknowledgement.call_args.args[0] == str(result_path)
     assert not extratrees.completed_result_matches(
         result_path, extratrees.recovery_identity({**config, 'seed': 2}, str(source))
     )

@@ -132,9 +132,13 @@ def maybe_supervise(
             )
             raise SystemExit(2)
     from utils.boot_recovery import child_handshake, maybe_boot_launch
+    from utils.oom_notifications import notify_entry_started, prepare_launch_notifications
 
     child_handshake()
-    if os.environ.get(SUPERVISED_ENV) == '1' or any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
+    if any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
+        return
+    if os.environ.get(SUPERVISED_ENV) == '1':
+        notify_entry_started()
         return
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--config')
@@ -176,18 +180,23 @@ def maybe_supervise(
 
     if config_path.is_file() and config_path.suffix.lower() not in {'.yaml', '.yml'}:
         policy = resolve_restart_policy({}, script_name, cli)
+        prepare_launch_notifications({}, script_name, cli=cli)
         maybe_boot_launch(script_path, script_name, config_path, {}, cli, policy)
+        notify_entry_started()
         print('[OOM RECOVERY] Unsupported config format; running without supervision', file=sys.stderr)
         return
     config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
     if not isinstance(config, dict):
         raise ValueError('OOM configuration must be a mapping')
     policy = resolve_restart_policy(config, script_name, cli)
+    prepare_launch_notifications(config, script_name, cli=cli)
     maybe_boot_launch(script_path, script_name, config_path, config, cli, policy)
     if not policy.enabled or (recovery_allowed is not None and not recovery_allowed(config, sys.argv[1:])):
+        notify_entry_started()
         return
     if os.name == 'nt':
         print('[OOM RECOVERY] Primary-process supervision requires POSIX; running directly', file=sys.stderr)
+        notify_entry_started()
         return
     context = capture_execution_context(script_path)
     if not context.get('ok'):
@@ -277,7 +286,7 @@ def supervise(
     policy: RestartPolicy,
     launch_allowed: Callable[[], bool] | None = None,
     script_name: str | None = None,
-    notification_callback: Callable[[dict[str, object]], None] | None = None,
+    notification_callback: Callable[[dict[str, object]], object] | None = None,
 ) -> int:
     """Run one lightweight supervisor with bounded retries and exact argv replay."""
     if not argv or not os.path.isdir(cwd):
@@ -288,7 +297,15 @@ def supervise(
         raise RuntimeError('primary-process supervision requires POSIX process-group cleanup')
     from utils.boot_recovery import REPLAY_ENV, RUN_ENV, child_descriptors, persist_oom_attempt
 
-    execution_id = os.environ.get(RUN_ENV) or uuid.uuid4().hex
+    from utils.oom_notifications import (
+        CONTEXT_ENV,
+        PROGRESS_ENV,
+        START_REASON_ENV,
+        prepare_attempt,
+        read_native_progress,
+    )
+
+    execution_id = os.environ.get(EXECUTION_ID_ENV) or os.environ.get(RUN_ENV) or uuid.uuid4().hex
     attempts = int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, '0')) if RUN_ENV in os.environ else 0
     child: subprocess.Popen | None = None
     cancel_status = 0
@@ -298,6 +315,10 @@ def supervise(
     previous_sigterm = signal.getsignal(signal.SIGTERM)
     previous_sigint = signal.getsignal(signal.SIGINT)
     script = script_name or Path(argv[1] if len(argv) > 1 else argv[0]).stem
+    first_launch = True
+    previous_pid: int | None = None
+    original_notice_context = os.environ.get(CONTEXT_ENV)
+    original_start_reason = os.environ.get(START_REASON_ENV)
 
     def report(event: str, **fields: object) -> None:
         payload = {
@@ -306,10 +327,12 @@ def supervise(
             'execution_id': execution_id,
             'attempt': attempts,
             'max_attempts': policy.max_restart_attempts,
+            **({'previous_pid': previous_pid} if previous_pid is not None else {}),
             **fields,
         }
         print('[OOM RECOVERY] ' + json.dumps(payload, sort_keys=True, default=str), file=sys.stderr, flush=True)
-        if notification_callback is not None:
+        owner_completes = event in {'completed', 'recovered'} and RUN_ENV in os.environ
+        if notification_callback is not None and event not in {'started', 'restart_started'} and not owner_completes:
             try:
                 notification_callback(payload)
             except _Cancelled:
@@ -343,12 +366,25 @@ def supervise(
                 report('launch_refused', reason='configuration_or_script_changed')
                 return 78
             marker.unlink(missing_ok=True)
+            progress_path = Path(marker_directory.name) / f'native-progress-{attempts}.json'
+            try:
+                progress_path.unlink(missing_ok=True)
+            except OSError:
+                print('[OOM RECOVERY] Notification progress unavailable', file=sys.stderr, flush=True)
             baseline = capture_oom_baseline()
+            reason = (
+                os.environ.get(START_REASON_ENV, 'boot' if os.environ.get(REPLAY_ENV) == '1' else 'normal')
+                if first_launch
+                else 'oom'
+            )
+            if not (first_launch and reason == 'boot'):
+                prepare_attempt(reason, attempts, policy.max_restart_attempts, previous_pid=previous_pid)
             env = os.environ.copy()
             env[SUPERVISED_ENV] = '1'
             env[EXECUTION_ID_ENV] = execution_id
             env[AUTO_RESTART_ATTEMPT_ENV] = str(max(attempts, int(os.environ.get(REPLAY_ENV) == '1')))
             env[OOM_MARKER_ENV] = str(marker)
+            env[PROGRESS_ENV] = str(progress_path)
             child = None  # Defer cancellation until a just-launched process has a handle.
             critical = True
             try:
@@ -360,7 +396,8 @@ def supervise(
                 raise
             finally:
                 critical = False
-            report('started' if attempts == 0 else 'restart_started', child_pid=child.pid)
+            report('started' if attempts == 0 else 'restart_started', child_pid=child.pid, entry_ack=False)
+            first_launch = False
             if cancel_status:
                 raise _Cancelled
             status = child.wait()
@@ -370,7 +407,11 @@ def supervise(
                 if cancel_status:
                     report('cancelled', exit_status=cancel_status)
                     return cancel_status
-                report('completed' if attempts == 0 else 'recovered', child_pid=completed_pid)
+                report(
+                    'completed' if attempts == 0 else 'recovered',
+                    child_pid=completed_pid,
+                    **read_native_progress(progress_path),
+                )
                 if cancel_status:
                     report('cancelled', exit_status=cancel_status)
                 return cancel_status or 0
@@ -379,6 +420,7 @@ def supervise(
             confirmed = memory_oom or bool(cgroup_evidence.get('confirmed'))
             evidence = 'typed_allocation_failure' if memory_oom else 'cgroup_oom_kill' if confirmed else 'none'
             failed_pid = child.pid
+            previous_pid = failed_pid
             release_child()  # Release workers before network-backed notification delivery.
             if cancel_status:
                 report('cancelled', exit_status=cancel_status)
@@ -422,4 +464,9 @@ def supervise(
                 print('[OOM RECOVERY] Telegram notification cleanup failed', file=sys.stderr, flush=True)
         signal.signal(signal.SIGTERM, previous_sigterm)
         signal.signal(signal.SIGINT, previous_sigint)
+        for key, value in ((CONTEXT_ENV, original_notice_context), (START_REASON_ENV, original_start_reason)):
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
         marker_directory.cleanup()

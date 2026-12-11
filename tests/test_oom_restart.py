@@ -7,6 +7,8 @@ import sys
 import time
 from unittest.mock import Mock, patch
 
+import pytest
+
 from utils import oom_restart
 from utils.stacking import oom_recovery
 
@@ -117,6 +119,44 @@ def test_detached_waiter_replays_literal_arguments_after_parent_exit(tmp_path):
         time.sleep(0.05)
     assert marker.read_text() == 'resumed'
     assert not (tmp_path / 'wrong-file').exists()
+
+
+def test_detached_restart_preserves_logical_id_and_describes_actual_attempt(tmp_path, monkeypatch):
+    from utils import boot_recovery, oom_notifications
+
+    monkeypatch.setenv('DDOS_DETECTOR_OOM_EXECUTION_ID', 'original-A7')
+    monkeypatch.setenv(
+        oom_notifications.CONTEXT_ENV, json.dumps({'execution_id': 'original-A7', 'future': 'preserved'})
+    )
+    monkeypatch.setattr(boot_recovery, 'schedule_owned_restart', lambda *_: None)
+    with (
+        patch.object(oom_restart.subprocess, 'Popen', return_value=Mock(pid=123)) as launch,
+        patch.object(oom_restart.Thread, 'start'),
+    ):
+        oom_restart.schedule_detached_restart([sys.executable, 'stacking.py'], str(tmp_path), 2)
+    env = launch.call_args.kwargs['env']
+    context = json.loads(env[oom_notifications.CONTEXT_ENV])
+    assert env['DDOS_DETECTOR_OOM_EXECUTION_ID'] == context['execution_id'] == 'original-A7'
+    assert env[oom_notifications.START_REASON_ENV] == 'oom'
+    assert context['attempt'] == context['oom_attempt'] == 2
+    assert context['previous_pid'] == oom_restart.os.getpid()
+    assert context['future'] == 'preserved'
+    assert json.loads(oom_restart.os.environ[oom_notifications.CONTEXT_ENV])['future'] == 'preserved'
+    assert 'oom_attempt' not in json.loads(oom_restart.os.environ[oom_notifications.CONTEXT_ENV])
+
+
+def test_detached_exec_failure_is_reported_without_claiming_restart(tmp_path, monkeypatch):
+    from utils import oom_notifications
+
+    payload = {'argv': ['/missing/python', 'stacking.py'], 'parent_pid': 1, 'delay_seconds': 0}
+    monkeypatch.setenv(oom_restart.RESTART_PAYLOAD_ENV, json.dumps(payload))
+    monkeypatch.setattr(oom_restart.os, 'getppid', lambda: 2)
+    monkeypatch.setattr(oom_restart.os, 'execvpe', Mock(side_effect=OSError('executable missing')))
+    notice = Mock()
+    monkeypatch.setattr(oom_notifications, 'emit_recovery_event', notice)
+    with pytest.raises(OSError, match='executable missing'):
+        oom_restart._run_waiter()
+    assert notice.call_args.args == ('restart_failed',)
 
 
 def test_argv_transform_preserves_non_skip_arguments():

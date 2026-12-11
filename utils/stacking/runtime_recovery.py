@@ -6,9 +6,21 @@ mutable process state, and tests retain their existing semantics.
 """
 
 from collections.abc import Callable
+import os
+import sys
 from typing import Any, List, Optional, Protocol
 
 from utils.telegram_control import SkipCommand
+
+
+def _recovery_notice(kind: str, **fields: Any) -> None:
+    """Keep recovery-event transport failures outside scientific control flow."""
+    try:
+        from utils.oom_notifications import emit_recovery_event
+
+        emit_recovery_event(kind, **fields)
+    except Exception:
+        print('[OOM RECOVERY] Telegram notification failed', file=sys.stderr, flush=True)
 
 
 class RuntimeRecoveryRuntime(Protocol):
@@ -450,6 +462,17 @@ def schedule_oom_restart_if_needed(
         "command_source": "unavailable",
         "restart_attempt": "unavailable",
     }  # Start complete decision payload.
+    try:
+        current_attempt = int(_runtime.os.environ.get(_runtime.AUTO_RESTART_ATTEMPT_ENV, '0'))
+    except (TypeError, ValueError):
+        current_attempt = None
+    notice_fields = {
+        'script': 'stacking',
+        'attempt': current_attempt,
+        'max_attempts': policy.max_restart_attempts if policy is not None else None,
+        'previous_pid': failure.get('child_pid') or failure.get('pid'),
+    }
+    scheduled_delay: float | None = None
     exitcode = failure.get("exitcode")  # Read exact process exit code.
     signal_name = failure.get("signal_name")  # Read resolved signal name.
     if policy_error:
@@ -471,6 +494,12 @@ def schedule_oom_restart_if_needed(
         if not oom_delta.get("confirmed"):  # Reject stale or absent OOM evidence.
             decision["restart_reason"] = "no fresh cgroup oom_kill delta"  # Store no-restart reason.
         else:  # Continue only after fresh OOM evidence.
+            _recovery_notice(
+                'confirmed_oom',
+                **notice_fields,
+                evidence='cgroup_oom_kill',
+                reason='confirmed cgroup OOM interruption of a persistent Stacking worker',
+            )
             rule_result = _runtime.build_exact_oom_skip_rule(
                 task,
                 _runtime.SKIP_RULE_FEATURE_ALIASES,
@@ -541,9 +570,18 @@ def schedule_oom_restart_if_needed(
                             if attempt is None:
                                 decision["restart_reason"] = "maximum OOM restart attempts exhausted"
                             else:
-                                scheduled = _runtime.schedule_detached_restart(
-                                    list(transform["updated_argv"]), restart_cwd, attempt, policy.delay_for(attempt)
-                                )  # Launch detached waiter.
+                                scheduled_delay = policy.delay_for(attempt)
+                                try:
+                                    scheduled = _runtime.schedule_detached_restart(
+                                        list(transform["updated_argv"]), restart_cwd, attempt, scheduled_delay
+                                    )  # Launch detached waiter.
+                                except Exception:
+                                    _recovery_notice(
+                                        'restart_failed',
+                                        **notice_fields,
+                                        reason='OOM restart could not be scheduled',
+                                    )
+                                    raise
                                 _runtime.OOM_RESTART_SCHEDULED = (
                                     True  # Prevent duplicate scheduling by this coordinator.
                                 )
@@ -557,6 +595,19 @@ def schedule_oom_restart_if_needed(
         else decision["previous_skip_count"]
     )  # Fill updated count for no-restart paths.
     failure_context["oom_restart"] = decision  # Attach decision to Telegram failure context.
+    if decision['confirmed_oom'] == 'Yes':
+        if decision['restart_scheduled'] == 'Yes':
+            _recovery_notice(
+                'restart_scheduled',
+                **notice_fields,
+                next_attempt=decision['restart_attempt'],
+                delay_seconds=scheduled_delay,
+                reason='confirmed OOM; exact skip-rule restart scheduled',
+            )
+        elif decision['restart_reason'] == 'maximum OOM restart attempts exhausted':
+            _recovery_notice('retry_exhausted', **notice_fields, reason=decision['restart_reason'])
+        else:
+            _recovery_notice('launch_refused', **notice_fields, reason=decision['restart_reason'])
     log_labels = {
         "confirmed_oom": "Confirmed OOM",
         "generated_skip_rule": "Generated exact skip rule",
@@ -627,6 +678,19 @@ def report_stacking_execution_failure(
             )  # Mark this exact exception as already reported.
         except Exception:  # Preserve failure propagation when attribute assignment is unavailable.
             pass  # Continue with process-local set de-duplication.
+    try:
+        from utils.oom_notifications import START_REASON_ENV
+
+        oom_decision = context.get('oom_restart', {})
+        explained_oom = isinstance(oom_decision, dict) and oom_decision.get('confirmed_oom') == 'Yes'
+        if (
+            os.environ.get(START_REASON_ENV) in {'oom', 'boot'}
+            and not getattr(_runtime, 'OOM_RESTART_SCHEDULED', False)
+            and not explained_oom
+        ):
+            _recovery_notice('unrecoverable_failure', script='stacking', reason='recovered Stacking execution failed')
+    except Exception:
+        print('[OOM RECOVERY] Telegram notification failed', file=sys.stderr, flush=True)
     try:  # Isolate Telegram transport from the original stacking failure.
         _runtime.send_telegram_message(
             _runtime.TELEGRAM_BOT, _runtime.build_stacking_failure_notification(category, exception, context)

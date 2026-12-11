@@ -27,6 +27,57 @@ def file_sha256(path: Path) -> str:
         return sha256_stream(stream)
 
 
+# Only exact reviewed notification-only source revisions retain their previous identity.
+_SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
+    (
+        'dataset_converter.py',
+        '68418646cbd8bafc6e6a1ab33a47203b1108c07a345e91008b9c8c24949f4ac4',
+    ): '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
+    (
+        'dataset_descriptor.py',
+        '06ba2e4be344148a96dde9da57473abfd4b612b478202544c3670c318edc29c3',
+    ): 'f380d26e6b16b43db1f44d4578e0781c307cfd17a28fe604875ca61d5d1a1f4d',
+    (
+        'main.py',
+        'e12d86fdcfe66324784c4462f6f70a748b6c47dfe15ab3085255b6d34d49a9c2',
+    ): 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
+    (
+        'pca.py',
+        '86cf5df0b82eaa25229d90212a52250f93c36db51b0985e9ca06c67ca733eba7',
+    ): '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
+    (
+        'rfe.py',
+        '913330e8c94a155d3257f06ed2bbe16a45e2250af076feb110410a8afd60e230',
+    ): 'f028ce1c5219566ea7759498849a1a665b9a2887d0f307557b9973400f70f4b5',
+}
+
+
+def scientific_source_sha256(path: Path) -> str:
+    """Preserve native cache identities only for exact reviewed notification edits."""
+    digest = file_sha256(path)
+    return _SCIENTIFIC_SOURCE_COMPATIBILITY.get((path.name, digest), digest)
+
+
+def record_validated_recovery(checkpoint: object, progress: object) -> None:
+    """Acknowledge consumed native progress without changing scientific outcomes."""
+    try:
+        from utils.oom_notifications import notify_native_progress
+
+        notify_native_progress(str(checkpoint), str(progress))
+    except Exception:
+        return None
+
+
+def record_recovery_completion() -> None:
+    """Acknowledge successful native completion without changing exit semantics."""
+    try:
+        from utils.oom_notifications import notify_recovery_completed
+
+        notify_recovery_completed()
+    except Exception:
+        return None
+
+
 def completion_path(output: Path) -> Path:
     return output.with_suffix(output.suffix + '.oom-complete.json')
 

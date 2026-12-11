@@ -718,3 +718,298 @@ def test_ordinary_oom_launch_provisions_and_enrolls_without_an_install_step(regi
     assert standalone.value.code == 0
     assert any(record['oom_policy']['enabled'] is False for record in registry.records())
     assert crontab[0].count('@reboot') == 1
+
+
+def _notice_context(registry, record, tmp_path):
+    """Attach only synthetic original notification metadata to a fixture run."""
+    from utils.oom_notifications import CONTEXT_ENV
+
+    captured = dict(record['context'])
+    captured['environment'] = {
+        **captured.get('environment', {}),
+        CONTEXT_ENV: json.dumps(
+            {
+                'execution_id': '1B5',
+                'script': 'pca',
+                'cwd': str(tmp_path),
+                'telegram_enabled': True,
+                'boot_attempt': 0,
+                'oom_attempt': 0,
+            }
+        ),
+    }
+    captured.update(script_name='pca', cwd=str(tmp_path))
+    return registry.update(record['run_id'], context=captured)
+
+
+def _capture_notices(monkeypatch, *, accepted=True):
+    """Replace only the durable publication boundary, never recovery decisions."""
+    captured = []
+
+    class Callback:
+        def __call__(self, event):
+            captured.append(event)
+            return accepted
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr('utils.oom_notifications.build_oom_notification_callback', lambda *_args: Callback())
+    return captured
+
+
+def test_prior_boot_detection_precedes_resource_deferral_and_exhaustion(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    sent = _capture_notices(monkeypatch)
+
+    def unavailable(*_args):
+        raise ContextNotReady('input storage is not mounted')
+
+    assert recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=unavailable) is False
+    assert [event['event'] for event in sent] == ['boot_detected', 'boot_deferred']
+    assert all('power outage' not in str(event).lower() for event in sent)
+    assert registry.read(record['run_id'])['state'] == 'deferred'
+    registry.update(record['run_id'], attempts=3, next_at=0)
+    assert recovery.prepare_replay(registry, record['run_id'], 'boot-two', validate=unavailable) is False
+    assert sent[-1]['event'] == 'boot_exhausted'
+    assert registry.read(record['run_id'])['state'] == 'exhausted'
+
+
+@pytest.mark.parametrize('kind,expected', [('boot', (1, 3)), ('oom', (2, 5))])
+def test_owner_completion_uses_actual_independent_attempt_budget(registry, tmp_path, monkeypatch, kind, expected):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    registry.update(
+        record['run_id'],
+        attempts=1,
+        oom_attempt=2,
+        notification_start_reason=kind,
+        notification_cleanup_verified=True,
+        oom_policy={
+            'enabled': True,
+            'max_restart_attempts': 5,
+            'restart_delay_seconds': 0,
+            'backoff_factor': 2,
+            'max_restart_delay_seconds': 0,
+        },
+    )
+    sent = _capture_notices(monkeypatch)
+    recovery.boot_notice(registry, record['run_id'], 'completed')
+    assert (sent[0]['attempt'], sent[0]['max_attempts']) == expected
+    assert sent[0]['execution_id'] == '1B5'
+
+
+def test_boot_notice_failure_remains_retryable_until_durable_ack(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    failed = _capture_notices(monkeypatch, accepted=False)
+    recovery.boot_notice(registry, record['run_id'], 'started')
+    assert failed and 'last_notice' not in registry.read(record['run_id'])
+    accepted = _capture_notices(monkeypatch)
+    recovery.boot_notice(registry, record['run_id'], 'started')
+    reopened = Registry(registry.path, REPO, 'test-host')
+    recovery.boot_notice(reopened, record['run_id'], 'started')
+    assert len(accepted) == 1
+    assert registry.read(record['run_id'])['state'] == 'running'
+
+
+def test_reconciliation_recovers_missing_native_and_completion_notices(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    registry.update(
+        record['run_id'],
+        state='completed',
+        attempts=1,
+        boot='boot-two',
+        notification_start_reason='boot',
+        notification_cleanup_verified=True,
+        notification_progress={
+            'execution_id': '1B5',
+            'boot_attempt': 1,
+            'oom_attempt': 0,
+            'recovery_kind': 'boot',
+            'checkpoint': 'native.json',
+            'progress': 'validated model',
+            'observed_at': 1000,
+        },
+    )
+    sent = _capture_notices(monkeypatch)
+    wakes = []
+    monkeypatch.setattr('utils.oom_notifications._kick_drainer', lambda directory: wakes.append(directory))
+    recovery.reconcile_notifications(registry)
+    recovery.reconcile_notifications(registry)
+    assert [event['event'] for event in sent] == ['boot_resumed', 'boot_completed']
+    assert sent[0]['timestamp_epoch'] == 1000
+    assert sent[0]['checkpoint'] == 'native.json'
+    assert wakes
+    assert registry.read(record['run_id'])['state'] == 'completed'
+
+
+def test_invalid_or_oom_only_progress_never_reports_boot_resume(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    sent = _capture_notices(monkeypatch)
+    for proof in (
+        None,
+        {'execution_id': 'different'},
+        {
+            'execution_id': '1B5',
+            'boot_attempt': 0,
+            'oom_attempt': 0,
+            'recovery_kind': 'oom',
+            'checkpoint': 'model',
+            'progress': 'verified fold',
+        },
+    ):
+        registry.update(record['run_id'], notification_progress=proof)
+        recovery.boot_notice(registry, record['run_id'], 'resumed')
+    assert sent == []
+
+
+def test_initial_blocked_protection_is_notified_without_changing_launch_policy(registry, tmp_path, monkeypatch):
+    from utils.oom_notifications import CONTEXT_ENV
+
+    captured = context(tmp_path)
+    captured.update(script_name='pca')
+    captured['environment'][CONTEXT_ENV] = json.dumps({'execution_id': '1B5', 'telegram_enabled': True})
+    sent = _capture_notices(monkeypatch)
+    record = recovery.enroll(
+        registry,
+        captured,
+        RestartPolicy(),
+        BootPolicy(),
+        boot='boot-one',
+        ensure=lambda _choice: {'operational': False, 'reason': 'no permitted backend'},
+    )
+    assert record['protection'] == 'blocked' and record['state'] == 'registered'
+    assert len(sent) == 1 and sent[0]['event'] == 'boot_blocked'
+    assert 'no permitted backend' in sent[0]['reason']
+
+
+def test_dry_run_never_wakes_notification_workers(registry, tmp_path, monkeypatch):
+    enroll(registry, tmp_path)
+    monkeypatch.setattr(recovery, 'reconcile_notifications', lambda *_args: pytest.fail('dry run woke sender'))
+    assert recovery.recover(registry, dry_run=True)['dry_run'] is True
+
+
+def test_historical_notifications_keep_original_boot_and_timestamp(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    registry.update(
+        record['run_id'],
+        state='completed',
+        attempts=1,
+        boot='original-boot',
+        completed_at=2000,
+        notification_cleanup_verified=True,
+        notification_progress={
+            'execution_id': '1B5',
+            'boot_attempt': 1,
+            'oom_attempt': 0,
+            'recovery_kind': 'boot',
+            'checkpoint': 'native.json',
+            'progress': 'validated model',
+            'observed_at': 1000,
+        },
+    )
+    sent = _capture_notices(monkeypatch)
+    monkeypatch.setattr('utils.oom_notifications._kick_drainer', lambda *_args: None)
+    recovery.reconcile_notifications(registry)
+    assert [event['timestamp_epoch'] for event in sent] == [1000, 2000]
+    assert all(event['boot_id'] == 'original-boot' for event in sent)
+    monkeypatch.setattr(recovery, 'boot_identity', lambda: 'a-later-boot')
+    recovery.reconcile_notifications(registry)
+    assert len(sent) == 2
+    registry.update(record['run_id'], last_notice=None, notice_receipts=[])
+    recovery.reconcile_notifications(registry)
+    assert [event['timestamp_epoch'] for event in sent[2:]] == [1000, 2000]
+    assert all(event['boot_id'] == 'original-boot' for event in sent[2:])
+
+
+def test_admission_wait_notice_does_not_charge_retry_or_change_state(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    sent = _capture_notices(monkeypatch)
+    before = registry.read(record['run_id'])
+    recovery.boot_notice(
+        registry,
+        record['run_id'],
+        'deferred',
+        current_boot='boot-two',
+        reason_override='Awaiting an available recovery admission slot',
+    )
+    after = registry.read(record['run_id'])
+    assert len(sent) == 1 and 'admission slot' in sent[0]['reason']
+    assert after['attempts'] == before['attempts']
+    assert after['oom_attempt'] == before['oom_attempt']
+    assert after['state'] == before['state']
+    assert after['reason'] == before['reason']
+
+
+def test_completion_notice_waits_for_successful_owned_cleanup(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    registry.update(record['run_id'], attempts=1)
+    sent = _capture_notices(monkeypatch)
+    monkeypatch.setattr(recovery, 'cleanup_owned_groups', lambda *_args: [999999])
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    assert 'boot_completed' not in [event['event'] for event in sent]
+    assert sent[-1]['event'] == 'boot_blocked'
+    assert registry.read(record['run_id'])['cleanup_blocked'] is True
+    monkeypatch.setattr('utils.oom_notifications._kick_drainer', lambda *_args: None)
+    recovery.reconcile_notifications(registry)
+    assert 'boot_completed' not in [event['event'] for event in sent]
+
+
+def test_optional_cleanup_notification_metadata_failure_keeps_scientific_exit(registry, tmp_path, monkeypatch):
+    record = _notice_context(registry, acknowledge(registry, enroll(registry, tmp_path)), tmp_path)
+    registry.update(record['run_id'], attempts=1)
+    sent = _capture_notices(monkeypatch)
+    transition = registry.transition
+
+    def unavailable(identity, **fields):
+        if fields.get('notification_cleanup_verified') is True:
+            raise OSError('notification metadata unavailable')
+        return transition(identity, **fields)
+
+    monkeypatch.setattr(registry, 'transition', unavailable)
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    assert registry.read(record['run_id'])['state'] == 'completed'
+    assert 'boot_completed' not in [event['event'] for event in sent]
+
+
+def test_outbound_worker_cannot_hold_recovered_scientific_output_open(registry, tmp_path):
+    import psutil
+
+    marker = tmp_path / 'notification-worker.json'
+    code = (
+        'import json, subprocess, time, psutil\n'
+        'from utils import oom_notifications, telegram_queue\n'
+        'original_popen = subprocess.Popen\n'
+        'def isolated_delivery_worker(_argv, **kwargs):\n'
+        '    process = original_popen([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)\n'
+        f'    pathlib.Path({str(marker)!r}).write_text(json.dumps({{"pid": process.pid, '
+        '"start": psutil.Process(process.pid).create_time()}))\n'
+        '    return process\n'
+        'subprocess.Popen = isolated_delivery_worker\n'
+        'telegram_queue.enqueue("isolated-token", "isolated-chat", ["synthetic queued notice"])\n'
+        'oom_notifications._kick_drainer(str(pathlib.Path.cwd()), ("isolated-token", "isolated-chat"))\n'
+    )
+    captured = context(tmp_path, code=code)
+    captured['environment']['XDG_STATE_HOME'] = str(tmp_path / 'notification-state')
+    record = recovery.enroll(
+        registry, captured, RestartPolicy(), BootPolicy(), boot='boot-one', ensure=lambda _choice: {'operational': True}
+    )
+    acknowledge(registry, record)
+    started = time.monotonic()
+    try:
+        assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+        assert time.monotonic() - started < 8
+        identity = json.loads(marker.read_text())
+        worker = psutil.Process(identity['pid'])
+        assert worker.create_time() == identity['start']
+        assert worker.is_running()
+        assert registry.read(record['run_id'])['state'] == 'completed'
+    finally:
+        if marker.exists():
+            identity = json.loads(marker.read_text())
+            try:
+                worker = psutil.Process(identity['pid'])
+                if worker.create_time() == identity['start']:
+                    worker.terminate()
+                    worker.wait(timeout=5)
+            except psutil.NoSuchProcess:
+                pass

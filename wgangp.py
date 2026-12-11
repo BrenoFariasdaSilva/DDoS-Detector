@@ -119,6 +119,7 @@ if __name__ == "__main__":
 
 
 from utils import notification_context
+from utils.oom_artifact import record_validated_recovery
 from utils import wgangp_monitoring
 from utils import wgangp_sampling
 from utils import wgangp_training_steps
@@ -11370,6 +11371,9 @@ def generate_unique_decoded_samples(
         raise RuntimeError("Invalid saved generation counters")
     if journal.state is not None:
         restore_generation_rng(state["rng"], device)
+        record_validated_recovery(
+            str(journal.directory), f"Validated generation journal: {sum(counts.values())} accepted rows; RNG restored"
+        )
         print(
             f"[GENERATION] Resuming {sum(counts.values())}/{len(requested)} accepted rows; {total_draws} committed"
             " draws"

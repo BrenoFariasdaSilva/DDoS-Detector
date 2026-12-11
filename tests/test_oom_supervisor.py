@@ -27,6 +27,123 @@ from utils.oom_supervisor import (
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='POSIX process-group supervision only')
 
 
+@pytest.fixture(autouse=True)
+def isolate_notification_environment(monkeypatch):
+    for key in (
+        'DDOS_DETECTOR_RECOVERY_NOTICE_CONTEXT',
+        'DDOS_DETECTOR_RECOVERY_START_REASON',
+        'DDOS_DETECTOR_OOM_EXECUTION_ID',
+        'TELEGRAM_API_KEY',
+        'CHAT_ID',
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.mark.parametrize('key', ['DDOS_DETECTOR_OOM_EXECUTION_ID', 'DDOS_DETECTOR_BOOT_RUN_ID'])
+def test_execution_identity_preserves_original_inherited_value(monkeypatch, key):
+    from utils.execution_identity import assign_execution_id, ensure_execution_id
+
+    monkeypatch.delenv('DDOS_DETECTOR_BOOT_RUN_ID', raising=False)
+    monkeypatch.setenv(key, 'original-a7')
+    config = {'runtime': {'execution_id': 'new-copy'}}
+    assert ensure_execution_id(config) == 'original-a7'
+    assert assign_execution_id(config) == 'original-a7'
+    assert config['runtime']['execution_id'] == 'original-a7'
+    assert assign_execution_id(config, 'explicit') == 'EXPLICIT'
+    assert ensure_execution_id(config) == 'EXPLICIT'
+
+
+def test_scientific_child_acknowledges_after_boot_ownership_check(monkeypatch):
+    from utils import boot_recovery, oom_notifications
+
+    calls = []
+    monkeypatch.setenv(oom_supervisor.SUPERVISED_ENV, '1')
+    monkeypatch.setattr(sys, 'argv', ['pca.py'])
+    monkeypatch.setattr(boot_recovery, 'child_handshake', lambda: calls.append('ownership'))
+    monkeypatch.setattr(oom_notifications, 'notify_entry_started', lambda: calls.append('entry'))
+    maybe_supervise('pca.py', 'pca')
+    assert calls == ['ownership', 'entry']
+
+
+def test_disabled_oom_launch_notifies_after_boot_policy(tmp_path, monkeypatch):
+    from utils import boot_recovery, oom_notifications
+
+    script = tmp_path / 'pca.py'
+    script.touch()
+    config = tmp_path / 'config.yaml'
+    config.write_text('execution:\n  oom_recovery:\n    enabled: false\n')
+    calls = []
+    monkeypatch.setattr(sys, 'argv', [str(script), '--config', str(config)])
+    monkeypatch.setattr(boot_recovery, 'child_handshake', lambda: None)
+    monkeypatch.setattr(boot_recovery, 'maybe_boot_launch', lambda *_: calls.append('boot-policy'))
+    monkeypatch.setattr(
+        oom_notifications, 'prepare_launch_notifications', lambda *_args, **_kwargs: calls.append('context')
+    )
+    monkeypatch.setattr(oom_notifications, 'notify_entry_started', lambda: calls.append('entry'))
+    maybe_supervise(str(script), 'pca')
+    assert calls == ['context', 'boot-policy', 'entry']
+
+
+def test_supervisor_does_not_notify_process_launch_from_popen(tmp_path, monkeypatch):
+    from utils import oom_notifications
+
+    original = {'execution_id': 'original-A7', 'attempt': 4, 'boot_attempt': 4, 'max_attempts': 7}
+    monkeypatch.setenv(oom_supervisor.EXECUTION_ID_ENV, 'original-A7')
+    monkeypatch.setenv(oom_notifications.CONTEXT_ENV, json.dumps(original))
+    monkeypatch.setenv(oom_notifications.START_REASON_ENV, 'boot')
+    callbacks: list[dict[str, object]] = []
+    assert (
+        supervise(
+            [sys.executable, '-c', 'pass'], str(tmp_path), RestartPolicy(), notification_callback=callbacks.append
+        )
+        == 0
+    )
+    assert [event['event'] for event in callbacks] == ['completed']
+    assert callbacks[0]['execution_id'] == 'original-A7'
+    assert json.loads(os.environ[oom_notifications.CONTEXT_ENV]) == original
+    assert os.environ[oom_notifications.START_REASON_ENV] == 'boot'
+
+
+@pytest.mark.parametrize('fail_reused_attempt', [False, True])
+def test_progress_notification_proof_matches_the_successful_attempt(tmp_path, monkeypatch, fail_reused_attempt):
+    from utils import oom_notifications
+
+    monkeypatch.setenv(oom_supervisor.EXECUTION_ID_ENV, 'ORIGINAL-A7')
+    monkeypatch.setenv(
+        oom_notifications.CONTEXT_ENV,
+        json.dumps({'execution_id': 'ORIGINAL-A7', 'telegram_enabled': True, 'script': 'pca'}),
+    )
+    paths = tmp_path / 'paths.jsonl'
+    validated = tmp_path / 'validated.txt'
+    script = tmp_path / 'progress_worker.py'
+    script.write_text(
+        'import json, os, sys\n'
+        f'sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n'
+        'from pathlib import Path\n'
+        'from utils.oom_notifications import PROGRESS_ENV, notify_native_progress\n'
+        'from utils.oom_supervisor import run_with_oom_status\n'
+        'attempt = int(os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"])\n'
+        f'with Path({str(paths)!r}).open("a") as stream: stream.write(json.dumps(os.environ[PROGRESS_ENV])+"\\n")\n'
+        'if attempt == 1:\n'
+        '    notify_native_progress("verified-checkpoint.json", "validated fixture unit")\n'
+        f'    Path({str(validated)!r}).write_text(str(Path(os.environ[PROGRESS_ENV]).is_file()))\n'
+        f'if attempt < {2 if fail_reused_attempt else 1}: '
+        'run_with_oom_status(lambda: (_ for _ in ()).throw(MemoryError()))\n'
+    )
+    callbacks: list[dict[str, object]] = []
+    policy = RestartPolicy(max_restart_attempts=2, restart_delay_seconds=0)
+    assert supervise([sys.executable, str(script)], str(tmp_path), policy, notification_callback=callbacks.append) == 0
+    assert validated.read_text() == 'True'
+    destinations = [json.loads(line) for line in paths.read_text().splitlines()]
+    assert len(destinations) == len(set(destinations)) == (3 if fail_reused_attempt else 2)
+    assert callbacks[-1]['event'] == 'recovered'
+    if fail_reused_attempt:
+        assert 'checkpoint' not in callbacks[-1] and 'progress' not in callbacks[-1]
+    else:
+        assert callbacks[-1]['checkpoint'] == 'verified-checkpoint.json'
+        assert callbacks[-1]['progress'] == 'validated fixture unit'
+
+
 @pytest.mark.parametrize('module', [False, True])
 @pytest.mark.parametrize('flag', ['-h', '--help'])
 def test_descriptor_help_exits_before_work_and_keeps_source_identity(tmp_path, module, flag):

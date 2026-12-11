@@ -85,6 +85,8 @@ from utils.oom_artifact import (
     bundle_completed_matches,
     completion_path,
     file_sha256,
+    record_validated_recovery,
+    scientific_source_sha256,
     output_lock,
     publish_bundle_completion,
 )
@@ -1611,7 +1613,11 @@ def _main_source_identity(paths):
     for filename in paths:
         path = Path(filename).expanduser().resolve()
         sources.append((str(path), file_sha256(path) if path.is_file() else None))
-    payload = {"script": file_sha256(Path(__file__).resolve()), "sources": sources, "sample_size": SAMPLE_SIZE}
+    payload = {
+        "script": scientific_source_sha256(Path(__file__).resolve()),
+        "sources": sources,
+        "sample_size": SAMPLE_SIZE,
+    }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -1718,6 +1724,7 @@ def train_and_evaluate_models(
                         raise ValueError(f"Invalid completed classifier result: {record}")
                     if not use_cv:
                         model_metrics_list.append(recovered["metrics"])
+                    record_validated_recovery(str(record), f"Completed model: {dataset_name} / {name}")
                     print(f"[OOM RECOVERY] Reusing completed model: {dataset_name} / {name}")
                     continue
                 if record is not None:

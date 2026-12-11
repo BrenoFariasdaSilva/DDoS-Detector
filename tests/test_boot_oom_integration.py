@@ -70,15 +70,16 @@ def run_fixture(tmp_path, mode):
             expected = lock.stat()
             assert (actual.st_dev, actual.st_ino) == (expected.st_dev, expected.st_ino)
             assert descriptor == int(os.environ[LOCK_ENV])
-            if mode != 'standalone':
-                assert os.environ[EXECUTION_ID_ENV] == os.environ[RUN_ENV]
+            assert os.environ[EXECUTION_ID_ENV] == 'INTEGRATION-A7'
+            assert os.environ[EXECUTION_ID_ENV] != os.environ[RUN_ENV]
             rows = pathlib.Path({str(tmp_path / 'attempts.jsonl')!r})
             count = len(rows.read_text().splitlines()) if rows.exists() else 0
             attempt = int(os.environ['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'])
             replay = os.environ.get(REPLAY_ENV) == '1'
             with rows.open('a') as stream:
                 stream.write(json.dumps({{'native_attempt': attempt, 'replay': replay,
-                                         'run_id': os.environ[RUN_ENV]}}) + '\\n')
+                                         'run_id': os.environ[RUN_ENV],
+                                         'execution_id': os.environ[EXECUTION_ID_ENV]}}) + '\\n')
             if mode == 'kill_supervisor':
                 for index in range(300):
                     with pathlib.Path({str(tmp_path / 'heartbeat')!r}).open('a') as stream:
@@ -119,6 +120,8 @@ def run_fixture(tmp_path, mode):
             registry = Registry(root / 'state' / scope_identity(repo, host), repo, host)
             environment = {{key: os.environ[key] for key in
                            ('HOME', 'PATH', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE') if key in os.environ}}
+            environment['DDOS_DETECTOR_RECOVERY_NOTICE_CONTEXT'] = json.dumps(
+                {{'execution_id': 'INTEGRATION-A7', 'telegram_enabled': False}})
             context = {{'argv': [{sys.executable!r}, {str(experiment)!r}, '--config', {str(config)!r}],
                        'cwd': str(root), 'environment': environment,
                        'output_claims': [str(root / 'output')], 'unsafe_reason': None}}
@@ -201,6 +204,7 @@ def run_fixture(tmp_path, mode):
                 rows = [json.loads(line) for line in attempts_path.read_text().splitlines()]
             assert len(registry.records()) == 1
             assert not rows or {{row['run_id'] for row in rows}} == {{run_id}}
+            assert not rows or {{row['execution_id'] for row in rows}} == {{'INTEGRATION-A7'}}
             if mode not in {{'sigint_spawn', 'sigterm_spawn'}}:
                 assert final['started'] is True
             (root / 'proof.json').write_text(json.dumps({{'state': final['state'],
