@@ -72,6 +72,9 @@ def checkout(tmp_path, monkeypatch):
         'DYLD_LIBRARY_PATH',
     ):
         monkeypatch.delenv(key, raising=False)
+    for key in list(os.environ):
+        if key == 'CHAT_ID' or key.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')):
+            monkeypatch.delenv(key)
     monkeypatch.setattr(boot_context, '_gpu_inventory', lambda *_: [])
     monkeypatch.setattr(boot_context, '_gpu_runtime', lambda *_: {'cuda_available': False, 'device_count': 0})
     return repo
@@ -546,3 +549,85 @@ def test_gpu_inventory_uses_captured_path_without_login_environment(tmp_path, mo
     executable.chmod(0o700)
     monkeypatch.setenv('PATH', '/unrelated-daemon-path')
     assert boot_context._gpu_inventory({'PATH': str(tools)}) == ['GPU-captured-path']
+
+
+def private_notification_provider(tmp_path):
+    provider = tmp_path / 'producer.env'
+    secret = tmp_path / 'producer.secret'
+    ca = tmp_path / 'relay.ca'
+    secret.write_text('isolated-private-secret-' + 'x' * 40, encoding='utf-8')
+    ca.write_text('isolated-ca-manifest-bytes', encoding='utf-8')
+    for path in (secret, ca):
+        path.chmod(0o600)
+    provider.write_text(
+        'TELEGRAM_API_KEY=123456:private-provider-token\nCHAT_ID=private-provider-chat\n'
+        f'XDG_STATE_HOME={tmp_path / "telegram-state"}\n'
+        'DDOS_TELEGRAM_RELAY_URL=https://relay.example.invalid\n'
+        'DDOS_TELEGRAM_RELAY_PRODUCER=host-one\nDDOS_TELEGRAM_RELAY_BOT=research\n'
+        f'DDOS_TELEGRAM_RELAY_SECRET_FILE={secret}\nDDOS_TELEGRAM_RELAY_CA_FILE={ca}\n'
+        'OMP_NUM_THREADS=99\n',
+        encoding='utf-8',
+    )
+    provider.chmod(0o600)
+    return provider, secret, ca
+
+
+def test_private_provider_replay_restores_routing_without_persisting_credentials(checkout, tmp_path, monkeypatch):
+    from utils.service_setup import load_provider_environment
+
+    provider, secret, ca = private_notification_provider(tmp_path)
+    monkeypatch.setenv('OMP_NUM_THREADS', '3')
+    launched = load_provider_environment(provider, base=dict(os.environ))
+    for key, value in launched.items():
+        monkeypatch.setenv(key, value)
+    context = capture(checkout, arguments=('--dataset_path', 'data/input.csv'))
+    assert context['environment']['OMP_NUM_THREADS'] == '3'
+    assert context['environment']['XDG_STATE_HOME'] == str(tmp_path / 'telegram-state')
+    assert context['environment'][boot_context.TELEGRAM_PROVIDER_ENV] == str(provider)
+    assert all(str(path) in context['provider_manifest'] for path in (provider, secret, ca))
+    serialized = json.dumps(context)
+    assert 'private-provider-token' not in serialized
+    assert 'private-provider-chat' not in serialized
+    assert 'isolated-private-secret' not in serialized
+    original_argv = context['argv'][:]
+    for key in list(os.environ):
+        if key == 'CHAT_ID' or key.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_')):
+            monkeypatch.delenv(key)
+    replayed = boot_context.replay_environment(context)
+    assert replayed['DDOS_TELEGRAM_RELAY_PRODUCER'] == 'host-one'
+    assert replayed['TELEGRAM_API_KEY'] == '123456:private-provider-token'
+    assert replayed['OMP_NUM_THREADS'] == '3'
+    assert context['argv'] == original_argv
+    assert 'TELEGRAM_API_KEY' not in os.environ
+    boot_context.validate_context(context, checkout)
+
+
+@pytest.mark.parametrize('changed', ['provider', 'secret', 'ca', 'permissions', 'missing_manifest'])
+def test_changed_private_provider_blocks_replay_before_scientific_start(checkout, tmp_path, monkeypatch, changed):
+    from utils.service_setup import load_provider_environment
+
+    provider, secret, ca = private_notification_provider(tmp_path)
+    for key, value in load_provider_environment(provider, base=dict(os.environ)).items():
+        monkeypatch.setenv(key, value)
+    context = capture(checkout)
+    if changed == 'permissions':
+        provider.chmod(0o644)
+    elif changed == 'missing_manifest':
+        del context['provider_manifest'][str(provider)]
+    else:
+        {'provider': provider, 'secret': secret, 'ca': ca}[changed].write_text(
+            'changed private input', encoding='utf-8'
+        )
+    with pytest.raises(boot_context.ContextError, match='private notification provider'):
+        boot_context.validate_context(context, checkout)
+
+
+def test_private_provider_must_match_the_original_process(checkout, tmp_path, monkeypatch):
+    from utils.service_setup import load_provider_environment
+
+    provider, _, _ = private_notification_provider(tmp_path)
+    for key, value in load_provider_environment(provider, base=dict(os.environ)).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv('DDOS_TELEGRAM_RELAY_PRODUCER', 'another-host')
+    with pytest.raises(boot_context.ContextError, match='private notification provider'):
+        capture(checkout)

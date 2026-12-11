@@ -22,6 +22,7 @@ import sys
 from typing import Any
 
 SCHEMA_VERSION = 1
+TELEGRAM_PROVIDER_ENV = 'DDOS_TELEGRAM_ENV_FILE'
 SCRIPT_NAMES = {
     'stacking',
     'main',
@@ -44,6 +45,8 @@ ENVIRONMENT_KEYS = {
     'LOGNAME',
     'XDG_CACHE_HOME',
     'XDG_CONFIG_HOME',
+    'XDG_STATE_HOME',
+    TELEGRAM_PROVIDER_ENV,
     'TORCH_HOME',
     'HF_HOME',
     'MPLCONFIGDIR',
@@ -118,6 +121,56 @@ class ContextError(ValueError):
 
 class ContextNotReady(ContextError):
     """A required path or device may become available during bounded readiness."""
+
+
+def _notification_provider_snapshot() -> dict[str, str]:
+    """Record provider identities, never their private notification values."""
+    selected = os.environ.get(TELEGRAM_PROVIDER_ENV)
+    if selected is None:
+        return {}
+    try:
+        from utils.service_setup import provider_snapshot
+
+        values, manifest = provider_snapshot(Path(selected))
+        if not values.get('TELEGRAM_API_KEY') or not values.get('CHAT_ID'):
+            raise ValueError('incomplete notification credentials')
+        if any(os.environ.get(key) != value for key, value in values.items()):
+            raise ValueError('notification provider differs from the enrolled process')
+        actual_keys = {key for key in os.environ if key == 'CHAT_ID' or key.startswith(('TELEGRAM_', 'DDOS_TELEGRAM_'))}
+        if actual_keys.difference(values):
+            raise ValueError('notification routing is outside its private provider')
+        return manifest
+    except FileNotFoundError as error:
+        raise ContextNotReady('private notification provider is unavailable') from error
+    except (OSError, ValueError) as error:
+        raise ContextError('private notification provider cannot be authenticated') from error
+
+
+def replay_environment(context: dict[str, Any]) -> dict[str, str]:
+    """Restore a frozen private provider without exposing values in the recovery record."""
+    original = context.get('environment', {})
+    if not isinstance(original, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) for key, value in original.items()
+    ):
+        raise ContextError('malformed replay environment')
+    base = dict(original)
+    selected = base.get(TELEGRAM_PROVIDER_ENV)
+    if selected is None:
+        return base
+    manifest = context.get('provider_manifest')
+    if not isinstance(manifest, dict) or selected not in manifest:
+        raise ContextError('private notification provider has no frozen manifest')
+    try:
+        from utils.service_setup import load_provider_environment
+
+        restored = load_provider_environment(Path(selected), base=base, expected_manifest=manifest)
+        if not restored.get('TELEGRAM_API_KEY') or not restored.get('CHAT_ID'):
+            raise ValueError('incomplete notification credentials')
+        return restored
+    except FileNotFoundError as error:
+        raise ContextNotReady('private notification provider is unavailable') from error
+    except (OSError, ValueError) as error:
+        raise ContextError('private notification provider changed or cannot be authenticated') from error
 
 
 def _path(value: str | Path, cwd: Path) -> Path:
@@ -686,6 +739,7 @@ def capture_context(
     }
     provider_manifest = {str(path): _sha256(path) if path.exists() else None for path in providers}
     provider_manifest.update(auxiliary_providers)
+    provider_manifest.update(_notification_provider_snapshot())
     config_file = _path(config_path, cwd)
     untracked = _git(repo, 'ls-files', '--others', '--exclude-standard', '-z', '--', '*.py')
     if untracked:
@@ -838,6 +892,7 @@ def validate_context(context: dict, repo: Path) -> None:
         raise ContextError('enrolled Python interpreter changed')
     if _git(repo, 'rev-parse', 'HEAD') != context['git_revision'] or _code_manifest(repo) != context['code_manifest']:
         raise ContextError('enrolled source code or dependency specifications changed')
+    replay_environment(context)  # Authenticate private routing before any recovered child or notice can use it.
     for value, expected in context['provider_manifest'].items():
         path = Path(value)
         actual = _sha256(path) if path.exists() else None

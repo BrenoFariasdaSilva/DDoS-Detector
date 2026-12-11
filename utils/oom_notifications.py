@@ -23,6 +23,7 @@ from typing import Any
 import uuid
 
 from utils.notification_context import escape_markdown_v2, notification_stream_id, strip_ansi
+from utils import telegram_queue
 
 CONTEXT_ENV = 'DDOS_DETECTOR_RECOVERY_NOTICE_CONTEXT'
 START_REASON_ENV = 'DDOS_DETECTOR_RECOVERY_START_REASON'
@@ -81,7 +82,7 @@ def _diagnostic(reason: str) -> None:
 
 def _context() -> dict[str, Any]:
     try:
-        raw = os.environ.get(CONTEXT_ENV, '{}')
+        raw = telegram_queue.environment().get(CONTEXT_ENV, '{}')
         value = json.loads(raw) if len(raw) <= 16384 else {}
         if not isinstance(value, dict):
             return {}
@@ -226,14 +227,17 @@ def prepare_attempt(reason: str, attempt: int, max_attempts: int, previous_pid: 
 
 
 def _credentials(cwd: str) -> tuple[str, str] | None:
+    delivery = telegram_queue.environment()
+    if delivery.get('TELEGRAM_API_KEY') and delivery.get('CHAT_ID'):
+        return delivery['TELEGRAM_API_KEY'], delivery['CHAT_ID']
     values: dict[str, Any] = {}
     provider = Path(cwd) / '.env'
     if provider.is_file():
         from dotenv import dotenv_values
 
         values = dict(dotenv_values(provider))
-    token = os.environ.get('TELEGRAM_API_KEY') or values.get('TELEGRAM_API_KEY')
-    chat = os.environ.get('CHAT_ID') or values.get('CHAT_ID')
+    token = delivery.get('TELEGRAM_API_KEY') or values.get('TELEGRAM_API_KEY')
+    chat = delivery.get('CHAT_ID') or values.get('CHAT_ID')
     return (str(token), str(chat)) if token and chat else None
 
 
@@ -353,7 +357,7 @@ def _kick_drainer(cwd: str, credentials: tuple[str, str] | None = None) -> None:
         if lease is None:
             return
         descriptor = lease.fileno()
-        env = os.environ.copy()
+        env = dict(telegram_queue.environment())
         env['TELEGRAM_API_KEY'], env['CHAT_ID'] = token, chat
         env['DDOS_DETECTOR_TELEGRAM_DRAIN_FD'] = str(descriptor)
         env.setdefault('PTB_TIMEDELTA', 'true')
@@ -374,13 +378,18 @@ def _kick_drainer(cwd: str, credentials: tuple[str, str] | None = None) -> None:
 class OomNotificationCallback:
     """Commit lifecycle messages before asynchronously attempting existing-queue delivery."""
 
-    def __init__(self, script_name: str, cwd: str | None = None):
+    def __init__(self, script_name: str, cwd: str | None = None, environment: dict[str, str] | None = None):
+        self.environment = dict(environment) if environment is not None else None
         self.script_name = script_name
         self.cwd = str(Path(cwd or os.getcwd()).resolve())
         self.saw_oom = False
         self.sent: set[str] = set()
 
     def __call__(self, event: dict[str, Any]) -> bool:
+        with telegram_queue.delivery_environment(self.environment):
+            return self._publish(event)
+
+    def _publish(self, event: dict[str, Any]) -> bool:
         try:
             kind = str(event.get('event'))
             if kind == 'confirmed_oom':
@@ -388,7 +397,8 @@ class OomNotificationCallback:
             if (
                 kind == 'unrecoverable_failure'
                 and not self.saw_oom
-                and os.environ.get(START_REASON_ENV, _context().get('recovery_kind')) not in {'oom', 'boot'}
+                and telegram_queue.environment().get(START_REASON_ENV, _context().get('recovery_kind'))
+                not in {'oom', 'boot'}
             ):
                 return False
             if kind in {'started', 'restart_started'}:
@@ -441,7 +451,7 @@ class OomNotificationCallback:
 
 
 def build_oom_notification_callback(
-    config: dict, script_name: str, cwd: str | None = None
+    config: dict, script_name: str, cwd: str | None = None, environment: dict[str, str] | None = None
 ) -> OomNotificationCallback | None:
     """Respect Telegram configuration and resolve existing environment/file providers."""
     try:
@@ -449,10 +459,11 @@ def build_oom_notification_callback(
         if not isinstance(telegram, dict) or telegram.get('enabled', True) is not True:
             return None
         directory = str(Path(cwd or os.getcwd()).resolve())
-        if _credentials(directory) is None:
-            _diagnostic('credentials unavailable; lifecycle notices not queued')
-            return None
-        return OomNotificationCallback(script_name, directory)
+        with telegram_queue.delivery_environment(environment):
+            if _credentials(directory) is None:
+                _diagnostic('credentials unavailable; lifecycle notices not queued')
+                return None
+        return OomNotificationCallback(script_name, directory, environment)
     except Exception:
         _diagnostic('notification provider unavailable; scientific execution continues')
         return None

@@ -7,7 +7,9 @@ repeat enqueueing; an API acknowledgement lost in a crash can still be retried.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import importlib
 import json
@@ -28,6 +30,27 @@ from dataclasses import dataclass
 from utils.notification_context import escape_markdown_v2
 
 _fcntl: Any = importlib.import_module('fcntl') if os.name == 'posix' else None
+
+_DELIVERY_ENVIRONMENT: ContextVar[Mapping[str, str] | None] = ContextVar('telegram_delivery_environment', default=None)
+
+
+def environment() -> Mapping[str, str]:
+    """Read delivery routing from this execution context without changing process globals."""
+    scoped = _DELIVERY_ENVIRONMENT.get()
+    return os.environ if scoped is None else scoped
+
+
+@contextmanager
+def delivery_environment(values: Mapping[str, str] | None) -> Iterator[None]:
+    """Isolate one callback's private provider across concurrent recovery threads."""
+    if values is None:
+        yield
+        return
+    token = _DELIVERY_ENVIRONMENT.set(dict(values))
+    try:
+        yield
+    finally:
+        _DELIVERY_ENVIRONMENT.reset(token)
 
 
 def _host_identity() -> str:
@@ -70,14 +93,14 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
     """Resolve the existing outbound queue in private host/account-scoped state."""
     if not token or not chat_id:
         raise ValueError('Telegram queue requires configured credentials')
-    raw_root = os.environ.get('XDG_STATE_HOME')
-    root = Path(raw_root) if raw_root else Path.home() / '.local' / 'state'
+    raw_root = environment().get('XDG_STATE_HOME')
+    root = Path(raw_root) if raw_root else Path(environment().get('HOME', str(Path.home()))) / '.local' / 'state'
     if not root.is_absolute():
         raise ValueError('Telegram state directory must be absolute')
     scope = hashlib.sha256(f'{_host_identity()}\0{_uid()}'.encode()).hexdigest()[:24]
-    relay_url = os.environ.get('DDOS_TELEGRAM_RELAY_URL')
+    relay_url = environment().get('DDOS_TELEGRAM_RELAY_URL')
     if relay_selected():
-        producer_scope = f'{relay_url}\0{os.environ.get("DDOS_TELEGRAM_RELAY_PRODUCER", "")}'
+        producer_scope = f'{relay_url}\0{environment().get("DDOS_TELEGRAM_RELAY_PRODUCER", "")}'
         scope += '-producer-' + hashlib.sha256(producer_scope.encode()).hexdigest()[:16]
     directory = root / 'ddos-detector' / 'telegram' / scope
     for owned in (root / 'ddos-detector', root / 'ddos-detector' / 'telegram', directory):
@@ -89,7 +112,7 @@ def queue_paths(token: str, chat_id: str) -> tuple[str, str]:
 def relay_selected() -> bool:
     """Any routing setting selects producer mode, including incomplete configuration."""
     return any(
-        name in os.environ
+        name in environment()
         for name in (
             'DDOS_TELEGRAM_RELAY_URL',
             'DDOS_TELEGRAM_RELAY_PRODUCER',
@@ -204,7 +227,7 @@ def _legacy_paths(token: str, chat_id: str) -> tuple[str, str]:
 
 
 def _migrate_legacy(path: str, token: str, chat_id: str) -> None:
-    if os.environ.get('DDOS_TELEGRAM_MIGRATE_LEGACY') != '1':
+    if environment().get('DDOS_TELEGRAM_MIGRATE_LEGACY') != '1':
         return
     legacy, legacy_lock = _legacy_paths(token, chat_id)
     try:
@@ -309,7 +332,7 @@ def accept(
         write_queue(sequence_path, [{'sequence': sequence}])
         captured_context = {
             'script': Path(sys.argv[0]).name,
-            'execution_id': os.environ.get('DDOS_DETECTOR_OOM_EXECUTION_ID'),
+            'execution_id': environment().get('DDOS_DETECTOR_OOM_EXECUTION_ID'),
             'event_kind': 'notification',
             **(context or {}),
             'source_sequence': sequence,

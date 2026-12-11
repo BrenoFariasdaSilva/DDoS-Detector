@@ -152,7 +152,15 @@ def boot_notice(
             config = yaml.safe_load(path.read_text())
             if not isinstance(config, dict):
                 return
-        callback = build_oom_notification_callback(config, context['script_name'], context['cwd'])
+        from utils.boot_context import TELEGRAM_PROVIDER_ENV, replay_environment
+
+        provider = context.get('environment', {}).get(TELEGRAM_PROVIDER_ENV)
+        if provider is None:
+            callback = build_oom_notification_callback(config, context['script_name'], context['cwd'])
+        else:
+            callback = build_oom_notification_callback(
+                config, context['script_name'], context['cwd'], replay_environment(context)
+            )
         if callback is None:
             return
         oom_attempt = record.get('oom_attempt', 0)
@@ -200,13 +208,19 @@ def reconcile_notifications(registry: Registry) -> None:
     """Retry durable progress evidence and wake the same outbound queue after boot."""
     from utils.oom_notifications import CONTEXT_ENV, _kick_drainer
 
-    directories = set()
+    from utils.boot_context import TELEGRAM_PROVIDER_ENV, replay_environment
+    from utils.telegram_queue import delivery_environment
+
+    directories: dict[tuple[str, str, str], dict[str, str] | None] = {}
     for record in registry.records():
         try:
             context = record['context']
             notice = json.loads(context.get('environment', {}).get(CONTEXT_ENV, '{}'))
             if notice.get('telegram_enabled'):
-                directories.add(context['cwd'])
+                provider = context.get('environment', {}).get(TELEGRAM_PROVIDER_ENV)
+                restored = replay_environment(context) if provider is not None else None
+                key = (context['cwd'], provider or '', (restored or {}).get('XDG_STATE_HOME', ''))
+                directories[key] = restored
             proof = record.get('notification_progress')
             if isinstance(proof, dict) and record['attempts'] > 0 and proof.get('boot_attempt') == record['attempts']:
                 boot_notice(registry, record['run_id'], 'resumed')
@@ -217,9 +231,10 @@ def reconcile_notifications(registry: Registry) -> None:
                     boot_notice(registry, record['run_id'], record['state'])
         except Exception:
             _notice_diagnostic('notification_unavailable', run_id=record.get('run_id'))
-    for directory in directories:
+    for (directory, _, _), environment in directories.items():
         try:
-            _kick_drainer(directory)
+            with delivery_environment(environment):
+                _kick_drainer(directory)
         except Exception:
             _notice_diagnostic('notification_unavailable', reason='pending outbound queue remains durable')
 
@@ -788,11 +803,21 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                 if interrupted or cancelled or (stop is not None and stop.is_set()):
                     registry.transition(run_id, state='cancelled' if cancelled else 'interrupted')
                     return 130 if cancelled else 143
-                if first_launch and (replay or record.get('protection') == 'ready'):
-                    from utils.boot_context import ContextNotReady, validate_context
+                from utils.boot_context import (
+                    TELEGRAM_PROVIDER_ENV,
+                    ContextNotReady,
+                    replay_environment,
+                    validate_context,
+                )
 
+                if (first_launch and (replay or record.get('protection') == 'ready')) or (
+                    replay and TELEGRAM_PROVIDER_ENV in record['context']['environment']
+                ):
                     try:
-                        validate_context(record['context'], registry.repo)
+                        if first_launch:
+                            validate_context(record['context'], registry.repo)
+                        if replay:
+                            env = {**replay_environment(record['context']), **env}
                     except (ValueError, OSError) as error:
                         latest = registry.read(run_id)
                         failures = latest['readiness_failures'] + 1

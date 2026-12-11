@@ -1064,3 +1064,101 @@ def test_outbound_worker_cannot_hold_recovered_scientific_output_open(registry, 
                     worker.wait(timeout=5)
             except psutil.NoSuchProcess:
                 pass
+
+
+def _provider_record(registry, directory, label, *, code=None):
+    from utils.service_setup import provider_snapshot
+    from utils.oom_notifications import CONTEXT_ENV
+
+    directory.mkdir()
+    secret = directory / 'producer.secret'
+    secret.write_text('isolated-provider-secret-' + label + 'x' * 40, encoding='utf-8')
+    secret.chmod(0o600)
+    provider = directory / 'producer.env'
+    provider.write_text(
+        'TELEGRAM_API_KEY=123456:isolated-shared-bot\nCHAT_ID=isolated-shared-chat\n'
+        f'XDG_STATE_HOME={directory / "delivery-state"}\n'
+        'DDOS_TELEGRAM_RELAY_URL=https://relay.example.invalid\n'
+        f'DDOS_TELEGRAM_RELAY_PRODUCER={label}\nDDOS_TELEGRAM_RELAY_BOT=research\n'
+        f'DDOS_TELEGRAM_RELAY_SECRET_FILE={secret}\nOMP_NUM_THREADS=99\n',
+        encoding='utf-8',
+    )
+    provider.chmod(0o600)
+    values, manifest = provider_snapshot(provider)
+    captured = context(directory, code=code)
+    captured.update(script_name='pca', provider_manifest=manifest)
+    captured['environment'].update(
+        DDOS_TELEGRAM_ENV_FILE=str(provider), XDG_STATE_HOME=values['XDG_STATE_HOME'], OMP_NUM_THREADS='3'
+    )
+    captured['environment'][CONTEXT_ENV] = json.dumps(
+        {'telegram_enabled': True, 'execution_id': label, 'script': 'pca'}
+    )
+    record = recovery.enroll(
+        registry,
+        captured,
+        RestartPolicy(enabled=False),
+        BootPolicy(policy='enabled'),
+        boot='boot-one',
+        ensure=lambda _choice: {'operational': True, 'backend': 'isolated'},
+    )
+    return record, values
+
+
+def test_concurrent_private_boot_notices_keep_provider_outboxes_isolated(registry, tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from utils import oom_notifications, telegram_queue, telegram_relay
+
+    monkeypatch.setattr(oom_notifications, '_local_ip', lambda: '192.0.2.1')
+    monkeypatch.setattr(oom_notifications.socket, 'gethostname', lambda: 'fixture-host')
+    records = [_provider_record(registry, tmp_path / label, label) for label in ('producer-one', 'producer-two')]
+    original = dict(os.environ)
+    barrier = threading.Barrier(2)
+    wakes = []
+
+    def capture_wake(directory, credentials=None):
+        url, producer, _, _ = telegram_relay._client_settings()
+        barrier.wait(timeout=5)
+        wakes.append((directory, producer, url, telegram_queue.environment()['XDG_STATE_HOME']))
+
+    monkeypatch.setattr(oom_notifications, '_kick_drainer', capture_wake)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(recovery.boot_notice, registry, record['run_id'], 'started') for record, _ in records]
+        for future in futures:
+            future.result(timeout=10)
+    assert dict(os.environ) == original
+    assert {entry[1] for entry in wakes} == {'producer-one', 'producer-two'}
+    for record, values in records:
+        with telegram_queue.delivery_environment(values):
+            path, _ = telegram_queue.queue_paths(values['TELEGRAM_API_KEY'], values['CHAT_ID'])
+        queued = telegram_queue.read_queue(path)
+        assert len(queued) == 1
+        assert queued[0]['context']['execution_id'] == values['DDOS_TELEGRAM_RELAY_PRODUCER']
+        assert registry.read(record['run_id'])['last_notice'][0] == 'started'
+        serialized = json.dumps(registry.read(record['run_id']))
+        assert 'isolated-shared-bot' not in serialized
+        assert 'isolated-provider-secret' not in serialized
+
+
+def test_replay_child_restores_provider_without_changing_scientific_invocation(registry, tmp_path, monkeypatch):
+    from utils import oom_notifications
+
+    code = (
+        'import json\n'
+        'names=["TELEGRAM_API_KEY","CHAT_ID","XDG_STATE_HOME","DDOS_TELEGRAM_RELAY_PRODUCER","OMP_NUM_THREADS"]\n'
+        'pathlib.Path("replayed-environment.json").write_text(json.dumps({key:os.environ.get(key) for key in names}))\n'
+    )
+    record, values = _provider_record(registry, tmp_path / 'replay-provider', 'replayed-host', code=code)
+    original_argv = record['context']['argv'][:]
+    monkeypatch.setattr(oom_notifications, '_kick_drainer', lambda *_args: None)
+    assert recovery.prepare_replay(
+        registry, acknowledge(registry, record)['run_id'], 'boot-two', validate=lambda *_args: None
+    )
+    original = dict(os.environ)
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    restored = json.loads((Path(record['context']['cwd']) / 'replayed-environment.json').read_text())
+    assert restored['TELEGRAM_API_KEY'] == values['TELEGRAM_API_KEY']
+    assert restored['DDOS_TELEGRAM_RELAY_PRODUCER'] == 'replayed-host'
+    assert restored['XDG_STATE_HOME'] == values['XDG_STATE_HOME']
+    assert restored['OMP_NUM_THREADS'] == '3'
+    assert registry.read(record['run_id'])['context']['argv'] == original_argv
+    assert dict(os.environ) == original
