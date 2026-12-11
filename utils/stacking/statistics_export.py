@@ -26,6 +26,8 @@ PAIR_FIELDS = (
     "candidate",
     "baseline_identity",
     "candidate_identity",
+    "baseline_scientific_context",
+    "candidate_scientific_context",
 )
 PAIR_METADATA = (
     "feature_set",
@@ -285,6 +287,7 @@ def publish_statistics(root: Path, groups: dict, sources: list[dict]) -> dict:
             "cache_family",
             "dataset",
             "cache_identity",
+            "scientific_context",
             "model",
             "classifier_type",
             "cv_method",

@@ -69,7 +69,7 @@ ALLOCATION_GUARDS = {
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,
     ),
-    'utils/stacking/statistics_cache.py': ('a36fe9ea02e0f100cb653d3837b70bf74b2aaba5878ff708bfefdddf73387281', 1),
+    'utils/stacking/statistics_cache.py': ('26603bd0bdd233b9250e76424b45977424b66bb99147cac42ac56eb7bd099f6d', 1),
     'utils/stacking/worker_lifecycle.py': ('dd7a0f3f7af0b30874d27e1d7536efa72eaeed37d0d327c2eba1f36e7edcbde4', 3),
 }
 

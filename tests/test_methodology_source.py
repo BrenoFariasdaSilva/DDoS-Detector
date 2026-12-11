@@ -198,3 +198,33 @@ def test_verified_export_reports_newer_cache_as_potentially_stale(tmp_path, nest
     assert result["audit"][0]["severity"] == "warning"
     assert "Potentially stale" in result["audit"][0]["reason"]
     assert len(load_source(tmp_path, relative)) == 1
+
+
+def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
+    import json
+
+    cache = tmp_path / "dataset" / "Stacking" / "Cache_Results"
+    cache.mkdir(parents=True)
+    path = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
+    _cache(path)
+    with path.open(newline="") as stream:
+        original = next(csv.DictReader(stream))
+    records = []
+    for population in ("a", "b"):
+        proof = {
+            "version": 1,
+            "status": "verified",
+            "identity": "fixture",
+            "context": {"original": ["source"], "synthetic": [population], "seed": 42},
+        }
+        records.append({**original, "cache_provenance": json.dumps(proof)})
+    with path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(records[0]))
+        writer.writeheader()
+        writer.writerows(records)
+    before = path.read_bytes()
+    options = source_options(discover(tmp_path).artifacts)
+    result = load_source_with_audit(tmp_path, options[0][1])
+    assert len(result["rows"]) == 2
+    assert not result["audit"]
+    assert path.read_bytes() == before

@@ -2,6 +2,7 @@
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
+from utils.stacking.statistics_provenance import observation_variant
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 RUN_METRICS_FILENAME = "Run_Metrics.csv"  # Store the derived cross-run summary filename.
@@ -177,7 +178,15 @@ def group_logical_cache_runs(
             continue  # Move to next logical run.
         for _, row in cache_df.iterrows():  # Traverse production-prepared rows in stored order.
             result_row = row.to_dict()  # Convert pandas row to normal mapping for identity and output.
-            identity = (record["family"], build_cache_identity_from_row(result_row))  # Reuse production identity.
+            identity: tuple = (
+                record["family"],
+                build_cache_identity_from_row(result_row),
+            )  # Reuse production identity.
+            previous = grouped.get(identity)
+            if previous is not None and observation_variant(previous["representative"]) != observation_variant(
+                result_row
+            ):
+                identity = (*identity, observation_variant(result_row))
             group = grouped.setdefault(  # Create grouped observation record.
                 identity,  # Use cache-family plus production identity.
                 {"representative": result_row, "runs": set(), "run_rows": {}},  # Store group state.
