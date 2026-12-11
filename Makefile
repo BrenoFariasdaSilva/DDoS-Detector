@@ -275,7 +275,6 @@ clean:
 	find . -type f -name '*.pyc' -delete || del /S /Q *.pyc 2>nul
 	find . -type d -name '__pycache__' -delete || rmdir /S /Q __pycache__ 2>nul
 
-.PHONY: all check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp
 
 # Independent experiment results dashboard.
 DDOS_DASHBOARD_VENV ?= $(if $(HOME),$(HOME),$(USERPROFILE))/.venvs/ddos-results-dashboard
@@ -314,7 +313,6 @@ dashboards-test: export PYTHONPATH := $(CURDIR)
 dashboards-test: dashboard-dependencies
 	@"$(DASHBOARD_PYTHON)" -m Dashboards.smoke_check
 
-.PHONY: dashboard dashboards dashboard-dependencies dashboards-test
 
 # User-owned Linux recovery management; these targets never install dependencies.
 boot-recovery-install:
@@ -344,5 +342,26 @@ boot-recovery-cancel:
 boot-recovery-test:
 	@"$(PYTHON)" -m utils.boot_recovery test $(ARGS)
 
-.PHONY: boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall
-.PHONY: boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test
+# Durable Telegram management; no dependency installation or test messages.
+telegram-queue-status:
+	@"$(PYTHON)" -m utils.telegram_delivery status $(ARGS)
+
+telegram-queue-logs:
+	@"$(PYTHON)" -m utils.telegram_delivery logs $(ARGS)
+
+telegram-queue-retry:
+	@"$(PYTHON)" -m utils.telegram_delivery retry $(ARGS)
+
+telegram-queue-legacy-audit:
+	@"$(PYTHON)" -m utils.telegram_delivery legacy-audit $(ARGS)
+
+telegram-queue-test:
+	@"$(PYTHON)" -m pytest -ra -W error tests/test_telegram_delivery.py tests/test_telegram_relay.py tests/test_telegram_delivery_cli.py
+
+telegram-queue-service:
+	@"$(PYTHON)" -m utils.telegram_delivery serve $(ARGS)
+
+telegram-relay-service:
+	@"$(PYTHON)" -m utils.telegram_relay serve $(ARGS)
+
+.PHONY: all check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test
