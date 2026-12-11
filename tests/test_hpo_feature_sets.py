@@ -444,3 +444,24 @@ def test_hardware_provenance_survives_cross_host_resume(data, monkeypatch):
     results.unlink()
     unknown = search(dataset, representation, grid=[{'max_depth': 1}], skip=True)
     assert unknown['Hardware'] is None
+
+
+def test_modern_file_hpo_transfers_to_same_combined_dataset_with_existing_validation(data):
+    from utils.stacking.dataset_hpo import build_models
+
+    dataset, _ = data
+    representation = resolve_representation(dataset, 'full')
+    search(dataset, representation, grid=[{'max_depth': 2}])
+    config: dict[str, Any] = {'stacking': {'combined_files_evaluation': True}}
+    models = {'Decision Tree': DecisionTreeClassifier(random_state=42)}
+    selected, _ = build_models(dataset.path.parent, config, models, {'Full Features': ['A', 'B', 'C']})
+    assert selected['__hpo_by_feature__']['Full Features']['Decision Tree'].max_depth == 2
+    assert (
+        config['stacking']['hpo_sources_by_feature']['Full Features']['Decision Tree']['source_scope']
+        == 'separate_files'
+    )
+    path = dataset.path.parent / 'Hyperparameter_Optimization/Hyperparameter_Optimization_Results.csv'
+    frame = pd.read_csv(path)
+    frame['cv_protocol'] = 'incompatible'
+    frame.to_csv(path, index=False)
+    assert not build_models(dataset.path.parent, config, models, {'Full Features': ['A', 'B', 'C']})[0]

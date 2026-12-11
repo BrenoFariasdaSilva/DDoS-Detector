@@ -309,10 +309,44 @@ def process_combined_files_evaluation(
         )
         _runtime.gc.collect()  # Reclaim the released direct dataframe reference before the first evaluation slice.
 
+        from utils.stacking.synthetic_provenance import describe_source_bytes
+
+        source_records = [describe_source_bytes(path) for path in original_files_list]
+        config = {
+            **config,
+            "stacking": {
+                **config.get("stacking", {}),
+                "_cache_original_sources": [
+                    {"name": source.name, "sha256": checksum} for source, _, checksum in source_records
+                ],
+                "_original_source_snapshot": [
+                    (str(source), revision, checksum) for source, revision, checksum in source_records
+                ],
+            },
+        }
+
         default_models = _runtime.get_models(config=config)  # Create untouched default/current parameter model objects
         hp_runs: list[Any] = [
             (False, default_models, {})
         ]  # Default hyperparameters always form the first complete grid
+        config.setdefault("stacking", {})["_hpo_target_features"] = {
+            name: entry["feature_names"]
+            for name, entry in _runtime.build_feature_process_metadata(
+                feature_names,
+                ga_selected_features,
+                pca_n_components,
+                rfe_selected_features,
+                extra_trees_selected_features,
+            ).items()
+        }
+        config["stacking"]["_hpo_feature_modes"] = _runtime.list_grid_feature_modes(
+            ga_selected_features,
+            pca_n_components,
+            rfe_selected_features,
+            extra_trees_selected_features,
+            feature_names,
+            config=config,
+        )
         if methods_cfg.get("hyperparameter_optimization", True):  # Add optimized mode only when the method is enabled
             optimized_models, optimized_params = _runtime.build_optimized_hyperparameter_models(
                 reference_file, config=config
@@ -348,6 +382,7 @@ def process_combined_files_evaluation(
             feature_names,
             config=config,
         )  # Resolve actual feature modes in evaluation order
+        historical_feature_modes = list(feature_mode_names)
         selection = select_configured_grid(
             hp_runs,
             augmentation_ratios,
@@ -441,21 +476,6 @@ def process_combined_files_evaluation(
                 ],
             )  # Send concise all-skipped summary.
             return  # Avoid cache recovery, matrices, workers, and result writes.
-        from utils.stacking.synthetic_provenance import describe_source_bytes
-
-        source_records = [describe_source_bytes(path) for path in original_files_list]
-        config = {
-            **config,
-            "stacking": {
-                **config.get("stacking", {}),
-                "_cache_original_sources": [
-                    {"name": source.name, "sha256": checksum} for source, _, checksum in source_records
-                ],
-                "_original_source_snapshot": [
-                    (str(source), revision, checksum) for source, revision, checksum in source_records
-                ],
-            },
-        }
         if any(item[2] is not None for item in evaluation_plan):
             config = version_augmented_results(
                 config,
@@ -467,6 +487,31 @@ def process_combined_files_evaluation(
                 hyperparameters=_runtime.normalize_metadata_for_json([params for _, _, params in hp_runs]),
                 namespace=not rerun_cached_experiments,
             )
+        from utils.stacking.historical_hpo import recover as recover_historical_hpo
+
+        config["stacking"]["_completed_historical_hpo"] = []
+        if not rerun_cached_experiments:
+            historical_cache = _runtime.load_cache_results(
+                combined_dataset_reference, config=config, notify_discovery=False
+            )
+            completed = recover_historical_hpo(
+                combined_dataset_reference,
+                feature_metadata_by_name,
+                original_sample_count,
+                historical_feature_modes,
+                augmentation_ratios,
+                attack_types_list,
+                historical_cache,
+                config,
+                _runtime,
+            )
+            config["stacking"]["_completed_historical_hpo"] = completed
+            if completed:
+                print(
+                    f"[HPO - HISTORICAL] Run {_runtime.get_current_experiment_run(config)} | "
+                    f"validated completed configurations={len(completed)}; recorded parameters retained"
+                )
+
         publish_runtime_plan(
             _runtime,
             combined_dataset_reference,

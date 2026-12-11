@@ -1629,6 +1629,46 @@ class ResumeLifecycleTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     stacking.read_validated_cache_file(path, self.config)
 
+    def test_completed_optimized_variants_are_read_only_and_do_not_fill_current_tasks(self) -> None:
+        import copy
+
+        from utils.stacking.canonical_cache import computed_provenance
+        from utils.stacking.cache_identity import ResumeCache, bind_task_models
+        from utils.stacking.historical_hpo import recover, include_completed
+
+        self.evaluate(self.config, ["KNN"])
+        row = dict(next(iter(stacking.load_cache_results(self.dataset, self.config).values())))
+        row.update(hyperparameters_enabled=True, hyperparameter_mode="Optimized Hyperparameters")
+        row["cache_provenance"] = computed_provenance(row, self.config)
+        key = stacking.build_cache_identity_from_row(row)
+        cache = ResumeCache({key: row})
+        cache.context_config = self.config
+        metadata = {"Full Features": {"feature_count": 2, "feature_names": self.features}}
+        before = copy.deepcopy(row)
+        with mock.patch.object(stacking.classifier_catalog, "enabled_stacking_prototypes", return_value=self.models):
+            with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
+                recovered = recover(
+                    self.dataset, metadata, 10, ["Full Features"], [0.25], self.attacks, cache, self.config, stacking
+                )
+        self.assertEqual(recovered, [row])
+        self.assertEqual(row, before)
+        task = stacking.build_feature_process_plan(
+            [("Full Features", True, 0.25, "KNN")], metadata, 10, self.dataset, "combined_files", 1
+        )[0]
+        self.models["KNN"].set_params(n_neighbors=3)
+        bind_task_models([task], {True: self.models}, stacking.serialize_effective_estimator_parameters)
+        self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
+        other = dict(row, hyperparameters={**row["hyperparameters"], "n_neighbors": 3})
+        self.assertEqual(len(include_completed([other], recovered)), 2)
+        self.assertEqual(len(include_completed([row], recovered)), 1)
+        changed = {**metadata, "Full Features": {"feature_count": 2, "feature_names": ["b", "a"]}}
+        with mock.patch.object(stacking.classifier_catalog, "enabled_stacking_prototypes", return_value=self.models):
+            self.assertFalse(
+                recover(
+                    self.dataset, changed, 10, ["Full Features"], [0.25], self.attacks, cache, self.config, stacking
+                )
+            )
+
 
 if __name__ == "__main__":  # Support direct focused test execution.
     unittest.main()  # Run the cache recovery test suite.

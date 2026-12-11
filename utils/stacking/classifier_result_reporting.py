@@ -372,6 +372,9 @@ def save_combined_files_results_to_csv(
         combined_config["stacking"] = (
             combined_stacking_config  # Store the filename override in the copied configuration
         )
+        from utils.stacking.historical_hpo import include_completed
+
+        results_list = include_completed(results_list, config.get("stacking", {}).get("_completed_historical_hpo", []))
         save_stacking_results(
             str(reference_file_path), results_list, config=combined_config
         )  # Save combined files evaluation results with the combined filename

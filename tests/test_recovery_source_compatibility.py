@@ -24,8 +24,9 @@ ALLOCATION_GUARDS = {
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     'utils/stacking/cache_storage.py': ('482b812ddfb3c201d9e538492246e06ec68f6039b78bcb5a426e9fdfa83e91c0', 10),
+    # Reviewed HPO routing/provenance changes; all allocation escapes remain required.
     'utils/stacking/classifier_hyperparameters.py': (
-        '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
+        'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
     'utils/stacking/classifier_execution.py': ('e2e8fab3cbe8bf135d70b2e3747b6a586f3250adf5a2d7b95254631778915d7c', 7),
@@ -62,7 +63,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
     'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
-    'utils/stacking/result_metadata.py': ('35f528ab2d1099cd17ba07ec758dbce6a237c354ab187c3486ac70f87baf1d31', 3),
+    'utils/stacking/result_metadata.py': ('59e2a00cb758fb812b6a8e3b482fb5483eb916f8643d000f27ee87edadaa7cc1', 3),
     'utils/stacking/result_serialization.py': ('b8222491e7e5c1884572364cbda30f98605d646482da0e39202ba70fc3f0d88b', 8),
     'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),
     'utils/stacking/saved_evaluation_evidence.py': (
