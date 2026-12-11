@@ -67,8 +67,10 @@ def describe_synthetic_source(path: str | Path) -> dict:
 def version_augmented_results(config, original_paths, synthetic_paths, *, feature_selection, hyperparameters) -> dict:
     """Keep each scientific augmentation grid in a separately addressable results directory."""
     original = []
+    original_snapshot = []
     for path in original_paths:
-        source, _, digest = describe_source_bytes(path)
+        source, revision, digest = describe_source_bytes(path)
+        original_snapshot.append((str(source), revision, digest))
         original.append({"name": source.name, "sha256": digest})
     synthetic = []
     snapshot = []
@@ -110,6 +112,8 @@ def version_augmented_results(config, original_paths, synthetic_paths, *, featur
             **stacking,
             "results_dir": str(Path(stacking.get("results_dir", "Stacking")) / f"Synthetic-v1-{fingerprint}"),
             "_synthetic_source_snapshot": snapshot,
+            "_synthetic_identity": identity,
+            "_original_source_snapshot": original_snapshot,
         },
     }
     return versioned
@@ -117,6 +121,12 @@ def version_augmented_results(config, original_paths, synthetic_paths, *, featur
 
 def assert_synthetic_namespace(config: dict, paths=None, *, observed=None) -> None:
     """Reject input changes before rows are stored under the planned population identity."""
+    for path, revision, digest in config.get("stacking", {}).get("_original_source_snapshot", []):
+        source, current_revision, current_digest = describe_source_bytes(path)
+        if revision != current_revision or digest != current_digest:
+            raise RuntimeError(
+                f"Original population changed after assigning the augmentation results namespace: {source}"
+            )
     expected = config.get("stacking", {}).get("_synthetic_source_snapshot")
     if expected is None:
         return

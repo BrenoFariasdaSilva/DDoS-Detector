@@ -13,6 +13,7 @@ from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
 from utils.stacking.synthetic_provenance import assert_synthetic_namespace
+from utils.stacking.historical_cache import historical_results, publish_receipts, publication_is_proven
 
 
 def get_cache_thread_lock(
@@ -352,7 +353,7 @@ def load_cache_results(
                     f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}",
                     config=config,
                 )  # Output the verbose cache-miss message.
-                return ResumeCache()  # Retain the disk-backed lookup policy on a cold start.
+                return historical_results(csv_path, config, _runtime, ResumeCache())
 
             if notify_discovery and primary_exists:  # Emit primary discovery only for operator-facing resume loads.
                 print(
@@ -483,7 +484,7 @@ def load_cache_results(
                         f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
                     )  # Clearly report successful backup recovery.
                 cache_dict.synthetic_namespace = bool(config.get("stacking", {}).get("_synthetic_source_snapshot"))
-                return cache_dict  # Return every recovered cache entry.
+                return historical_results(csv_path, config, _runtime, cache_dict)
 
             for error in (primary_error, backup_error):
                 if isinstance(error, OSError) and not isinstance(error, FileNotFoundError):
@@ -492,7 +493,7 @@ def load_cache_results(
                 f"{_runtime.BackgroundColors.YELLOW}Warning: No valid cache data could be recovered. Primary error:"
                 f" {primary_error}. Backup error: {backup_error}.{_runtime.Style.RESET_ALL}"
             )  # Report that both recovery sources failed.
-            return ResumeCache()  # No completed rows were recoverable.
+            return historical_results(csv_path, config, _runtime, ResumeCache())
     except Exception as e:
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))
@@ -770,6 +771,7 @@ def persist_cache_dataframe_atomically(
     primary_temporary = None  # Track the staged authoritative primary snapshot.
     backup_temporary = None  # Track the staged backup mirror snapshot.
     primary_published = False  # Record whether the authoritative primary commit completed.
+    receipt_allowed = publication_is_proven(cache_path, config, run_index)
 
     try:  # Stage every required file before publishing the authoritative snapshot.
         primary_temporary = _runtime.write_cache_dataframe_temporary(
@@ -789,6 +791,8 @@ def persist_cache_dataframe_atomically(
         primary_published = True  # Record that the authoritative primary now owns the newest committed state.
         _runtime.replace_cache_file_atomically(backup_temporary, backup_path)  # Publish backup after primary commit.
         backup_temporary = None  # Mark the backup staging path as consumed by atomic replacement.
+        if receipt_allowed:
+            publish_receipts(cache_path, config, run_index)
     except Exception as exc:  # Surface publication failures without rolling back a committed primary.
         if primary_published:  # Report any split state caused by backup synchronization failure.
             print(  # Report primary remains authoritative after backup failure.

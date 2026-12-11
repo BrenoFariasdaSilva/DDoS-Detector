@@ -683,10 +683,10 @@ class ResumeLifecycleTests(unittest.TestCase):
             self.dataset,
             "combined_files",
             self.attacks,
-            "TrainingAugmented@25%_CombinedFiles",
+            f"TrainingAugmented@{int(getattr(self, 'ratio', 0.25) * 100)}%_CombinedFiles",
             "fixture",
             "original_training_augmented_training",
-            0.25,
+            getattr(self, "ratio", 0.25),
             {},
             None,
             mock.Mock(classes_=np.array(self.attacks)),
@@ -825,6 +825,173 @@ class ResumeLifecycleTests(unittest.TestCase):
         with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=observe):
             self.assertEqual(len(self.evaluate(self.config, list(self.models))), 2)
         self.assertEqual(fitted, ["Nearest Centroid", "KNN"])
+
+    def historical_snapshot(self):
+        """Move a real published snapshot and its execution receipt to the historical root."""
+        from utils.stacking.historical_cache import source_paths
+
+        self.evaluate(self.config, ["KNN"])
+        paths = source_paths(self.dataset, self.config, stacking)
+        current = next(path for path, kind in paths if kind == "current")
+        historical = next(path for path, kind in paths if kind == "historical")
+        historical.parent.mkdir(parents=True, exist_ok=True)
+        for suffix in ("", ".bak"):
+            source = Path(str(current) + suffix)
+            target = Path(str(historical) + suffix)
+            source.rename(target)
+            Path(str(source) + ".provenance.json").rename(str(target) + ".provenance.json")
+        return current, historical
+
+    def test_proven_historical_snapshot_recovers_before_fit(self) -> None:
+        current, historical = self.historical_snapshot()
+        before = historical.read_bytes()
+        for _ in range(2):
+            with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
+                recovered = self.evaluate(self.config, ["KNN"])
+            self.assertEqual(len(recovered), 1)
+            self.assertFalse(current.exists())
+            self.assertEqual(historical.read_bytes(), before)
+
+    def test_historical_recovery_all_runs_and_ratios(self) -> None:
+        for run in range(1, 6):
+            for ratio in (0.25, 0.5, 0.75, 1.0):
+                with self.subTest(run=run, ratio=ratio):
+                    self.config = self.configs[run - 1]
+                    self.ratio = ratio
+                    self.dataset = str(self.root / f"case-{run}-{ratio}") + "/"
+                    Path(self.dataset).mkdir()
+                    current, historical = self.historical_snapshot()
+                    with mock.patch.object(
+                        stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")
+                    ):
+                        self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
+                    self.assertFalse(current.exists())
+                    self.assertTrue(historical.exists())
+
+    def test_new_publication_does_not_certify_unproven_old_rows(self) -> None:
+        from utils.stacking.historical_cache import publication_is_proven
+
+        self.evaluate(self.config, ["KNN"])
+        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
+        for suffix in ("", ".bak"):
+            Path(str(path) + suffix + ".provenance.json").unlink()
+        self.assertFalse(publication_is_proven(path, self.config, 1))
+        self.evaluate(self.config, ["Nearest Centroid"])
+        self.assertFalse(Path(str(path) + ".provenance.json").exists())
+
+    def test_execution_receipt_preserves_tuple_model_parameters(self) -> None:
+        from utils.stacking.synthetic_provenance import version_augmented_results
+
+        self.config = version_augmented_results(
+            {"stacking": {"model_recovery": False}, "models": {"mlp": {"hidden_layer_sizes": (2, 2)}}},
+            [self.root / "original.csv"],
+            [self.root / "synthetic.csv"],
+            feature_selection=[],
+            hyperparameters=[{}],
+        )
+        current, _ = self.historical_snapshot()
+        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
+            self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
+        self.assertFalse(current.exists())
+
+    def test_historical_receipt_rejects_missing_or_changed_proof(self) -> None:
+        from utils.stacking.historical_cache import reconcile
+
+        _, historical = self.historical_snapshot()
+        for suffix in ("", ".bak"):
+            Path(str(historical) + suffix + ".provenance.json").unlink()
+        recovered = reconcile(self.dataset, self.config, stacking)
+        self.assertFalse(recovered)
+        self.assertEqual({row["status"] for row in recovered.reconciliation}, {"unverified_provenance"})
+        other_run = stacking.build_experiment_run_config(self.config, 2)
+        self.assertFalse(reconcile(self.dataset, other_run, stacking))
+
+    def test_changed_historical_execution_proof_and_sources_are_rejected(self) -> None:
+        from utils.stacking.historical_cache import reconcile
+        import json
+
+        _, historical = self.historical_snapshot()
+        for suffix in ("", ".bak"):
+            path = Path(str(historical) + suffix + ".provenance.json")
+            receipt = json.loads(path.read_text())
+            receipt["identity"]["synthetic"][0]["sha256"] = "0" * 64
+            path.write_text(json.dumps(receipt))
+        result = reconcile(self.dataset, self.config, stacking)
+        self.assertFalse(result)
+        self.assertEqual({entry["status"] for entry in result.reconciliation}, {"incompatible_scientific_identity"})
+        (self.root / "original.csv").write_text("x,label\n9,a\n")
+        with self.assertRaisesRegex(RuntimeError, "Original population changed"):
+            reconcile(self.dataset, self.config, stacking)
+
+    def test_historical_conflict_rejected_and_current_precedence(self) -> None:
+        from utils.stacking.historical_cache import publish_receipts, reconcile
+
+        current, historical = self.historical_snapshot()
+        backup = Path(str(historical) + ".bak")
+        frame = pd.read_csv(backup)
+        frame.assign(accuracy=0.25).to_csv(backup, index=False)
+        publish_receipts(historical, self.config, 1)
+        conflicted = reconcile(self.dataset, self.config, stacking)
+        self.assertFalse(conflicted)
+        self.assertIn("conflicting_duplicate", [entry["status"] for entry in conflicted.reconciliation])
+        historical.write_text("broken")
+        recovered = reconcile(self.dataset, self.config, stacking)
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(next(iter(recovered.values()))["accuracy"], 0.25)
+        historical.unlink()
+        backup.unlink()
+        self.evaluate(self.config, ["KNN"])
+        authoritative = stacking.load_cache_results(self.dataset, self.config)
+        historical.write_bytes(current.read_bytes())
+        publish_receipts(current, self.config, 1)
+        # Current namespace data remains authoritative when historical data is ambiguous.
+        result = reconcile(self.dataset, self.config, stacking, authoritative)
+        self.assertEqual(next(iter(result.values()))["accuracy"], 1.0)
+
+    def test_inventory_cli_creates_nothing_and_never_notifies(self) -> None:
+        from utils.stacking.historical_cache import main
+
+        self.historical_snapshot()
+        before = {str(path): path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
+        relative = self.config["stacking"]["results_dir"]
+        with (
+            mock.patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")),
+            mock.patch("os.makedirs", side_effect=AssertionError("makedirs")),
+            mock.patch.object(stacking, "send_telegram_message", side_effect=AssertionError("notification")),
+            mock.patch.object(stacking, "fit_classifier_with_progress", side_effect=AssertionError("fit")),
+        ):
+            main(["--dataset-path", self.dataset, "--config", "config.yaml", "--results-dir", relative])
+        self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.rglob("*") if path.is_file()})
+
+    def test_unchanged_historical_snapshots_are_parsed_once(self) -> None:
+        from utils.stacking.historical_cache import reconcile, _SNAPSHOTS
+
+        self.historical_snapshot()
+        _SNAPSHOTS.clear()
+        with mock.patch.object(
+            stacking, "read_validated_cache_file", wraps=stacking.read_validated_cache_file
+        ) as reader:
+            self.assertEqual(len(reconcile(self.dataset, self.config, stacking)), 1)
+            first = reader.call_count
+            self.assertEqual(len(reconcile(self.dataset, self.config, stacking)), 1)
+            self.assertEqual(reader.call_count, first)
+            self.assertEqual(first, 2)
+
+    def test_reconciliation_is_read_only_and_paths_match(self) -> None:
+        from utils.stacking.historical_cache import cache_path, reconcile
+
+        self.historical_snapshot()
+        before = {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        expected = stacking.get_cache_file_path(self.dataset, self.config)
+        self.assertEqual(str(cache_path(self.dataset, self.config, stacking)), expected)
+        with (
+            mock.patch.object(stacking, "send_telegram_message", side_effect=AssertionError("notification")),
+            mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("fit")),
+            mock.patch("os.makedirs", side_effect=AssertionError("mkdir")),
+        ):
+            result = reconcile(self.dataset, self.config, stacking)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
 
     def test_statistics_only_primary_cannot_mask_a_complete_backup(self) -> None:
         self.evaluate(self.config, ["KNN"])

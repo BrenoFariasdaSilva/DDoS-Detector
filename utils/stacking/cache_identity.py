@@ -18,6 +18,8 @@ class ResumeCache(dict):
     """A run-local mapping with provenance supplied by the loader, never by CSV fields."""
 
     synthetic_namespace = False
+    reconciliation: list[dict]
+    artifact_summaries: list[dict]
 
 
 def scientific_parameters(parameters):
@@ -80,6 +82,8 @@ def matching_grid_cache(tasks, cache, attacks, model_maps, runtime):
     bind_task_models(tasks, model_maps, runtime.serialize_effective_estimator_parameters)
     matches = ResumeCache()
     matches.synthetic_namespace = getattr(cache, "synthetic_namespace", False)
+    matches.reconciliation = getattr(cache, "reconciliation", [])
+    matches.artifact_summaries = getattr(cache, "artifact_summaries", [])
     for task in tasks:
         if task["classifier_name"] == "StackingClassifier":
             # The ensemble is constructed later, once its base estimators are known.

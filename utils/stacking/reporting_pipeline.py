@@ -956,6 +956,7 @@ def print_dataset_evaluation_header(
                 f"Recovered eligible from cache: {len(recovered_global_ids)}",
                 f"Pending eligible execution: {len(pending_global_ids)}",
                 *skip_lines,
+                *(skip_summary or {}).get("_cache_reconciliation", []),
                 f"Eligible feature sets: {', '.join(feature_sets)}",
                 f"Hyperparameters: {', '.join(hyperparameter_modes)}",
                 "Training data: Original data plus per-class synthetic rows for active ratios",
