@@ -736,6 +736,69 @@ Recovery logs rotate in private state storage; `boot-recovery-logs` reads their 
 service output in the user journal. Use `systemctl --user list-unit-files 'ddos-recovery-*.service'` to identify the
 owned unit and `journalctl --user -u UNIT_NAME` for its journal, checking the matching installation first.
 
+#### Explicit Telegram recovery events
+
+Recovery uses the existing bot credentials (`TELEGRAM_API_KEY` and `CHAT_ID`, from the environment or the
+existing `.env` provider) and `telegram.enabled` setting. No second bot or inbound listener is introduced.
+An environment-only provider is supported. Enrolled runs retain their original notification-enabled setting;
+already queued messages are retained. Credentials are not copied into boot records or the outbound queue;
+a rebooted process still needs its existing provider to be available.
+
+| Heading | Meaning |
+| --- | --- |
+| `[NORMAL START]` | A manually initiated trusted script has entered its bootstrap |
+| `[OOM DETECTED]` | Typed allocation failure or fresh cgroup OOM evidence confirmed an interruption |
+| `[OOM RESTART SCHEDULED]` | A bounded automatic retry was scheduled; no successful relaunch is claimed |
+| `[OOM RESTARTED]` | The relaunched trusted Python script acknowledged entry |
+| `[SERVER RESTART DETECTED]` | An acknowledged unfinished run belongs to an earlier kernel boot |
+| `[BOOT RECOVERY STARTED]` | The trusted entry point actually started after reboot |
+| `[BOOT RECOVERY RESUMED]` | Native checkpoint/cache validation and consumption succeeded |
+| `[RECOVERY COMPLETED]` | A recovered execution completed successfully |
+| `[RECOVERY DEFERRED]` | Recovery awaits readiness or an admission slot |
+| `[RECOVERY FAILED]` | A recovery launch or execution failed |
+| `[RECOVERY BLOCKED]` | Safety, compatibility, maintenance or backend capability prevents protection/recovery |
+| `[RECOVERY EXHAUSTED]` | The applicable persistent retry budget is exhausted |
+
+Messages begin with the heading and include available hostname/local interface IP, OS, script, stable logical
+execution ID, timezone-bearing timestamp, reason, the applicable independent boot/OOM attempt budget, previous
+and current process IDs, selected configuration/dataset summary and validated progress. Supported CLI selectors
+override reported YAML defaults. A configured multi-dataset summary is labeled as configured rather than an
+active-file claim. The display ID is preserved through supervisors, detached Stacking retries and reboots;
+it is separate from the boot registry's internal run ID. Existing Stacking execution-targeted controls retain
+their normalized ID convention.
+
+Starting a process does not prove native progress recovery. The first accepted native reuse emits the resumed
+notice, while later completion can include the validated checkpoint/cache summary. An unfinished native unit
+may still repeat at the granularity documented above. Boot-ID change does not establish a power outage or its
+cause. Downtime is omitted unless an explicitly verified interruption timestamp is available; elapsed time
+since the experiment originally started is not reported as downtime. Historical notification retries retain
+their original boot identity and event timestamps.
+
+The existing outbound queue now lives beneath
+`${XDG_STATE_HOME:-$HOME/.local/state}/ddos-detector/telegram/<host-account-scope>/`, with private directories
+and files. Local queue mutations are synchronized and atomic; network calls, timeouts, rate limiting and
+retry sleeps run in the same detached outbound drainer, outside scientific processes and producer locks.
+A process-safe inherited lease serializes worker startup and idle exit. Per-execution streams preserve causal
+notification order while unrelated experiments remain deliverable. Full Telegram retry deadlines survive
+worker restart. Owned valid legacy temporary queues are imported without discarding unrelated files.
+
+Lifecycle events have durable deduplication receipts. Queue failure does not acknowledge an event; native
+progress evidence and boot-controller reconciliation permit later retry. The controller also wakes existing
+pending notifications after boot, including completed-run messages. Delivery is **at least once**: a crash
+after Telegram accepts a message but before local acknowledgement can produce a duplicate. No exactly-once
+claim is made. Delivered receipts and permanent rejection records are retained; corruption fails visibly
+without overwriting the original queue. Changing credentials or state roots does not automatically merge
+another queue. Queue guarantees require persistent storage with working POSIX locks and synchronization.
+
+Telegram being offline never triggers scientific retries or changes results. Missing providers, unavailable
+queue storage and worker startup failures produce local diagnostics while preserving scientific execution.
+Undelivered messages remain queued when storage accepted them; provider/storage repair may be needed before
+delivery can resume. A host crash before an event was durably created cannot be reported retroactively from
+absence of a PID alone. No live Telegram messages are sent by regression tests.
+
+Real reboot/power-loss/unattended-boot and disposable-VM tests, the unavailable development continuation watcher,
+and CUDA hardware validation remain deferred under the approved acceptance criteria; they were not passed.
+
 #### Server setup and verification
 
 The previously checked accounts on `delta` (`brenofarias`) and `ai-core-04` (`a2300516`) had lingering enabled and
