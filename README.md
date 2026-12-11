@@ -913,6 +913,23 @@ until the following deployment exercise succeeds in a disposable Linux VM.
 - **Hardware provenance:** Report host labels use `CPU | Cores: N | RAM: X GB | OS: system release` (physical cores where detectable; host RAM in GiB). Experiment-row `Hardware`/`hardware` describes the execution host; report-level labels (including `Report_Hardware`) describe the report writer, not every contributing experiment. Recovered rows retain recorded hardware or remain unknown; HPO records the winning trial's host. WGAN-GP preserves structured GPU/device metadata and records generation hardware in provenance. Conversion metadata records its host separately; raw datasets, numerical confusion matrices and feature-usage matrices retain their schemas.
 - **Compatibility:** Existing entry-point signatures, serialized estimator paths, cache identities and caller-owned recovery/locking policies matter for resumed experiments. Shared helpers do not imply identical policy across producers. Validate pinned dependencies and representative CPU/GPU runs before changing performance settings or restarting a worker; use a separate checkout for validation while experiments are active.
 
+### Historical result cache reconciliation
+
+A training-augmentation run reads its current `Synthetic-v1-*` cache and the matching dataset's historical root primary, backup and dated snapshots. Historical rows need an execution receipt before reuse. Matching metrics, dimensions, names and ratios alone do not identify the synthetic population.
+
+Successful new cache publications record `.provenance.json` receipts binding the snapshot bytes, experiment run, source population descriptor, numerical dependency versions, scientific code and settings. A receipt remains usable only for the exact matching execution contract. Appending to an older cache without such evidence does not certify its pre-existing rows. Preserve receipts with their original cache snapshots when archiving results. Receipt files are trusted execution records, not a mechanism for manually declaring old results equivalent. Do not create them from current input hashes and assume that those inputs produced historical rows.
+
+Historical recovery reads the old files without rewriting, moving or deleting them. New computed results still commit exclusively to the active run's namespace. Missing proof is reported as `unverified_provenance`. Collect the original execution's input digests, feature/PCA and preprocessing records, model settings, run seed, scientific source revision and dependency versions before determining whether a legacy result can be certified. If those records are unavailable, preserve the result for analysis and leave it ineligible for resume.
+
+For a read-only inventory of one run, use the exact relative results directory from its execution log. This command does not train, send notifications, migrate files or create output directories.
+
+```bash
+python -m utils.stacking.historical_cache --dataset-path ./Datasets/CICDDoS2019/01-12/ \
+  --config config.yaml --experiment-run 1 --results-dir "Stacking/Synthetic-v1-<fingerprint>"
+```
+
+Replace `<fingerprint>` with the recorded value and repeat for runs 1 through 5. The standalone inventory has no active evaluation plan or original execution proof and does not certify historical equivalence. Inspect the discovered root/current primary and backup paths, invalid/duplicate counts and rejection reasons. Before starting expensive training, compare the normal startup's canonical, skipped, recovered and pending counts. Stop if a required source has changed, a proven identity conflicts, or an expected historical hit lacks its original proof. Keep ratio-zero rows excluded by user skip rules separate from recovered eligible tasks.
+
 ### Completed model retention
 
 By default, completed classifier binaries are omitted only after their cache row and per-run confusion-matrix evidence are durable, all metrics validate, and no configured consumer requires the fitted artifact. The fitted instance is still used for prediction and metrics. PCA and AutoML artifacts are unaffected. Use `--keep-trained-models` (or `stacking.keep_trained_models: true`) to retain completed classifiers; `--discard-completed-models` restores the default. Historical model recovery, skip-train reuse, baseline explainability, explicit artifact requirements, unknown modes, and incomplete evidence retain the model.

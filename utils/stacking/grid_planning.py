@@ -126,6 +126,9 @@ def report_cache_aware_grid(
     print_header: Callable[..., None],
 ) -> None:
     """Report recovered and pending work and resolve ETA only for cache misses."""
+    from utils.stacking.historical_cache import report_reconciliation
+
+    report_reconciliation(cache, cache_tasks, skip_summary)
     if cache_tasks:
         cached_results, pending_by_feature = partition(cache_tasks, cache, feature_modes, attack_types)
         pending_tasks = [task for tasks in pending_by_feature.values() for task in tasks]

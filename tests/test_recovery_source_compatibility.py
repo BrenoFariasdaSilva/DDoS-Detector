@@ -23,7 +23,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    'utils/stacking/cache_storage.py': ('f80d271e926dadefe065404ab4f0bd819a198b265aa8b4ec3f138b254882cca4', 10),
+    'utils/stacking/cache_storage.py': ('f1966ce472c88e676bbc0f15918cf7d7801a918b136542d2aebc11d852f73c6e', 10),
     'utils/stacking/classifier_hyperparameters.py': (
         '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
         12,
@@ -61,7 +61,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/model_artifacts.py': ('493805cf05fa1a2ffd5b397f079ee522db50595039ff57c0953eaad483a902e0', 9),
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
-    'utils/stacking/reporting_pipeline.py': ('d961056ea2765c9bd057374c3528a938ee5b19b727f344feebc273cf3d63b9cf', 4),
+    'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
     'utils/stacking/result_metadata.py': ('73ff3f7e99a8c0e83f2edd730b165f7360f2ea2cf74dc51a70881d61c15ef039', 3),
     'utils/stacking/result_serialization.py': ('4040a6c94701457329b6f7e1288e2beab36fabef1d85f6400797d1b52906951d', 8),
     'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),

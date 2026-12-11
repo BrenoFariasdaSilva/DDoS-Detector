@@ -304,6 +304,7 @@ class CombinedReuseTests(unittest.TestCase):
                 )
                 patch('load_augmented_files_for_combined_evaluation', return_value=aug_paths)
                 patch('send_telegram_message')
+                patch('send_exception_via_telegram')
                 patch('notify_new_best_result_if_applicable')
                 patch('persist_per_run_confusion_matrix_artifacts_safely', return_value='fixture-matrix')
                 patch(
@@ -371,6 +372,22 @@ class CombinedReuseTests(unittest.TestCase):
         self.assertFalse(list((self.root / 'new-results' / 'Array_Cache').glob('FeatureSource_*')))
         resumed, _, _, _ = run(True, 'new-results', resume=True)
         self.assertEqual(len(resumed), len(updated))
+        # A trusted execution receipt travels with its immutable historical snapshot.
+        historical = self.root / 'new-results' / 'Cache_Results'
+        historical.mkdir(parents=True, exist_ok=True)
+        moved = []
+        for source in sorted((self.root / 'new-results').glob('Synthetic-v1-*/Cache_Results/*.csv*')):
+            if source.name.endswith(('.csv', '.csv.bak', '.provenance.json')):
+                destination = historical / source.name
+                self.assertFalse(destination.exists())
+                source.rename(destination)
+                moved.append(destination)
+        self.assertTrue(moved)
+        before = {str(path): path.read_bytes() for path in moved}
+        with mock.patch.object(NearestCentroid, 'predict', side_effect=AssertionError('historical prediction')):
+            historical_rows, _, _, _ = run(True, 'new-results', resume=True)
+        self.assertEqual(len(historical_rows), len(updated))
+        self.assertEqual(before, {str(path): path.read_bytes() for path in moved})
 
 
 if __name__ == '__main__':
