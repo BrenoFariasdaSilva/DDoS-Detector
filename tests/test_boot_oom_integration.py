@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(sys.platform != 'linux', reason='actual Linux bo
 REPO = Path(__file__).resolve().parents[1]
 
 
-def run_fixture(tmp_path, mode):
+def run_fixture(tmp_path, mode, entry='pca'):
     """Inject only isolated storage/boot capabilities; execute production owners."""
     harness = tmp_path / 'harness with spaces ü'
     harness.mkdir()
@@ -58,8 +58,12 @@ def run_fixture(tmp_path, mode):
                     while not pathlib.Path({str(tmp_path / 'handshake-gate')!r}).exists():
                         assert time.monotonic() < deadline
                         time.sleep(.01)
-            from utils.oom_supervisor import maybe_supervise
-            maybe_supervise(__file__, 'pca')
+            if {entry!r} == 'stacking':
+                from utils.boot_recovery import maybe_stacking_boot_launch
+                maybe_stacking_boot_launch(__file__)
+            else:
+                from utils.oom_supervisor import maybe_supervise
+                maybe_supervise(__file__, 'pca')
             import json, os, pathlib, sys
             from utils.boot_recovery import RUN_ENV, STATE_ENV, LOCK_ENV, REPLAY_ENV, child_descriptors
             from utils.oom_supervisor import EXECUTION_ID_ENV, run_with_oom_status
@@ -79,7 +83,7 @@ def run_fixture(tmp_path, mode):
             with rows.open('a') as stream:
                 stream.write(json.dumps({{'native_attempt': attempt, 'replay': replay,
                                          'run_id': os.environ[RUN_ENV],
-                                         'execution_id': os.environ[EXECUTION_ID_ENV]}}) + '\\n')
+                                         'execution_id': os.environ[EXECUTION_ID_ENV], 'argv': sys.argv}}) + '\\n')
             if mode == 'kill_supervisor':
                 for index in range(300):
                     with pathlib.Path({str(tmp_path / 'heartbeat')!r}).open('a') as stream:
@@ -95,6 +99,14 @@ def run_fixture(tmp_path, mode):
                 sys.exit(143)
             if mode == 'boot_then_oom' and count == 1:
                 run_with_oom_status(lambda: (_ for _ in ()).throw(MemoryError('bounded fixture OOM')))
+            if mode == 'worker_then_boot' and count == 0:
+                from utils.oom_restart import capture_execution_context, schedule_detached_restart
+                command = capture_execution_context(__file__)
+                schedule_detached_restart(command['argv'] + ['--skip-combination', 'full&knn&default&0'],
+                                          command['cwd'], 1, 0)
+                raise RuntimeError('native worker OOM handoff')
+            if mode == 'worker_then_boot' and count == 1:
+                sys.exit(143)
             if mode == 'standalone':
                 raise MemoryError('standalone recovery must not enable OOM retries')
             '''),
@@ -103,7 +115,8 @@ def run_fixture(tmp_path, mode):
     config = tmp_path / 'config.yaml'
     config.write_text(
         f'execution:\n  oom_recovery:\n    enabled: {str(mode != "standalone").lower()}\n'
-        '    restart_delay_seconds: 0\n    max_restart_attempts: 1\n',
+        '    restart_delay_seconds: 0\n    max_restart_attempts: 1\n'
+        f'stacking:\n  auto_restart_on_oom: {str(mode != "standalone").lower()}\n',
         encoding='utf-8',
     )
     controller = harness / 'controller.py'
@@ -190,7 +203,7 @@ def run_fixture(tmp_path, mode):
                     assert not thread.is_alive()
             else:
                 status = run_record(registry, run_id, replay=False)
-            if mode in {{'oom_then_boot', 'boot_then_oom'}}:
+            if mode in {{'oom_then_boot', 'boot_then_oom', 'worker_then_boot'}}:
                 assert status == 143
                 assert registry.read(run_id)['state'] == 'interrupted'
                 boot = '22222222-2222-2222-2222-222222222222'
@@ -255,6 +268,20 @@ def test_standalone_boot_does_not_enable_oom_restart(tmp_path):
     assert len(proof['rows']) == 1
     assert 'MemoryError: standalone recovery must not enable OOM retries' in stderr
     assert '"event": "restart_scheduled"' not in stderr
+
+
+@pytest.mark.parametrize('mode', ['oom_then_boot', 'boot_then_oom', 'worker_then_boot'])
+def test_stacking_nested_owners_preserve_skip_and_separate_boot_budget(tmp_path, mode):
+    proof, stderr = run_fixture(tmp_path, mode, entry='stacking')
+    assert proof['state'] == 'completed'
+    assert proof['oom_attempts'] == proof['boot_attempts'] == 1
+    assert [row['native_attempt'] for row in proof['rows']] == ([0, 0, 1] if mode == 'boot_then_oom' else [0, 1, 1])
+    assert len({row['run_id'] for row in proof['rows']}) == 1
+    if mode == 'worker_then_boot':
+        assert all(row['argv'][-2:] == ['--skip-combination', 'full&knn&default&0'] for row in proof['rows'][1:])
+        assert '"event": "confirmed_oom"' not in stderr
+    else:
+        assert stderr.count('"event": "confirmed_oom"') == 1
 
 
 @pytest.mark.parametrize(

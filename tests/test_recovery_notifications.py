@@ -204,6 +204,13 @@ def test_oom_progress_is_metadata_not_a_boot_resume(configured):
     assert 'BOOT RECOVERY RESUMED' not in result
 
 
+def test_supervised_native_completion_waits_for_owner_cleanup(configured, monkeypatch):
+    monkeypatch.setenv('DDOS_DETECTOR_OOM_SUPERVISED', '1')
+    notices.prepare_attempt('oom', 1, 3)
+    notices.notify_recovery_completed()
+    assert messages() == []
+
+
 def test_diagnostics_and_transport_failure_never_escape_entry(configured, monkeypatch):
     class BrokenStream:
         def write(self, _text):

@@ -314,6 +314,7 @@ def test_supervisor_refuses_retry_after_config_drift(tmp_path):
 
 
 def test_sigkill_needs_fresh_cgroup_evidence(tmp_path):
+    """Fresh counters alone are insufficient without a matching kernel victim."""
     script = tmp_path / 'worker.py'
     script.write_text(
         'import os, pathlib, signal, sys\n'
@@ -324,13 +325,40 @@ def test_sigkill_needs_fresh_cgroup_evidence(tmp_path):
     )
     output = tmp_path / 'runs.txt'
     policy = RestartPolicy(max_restart_attempts=1, restart_delay_seconds=0)
-    with patch.object(oom_supervisor, 'oom_kill_delta', return_value={'confirmed': False}):
+    with patch.object(oom_supervisor, 'confirm_primary_oom', return_value={'confirmed': False}):
         assert supervise([sys.executable, str(script), str(output)], str(tmp_path), policy) == 137
     assert output.read_text() == '0\n'
-    output.unlink()
-    with patch.object(oom_supervisor, 'oom_kill_delta', return_value={'confirmed': True}):
-        assert supervise([sys.executable, str(script), str(output)], str(tmp_path), policy) == 0
-    assert output.read_text() == '0\n1\n'
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Linux waitid reserves the victim PID during evidence capture')
+def test_attributable_kernel_kill_is_classified_before_reaping(tmp_path, monkeypatch):
+    script = tmp_path / 'victim.py'
+    script.write_text(
+        'import os, signal\n'
+        'if os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"] == "0":\n'
+        '    os.kill(os.getpid(), signal.SIGKILL)\n'
+    )
+    victims = []
+
+    def evidence(_baseline, pid, started):
+        assert started <= time.monotonic()
+        assert Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] == 'Z'
+        victims.append(pid)
+        return {'confirmed': True, 'victim_pid': pid}
+
+    monkeypatch.setattr(oom_supervisor, 'confirm_primary_oom', evidence)
+    events: list[dict[str, object]] = []
+    assert (
+        supervise(
+            [sys.executable, str(script)],
+            str(tmp_path),
+            RestartPolicy(restart_delay_seconds=0),
+            notification_callback=events.append,
+        )
+        == 0
+    )
+    assert len(victims) == 1
+    assert next(event for event in events if event['event'] == 'confirmed_oom')['evidence'] == 'kernel_oom_victim'
 
 
 def test_cancellation_during_backoff_does_not_restart(tmp_path):

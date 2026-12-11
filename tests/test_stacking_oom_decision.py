@@ -40,6 +40,11 @@ def _runtime(confirmed=True):
     )
 
 
+def _confirmed_failure(**fields):
+    pid = fields.get('child_pid', 77)
+    return {'exitcode': -9, 'child_pid': pid, 'oom_victim_evidence': {'confirmed': True, 'victim_pid': pid}, **fields}
+
+
 def _payload():
     return {
         'config': {
@@ -54,7 +59,7 @@ def test_sigkill_requires_fresh_cgroup_oom_evidence():
     runtime = _runtime(confirmed=False)
     context: dict[str, Any] = {}
     decision = runtime_recovery.schedule_oom_restart_if_needed(
-        {'exitcode': -9},
+        _confirmed_failure(),
         {},
         _payload(),
         context,
@@ -66,12 +71,24 @@ def test_sigkill_requires_fresh_cgroup_oom_evidence():
     runtime.schedule_detached_restart.assert_not_called()
 
 
+@pytest.mark.parametrize('victim', [None, {}, {'confirmed': False}, {'confirmed': True, 'victim_pid': 99}])
+def test_unrelated_cgroup_oom_never_authorizes_an_exact_skip(victim):
+    runtime = _runtime()
+    failure = _confirmed_failure()
+    failure['oom_victim_evidence'] = victim
+    decision = runtime_recovery.schedule_oom_restart_if_needed(failure, {}, _payload(), {}, _runtime=runtime)
+    assert decision['confirmed_oom'] == 'No'
+    assert decision['restart_reason'] == 'no attributable worker OOM victim evidence'
+    runtime.build_exact_oom_skip_rule.assert_not_called()
+    runtime.schedule_detached_restart.assert_not_called()
+
+
 def test_confirmed_worker_oom_schedules_once(monkeypatch, capsys):
     monkeypatch.delenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', raising=False)
     runtime = _runtime()
     context: dict[str, Any] = {}
     decision = runtime_recovery.schedule_oom_restart_if_needed(
-        {'exitcode': -9},
+        _confirmed_failure(),
         {'feature_set': 'Full Features'},
         _payload(),
         context,
@@ -89,7 +106,7 @@ def test_confirmed_worker_oom_schedules_once(monkeypatch, capsys):
     assert '[OOM RESTART] Restart scheduled: Yes' in capsys.readouterr().out
 
     second = runtime_recovery.schedule_oom_restart_if_needed(
-        {'exitcode': -9},
+        _confirmed_failure(),
         {},
         _payload(),
         {},
@@ -118,7 +135,7 @@ def test_restart_limit_exhaustion_preserves_failure(monkeypatch):
     monkeypatch.setenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', '3')
     runtime = _runtime()
     decision = runtime_recovery.schedule_oom_restart_if_needed(
-        {'exitcode': -9},
+        _confirmed_failure(),
         {},
         _payload(),
         {},
@@ -145,11 +162,11 @@ def test_confirmed_oom_notifications_follow_actual_scheduling_decision(monkeypat
     if outcome == 'launcher-failed':
         with pytest.raises(OSError, match='launcher unavailable'):
             runtime_recovery.schedule_oom_restart_if_needed(
-                {'exitcode': -9, 'child_pid': 77}, {}, _payload(), {}, _runtime=runtime
+                _confirmed_failure(child_pid=77), {}, _payload(), {}, _runtime=runtime
             )
     else:
         runtime_recovery.schedule_oom_restart_if_needed(
-            {'exitcode': -9, 'child_pid': 77}, {}, _payload(), {}, _runtime=runtime
+            _confirmed_failure(child_pid=77), {}, _payload(), {}, _runtime=runtime
         )
     expected = {
         'scheduled': 'restart_scheduled',
@@ -163,12 +180,14 @@ def test_confirmed_oom_notifications_follow_actual_scheduling_decision(monkeypat
     if outcome == 'scheduled':
         assert events[1][1]['next_attempt'] == 1
         assert events[1][1]['delay_seconds'] == 10.0
+        assert events[1][1]['exact_skip_rule'] == 'full&knn&default&0'
+        assert events[1][1]['process_role'] == 'Persistent feature-set worker'
 
 
 def test_unconfirmed_worker_kill_never_generates_oom_notice(monkeypatch):
     notice = Mock()
     monkeypatch.setattr(runtime_recovery, '_recovery_notice', notice)
-    runtime_recovery.schedule_oom_restart_if_needed({'exitcode': -9}, {}, _payload(), {}, _runtime=_runtime(False))
+    runtime_recovery.schedule_oom_restart_if_needed(_confirmed_failure(), {}, _payload(), {}, _runtime=_runtime(False))
     notice.assert_not_called()
 
 
@@ -178,7 +197,7 @@ def test_recovery_notification_failure_does_not_change_restart_decision(monkeypa
     monkeypatch.delenv('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', raising=False)
     monkeypatch.setattr(oom_notifications, 'emit_recovery_event', Mock(side_effect=OSError('queue unavailable')))
     decision = runtime_recovery.schedule_oom_restart_if_needed(
-        {'exitcode': -9}, {}, _payload(), {}, _runtime=_runtime()
+        _confirmed_failure(), {}, _payload(), {}, _runtime=_runtime()
     )
     assert decision['restart_scheduled'] == 'Yes'
 

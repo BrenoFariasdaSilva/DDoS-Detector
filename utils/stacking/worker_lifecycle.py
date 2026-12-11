@@ -7,9 +7,23 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Optional
 
 from typing import Any
+import time
+
+from utils.oom_restart import capture_unreaped_oom
+
+
+def _capture_worker_oom(record: dict, baseline: dict | None) -> None:
+    """Capture victim evidence before multiprocessing polls can reap the PID."""
+    if 'oom_victim_evidence' in record:
+        return
+    pid = record['process'].pid
+    evidence = capture_unreaped_oom(pid, baseline, record['started_monotonic'])
+    if evidence is not None:
+        record['oom_victim_evidence'] = evidence
 
 
 def run_feature_set_process_worker(
@@ -460,7 +474,7 @@ def execute_feature_set_processes(
         context.Barrier(len(process_payload["feature_mode_names"])) if process_payload["feature_mode_names"] else None
     )  # Synchronize configured feature workers at every phase boundary.
     status_queue = context.Queue()  # Create one small lifecycle channel for every persistent worker
-    process_records = []  # Track every child for deterministic termination, joining, and closing
+    process_records: list[dict[str, Any]] = []  # Track every child for deterministic termination, joining, and closing
     failure = None  # Preserve the first surfaced child failure and traceback
     terminal_features: set[Any] = set()  # Track workers that reported successful or failed terminal status
     dead_poll_counts: dict[Any, Any] = {}  # Detect children that exit without a terminal status record
@@ -516,9 +530,16 @@ def execute_feature_set_processes(
                 args=(child_payload, status_queue, status_state),
                 name=f"Stacking-{worker_key.upper()}-1",
             )  # Build one long-lived OS process for complete feature queue
+            for existing in process_records:
+                _capture_worker_oom(existing, process_payload.get('oom_kill_baseline'))
             process.start()  # Start the persistent child after complete cache classification
             process_records.append(
-                {"feature_set": feature_set_name, "worker_key": worker_key, "process": process}
+                {
+                    "feature_set": feature_set_name,
+                    "worker_key": worker_key,
+                    "process": process,
+                    'started_monotonic': time.monotonic(),
+                }
             )  # Retain exact child ownership metadata
         print(
             f"[CONCURRENCY] Started {len(process_records)} feature workers with start"
@@ -540,6 +561,7 @@ def execute_feature_set_processes(
                 for record in process_records:  # Inspect every nonterminal worker process
                     feature_set_name = record["feature_set"]  # Resolve the tracked feature identity
                     process = record["process"]  # Resolve the tracked child process
+                    _capture_worker_oom(record, process_payload.get('oom_kill_baseline'))
                     if (
                         feature_set_name in terminal_features or process.exitcode is None
                     ):  # Ignore reported or still-running children
@@ -574,6 +596,7 @@ def execute_feature_set_processes(
                         break  # Stop inspecting after the first failure
                 continue  # Resume status monitoring or leave after failure assignment
             except Exception as transport_error:  # Surface lifecycle queue failures as coordinator-owned run failures
+                _exit_if_coordinator_memory_exhaustion()
                 failure = {
                     "feature_set": None,
                     "global_id": None,
@@ -795,11 +818,13 @@ def execute_feature_set_processes(
                         error="Terminated after sibling failure",
                     )  # Clear PID ownership for later safe control logic
                 process = record["process"]  # Resolve one tracked child
+                _capture_worker_oom(record, process_payload.get('oom_kill_baseline'))
                 if process.is_alive():  # Avoid signaling a child that already exited
                     process.terminate()  # Request deterministic sibling termination
                     journal.record(running_task.get("global_id"), "termination_requested", process.pid)
         for record in process_records:  # Join every child after success or termination request
             process = record["process"]  # Resolve one tracked child
+            _capture_worker_oom(record, process_payload.get('oom_kill_baseline'))
             process.join(
                 30.0 if failure is not None else None
             )  # Wait without a production timeout on healthy long-running classifiers
@@ -840,6 +865,7 @@ def execute_feature_set_processes(
                     continue  # Move to the next process record
                 process = record["process"]  # Resolve process handle for exit metadata
                 failure.setdefault("child_pid", process.pid)  # Preserve child PID when the status payload omitted it
+                failure['oom_victim_evidence'] = record.get('oom_victim_evidence', {'confirmed': False})
                 failure.setdefault("exitcode", process.exitcode)  # Preserve exact multiprocessing exit code
                 failure.setdefault(
                     "signal_name", _runtime.describe_process_exit_signal(process.exitcode)
@@ -925,11 +951,13 @@ def execute_feature_set_processes(
             try:  # Release the local multiprocessing Process handle after reaping
                 process.close()  # Close coordinator-owned process resources
             except Exception:  # Keep handle cleanup from hiding the primary failure
+                _exit_if_coordinator_memory_exhaustion()
                 pass  # Preserve the coordinator outcome
         try:  # Close the coordinator-owned status queue and feeder thread
             status_queue.close()  # Stop accepting new lifecycle messages
             status_queue.join_thread()  # Join the coordinator queue feeder deterministically
         except Exception:  # Keep queue cleanup from hiding the primary failure
+            _exit_if_coordinator_memory_exhaustion()
             pass  # Preserve the coordinator outcome
 
 

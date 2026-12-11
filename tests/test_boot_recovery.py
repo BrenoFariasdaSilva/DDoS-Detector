@@ -350,6 +350,58 @@ def test_live_excluded_native_handoff_preserves_tombstone_during_maintenance(reg
     assert registry.control()['maintenance'] == 'disable'
 
 
+def test_reboot_consumes_pending_shared_handoff_before_first_child(registry, tmp_path):
+    output = tmp_path / 'replayed.json'
+    record = enroll(
+        registry,
+        tmp_path,
+        code=(
+            'import json\n'
+            f'pathlib.Path({str(output)!r}).write_text(json.dumps([sys.argv, '
+            'os.environ["DDOS_DETECTOR_AUTO_RESTART_ATTEMPT"]]))\n'
+        ),
+    )
+    argv = record['context']['argv'] + ['--skip-combination', 'full&knn&default&0']
+    registry.update(
+        record['run_id'],
+        handoff={'argv': argv, 'cwd': str(tmp_path), 'attempt': 1, 'delay': 0, 'owner': 'shared'},
+    )
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 0
+    invocation, attempt = json.loads(output.read_text())
+    assert invocation[-2:] == ['--skip-combination', 'full&knn&default&0']
+    assert attempt == '1'
+    final = registry.read(record['run_id'])
+    assert final['oom_attempt'] == 1
+    assert final['attempts'] == 0
+    assert final['handoff'] is None
+    assert final['next_argv'] == argv
+
+
+@pytest.mark.parametrize('mutation', ['argument', 'cwd', 'budget', 'reset'])
+def test_invalid_pending_shared_handoff_blocks_without_launch(registry, tmp_path, mutation):
+    output = tmp_path / 'must-not-start'
+    record = enroll(registry, tmp_path, code=f'pathlib.Path({str(output)!r}).touch()\n')
+    handoff = {
+        'argv': record['context']['argv'] + ['--skip-combination', 'full&knn&default&0'],
+        'cwd': str(tmp_path),
+        'attempt': 1,
+        'delay': 0,
+        'owner': 'shared',
+    }
+    if mutation == 'argument':
+        handoff['argv'] = record['context']['argv'] + ['--random-state', '999']
+    elif mutation == 'cwd':
+        handoff['cwd'] = str(tmp_path.parent)
+    elif mutation == 'budget':
+        handoff['attempt'] = 4
+    else:
+        handoff['attempt'] = 0
+    registry.update(record['run_id'], handoff=handoff)
+    assert recovery.run_record(registry, record['run_id'], replay=True) == 78
+    assert not output.exists()
+    assert registry.read(record['run_id'])['state'] == 'blocked'
+
+
 def test_unknown_output_scope_cannot_bypass_existing_writer_claim(registry, tmp_path):
     record = enroll(registry, tmp_path)
     unknown = dict(record['context'], output_claims=[], unsafe_reason='unknown output layout')
