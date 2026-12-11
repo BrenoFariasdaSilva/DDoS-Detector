@@ -133,6 +133,7 @@ DEFAULTS = None  # Will hold the default configuration loaded from YAML or hardc
 
 # Telegram Bot Setup:
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
+TELEGRAM_CONFIG: dict | None = None  # Runtime notification policy is outside scientific conversion identities.
 
 # Logger Setup:
 logger = Logger(
@@ -222,7 +223,7 @@ def initialize_defaults(config_path: str = "config.yaml") -> None:
     """
 
     try:  # Wrap initialization logic to ensure production-safe monitoring
-        global DEFAULTS  # Declare that we will assign to the module-global DEFAULTS
+        global DEFAULTS, TELEGRAM_CONFIG  # Keep notification policy separate from scientific defaults.
 
         defaults = get_default_config()  # Load hard-coded default configuration
         cfg = load_config_file(config_path)  # Load the selected configuration from disk.
@@ -235,6 +236,7 @@ def initialize_defaults(config_path: str = "config.yaml") -> None:
                 defaults["dataset_converter"] = defaults_dataset  # Assign merged subsection back into defaults
             except Exception:  # If nested merge fails, fall back to shallow overlay
                 defaults.update(cfg)  # Overlay top-level keys with file config
+        TELEGRAM_CONFIG = cfg.get("telegram") if isinstance(cfg, dict) else None
         DEFAULTS = defaults  # Set the module-global DEFAULTS to the merged configuration
         try:
             global VERBOSE  # Declare that we will assign to the module-global VERBOSE
@@ -281,24 +283,41 @@ def verify_dot_env_file():
         raise  # Re-raise to preserve original failure semantics
 
 
-def setup_telegram_bot():
+def setup_telegram_bot(config=None):
     """
     Sets up the Telegram bot for progress messages.
 
+    :param config: Effective shared notification configuration, or the active script configuration.
     :return: None
     """
+
+    global TELEGRAM_BOT
+    previous_bot = TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    if getattr(telegram_module, "TELEGRAM_BOT", None) is previous_bot:
+        telegram_module.TELEGRAM_BOT = None
+    if config is None:
+        config = DEFAULTS or {}
+        if TELEGRAM_CONFIG is not None:
+            config = {**config, "telegram": TELEGRAM_CONFIG}
+    if not config.get("telegram", {}).get("enabled", True):
+        return
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        verify_dot_env_file()  # Verify if the .env file exists
-
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+        if config.get("telegram", {}).get("verify_env", True):
+            verify_dot_env_file()  # Verify the same repository provider used by the client.
 
         try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
+            TELEGRAM_BOT = TelegramBot(
+                env_file=notification_context.telegram_env_file(
+                    __file__, config.get("telegram", {}).get("verify_env", True)
+                )
+            )
+            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Route imported exception hooks through this producer.
             notification_context.publish_device_context(
                 telegram_module, __file__, system_name=platform.system, basename=os.path.basename
             )

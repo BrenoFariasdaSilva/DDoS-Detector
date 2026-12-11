@@ -340,7 +340,7 @@ from sklearn.svm import (  # noqa: E402, F401 - shared runtime namespace
 )  # noqa: E402, F401
 from telegram_bot import (  # noqa: E402 - CLI/path bootstrap
     TelegramBot,
-    send_telegram_message,
+    accept_telegram_message,
 )  # Shared outbound queue and formatting  # noqa: E402 - preserve the lightweight CLI bootstrap
 from utils.execution_identity import ensure_execution_id  # noqa: E402
 
@@ -507,6 +507,7 @@ WORKER_SVM_MAX_ITER = -1  # Use -1 to disable iteration limit as required by skl
 
 # Telegram Bot Setup:
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
+send_telegram_message = telegram_module.send_telegram_message  # Preserve the dynamic runtime export.
 CURRENT_RUNTIME_PROCESS_NAME = None  # Preserve one exact resolved runtime title for pool-worker reuse.
 
 # Logger placeholder (no side-effects at import-time):
@@ -936,7 +937,7 @@ def setup_telegram_bot(config=None):
     try:
         if settings.verify_env and not verify_dot_env_file():
             return
-        bot = TelegramBot(env_file=str(Path(__file__).resolve().parent / ".env"))
+        bot = TelegramBot(env_file=notification_context.telegram_env_file(__file__, settings.verify_env))
         if bot.bot is None:
             return
         notification_context.publish_device_context(
@@ -948,10 +949,11 @@ def setup_telegram_bot(config=None):
         print("HPO Telegram setup failed; continuing without notifications.", file=sys.stderr)
 
 
-def notify_hpo(message: str) -> None:
+def notify_hpo(message: str) -> bool:
     """Send through the shared durable Telegram queue, if configured."""
     if TELEGRAM_BOT is not None:
-        notify(lambda text: send_telegram_message(TELEGRAM_BOT, text), message)
+        return notify(lambda text: accept_telegram_message(TELEGRAM_BOT, text), message)
+    return False
 
 
 def parse_args(default_verbose=False):

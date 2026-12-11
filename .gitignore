@@ -37,6 +37,7 @@ Icon? # match Icon<CR>
 # Ignore the Data Files
 *.csv
 *.json
+!tests/fixtures/telegram_notification_source_edits.json
 *.xml
 *.xls
 *.xlsx

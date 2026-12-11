@@ -16,6 +16,7 @@ from utils.ga_execution import GA_SOURCE_NAMES, RAW_V3_COMPATIBLE_SEMANTIC_DIGES
 from utils.oom_supervisor import SUPERVISED_ENV
 
 ROOT = Path(__file__).resolve().parents[1]
+DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
 ALLOCATION_GUARDS = {
     'stacking.py': ('07a94779a675f06bfe2ab3cb7120b72a1c583e875b0a7686a16c58444272d7fb', 5),
@@ -166,6 +167,46 @@ def _digest(node):
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
 
 
+class NotificationDeliveryEdits(ast.NodeTransformer):
+    """Restore exact reviewed notification nodes to the verified integration base."""
+
+    def __init__(self, entries):
+        self.entries = {entry['candidate_ast_sha256']: entry for entry in entries}
+        self.seen: Counter[str] = Counter()
+
+    def visit(self, node):
+        digest = _digest(node)
+        if digest not in self.entries:
+            return super().visit(node)
+        entry = self.entries[digest]
+        assert type(node).__name__ == entry['candidate_kind']
+        self.seen[digest] += 1
+        if entry['baseline_source'] is None:
+            assert entry['baseline_kind'] is None and entry['baseline_ast_sha256'] is None
+            return None
+        mode = 'eval' if entry['baseline_kind'] == 'Call' else 'exec'
+        parsed = ast.parse(entry['baseline_source'], mode=mode, type_comments=True)
+        previous: ast.AST
+        if isinstance(parsed, ast.Expression):
+            previous = parsed.body
+        else:
+            assert isinstance(parsed, ast.Module)
+            previous = parsed.body[0]
+        assert type(previous).__name__ == entry['baseline_kind']
+        assert _digest(previous) == entry['baseline_ast_sha256']
+        return previous
+
+
+def undo_reviewed_delivery_edits(name, tree):
+    entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
+    visitor = NotificationDeliveryEdits(entries)
+    previous = visitor.visit(tree)
+    assert visitor.seen == Counter(
+        {entry['candidate_ast_sha256']: 1 for entry in entries}
+    ), 'unreviewed notification delivery edit'
+    return previous
+
+
 class CoordinatorAllocationEdits(ast.NodeTransformer):
     """Remove only reviewed, argument-free coordinator allocation escapes."""
 
@@ -193,6 +234,7 @@ class CoordinatorAllocationEdits(ast.NodeTransformer):
 
 
 def strip_coordinator_allocation_edits(name, tree):
+    tree = undo_reviewed_delivery_edits(name, tree)
     if name not in ALLOCATION_GUARDS:
         return tree
     edits = CoordinatorAllocationEdits()
@@ -391,3 +433,26 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
 def test_coordinator_allocation_escapes_preserve_every_native_fallback_ast(name):
     tree = ast.parse((ROOT / name).read_text(), type_comments=True)
     assert _digest(strip_coordinator_allocation_edits(name, tree)) == ALLOCATION_GUARDS[name][0]
+
+
+@pytest.mark.parametrize('name', DELIVERY_SOURCE_EDITS['modules'])
+def test_delivery_edits_restore_the_verified_integration_base_ast(name):
+    tree = ast.parse((ROOT / name).read_text(), type_comments=True)
+    restored = undo_reviewed_delivery_edits(name, tree)
+    assert _digest(restored) == DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
+
+
+@pytest.mark.parametrize('name', DELIVERY_SOURCE_EDITS['modules'])
+def test_additional_code_inside_a_reviewed_notification_node_is_rejected(name):
+    tree = ast.parse((ROOT / name).read_text(), type_comments=True)
+    expected = DELIVERY_SOURCE_EDITS['modules'][name]['edits'][0]['candidate_ast_sha256']
+    node = next(node for node in ast.walk(tree) if _digest(node) == expected)
+    extra = ast.parse('_unreviewed_scientific_side_effect()').body[0]
+    assert isinstance(extra, ast.Expr)
+    if isinstance(node, ast.FunctionDef):
+        node.body.append(extra)
+    else:
+        assert isinstance(node, ast.Assign)
+        node.value = extra.value
+    with pytest.raises(AssertionError, match='unreviewed notification delivery edit'):
+        undo_reviewed_delivery_edits(name, tree)

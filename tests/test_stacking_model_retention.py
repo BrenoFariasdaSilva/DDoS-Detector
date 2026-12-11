@@ -334,6 +334,20 @@ class HistoricalPruningTests(unittest.TestCase):
             recovered, _ = self.run_sequential(restored)
         self.assertEqual(row['weighted_f1_score'], recovered[('Full Features', 'Random Forest')]['weighted_f1_score'])
 
+    def test_sequential_training_notifications_include_non_rerun_fits(self):
+        self.config['telegram']['enabled'] = True
+        cache: dict[Any, Any] = {}
+        with mock.patch.object(stacking, 'accept_telegram_message', return_value=True) as sender:
+            self.run_sequential(cache)
+        starts = [call.args[1] for call in sender.call_args_list if '[TRAINING START]' in str(call.args[1])]
+        self.assertEqual(len(starts), 1)
+        self.assertIn('Random Forest', starts[0])
+        self.assertIn('Training Augmentation Ratio = 0.25', starts[0])
+        restored = stacking.load_cache_results(str(self.source), config=self.config)
+        with mock.patch.object(stacking, 'accept_telegram_message', return_value=True) as sender:
+            self.run_sequential(restored)
+        self.assertFalse(any('[TRAINING START]' in str(call.args[1]) for call in sender.call_args_list))
+
     def test_sequential_disk_forest_explicit_keep(self):
         results, _ = self.run_sequential({}, keep=True)
         row = results[('Full Features', 'Random Forest')]

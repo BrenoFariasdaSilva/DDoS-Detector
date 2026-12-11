@@ -15,6 +15,13 @@ def publish_device_context(module: Any, source_file: str, *, system_name: Callab
         module.EXECUTION_ID = execution_id
 
 
+def telegram_env_file(source_file: str, verify_env: bool = True) -> str | None:
+    """Use the repository provider unless explicitly configured for complete environment credentials."""
+    if verify_env is False and os.environ.get('TELEGRAM_API_KEY') and os.environ.get('CHAT_ID'):
+        return None
+    return str(Path(source_file).resolve().parent / '.env')
+
+
 def report_exception(error: Exception, notify: Callable) -> None:
     """Report an existing exception; the caller owns the bare re-raise policy."""
     print(str(error))

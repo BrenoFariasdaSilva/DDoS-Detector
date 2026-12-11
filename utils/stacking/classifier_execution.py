@@ -928,9 +928,7 @@ def run_individual_classifiers_for_feature_set(
         X_test_values = (
             X_test_df.to_numpy(copy=False) if hasattr(X_test_df, "to_numpy") else _runtime.np.asarray(X_test_df)
         )  # Reuse one no-copy test array view for all classifiers in this feature set
-        rerun_training_notifications = (
-            _runtime.resolve_cached_rerun_count(config) > 0 and experiment_mode == "original_only"
-        )  # Enable real training notifications only during cached-rerun sequential fits.
+        sequential_training_notifications = config.get("telegram", {}).get("enabled", True)
         rerun_training_tasks_by_global_id = _runtime.cast(
             _runtime.Dict[int, dict], {}
         )  # Store normal notification task records for this sequential feature loop.
@@ -1147,10 +1145,8 @@ def run_individual_classifiers_for_feature_set(
             _runtime.sys.stdout.flush()  # Flush stdout before each classifier to ensure logs are visible under nohup
             training_eta_callback = _runtime.cast(
                 _runtime.Optional[_runtime.Callable[[str, _runtime.Optional[float]], None]], None
-            )  # Keep ordinary sequential execution unchanged outside cached reruns.
-            if (
-                rerun_training_notifications
-            ):  # Reuse the coordinator-owned training notification lifecycle for real rerun fits.
+            )  # Route sequential ETA only when its training start is eligible.
+            if sequential_training_notifications:  # Reuse the worker catalog for every eligible sequential fit.
                 rerun_training_task = {
                     "feature_set": name,
                     "classifier_name": model_name,
@@ -1280,7 +1276,7 @@ def run_individual_classifiers_for_feature_set(
                 hyperparameters_enabled=hyperparameters_enabled,
                 # Pass authoritative augmentation mode into every training record.
                 augmentation_ratio=augmentation_ratio,
-                # Provide cached-rerun sequential ETA routing only when start was sent.
+                # Provide sequential ETA routing only when start was eligible.
                 training_eta_callback=training_eta_callback,
                 estimated_training_seconds=sequential_estimates_by_model.get(
                     model_name
@@ -1735,7 +1731,7 @@ def run_stacking_evaluation_for_feature_set(
         stacking_ram_stats: dict[Any, Any] | None = {}  # Hold RAM statistics for this stacking fit only.
         training_eta_callback = _runtime.cast(
             _runtime.Optional[_runtime.Callable[[str, _runtime.Optional[float]], None]], None
-        )  # Keep ordinary sequential stacking unchanged outside cached reruns.
+        )  # Route sequential stacking ETA only when its training start is eligible.
         stacking_duration_task = {
             "feature_set": name,
             "global_id": current_combination,
@@ -1770,9 +1766,7 @@ def run_stacking_evaluation_for_feature_set(
         eta_pending_stacking_label = _runtime.build_eta_pending_run_experiments_label(
             active_pending_duration_tasks
         )  # Include current stacking task until persistence completes.
-        if (
-            _runtime.resolve_cached_rerun_count(config) > 0 and experiment_mode == "original_only"
-        ):  # Reuse the coordinator-owned training notification lifecycle for real rerun stacking fits.
+        if config.get("telegram", {}).get("enabled", True):  # Match worker start/ETA coverage for real sequential fits.
             rerun_training_task = {
                 "feature_set": name,
                 "classifier_name": "StackingClassifier",

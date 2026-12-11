@@ -1510,7 +1510,9 @@ def setup_telegram_bot(config: dict) -> Any:
     print(
         f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
     )  # Match stacking.py setup log
-    bot = TelegramBot()  # Initialize the shared Telegram bot implementation
+    bot = TelegramBot(
+        env_file=notification_context.telegram_env_file(__file__, config.get("telegram", {}).get("verify_env", True))
+    )
     notification_context.publish_device_context(
         telegram_module, __file__, system_name=platform.system, basename=os.path.basename
     )

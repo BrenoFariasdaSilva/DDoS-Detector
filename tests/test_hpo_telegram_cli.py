@@ -27,13 +27,15 @@ def test_setup_respects_disabled_and_missing_env(monkeypatch):
 
 
 def test_setup_context_and_delivery(monkeypatch):
+    monkeypatch.delenv("TELEGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("CHAT_ID", raising=False)
     bot = SimpleNamespace(bot=object())
     factory = Mock(return_value=bot)
     sender = Mock()
     verifier = Mock()
     monkeypatch.setattr(hpo, "TelegramBot", factory)
     monkeypatch.setattr(hpo, "verify_dot_env_file", verifier)
-    monkeypatch.setattr(hpo, "send_telegram_message", sender)
+    monkeypatch.setattr(hpo, "accept_telegram_message", sender)
     monkeypatch.setattr(hpo, "TELEGRAM_BOT", None)
     for key in ("RUNNING_CODE", "EXECUTION_ID", "TELEGRAM_DEVICE_INFO"):
         monkeypatch.setattr(hpo.telegram_module, key, None)
@@ -88,7 +90,7 @@ def test_active_pipeline_emits_context_and_durable_completion(tmp_path, monkeypa
     pd.DataFrame({"A": y, "B": np.arange(len(y)), "Category": y}).to_csv(csv, index=False)
     messages = []
     monkeypatch.setattr(hpo, "TELEGRAM_BOT", object())
-    monkeypatch.setattr(hpo, "send_telegram_message", lambda _, text: messages.append(text))
+    monkeypatch.setattr(hpo, "accept_telegram_message", lambda _, text: messages.append(text))
     monkeypatch.setattr(hpo, "HPO_RUNTIME_CONFIG", {"telegram": {"progress_pct": 10}})
     monkeypatch.setattr(hpo, "HPO_FEATURE_SETS", ["full"])
     monkeypatch.setattr(hpo, "ENABLED_MODELS", ["Decision Tree"])

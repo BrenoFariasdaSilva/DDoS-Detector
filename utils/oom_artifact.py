@@ -30,6 +30,26 @@ def file_sha256(path: Path) -> str:
 # Only exact reviewed notification-only source revisions retain their previous identity.
 _SCIENTIFIC_SOURCE_COMPATIBILITY: dict[tuple[str, str], str] = {
     (
+        'main.py',
+        '352b77cf690b451f25c18e2e04572dfc431b0d57fc895010322e4312fe106d9a',
+    ): 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
+    (
+        'dataset_converter.py',
+        '9ea4f5bcf58ae71d6927e20aad05b97bfd2fda66ae95ee1d8b35af6e164a64be',
+    ): '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',
+    (
+        'dataset_descriptor.py',
+        'ad4973a6e18fb6ede58c0a9dda3bd5519c7585e838204805ab08a4fb04636507',
+    ): 'f380d26e6b16b43db1f44d4578e0781c307cfd17a28fe604875ca61d5d1a1f4d',
+    (
+        'pca.py',
+        '427fe5b449dbff3673198c580624144e6a32faf40e1e09c1aaca211869a62dd7',
+    ): '15e7363e50a323841e3c637cb6338c569bd9b785fb9cb482d785a4474f63d6df',
+    (
+        'rfe.py',
+        '49ba853d14e1228290de3e23f8945533053ee67d8a562025d941f239838f8538',
+    ): 'f028ce1c5219566ea7759498849a1a665b9a2887d0f307557b9973400f70f4b5',
+    (
         'dataset_converter.py',
         '68418646cbd8bafc6e6a1ab33a47203b1108c07a345e91008b9c8c24949f4ac4',
     ): '0d251a2eaef4d364fbfed1866d970c695343297ecb33f79ff5abcfa655c2bc3c',

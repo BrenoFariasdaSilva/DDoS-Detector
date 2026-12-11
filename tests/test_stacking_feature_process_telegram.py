@@ -248,7 +248,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         )  # Build four-worker matrix-free coordinator metadata
         baseline_children = {child.pid for child in mp.active_children()}  # Snapshot unrelated live children
         with (
-            mock.patch.object(stacking, "send_telegram_message") as telegram_send,
+            mock.patch.object(stacking, "accept_telegram_message", return_value=True) as telegram_send,
             mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
             mock.patch.object(
                 stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}
@@ -294,7 +294,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
 
     def test_duplicate_delivery_failure_does_not_recompute_or_fail_result(
         self,
-    ):  # Verify at-most-once attempt and Telegram failure isolation
+    ):  # Verify failed acceptance remains retryable without repeating scientific work.
         process_context = mp.get_context("spawn")  # Use a real spawned worker and coordinator
         task = make_notification_task("Full Features", 1, 1)  # Build one Full completion identity
         payload = make_notification_payload(
@@ -302,7 +302,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         )  # Request one duplicate completion event
         with (
             mock.patch.object(
-                stacking, "send_telegram_message", side_effect=RuntimeError("Telegram unavailable")
+                stacking, "accept_telegram_message", side_effect=RuntimeError("Telegram unavailable")
             ) as telegram_send,
             mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
             mock.patch.object(
@@ -317,7 +317,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
                 process_context=process_context,
                 process_target=run_notification_process_probe,
             )  # Complete scientific work despite Telegram failure
-        self.assertEqual(telegram_send.call_count, 1)  # Consume only one delivery attempt despite duplicate event
+        self.assertEqual(telegram_send.call_count, 2)  # A duplicate event retries an unaccepted notification.
         self.assertEqual(
             payload["notification_computations"].value, 1
         )  # Never recompute classifier work after delivery failure
@@ -337,7 +337,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         )  # Preserve authoritative persisted result values
         notified: set[Any] = set()  # Create one coordinator-local de-duplication set
         with (
-            mock.patch.object(stacking, "send_telegram_message") as telegram_send,
+            mock.patch.object(stacking, "accept_telegram_message", return_value=True) as telegram_send,
             mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
         ):  # Capture message before established host and script prefixing
             sent = stacking.send_feature_process_result_notification(
@@ -361,7 +361,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         notified: set[Any] = set()  # Track start notification identities
         unavailable: set[Any] = set()  # Track starts that reported unavailable ETA.
         with mock.patch.object(
-            stacking, "send_telegram_message"
+            stacking, "accept_telegram_message", return_value=True
         ) as telegram_send:  # Capture coordinator-owned start notification
             handled = stacking.send_feature_process_training_start_notification(
                 {
@@ -401,6 +401,96 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         )  # Preserve current start message fields
         self.assertEqual(notified, {13})  # Reserve the exact start identity
 
+    def test_training_acceptance_failure_remains_retryable_and_releases_worker(self):
+        task = make_notification_task("Full Features", 1, 1)
+        status = {"feature_set": "Full Features", "global_id": 1, "initial_eta": "unavailable"}
+        notified: set[Any] = set()
+        unavailable: set[Any] = set()
+        acknowledgement = mp.get_context("spawn").Value("q", 0)
+        with mock.patch.object(stacking, "accept_telegram_message", return_value=False) as send:
+            stacking.send_feature_process_training_start_notification(
+                status, {1: task}, 1, notified, unavailable, {"Full Features": acknowledgement}
+            )
+            self.assertEqual(notified, set())
+            self.assertEqual(unavailable, set())
+            self.assertEqual(acknowledgement.value, 1)
+            send.return_value = True
+            stacking.send_feature_process_training_start_notification(status, {1: task}, 1, notified, unavailable, {})
+            self.assertEqual(notified, {1})
+            self.assertEqual(unavailable, {1})
+            self.assertEqual(send.call_count, 2)
+        eta_notified: set[Any] = set()
+        status["eta"] = "12s"
+        with mock.patch.object(stacking, "accept_telegram_message", return_value=False) as send:
+            stacking.send_feature_process_training_eta_notification(status, {1: task}, 1, eta_notified, unavailable)
+            self.assertEqual(eta_notified, set())
+            send.return_value = True
+            stacking.send_feature_process_training_eta_notification(status, {1: task}, 1, eta_notified, unavailable)
+            self.assertEqual(eta_notified, {1})
+            self.assertEqual(send.call_count, 2)
+
+    def test_result_acceptance_failure_retries_without_changing_persisted_result(self):
+        task = make_notification_task("Full Features", 1, 1)
+        result = make_notification_result(task)
+        original = dict(result)
+        notified: set[Any] = set()
+        with (
+            mock.patch.object(stacking, "accept_telegram_message", return_value=False) as send,
+            mock.patch.object(stacking, "notify_new_best_result_if_applicable", return_value=False),
+        ):
+            self.assertFalse(stacking.send_feature_process_result_notification(task, result, "computed", 1, notified))
+            self.assertEqual(notified, set())
+            send.return_value = True
+            self.assertTrue(stacking.send_feature_process_result_notification(task, result, "computed", 1, notified))
+            self.assertEqual(notified, {1})
+            self.assertFalse(stacking.send_feature_process_result_notification(task, result, "computed", 1, notified))
+            self.assertEqual(send.call_count, 2)
+        self.assertEqual(result, original)
+
+    def test_notification_retry_preserves_scientific_best_decision_and_later_task_slot(self):
+        task = make_notification_task("Full Features", 1, 1)
+        result = make_notification_result(task)
+        decision = mp.get_context("spawn").Value("q", 0)
+        notified: set[Any] = set()
+        original_compare = stacking.notify_new_best_result_if_applicable
+        with (
+            mock.patch.object(stacking, "accept_telegram_message", return_value=False) as send,
+            mock.patch.object(stacking, "send_telegram_message") as best_notice,
+            mock.patch.object(stacking, "NEW_BEST_RESULTS_BY_DATASET", {}),
+            mock.patch.object(stacking, "notify_new_best_result_if_applicable", wraps=original_compare) as compare,
+        ):
+            self.assertFalse(
+                stacking.send_feature_process_result_notification(task, result, "computed", 1, notified, decision)
+            )
+            self.assertEqual(decision.value, 1)
+            self.assertEqual(notified, set())
+            self.assertFalse(
+                stacking.send_feature_process_result_notification(task, result, "computed", 1, notified, decision)
+            )
+            self.assertEqual(decision.value, 1)
+            decision.value = 17  # A later worker task now owns the shared publication slot.
+            send.return_value = True
+            self.assertTrue(
+                stacking.handle_feature_process_result_notification(
+                    {
+                        "feature_set": "Full Features",
+                        "global_id": 1,
+                        "event": "computed",
+                        "notification_result": result,
+                    },
+                    {1: task},
+                    1,
+                    notified,
+                    {},
+                    {"Full Features": decision},
+                )
+            )
+            self.assertEqual(decision.value, 17)
+            self.assertEqual(notified, {1})
+            compare.assert_called_once_with(result)
+            self.assertEqual(best_notice.call_count, 1)
+            self.assertFalse(any(key.startswith("_coordinator_") for key in result))
+
     def test_cached_notifications_match_sequential_semantics(
         self,
     ):  # Verify cache hits remain CACHE notifications without fresh completion wording
@@ -419,9 +509,10 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             task["hyperparameters_enabled"],
         )  # Build exact sequential recovery key
         progress_bar = mock.Mock()  # Capture sequential cache progress advancement
-        with mock.patch.object(
-            stacking, "send_telegram_message"
-        ) as telegram_send:  # Capture both established sequential and persistent cache messages
+        with (
+            mock.patch.object(stacking, "accept_telegram_message", return_value=True) as telegram_send,
+            mock.patch.object(stacking, "send_telegram_message", telegram_send),
+        ):  # Capture both established sequential and persistent cache messages.
             recovered, _ = stacking.recover_cached_individual_classifier_result(
                 {resume_key: result_entry},
                 task["execution_mode"],
@@ -726,7 +817,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         )  # Coordinate failure only after completion publication
         baseline_children = {child.pid for child in mp.active_children()}  # Snapshot unrelated live children
         with (
-            mock.patch.object(stacking, "send_telegram_message") as telegram_send,
+            mock.patch.object(stacking, "accept_telegram_message", return_value=True) as telegram_send,
             mock.patch.object(stacking, "notify_new_best_result_if_applicable"),
             mock.patch.object(
                 stacking, "log_feature_process_tree", return_value={"feature_workers": [], "auxiliary_processes": []}

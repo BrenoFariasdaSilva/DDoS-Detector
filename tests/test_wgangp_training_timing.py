@@ -22,7 +22,7 @@ class TrainingTimingTests(unittest.TestCase):
         args = self.args()
         with (
             patch.object(wg, 'training_elapsed_clock', return_value=10000),
-            patch.object(wg, 'send_telegram_message') as send,
+            patch.object(wg, 'accept_telegram_message', return_value=True) as send,
             patch.object(
                 wg, 'format_estimated_finish_time_suffix', return_value=' | Estimated Finish Time: test'
             ) as finish,
@@ -87,7 +87,7 @@ class TrainingTimingTests(unittest.TestCase):
         enabled, next_notify, interval = wg.init_telegram_progress(args, config, 0)
         with (
             patch.object(wg, 'training_elapsed_clock', return_value=100),
-            patch.object(wg, 'send_telegram_message') as send,
+            patch.object(wg, 'accept_telegram_message', return_value=True) as send,
         ):
             for epoch in (0, 1, 2, 2):
                 next_notify = wg.send_epoch_telegram_notifications(args, enabled, epoch, next_notify, interval, 0, '')
@@ -98,11 +98,33 @@ class TrainingTimingTests(unittest.TestCase):
         self.assertEqual(wg.init_telegram_progress(self.args(start=56), config, 56)[1], 100)
         self.assertEqual(wg.init_telegram_progress(self.args(start=60), config, 60)[1], 101)
 
+    def test_zero_progress_interval_preserves_lifecycle_enablement(self):
+        args = self.args(start=0, epochs=3)
+        enabled, next_notify, interval = wg.init_telegram_progress(
+            args, {'telegram': {'enabled': True, 'progress_pct': 0}}, 0
+        )
+        self.assertTrue(enabled)
+        self.assertEqual((next_notify, interval), (101, 0))
+        with patch.object(wg, 'accept_telegram_message', return_value=True) as send:
+            for epoch in range(3):
+                next_notify = wg.send_epoch_telegram_notifications(args, enabled, epoch, next_notify, interval, 0, '')
+        send.assert_not_called()
+
+    def test_failed_durable_acceptance_keeps_milestone_pending(self):
+        args = self.args(start=0, epochs=2)
+        with (
+            patch.object(wg, 'training_elapsed_clock', return_value=100),
+            patch.object(wg, 'accept_telegram_message', return_value=False) as send,
+        ):
+            self.assertEqual(wg.send_epoch_telegram_notifications(args, True, 0, 10, 10, 0, ''), 10)
+            send.return_value = True
+            self.assertEqual(wg.send_epoch_telegram_notifications(args, True, 0, 10, 10, 0, ''), 60)
+
     def test_multiple_thresholds_crossed_once(self):
         args = self.args(start=0, epochs=2)
         with (
             patch.object(wg, 'training_elapsed_clock', return_value=100),
-            patch.object(wg, 'send_telegram_message') as send,
+            patch.object(wg, 'accept_telegram_message', return_value=True) as send,
         ):
             next_notify = wg.send_epoch_telegram_notifications(args, True, 0, 10, 10, 0, '')
         self.assertEqual(next_notify, 60)

@@ -175,6 +175,7 @@ from sklearn.model_selection import StratifiedKFold, train_test_split  # For spl
 from sklearn.preprocessing import StandardScaler  # For feature scaling
 from telegram_bot import (
     TelegramBot,
+    accept_telegram_message,
     send_exception_via_telegram,
     send_telegram_message,
     setup_global_exception_hook,
@@ -869,24 +870,38 @@ def verify_dot_env_file():
         raise  # Re-raise to preserve original failure semantics
 
 
-def setup_telegram_bot():
+def setup_telegram_bot(config=None):
     """
     Set up the Telegram bot for progress messages.
 
+    :param config: Effective shared notification configuration, or the active script configuration.
     :return: None.
     """
+
+    global TELEGRAM_BOT
+    previous_bot = TELEGRAM_BOT
+    TELEGRAM_BOT = None
+    if getattr(telegram_module, "TELEGRAM_BOT", None) is previous_bot:
+        telegram_module.TELEGRAM_BOT = None
+    config = CONFIG if config is None else config
+    if not config.get("telegram", {}).get("enabled", True):
+        return
 
     try:  # Wrap full function logic to ensure production-safe monitoring
         verbose_output(
             f"{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}"
         )  # Output the verbose message
 
-        verify_dot_env_file()  # Verify if the .env file exists
-
-        global TELEGRAM_BOT  # Declare the module-global telegram_bot variable
+        if config.get("telegram", {}).get("verify_env", True):
+            verify_dot_env_file()  # Verify the same repository provider used by the client.
 
         try:  # Try to initialize the Telegram bot
-            TELEGRAM_BOT = TelegramBot()  # Initialize Telegram bot for progress messages
+            TELEGRAM_BOT = TelegramBot(
+                env_file=notification_context.telegram_env_file(
+                    __file__, config.get("telegram", {}).get("verify_env", True)
+                )
+            )
+            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT  # Route imported exception hooks through this producer.
             notification_context.publish_device_context(
                 telegram_module, __file__, system_name=platform.system, basename=os.path.basename
             )
@@ -3494,7 +3509,7 @@ def evaluate_telegram_progress_milestone(
     :param gen: Current generation number.
     :param n_generations: Total number of generations configured.
     :param telegram_enabled: Whether Telegram notifications are globally enabled.
-    :param show_progress: Whether progress display is active.
+    :param show_progress: Whether progress display is active (independent of Telegram eligibility).
     :param telegram_progress_pct: Percentage interval between notifications.
     :param last_telegram_block: Last percentage block that was notified.
     :return: Tuple of (should_send, updated_last_telegram_block).
@@ -3502,9 +3517,7 @@ def evaluate_telegram_progress_milestone(
 
     try:
         should_send = False  # Initialize flag for Telegram progress notification
-        if (
-            telegram_enabled and show_progress and telegram_progress_pct > 0
-        ):  # Only evaluate if Telegram notifications are active and percent threshold is set
+        if telegram_enabled and telegram_progress_pct > 0:  # Remote milestones are independent from terminal display.
             try:  # Try to determine if a percent milestone was reached
                 current_pct = (gen * 100) // max(
                     1, int(n_generations)
@@ -3969,7 +3982,7 @@ def finalize_generation_and_notify(
     :param current_best_fitness_f1: Best F1-score from the current generation included in the notification text.
     :param current_best_num_features: Best feature count from the current generation included in the notification text.
     :param telegram_enabled: Boolean flag controlling whether Telegram notifications are sent.
-    :param show_progress: Boolean flag indicating whether a tqdm progress bar is active, affecting notification logic.
+    :param show_progress: Boolean flag indicating whether a tqdm progress bar is active.
     :param telegram_progress_pct: Percentage interval used to determine Telegram notification milestones.
     :param pop_size: Population size included in the Telegram notification message text.
     :param output_dir: Directory path where generation checkpoint files are written.
@@ -3986,18 +3999,26 @@ def finalize_generation_and_notify(
     :return: Tuple of (gens_ran, last_telegram_block) with updated generation counter and notification block.
     """
 
-    should_send, last_telegram_block = evaluate_telegram_progress_milestone(
+    should_send, candidate_telegram_block = evaluate_telegram_progress_milestone(
         gen, n_generations, telegram_enabled, show_progress, telegram_progress_pct, last_telegram_block
     )  # Determine whether a Telegram progress milestone notification should be sent
 
-    send_telegram_message(
+    accepted = accept_telegram_message(
         TELEGRAM_BOT,
         [
             f"Pop Size {pop_size}: Generation {gen}/{n_generations}, Best F1-Score: {best_fitness}, Features:"
             f" {int(current_best_num_features) if current_best_num_features is not None else 'N/A'}"
         ],
         should_send,
+        event_id=(
+            f"ga-milestone:{state_id}:{telegram_progress_pct}:{candidate_telegram_block}"
+            if state_id and CONFIG.get("execution", {}).get("resume_progress", False)
+            else None
+        ),
+        stream_id=f"ga-generation:{state_id}" if state_id else None,
     )  # Send periodic updates to Telegram with multi-objective fitness values at configured percent milestones
+    if should_send and accepted is True:
+        last_telegram_block = candidate_telegram_block  # Advance only after durable local acceptance.
 
     gens_ran = update_global_generation_count(
         gen

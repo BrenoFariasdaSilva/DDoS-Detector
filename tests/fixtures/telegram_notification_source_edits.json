@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "33ff5025c53b27b1d363543460e382a9a817bcf5",
+  "modules": {
+    "main.py": {
+      "baseline_file_sha256": "e12d86fdcfe66324784c4462f6f70a748b6c47dfe15ab3085255b6d34d49a9c2",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "97ea58673eb0d318f9f69a51dfa02e74f3cf18d6497f6bb85d1512edca5e3a30",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "6a2ade50a63e955a78ac0048b09bdffa351ad81d5ded0318fab702aac82f0593",
+          "baseline_source": "def setup_telegram_bot():\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :return: None.\n    \"\"\"\n    try:\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n        verify_dot_env_file()\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        },
+        {
+          "candidate_kind": "Call",
+          "candidate_ast_sha256": "c5b3ece0d4e757a97bcd737254121f7d885b742d41c5772748938f494224acc2",
+          "baseline_kind": "Call",
+          "baseline_ast_sha256": "408ad978d1f67e6b18f39e9756c2c9ad4880b47f003a7f61dc49f80d4ec723ae",
+          "baseline_source": "parser.add_argument('--config', default=None, help='YAML path for the shared OOM recovery policy')",
+          "purpose": "Describe notification configuration alongside the existing recovery flag"
+        }
+      ],
+      "baseline_ast_sha256": "19a44d04c7e2a496ecbfff47681839a9ac78121cfe76193414a68f01d3154eaa"
+    },
+    "dataset_converter.py": {
+      "baseline_file_sha256": "68418646cbd8bafc6e6a1ab33a47203b1108c07a345e91008b9c8c24949f4ac4",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "d8738c1efeb3b74ec298230f58194992327da4e3a0a4a9bc3d0afd53d089d334",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "c02b08a349eaae8c540d7c66e762e61dd8b4c705e1f365af3d57ee47c34dce78",
+          "baseline_source": "def setup_telegram_bot():\n    \"\"\"\n    Sets up the Telegram bot for progress messages.\n\n    :return: None\n    \"\"\"\n    try:\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n        verify_dot_env_file()\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        },
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "a1b0bc3a3143984c2903ef398b4ff9a21fb2146c4a61d4c10532996c7adbaa2c",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "cd8daac1bea85745d28a1da3594e72ac4e38ef1c1a928c6ce8788b6bcd29542a",
+          "baseline_source": "def initialize_defaults(config_path: str='config.yaml') -> None:\n    \"\"\"\n    Initialize DEFAULTS by loading defaults and merging with config.yaml.\n\n    :return: None\n    \"\"\"\n    try:\n        global DEFAULTS\n        defaults = get_default_config()\n        cfg = load_config_file(config_path)\n        if cfg and isinstance(cfg, dict) and ('dataset_converter' in cfg):\n            try:\n                defaults_dataset = defaults.get('dataset_converter', {})\n                file_dataset = cfg.get('dataset_converter', {})\n                defaults_dataset.update(file_dataset)\n                defaults['dataset_converter'] = defaults_dataset\n            except Exception:\n                defaults.update(cfg)\n        DEFAULTS = defaults\n        try:\n            global VERBOSE\n            VERBOSE = bool(DEFAULTS.get('dataset_converter', {}).get('verbose', False))\n        except Exception:\n            VERBOSE = False\n    except Exception as e:\n        print(str(e))\n        send_exception_via_telegram(type(e), e, e.__traceback__)\n        raise",
+          "purpose": "Keep notification configuration outside scientific conversion defaults"
+        },
+        {
+          "candidate_kind": "AnnAssign",
+          "candidate_ast_sha256": "5bccb661f7f48fc5d5f396a107c21625079865c660b81eeb04c2d8edf37afb77",
+          "baseline_kind": null,
+          "baseline_ast_sha256": null,
+          "baseline_source": null,
+          "purpose": "Retain notification-only runtime state without changing scientific values"
+        }
+      ],
+      "baseline_ast_sha256": "881d4e8aae39b11cc57ecff7f330b5d390ff0c6638d0b657144a011141f1c2fb"
+    },
+    "dataset_descriptor.py": {
+      "baseline_file_sha256": "06ba2e4be344148a96dde9da57473abfd4b612b478202544c3670c318edc29c3",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "99e159af21e4dd79fc24cd2adb421371eb8a30301f4cd2cecd3844de44bff484",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "c02b08a349eaae8c540d7c66e762e61dd8b4c705e1f365af3d57ee47c34dce78",
+          "baseline_source": "def setup_telegram_bot():\n    \"\"\"\n    Sets up the Telegram bot for progress messages.\n\n    :return: None\n    \"\"\"\n    try:\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n        verify_dot_env_file()\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        },
+        {
+          "candidate_kind": "Call",
+          "candidate_ast_sha256": "f58766b6497be055730eef0e849d491be18f21f481b04f3629d109c9d590e5a6",
+          "baseline_kind": "Call",
+          "baseline_ast_sha256": "862d3661d486f2a3747d875e58030bed439cf3a4109ed9b9944b8b56989bed94",
+          "baseline_source": "setup_telegram_bot()",
+          "purpose": "Pass the effective notification configuration to setup"
+        }
+      ],
+      "baseline_ast_sha256": "4da9df16df6008fffa5db0c1c694b62a2afd752511f8f1fc01adda00de9df49a"
+    },
+    "pca.py": {
+      "baseline_file_sha256": "86cf5df0b82eaa25229d90212a52250f93c36db51b0985e9ca06c67ca733eba7",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "803d1cc4e7d529525bf5db49888fd15e2ca409324d632242c42465ac4b0e8ba8",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "6a2ade50a63e955a78ac0048b09bdffa351ad81d5ded0318fab702aac82f0593",
+          "baseline_source": "def setup_telegram_bot():\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :return: None.\n    \"\"\"\n    try:\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n        verify_dot_env_file()\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        }
+      ],
+      "baseline_ast_sha256": "69af08242fa2e2eb0c198bd355952584544c86fa85c72f5e6898d60da2de7d7b"
+    },
+    "rfe.py": {
+      "baseline_file_sha256": "913330e8c94a155d3257f06ed2bbe16a45e2250af076feb110410a8afd60e230",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "dc7232b22ef16c0a9aed4c63a1182640069ca7c3f4c7af2de454f1cb3c09cbe9",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "6a2ade50a63e955a78ac0048b09bdffa351ad81d5ded0318fab702aac82f0593",
+          "baseline_source": "def setup_telegram_bot():\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :return: None.\n    \"\"\"\n    try:\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n        verify_dot_env_file()\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        }
+      ],
+      "baseline_ast_sha256": "426f386ccccb7d2c338dbcaab259530348910175bcdbcdbb4f697b97cc261d2b"
+    },
+    "extratrees.py": {
+      "baseline_file_sha256": "b77da5983b65c64030a131d543541f2eef5a27acce8c8bef3a3db42b5fed8c44",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "e204e236f98738c4f492bb1984dde0ba6b157e95860e3735922e144067a37f11",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "5f321590993ca57d989b9917d4fbb389db30cfc00e5286980ef8a54843c2c939",
+          "baseline_source": "def setup_telegram_bot(config: dict) -> Any:\n    \"\"\"\n    Set up the Telegram bot for Extra Trees notifications.\n\n    :param config: Effective configuration dictionary.\n    :return: Telegram bot instance or None.\n    \"\"\"\n    if not config.get('telegram', {}).get('enabled', True):\n        return None\n    if TelegramBot is None or telegram_module is None:\n        return None\n    print(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n    bot = TelegramBot()\n    notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n    setattr(telegram_module, 'TELEGRAM_BOT', bot)\n    return bot",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        }
+      ],
+      "baseline_ast_sha256": "e77e2db8290956a0db1e7c2133a750746b92538adafe9b9b014d298d0646c50a"
+    },
+    "genetic_algorithm.py": {
+      "baseline_file_sha256": "5084b44c577968c4790e2b7428327d2092065609ec7bb4c7ba6c2572d3cdaec5",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "9449152df00a6e7af5a929f13010b486dfc422ebd0ad46245ed8b120fe4fe7d2",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "03658a83fdabc09f2ac1afb3b999f6802dec66c80d377b13a4b2fc5943a54b2d",
+          "baseline_source": "def setup_telegram_bot():\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :return: None.\n    \"\"\"\n    try:\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}')\n        verify_dot_env_file()\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {str(e)}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        },
+        {
+          "candidate_kind": "ImportFrom",
+          "candidate_ast_sha256": "d14053870fea9dc89a719402eb5488566a63898f0d4fd651ba8be55e80d0d113",
+          "baseline_kind": "ImportFrom",
+          "baseline_ast_sha256": "ec7dfa65f0d0b174e3e576269a2c68aa9362efe9d39409e34e2bcaaa33face48",
+          "baseline_source": "from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook",
+          "purpose": "Expose durable acceptance while preserving existing public imports"
+        },
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "54b8e0ed2e5187553e73546632347d9aa062a36d2545aa3ffe4cf58f852bd3a7",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "f75ee559787db44d42a269b869ffc8c3b82c721c9409890a5df79d4cf3e05adf",
+          "baseline_source": "def evaluate_telegram_progress_milestone(gen, n_generations, telegram_enabled, show_progress, telegram_progress_pct, last_telegram_block):\n    \"\"\"\n    Determine whether a Telegram progress notification should be sent for the current generation.\n\n    :param gen: Current generation number.\n    :param n_generations: Total number of generations configured.\n    :param telegram_enabled: Whether Telegram notifications are globally enabled.\n    :param show_progress: Whether progress display is active.\n    :param telegram_progress_pct: Percentage interval between notifications.\n    :param last_telegram_block: Last percentage block that was notified.\n    :return: Tuple of (should_send, updated_last_telegram_block).\n    \"\"\"\n    try:\n        should_send = False\n        if telegram_enabled and show_progress and (telegram_progress_pct > 0):\n            try:\n                current_pct = gen * 100 // max(1, int(n_generations))\n                current_block = current_pct // telegram_progress_pct\n                if current_block > last_telegram_block:\n                    should_send = True\n                    last_telegram_block = current_block\n            except Exception:\n                should_send = False\n        return (should_send, last_telegram_block)\n    except Exception as e:\n        print(str(e))\n        send_exception_via_telegram(type(e), e, e.__traceback__)\n        raise",
+          "purpose": "Keep remote milestone acceptance separate from terminal display and scientific progress"
+        },
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "7a5db4957d5266b3df3d8954365015839f22f13753563896e0dbeb749c54176e",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "4a7ff5f0cfd62ca38a6dff0e82c6dc4f24150d0713d4935ec759a55534fa7ed4",
+          "baseline_source": "def finalize_generation_and_notify(gen, n_generations, gens_ran, last_telegram_block, best_fitness, current_best_fitness_f1, current_best_num_features, telegram_enabled, show_progress, telegram_progress_pct, pop_size, output_dir, state_id, population, hof, fitness_history, best_features_history, avg_f1_history, avg_features_history, pareto_size_history, hypervolume_history, diversity_history):\n    \"\"\"\n    Send Telegram milestone notification, update the completed generation counter, and persist GA state to disk.\n\n    :param gen: Current generation index used for notification content and persistence decisions.\n    :param n_generations: Total planned generation count used for milestone percentage calculations.\n    :param gens_ran: Accumulated count of completed generations updated by this function.\n    :param last_telegram_block: Last Telegram notification block index used to avoid duplicate messages.\n    :param best_fitness: Best F1-score observed so far included in the Telegram notification text.\n    :param current_best_fitness_f1: Best F1-score from the current generation included in the notification text.\n    :param current_best_num_features: Best feature count from the current generation included in the notification text.\n    :param telegram_enabled: Boolean flag controlling whether Telegram notifications are sent.\n    :param show_progress: Boolean flag indicating whether a tqdm progress bar is active, affecting notification logic.\n    :param telegram_progress_pct: Percentage interval used to determine Telegram notification milestones.\n    :param pop_size: Population size included in the Telegram notification message text.\n    :param output_dir: Directory path where generation checkpoint files are written.\n    :param state_id: Unique state identifier used to name generation checkpoint files.\n    :param population: Current population list passed to the persistence function.\n    :param hof: Hall of Fame instance passed to the persistence function.\n    :param fitness_history: Fitness history list passed to the persistence function.\n    :param best_features_history: Best features history list passed to the persistence function.\n    :param avg_f1_history: Average F1 history list passed to the persistence function.\n    :param avg_features_history: Average features history list passed to the persistence function.\n    :param pareto_size_history: Pareto size history list passed to the persistence function.\n    :param hypervolume_history: Hypervolume history list passed to the persistence function.\n    :param diversity_history: Diversity history list passed to the persistence function.\n    :return: Tuple of (gens_ran, last_telegram_block) with updated generation counter and notification block.\n    \"\"\"\n    should_send, last_telegram_block = evaluate_telegram_progress_milestone(gen, n_generations, telegram_enabled, show_progress, telegram_progress_pct, last_telegram_block)\n    send_telegram_message(TELEGRAM_BOT, [f\"Pop Size {pop_size}: Generation {gen}/{n_generations}, Best F1-Score: {best_fitness}, Features: {(int(current_best_num_features) if current_best_num_features is not None else 'N/A')}\"], should_send)\n    gens_ran = update_global_generation_count(gen)\n    gens_ran = gen if gens_ran == 0 else gens_ran\n    return (gens_ran, last_telegram_block)",
+          "purpose": "Keep remote milestone acceptance separate from terminal display and scientific progress"
+        }
+      ],
+      "baseline_ast_sha256": "3fb535d342acbf2e227e78f31c9ce590ce8c4409049c39bd2067d968b7db4f2e"
+    },
+    "wgangp.py": {
+      "baseline_file_sha256": "53278f2b4aba9d1e356f73f618d416082991df9f76be3f6bc17f4898e6f75186",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "9c99748dfa90ef1bf7a75d6c46e244877cd1fd79d84161cdc3fac8e5b0e7c699",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "c3be8ac8b6da61b29e24623677ade77e6717cb8dfb5180f10bf27d658dc76812",
+          "baseline_source": "def setup_telegram_bot(config: Optional[Dict]=None):\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :param config: Optional configuration dictionary containing telegram settings\n    :return: None.\n    \"\"\"\n    try:\n        if config is None:\n            config = CONFIG or get_default_config()\n        if not config.get('telegram', {}).get('enabled', True):\n            return\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}', config=config)\n        verify_dot_env_file(config)\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        },
+        {
+          "candidate_kind": "Assign",
+          "candidate_ast_sha256": "112aeb530483091bee647f9b1b84b06aab36dbbd0ba4a161bcb90de173c2b510",
+          "baseline_kind": null,
+          "baseline_ast_sha256": null,
+          "baseline_source": null,
+          "purpose": "Retain notification-only runtime state without changing scientific values"
+        }
+      ],
+      "baseline_ast_sha256": "4c5fcaa12dd5e8bb6079a80fbd7bebecd3de627ff963644e1c5d91a27d67a62c"
+    },
+    "stacking.py": {
+      "baseline_file_sha256": "4d839fe6b04c9c38506901ea63a921b140d67cc49ca89f837818d57717b9ae9f",
+      "edits": [
+        {
+          "candidate_kind": "FunctionDef",
+          "candidate_ast_sha256": "a4760383d0f2cf2f23720813bbc7a87ccffed55261ddd1808681b2c89a97613d",
+          "baseline_kind": "FunctionDef",
+          "baseline_ast_sha256": "501d7234494a2e2fca8007bdc2f04e53b3d2d0e8b8f57292bf868618ca64a9a4",
+          "baseline_source": "def setup_telegram_bot(config=None, start_inbound_listener=False):\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :param config: Configuration dictionary (uses global CONFIG if None)\n    :param start_inbound_listener: Whether this process should own inbound Telegram polling\n    :return: None.\n    \"\"\"\n    try:\n        if config is None:\n            config = CONFIG\n        telegram_enabled = config.get('telegram', {}).get('enabled', True)\n        if not telegram_enabled:\n            return\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}', config=config)\n        verify_dot_env_file(config)\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n            telegram_module.EXECUTION_ID = ensure_execution_id(config)\n            if start_inbound_listener:\n                TELEGRAM_BOT.start_inbound_listener()\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
+          "purpose": "Apply notification policy, provider selection and exception ownership"
+        },
+        {
+          "candidate_kind": "ImportFrom",
+          "candidate_ast_sha256": "05a980d8dcc66f3c39e9d74fd9f1b72acb3245e47f64af2c8ba2e9c63cc3196b",
+          "baseline_kind": "ImportFrom",
+          "baseline_ast_sha256": "ec7dfa65f0d0b174e3e576269a2c68aa9362efe9d39409e34e2bcaaa33face48",
+          "baseline_source": "from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook",
+          "purpose": "Expose durable acceptance while preserving existing public imports"
+        }
+      ],
+      "baseline_ast_sha256": "132b15225bfccd6934a688a23a7e1fa735e0012bdfc553705aac613d9c8f9e46"
+    },
+    "utils/stacking/classifier_execution.py": {
+      "baseline_file_sha256": "3db7f8a155024ba2de9eaac681e9cf0485bb7f362436128c0271a35e28a0ba82",
+      "edits": [
+        {
+          "candidate_kind": "Assign",
+          "candidate_ast_sha256": "5688430893957805c379e6ae7b7c09de47ce97928c0ac8c5dfc4b8ff28ea0fa1",
+          "baseline_kind": "Assign",
+          "baseline_ast_sha256": "7dec0e9e37d4f3401d493713892f88d28999e476972069795715452bbf1834c7",
+          "baseline_source": "rerun_training_notifications = _runtime.resolve_cached_rerun_count(config) > 0 and experiment_mode == 'original_only'",
+          "purpose": "Resolve notification enablement independently from cached rerun policy"
+        },
+        {
+          "candidate_kind": "If",
+          "candidate_ast_sha256": "e1284b169eee353abe23b4537b317a1becbfc7b01fadabc7b33b94163c550eb6",
+          "baseline_kind": "If",
+          "baseline_ast_sha256": "cdeb9877ca4e0910585e38c070f219cfeb0f148a8773853e941c30ebe3e8828f",
+          "baseline_source": "if rerun_training_notifications:\n    rerun_training_task = {'feature_set': name, 'classifier_name': model_name, 'augmentation_ratio': augmentation_ratio, 'hyperparameters_enabled': hyperparameters_enabled, 'experiment_run': _runtime.get_current_experiment_run(config), 'global_id': current_combination, 'feature_local_position': current_combination, 'feature_local_total': total_steps, 'total_combinations': total_steps, 'previous_run_duration_label': sequential_duration_by_model.get(model_name, 'unavailable'), 'eta_pending_run_experiments_label': eta_pending_run_experiments_label}\n    rerun_training_tasks_by_global_id[current_combination] = rerun_training_task\n    _runtime.send_feature_process_training_start_notification({'feature_set': name, 'global_id': current_combination, 'initial_eta': 'unavailable', 'worker_resource_snapshot': _runtime.worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_start_ids, rerun_training_unavailable_ids, {})\n\n    def send_rerun_training_eta(eta_label: str, eta_seconds: float | None, task_global_id: int=current_combination) -> None:\n        _runtime.send_feature_process_training_eta_notification({'feature_set': name, 'global_id': task_global_id, 'eta': eta_label, 'estimated_finish_time': _runtime.format_estimated_finish_time_suffix(eta_seconds), 'worker_resource_snapshot': _runtime.worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_eta_ids, rerun_training_unavailable_ids)\n    training_eta_callback = send_rerun_training_eta",
+          "purpose": "Use the bounded training start and first ETA catalog for sequential fits"
+        },
+        {
+          "candidate_kind": "If",
+          "candidate_ast_sha256": "95bb4fde7eb4100d5ee9722497a6e2ff7d85b1b00175f8c37cb1741b8ada01b4",
+          "baseline_kind": "If",
+          "baseline_ast_sha256": "5af009e7a0e03ef095bfb3c22c5c50cce988072bca9e22aefdd2d01459b1ab40",
+          "baseline_source": "if _runtime.resolve_cached_rerun_count(config) > 0 and experiment_mode == 'original_only':\n    rerun_training_task = {'feature_set': name, 'classifier_name': 'StackingClassifier', 'augmentation_ratio': augmentation_ratio, 'hyperparameters_enabled': hyperparameters_enabled, 'experiment_run': _runtime.get_current_experiment_run(config), 'global_id': current_combination, 'feature_local_position': current_combination, 'feature_local_total': total_steps, 'total_combinations': total_steps, 'previous_run_duration_label': previous_stacking_duration_label, 'eta_pending_run_experiments_label': eta_pending_stacking_label}\n    rerun_training_tasks_by_global_id = _runtime.cast(_runtime.Dict[int, dict], {current_combination: rerun_training_task})\n    rerun_training_start_ids = _runtime.cast(_runtime.Set[int], set())\n    rerun_training_eta_ids = _runtime.cast(_runtime.Set[int], set())\n    rerun_training_unavailable_ids = _runtime.cast(_runtime.Set[int], set())\n    _runtime.send_feature_process_training_start_notification({'feature_set': name, 'global_id': current_combination, 'initial_eta': 'unavailable', 'worker_resource_snapshot': _runtime.worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_start_ids, rerun_training_unavailable_ids, {})\n\n    def send_rerun_stacking_training_eta(eta_label: str, eta_seconds: float | None, task_global_id: int=current_combination) -> None:\n        _runtime.send_feature_process_training_eta_notification({'feature_set': name, 'global_id': task_global_id, 'eta': eta_label, 'estimated_finish_time': _runtime.format_estimated_finish_time_suffix(eta_seconds), 'worker_resource_snapshot': _runtime.worker_instant_snapshot()}, rerun_training_tasks_by_global_id, total_steps, rerun_training_eta_ids, rerun_training_unavailable_ids)\n    training_eta_callback = send_rerun_stacking_training_eta",
+          "purpose": "Use the bounded training start and first ETA catalog for sequential stacking fits"
+        }
+      ],
+      "baseline_ast_sha256": "17fbf4ed83cb14ba5924d8cceadd9a53e1b78b808bd011c0937b1b0fde34a08e"
+    }
+  }
+}
