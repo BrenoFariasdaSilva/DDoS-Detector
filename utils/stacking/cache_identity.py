@@ -12,6 +12,7 @@ import hashlib
 import math
 import os
 import json
+import re
 import pandas as pd
 
 
@@ -41,8 +42,8 @@ def scientific_parameters(parameters):
     return {key: value for key, value in parameters.items() if key.split("__")[-1] not in ignored}
 
 
-def measurement_token(row):
-    """Compare scientific measurements independently of JSON whitespace or object key order."""
+def measurement_values(row):
+    """Normalize scientific evidence without changing class labels or their order."""
     values = {
         name: None if isinstance(row.get(name), float) and math.isnan(row[name]) else row.get(name)
         for name in (
@@ -57,6 +58,18 @@ def measurement_token(row):
             "fnr",
         )
     }
+    for field in (
+        "accuracy",
+        "weighted_precision",
+        "weighted_recall",
+        "weighted_f1_score",
+        "macro_f1_score",
+        "fpr",
+        "fnr",
+    ):
+        value = values[field]
+        if value is not None:
+            values[field] = float(value)
     if isinstance(values["per_class_f1_scores"], str):
         values["per_class_f1_scores"] = json.loads(values["per_class_f1_scores"])
     if isinstance(values["per_class_f1_scores"], list):
@@ -68,7 +81,45 @@ def measurement_token(row):
             )
             for score in values["per_class_f1_scores"]
         ]
-    return hashlib.sha256(json.dumps(values, sort_keys=True, allow_nan=False).encode()).hexdigest()
+    if isinstance(values["cv_method"], str):
+        values["cv_method"] = "".join(values["cv_method"].split()) or None
+    return values
+
+
+def measurement_token(row):
+    """Compare scientific measurements independently of JSON formatting."""
+    return hashlib.sha256(json.dumps(measurement_values(row), sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def _more_specific_cv(value, other):
+    return (
+        value == "StratifiedKFold"
+        and isinstance(other, str)
+        and re.fullmatch(r"StratifiedKFold\(n_splits=\d+\)", other)
+    )
+
+
+def merge_measurements(target, other):
+    """Fill absent optional evidence only when every jointly known measurement agrees."""
+    left, right = measurement_values(target), measurement_values(other)
+    optional = {"macro_f1_score", "per_class_f1_scores", "cv_method"}
+    for field, value in left.items():
+        if field in optional and (value is None or right[field] is None):
+            continue
+        if field == "cv_method" and (_more_specific_cv(value, right[field]) or _more_specific_cv(right[field], value)):
+            continue
+        if json.dumps(value, sort_keys=True, allow_nan=False) != json.dumps(
+            right[field], sort_keys=True, allow_nan=False
+        ):
+            return False
+    for field in optional:
+        if (left[field] is None and right[field] is not None) or (
+            field == "cv_method" and _more_specific_cv(left[field], right[field])
+        ):
+            target[field] = other[field]
+            if other.get("_cache_origin"):
+                target["_cache_origin"] = other["_cache_origin"]
+    return True
 
 
 def result_variant(row):

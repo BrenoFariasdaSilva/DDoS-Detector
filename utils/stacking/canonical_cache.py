@@ -387,7 +387,7 @@ def read_snapshot(path, config, runtime):
 
 def reconcile(reference, config, runtime, current=None):
     """Read and deduplicate scoped snapshots with no writes or model operations."""
-    from utils.stacking.cache_identity import ResumeCache, register_result, result_variant, measurement_token
+    from utils.stacking.cache_identity import ResumeCache, register_result, result_variant, merge_measurements
     from utils.stacking.synthetic_provenance import assert_synthetic_namespace
 
     assert_synthetic_namespace(config)
@@ -398,7 +398,7 @@ def reconcile(reference, config, runtime, current=None):
     output.synthetic_namespace = True
     output.reconciliation = []
     output.artifact_summaries = []
-    seen: dict[tuple, str] = {}
+    seen: dict[tuple, dict] = {}
     blocked: set[tuple] = set()
     sources = source_paths(reference, config, runtime)
     for path, kind in sources:
@@ -420,15 +420,16 @@ def reconcile(reference, config, runtime, current=None):
             for key, row in rows.items():
                 row["_cache_origin"] = str(path.resolve())
                 identity = (key[:8], result_variant(row)[:-1])
-                values = measurement_token(row)
                 status = acceptance(row, config)
                 if identity in seen:
-                    status = "duplicate_equivalent" if seen[identity] == values else "conflicting_duplicate"
+                    status = (
+                        "duplicate_equivalent" if merge_measurements(seen[identity], row) else "conflicting_duplicate"
+                    )
                     if status == "conflicting_duplicate":
                         blocked.add(identity)
                 else:
-                    seen[identity] = values
-                    register_result(output, key[:8], row)
+                    seen[identity] = dict(row)
+                    register_result(output, key[:8], seen[identity])
                 output.reconciliation.append(
                     {
                         "path": str(path),
@@ -457,17 +458,19 @@ def reconcile(reference, config, runtime, current=None):
                     "status": acceptance(row, config),
                 }
             )
-    observed_results: dict[tuple, str] = {}
+    observed_results: dict[tuple, tuple[tuple, dict]] = {}
     for key, row in output.items():
         identity = (key[:8], result_variant(row)[:-1])
-        measurement = result_variant(row)[-1]
-        if identity in observed_results and observed_results[identity] != measurement:
-            blocked.add(identity)
-        observed_results[identity] = measurement
+        if identity in observed_results:
+            if not merge_measurements(observed_results[identity][1], row):
+                blocked.add(identity)
+        else:
+            observed_results[identity] = (key[:8], dict(row))
     output.conflicts = blocked
-    for key, row in list(output.items()):
-        if (key[:8], result_variant(row)[:-1]) in blocked:
-            del output[key]
+    output.clear()
+    for identity, (key, row) in observed_results.items():
+        if identity not in blocked:
+            register_result(output, key, row)
     if current is not None and not config.get("execution", {}).get("cache_recovery_only", False):
 
         def authorize(row):

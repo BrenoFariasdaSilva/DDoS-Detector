@@ -63,7 +63,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
     'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
     'utils/stacking/result_metadata.py': ('a116972311dfa6156ab135633395c5f257176aa1b8ab11a1fee36335734b89c8', 3),
-    'utils/stacking/result_serialization.py': ('beb7deb74501c1b41717e42ccb11dfb87d694771b888f2a76e32fc69bc3b0ac5', 8),
+    'utils/stacking/result_serialization.py': ('4a71af32f291d65c9bd73e823fe69eaa9e5f25aaa966471f202751e6a581d6ae', 8),
     'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',

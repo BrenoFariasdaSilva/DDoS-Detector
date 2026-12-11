@@ -950,6 +950,16 @@ class ResumeLifecycleTests(unittest.TestCase):
             self.assertEqual(score["f1_score"], 1.0)
             score["f1_score"] = 1
         scores = [{key: score[key] for key in reversed(score)} for score in scores]
+        for field in (
+            "accuracy",
+            "weighted_precision",
+            "weighted_recall",
+            "weighted_f1_score",
+            "macro_f1_score",
+            "fpr",
+            "fnr",
+        ):
+            frame[field] = frame[field].astype(int)
         frame.loc[0, "per_class_f1_scores"] = json.dumps(scores, indent=2)
         frame.to_csv(backup, index=False)
         recovered = reconcile(self.dataset, self.config, stacking)
@@ -963,6 +973,99 @@ class ResumeLifecycleTests(unittest.TestCase):
         conflicted = reconcile(self.dataset, self.config, stacking)
         self.assertFalse(conflicted)
         self.assertIn("conflicting_duplicate", {entry["status"] for entry in conflicted.reconciliation})
+
+    def test_optional_measurement_enrichment_preserves_known_scores(self) -> None:
+        from utils.stacking.canonical_cache import reconcile
+        import json
+
+        _, historical = self.historical_snapshot()
+        backup = Path(str(historical) + ".bak")
+        complete = pd.read_csv(historical)
+        for missing_field in ("macro_f1_score", "per_class_f1_scores"):
+            incomplete = complete.copy()
+            incomplete[missing_field] = None
+            for primary_complete in (False, True):
+                with self.subTest(missing=missing_field, primary_complete=primary_complete):
+                    (complete if primary_complete else incomplete).to_csv(historical, index=False)
+                    (incomplete if primary_complete else complete).to_csv(backup, index=False)
+                    recovered = reconcile(self.dataset, self.config, stacking)
+                    self.assertEqual(len(recovered), 1)
+                    row = next(iter(recovered.values()))
+                    self.assertEqual(row["macro_f1_score"], float(str(complete.loc[0, "macro_f1_score"])))
+                    self.assertEqual(
+                        json.loads(row["per_class_f1_scores"]),
+                        json.loads(str(complete.loc[0, "per_class_f1_scores"])),
+                    )
+                    self.assertFalse(recovered.conflicts)
+                    complete.to_csv(historical, index=False)
+                    changed = complete.copy()
+                    if missing_field == "macro_f1_score":
+                        changed[missing_field] = 0.123
+                    else:
+                        scores = json.loads(str(changed.loc[0, missing_field]))
+                        scores[0]["f1_score"] = 0.123
+                        changed.loc[0, missing_field] = json.dumps(scores)
+                    changed.to_csv(backup, index=False)
+                    conflicted = reconcile(self.dataset, self.config, stacking)
+                    self.assertFalse(conflicted)
+                    self.assertIn("conflicting_duplicate", {entry["status"] for entry in conflicted.reconciliation})
+
+    def test_cv_evidence_enrichment_preserves_explicit_contract(self) -> None:
+        from utils.stacking.canonical_cache import reconcile
+
+        _, historical = self.historical_snapshot()
+        backup = Path(str(historical) + ".bak")
+        complete = pd.read_csv(historical)
+        complete["cv_method"] = "StratifiedKFold(n_splits=10)"
+        for old_method in (None, "StratifiedKFold", " StratifiedKFold( n_splits = 10 ) "):
+            for primary_complete in (False, True):
+                with self.subTest(old=old_method, primary_complete=primary_complete):
+                    incomplete = complete.copy()
+                    incomplete["cv_method"] = old_method
+                    (complete if primary_complete else incomplete).to_csv(historical, index=False)
+                    (incomplete if primary_complete else complete).to_csv(backup, index=False)
+                    recovered = reconcile(self.dataset, self.config, stacking)
+                    self.assertEqual(len(recovered), 1)
+                    self.assertEqual(
+                        "".join(next(iter(recovered.values()))["cv_method"].split()), "StratifiedKFold(n_splits=10)"
+                    )
+        complete.to_csv(historical, index=False)
+        for other_method in ("StratifiedKFold(n_splits=5)", "KFold(n_splits=10)"):
+            with self.subTest(conflicting=other_method):
+                complete.assign(cv_method=other_method).to_csv(backup, index=False)
+                self.assertFalse(reconcile(self.dataset, self.config, stacking))
+
+    def test_optional_enrichment_survives_atomic_republication(self) -> None:
+        from utils.stacking.canonical_cache import reconcile
+
+        self.evaluate(self.config, ["KNN"])
+        primary = Path(stacking.get_cache_file_path(self.dataset, self.config))
+        backup = Path(str(primary) + ".bak")
+        complete = pd.read_csv(primary)
+        candidate = next(iter(stacking.deserialize_cache_dataframe(complete).values()))
+        for missing_field in ("macro_f1_score", "per_class_f1_scores", "cv_method"):
+            with self.subTest(missing=missing_field):
+                incomplete = complete.copy()
+                incomplete[missing_field] = None
+                incomplete.to_csv(primary, index=False)
+                complete.to_csv(backup, index=False)
+                stacking.save_cache_result_entry(self.dataset, dict(candidate), config=self.config)
+                published = pd.read_csv(primary)
+                self.assertEqual(len(published), 1)
+                self.assertEqual(primary.read_bytes(), backup.read_bytes())
+                self.assertEqual(len(reconcile(self.dataset, self.config, stacking)), 1)
+        incomplete = complete.copy()
+        incomplete["macro_f1_score"] = None
+        incomplete.to_csv(primary, index=False)
+        complete.to_csv(backup, index=False)
+        dated = primary.with_name(primary.name + ".backup_enrichment")
+        complete.assign(macro_f1_score=0.123).to_csv(dated, index=False)
+        self.assertFalse(reconcile(self.dataset, self.config, stacking))
+        dated.unlink()
+        complete.assign(macro_f1_score=0.123).to_csv(backup, index=False)
+        stacking.save_cache_result_entry(self.dataset, dict(candidate), config=self.config)
+        self.assertEqual(len(pd.read_csv(primary)), 2)
+        self.assertFalse(reconcile(self.dataset, self.config, stacking))
 
     def test_historical_conflict_rejected_and_current_precedence(self) -> None:
         from utils.stacking.historical_cache import reconcile
