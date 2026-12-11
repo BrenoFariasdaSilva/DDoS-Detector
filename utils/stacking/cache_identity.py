@@ -6,8 +6,263 @@ from collections.abc import Callable
 from typing import Any
 from typing import Optional
 from utils.stacking import result_serialization
+from utils.stacking.planning import models_for_feature
+import ast
+import math
+import os
 import json
 import pandas as pd
+
+
+class ResumeCache(dict):
+    """A run-local mapping with provenance supplied by the loader, never by CSV fields."""
+
+    synthetic_namespace = False
+
+
+def scientific_parameters(parameters):
+    """Exclude execution controls and fitted audit metadata from the estimator inputs."""
+    if isinstance(parameters, str):
+        parameters = json.loads(parameters)
+    ignored = {
+        "effective_training_configuration",
+        "n_jobs",
+        "device",
+        "torch_threads",
+        "data_loader_workers",
+        "prediction_batch_size",
+    }
+    return {key: value for key, value in parameters.items() if key.split("__")[-1] not in ignored}
+
+
+def result_variant(row):
+    """Distinguish rows sharing the historical eight-field lookup key."""
+    features = row.get("features_list")
+    params = row.get("hyperparameters")
+    return (
+        str(row.get("dataset")),
+        str(row.get("model")),
+        str(row.get("classifier_type")),
+        int(row.get("experiment_run", 1)),
+        int(row["n_samples_train"]),
+        int(row["n_samples_test"]),
+        tuple(json.loads(features) if isinstance(features, str) else features),
+        json.dumps(scientific_parameters(params), sort_keys=True, allow_nan=False),
+    )
+
+
+def register_result(cache, key, row):
+    """Keep the latest row at the public key and preserve other scientific variants."""
+    previous = cache.get(key)
+    if previous is not None:
+        old = result_variant(previous)
+        new = result_variant(row)
+        if old != new:
+            cache[key + (old,)] = previous
+            cache.pop(key + (new,), None)
+    cache[key] = row
+
+
+def bind_task_models(tasks, model_maps, serialize):
+    """Record effective estimator inputs before dispatch, including feature-specific HPO."""
+    for task in tasks:
+        models = models_for_feature(model_maps.get(task["hyperparameters_enabled"], {}), task["feature_set"])
+        model = models.get(task["classifier_name"])
+        if model is not None and hasattr(model, "get_params"):
+            task["expected_model"] = type(model).__name__
+            task["expected_parameters"] = scientific_parameters(serialize(model))
+
+
+def matching_grid_cache(tasks, cache, attacks, model_maps, runtime):
+    """Pass only the exact preflight matches to the whole-ratio recovery shortcut."""
+    if not tasks or not cache:
+        return cache
+    bind_task_models(tasks, model_maps, runtime.serialize_effective_estimator_parameters)
+    matches = ResumeCache()
+    matches.synthetic_namespace = getattr(cache, "synthetic_namespace", False)
+    for task in tasks:
+        if task["classifier_name"] == "StackingClassifier":
+            # The ensemble is constructed later, once its base estimators are known.
+            continue
+        row = runtime.feature_process_cache_result(task, cache, attacks)
+        if row is not None:
+            matches[runtime.build_cache_identity_from_row(row)] = row
+    return matches
+
+
+def parameters_match(task, row):
+    """Account for estimator parameters set deterministically during training."""
+    if task["expected_model"] != row.get("model"):
+        return False
+    expected = task["expected_parameters"].copy()
+    actual = scientific_parameters(row["hyperparameters"])
+    if row["model"] == "LSTMClassifier":
+        expected.update(trusted_sequence_input=True, chronological_field="row_order", group_fields=["source_file"])
+        for field in ("sequence_source_row_count", "discarded_prefix_rows", "mixed_label_windows", "skipped_groups"):
+            expected.pop(field, None)
+            actual.pop(field, None)
+    if row["model"] == "XGBClassifier" and expected.get("objective") == "binary:logistic":
+        scores = row.get("per_class_f1_scores")
+        if isinstance(scores, str):
+            scores = json.loads(scores)
+        if isinstance(scores, list) and len(scores) > 2:
+            expected["objective"] = "multi:softprob"
+    return json.dumps(expected, sort_keys=True) == json.dumps(actual, sort_keys=True)
+
+
+def select_result(cache, key, task, *, sequence=False):
+    """Resolve a precise candidate without dropping another variant from the cache."""
+    if not cache:
+        return None
+    for identity, row in cache.items():
+        if identity[: len(key)] != key:
+            continue
+        if "accuracy" in row and any(
+            row.get(name) is None
+            for name in ("weighted_precision", "weighted_recall", "weighted_f1_score", "fpr", "fnr")
+        ):
+            continue
+        if "experiment_run" in row and row["experiment_run"] != task.get("experiment_run", row["experiment_run"]):
+            continue
+        if (
+            "dataset" in row
+            and "dataset" in task
+            and os.path.abspath(row["dataset"]) != os.path.abspath(task["dataset"])
+        ):
+            continue
+        if "classifier_type" in row and row["classifier_type"] != (
+            "Stacking" if task["classifier_name"] == "StackingClassifier" else "Individual"
+        ):
+            continue
+        if "expected_model" in task and not parameters_match(task, row):
+            continue
+        if (
+            row.get("n_features") != task["expected_n_features"]
+            or row.get("features_list") != task["expected_feature_names"]
+        ):
+            continue
+        if not sequence and any(
+            task.get("expected_" + field) is not None and row.get(field) != task["expected_" + field]
+            for field in ("n_samples_train", "n_samples_test")
+        ):
+            continue
+        if task.get("original_train_count") is not None and not sequence:
+            original = task["original_train_count"]
+            if not original < row["n_samples_train"] <= original + round(original * task["augmentation_ratio"]):
+                continue
+        return row
+    return None
+
+
+def validated_rows(frame, run, runtime, source):
+    """Validate raw fields before defaults or duplicate resolution can hide corrupt rows."""
+    frame.columns = frame.columns.str.strip()
+    records = []
+    for index, row in enumerate(frame.to_dict("records"), 1):
+        try:
+            if (
+                "experiment_run" in row
+                and runtime.parse_persisted_experiment_run_value(row["experiment_run"], "run") != run
+            ):
+                raise ValueError("wrong experiment run")
+            for field in (
+                "dataset",
+                "execution_mode",
+                "experiment_mode",
+                "data_source",
+                "feature_set",
+                "model_name",
+                "model",
+            ):
+                if not isinstance(row.get(field), str) or not row[field].strip():
+                    raise ValueError(field)
+            if row["execution_mode"] not in ("combined_files", "separate_files"):
+                raise ValueError("execution mode")
+            if row.get("classifier_type") != (
+                "Stacking" if row["model_name"] == "StackingClassifier" else "Individual"
+            ):
+                raise ValueError("classifier type")
+            for field in ("n_features", "n_samples_train", "n_samples_test"):
+                value = float(row[field])
+                if not value.is_integer() or value <= 0:
+                    raise ValueError(field)
+            for field in ("accuracy", "weighted_f1_score", "weighted_precision", "weighted_recall", "fpr", "fnr"):
+                if field not in row and field not in ("accuracy", "weighted_f1_score"):
+                    continue  # Historical statistics exports may contain only the two comparison metrics.
+                if not 0 <= float(row[field]) <= 1:
+                    raise ValueError(field)
+            for field in ("macro_f1_score", "elapsed_time_s"):
+                if field in row and pd.notna(row[field]):
+                    value = float(row[field])
+                    if not math.isfinite(value) or value < 0 or (field == "macro_f1_score" and value > 1):
+                        raise ValueError(field)
+            for field in ("hyperparameters_enabled", "feature_selection_enabled", "data_augmentation_enabled"):
+                if field in row and pd.notna(row[field]):
+                    flag = runtime.resolve_boolean_value(row[field], None)
+                    if flag is None or (isinstance(row[field], (int, float)) and row[field] not in (0, 1)):
+                        raise ValueError(field)
+                    row[field] = flag
+            mode = row.get("hyperparameter_mode")
+            if pd.notna(mode):
+                enabled = runtime.resolve_boolean_value(str(mode), None)
+                if enabled is None or (
+                    "hyperparameters_enabled" in row
+                    and pd.notna(row["hyperparameters_enabled"])
+                    and row["hyperparameters_enabled"] != enabled
+                ):
+                    raise ValueError("hyperparameter mode")
+                row["hyperparameter_mode"] = "Optimized Hyperparameters" if enabled else "Default Hyperparameters"
+            augmented = row["experiment_mode"] != "original_only"
+            if pd.notna(row.get("data_augmentation_enabled")) and row["data_augmentation_enabled"] != augmented:
+                raise ValueError("inconsistent augmentation flag")
+            if row["feature_set"] == "Full Features" and row.get("feature_selection_enabled") is True:
+                raise ValueError("inconsistent feature selection")
+            if not augmented and pd.notna(row.get("augmentation_ratio")) and float(row["augmentation_ratio"]) != 0:
+                raise ValueError("inconsistent original ratio")
+            if pd.notna(row.get("per_class_f1_scores")):
+                scores = json.loads(row["per_class_f1_scores"])
+                if (
+                    not isinstance(scores, list)
+                    or not scores
+                    or not all(
+                        isinstance(score, dict) and "class_label" in score and 0 <= float(score["f1_score"]) <= 1
+                        for score in scores
+                    )
+                ):
+                    raise ValueError("per-class scores")
+            if augmented:
+                ratio = float(row["augmentation_ratio"])
+                if not math.isfinite(ratio) or ratio <= 0:
+                    raise ValueError("augmentation ratio")
+            row = runtime.normalize_result_feature_metadata(row)
+            for field in ("features_list", "hyperparameters", "attack_types_combined"):
+                if (
+                    field == "attack_types_combined"
+                    and row["execution_mode"] != "combined_files"
+                    and pd.isna(row.get(field))
+                ):
+                    continue
+                raw = row[field]
+                try:
+                    decoded = json.loads(raw)
+                except ValueError:
+                    decoded = ast.literal_eval(raw)
+                if field == "hyperparameters":
+                    if not isinstance(decoded, dict):
+                        raise ValueError(field)
+                elif not isinstance(decoded, list) or not decoded or not all(isinstance(v, str) and v for v in decoded):
+                    raise ValueError(field)
+                elif field == "features_list" and len(decoded) != int(row["n_features"]):
+                    raise ValueError(field)
+                canonical = json.dumps(decoded, allow_nan=False)
+                if raw != canonical:
+                    row[field] = canonical
+            records.append(row)
+        except (TypeError, KeyError, ValueError, OverflowError, SyntaxError) as error:
+            print(f"[CACHE] Ignoring invalid row {index} in {source}: {error}")
+    if not records:
+        raise ValueError("No valid completed cache rows")
+    return pd.DataFrame(records, columns=frame.columns)
 
 
 def build_resume_cache_key(

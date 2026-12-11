@@ -23,12 +23,12 @@ ALLOCATION_GUARDS = {
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    'utils/stacking/cache_storage.py': ('4437ce5e12c243e7c86ba870b5ffe1707891bdba05724ff7f71e475adecb7e65', 10),
+    'utils/stacking/cache_storage.py': ('de5222ec6d2126ec3d7d162f08b5460e71e8dc268ca3e2ebc5643005062244b8', 10),
     'utils/stacking/classifier_hyperparameters.py': (
         '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('c5d6ce78b21c5d2a69965c12c92e213d7ae1b229df2a0af964da3bce42b56ad5', 7),
+    'utils/stacking/classifier_execution.py': ('e2e8fab3cbe8bf135d70b2e3747b6a586f3250adf5a2d7b95254631778915d7c', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
@@ -36,7 +36,7 @@ ALLOCATION_GUARDS = {
     'utils/stacking/dataset_discovery.py': ('a4c36f77e752f3627a7260d9c58720390fffd4e9f7f3517da7445f591f467b5f', 2),
     'utils/stacking/dataset_evaluation.py': ('3a16202d93a130abbca500f76710defa863dbc721206f6f8d2ac8dc24684ed0c', 1),
     'utils/stacking/dataset_evaluation_plan.py': (
-        '82b5b001b461b32bbe0d9b521153195195aaa38f8e1f808dfa4c3abed45fc7c8',
+        'b0da3f1f60837d95005f2538518b0c5f46f0cec5543db2096076a2b84421aa96',
         1,
     ),
     'utils/stacking/explainability_pipeline.py': (
@@ -63,8 +63,8 @@ ALLOCATION_GUARDS = {
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
     'utils/stacking/reporting_pipeline.py': ('d961056ea2765c9bd057374c3528a938ee5b19b727f344feebc273cf3d63b9cf', 4),
     'utils/stacking/result_metadata.py': ('73ff3f7e99a8c0e83f2edd730b165f7360f2ea2cf74dc51a70881d61c15ef039', 3),
-    'utils/stacking/result_serialization.py': ('463a0d261b8116ab0a1de53b09c35caf8b2442f60e926c46aa3a730153a544b2', 8),
-    'utils/stacking/run_storage.py': ('f10cd6b6ac57a78ed32e7bfad319fb09ddaaed7eb6d78228bff02b88951a6b24', 2),
+    'utils/stacking/result_serialization.py': ('4040a6c94701457329b6f7e1288e2beab36fabef1d85f6400797d1b52906951d', 8),
+    'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,
@@ -201,6 +201,14 @@ class NotificationDeliveryEdits(ast.NodeTransformer):
 
 
 def undo_reviewed_delivery_edits(name, tree):
+    if name == 'stacking.py':
+        # The coordinator now binds estimator inputs immediately before partitioning.
+        function = next(node for node in tree.body if getattr(node, 'name', None) == 'partition_feature_process_tasks')
+        binding = ast.parse(
+            'cache_identity.bind_task_models(tasks, model_maps, serialize_effective_estimator_parameters)'
+        ).body[0]
+        assert _digest(function.body[-2]) == _digest(binding)
+        del function.body[-2]
     entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
     visitor = NotificationDeliveryEdits(entries)
     previous = visitor.visit(tree)
@@ -468,6 +476,9 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         if name == 'genetic_algorithm.py'
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
+    if name == 'utils/stacking/classifier_execution.py':
+        # Result delivery now follows verified cache publication.
+        expected = '8ccce21e28db134d2a58bf35bea47d1e582827d51bb411ec798c480d6a6b2a51'
     assert _digest(restored) == expected
 
 

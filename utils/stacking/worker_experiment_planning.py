@@ -10,6 +10,7 @@ from typing import List
 from typing import Optional
 from typing import Tuple
 from utils.stacking import runtime_planning
+from utils.stacking.cache_identity import select_result
 from utils.stacking.planning import resolve_feature_set_worker_key
 from utils.stacking.synthetic_provenance import describe_synthetic_source
 import math
@@ -224,10 +225,15 @@ def feature_process_cache_result(
     :param attack_types_combined: Combined attack scope, or None.
     :return: Compatible cached result dictionary, or None.
     """
-    if (
-        task.get("experiment_mode") == "original_training_augmented_training"
-    ):  # Require a fresh fit until cache rows carry complete split and synthetic provenance.
-        return None  # Prevent incomplete historical cache metadata from authorizing augmented-training reuse.
+    if task.get("experiment_mode") == "original_training_augmented_training" and not getattr(
+        cache_dict, "synthetic_namespace", False
+    ):
+        if not task.get("collect_committed"):
+            return None
+        # A rerun outside a versioned namespace can collect its own newly committed rows only.
+        cache_dict = {
+            key: row for key, row in (cache_dict or {}).items() if row.get("experiment_id") == task["experiment_id"]
+        }
     if not cache_dict:  # Return a cache miss when no recovered entries exist
         return None  # Signal that this task remains pending
     resume_key = build_resume_cache_key(
@@ -240,31 +246,7 @@ def feature_process_cache_result(
         task["classifier_name"],
         task["hyperparameters_enabled"],
     )  # Build the unchanged complete cache identity
-    cached_result = cache_dict.get(resume_key)  # Read the candidate cache row without mutation
-    if cached_result is None:  # Return a cache miss for an absent identity
-        return None  # Keep the task pending
-    cached_feature_names = cached_result.get("features_list")  # Read ordered persisted feature identity
-    expected_test_count = task.get(
-        "expected_n_samples_test"
-    )  # Read exact original count or deferred augmented cardinality
-    sample_counts_compatible = (
-        True
-        if is_lstm_classifier_name(task.get("classifier_name"))
-        else int(cached_result.get("n_samples_train", -1)) == int(task["expected_n_samples_train"])
-    )  # LSTM sequence counts are produced after verified windowing.
-    test_count_compatible = (
-        is_lstm_classifier_name(task.get("classifier_name"))
-        or expected_test_count is None
-        or int(cached_result.get("n_samples_test", -1)) == int(expected_test_count)
-    )  # Avoid opening augmentation rows solely to validate cached ratio cardinality
-    compatible = (
-        int(cached_result.get("n_features", -1)) == int(task["expected_n_features"])
-        and [str(name) for name in (cached_feature_names if isinstance(cached_feature_names, list) else [])]
-        == [str(name) for name in task["expected_feature_names"]]
-        and sample_counts_compatible
-        and test_count_compatible
-    )  # Require exact active shape and ordered feature identity
-    return cached_result if compatible else None  # Return only a fully compatible cached result
+    return select_result(cache_dict, resume_key, task, sequence=is_lstm_classifier_name(task.get("classifier_name")))
 
 
 def build_feature_process_artifact_context(

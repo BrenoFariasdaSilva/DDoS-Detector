@@ -8,9 +8,11 @@ avoid retaining large inputs in compatibility-wrapper frames.
 """
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+from utils.stacking.cache_identity import ResumeCache, register_result, result_variant, validated_rows
 from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
+from utils.stacking.synthetic_provenance import assert_synthetic_namespace
 
 
 def get_cache_thread_lock(
@@ -109,7 +111,7 @@ def read_validated_cache_file(
 
     low_memory = config.get("execution", {}).get("low_memory", False)  # Read the configured pandas memory mode.
     raw_df = _runtime.pd.read_csv(
-        cache_path, low_memory=low_memory
+        cache_path, low_memory=low_memory, float_precision="round_trip"
     )  # Parse the complete CSV before trusting its contents.
     if raw_df.empty:  # Reject header-only or truncated cache files without recoverable entries.
         raise ValueError("Cache file contains no result rows")  # Surface empty cache content to recovery logic.
@@ -129,6 +131,13 @@ def read_validated_cache_file(
         if expected_experiment_run is None
         else _runtime.validate_experiment_runs(expected_experiment_run, "filename experiment_run")
     )  # Resolve expected row run.
+    raw_df = _runtime.normalize_stacking_metric_columns(raw_df)
+    if "top_features" in raw_df:
+        if "features_list" not in raw_df:
+            raw_df["features_list"] = raw_df["top_features"]
+        else:
+            raw_df["features_list"] = raw_df["features_list"].fillna(raw_df["top_features"])
+    raw_df = validated_rows(raw_df, run_index, _runtime, cache_path)
     prepared_df = _runtime.prepare_cache_dataframe(
         raw_df, config=config, expected_experiment_run=run_index, source_path=cache_path
     )  # Normalize legacy and current schemas through the production path.
@@ -318,6 +327,14 @@ def load_cache_results(
         backup_path = _runtime.get_cache_backup_path(cache_path)  # Resolve the sibling known-good backup path.
         run_index = _runtime.get_current_experiment_run(config)  # Resolve the active run for cache validation.
 
+        assert_synthetic_namespace(config)
+        if run_index == 1:
+            legacy = _runtime.get_cache_file_path(csv_path, config=config, experiment_run=1, legacy=True)
+            if legacy != cache_path and any(
+                _runtime.os.path.isfile(path) for path in (legacy, _runtime.get_cache_backup_path(legacy))
+            ):
+                _runtime.migrate_cache_storage_for_reference(csv_path, config=config)
+
         with _runtime.cache_file_lock(  # Hold writer lock because recovery may republish the primary cache.
             cache_path,  # Use the primary path as the synchronization identity.
             exclusive=True,  # Permit durable startup recovery writes.
@@ -333,7 +350,7 @@ def load_cache_results(
                     f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}",
                     config=config,
                 )  # Output the verbose cache-miss message.
-                return {}  # Return an empty dictionary for a genuine cache miss.
+                return ResumeCache()  # Retain the disk-backed lookup policy on a cold start.
 
             if notify_discovery and primary_exists:  # Emit primary discovery only for operator-facing resume loads.
                 print(
@@ -463,13 +480,17 @@ def load_cache_results(
                         " result(s) from valid backup:"
                         f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
                     )  # Clearly report successful backup recovery.
+                cache_dict.synthetic_namespace = bool(config.get("stacking", {}).get("_synthetic_source_snapshot"))
                 return cache_dict  # Return every recovered cache entry.
 
+            for error in (primary_error, backup_error):
+                if isinstance(error, OSError) and not isinstance(error, FileNotFoundError):
+                    raise error
             print(
                 f"{_runtime.BackgroundColors.YELLOW}Warning: No valid cache data could be recovered. Primary error:"
                 f" {primary_error}. Backup error: {backup_error}.{_runtime.Style.RESET_ALL}"
             )  # Report that both recovery sources failed.
-            return {}  # Follow the established cache-miss behavior without claiming recovery.
+            return ResumeCache()  # No completed rows were recoverable.
     except Exception as e:
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))
@@ -590,16 +611,8 @@ def sync_cache_parent_directory(
     ):  # Use a guarded no-op on platforms without portable directory sync.
         return  # Return after the file replacement has completed.
 
-    try:
-        directory = _runtime.os.path.dirname(_runtime.os.path.abspath(cache_path))
-    except OSError:
-        return
-    sync_directory(
-        directory,
-        os_module=_runtime.os,
-        sync=sync_function,
-        ignore_open_sync_errors=True,
-    )
+    directory = _runtime.os.path.dirname(_runtime.os.path.abspath(cache_path))
+    sync_directory(directory, os_module=_runtime.os, sync=sync_function)
 
 
 def remove_cache_temporary_file(
@@ -679,10 +692,10 @@ def write_cache_dataframe_temporary(
             temporary_path, config=config, expected_experiment_run=run_index
         )  # Prove the staged file can be parsed and deserialized.
         expected_identities = [
-            _runtime.build_cache_identity_from_row(row) for _, row in prepared_df.iterrows()
+            (_runtime.build_cache_identity_from_row(row), result_variant(row)) for _, row in prepared_df.iterrows()
         ]  # Build deterministic identities from the authoritative snapshot.
         validated_identities = [
-            _runtime.build_cache_identity_from_row(row) for _, row in validated_df.iterrows()
+            (_runtime.build_cache_identity_from_row(row), result_variant(row)) for _, row in validated_df.iterrows()
         ]  # Build deterministic identities from the deserialized temporary file.
         if expected_identities != validated_identities or len(validated_cache) != len(
             set(expected_identities)
@@ -834,11 +847,11 @@ def verify_cache_result_persisted(
         )
 
     primary_identities = {  # Build primary logical identities for synchronization validation.
-        _runtime.build_cache_identity_from_row(row)
+        (_runtime.build_cache_identity_from_row(row), result_variant(row))
         for _, row in primary_df.iterrows()  # Use the production row identity.
     }
     backup_identities = {  # Build backup logical identities for synchronization validation.
-        _runtime.build_cache_identity_from_row(row)
+        (_runtime.build_cache_identity_from_row(row), result_variant(row))
         for _, row in backup_df.iterrows()  # Use the production row identity.
     }
     if primary_identities != backup_identities:  # Reject a write that leaves primary and backup divergent.
@@ -912,7 +925,7 @@ def persist_cache_result_entry(
 
     publish_cache_event(_runtime, cache_ref_file, config, resume_key, "persistence_verified")
     if cache_dict is not None:  # Register successful writes for the remainder of the current process.
-        cache_dict[resume_key] = result_entry  # Store the result under its resume identity.
+        register_result(cache_dict, resume_key, result_entry)  # Store the result under its resume identity.
 
 
 def persist_exported_model_filename(
@@ -974,12 +987,13 @@ def save_cache_result_entry(
             csv_path, config=config
         )  # Derive cache file path from the dataset file path
         run_index = _runtime.get_current_experiment_run(config)  # Resolve the active run for cache writes.
+        assert_synthetic_namespace(config)
 
         flat_rows = _runtime.flatten_and_serialize_results(
             [result_entry]
         )  # Flatten and serialize entry using same pipeline as final results
         if not flat_rows:  # If serialization produced no rows
-            return  # Exit without writing anything
+            raise ValueError("Cache serialization produced no rows")
 
         row_dict = flat_rows[0]  # Extract the single flattened row dictionary
         if "Hardware" not in row_dict:
@@ -1044,6 +1058,9 @@ def save_cache_result_entry(
                             f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
                         )  # Report writer-side union recovery clearly.
                 else:  # Follow cache-miss behavior when neither source is valid.
+                    for error in (primary_error, backup_error):
+                        if isinstance(error, OSError):
+                            raise error
                     existing_df = _runtime.pd.DataFrame(
                         columns=_runtime.get_cache_results_csv_columns(config)
                     )  # Start a new canonical cache snapshot.

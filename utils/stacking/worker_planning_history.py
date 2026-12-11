@@ -79,7 +79,7 @@ def build_previous_run_duration_seconds_by_task(
             history_rows.extend({key: row[key] for key in timing_fields if key in row} for row in run_cache.values())
         for task in tasks:  # Resolve this run's matching row for every planned task.
             previous_result = feature_process_cache_result(
-                task, run_cache, attack_types_combined
+                {**task, "experiment_run": run_number}, run_cache, attack_types_combined
             )  # Reuse production cache identity and compatibility rules.
             if previous_result is None:  # Leave prior label unchanged when this run lacks the task.
                 continue  # Move to next task.

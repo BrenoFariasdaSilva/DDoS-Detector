@@ -7,9 +7,21 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.stacking.cache_identity import ResumeCache, bind_task_models, select_result
 from utils.stacking.classifier_result_reporting import EvaluationState, report_evaluation
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any
+
+
+def reserve_evaluation(task, reference, config, attacks, runtime):
+    """Share the worker reservation and reload after any competing writer has finished."""
+    payload = {"cache_ref_file": reference, "config": config, "attack_types_combined": attacks}
+    lock = runtime.acquire_feature_process_combination_lock(task, payload)
+    try:
+        return lock, runtime.load_cache_results(reference, config=config, notify_discovery=False)
+    except BaseException:
+        lock.close()
+        raise
 
 
 def fit_classifier_with_progress(
@@ -913,6 +925,7 @@ def run_individual_classifiers_for_feature_set(
     :return: Tuple (results_dict, next_current_combination) where results_dict maps (name, model_name) to result entries
     """
 
+    reservation = None
     training_ram_stats: EvaluationState | None = None
     try:
         if config is None:  # If no config provided
@@ -974,6 +987,11 @@ def run_individual_classifiers_for_feature_set(
                     "requires_model_artifact": False,
                 }
             )  # Store exact cache identity and observed current shapes.
+        bind_task_models(
+            sequential_duration_tasks,
+            {hyperparameters_enabled: individual_models},
+            _runtime.serialize_effective_estimator_parameters,
+        )
         _runtime.annotate_previous_run_durations(
             sequential_duration_tasks, cache_ref_file or file, config, attack_types_combined, cache_dict
         )  # Resolve sequential historical labels once before this feature loop.
@@ -993,18 +1011,31 @@ def run_individual_classifiers_for_feature_set(
             pending_run_duration_tasks if pending_run_duration_tasks is not None else pending_sequential_duration_tasks
         )  # Prefer run-wide pending state when caller supplies it.
 
-        for (
-            model_name,
-            model,
-        ) in individual_models.items():  # Iterate over each individual model sequentially to prevent loky deadlock
+        for task, (model_name, model) in zip(
+            sequential_duration_tasks, individual_models.items(), strict=True
+        ):  # Iterate over each individual model sequentially to prevent loky deadlock
             cache_train_count = (
                 None if _runtime.is_lstm_classifier_name(model_name) else len(y_train)
             )  # LSTM cache rows use sequence counts unavailable until windowing.
             cache_test_count = (
                 None if _runtime.is_lstm_classifier_name(model_name) else len(y_test)
             )  # Preserve exact row-count cache checks for non-LSTM models.
+            key = _runtime.build_resume_cache_key(
+                execution_mode_str,
+                data_source_label,
+                experiment_mode,
+                augmentation_ratio,
+                attack_types_combined,
+                name,
+                model_name,
+                hyperparameters_enabled,
+            )
+            latest = cache_dict
+            if isinstance(cache_dict, ResumeCache):
+                reservation, latest = reserve_evaluation(task, cache_ref_file, config, attack_types_combined, _runtime)
+            candidate = select_result(latest, key, task, sequence=_runtime.is_lstm_classifier_name(model_name))
             recovered, current_combination = _runtime.recover_cached_individual_classifier_result(
-                cache_dict,
+                {key: candidate} if candidate is not None else {},
                 execution_mode_str,
                 data_source_label,
                 experiment_mode,
@@ -1023,6 +1054,9 @@ def run_individual_classifiers_for_feature_set(
                 expected_n_samples_test=cache_test_count,
             )  # Recover only rows produced with the same active data shape and ordered features.
             if recovered:  # Skip recomputation when cache recovery succeeds
+                if reservation is not None:
+                    reservation.close()
+                    reservation = None
                 _runtime.remove_eta_pending_run_experiment_task(
                     active_pending_duration_tasks, current_combination - 1
                 )  # Remove recovered work from future pending-run ETA.
@@ -1347,6 +1381,9 @@ def run_individual_classifiers_for_feature_set(
             _runtime.persist_cache_result_entry(
                 cache_ref_file, result_entry, cache_dict, config=config
             )  # Persist this atomic classifier result immediately and register its resume identity
+            if reservation is not None:
+                reservation.close()
+                reservation = None
             training_ram_stats.publish()
             _runtime.remove_eta_pending_run_experiment_task(
                 active_pending_duration_tasks, current_combination
@@ -1491,6 +1528,9 @@ def run_individual_classifiers_for_feature_set(
             pass  # Do not mask the primary failure
         print(str(e))
         raise
+    finally:
+        if reservation is not None:
+            reservation.close()
 
 
 def run_stacking_evaluation_for_feature_set(
@@ -1567,12 +1607,13 @@ def run_stacking_evaluation_for_feature_set(
         result dict
     """
 
+    reservation = None
     stacking_ram_stats: EvaluationState | None = None
     try:
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
 
-        if cache_dict:  # Verify if a cache dictionary is available for resume
+        if cache_dict or isinstance(cache_dict, ResumeCache):
             resume_key = _runtime.build_resume_cache_key(
                 execution_mode_str,
                 data_source_label,
@@ -1583,8 +1624,35 @@ def run_stacking_evaluation_for_feature_set(
                 "StackingClassifier",
                 hyperparameters_enabled,
             )  # Build the full resume cache key for the stacking classifier
-            if resume_key in cache_dict:  # Verify if the stacking result is already cached from a previous run
-                cached_result = cache_dict[resume_key]  # Retrieve cached stacking result entry for full resume logging
+            expected = {
+                "experiment_run": _runtime.get_current_experiment_run(config),
+                "dataset": file,
+                "feature_set": name,
+                "classifier_name": "StackingClassifier",
+                "hyperparameters_enabled": hyperparameters_enabled,
+                "expected_n_features": X_train_n_cols,
+                "expected_feature_names": list(subset_feature_names),
+                "expected_n_samples_train": len(y_train),
+                "expected_n_samples_test": len(y_test),
+            }
+            bind_task_models(
+                [expected],
+                {hyperparameters_enabled: {"StackingClassifier": stacking_model}},
+                _runtime.serialize_effective_estimator_parameters,
+            )
+            latest = cache_dict
+            if isinstance(cache_dict, ResumeCache):
+                expected.update(
+                    execution_mode=execution_mode_str,
+                    data_source_label=data_source_label,
+                    experiment_mode=experiment_mode,
+                    augmentation_ratio=augmentation_ratio,
+                )
+                reservation, latest = reserve_evaluation(
+                    expected, cache_ref_file, config, attack_types_combined, _runtime
+                )
+            cached_result = select_result(latest, resume_key, expected)
+            if cached_result is not None:
                 combination_header = _runtime.build_telegram_combination_header(
                     name,
                     "StackingClassifier",
@@ -2103,6 +2171,9 @@ def run_stacking_evaluation_for_feature_set(
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
+    finally:
+        if reservation is not None:
+            reservation.close()
 
 
 def evaluate_single_feature_set(

@@ -308,7 +308,7 @@ def forecast_pending_evaluation(
                 )
         except Exception:
             _exit_if_coordinator_memory_exhaustion()
-            cache_dict = {}
+            raise  # An unreadable cache cannot establish a miss.
         _runtime.initialize_new_best_result_state(
             effective_cache_ref, cache_dict, config=config
         )  # Seed dataset-best state from loaded authoritative rows without notification.

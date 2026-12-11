@@ -435,24 +435,17 @@ def migrate_cache_storage_for_reference(csv_path, config=None, *, _runtime):
         backup_path = _runtime.Path(
             _runtime.get_cache_backup_path(str(target_path))
         )  # Resolve the destination backup cache.
-        source_paths = []  # Accumulate sources in recovery precedence order.
         legacy_backup = _runtime.Path(
             _runtime.get_cache_backup_path(str(legacy_path))
         )  # Resolve the optional legacy backup source.
-        if run_index == 1 and legacy_path.is_file():  # Include the unsuffixed cache only as run 1.
-            source_paths.append(legacy_path)  # Read legacy cache before current run storage.
-        if run_index == 1 and legacy_backup.is_file():  # Include legacy backup even when the legacy primary is missing.
-            source_paths.append(legacy_backup)  # Read legacy backup before run-specific storage.
-        if backup_path.is_file():  # Include existing run-specific backup before primary.
-            source_paths.append(backup_path)  # Preserve backup recovery semantics.
-        if target_path.is_file():  # Include existing run-specific primary last.
-            source_paths.append(target_path)  # Let primary rows win duplicate identities.
         source_frames = []  # Accumulate valid normalized sources.
         primary_df = None  # Track the validated target primary.
         backup_df = None  # Track the validated target backup.
         with _runtime.cache_file_lock(
             str(target_path), exclusive=True
         ):  # Serialize migration with writers for this run.
+            candidates = [legacy_backup, legacy_path] if run_index == 1 else []
+            source_paths = [path for path in [*candidates, backup_path, target_path] if path.is_file()]
             for source_path in source_paths:  # Read every source under the target lock.
                 try:  # Validate each source through the production cache reader.
                     source_df, _ = _runtime.read_validated_cache_file(

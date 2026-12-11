@@ -719,12 +719,245 @@ class ResumeLifecycleTests(unittest.TestCase):
             self.assertEqual(len(self.evaluate(self.config, ["Nearest Centroid"])), 1)
         self.assertIn("[CACHE]", str(self.messages.call_args))
 
+    def test_five_run_partition_and_immediate_visibility(self) -> None:
+        executed = []
+        for run in range(1, 6):
+            config = self.configs[run - 1]
+            path = stacking.get_cache_file_path(self.dataset, config)
+            self.assertIn("/Synthetic-v1-", path)
+            self.assertTrue(path.endswith(f"_Run_{run}.csv"))
+            seeded = list(self.models)[: run % 3]
+            if seeded:
+                self.evaluate(config, seeded)
+            tasks = self.tasks(run)
+            cache = stacking.load_cache_results(self.dataset, config)
+            cached, pending = stacking.partition_feature_process_tasks(
+                tasks,
+                cache,
+                {
+                    "config": config,
+                    "attack_types_combined": self.attacks,
+                    "execution_mode": "combined_files",
+                    "feature_mode_names": ["Full Features"],
+                },
+                {False: self.models},
+            )
+            self.assertEqual([row["model_name"] for row in cached.values()], seeded)
+            for task in pending["Full Features"]:
+                executed.append((run, task["classifier_name"]))
+                self.evaluate(config, [task["classifier_name"]])
+                cache = stacking.load_cache_results(self.dataset, config)
+                self.assertIsNotNone(stacking.feature_process_cache_result(task, cache, self.attacks))
+            self.assertEqual(len(cache), 2)
+            for field, value in (
+                ("experiment_run", run + 1),
+                ("dataset", "other/"),
+                ("expected_feature_names", ["b", "a"]),
+                ("feature_set", "GA Features"),
+                ("augmentation_ratio", 0.5),
+                ("classifier_name", "other"),
+                ("hyperparameters_enabled", True),
+                ("execution_mode", "separate_files"),
+            ):
+                self.assertIsNone(
+                    stacking.feature_process_cache_result({**tasks[0], field: value}, cache, self.attacks)
+                )
+        self.assertEqual(executed, [(1, "KNN"), (3, "Nearest Centroid"), (3, "KNN"), (4, "KNN")])
+
     def test_failed_write_never_announces_success(self) -> None:
         with mock.patch.object(stacking, "replace_cache_file_atomically", side_effect=PermissionError("read only")):
             with self.assertRaises(PermissionError):
                 self.evaluate(self.config, ["KNN"])
         self.assertNotIn("[COMPUTED]", str(self.messages.call_args_list))
         self.assertFalse(stacking.load_cache_results(self.dataset, self.config))
+
+    def test_parameter_variants_survive_and_select_the_matching_row(self) -> None:
+        self.evaluate(self.config, ["KNN"])
+        self.models["KNN"].set_params(n_neighbors=3)
+        self.evaluate(self.config, ["KNN"])
+        restored = stacking.load_cache_results(self.dataset, self.config)
+        self.assertEqual(len(restored), 2)
+        self.models["KNN"].set_params(n_neighbors=5)
+        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
+            row = self.evaluate(self.config, ["KNN"])[("Full Features", "KNN")]
+        self.assertEqual(row["hyperparameters"]["n_neighbors"], 5)
+
+    def test_legacy_backup_in_versioned_directory_is_run_one_only(self) -> None:
+        self.evaluate(self.config, ["KNN"])
+        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
+        legacy = stacking.get_cache_file_path(self.dataset, self.config, legacy=True)
+        path.unlink()
+        Path(str(path) + ".bak").rename(legacy + ".bak")
+        self.assertFalse(
+            stacking.load_cache_results(self.dataset, stacking.build_experiment_run_config(self.config, 2))
+        )
+        self.assertEqual(len(stacking.load_cache_results(self.dataset, self.config)), 1)
+        self.assertTrue(path.is_file())
+
+    def test_sync_and_lock_failures_propagate(self) -> None:
+        with mock.patch.object(stacking.os, "fsync", side_effect=OSError("sync failed")):
+            with self.assertRaisesRegex(OSError, "sync failed"):
+                stacking.sync_cache_parent_directory(self.dataset)
+        with mock.patch.object(stacking.fcntl, "flock", side_effect=TimeoutError("lock timeout")):
+            with self.assertRaisesRegex(TimeoutError, "lock timeout"):
+                self.evaluate(self.config, ["KNN"])
+        self.messages.assert_not_called()
+
+    def test_changed_population_cannot_resume_or_publish(self) -> None:
+        self.evaluate(self.config, ["KNN"])
+        (self.root / "synthetic.csv").write_text("x,label\n9,b\n")
+        with self.assertRaisesRegex(RuntimeError, "Synthetic population changed"):
+            stacking.load_cache_results(self.dataset, self.config)
+        with self.assertRaisesRegex(RuntimeError, "Synthetic population changed"):
+            stacking.save_cache_result_entry(self.dataset, make_cache_result(1), self.config)
+
+    def test_group_refreshes_after_peer_commit(self) -> None:
+        original = stacking.evaluate_individual_classifier
+        fitted = []
+
+        def observe(*args, **kwargs):
+            fitted.append(args[1])
+            result = original(*args, **kwargs)
+            if len(fitted) == 1:
+                self.evaluate(self.config, ["KNN"])
+            return result
+
+        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=observe):
+            self.assertEqual(len(self.evaluate(self.config, list(self.models))), 2)
+        self.assertEqual(fitted, ["Nearest Centroid", "KNN"])
+
+    def test_unreadable_pair_is_not_overwritten(self) -> None:
+        self.evaluate(self.config, ["KNN"])
+        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
+        before = path.read_bytes()
+        with mock.patch.object(stacking, "read_validated_cache_file", side_effect=PermissionError("denied")):
+            with self.assertRaisesRegex(PermissionError, "denied"):
+                stacking.load_cache_results(self.dataset, self.config)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_fitted_parameter_metadata(self) -> None:
+        from classifiers.lstm import from_stacking_config, prepare_lstm_sequence_evaluation_inputs
+        from xgboost import XGBClassifier
+        from utils.stacking.cache_identity import bind_task_models, select_result
+
+        x = np.arange(36, dtype=float).reshape(18, 2)
+        y = np.repeat([0, 1, 2], 6)
+        metadata = pd.DataFrame({"source_file": ["file"] * len(y), "row_order": np.arange(len(y))})
+        for name, model in (("LSTM", from_stacking_config({})), ("XGBoost", XGBClassifier(n_estimators=2, n_jobs=1))):
+            task = {**self.tasks(1)[0], "classifier_name": name}
+            bind_task_models([task], {False: {name: model}}, stacking.serialize_effective_estimator_parameters)
+            if name == "LSTM":
+                prepare_lstm_sequence_evaluation_inputs(model, x, y, x, y, metadata, metadata)
+            else:
+                model.fit(x, y)
+            row = {
+                "model": type(model).__name__,
+                "n_features": 2,
+                "features_list": self.features,
+                "n_samples_train": 10,
+                "n_samples_test": 2,
+                "per_class_f1_scores": "[{}, {}, {}]",
+                "hyperparameters": stacking.serialize_effective_estimator_parameters(model),
+            }
+            self.assertIs(select_result({(name,): row}, (name,), task), row)
+            changed = "sequence_length" if name == "LSTM" else "n_estimators"
+            task["expected_parameters"][changed] += 1
+            self.assertIsNone(select_result({(name,): row}, (name,), task))
+
+    def test_worker_status_follows_commit_and_locked_reload(self) -> None:
+        task = self.tasks(1)[0]
+        payload = {
+            "config": self.config,
+            "cache_ref_file": self.dataset,
+            "file": self.dataset,
+            "feature_set": task["feature_set"],
+            "execution_mode": "combined_files",
+            "attack_types_combined": self.attacks,
+            "optimized_params": {},
+        }
+        stacking.partition_feature_process_tasks(
+            [task], {}, {**payload, "feature_mode_names": ["Full Features"]}, {False: self.models}
+        )
+        resources = {
+            "X_test": np.array([[0.0, 1.0], [18.0, 19.0]]),
+            "y_test": np.array([0, 1]),
+            "scaler": None,
+            "label_encoder": mock.Mock(classes_=np.array(self.attacks)),
+        }
+        state = {"active_ratio": 0.25, "ratio_data": {}, "original_resources": resources, "cache_dict": {}}
+        training = {
+            "X_train": np.arange(20, dtype=float).reshape(10, 2),
+            "y_train": np.repeat([0, 1], 5),
+            "synthetic_rows": 2,
+        }
+        for name in (
+            "feature_process_runtime_skip_requested",
+            "log_feature_process_combination",
+            "publish_feature_process_training_start_event",
+            "await_feature_process_notification_acknowledgement",
+            "await_feature_process_new_best_decision",
+            "finish_eta_pending_run_experiment",
+            "publish_feature_process_training_eta_event",
+            "cleanup_feature_process_augmented_training_data",
+        ):
+            self.enterContext(mock.patch.object(stacking, name, return_value=False))
+        self.enterContext(mock.patch("utils.synthetic_dashboard.publish_utility"))
+        self.enterContext(mock.patch.object(stacking, "build_feature_process_artifact_context", return_value={}))
+        self.enterContext(
+            mock.patch.object(stacking, "build_feature_process_augmented_training_data", return_value=training)
+        )
+        events = []
+
+        def transition(status, current, event):
+            if event in ("computed", "cached"):
+                fresh = stacking.load_cache_results(self.dataset, self.config)
+                self.assertIsNotNone(stacking.feature_process_cache_result(current, fresh, self.attacks))
+            events.append(event)
+
+        self.enterContext(mock.patch.object(stacking, "transition_feature_process_status", side_effect=transition))
+        queue = mock.Mock()
+
+        def execute():
+            stacking.process_feature_process_task(task, payload, {False: self.models}, state, queue, {})
+
+        with mock.patch.object(stacking, "sync_cache_file_data", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                execute()
+        self.assertEqual(events, ["started", "failed"])
+        self.assertNotIn("[COMPUTED]", str(self.messages.call_args_list))
+        execute()
+        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
+            execute()
+        self.assertEqual(events[2:], ["started", "computed", "started", "cached"])
+        terminal = [
+            call.args[0]["event"]
+            for call in queue.put.call_args_list
+            if call.args[0].get("event") in ("computed", "cached")
+        ]
+        self.assertEqual(terminal, ["computed", "cached"])
+
+    def test_reject_invalid_rows_before_deduplication(self) -> None:
+        self.evaluate(self.config, ["KNN"])
+        path = stacking.get_cache_file_path(self.dataset, self.config)
+        frame = pd.read_csv(path)
+        for field, bad in (
+            ("accuracy", float("inf")),
+            ("weighted_f1_score", float("nan")),
+            ("hyperparameters", "{"),
+            ("features_list", "bad"),
+            ("attack_types_combined", "null"),
+            ("hyperparameters_enabled", "??"),
+            ("data_augmentation_enabled", False),
+        ):
+            with self.subTest(field=field):
+                damaged = frame.assign(**{field: bad})
+                pd.concat([frame, damaged]).to_csv(path, index=False)
+                _, entries = stacking.read_validated_cache_file(path, self.config)
+                self.assertEqual(len(entries), 1)
+                self.assertEqual(next(iter(entries.values()))["accuracy"], 1.0)
+                damaged.to_csv(path, index=False)
+                with self.assertRaises(ValueError):
+                    stacking.read_validated_cache_file(path, self.config)
 
 
 if __name__ == "__main__":  # Support direct focused test execution.
