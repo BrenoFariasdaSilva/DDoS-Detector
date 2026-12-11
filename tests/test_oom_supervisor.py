@@ -545,8 +545,11 @@ def test_sigterm_interrupts_backoff_without_restarting(tmp_path):
 
 
 def test_signal_during_cleanup_preserves_cleanup_and_cancel_status(tmp_path, capsys):
-    def cancel_during_cleanup(_child):
+    terminate = oom_supervisor._terminate_child_group
+
+    def cancel_during_cleanup(child):
         os.kill(os.getpid(), signal.SIGTERM)
+        terminate(child)
 
     with patch.object(oom_supervisor, '_terminate_child_group', side_effect=cancel_during_cleanup) as cleanup:
         status = supervise([sys.executable, '-c', 'pass'], str(tmp_path), RestartPolicy())
