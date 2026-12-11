@@ -413,6 +413,10 @@ def build_optimized_hyperparameter_models(
     config.setdefault("stacking", {})["legacy_hpo_sources"] = {}
     optimized_params: dict[str, dict] = {}  # Accumulate applied parameter dictionaries by classifier.
     active_models = get_models(config=config)  # Resolve enabled classifiers through the existing filtering logic.
+    if config.get("stacking", {}).get("combined_files_evaluation", True):
+        from utils.stacking.dataset_hpo import build_models
+
+        return build_models(file_path, config, active_models, config["stacking"].get("_hpo_target_features", {}))
     hp_results_raw = extract_hyperparameter_optimization_results(
         file_path, config=config
     )  # Load matching hyperparameter artifact rows for this context.

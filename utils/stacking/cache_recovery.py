@@ -33,6 +33,8 @@ FIELDS = (
     "on_disk_recovered",
     "after_migration_recovered",
     "recovered",
+    "planned_recovered",
+    "historical_variants",
     "pending",
     "unresolved",
     "incompatible",
@@ -58,6 +60,12 @@ def _quiet_runtime(runtime):
         send_exception_via_telegram=facade.send_exception_via_telegram,
         verbose_output=facade.verbose_output,
         verify_filepath_exists=facade.verify_filepath_exists,
+    )
+    facade.order_files_by_size_descending = partial(
+        runtime.dataset_discovery.order_files_by_size_descending,
+        BackgroundColors=runtime.BackgroundColors,
+        CONFIG=runtime.CONFIG,
+        send_exception_via_telegram=facade.send_exception_via_telegram,
     )
     for name, function in vars(feature_artifact_loading).items():
         if inspect.isfunction(function) and "_runtime" in inspect.signature(function).parameters:
@@ -187,7 +195,18 @@ def _row_detail(row, status, reason, source=None):
         "augmentation_ratio",
         "hyperparameters_enabled",
     )
-    return {**{name: row.get(name) for name in fields}, "status": status, "reason": reason, "source": source}
+    from utils.stacking.cache_identity import scientific_parameters
+
+    parameters = row.get("hyperparameters")
+    return {
+        **{name: row.get(name) for name in fields},
+        "status": status,
+        "reason": reason,
+        "source": source,
+        "effective_parameters_sha256": (
+            canonical_cache.digest(scientific_parameters(parameters)) if parameters else None
+        ),
+    }
 
 
 def _mismatch(task, row, config, runtime):
@@ -239,9 +258,25 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
     modes, metadata = _features(reference, config, names, runtime)
     methods = config.get("stacking", {}).get("methods", {})
     reader = _quiet_runtime(runtime)
+    config.setdefault("stacking", {})["_hpo_target_features"] = {
+        name: entry["feature_names"] for name, entry in metadata.items()
+    }
+    config["stacking"]["_hpo_feature_modes"] = modes
+    if mode == "combined_files":
+        from utils.stacking.synthetic_provenance import describe_source_bytes
+
+        files = reader.get_files_to_process(reference, config=config) if Path(reference).is_dir() else [reference]
+        if files:
+            files = reader.order_files_by_size_descending(files, config=config)
+            records = [describe_source_bytes(path) for path in files]
+            config["stacking"]["_cache_original_sources"] = [
+                {"name": source.name, "sha256": checksum} for source, _, checksum in records
+            ]
     hp_runs: list[tuple] = [(False, reader.get_models(config=config), {})]
+    hpo_output = io.StringIO()
     if methods.get("hyperparameter_optimization", True):
-        optimized, parameters = reader.build_optimized_hyperparameter_models(reference, config=config)
+        with redirect_stdout(hpo_output):
+            optimized, parameters = reader.build_optimized_hyperparameter_models(reference, config=config)
         if optimized:
             hp_runs.append((True, optimized, parameters))
     augmented = methods.get("augmentation", True) and config.get("execution", {}).get("test_data_augmentation", False)
@@ -307,6 +342,7 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
             token = (canonical_cache.digest(canonical_cache.base_identity(row)), canonical_cache.provenance_token(row))
             source_index.setdefault(token, entry["path"])
             source_by_base.setdefault(token[0], entry["path"])
+    matched_identities = set()
     eligible_keys = set()
     summary["plan_complete"] = bool(names)
     for task in tasks:
@@ -353,6 +389,7 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
         scoped.conflicts = getattr(cache, "conflicts", set())
         match = runtime.feature_process_cache_result(task, scoped, attacks)
         if match is not None:
+            matched_identities.add(canonical_cache.base_identity(match))
             status = canonical_cache.acceptance(match, config)
             summary["verified" if status == "verified" else "migrated"] += 1
             summary["recovered"] += 1
@@ -386,6 +423,26 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
                 else ";".join(sorted({_mismatch(task, row, config, runtime) for row in candidates}))
             )
             details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "pending", reason))
+    summary["planned_recovered"] = summary["recovered"]
+    from utils.stacking.historical_hpo import recover as recover_historical_hpo
+
+    historical = recover_historical_hpo(reference, metadata, count or 0, modes, ratios, attacks, cache, config, runtime)
+    historical_identities = {canonical_cache.base_identity(row) for row in historical}
+    for row in historical:
+        if canonical_cache.base_identity(row) in matched_identities:
+            continue
+        summary["historical_variants"] += 1
+        summary["recovered"] += 1
+        summary["after_migration_recovered"] += 1
+        status = canonical_cache.acceptance(row, config)
+        summary["verified" if status == "verified" else "migrated"] += 1
+        if any(
+            canonical_cache.base_identity(raw) == canonical_cache.base_identity(row)
+            and canonical_cache.acceptance(raw, config) in ("verified", "migrated")
+            for raw in on_disk_cache.values()
+        ):
+            summary["on_disk_recovered"] += 1
+        details.append(_row_detail(row, "historical_variant", "recorded_effective_parameters_completed_only"))
     incompatible_ids = set()
     for entry in ledger:
         row = entry.get("row")
@@ -404,6 +461,13 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
         if row.get("experiment_mode") not in ("original_only", "original_training_augmented_training"):
             reason = "incompatible_experiment_mode"
             incompatible_ids.add(canonical_cache.digest(canonical_cache.base_identity(row)))
+        elif canonical_cache.base_identity(row) in historical_identities and key[:8] not in eligible_keys:
+            details.append(
+                _row_detail(
+                    row, "historical_variant_source", "completed_configuration_outside_current_hpo_plan", entry["path"]
+                )
+            )
+            continue
         elif key[:8] not in eligible_keys:
             reason = "excluded_by_current_plan"
         elif status == "incompatible_scientific_identity":
@@ -420,7 +484,9 @@ def _run(reference, mode, config, runtime, population_rows, cache=None):
             _row_detail(row, "rejected" if status != "duplicate_equivalent" else status, reason, entry["path"])
         )
     summary["incompatible"] = len(incompatible_ids)
-    assert summary["eligible"] == summary["recovered"] + summary["pending"] + summary["unresolved"]
+    assert summary["eligible"] == summary["planned_recovered"] + summary["pending"] + summary["unresolved"]
+    summary["hpo_sources"] = config.get("stacking", {}).get("hpo_sources_by_feature", {})
+    summary["hpo_diagnostics"] = hpo_output.getvalue().splitlines()
     summary["sources"] = cache.artifact_summaries
     summary["migration"] = getattr(cache, "migration_report", None)
     summary["migration_required"] = bool((summary["migration"] or {}).get("migration_required", False))
@@ -486,12 +552,17 @@ def render(result, format_name="summary"):
                 "status",
                 "reason",
                 "source",
+                "effective_parameters_sha256",
             ),
         )
         writer.writeheader()
         writer.writerows(result["details"])
     else:
         for report in result["runs"]:
+            for message in report.get("hpo_diagnostics", []):
+                print(message)
+            if report["historical_variants"]:
+                print(f"[HPO - HISTORICAL] Run {report['run']} | completed variants={report['historical_variants']}")
             print(
                 f"[CACHE RECOVERY] Run {report['run']} | Seed {report['seed']} | {report['mode']} | {report['dataset']}"
             )
@@ -516,7 +587,7 @@ def render(result, format_name="summary"):
         )
         print(
             "Corrupt rows and duplicate counts describe source records; corrupt_sources counts unreadable files."
-            " Recovered counts describe unique eligible tasks."
+            " planned_recovered counts eligible tasks; historical_variants counts additional completed configurations."
         )
         print(
             "Authorized schema migration preserves available structural evidence. It does not independently verify"

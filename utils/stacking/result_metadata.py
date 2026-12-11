@@ -35,7 +35,9 @@ def get_stacking_results_csv_columns(
         else list(get_default_stacking_config()["results_csv_columns"])
     )
     if (
-        config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
+        config.get("stacking", {}).get("hpo_context")
+        or config.get("stacking", {}).get("hpo_legacy_context")
+        or config.get("stacking", {}).get("hpo_sources_by_feature")
     ) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     return columns
@@ -60,7 +62,9 @@ def get_cache_results_csv_columns(
         else list(get_default_stacking_config()["cache_results_csv_columns"])
     )
     if (
-        config.get("stacking", {}).get("hpo_context") or config.get("stacking", {}).get("hpo_legacy_context")
+        config.get("stacking", {}).get("hpo_context")
+        or config.get("stacking", {}).get("hpo_legacy_context")
+        or config.get("stacking", {}).get("hpo_sources_by_feature")
     ) and "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     if "cache_provenance" not in columns:

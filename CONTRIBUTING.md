@@ -14,7 +14,7 @@ Now that your environment is set up, you're ready to start making changes. It's 
 
 1. **Create a Branch**: Before diving into code changes, start by creating a new branch for your updates. This strategy helps keep your modifications neatly organized and distinct from the main project line, facilitating a smoother integration and review process later on. Choose a branch name that is both descriptive and reflective of the changes you're proposing.
     ```sh
-    git checkout -b feature/AmazingFeature
+    git checkout -b feat/amazing-feature
     ```
 
 2. **Make Your Changes**: With your branch ready, you can now focus on implementing your proposed changes, be it additions, modifications, or fixes. Here are some key points to keep in mind during this stage:
@@ -24,6 +24,16 @@ Now that your environment is set up, you're ready to start making changes. It's 
    - **Commit Wisely**: Large changes can make the review process daunting. Aim to break down big updates into smaller, more manageable commits. This approach not only eases the review process but also keeps the project history clear and understandable.
    
    - **Follow Standards**: Adhere to the project's coding conventions and standards. Consistency in coding practices ensures code readability and eases maintenance for all contributors. If you want to know a great commit standards, read the convention below, which is very similar to the [Conventional Commits](http://conventionalcommits.org) specification.
+
+### Branch naming policy
+
+Branch names must describe the technical purpose using prefixes such as `fix/`,
+`feat/`, `refactor/`, `perf/`, `docs/`, `test/`, `chore/`, `ci/` or `build/`.
+Never include the name of the development assistant, AI tool, model or provider
+in any branch component, regardless of capitalization. References to AI that
+are part of the application's functionality are permitted. Preserve unique work
+when renaming existing branches; delete completed branches only after verifying
+that their changes were integrated or explicitly abandoned.
 
 ### Crafting Your Commit Messages
 
@@ -83,7 +93,7 @@ After making your changes, you're ready to contribute them back to the original 
 
 1. **Push to GitHub**: Push your changes to your fork on GitHub.
     ```sh
-    git push origin feature/AmazingFeature
+    git push origin feat/amazing-feature
     ```
 2. **Open a Pull Request**: Go to the original repository on GitHub, and you should see a prompt to open a pull request from your new branch. Click the "Compare & pull request" button to begin the process.
 3. **Describe Your Changes**: Provide a title and detailed description of your changes in the pull request. Explain the rationale behind your changes, any issues they address, and any testing you've performed.

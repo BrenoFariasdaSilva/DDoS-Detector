@@ -113,6 +113,118 @@ class CacheDiagnosticTests(unittest.TestCase):
         stack.enter_context(mock.patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")))
         return stack
 
+    def test_recorded_optimized_variants_missing_source_and_current_pending_are_separate(self):
+        self.config["stacking"]["experiment_runs"] = 1
+        self.config["stacking"]["methods"]["hyperparameter_optimization"] = True
+        path = canonical_cache.cache_path(self.dataset, self.config, stacking)
+        frame = pd.read_csv(path)
+        optimized = frame.copy()
+        optimized["hyperparameters_enabled"] = True
+        optimized["hyperparameter_mode"] = "Optimized Hyperparameters"
+        optimized["hyperparameters"] = optimized["hyperparameters"].map(
+            lambda value: json.dumps({**json.loads(value), "n_neighbors": 7})
+        )
+        for source in (path, Path(str(path) + ".bak")):
+            pd.concat([frame, optimized]).to_csv(source, index=False)
+        artifact = self.root / "Classifiers_Hyperparameters/Hyperparameter_Optimization_Results.csv"
+        artifact.parent.mkdir()
+        pd.DataFrame(
+            [
+                {
+                    "dataset_path": self.dataset,
+                    "base_csv": "source.csv",
+                    "model": "KNN",
+                    "feature_selection_method": "Full Features",
+                    "best_params": '{"n_neighbors": 3}',
+                }
+            ]
+        ).to_csv(artifact, index=False)
+        for available in (True, False):
+            if not available:
+                artifact.unlink()
+            before = self.snapshot()
+            with self.forbidden_operations():
+                report = cache_recovery.run(self.config, stacking, emit=False)
+            self.assertEqual(report["totals"]["recovered"], 10)
+            self.assertEqual(report["totals"]["planned_recovered"], 5)
+            self.assertEqual(report["totals"]["historical_variants"], 5)
+            self.assertEqual(report["totals"]["pending"], 5 if available else 0)
+            self.assertEqual(report["totals"]["on_disk_recovered"], 0)
+            self.assertEqual(before, self.snapshot())
+            self.assertFalse(any(item["status"] == "rejected" for item in report["details"]))
+
+    def test_exact_combined_hpo_and_normal_builder_use_identical_source(self):
+        from utils.hpo_features import PROTOCOL, digest
+        from utils.hpo_search import software_identity
+        from utils.stacking.synthetic_provenance import describe_source_bytes
+
+        self.config["stacking"]["experiment_runs"] = 1
+        self.config["stacking"]["methods"]["hyperparameter_optimization"] = True
+        source = self.root / "source.csv"
+        source.write_text("a,b,Label\n" + "1,2,A\n" * 5 + "3,4,B\n" * 5)
+        larger = self.root / "z_source.csv"
+        larger.write_text(source.read_text() + "5,6,B\n" * 10)
+        records = [
+            describe_source_bytes(path) for path in stacking.order_files_by_size_descending([str(source), str(larger)])
+        ]
+        current = stacking.build_experiment_run_config(self.config, 1)
+        current["stacking"]["_cache_original_sources"] = [
+            {"name": name.name, "sha256": checksum} for name, _, checksum in records
+        ]
+        current["stacking"]["_hpo_target_features"] = {"Full Features": ["a", "b"]}
+        data = {
+            "scope": "combined_files",
+            "logical_source": self.dataset,
+            "predictors": ["a", "b"],
+            "protocol": PROTOCOL,
+            "seed": 42,
+            "test_size": 0.2,
+            "scientific_context": canonical_cache.scientific_context(current, {"experiment_mode": "original_only"}),
+        }
+        rep = {"strategy": "full", "inputs": ["a", "b"], "outputs": ["a", "b"], "components": None}
+        identity = {
+            "version": 1,
+            "protocol": PROTOCOL,
+            "dataset": data,
+            "representation": rep,
+            "classifier": "KNN",
+            "software": software_identity(stacking.get_models(current)["KNN"]),
+            "ordered_grid": [{"n_neighbors": 3}],
+            "estimator_params": {},
+            "linear_svc_substitution": False,
+        }
+        artifact = self.root / "Hyperparameter_Optimization/Hyperparameter_Optimization_Results.csv"
+        artifact.parent.mkdir()
+        pd.DataFrame(
+            [
+                {
+                    "dataset_path": self.dataset,
+                    "dataset_scope": "combined_files",
+                    "base_csv": "",
+                    "model": "KNN",
+                    "feature_selection_method": "Full Features",
+                    "best_params": '{"n_neighbors": 3}',
+                    "experiment_id": digest(identity),
+                    "experiment_identity": json.dumps(identity),
+                    "n_trials": 1,
+                    "feature_set_identity": digest({"dataset": data, "representation": rep}),
+                    "strategy": "full",
+                    "requested_strategy": "full",
+                    "cv_protocol": PROTOCOL,
+                    "ordered_features": '["a", "b"]',
+                    "input_features": '["a", "b"]',
+                }
+            ]
+        ).to_csv(artifact, index=False)
+        before = self.snapshot()
+        with self.forbidden_operations():
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(before, self.snapshot())
+        models, _ = stacking.build_optimized_hyperparameter_models(self.dataset, current)
+        self.assertEqual(models["__hpo_by_feature__"]["Full Features"]["KNN"].n_neighbors, 3)
+        self.assertEqual(result["runs"][0]["hpo_sources"], current["stacking"]["hpo_sources_by_feature"])
+        self.assertEqual(result["runs"][0]["hpo_sources"]["Full Features"]["KNN"]["selection"], "exact")
+
     def test_all_five_runs_and_four_ratios_use_production_matches_read_only(self):
         before = self.snapshot()
         with self.forbidden_operations():
