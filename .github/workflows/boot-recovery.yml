@@ -85,7 +85,7 @@ jobs:
           python -m pip install -c requirements.txt -c requirements-dev.txt
           pytest PyYAML python-dotenv ruff black numpy pandas scikit-learn scipy joblib threadpoolctl
           psutil colorama python-telegram-bot httpx tqdm Jinja2 pillow matplotlib seaborn filelock
-          liac-arff lightgbm shap lime xgboost fastparquet setproctitle scapy==2.7.0
+          liac-arff lightgbm shap lime xgboost fastparquet setproctitle scapy==2.7.0 optuna
       - name: Check recovery sources and regression tests
         run: >-
           python -m ruff check utils/boot_*.py utils/oom_*.py
@@ -107,6 +107,8 @@ jobs:
           tests/test_stacking_oom_decision.py tests/test_main_oom_persistence.py
           tests/test_converter_oom_atomicity.py tests/test_descriptor_oom_persistence.py
           tests/test_extratrees_oom_recovery.py
+      - name: Install pinned CPU estimator backend for Stacking recovery
+        run: python -m pip install -c requirements.txt torch --index-url https://download.pytorch.org/whl/cpu
       - name: Verify HPO selection and canonical recovery
         run: >-
           python -m pytest -ra -W error tests/test_dataset_hpo.py
