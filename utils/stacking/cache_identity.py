@@ -41,6 +41,36 @@ def scientific_parameters(parameters):
     return {key: value for key, value in parameters.items() if key.split("__")[-1] not in ignored}
 
 
+def measurement_token(row):
+    """Compare scientific measurements independently of JSON whitespace or object key order."""
+    values = {
+        name: None if isinstance(row.get(name), float) and math.isnan(row[name]) else row.get(name)
+        for name in (
+            "accuracy",
+            "weighted_precision",
+            "weighted_recall",
+            "weighted_f1_score",
+            "macro_f1_score",
+            "per_class_f1_scores",
+            "cv_method",
+            "fpr",
+            "fnr",
+        )
+    }
+    if isinstance(values["per_class_f1_scores"], str):
+        values["per_class_f1_scores"] = json.loads(values["per_class_f1_scores"])
+    if isinstance(values["per_class_f1_scores"], list):
+        values["per_class_f1_scores"] = [
+            (
+                {**score, "f1_score": float(score["f1_score"])}
+                if isinstance(score, dict) and "f1_score" in score
+                else score
+            )
+            for score in values["per_class_f1_scores"]
+        ]
+    return hashlib.sha256(json.dumps(values, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
 def result_variant(row):
     """Distinguish rows sharing the historical eight-field lookup key."""
     from utils.stacking.canonical_cache import provenance_token
@@ -57,26 +87,7 @@ def result_variant(row):
         tuple(json.loads(features) if isinstance(features, str) else features),
         json.dumps(scientific_parameters(params), sort_keys=True, allow_nan=False),
         provenance_token(row),
-        hashlib.sha256(
-            json.dumps(
-                {
-                    name: None if isinstance(row.get(name), float) and math.isnan(row[name]) else row.get(name)
-                    for name in (
-                        "accuracy",
-                        "weighted_precision",
-                        "weighted_recall",
-                        "weighted_f1_score",
-                        "macro_f1_score",
-                        "per_class_f1_scores",
-                        "cv_method",
-                        "fpr",
-                        "fnr",
-                    )
-                },
-                sort_keys=True,
-                allow_nan=False,
-            ).encode()
-        ).hexdigest(),
+        measurement_token(row),
     )
 
 

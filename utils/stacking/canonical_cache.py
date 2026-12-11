@@ -387,7 +387,7 @@ def read_snapshot(path, config, runtime):
 
 def reconcile(reference, config, runtime, current=None):
     """Read and deduplicate scoped snapshots with no writes or model operations."""
-    from utils.stacking.cache_identity import ResumeCache, register_result, result_variant
+    from utils.stacking.cache_identity import ResumeCache, register_result, result_variant, measurement_token
     from utils.stacking.synthetic_provenance import assert_synthetic_namespace
 
     assert_synthetic_namespace(config)
@@ -420,25 +420,7 @@ def reconcile(reference, config, runtime, current=None):
             for key, row in rows.items():
                 row["_cache_origin"] = str(path.resolve())
                 identity = (key[:8], result_variant(row)[:-1])
-                values = json.dumps(
-                    runtime.normalize_metadata_for_json(
-                        {
-                            f: row.get(f)
-                            for f in (
-                                "accuracy",
-                                "weighted_precision",
-                                "weighted_recall",
-                                "weighted_f1_score",
-                                "macro_f1_score",
-                                "per_class_f1_scores",
-                                "cv_method",
-                                "fpr",
-                                "fnr",
-                            )
-                        }
-                    ),
-                    sort_keys=True,
-                )
+                values = measurement_token(row)
                 status = acceptance(row, config)
                 if identity in seen:
                     status = "duplicate_equivalent" if seen[identity] == values else "conflicting_duplicate"

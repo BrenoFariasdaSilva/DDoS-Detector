@@ -937,6 +937,33 @@ class ResumeLifecycleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Original population changed"):
             reconcile(self.dataset, self.config, stacking)
 
+    def test_equivalent_per_class_json_formatting_does_not_conflict(self) -> None:
+        from utils.stacking.canonical_cache import reconcile
+        from utils.stacking.cache_identity import result_variant
+        import json
+
+        _, historical = self.historical_snapshot()
+        backup = Path(str(historical) + ".bak")
+        frame = pd.read_csv(backup)
+        scores = json.loads(frame.loc[0, "per_class_f1_scores"])
+        for score in scores:
+            self.assertEqual(score["f1_score"], 1.0)
+            score["f1_score"] = 1
+        scores = [{key: score[key] for key in reversed(score)} for score in scores]
+        frame.loc[0, "per_class_f1_scores"] = json.dumps(scores, indent=2)
+        frame.to_csv(backup, index=False)
+        recovered = reconcile(self.dataset, self.config, stacking)
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual([entry["status"] for entry in recovered.reconciliation], ["verified", "duplicate_equivalent"])
+        variants = [result_variant(entry["row"]) for entry in recovered.reconciliation]
+        self.assertEqual(variants[0], variants[1])
+        scores[0]["f1_score"] = 0.123
+        frame.loc[0, "per_class_f1_scores"] = json.dumps(scores, indent=2)
+        frame.to_csv(backup, index=False)
+        conflicted = reconcile(self.dataset, self.config, stacking)
+        self.assertFalse(conflicted)
+        self.assertIn("conflicting_duplicate", {entry["status"] for entry in conflicted.reconciliation})
+
     def test_historical_conflict_rejected_and_current_precedence(self) -> None:
         from utils.stacking.historical_cache import reconcile
 
