@@ -7,6 +7,8 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+
 
 def preprocess_dataframe(
     _owned_df,
@@ -428,6 +430,7 @@ def apply_pca_transformation(
                     str(file_path), pca_cache_context, config
                 )  # Resolve artifacts under the existing dataset-specific Stacking model directory.
             except Exception as exc:  # Continue with a fresh in-memory fit when provenance is incomplete.
+                _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}[WARNING] Fitted PCA cache reuse is unavailable because"
                     f" provenance could not be built: {exc}{_runtime.Style.RESET_ALL}"
@@ -564,6 +567,7 @@ def apply_pca_transformation(
 
         return X_train_pca, X_test_pca, pca  # Return transformed features and the fitted preprocessing transformer.
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise

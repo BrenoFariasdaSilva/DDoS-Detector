@@ -74,6 +74,7 @@ if __name__ == "__main__":
     maybe_stacking_boot_launch(__file__)
 
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from utils import notification_context
 from utils.oom_artifact import record_recovery_completion
 from utils import dataset_preprocessing as dataset_preprocessing  # noqa: F401 - shared runtime namespace dependency
@@ -1538,9 +1539,11 @@ def load_config_file(config_path=None):
             config = configuration.read_yaml(config_path, yaml.safe_load, empty_mapping=False)
             return config or {}  # Return loaded config or empty dict
         except Exception as e:  # If loading fails
+            _exit_if_coordinator_memory_exhaustion()
             print(f"{BackgroundColors.YELLOW}Warning: Failed to load config file {config_path}: {e}{Style.RESET_ALL}")
             return {}  # Return empty dict on error
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics
@@ -4230,6 +4233,7 @@ def get_array_nbytes(array: Any) -> int:
     try:
         return int(np.asarray(array).nbytes)  # Return NumPy-reported data bytes without requesting a copy
     except Exception:
+        _exit_if_coordinator_memory_exhaustion()
         return 0  # Treat unknown objects as zero-byte for spill threshold decisions
 
 
@@ -5785,6 +5789,7 @@ def safe_load_json(val):
         try:  # Try to load the string as JSON
             return json.loads(val)  # Return the loaded JSON object
         except Exception:  # If parsing fails, return the original string value
+            _exit_if_coordinator_memory_exhaustion()
             return val  # Return the original value if it's a string but not valid JSON
 
     return val  # For non-string values, return as is
@@ -7216,6 +7221,7 @@ def normalize_artifact_identity_value(value: Any) -> Any:
             try:  # Parse canonical serialized collections.
                 value = json.loads(stripped_value)  # Recover list or mapping semantics.
             except Exception:  # Preserve malformed text so identity comparison fails safely.
+                _exit_if_coordinator_memory_exhaustion()
                 value = value  # Retain exact source text.
     return normalize_metadata_for_json(value)  # Reuse deterministic metadata normalization.
 

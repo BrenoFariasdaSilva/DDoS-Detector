@@ -12,6 +12,8 @@ if __name__ in {"__main__", "__mp_main__"}:
 import json
 import math
 import os
+import re
+import signal
 import sys
 import time
 import subprocess  # Launch the detached restart process.
@@ -129,10 +131,132 @@ def oom_kill_delta(baseline: Optional[dict], current: Optional[dict] = None) -> 
     }  # Return confirmation summary.
 
 
+def confirm_primary_oom(baseline: Optional[dict], pid: int, started_monotonic: float) -> dict:
+    """Require fresh cgroup counters and a kernel record naming the killed child.
+
+    This evidence provider supports native Linux hosts where the supervisor and
+    system journal share the host PID namespace. Detectable nested namespaces
+    fail closed; a container with remounted procfs cannot establish that host
+    contract and is unsupported. Journal receive timestamps alone are not proof
+    of freshness: queued messages can describe an earlier use of the same PID.
+    The caller must retain the unreaped direct child until this check finishes
+    so its PID cannot be reused during evidence collection.
+    """
+    result: dict[str, object] = {'confirmed': False, 'reason': 'attributable Linux OOM evidence unavailable'}
+    if sys.platform != 'linux':
+        return result
+    if (
+        type(pid) is not int
+        or pid < 1
+        or isinstance(started_monotonic, bool)
+        or not isinstance(started_monotonic, (int, float))
+        or not math.isfinite(started_monotonic)
+        or started_monotonic < 0
+    ):
+        return result
+    delta = oom_kill_delta(baseline)
+    result['cgroup'] = delta
+    if not delta.get('confirmed'):
+        result['reason'] = 'no fresh cgroup oom_kill delta'
+        return result
+    try:
+        status = Path('/proc/self/status').read_text(encoding='ascii')
+        namespaces = next(line.split()[1:] for line in status.splitlines() if line.startswith('NSpid:'))
+        if len(namespaces) != 1 or namespaces[0] != str(os.getpid()):
+            result['reason'] = 'kernel victim evidence requires the native host PID namespace'
+            return result
+        boot = Path('/proc/sys/kernel/random/boot_id').read_text(encoding='ascii').strip().replace('-', '')
+        if not re.fullmatch(r'[0-9a-f]{32}', boot):
+            return result
+        # The source clock includes suspend. Mapping with the current offset
+        # after a suspend can reject a valid old event, but cannot admit one.
+        now_monotonic = time.monotonic()
+        now_boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+        if started_monotonic > now_monotonic:
+            return result
+        earliest = started_monotonic + max(0.0, now_boot - now_monotonic)
+        # Filter before the record cap; an ordinary boot already has hundreds
+        # of unrelated kernel entries. Keep the exact PID boundary in the query.
+        victim_filter = rf'^(?:Out of memory|Memory cgroup out of memory): Killed process {pid} \('
+        completed = subprocess.run(
+            [
+                '/usr/bin/journalctl',
+                '--dmesg',
+                f'--boot={boot}',
+                '--output=json',
+                '--no-pager',
+                '--quiet',
+                f'--grep={victim_filter}',
+                '--case-sensitive=yes',
+                '--lines=256',
+                '--output-fields=_BOOT_ID,_TRANSPORT,_SOURCE_BOOTTIME_TIMESTAMP,_SOURCE_MONOTONIC_TIMESTAMP,MESSAGE',
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=2,
+            check=False,
+        )
+        if completed.returncode != 0 or len(completed.stdout) > 1024 * 1024:
+            return result
+        rows = completed.stdout.decode('utf-8', errors='strict').splitlines()
+        if len(rows) >= 256:
+            result['reason'] = 'kernel evidence query reached its bounded record limit'
+            return result
+        victim = re.compile(r'^(?:Out of memory|Memory cgroup out of memory): Killed process ([1-9][0-9]*) \(')
+        records = [json.loads(line) for line in rows]
+        if not all(isinstance(record, dict) for record in records):
+            return result
+        for record in records:
+            if record.get('_BOOT_ID') != boot or record.get('_TRANSPORT') != 'kernel':
+                continue
+            source = record.get('_SOURCE_BOOTTIME_TIMESTAMP', record.get('_SOURCE_MONOTONIC_TIMESTAMP'))
+            if not isinstance(source, str) or not source.isdecimal():
+                continue
+            source_time = int(source) / 1_000_000
+            if not earliest <= source_time <= now_boot:
+                continue
+            message = record.get('MESSAGE')
+            match = victim.match(message) if isinstance(message, str) else None
+            if match and int(match.group(1)) == pid:
+                result.update(confirmed=True, reason='fresh kernel OOM victim record', victim_pid=pid)
+                return result
+    except (OSError, ValueError, StopIteration, AttributeError, subprocess.SubprocessError):
+        return result
+    result['reason'] = 'no fresh trusted kernel OOM record naming the child'
+    return result
+
+
+def capture_unreaped_oom(pid: int, baseline: Optional[dict], started_monotonic: float) -> dict | None:
+    """Observe a direct child's OOM evidence before any API can reap its PID.
+
+    Return None while the child is running. Every terminal or unsupported result
+    is a diagnostic mapping; only an unreaped SIGKILL victim may be confirmed.
+    The caller must invoke this before multiprocessing exitcode/is_alive/join or
+    subprocess poll/wait, and record its launch bound after start/Popen returns.
+    """
+    unsupported = {'confirmed': False, 'reason': 'unreaped Linux child evidence unavailable'}
+    if sys.platform != 'linux' or type(pid) is not int or pid < 1:
+        return unsupported
+    try:
+        observed = os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except (OSError, AttributeError, NotImplementedError, OverflowError):
+        return unsupported
+    if observed is None:
+        return None
+    if observed.si_pid != pid or observed.si_code != os.CLD_KILLED or observed.si_status != signal.SIGKILL:
+        return {'confirmed': False, 'reason': 'child did not terminate through SIGKILL'}
+    return confirm_primary_oom(baseline, pid, started_monotonic)
+
+
 def schedule_detached_restart(argv: list[str], cwd: str, attempt: int, delay_seconds: float = 0) -> dict:
     """Start a lightweight waiter that replays an exact argument vector."""
     if not argv or not Path(cwd).is_dir() or attempt < 1 or not math.isfinite(delay_seconds) or delay_seconds < 0:
         raise ValueError("invalid restart context")
+    from utils.oom_supervisor import schedule_supervised_restart
+
+    supervised = schedule_supervised_restart(argv, cwd, attempt, delay_seconds)
+    if supervised is not None:
+        return supervised
     from utils.boot_recovery import schedule_owned_restart
 
     owned = schedule_owned_restart(argv, cwd, attempt, delay_seconds)

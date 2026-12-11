@@ -17,6 +17,61 @@ from utils.oom_supervisor import SUPERVISED_ENV
 
 ROOT = Path(__file__).resolve().parents[1]
 
+ALLOCATION_GUARDS = {
+    'stacking.py': ('07a94779a675f06bfe2ab3cb7120b72a1c583e875b0a7686a16c58444272d7fb', 5),
+    'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
+    'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
+    'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
+    'utils/stacking/cache_storage.py': ('4437ce5e12c243e7c86ba870b5ffe1707891bdba05724ff7f71e475adecb7e65', 10),
+    'utils/stacking/classifier_hyperparameters.py': (
+        '94aae999e74a1fb75b6be17f9b0462d7f30d63492541b048c2680a484b30f849',
+        12,
+    ),
+    'utils/stacking/classifier_execution.py': ('c5d6ce78b21c5d2a69965c12c92e213d7ae1b229df2a0af964da3bce42b56ad5', 7),
+    'utils/stacking/confusion_matrix_publication.py': (
+        '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
+        1,
+    ),
+    'utils/stacking/dataset_discovery.py': ('a4c36f77e752f3627a7260d9c58720390fffd4e9f7f3517da7445f591f467b5f', 2),
+    'utils/stacking/dataset_evaluation.py': ('3a16202d93a130abbca500f76710defa863dbc721206f6f8d2ac8dc24684ed0c', 1),
+    'utils/stacking/dataset_evaluation_plan.py': (
+        '82b5b001b461b32bbe0d9b521153195195aaa38f8e1f808dfa4c3abed45fc7c8',
+        1,
+    ),
+    'utils/stacking/explainability_pipeline.py': (
+        'eae88096e7645a448ca3aec51daece2d3b60b3701b4fca82a2a591ca586aee81',
+        15,
+    ),
+    'utils/stacking/feature_artifact_loading.py': (
+        '39488634fc2285bf38d749d2d354d07be379f0cc93ad0fc111a16768d5433998',
+        6,
+    ),
+    'utils/stacking/feature_sets.py': ('8c3686303b28b828be9f351f6feaf5e1ffd1a08e79b6cb5a4fd731ed387481a7', 1),
+    'utils/stacking/feature_visualization.py': ('4e1849bbd3cf1716b930ac31541ed1b65aeb376623a9f26f96de0d109bdfa732', 4),
+    'utils/stacking/historical_model_recovery.py': (
+        '3215e371b96e79d3d184fef7009c1d8a777945139218fa36aa2e3f59328d0fe1',
+        5,
+    ),
+    'utils/stacking/input_formats.py': ('9a852f093801f4df34f5c543754bab227bc1dac824eb5b18090f92b4b706ea26', 3),
+    'utils/stacking/model_artifact_identity.py': (
+        '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
+        1,
+    ),
+    'utils/stacking/model_artifacts.py': ('493805cf05fa1a2ffd5b397f079ee522db50595039ff57c0953eaad483a902e0', 9),
+    'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
+    'utils/stacking/reporting_pipeline.py': ('d961056ea2765c9bd057374c3528a938ee5b19b727f344feebc273cf3d63b9cf', 4),
+    'utils/stacking/result_metadata.py': ('73ff3f7e99a8c0e83f2edd730b165f7360f2ea2cf74dc51a70881d61c15ef039', 3),
+    'utils/stacking/result_serialization.py': ('463a0d261b8116ab0a1de53b09c35caf8b2442f60e926c46aa3a730153a544b2', 8),
+    'utils/stacking/run_storage.py': ('f10cd6b6ac57a78ed32e7bfad319fb09ddaaed7eb6d78228bff02b88951a6b24', 2),
+    'utils/stacking/saved_evaluation_evidence.py': (
+        '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
+        4,
+    ),
+    'utils/stacking/statistics_cache.py': ('3860a883620219730163f31eaf1d128de264fe906c3960716863c252413cdc13', 1),
+    'utils/stacking/worker_lifecycle.py': ('dd7a0f3f7af0b30874d27e1d7536efa72eaeed37d0d327c2eba1f36e7edcbde4', 3),
+}
+
 SOURCE_BASELINES = {
     'main.py': {
         'raw': 'e5c460b278e58fd78c2d482628fbdfd01710fd16fc7dd60f4548b666bf44875d',
@@ -111,6 +166,42 @@ def _digest(node):
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
 
 
+class CoordinatorAllocationEdits(ast.NodeTransformer):
+    """Remove only reviewed, argument-free coordinator allocation escapes."""
+
+    def __init__(self):
+        self.calls = 0
+        self.imports = 0
+
+    def visit_ImportFrom(self, node):
+        if node.module == 'utils.oom_supervisor' and any(
+            alias.name == 'exit_if_coordinator_memory_exhaustion' for alias in node.names
+        ):
+            assert len(node.names) == 1
+            assert node.names[0].asname == '_exit_if_coordinator_memory_exhaustion'
+            self.imports += 1
+            return None
+        return node
+
+    def visit_Expr(self, node):
+        if isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name):
+            if node.value.func.id == '_exit_if_coordinator_memory_exhaustion':
+                assert not node.value.args and not node.value.keywords
+                self.calls += 1
+                return None
+        return self.generic_visit(node)
+
+
+def strip_coordinator_allocation_edits(name, tree):
+    if name not in ALLOCATION_GUARDS:
+        return tree
+    edits = CoordinatorAllocationEdits()
+    tree = edits.visit(tree)
+    assert edits.imports == 1
+    assert edits.calls == ALLOCATION_GUARDS[name][1]
+    return tree
+
+
 class NotificationOnlyEdits(ast.NodeTransformer):
     """Undo only the finite reviewed additions, never arbitrary notification-shaped code."""
 
@@ -174,6 +265,7 @@ class NotificationOnlyEdits(ast.NodeTransformer):
 
 def original_tree(name, text=None):
     tree = ast.parse((ROOT / name).read_text() if text is None else text, type_comments=True)
+    tree = strip_coordinator_allocation_edits(name, tree)
     visitor = NotificationOnlyEdits(name)
     tree = visitor.visit(tree)
     assert visitor.calls == Counter(NOTIFICATION_CALLS.get(name, {}))
@@ -293,3 +385,9 @@ def test_native_identity_is_exactly_equal_before_and_after_notification_hooks(na
     assert current == previous
     source.write_text("a,label\n10,0\n20,1\n")
     assert call(scopes[1]) != current
+
+
+@pytest.mark.parametrize('name', ALLOCATION_GUARDS)
+def test_coordinator_allocation_escapes_preserve_every_native_fallback_ast(name):
+    tree = ast.parse((ROOT / name).read_text(), type_comments=True)
+    assert _digest(strip_coordinator_allocation_edits(name, tree)) == ALLOCATION_GUARDS[name][0]

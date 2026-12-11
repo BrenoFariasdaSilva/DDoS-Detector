@@ -301,6 +301,8 @@ def format_recovery_event(event: dict[str, Any]) -> str | None:
     for key, title in (
         ('previous_pid', 'Previous PID'),
         ('child_pid', 'Current PID'),
+        ('process_role', 'Process'),
+        ('exact_skip_rule', 'Exact skipped combination'),
         ('dataset', 'Dataset'),
         ('configuration', 'Configuration'),
         ('checkpoint', 'Validated checkpoint/cache'),
@@ -570,7 +572,11 @@ def read_native_progress(path: Path) -> dict[str, str]:
 
 def notify_recovery_completed() -> None:
     """Publish factual success for recovery paths without an owning supervisor."""
-    if 'DDOS_DETECTOR_BOOT_RUN_ID' not in os.environ and os.environ.get(START_REASON_ENV) in {'oom', 'boot'}:
+    if (
+        'DDOS_DETECTOR_BOOT_RUN_ID' not in os.environ
+        and os.environ.get('DDOS_DETECTOR_OOM_SUPERVISED') != '1'
+        and os.environ.get(START_REASON_ENV) in {'oom', 'boot'}
+    ):
         emit_recovery_event('recovered', child_pid=os.getpid())
 
 

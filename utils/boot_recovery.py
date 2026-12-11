@@ -308,7 +308,7 @@ def child_handshake() -> None:
         boot_notice(registry, run_id, 'started')
 
 
-def persist_oom_attempt(attempt: int) -> None:
+def persist_oom_attempt(attempt: int, *, argv: list[str] | None = None) -> None:
     """Keep OOM exhaustion durable without charging the boot attempt budget."""
     inherited = inherited_registry()
     if inherited is not None:
@@ -319,6 +319,7 @@ def persist_oom_attempt(attempt: int) -> None:
             notification_progress=None,
             notification_start_reason='oom',
             notification_cleanup_verified=False,
+            **({'next_argv': argv, 'handoff': None} if argv is not None else {}),
         )
 
 
@@ -328,7 +329,21 @@ def schedule_owned_restart(argv: list[str], cwd: str, attempt: int, delay: float
     if inherited is None:
         return None
     registry, run_id = inherited
-    registry.transition(run_id, handoff={'argv': argv, 'cwd': cwd, 'attempt': attempt, 'delay': delay})
+    from utils.oom_supervisor import HANDOFF_ENV, validate_stacking_handoff
+
+    handoff = {'argv': argv, 'cwd': cwd, 'attempt': attempt, 'delay': delay}
+    if os.environ.get(HANDOFF_ENV):
+        record = registry.read(run_id)
+        validate_stacking_handoff(
+            handoff,
+            record.get('next_argv', record['context']['argv']),
+            record['context']['cwd'],
+            record['oom_attempt'],
+            record['oom_policy']['max_restart_attempts'],
+        )
+        handoff['owner'] = 'shared'
+        handoff['pid'] = os.getpid()
+    registry.transition(run_id, handoff=handoff)
     return {'scheduled': True, 'pid': os.getpid(), 'attempt': attempt}
 
 
@@ -521,35 +536,20 @@ def maybe_boot_launch(
 
 
 def maybe_stacking_boot_launch(script_path: str) -> None:
-    """Cover sequential and persistent-worker Stacking without changing OOM capability."""
-    child_handshake()
+    """Enter shared supervision before Stacking's scientific imports."""
     if any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]):
         return
-    from utils.oom_notifications import notify_entry_started, prepare_launch_notifications
+    from utils.oom_supervisor import maybe_supervise
 
-    if RUN_ENV in os.environ:
-        notify_entry_started()
-        return
-    import yaml
-    from utils.oom_policy import add_oom_recovery_arguments, resolve_restart_policy
-
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument('--config', default='config.yaml')
-    add_oom_recovery_arguments(parser)
-    cli, _ = parser.parse_known_args()
-    config_path = Path(cli.config)
-    config = yaml.safe_load(config_path.read_text()) if config_path.is_file() else {}
-    if not isinstance(config, dict):
-        raise ValueError('boot recovery configuration must be a mapping')
-    prepare_launch_notifications(config, 'stacking', cli=cli)
-    maybe_boot_launch(
-        script_path, 'stacking', config_path, config, cli, resolve_restart_policy(config, 'stacking', cli)
+    maybe_supervise(
+        script_path, 'stacking', default_config_paths=(str(Path(script_path).resolve().parent / 'config.yaml'),)
     )
-    notify_entry_started()
 
 
 def _stop_group(child: subprocess.Popen, sig: int = signal.SIGTERM) -> None:
     """Signal only the session created by this owner and reap the direct child."""
+    if child.returncode is not None:
+        return  # Registered descendant cleanup verifies survivors after reaping.
     try:
         os.killpg(child.pid, sig)
     except ProcessLookupError:
@@ -628,6 +628,17 @@ def verified_group_member(member: dict[str, Any], group: int) -> bool:
 
 def group_active(group: int) -> bool:
     """Treat zombie-only groups as closed; unknown live membership fails closed."""
+    if sys.platform == 'darwin':
+        try:
+            observed = subprocess.run(
+                ['/bin/ps', '-axo', 'pgid=,stat='], capture_output=True, text=True, check=True, timeout=2
+            )
+            rows = [line.split() for line in observed.stdout.splitlines()]
+            if not rows or any(len(row) != 2 or not row[0].isdecimal() for row in rows):
+                return True
+            return any(int(row[0]) == group and not row[1].startswith('Z') for row in rows)
+        except (OSError, subprocess.SubprocessError):
+            return True
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
@@ -696,6 +707,25 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
         observed = record
         if record['state'] in TERMINAL:
             return 0
+        pending = record.get('handoff')
+        if replay and pending and pending.get('owner') == 'shared':
+            from utils.oom_supervisor import validate_stacking_handoff
+
+            try:
+                validate_stacking_handoff(
+                    pending,
+                    record.get('next_argv', record['context']['argv']),
+                    record['context']['cwd'],
+                    record['oom_attempt'],
+                    record['oom_policy']['max_restart_attempts'],
+                )
+            except ValueError as error:
+                registry.transition(run_id, state='blocked', reason=str(error))
+                boot_notice(registry, run_id, 'blocked')
+                return 78
+            record = registry.transition(
+                run_id, next_argv=pending['argv'], oom_attempt=pending['attempt'], handoff=None
+            )
         env = dict(record['context']['environment']) if replay else os.environ.copy()
         env.update({RUN_ENV: run_id, STATE_ENV: str(registry.path), LOCK_ENV: str(descriptor)})
         from utils.oom_notifications import CONTEXT_ENV, EXECUTION_ENV, START_REASON_ENV
@@ -889,6 +919,27 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                         )
                         boot_notice(registry, run_id, 'blocked')
                         return 78
+                    if handoff.get('owner') == 'shared':
+                        from utils.oom_supervisor import validate_stacking_handoff
+
+                        try:
+                            validate_stacking_handoff(
+                                handoff, argv, cwd, record['oom_attempt'], record['oom_policy']['max_restart_attempts']
+                            )
+                        except ValueError as error:
+                            registry.transition(run_id, state='blocked', reason=str(error))
+                            boot_notice(registry, run_id, 'blocked')
+                            return 78
+                        registry.transition(run_id, accept_children=False)
+                        _stop_group(child)
+                        blocked = cleanup_owned_groups(registry, registry.read(run_id))
+                        if blocked:
+                            registry.transition(
+                                run_id, state='blocked', reason='native OOM descendant cleanup unverified'
+                            )
+                            boot_notice(registry, run_id, 'blocked')
+                            return 78
+                        registry.transition(run_id, accept_children=True, owned_groups=[])
                     argv = handoff['argv']
                     env['DDOS_DETECTOR_AUTO_RESTART_ATTEMPT'] = str(handoff['attempt'])
                     notice.update(

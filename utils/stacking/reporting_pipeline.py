@@ -7,6 +7,8 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+
 
 def plot_per_class_metric(
     metric_dict,
@@ -512,6 +514,7 @@ def save_stacking_results(
                             cache_path, config=config, expected_experiment_run=run_index
                         )  # Read deduplicated cache rows for this run.
                     except Exception as primary_error:  # Fall back to backup recovery before using caller rows.
+                        _exit_if_coordinator_memory_exhaustion()
                         print(
                             f"{_runtime.BackgroundColors.YELLOW}Warning: Final export could not use primary cache"
                             f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -525,6 +528,7 @@ def save_stacking_results(
                             backup_path, config=config, expected_experiment_run=run_index
                         )  # Read backup rows for this run.
                     except Exception as backup_error:  # Fall back to caller rows when backup is unusable.
+                        _exit_if_coordinator_memory_exhaustion()
                         print(
                             f"{_runtime.BackgroundColors.YELLOW}Warning: Final export could not use backup cache"
                             f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -574,6 +578,7 @@ def save_stacking_results(
                     df, file_path_obj, stacking_dir, config=config
                 )  # Export feature usage CSV and heatmap to the Stacking directory
             except Exception as e:
+                _exit_if_coordinator_memory_exhaustion()
                 _runtime.write_memory_phase_event(
                     "final_export",
                     config=config,
@@ -588,6 +593,7 @@ def save_stacking_results(
                     f" {e}{_runtime.Style.RESET_ALL}"
                 )
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise

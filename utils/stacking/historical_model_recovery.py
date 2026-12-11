@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -109,6 +110,7 @@ def discover_stacking_model_artifacts(
                 (metadata_path, metadata, context)
             )  # Retain identity-bearing evidence without loading a model.
         except Exception:
+            _exit_if_coordinator_memory_exhaustion()
             continue  # Leave unreadable artifacts untouched and unavailable for recovery.
     if artifact_metadata_cache is not None:  # Share parsed candidates with subsequent provenance and metric recovery.
         artifact_metadata_cache[cache_key] = artifacts  # Cache deterministic metadata evidence only.
@@ -266,6 +268,7 @@ def backfill_exported_model_filenames(
             )  # Emit combination-specific absence diagnostic.
             continue  # Preserve genuinely empty filename.
         except RuntimeError as exc:
+            _exit_if_coordinator_memory_exhaustion()
             outcomes["ambiguous"] += 1  # Count identities with multiple exact candidates.
             print(
                 f"{BackgroundColors.YELLOW}[MODEL PROVENANCE AMBIGUOUS]"
@@ -273,6 +276,7 @@ def backfill_exported_model_filenames(
             )  # Emit combination-specific ambiguity diagnostic.
             continue  # Refuse arbitrary candidate selection.
         except Exception as exc:
+            _exit_if_coordinator_memory_exhaustion()
             outcomes["incompatible"] += 1  # Count malformed, missing, stale, or integrity-failed pairs.
             print(
                 f"{BackgroundColors.YELLOW}[MODEL PROVENANCE REJECTED]"
@@ -472,6 +476,7 @@ def synchronize_historical_recovery_to_final(
                     final_path, config=config, expected_experiment_run=run_index
                 )  # Normalize the current primary.
             except Exception:  # Preserve existing recovery behavior through the backup.
+                _exit_if_coordinator_memory_exhaustion()
                 primary_df = None  # Mark primary unavailable.
         if os.path.isfile(backup_path):  # Read existing backup when present.
             try:  # Exclude invalid backup content from authoritative merging.
@@ -479,6 +484,7 @@ def synchronize_historical_recovery_to_final(
                     backup_path, config=config, expected_experiment_run=run_index
                 )  # Normalize the current backup.
             except Exception:  # Preserve valid primary content when backup is unusable.
+                _exit_if_coordinator_memory_exhaustion()
                 backup_df = None  # Mark backup unavailable.
         frames = [
             frame for frame in (backup_df, primary_df) if frame is not None

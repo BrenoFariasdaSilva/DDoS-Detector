@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -283,4 +284,5 @@ def confusion_matrix_artifact_set_is_current(
         plt.imread(normalized_png)  # Parse the normalized image under the same rule.
         return labels_match and matrices_match  # Reuse only a scientifically identical complete set.
     except Exception:  # Treat unreadable, malformed, or mismatched artifacts as incomplete.
+        _exit_if_coordinator_memory_exhaustion()
         return False  # Permit replacement only while exact evidence is in memory.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from scipy.io import arff as scipy_arff
@@ -103,6 +104,7 @@ def load_arff_file(
         try:  # Attempt to load using scipy
             return load_arff_with_scipy(input_path, config=config)  # Return DataFrame from scipy loader
         except Exception as e:  # If scipy fails, warn and try liac-arff
+            _exit_if_coordinator_memory_exhaustion()
             verbose_output(
                 f"{BackgroundColors.YELLOW}Warning: Failed to load ARFF with scipy ({e}). Trying"
                 f" liac-arff...{Style.RESET_ALL}",
@@ -112,10 +114,12 @@ def load_arff_file(
             try:  # Attempt to load using liac-arff
                 return load_arff_with_liac(input_path, config=config)  # Return DataFrame from liac loader
             except Exception as e2:  # If both loaders fail
+                _exit_if_coordinator_memory_exhaustion()
                 raise RuntimeError(
                     f"Failed to load ARFF file with both scipy and liac-arff: {e2}"
                 )  # Raise combined error
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram
         raise  # Re-raise to preserve original failure semantics

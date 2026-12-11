@@ -1,5 +1,6 @@
 """Read logical experiment runs without mutating their cache artifacts."""
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -123,6 +124,7 @@ def read_logical_cache_dataframe(
                         frames.append(frame)
                         status.update(status="valid", rows=len(frame))
                     except Exception as exc:
+                        _exit_if_coordinator_memory_exhaustion()
                         status.update(status="invalid", error=str(exc))
                 if on_source is not None:
                     on_source(status)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -172,6 +173,7 @@ def prepare_numeric_features_for_tsne(
             scaler = StandardScaler()  # Initialize standard scaler
             X_scaled = scaler.fit_transform(X)  # Scale features to zero mean and unit variance
         except Exception as e:  # Scaling failed
+            _exit_if_coordinator_memory_exhaustion()
             print(
                 f"{BackgroundColors.YELLOW}Warning: Feature scaling failed: {e}. Using unscaled data.{Style.RESET_ALL}"
             )  # Print warning message
@@ -179,6 +181,7 @@ def prepare_numeric_features_for_tsne(
 
         return (X_scaled, labels, True)  # Return scaled features, labels, and success flag
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -215,6 +218,7 @@ def aggregate_feature_usage(results_df, top_n=None, *, CONFIG: dict):
                 try:
                     features = json.loads(raw)  # Parse JSON list into Python list
                 except Exception:
+                    _exit_if_coordinator_memory_exhaustion()
                     features = [f.strip() for f in raw.strip().strip('[]').split(",") if f.strip()]  # Fallback split
             elif isinstance(raw, str):
                 features = [f.strip() for f in raw.split(",") if f.strip()]  # Comma-separated string parsing
@@ -249,6 +253,7 @@ def aggregate_feature_usage(results_df, top_n=None, *, CONFIG: dict):
         top_n_effective = min(n, len(df_counts))  # Cap top-N to available features
         return df_counts.head(top_n_effective)  # Return top-N slice
     except Exception:
+        _exit_if_coordinator_memory_exhaustion()
         raise  # Propagate exceptions to caller (no silent failures)
 
 

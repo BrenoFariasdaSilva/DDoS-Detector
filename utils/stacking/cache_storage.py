@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
@@ -231,6 +232,7 @@ def migrate_legacy_cache_file_for_run(
                     cache_path, config=config
                 )  # Accept only validated run 1 rows.
             except Exception as exc:  # Keep invalid primary from blocking legacy adoption.
+                _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Run 1 cache is unavailable during legacy migration at"
                     f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -242,6 +244,7 @@ def migrate_legacy_cache_file_for_run(
                     backup_path, config=config
                 )  # Accept only validated backup rows.
             except Exception as exc:  # Keep invalid backup from blocking legacy adoption.
+                _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Run 1 cache backup is unavailable during legacy"
                     f" migration at {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -256,6 +259,7 @@ def migrate_legacy_cache_file_for_run(
                 )  # Normalize legacy rows to the current schema.
                 legacy_frames.append(legacy_df)  # Retain valid legacy rows for merging.
             except Exception as exc:  # Ignore unusable legacy sources without deleting them.
+                _exit_if_coordinator_memory_exhaustion()
                 print(
                     f"{_runtime.BackgroundColors.YELLOW}Warning: Legacy result source is unusable at"
                     f" {_runtime.BackgroundColors.CYAN}{legacy_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -353,6 +357,7 @@ def load_cache_results(
                 except (
                     Exception
                 ) as exc:  # Preserve corruption, truncation, permission, and schema failures for fallback reporting.
+                    _exit_if_coordinator_memory_exhaustion()
                     primary_error = exc  # Store the exact primary error without discarding it silently.
                     print(
                         f"{_runtime.BackgroundColors.YELLOW}Warning: Primary cache is unavailable or invalid at"
@@ -379,6 +384,7 @@ def load_cache_results(
                         backup_path, config=config, expected_experiment_run=run_index
                     )  # Validate the backup through the same production path.
                 except Exception as exc:  # Preserve the exact backup failure for accurate cache-miss reporting.
+                    _exit_if_coordinator_memory_exhaustion()
                     backup_error = exc  # Store the exact backup validation failure.
             else:  # Represent an absent backup accurately.
                 backup_error = FileNotFoundError(backup_path)  # Store the missing backup condition.
@@ -465,6 +471,7 @@ def load_cache_results(
             )  # Report that both recovery sources failed.
             return {}  # Follow the established cache-miss behavior without claiming recovery.
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -1001,6 +1008,7 @@ def save_cache_result_entry(
                             cache_path, config=config, expected_experiment_run=run_index
                         )  # Accept only fully validated primary content.
                     except Exception as exc:  # Exclude corrupt, truncated, unreadable, or invalid primary content.
+                        _exit_if_coordinator_memory_exhaustion()
                         primary_error = exc  # Preserve the exact primary validation failure.
 
                 if _runtime.os.path.isfile(backup_path):  # Validate the existing backup independently from the primary.
@@ -1009,6 +1017,7 @@ def save_cache_result_entry(
                             backup_path, config=config, expected_experiment_run=run_index
                         )  # Accept only fully validated backup content.
                     except Exception as exc:  # Exclude invalid backup content from authoritative merging and rollback.
+                        _exit_if_coordinator_memory_exhaustion()
                         backup_error = exc  # Preserve the exact backup validation failure.
 
                 if (
@@ -1063,6 +1072,7 @@ def save_cache_result_entry(
                     cache_path, combined_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
                 )  # Publish primary and backup through the centralized transaction path.
         except Exception as e:  # If any cache write operation fails
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Warning: Failed to save result to cache"
                 f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -1071,6 +1081,7 @@ def save_cache_result_entry(
             )  # Log cache write failure before propagating the exception
             raise  # Propagate cache write failure so completed atomic results are not treated as safely persisted
     except Exception as e:  # Catch any unexpected errors in the cache saving process
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))  # Log the error message for debugging
         _runtime.send_exception_via_telegram(
             type(e), e, e.__traceback__

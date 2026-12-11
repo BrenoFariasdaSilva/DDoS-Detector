@@ -3,6 +3,7 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any, cast
 
 
@@ -25,6 +26,7 @@ def resolve_boolean_value(value, default, *, pd):
         if bool(cast(Any, pd.isna(value))):  # Verify whether the scalar is missing.
             return default  # Return the supplied default for missing pandas values.
     except Exception:  # Continue when pandas returns a non-scalar missing mask.
+        _exit_if_coordinator_memory_exhaustion()
         pass  # Preserve legacy tolerance for list-like values.
 
     if isinstance(value, (int, float)):  # Normalize numeric flags.
@@ -69,6 +71,7 @@ def has_serialized_value(value, *, pd):
         if bool(cast(Any, pd.isna(value))):  # Verify whether the scalar is missing.
             return False  # Return False for missing pandas values.
     except Exception:  # Continue when pandas returns a non-scalar missing mask.
+        _exit_if_coordinator_memory_exhaustion()
         pass  # Preserve tolerance for list-like metadata values.
 
     if isinstance(value, str):  # Normalize serialized metadata strings.
@@ -99,6 +102,7 @@ def normalize_metadata_for_json(value, depth, *, Path, datetime, json, math, nor
         if bool(cast(Any, pd.isna(value))):  # Verify whether the scalar is missing.
             return None  # Return JSON null for pandas missing scalars.
     except Exception:  # Continue when pandas returns a non-scalar mask.
+        _exit_if_coordinator_memory_exhaustion()
         pass  # Preserve container and estimator processing.
 
     if isinstance(value, bool):  # Preserve native booleans before integer handling.
@@ -162,6 +166,7 @@ def normalize_metadata_for_json(value, depth, *, Path, datetime, json, math, nor
                 "parameters": normalize_metadata_for_json(estimator_params, depth + 1),
             }
         except Exception:  # Fall back to class identity when estimator parameters are unavailable.
+            _exit_if_coordinator_memory_exhaustion()
             return {"estimator_class": class_name}  # Return deterministic estimator class identity.
 
     try:  # Extract public object attributes when available.
@@ -172,6 +177,7 @@ def normalize_metadata_for_json(value, depth, *, Path, datetime, json, math, nor
             if not str(key).startswith("_") and not callable(attr_value)
         }
     except Exception:  # Use class identity for objects without inspectable attributes.
+        _exit_if_coordinator_memory_exhaustion()
         public_attrs = {}  # Normalize unavailable attributes to an empty mapping.
 
     if public_attrs:  # Preserve meaningful public object state when present.
@@ -194,6 +200,7 @@ def serialize_effective_estimator_parameters(model, *, json, normalize_metadata_
         params = model.get_params(deep=True) if hasattr(model, "get_params") else {}
     except Exception:  # Fall back to deterministic model identity when parameter extraction fails.
         # Store deterministic estimator class identity.
+        _exit_if_coordinator_memory_exhaustion()
         params = {"estimator_class": f"{model.__class__.__module__}.{model.__class__.__name__}"}
 
     if hasattr(model, "training_config_"):  # Include fitted device and effective neural training outcome when available
@@ -250,9 +257,11 @@ def parse_historical_feature_names(result_entry, *, ast, json):
         try:
             value = json.loads(value)  # Parse deterministic JSON lists.
         except Exception:
+            _exit_if_coordinator_memory_exhaustion()
             try:
                 value = ast.literal_eval(value)  # Preserve legacy Python-list serialization without executing code.
             except Exception:
+                _exit_if_coordinator_memory_exhaustion()
                 return None  # Refuse otherwise ambiguous representations.
     if not isinstance(value, (list, tuple)):  # Require an ordered collection.
         return None  # Reject absent or scalar feature metadata.

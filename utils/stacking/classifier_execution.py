@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any
 
 
@@ -792,6 +793,7 @@ def schedule_cached_classifier_explainability(
     except (
         Exception
     ) as artifact_error:  # An explainability artifact lookup must not invalidate already-recovered metrics.
+        _exit_if_coordinator_memory_exhaustion()
         warning_message = (  # Build one factual cache-artifact warning.
             f"{_runtime.BackgroundColors.YELLOW}[RESUME] Explainability skipped for cached {model_name} -"
             f" {artifact_feature_set}: classifier artifact validation failed:"
@@ -1658,6 +1660,7 @@ def run_stacking_evaluation_for_feature_set(
                 active_stacking_model.get_params() if hasattr(active_stacking_model, "get_params") else {}
             )  # Get model parameters when available
         except Exception:  # On any error retrieving params
+            _exit_if_coordinator_memory_exhaustion()
             params_raw = {}  # Fallback to empty dict when parameters cannot be read
 
         try:  # Build a compact, truncated string representation of parameters for safe printing
@@ -1666,6 +1669,7 @@ def run_stacking_evaluation_for_feature_set(
             if len(params_snapshot) > 240:  # Truncate overly long snapshots for readability
                 params_snapshot = params_snapshot[:237] + "..."  # Truncate and append ellipsis
         except Exception:  # On failure during snapshot formatting
+            _exit_if_coordinator_memory_exhaustion()
             params_snapshot = ""  # Use empty string when formatting fails
 
         print(
@@ -1882,6 +1886,7 @@ def run_stacking_evaluation_for_feature_set(
                 y_test, s_y_pred, config.get("stacking", {}), stacking_output_dir
             )  # Generate and save metric plots to stacking output directory
         except Exception:  # If metric plot generation fails
+            _exit_if_coordinator_memory_exhaustion()
             pass  # Continue without plotting
 
         phase_runtime_fields = _runtime.build_runtime_phase_fields(
@@ -2024,6 +2029,7 @@ def run_stacking_evaluation_for_feature_set(
                     else "scheduled:none"
                 )  # Track selected explainability execution mode.
             except Exception as e:  # If explainability queueing fails
+                _exit_if_coordinator_memory_exhaustion()
                 explainability_outcome = f"failed:{e}"  # Track stacking explainability scheduling failure
                 _runtime.verbose_output(
                     f"{_runtime.BackgroundColors.YELLOW}Explainability failed for StackingClassifier:"
@@ -2058,6 +2064,7 @@ def run_stacking_evaluation_for_feature_set(
 
         return (stacking_result_entry, current_combination)  # Return result entry and updated combination counter
     except MemoryError as e:  # Handle stacking memory errors with diagnostic phase
+        _exit_if_coordinator_memory_exhaustion()
         if "active_stacking_model" in locals():  # Release fitted stacking state after a memory failure.
             active_stacking_model = None  # Drop the fitted model reference before error reporting.
             _runtime.gc.collect()  # Reclaim released stacking state.
@@ -2077,6 +2084,7 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)  # Send memory error via Telegram
         raise  # Preserve original MemoryError behavior
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         if "active_stacking_model" in locals():  # Release fitted stacking state after an evaluation failure.
             active_stacking_model = None  # Drop the fitted model reference before error reporting.
             _runtime.gc.collect()  # Reclaim released stacking state.

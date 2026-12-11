@@ -4,6 +4,7 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any
 
 
@@ -458,6 +459,7 @@ def migrate_cache_storage_for_reference(csv_path, config=None, *, _runtime):
                         str(source_path), config=config, expected_experiment_run=run_index
                     )  # Normalize missing run columns from the filename.
                 except Exception as exc:  # Exclude unusable or conflicting files from the merge.
+                    _exit_if_coordinator_memory_exhaustion()
                     print(
                         f"{_runtime.BackgroundColors.YELLOW}Warning: Cache migration skipped unusable source"
                         f" {_runtime.BackgroundColors.CYAN}{source_path}{_runtime.BackgroundColors.YELLOW}:"
@@ -565,6 +567,7 @@ def migrate_final_storage_for_reference(csv_path, config=None, *, _runtime):
                         str(source_path), config=config, expected_experiment_run=run_index
                     )  # Normalize missing run columns from the filename.
                 except Exception as exc:  # Exclude unusable or conflicting files from the merge.
+                    _exit_if_coordinator_memory_exhaustion()
                     print(
                         f"{_runtime.BackgroundColors.YELLOW}Warning: Final-result migration skipped unusable source"
                         f" {_runtime.BackgroundColors.CYAN}{source_path}{_runtime.BackgroundColors.YELLOW}:"

@@ -7,6 +7,8 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+
 
 def save_shap_summary_and_bar_plots(
     shap_values_summary,
@@ -353,6 +355,7 @@ def generate_shap_explanations(
             )  # Warn user about missing dependency
             return None  # Return None
         except Exception as e:  # If any other error
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Failed to generate SHAP explanations for {model_name}:"
                 f" {e}{_runtime.Style.RESET_ALL}",
@@ -360,6 +363,7 @@ def generate_shap_explanations(
             )  # Log error
             return None  # Return None
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -458,6 +462,7 @@ def generate_lime_explanations(
                     )  # Save plot
                     _runtime.plt.close()  # Close plot
                 except Exception:  # If plot save fails
+                    _exit_if_coordinator_memory_exhaustion()
                     _runtime.plt.close()  # Close plot
 
                 lime_explanations.append(explanation.as_list())  # Store explanation as list
@@ -477,6 +482,7 @@ def generate_lime_explanations(
             )  # Warn user
             return None  # Return None
         except Exception as e:  # If any other error
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Failed to generate LIME explanations for {model_name}:"
                 f" {e}{_runtime.Style.RESET_ALL}",
@@ -484,6 +490,7 @@ def generate_lime_explanations(
             )  # Log error
             return None  # Return None
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -592,10 +599,12 @@ def generate_permutation_importance(
                 finally:  # Attempt to close the exact figure to free memory
                     _runtime.plt.close(resolved_fig)  # Close the exact figure to free memory
             except Exception:  # If plot fails
+                _exit_if_coordinator_memory_exhaustion()
                 try:  # Attempt to close any figure that might be open to free memory
                     if resolved_fig is not None:  # If we have a reference to the figure, close it
                         _runtime.plt.close(resolved_fig)  # Close the exact figure to free memory
                 except Exception:  # If closing the figure fails, just pass
+                    _exit_if_coordinator_memory_exhaustion()
                     pass  # If plot creation or saving fails, we ignore the error and continue without the plot
 
             _runtime.verbose_output(
@@ -607,6 +616,7 @@ def generate_permutation_importance(
             return {"permutation_importance": importance_dict}  # Return permutation importance results
 
         except Exception as e:  # If any error
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Failed to compute permutation importance for {model_name}:"
                 f" {e}{_runtime.Style.RESET_ALL}",
@@ -614,6 +624,7 @@ def generate_permutation_importance(
             )  # Log error
             return None  # Return None
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -751,6 +762,7 @@ def extract_tree_based_importance(
             )  # Save plot with minimum 4K resolution
             _runtime.plt.close()  # Release figure resources
         except Exception:  # If plot generation fails
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.plt.close()  # Close figure to avoid resource leak
 
         _runtime.verbose_output(
@@ -761,6 +773,7 @@ def extract_tree_based_importance(
 
         return {"model_importance": importance_dict}  # Return the importance dictionary
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -814,6 +827,7 @@ def extract_model_feature_importance(
                 return None  # Return None
 
         except Exception as e:  # If any error
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Failed to extract feature importance for {model_name}:"
                 f" {e}{_runtime.Style.RESET_ALL}",
@@ -821,6 +835,7 @@ def extract_model_feature_importance(
             )  # Log error
             return None  # Return None
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
@@ -932,6 +947,7 @@ def generate_combined_importance_report(
             return report_path  # Return path to saved report
 
         except Exception as e:  # If any error
+            _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
                 f"{_runtime.BackgroundColors.YELLOW}Failed to generate combined importance report for {model_name}:"
                 f" {e}{_runtime.Style.RESET_ALL}",
@@ -939,6 +955,7 @@ def generate_combined_importance_report(
             )  # Log error
             return None  # Return None
     except Exception as e:
+        _exit_if_coordinator_memory_exhaustion()
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise

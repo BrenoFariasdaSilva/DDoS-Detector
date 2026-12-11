@@ -468,6 +468,7 @@ def schedule_oom_restart_if_needed(
         current_attempt = None
     notice_fields = {
         'script': 'stacking',
+        'process_role': 'Persistent feature-set worker',
         'attempt': current_attempt,
         'max_attempts': policy.max_restart_attempts if policy is not None else None,
         'previous_pid': failure.get('child_pid') or failure.get('pid'),
@@ -489,15 +490,28 @@ def schedule_oom_restart_if_needed(
         oom_delta = _runtime.oom_kill_delta(
             process_payload.get("oom_kill_baseline")
         )  # Compare fresh cgroup OOM counters against baseline.
-        decision["confirmed_oom"] = "Yes" if oom_delta.get("confirmed") else "No"  # Record OOM confirmation.
+        victim = failure.get('oom_victim_evidence', {})
+        attributed = (
+            isinstance(victim, dict)
+            and victim.get('confirmed') is True
+            and type(failure.get('child_pid')) is int
+            and victim.get('victim_pid') == failure['child_pid']
+        )
+        confirmed = bool(oom_delta.get('confirmed') and attributed)
+        decision["confirmed_oom"] = "Yes" if confirmed else "No"  # Record attributable OOM confirmation.
         decision["oom_delta"] = oom_delta  # Preserve counter evidence for local logs.
-        if not oom_delta.get("confirmed"):  # Reject stale or absent OOM evidence.
-            decision["restart_reason"] = "no fresh cgroup oom_kill delta"  # Store no-restart reason.
+        decision['oom_victim_evidence'] = victim
+        if not confirmed:
+            decision["restart_reason"] = (
+                'no fresh cgroup oom_kill delta'
+                if not oom_delta.get('confirmed')
+                else 'no attributable worker OOM victim evidence'
+            )
         else:  # Continue only after fresh OOM evidence.
             _recovery_notice(
                 'confirmed_oom',
                 **notice_fields,
-                evidence='cgroup_oom_kill',
+                evidence='kernel_oom_victim',
                 reason='confirmed cgroup OOM interruption of a persistent Stacking worker',
             )
             rule_result = _runtime.build_exact_oom_skip_rule(
@@ -603,6 +617,7 @@ def schedule_oom_restart_if_needed(
                 next_attempt=decision['restart_attempt'],
                 delay_seconds=scheduled_delay,
                 reason='confirmed OOM; exact skip-rule restart scheduled',
+                exact_skip_rule=decision['generated_skip_rule'],
             )
         elif decision['restart_reason'] == 'maximum OOM restart attempts exhausted':
             _recovery_notice('retry_exhausted', **notice_fields, reason=decision['restart_reason'])
@@ -680,13 +695,20 @@ def report_stacking_execution_failure(
             pass  # Continue with process-local set de-duplication.
     try:
         from utils.oom_notifications import START_REASON_ENV
+        from utils.oom_supervisor import MEMORY_ERROR_EXIT, SUPERVISED_ENV, is_memory_exhaustion
 
         oom_decision = context.get('oom_restart', {})
         explained_oom = isinstance(oom_decision, dict) and oom_decision.get('confirmed_oom') == 'Yes'
+        allocation_exit = (
+            isinstance(exception, SystemExit)
+            and exception.code == MEMORY_ERROR_EXIT
+            and is_memory_exhaustion(exception.__cause__)
+        )
         if (
             os.environ.get(START_REASON_ENV) in {'oom', 'boot'}
             and not getattr(_runtime, 'OOM_RESTART_SCHEDULED', False)
             and not explained_oom
+            and not (os.environ.get(SUPERVISED_ENV) == '1' and (is_memory_exhaustion(exception) or allocation_exit))
         ):
             _recovery_notice('unrecoverable_failure', script='stacking', reason='recovered Stacking execution failed')
     except Exception:

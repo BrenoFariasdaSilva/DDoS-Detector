@@ -3,6 +3,8 @@
 Runtime collaborators are passed by the entry point to retain its policies and test seams.
 """
 
+from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+
 
 def build_stacking_model_artifact_context(
     dataset_csv_path,
@@ -207,6 +209,7 @@ def describe_stacking_model_context_mismatch(
         # Normalize row run.
         run_value = parse_persisted_experiment_run_value(result_entry.get("experiment_run"), "experiment_run")
     except Exception:
+        _exit_if_coordinator_memory_exhaustion()
         return "historical experiment run is invalid"  # Identify unusable run evidence.
     if context.get("experiment_run") != run_value:  # Compare exact repeated-run identity.
         return "experiment run differs"  # Identify cross-run candidate.

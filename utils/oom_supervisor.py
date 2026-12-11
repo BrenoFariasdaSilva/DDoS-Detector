@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -24,27 +25,113 @@ from utils.oom_restart import (
     AUTO_RESTART_ATTEMPT_ENV,
     capture_execution_context,
     capture_oom_baseline,
+    confirm_primary_oom,
     next_restart_attempt,
-    oom_kill_delta,
 )
 
 SUPERVISED_ENV = 'DDOS_DETECTOR_OOM_SUPERVISED'
 EXECUTION_ID_ENV = 'DDOS_DETECTOR_OOM_EXECUTION_ID'
 MEMORY_ERROR_EXIT = 86
 OOM_MARKER_ENV = 'DDOS_DETECTOR_OOM_MARKER'
+HANDOFF_ENV = 'DDOS_DETECTOR_OOM_HANDOFF'
+COORDINATOR_PID_ENV = 'DDOS_DETECTOR_STACKING_COORDINATOR_PID'
+
+
+def exit_if_coordinator_memory_exhaustion(exc: BaseException | None = None) -> None:
+    """Escape native fallbacks only in the supervised Stacking coordinator."""
+    if (
+        os.environ.get(COORDINATOR_PID_ENV) != str(os.getpid())
+        or threading.current_thread() is not threading.main_thread()
+    ):
+        return
+    error = sys.exc_info()[1] if exc is None else exc
+    if error is not None:
+        exit_if_memory_exhaustion(error)
+
+
+def _write_allocation_marker(marker: str) -> None:
+    payload = json.dumps({'oom': True, 'pid': os.getpid()}).encode() if os.environ.get(HANDOFF_ENV) else b'oom'
+    Path(marker).write_bytes(payload)
+
+
+def _install_allocation_hook() -> None:
+    """Mark unhandled startup failures without importing scientific dependencies."""
+    os.environ[COORDINATOR_PID_ENV] = str(os.getpid())
+    previous = sys.excepthook
+
+    def allocation_hook(kind, error, traceback):
+        if is_memory_exhaustion(error):
+            marker = os.environ.get(OOM_MARKER_ENV)
+            if marker:
+                _write_allocation_marker(marker)
+        previous(kind, error, traceback)
+
+    sys.excepthook = allocation_hook
+
+
+def validate_stacking_handoff(payload: dict, argv: list[str], cwd: str, attempt: int, maximum: int) -> None:
+    """Accept only the next bounded native attempt with appended skip arguments."""
+    if not isinstance(payload, dict):
+        raise ValueError('invalid native OOM handoff')
+    updated = payload.get('argv')
+    delay = payload.get('delay')
+    import math
+
+    if (
+        payload.get('cwd') != cwd
+        or type(payload.get('attempt')) is not int
+        or payload['attempt'] != attempt + 1
+        or payload['attempt'] > maximum
+        or not isinstance(updated, list)
+        or updated[: len(argv)] != argv
+        or not all(isinstance(value, str) for value in updated)
+        or isinstance(delay, bool)
+        or not isinstance(delay, (int, float))
+        or not math.isfinite(delay)
+        or delay < 0
+    ):
+        raise ValueError('invalid native OOM handoff')
+    added = updated[len(argv) :]
+    if not added or len(added) % 2 or any(added[index] != '--skip-combination' for index in range(0, len(added), 2)):
+        raise ValueError('native OOM handoff may only append skip rules')
+    exact = added[-1].split('&')
+    if (
+        len(exact) != 4
+        or any(not value.strip() or '|' in value or '*' in value for value in exact)
+        or not exact[-1].isdecimal()
+    ):
+        raise ValueError('native OOM handoff requires an exact four-dimensional skip rule')
+
+
+def schedule_supervised_restart(argv: list[str], cwd: str, attempt: int, delay: float) -> dict | None:
+    """Transfer native worker recovery to the surviving shared supervisor."""
+    path = os.environ.get(HANDOFF_ENV)
+    if os.environ.get(SUPERVISED_ENV) != '1' or not path:
+        return None
+    from utils.boot_recovery import schedule_owned_restart
+
+    payload = {'argv': argv, 'cwd': cwd, 'attempt': attempt, 'delay': delay, 'pid': os.getpid()}
+    owned = schedule_owned_restart(argv, cwd, attempt, delay)
+    if owned is not None:
+        return {'scheduled': True, 'pid': os.getppid(), 'attempt': attempt}
+    target = Path(path)
+    staged = target.with_suffix('.tmp')
+    staged.write_text(json.dumps(payload))
+    staged.replace(target)
+    return {'scheduled': True, 'pid': os.getppid(), 'attempt': attempt}
 
 
 class _Cancelled(Exception):
     """Signal an operator cancellation to the supervisor loop."""
 
 
-def is_memory_exhaustion(exc: BaseException) -> bool:
+def is_memory_exhaustion(exc: BaseException | None) -> bool:
     """Recognize typed Python and PyTorch allocation failures only."""
     if isinstance(exc, MemoryError):
         return True
     torch = sys.modules.get('torch')
-    torch_oom = getattr(getattr(torch, 'cuda', None), 'OutOfMemoryError', None)
-    return isinstance(torch_oom, type) and isinstance(exc, torch_oom)
+    kinds = (getattr(torch, 'OutOfMemoryError', None), getattr(getattr(torch, 'cuda', None), 'OutOfMemoryError', None))
+    return any(isinstance(kind, type) and isinstance(exc, kind) for kind in kinds)
 
 
 def run_with_oom_status(work: Callable[[], object]) -> object:
@@ -61,7 +148,7 @@ def exit_if_memory_exhaustion(exc: BaseException) -> None:
     marker = os.environ.get(OOM_MARKER_ENV)
     if not is_memory_exhaustion(exc) or not marker or os.environ.get(SUPERVISED_ENV) != '1':
         return
-    Path(marker).write_bytes(b'oom')
+    _write_allocation_marker(marker)
     print('[OOM RECOVERY] Memory allocation failed', file=sys.stderr, flush=True)
     raise SystemExit(MEMORY_ERROR_EXIT) from exc
 
@@ -138,6 +225,8 @@ def maybe_supervise(
     if any(arg in {'-h', '--help'} for arg in sys.argv[1:]):
         return
     if os.environ.get(SUPERVISED_ENV) == '1':
+        if script_name == 'stacking' and os.environ.get(OOM_MARKER_ENV):
+            _install_allocation_hook()
         notify_entry_started()
         return
     parser = argparse.ArgumentParser(add_help=False)
@@ -201,6 +290,44 @@ def maybe_supervise(
     context = capture_execution_context(script_path)
     if not context.get('ok'):
         raise ValueError(str(context.get('reason')))
+    if script_name == 'stacking':
+        from utils.boot_context import capture_context, validate_context
+        from utils.boot_recovery import inherited_registry
+
+        repo = Path(__file__).resolve().parents[1]
+        replay_context = None
+        replay_error = None
+        try:
+            inherited = inherited_registry()
+            replay_context = (
+                inherited[0].read(inherited[1])['context']
+                if inherited is not None
+                else capture_context(
+                    repo, Path(script_path), script_name, config_path, config, context['argv'], Path(context['cwd'])
+                )
+            )
+        except (OSError, ValueError) as error:
+            replay_error = str(error)
+        original_allowed = launch_allowed
+        initial = True
+
+        def stacking_launch_allowed() -> bool:
+            nonlocal initial
+            if not original_allowed():
+                return False
+            if initial:
+                initial = False
+                return True
+            try:
+                if replay_context is None:
+                    raise ValueError(replay_error or 'immutable Stacking replay context unavailable')
+                validate_context(replay_context, repo)
+                return True
+            except (OSError, ValueError) as error:
+                print(f'[OOM RECOVERY] Unsafe Stacking replay: {error}', file=sys.stderr, flush=True)
+                return False
+
+        launch_allowed = stacking_launch_allowed
     from utils.oom_notifications import build_oom_notification_callback
 
     raise SystemExit(
@@ -217,6 +344,24 @@ def maybe_supervise(
 
 def _terminate_child_group(child: subprocess.Popen) -> None:
     """Release a failed child and any surviving workers before retrying."""
+    if sys.platform == 'linux':
+        from utils.boot_recovery import group_active
+
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            child.wait()
+            return
+        for sig in (None, signal.SIGKILL):
+            if sig is not None and group_active(child.pid):
+                os.killpg(child.pid, sig)
+            deadline = time.monotonic() + 2
+            while group_active(child.pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if not group_active(child.pid):
+                child.wait(timeout=2)
+                return
+        raise RuntimeError('owned process-group cleanup could not be verified')
     if os.name != 'nt':
         try:
             os.killpg(child.pid, signal.SIGTERM)
@@ -234,12 +379,23 @@ def _terminate_child_group(child: subprocess.Popen) -> None:
             except ProcessLookupError:
                 return
             except PermissionError:
-                return  # The direct child is reaped; this host denies group probes.
+                from utils.boot_recovery import group_active
+
+                if not group_active(child.pid):
+                    return
+                raise RuntimeError('owned process-group cleanup could not be verified') from None
             time.sleep(0.05)
         try:
             os.killpg(child.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        except ProcessLookupError:
+            return
+        from utils.boot_recovery import group_active
+
+        deadline = time.monotonic() + 2
+        while group_active(child.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if group_active(child.pid):
+            raise RuntimeError('owned process-group cleanup could not be verified')
         return
     if child.poll() is not None:
         return
@@ -295,7 +451,7 @@ def supervise(
         raise ValueError('OOM supervision is disabled or already active')
     if os.name == 'nt':
         raise RuntimeError('primary-process supervision requires POSIX process-group cleanup')
-    from utils.boot_recovery import REPLAY_ENV, RUN_ENV, child_descriptors, persist_oom_attempt
+    from utils.boot_recovery import REPLAY_ENV, RUN_ENV, child_descriptors, inherited_registry, persist_oom_attempt
 
     from utils.oom_notifications import (
         CONTEXT_ENV,
@@ -306,12 +462,18 @@ def supervise(
     )
 
     execution_id = os.environ.get(EXECUTION_ID_ENV) or os.environ.get(RUN_ENV) or uuid.uuid4().hex
-    attempts = int(os.environ.get(AUTO_RESTART_ATTEMPT_ENV, '0')) if RUN_ENV in os.environ else 0
+    raw_attempt = os.environ.get(AUTO_RESTART_ATTEMPT_ENV, '0')
+    if not raw_attempt.isdecimal():
+        raise ValueError('invalid persisted OOM restart attempt')
+    attempts = int(raw_attempt)
+    if attempts > policy.max_restart_attempts:
+        raise ValueError('persisted OOM restart attempt exceeds policy budget')
     child: subprocess.Popen | None = None
     cancel_status = 0
     critical = False
     marker_directory = tempfile.TemporaryDirectory(prefix='ddos-oom-')
     marker = Path(marker_directory.name) / 'confirmed'
+    handoff_path = Path(marker_directory.name) / 'handoff.json'
     previous_sigterm = signal.getsignal(signal.SIGTERM)
     previous_sigint = signal.getsignal(signal.SIGINT)
     script = script_name or Path(argv[1] if len(argv) > 1 else argv[0]).stem
@@ -327,6 +489,7 @@ def supervise(
             'execution_id': execution_id,
             'attempt': attempts,
             'max_attempts': policy.max_restart_attempts,
+            **({'process_role': 'Stacking coordinator'} if script == 'stacking' else {}),
             **({'previous_pid': previous_pid} if previous_pid is not None else {}),
             **fields,
         }
@@ -366,6 +529,7 @@ def supervise(
                 report('launch_refused', reason='configuration_or_script_changed')
                 return 78
             marker.unlink(missing_ok=True)
+            handoff_path.unlink(missing_ok=True)
             progress_path = Path(marker_directory.name) / f'native-progress-{attempts}.json'
             try:
                 progress_path.unlink(missing_ok=True)
@@ -382,8 +546,14 @@ def supervise(
             env = os.environ.copy()
             env[SUPERVISED_ENV] = '1'
             env[EXECUTION_ID_ENV] = execution_id
-            env[AUTO_RESTART_ATTEMPT_ENV] = str(max(attempts, int(os.environ.get(REPLAY_ENV) == '1')))
+            env[AUTO_RESTART_ATTEMPT_ENV] = str(
+                attempts if script == 'stacking' else max(attempts, int(os.environ.get(REPLAY_ENV) == '1'))
+            )
             env[OOM_MARKER_ENV] = str(marker)
+            if script == 'stacking':
+                env[HANDOFF_ENV] = str(handoff_path)
+            else:
+                env.pop(HANDOFF_ENV, None)
             env[PROGRESS_ENV] = str(progress_path)
             child = None  # Defer cancellation until a just-launched process has a handle.
             critical = True
@@ -391,6 +561,7 @@ def supervise(
                 child = subprocess.Popen(
                     argv, cwd=cwd, env=env, start_new_session=os.name != 'nt', pass_fds=child_descriptors()
                 )
+                started_monotonic = time.monotonic()
             except OSError as error:
                 report('restart_failed' if attempts else 'launch_failed', reason=str(error))
                 raise
@@ -400,7 +571,43 @@ def supervise(
             first_launch = False
             if cancel_status:
                 raise _Cancelled
-            status = child.wait()
+            cgroup_evidence: dict[str, Any] = {}
+            if sys.platform == 'linux' and hasattr(os, 'WNOWAIT'):
+                # Keep the PID reserved while matching a kernel victim record.
+                terminated = os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+                if terminated.si_code == os.CLD_KILLED and terminated.si_status == signal.SIGKILL:
+                    cgroup_evidence = confirm_primary_oom(baseline, child.pid, started_monotonic)
+                status = terminated.si_status if terminated.si_code == os.CLD_EXITED else -terminated.si_status
+            else:
+                status = child.wait()
+            handoff = None
+            if script == 'stacking' and status not in {-signal.SIGINT, 130, -signal.SIGTERM, 143}:
+                try:
+                    inherited = inherited_registry()
+                    if inherited is not None:
+                        handoff = inherited[0].read(inherited[1]).get('handoff')
+                        if handoff is not None and handoff.get('owner') != 'shared':
+                            raise ValueError('native OOM handoff has a conflicting restart owner')
+                    elif handoff_path.exists():
+                        handoff = json.loads(handoff_path.read_text())
+                    if handoff is not None:
+                        validate_stacking_handoff(handoff, argv, cwd, attempts, policy.max_restart_attempts)
+                        if handoff.get('pid') != child.pid:
+                            raise ValueError('native OOM handoff was not published by the coordinator')
+                except (OSError, ValueError) as error:
+                    release_child()
+                    report('launch_refused', reason=str(error))
+                    return 78
+            if handoff is not None:
+                previous_pid = child.pid
+                release_child()
+                if cancel_status:
+                    raise _Cancelled
+                attempts = handoff['attempt']
+                argv = handoff['argv']
+                persist_oom_attempt(attempts, argv=argv)
+                time.sleep(handoff['delay'])
+                continue
             if status == 0:
                 completed_pid = child.pid
                 release_child()
@@ -415,10 +622,18 @@ def supervise(
                 if cancel_status:
                     report('cancelled', exit_status=cancel_status)
                 return cancel_status or 0
-            memory_oom = status == MEMORY_ERROR_EXIT and marker.exists() and marker.read_bytes() == b'oom'
-            cgroup_evidence = oom_kill_delta(baseline) if status == -signal.SIGKILL else {}
+            marker_payload = marker.read_bytes() if marker.exists() else b''
+            if script == 'stacking':
+                try:
+                    typed_marker = json.loads(marker_payload)
+                except (ValueError, UnicodeError):
+                    typed_marker = None
+                marked = typed_marker == {'oom': True, 'pid': child.pid}
+            else:
+                marked = marker_payload == b'oom'
+            memory_oom = status in {1, MEMORY_ERROR_EXIT} and marked
             confirmed = memory_oom or bool(cgroup_evidence.get('confirmed'))
-            evidence = 'typed_allocation_failure' if memory_oom else 'cgroup_oom_kill' if confirmed else 'none'
+            evidence = 'typed_allocation_failure' if memory_oom else 'kernel_oom_victim' if confirmed else 'none'
             failed_pid = child.pid
             previous_pid = failed_pid
             release_child()  # Release workers before network-backed notification delivery.
@@ -448,9 +663,9 @@ def supervise(
             report('restart_scheduled', next_attempt=attempt, delay_seconds=delay)
             if cancel_status:
                 raise _Cancelled
-            time.sleep(delay)
             attempts = attempt
             persist_oom_attempt(attempts)
+            time.sleep(delay)
     except (KeyboardInterrupt, _Cancelled) as exc:
         release_child()
         report('cancelled', exit_status=cancel_status or 130)
