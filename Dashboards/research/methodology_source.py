@@ -19,7 +19,7 @@ CACHE_SUFFIX = "-Stacking_Classifiers_Results.csv"
 
 
 def _cache_member(path):
-    """Accept only direct producer cache CSVs, including the legacy unsuffixed name."""
+    """Accept only direct, numbered producer cache CSVs."""
     if path.parent.name.casefold() != "cache_results":
         return None
     parsed = parse_logical_run_filename(path.name)
@@ -51,11 +51,6 @@ def source_options(artifacts):
 
 def _identity(row):
     """Use explicit producer identity where present; otherwise require its persisted fields."""
-    if row.get("identity"):
-        identity = json.loads(row["identity"])
-        if isinstance(identity, list) and len(identity) == 8 and all(isinstance(item, str) for item in identity):
-            return identity
-        raise ArtifactError("Invalid persisted cache identity")
     required = ("execution_mode", "data_source", "experiment_mode", "feature_set", "model_name", "hyperparameter_mode")
     if any(not row.get(name) for name in required):
         raise ArtifactError("Cache row lacks canonical identity metadata")
@@ -69,10 +64,10 @@ def _identity(row):
     except ValueError as exc:
         raise ArtifactError("Invalid augmentation ratio") from exc
     attacks = row.get("attack_types_combined", "")
-    if not attacks:
+    if not attacks and row["execution_mode"] == "combined_files":
         raise ArtifactError("Cache row lacks attack scope metadata")
-    decoded = json.loads(attacks)
-    if not isinstance(decoded, list):
+    decoded = json.loads(attacks) if attacks else []
+    if not isinstance(decoded, list) or (row["execution_mode"] == "combined_files" and not decoded):
         raise ArtifactError("Invalid attack scope")
     attack_key = json.dumps(sorted(map(str, decoded))) if decoded else "None"
     return [

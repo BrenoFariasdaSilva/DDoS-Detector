@@ -181,12 +181,14 @@ def test_discovery_limit(tmp_path):
 
 
 def test_archive_audit(tmp_path):
-    path = tmp_path / "results.zip"
+    from Dashboards.fixtures import create_fixtures
 
+    path = tmp_path / "results.zip"
+    create_fixtures(tmp_path)
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(
-            "CICDDoS2019/01-12/Stacking/Cache_Results/a.csv",
-            "accuracy\n0.9\n",
+        archive.write(
+            tmp_path / "Example/Stacking/Cache_Results/Results_Run_1.csv",
+            "CICDDoS2019/01-12/Stacking/Cache_Results/Results_Run_1.csv",
         )
         archive.writestr(
             "CICDDoS2019/01-12/Data_Augmentation/Samples/raw.csv",

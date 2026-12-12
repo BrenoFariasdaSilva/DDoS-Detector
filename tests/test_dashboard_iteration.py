@@ -521,11 +521,14 @@ def test_boolean_is_not_a_classification_metric():
 def test_archive_audit_reports_json_and_more_than_three_csv(tmp_path):
     import zipfile
     from Dashboards.audit import audit_archive
+    from Dashboards.fixtures import create_fixtures
 
     path = tmp_path / "results.zip"
+    create_fixtures(tmp_path)
+    cache = tmp_path / "Example/Stacking/Cache_Results/Results_Run_1.csv"
     with zipfile.ZipFile(path, "w") as archive:
         for i in range(4):
-            archive.writestr(f"D/Stacking/Cache_Results/{i}.csv", "accuracy\n0.9\n")
+            archive.write(cache, f"D/Stacking/Cache_Results/{i}_Run_1.csv")
         archive.writestr("D/Stacking/model_meta.json", "{}")
     result = audit_archive(path)
     assert result["validated_csv_samples"] == {"stacking": 4}

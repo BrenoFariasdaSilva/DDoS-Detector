@@ -1,7 +1,5 @@
 """Exact descriptive statistics over a complete size-bounded CSV snapshot."""
 
-import csv
-import io
 import math
 import re
 
@@ -11,8 +9,7 @@ from dataclasses import dataclass
 
 from Dashboards.readers import (
     ArtifactError,
-    is_top_features_report,
-    parse_table,
+    iter_artifact_csv,
 )
 
 
@@ -54,7 +51,7 @@ class Moments:
 
 def grouped_full_summary(content, relative, metric, *, producer="", group_by=(), max_groups=1000):
     """Scan all bounded CSV rows; refuse excessive groups rather than sample them."""
-    columns = parse_table(content, max_rows=1, allow_feature_index=is_top_features_report(relative)).columns
+    columns, reader = iter_artifact_csv(content, relative)
     if (
         metric not in columns
         or not set(group_by).issubset(columns)
@@ -62,20 +59,10 @@ def grouped_full_summary(content, relative, metric, *, producer="", group_by=(),
         or len(set(group_by)) != len(group_by)
     ):
         raise ArtifactError("Unknown or conflicting summary columns")
-    reader = csv.reader(io.StringIO(content.decode("utf-8-sig")), strict=True)
-    header = next(reader)
-    if is_top_features_report(relative) and header[0] == "":
-        header[0] = "feature_name"
-    if tuple(header) != columns:
-        raise ArtifactError("Unexpected CSV header")
     index = columns.index(metric)
     indices = [columns.index(name) for name in group_by]
     groups: dict[tuple[str, ...], Moments] = {} if group_by else {(): Moments()}
     for row in reader:
-        if not row:
-            continue
-        if len(row) != len(columns):
-            raise ArtifactError("CSV contains an inconsistent row width")
         key = tuple(row[i] for i in indices)
         if key not in groups:
             if len(groups) >= max_groups:

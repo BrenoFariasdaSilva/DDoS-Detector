@@ -12,12 +12,13 @@ from Dashboards.catalog import discover
 from Dashboards.readers import ArtifactError
 from Dashboards.research.methodology_source import load_source, load_source_with_audit, source_options
 from Dashboards.research import methodology_source
+from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
 
 
-def _cache(path: Path, *, run=1, score="0.8", attack="[]"):
+def _cache(path: Path, *, run=1, score="0.8", attack="", mode="separate_files", append=False):
     row = dict(
         dataset="test",
-        execution_mode="separate_files",
+        execution_mode=mode,
         data_source="Original",
         experiment_mode="original_only",
         augmentation_ratio="0.0",
@@ -30,10 +31,12 @@ def _cache(path: Path, *, run=1, score="0.8", attack="[]"):
         n_samples_test="100",
         weighted_f1_score=score,
         accuracy="0.9",
+        cache_schema_version=CACHE_SCHEMA_VERSION,
     )
-    with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(row))
-        writer.writeheader()
+    with path.open("a" if append else "w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=CACHE_COLUMNS)
+        if not append:
+            writer.writeheader()
         writer.writerow(row)
 
 
@@ -67,11 +70,7 @@ def test_conflicting_rows_are_rejected(tmp_path):
     cache.mkdir(parents=True)
     path = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
     _cache(path)
-    with path.open("a", encoding="utf-8") as stream:
-        stream.write(
-            "test,separate_files,Original,original_only,0.0,[],Full Features,RF,"
-            "Default Hyperparameters,1,split,100,0.95,0.9\n"
-        )
+    _cache(path, score="0.95", append=True)
     with pytest.raises(ArtifactError, match="Ambiguous duplicate"):
         load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
 
@@ -123,7 +122,7 @@ def test_missing_attack_scope_is_not_invented(tmp_path):
     cache = tmp_path / "Stacking" / "Cache_Results"
     cache.mkdir(parents=True)
     path = cache / "CACHE_A-Stacking_Classifiers_Results_Run_1.csv"
-    _cache(path, attack="")
+    _cache(path, attack="", mode="combined_files")
     with pytest.raises(ArtifactError, match="lacks attack scope"):
         load_source(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
 
@@ -135,11 +134,7 @@ def test_audit_keeps_valid_run_but_excludes_conflict_and_malformed_file(tmp_path
     second = cache / "CACHE_A-Stacking_Classifiers_Results_Run_2.csv"
     third = cache / "CACHE_A-Stacking_Classifiers_Results_Run_3.csv"
     _cache(first)
-    with first.open("a", encoding="utf-8") as stream:
-        stream.write(
-            "test,separate_files,Original,original_only,0.0,[],Full Features,RF,"
-            "Default Hyperparameters,1,split,100,0.95,0.9\n"
-        )
+    _cache(first, score="0.95", append=True)
     _cache(second, run=2)
     third.write_text("broken,header\nonly-one-value\n")
     result = load_source_with_audit(tmp_path, "Stacking/Cache_Results/CACHE_A-Stacking_Classifiers_Results_Run_1.csv")
@@ -200,7 +195,7 @@ def test_verified_export_reports_newer_cache_as_potentially_stale(tmp_path, nest
     assert len(load_source(tmp_path, relative)) == 1
 
 
-def _assert_cache_populations_share_a_canonical_file(tmp_path, status):
+def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
     import json
 
     cache = tmp_path / "dataset" / "Stacking" / "Cache_Results"
@@ -209,21 +204,9 @@ def _assert_cache_populations_share_a_canonical_file(tmp_path, status):
     _cache(path)
     with path.open(newline="") as stream:
         original = next(csv.DictReader(stream))
-    records = []
-    for population in ("a", "b"):
-        proof = {
-            "version": 1,
-            "status": status,
-            "identity": "fixture",
-            ("scope" if status == "migrated" else "context"): {
-                "original": ["source"],
-                "synthetic": [population],
-                "seed": 42,
-            },
-        }
-        records.append({**original, "features_list": json.dumps([population]), "cache_provenance": json.dumps(proof)})
+    records = [{**original, "features_list": json.dumps([population])} for population in ("a", "b")]
     with path.open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(records[0]))
+        writer = csv.DictWriter(stream, fieldnames=CACHE_COLUMNS)
         writer.writeheader()
         writer.writerows(records)
     before = path.read_bytes()
@@ -232,11 +215,3 @@ def _assert_cache_populations_share_a_canonical_file(tmp_path, status):
     assert len(result["rows"]) == 2
     assert not result["audit"]
     assert path.read_bytes() == before
-
-
-def test_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
-    _assert_cache_populations_share_a_canonical_file(tmp_path, "verified")
-
-
-def test_migrated_cache_populations_share_a_canonical_file_without_collapsing(tmp_path):
-    _assert_cache_populations_share_a_canonical_file(tmp_path, "migrated")

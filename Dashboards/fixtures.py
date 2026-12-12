@@ -4,9 +4,42 @@ import csv
 import json
 from pathlib import Path
 
+from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
+
 
 def create_fixtures(root: Path) -> None:
     """Create deterministic, explicitly synthetic observations outside production data."""
+    cache_row: dict[str, str | int | float | bool] = {
+        "experiment_id": "fixture",
+        "experiment_run": 1,
+        "experiment_mode": "original_only",
+        "execution_mode": "separate_files",
+        "data_source": "Original",
+        "dataset": "Example/Converted/data.csv",
+        "augmentation_ratio": 0,
+        "feature_selection_enabled": False,
+        "hyperparameters_enabled": False,
+        "data_augmentation_enabled": False,
+        "hyperparameter_mode": "Default Hyperparameters",
+        "feature_set": "Full Features",
+        "classifier_type": "Individual",
+        "model_name": "RF",
+        "model": "RandomForestClassifier",
+        "n_features": 1,
+        "n_samples_train": 80,
+        "n_samples_test": 20,
+        "accuracy": 0.92,
+        "weighted_precision": 0.91,
+        "weighted_recall": 0.92,
+        "weighted_f1_score": 0.9,
+        "per_class_f1_scores": '[{"class_label":"Benign","f1_score":0.91}]',
+        "fpr": 0.08,
+        "fnr": 0.08,
+        "cv_method": "StratifiedKFold",
+        "hyperparameters": '{"n_estimators": 100}',
+        "features_list": '["feature"]',
+        "cache_schema_version": CACHE_SCHEMA_VERSION,
+    }
     csv_files: dict[str, list[list[str | int | float | bool]]] = {
         "Explainability/combined_files/Example/Run_1/Full/RF/data_RF_combined_importance.csv": [
             ["feature", "shap_importance", "permutation_importance_mean"],
@@ -53,14 +86,8 @@ def create_fixtures(root: Path) -> None:
             ["b", 0.2, 2, False, '["a"]'],
         ],
         "Example/Stacking/Cache_Results/Results_Run_1.csv": [
-            [
-                "model",
-                "experiment_run",
-                "weighted_f1_score",
-                "accuracy",
-                "per_class_f1_scores",
-            ],
-            ["RF", 1, 0.9, 0.92, '[{"class_label":"Benign","f1_score":0.91}]'],
+            list(CACHE_COLUMNS),
+            [cache_row.get(column, "") for column in CACHE_COLUMNS],
         ],
         "Example/Data_Augmentation/data_augmentation_results.csv": [
             ["original_file", "generated_num_samples", "generated_time_s"],
