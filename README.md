@@ -16,6 +16,8 @@ In a 13-class CICDDoS2019 benchmark involving approximately **48.7 million netwo
 
 Detailed experimental results: [RESULTS.md](RESULTS.md).
 
+[Explore the dashboards](DASHBOARDS.md) with screenshots, analysis walkthroughs and export instructions.
+
 ---
 
 </div>
@@ -367,7 +369,7 @@ venv/bin/python -m pytest -ra -W error
 
 `check-build` compiles every Git-tracked Python file, then runs Ruff, Flake8, Black, Mypy and `pip check`. Before changing any file, `make fix-style` checks whether formatting would modify `genetic_algorithm.py`, `utils/ga_execution.py` or `utils/ga_performance.py`; their source bytes participate in GA cache/checkpoint identities, so such changes require a cache migration and the target refuses to proceed. When that preflight passes, it formats the same tracked files and applies only import splitting and whitespace fixes; other diagnostics require review. It propagates failures and does not expand tabs inside strings. On Windows, use `venv\Scripts\python.exe` for direct Python commands.
 
-The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`; `make dashboards` prepares its runtime requirements and launches Streamlit. For dashboard validation, use that environment's Python to install the test dependencies and Chromium:
+The dashboard has a separate environment under `~/.venvs/ddos-results-dashboard/`. Run `make dashboards` to prepare its runtime requirements and launch Streamlit. See the [illustrated dashboard guide](DASHBOARDS.md#find-a-dashboard) for setup, controls and worked examples.
 
 The local dashboard starts at `http://127.0.0.1:8517/DDoS-Detector/`. If that port is occupied, it tries the next port in sequence and prints the selected URL. The server binds only to `127.0.0.1`. Use `DASHBOARD_PORT`, `DASHBOARD_BASE_URL_PATH`, `DASHBOARD_AUTO_PORT=false`, and `DASHBOARD_MAX_PORT_ATTEMPTS` to configure launch behavior. For example:
 
@@ -379,6 +381,8 @@ make dashboards DASHBOARD_PORT=8501 DASHBOARD_BASE_URL_PATH= DASHBOARD_AUTO_PORT
 
 The sidebar appearance choice is stored per browser profile and origin alongside dashboard and dataset choices. A new port has a separate browser storage origin, so preferences from port 8501 or a previous fallback port must be selected again on first visit.
 The native dataframe header uses one dark blue color in both appearances because Streamlit renders that header in a canvas; table cells follow the selected appearance. The sidebar selector controls the dashboard appearance, and the native Streamlit appearance menu is hidden to avoid conflicting choices.
+
+For dashboard validation, use the dashboard environment’s Python to install the test dependencies and Chromium.
 
 ```bash
 python -m pip install -c requirements.txt -r requirements-dashboard.txt -r requirements-dev.txt
