@@ -346,17 +346,25 @@ def test_pca_fixed_seed_remains_fixed_across_logical_runs():
 def test_migrated_results_keep_authorized_populations_and_verification_distinct():
     from Dashboards.research.identity import canonical_observations
     from utils.stacking.cache_migration import migrate_row
-    from utils.stacking.canonical_cache import metadata
+    from utils.stacking.canonical_cache import computed_provenance, metadata, scientific_context
 
     records = []
     for status, population, score in (("migrated", "a", 0.8), ("migrated", "b", 0.95), ("verified", "a", 0.8)):
         observation = row(ratio=0.25, f1=score)
         config = {"stacking": {"_synthetic_identity": {"original": ["source"], "synthetic": [population]}}}
-        migrated, decision = migrate_row(observation, config)
+        historical = {
+            **observation,
+            "cache_provenance": {
+                "version": 1,
+                "status": "historical",
+                "available_evidence": scientific_context(config, observation),
+            },
+        }
+        migrated, decision = migrate_row(historical, config)
         assert decision == "migratable"
         proof = metadata(migrated)
         if status == "verified":
-            proof = {"version": 1, "status": status, "identity": proof["identity"], "context": proof["scope"]}
+            proof = computed_provenance(observation, config)
         observation["cache_schema_version"] = 2
         observation["cache_provenance"] = json.dumps(proof)
         records.append(observation)

@@ -50,11 +50,11 @@ execution retains completed configurations for final export. Defaults remain
 independent.
 
 Diagnostics distinguish planned_recovered from additional historical_variants.
-recovered includes both. Thus eligible = planned_recovered + pending + unresolved;
+recovered includes both. Thus eligible = planned_recovered + pending + unresolved + incompatible_tasks.
 additional historical variants do not reduce pending current experiments.
 The recovery-only command performs no fitting, prediction, metric recomputation,
-cache writes or output-directory creation. Independent input-byte hashing is
-read-only; modern source validation can read a constituent CSV.
+cache writes or output-directory creation. It streams the selected input files to
+verify current content identities and reports missing historical evidence separately.
 
 ## Local historical validation
 
@@ -144,8 +144,10 @@ Expected primary records: 470. No additional migration is expected.
   --cache-recovery-only
 ```
 
-Expected recovery by run: 164/164, 95/95, 99/99, 99/99 and 13/13; total 470/470.
-Expected total pending with the validated configuration: 2280.
+With independently compatible historical evidence, expected recovery by run is
+164/164, 95/95, 99/99, 99/99 and 13/13. The validated configuration has 2,280
+ordinary pending combinations. Verify the actual unresolved and incompatible
+counts before restarting training.
 
 ### D. Read-only production plan with unchanged skip rules
 

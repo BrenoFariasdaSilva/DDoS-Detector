@@ -64,7 +64,7 @@ def _decode(value):
         return ast.literal_eval(value)
 
 
-def _candidate(row, path, reference, config, models, source_frames, feature_map):
+def _candidate(row, path, reference, config, models, source_frames, feature_map, deferred=None):
     """Validate source identity before admitting a parameter-transfer candidate."""
     name = row.get('model', '')
 
@@ -203,6 +203,23 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map)
         if scope == 'separate_files':
             source = Path(reference)
             source = (source if source.is_dir() else source.parent) / source_file
+            if deferred is not None:
+                observed = config.get('stacking', {}).get('_cache_original_sources') or []
+                known = {item['sha256'] for item in observed if item['name'] == source_file}
+                claimed = data.get('source_sha256')
+                if (
+                    (
+                        config.get('execution', {}).get('execution_mode') == 'separate_files'
+                        or config.get('stacking', {}).get('hpo_artifact_policy', DEFAULT_POLICY) != 'exact'
+                    )
+                    and Path(logical).name == source_file
+                    and source.is_file()
+                    and claimed
+                    and row.get('source_sha256') == claimed
+                    and (not known or claimed in known)
+                ):
+                    deferred.add((name, strategy, rep.get('components')))
+                return None
             if (
                 Path(logical).name != source_file
                 or not source.is_file()
@@ -308,6 +325,25 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map)
     return name, params, elapsed, provenance
 
 
+def _candidates(rows, path, reference, config, models, source_frames, feature_map, deferred):
+    for row in rows:
+        try:
+            candidate = _candidate(row, path, reference, config, models, source_frames, feature_map, deferred)
+        except (ValueError, TypeError, KeyError, SyntaxError) as error:
+            print(f'[HPO - REJECTED] {row.get("model", "unknown")} | {path} | {error}')
+            continue
+        if candidate is not None:
+            yield candidate
+
+
+def deferred_scoped_candidates(reference, config, models, feature_map, rows):
+    """Check compact HPO identity before reporting file-specific work as unresolved."""
+    deferred: set[tuple[str, str, int | None]] = set()
+    # The separate-files path already selected source rows for this file only.
+    list(_candidates(rows, result_path(reference, config), reference, config, models, {}, feature_map, deferred))
+    return deferred
+
+
 def build_models(reference, config, models, feature_map):
     """Prefer scope, then matching ordered representation; never rank cross-file CV scores."""
     policy = config.get('stacking', {}).get('hpo_artifact_policy', DEFAULT_POLICY)
@@ -317,25 +353,25 @@ def build_models(reference, config, models, feature_map):
     if not isinstance(allowed, list) or any(not isinstance(value, str) for value in allowed):
         raise ValueError('stacking.hpo_experiment_ids must be a list of experiment IDs')
     source_frames: dict[Path, pd.DataFrame] = {}
+    deferred: set[tuple[str, str, int | None]] | None = (
+        set() if config.get('execution', {}).get('cache_recovery_only', False) else None
+    )
     candidates = []
     for path in artifact_paths(reference, config):
         if not path.is_file():
             continue
         frame = pd.read_csv(path, dtype=str, keep_default_na=False)
         frame.columns = frame.columns.str.strip()
-        for row in frame.to_dict('records'):
-            try:
-                candidate = _candidate(row, path, reference, config, models, source_frames, feature_map)
-            except (ValueError, TypeError, KeyError, SyntaxError) as error:
-                print(f'[HPO - REJECTED] {row.get("model", "unknown")} | {path} | {error}')
-                continue
-            if candidate is not None:
-                candidates.append(candidate)
+        candidates.extend(
+            _candidates(frame.to_dict('records'), path, reference, config, models, source_frames, feature_map, deferred)
+        )
+    deferred_names = {name for name, _, _ in deferred or ()}
     scoped: dict[str, dict[str, Any]] = {}
     parameters: dict[str, dict[str, Any]] = {}
     times: dict[str, dict[str, Any]] = {}
     sources: dict[str, dict[str, Any]] = {}
     priority = {'combined_files': 0, 'dataset': 1, 'separate_files': 2}
+    unresolved: dict[str, list[str]] = {}
     requested_modes = config.get('stacking', {}).get('_hpo_feature_modes', list(feature_map))
     for target, features in feature_map.items():
         if target not in requested_modes or not features:
@@ -362,6 +398,9 @@ def build_models(reference, config, models, feature_map):
                     continue
                 rank = (priority[proof['source_scope']], 0 if exact_rep else 1)
                 available.append((rank, params, elapsed, proof))
+            if name in deferred_names and not any(item[0][0] < priority['separate_files'] for item in available):
+                unresolved.setdefault(target, []).append(name)
+                continue
             if not available:
                 print(f'[HPO - UNAVAILABLE] {name} | {target} | No compatible HPO artifact')
                 continue
@@ -391,4 +430,6 @@ def build_models(reference, config, models, feature_map):
             )
     config.setdefault('stacking', {})['hpo_sources_by_feature'] = sources
     config['stacking']['hpo_runtime_by_feature'] = times
+    if deferred is not None:
+        config['stacking']['_cache_hpo_unresolved'] = unresolved
     return ({SCOPED: scoped}, {SCOPED: parameters}) if scoped else ({}, {})

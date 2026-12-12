@@ -946,7 +946,7 @@ venv/bin/python -B -W error stacking.py --cache-recovery-only \
   --skip-combination '0||svm||extra_trees&random_forest||pca&gradient_boosting||full&lstm||pca&lstm||optimized&ft_transformer||optimized&tabular_resnet||optimized&resnet18||optimized&autoencoder||optimized&lstm'
 ```
 
-The metadata-only diagnostic can infer legacy schema, class scope and cleaned population cardinality from consistent original-only measurements. It independently reads saved selector artifacts and current estimator settings. Missing synthetic source bytes, PCA basis or preprocessing evidence remain explicit uncertainty. If the input schema is unavailable, the report labels its configured-grid count as an upper bound and classifies affected tasks as unresolved. It never silently loads full production matrices to resolve those checks.
+The diagnostic can infer legacy schema, class scope and cleaned population cardinality from consistent original-only measurements. It independently reads selector artifacts and current estimator settings. It announces the input-byte scan on stderr and streams SHA-256 for the selected original and synthetic sources. Five runs reuse the same stable content digests. JSON reports include the observed digests and any source errors. An augmented result without independent historical input proof stays unresolved. A later association or standalone cache receipt supplies audit evidence only. When current per-file HPO selection requires a cleaned split, the affected tasks remain unresolved and the configured grid is an upper bound. Scientific contradictions are reported separately from ordinary pending work.
 
 ### Completed model retention
 

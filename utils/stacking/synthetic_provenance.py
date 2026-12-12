@@ -3,6 +3,7 @@
 from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
+from stat import S_ISREG
 from typing import Any
 import json
 import os
@@ -18,31 +19,47 @@ def _revision(stat: os.stat_result) -> tuple[int, int, int, int, int]:
 def _content_digest(path: Path, revision: tuple[int, int, int, int, int]) -> str:
     with path.open("rb") as stream:
         if _revision(os.fstat(stream.fileno())) != revision:
-            raise RuntimeError(f"Synthetic population changed before hashing: {path}")
+            raise RuntimeError(f"Input changed before hashing: {path}")
         digest = sha256_stream(stream)
-        if _revision(os.fstat(stream.fileno())) != revision:
-            raise RuntimeError(f"Synthetic population changed during hashing: {path}")
+        if stream.tell() != revision[2] or _revision(os.fstat(stream.fileno())) != revision:
+            raise RuntimeError(f"Input changed or ended early during hashing: {path}")
     return digest
 
 
-def describe_source_bytes(path: str | Path) -> tuple[Path, tuple[int, int, int, int, int], str]:
+def describe_source_bytes(path: str | Path, *, digests=None) -> tuple[Path, tuple[int, int, int, int, int], str]:
     """Identify the bytes of a stable real or synthetic source."""
-    source = Path(path).resolve(strict=True)
-    revision = _revision(source.stat())
-    digest = _content_digest(source, revision)
-    if _revision(source.stat()) != revision:
+    requested = Path(path)
+    source = requested.resolve(strict=True)
+    stat = source.stat()
+    if not S_ISREG(stat.st_mode):
+        raise ValueError(f"Input is not a regular file: {source}")
+    revision = _revision(stat)
+    key = (source, revision)
+    digest = digests.get(key) if digests is not None else None
+    if digest is None:
+        digest = _content_digest(source, revision)
+    if _revision(source.stat()) != revision or requested.resolve(strict=True) != source:
         raise RuntimeError(f"Input changed while reading content: {source}")
+    if digests is not None:
+        digests[key] = digest
     return source, revision, digest
 
 
-def describe_synthetic_source(path: str | Path) -> dict:
+def describe_synthetic_source(path: str | Path, *, digests=None) -> dict:
     """Bind the observed bytes to current verified metadata when present."""
-    source, revision, digest = describe_source_bytes(path)
+    source, revision, digest = describe_source_bytes(path, digests=digests)
     manifest_path = source.with_suffix(".provenance.json")
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        before = _revision(manifest_path.stat())
     except FileNotFoundError:
-        manifest = {}
+        before = None
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if before is not None else {}
+    try:
+        after = _revision(manifest_path.stat())
+    except FileNotFoundError:
+        after = None
+    if before != after:
+        raise RuntimeError(f"Synthetic manifest changed while reading provenance: {manifest_path}")
     if not isinstance(manifest, dict):
         raise ValueError(f"Invalid synthetic population manifest: {manifest_path}")
     if _revision(source.stat()) != revision:
@@ -53,6 +70,14 @@ def describe_synthetic_source(path: str | Path) -> dict:
     population = manifest["population"]
     if not isinstance(population, dict) or population.get("version") != 1 or population.get("sha256") != digest:
         raise ValueError(f"Synthetic population does not match its content manifest: {source}")
+    if "identity" in manifest or "sha256" in manifest:
+        training = manifest.get("identity")
+        if (
+            not isinstance(training, dict)
+            or manifest.get("sha256")
+            != sha256(json.dumps(training, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        ):
+            raise ValueError(f"Synthetic generator training descriptor does not match its manifest digest: {source}")
     for key in ("generator_sha256", "generator_identity_kind", "quality_report_sha256"):
         result[key] = population.get(key)
     for source_key, output_key in (
@@ -64,31 +89,60 @@ def describe_synthetic_source(path: str | Path) -> dict:
     return result
 
 
+def original_identity(records):
+    """Preserve the normal execution order and omit host-specific paths."""
+    return [{"name": Path(source).name, "sha256": checksum} for source, _, checksum in records]
+
+
+def source_revisions(paths, *, synthetic=False):
+    """Capture path targets and revisions to detect changes across a read-only plan."""
+    revisions = []
+    for path in paths:
+        source = Path(path).resolve(strict=True)
+        manifest = None
+        if synthetic:
+            try:
+                manifest = _revision(source.with_suffix(".provenance.json").stat())
+            except FileNotFoundError:
+                pass
+        revisions.append((source, _revision(source.stat()), manifest))
+    return revisions
+
+
+def input_identity(config, original, synthetic_records, feature_selection):
+    """Build the scientific descriptor shared by execution and read-only recovery."""
+    stacking = config.get("stacking", {})
+    return {
+        "version": 1,
+        "original": original,
+        "synthetic": (
+            [
+                {
+                    "name": Path(record["path"]).name,
+                    "sha256": record["sha256"],
+                    "generator_sha256": record.get("generator_sha256"),
+                    "training_sha256": record.get("generator_provenance_sha256"),
+                    "quality_report_sha256": record.get("quality_report_sha256"),
+                    "generation_selection": record.get("generation_selection"),
+                }
+                for record in synthetic_records
+            ]
+            if synthetic_records is not None
+            else None
+        ),
+        "features": feature_selection,
+        "seed": config.get("evaluation", {}).get("random_state", 42),
+        "allocation": {"policy": "proportional", **(stacking.get("augmentation_allocation") or {})},
+        "selection": stacking.get("augmentation_selection", "legacy"),
+    }
+
+
 def version_augmented_results(
     config, original_paths, synthetic_paths, *, feature_selection, hyperparameters, namespace=True
 ) -> dict:
     """Bind augmented inputs and optionally isolate non-result execution artifacts."""
-    original = []
-    original_snapshot = []
-    for path in original_paths:
-        source, revision, digest = describe_source_bytes(path)
-        original_snapshot.append((str(source), revision, digest))
-        original.append({"name": source.name, "sha256": digest})
-    synthetic = []
-    snapshot = []
-    for path in synthetic_paths:
-        record = describe_synthetic_source(path)
-        snapshot.append(record)
-        synthetic.append(
-            {
-                "name": Path(record["path"]).name,
-                "sha256": record["sha256"],
-                "generator_sha256": record.get("generator_sha256"),
-                "training_sha256": record.get("generator_provenance_sha256"),
-                "quality_report_sha256": record.get("quality_report_sha256"),
-                "generation_selection": record.get("generation_selection"),
-            }
-        )
+    original_records = [describe_source_bytes(path) for path in original_paths]
+    snapshot = [describe_synthetic_source(path) for path in synthetic_paths]
     stacking = config.get("stacking", {})
     execution_settings = {"device", "n_jobs", "torch_threads", "data_loader_workers", "prediction_batch_size"}
     configured_models = {
@@ -97,15 +151,9 @@ def version_augmented_results(
         if isinstance(model, dict)
     }
     identity = {
-        "version": 1,
-        "original": original,
-        "synthetic": synthetic,
-        "features": feature_selection,
+        **input_identity(config, original_identity(original_records), snapshot, feature_selection),
         "hyperparameters": hyperparameters,
         "configured_models": configured_models,
-        "seed": config.get("evaluation", {}).get("random_state", 42),
-        "allocation": {"policy": "proportional", **(stacking.get("augmentation_allocation") or {})},
-        "selection": stacking.get("augmentation_selection", "legacy"),
     }
     fingerprint = sha256(json.dumps(identity, sort_keys=True, allow_nan=False).encode()).hexdigest()
     versioned: dict[str, Any] = {
@@ -119,7 +167,9 @@ def version_augmented_results(
             ),
             "_synthetic_source_snapshot": snapshot,
             "_synthetic_identity": identity,
-            "_original_source_snapshot": original_snapshot,
+            "_original_source_snapshot": [
+                (str(source), revision, checksum) for source, revision, checksum in original_records
+            ],
         },
     }
     return versioned
