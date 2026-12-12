@@ -1103,7 +1103,7 @@ class ResumeLifecycleTests(unittest.TestCase):
                 "features_list": self.features,
                 "n_samples_train": 10,
                 "n_samples_test": 2,
-                "per_class_f1_scores": "[{}, {}, {}]",
+                "per_class_f1_scores": [{"class_label": str(label), "f1_score": 1.0} for label in range(3)],
                 "hyperparameters": stacking.serialize_effective_estimator_parameters(model),
             }
             self.assertIs(select_result({(name,): row}, (name,), task), row)

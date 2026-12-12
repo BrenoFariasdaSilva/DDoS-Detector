@@ -380,3 +380,22 @@ def test_registered_unfinished_execution_blocks_conversion(cache, tmp_path):
         migration.migrate_dataset(str(dataset), config, mode='apply', runtime=runtime)
     registry.lock.assert_called_once_with('admission', blocking=False)
     assert path.read_bytes() == original
+
+
+def test_plain_mapping_applies_the_same_cv_and_class_scope_checks(cache):
+    dataset, config, runtime, path = cache
+    write(path, [dict(row(), dataset=str(dataset))])
+    loaded = canonical_cache.reconcile(str(dataset), config, runtime)
+    key, saved = next(iter(loaded.items()))
+    task = {
+        'classifier_name': 'KNN',
+        'dataset': str(dataset),
+        'experiment_run': 1,
+        'expected_n_features': 2,
+        'expected_feature_names': ['a', 'b'],
+    }
+    assert select_result(dict(loaded), key[:8], task) is saved
+    incompatible_cv = dict(saved, cv_method='LeaveOneOut')
+    assert select_result({key: incompatible_cv}, key[:8], task) is None
+    incompatible_classes = dict(saved, per_class_f1_scores='[{"class_label":"X","f1_score":0.8}]')
+    assert select_result({key: incompatible_classes}, key[:8], task) is None

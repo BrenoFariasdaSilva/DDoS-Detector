@@ -236,7 +236,7 @@ def select_result(cache, key, task, *, sequence=False):
         if conflicts and (identity[:8], result_variant(row)[:-1]) in conflicts:
             continue
         context = getattr(cache, "context_config", None)
-        if context is not None and methodology_status(row, key, task, context) != "compatible":
+        if methodology_status(row, key, task, context) != "compatible":
             continue
         seed = row.get("experiment_seed")
         expected_seed = task.get("experiment_seed")
