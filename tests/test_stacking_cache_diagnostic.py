@@ -614,7 +614,11 @@ class CacheDiagnosticTests(ReadOnlyDiagnosticTestCase):
         config = stacking.build_experiment_run_config(self.config, 1)
         source = canonical_cache.cache_path(self.dataset, config, stacking)
         cache_root = dataset / source.parent.relative_to(self.root.resolve())
-        relocated = cache_root / "CACHE-Datasets_CICDDoS2019_01_12-Stacking_Classifiers_Results_Run_1.csv"
+        prefix = config["stacking"]["cache_prefix"].rstrip("_-")
+        identity = stacking.build_filename_safe_dataset_identity(partition)
+        relocated = cache_root / stacking.build_experiment_run_filename(
+            f"{prefix}-{identity}-Stacking_Classifiers_Results.csv", 1
+        )
         frame = pd.read_csv(source)
         frame["dataset"] = partition + "/"
         (cache_root / source.name).unlink()
