@@ -5,6 +5,7 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any, cast
+from utils.stacking.cache_schema import OPTIONAL_COLUMNS, present_columns, validate_hpo_sources
 
 
 def resolve_boolean_value(value, default, *, pd):
@@ -557,6 +558,9 @@ def normalize_cache_dataframe(
     # Preserve first duplicate column before canonical ordering.
     normalized_df = normalized_df.loc[:, ~normalized_df.columns.duplicated()]
     cache_columns = get_cache_results_csv_columns(config)  # Resolve canonical cache column order.
+    cache_columns = present_columns(cache_columns, normalized_df.columns)
+    if 'hpo_parameter_sources' in normalized_df:
+        validate_hpo_sources(normalized_df['hpo_parameter_sources'])
     methods_cfg = config.get("stacking", {}).get("methods", {})  # Read active stacking method toggles.
     # Resolve default FS flag for current execution context.
     feature_selection_default = bool(methods_cfg.get("feature_selection", True))
@@ -841,7 +845,9 @@ def validate_cache_result_payload(
     )
     cache_columns = get_cache_results_csv_columns(config)  # Resolve the canonical temporary cache column order.
     # Locate missing canonical cache columns.
-    missing_columns = [column for column in cache_columns if column not in row_df.columns]
+    missing_columns = [
+        column for column in cache_columns if column not in row_df.columns and column not in OPTIONAL_COLUMNS
+    ]
     if missing_columns:  # Reject rows that cannot satisfy the configured cache schema.
         # Raise with precise missing column names.
         raise ValueError(f"Cache result row missing required columns: {missing_columns}")

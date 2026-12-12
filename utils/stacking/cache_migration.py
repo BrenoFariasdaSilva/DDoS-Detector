@@ -18,6 +18,7 @@ import time
 import pandas as pd
 
 from utils.stacking import canonical_cache
+from utils.stacking.cache_schema import validate_columns, validate_hpo_sources
 from utils.stacking.cache_identity import (
     ResumeCache,
     result_variant,
@@ -383,19 +384,12 @@ def _plan_run(reference, config, runtime):
         before = _file_info(path)
         if before.get("schema_error"):
             raise ValueError(before["schema_error"])
-        supported = set(runtime.get_cache_results_csv_columns(config)) | {
-            "precision",
-            "recall",
-            "f1_score",
-            "top_features",
-            "seed",
-            "random_state",
-            "experiment_seed",
-            "evaluation_seed",
-        }
-        unsupported = set(before["columns"]) - supported
-        if unsupported and before["rows"] and {"feature_set", "model_name"}.issubset(before["columns"]):
-            raise ValueError(f"Unsupported cache columns in {path}: {sorted(unsupported)}")
+        if before['rows'] and {'feature_set', 'model_name'}.issubset(before['columns']):
+            validate_columns(before['columns'], runtime.get_cache_results_csv_columns(config), path)
+        if 'hpo_parameter_sources' in before['columns']:
+            validate_hpo_sources(
+                pd.read_csv(path, usecols=['hpo_parameter_sources'], keep_default_na=False)['hpo_parameter_sources']
+            )
         if kind == "canonical":
             info["primary_records"] = before["rows"]
         elif kind == "canonical_backup":

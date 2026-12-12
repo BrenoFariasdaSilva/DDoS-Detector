@@ -17,6 +17,8 @@ from unittest import mock  # Provide deterministic failure injection.
 import numpy as np  # Provide compact evaluation-flow fixtures.
 import pandas as pd  # Provide legacy cache fixtures and serialization failure injection.
 
+from utils.stacking.cache_identity import UnsupportedCacheSchemaError
+
 import stacking  # Exercise the real production cache persistence and recovery paths.
 
 
@@ -612,6 +614,69 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
             {entry["model_name"] for entry in primary_cache.values()}, {f"Model {index}" for index in range(6)}
         )  # Verify every concurrent identity survived.
         self.assertEqual(self.temporary_artifacts(), [])  # Verify concurrent transaction cleanup.
+
+    def hpo_snapshot(self):
+        return {
+            path: (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in (Path(self.cache_path), Path(self.backup_path))
+        }
+
+    def test_legacy_load_does_not_upgrade_for_runtime_context(self):
+        result = make_cache_result(0)
+        frame = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([result])), {})
+        self.assertEqual(len(frame.columns), 41)
+        for path in (self.cache_path, self.backup_path):
+            frame.to_csv(path, index=False)
+        config = {'stacking': {'hpo_sources_by_feature': {'Full Features': {'KNN': {'source': 'dataset'}}}}}
+        self.assertTrue(stacking.cache_file_schema_is_current(self.cache_path, config))
+        before = self.hpo_snapshot()
+        for _ in range(2):
+            self.assertEqual(len(stacking.load_cache_results('dataset.csv', config)), 1)
+            self.assertEqual(before, self.hpo_snapshot())
+
+    def test_new_provenance_result_and_later_cold_write_preserve_sources(self):
+        first = make_cache_result(0)
+        frame = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([first])), {})
+        for path in (self.cache_path, self.backup_path):
+            frame.to_csv(path, index=False)
+        sources = ' {"Model 1": {"source": "dataset", "path": "historical-hpo.csv"}} '
+        second = make_cache_result(1)
+        second['hpo_parameter_sources'] = sources
+        warm = {'stacking': {'hpo_sources_by_feature': {'Feature Set 1': {'Model 1': {'source': 'dataset'}}}}}
+        stacking.save_cache_result_entry('dataset.csv', second, warm)
+        self.assertTrue(stacking.cache_file_schema_is_current(self.cache_path, {}))
+        self.assertEqual(len(pd.read_csv(self.cache_path).columns), 42)
+        stacking.save_cache_result_entry('dataset.csv', make_cache_result(2), {})
+        for _ in range(2):
+            before = self.hpo_snapshot()
+            restored = stacking.load_cache_results('dataset.csv', {})
+            self.assertEqual(len(restored), 3)
+            self.assertEqual(
+                {entry['model_name']: entry.get('hpo_parameter_sources') for entry in restored.values()},
+                {'Model 0': '', 'Model 1': sources, 'Model 2': ''},
+            )
+            self.assertEqual(before, self.hpo_snapshot())
+        self.assertEqual(Path(self.cache_path).read_bytes(), Path(self.backup_path).read_bytes())
+
+    def test_invalid_primary_schema_cannot_be_overwritten_by_valid_backup(self):
+        result = make_cache_result(0)
+        valid = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([result])), {})
+        for column, value, message in (
+            ('unrecognized_metadata', 'foreign value', 'Unsupported cache columns'),
+            ('hpo_parameter_sources', '{broken', 'Malformed hpo_parameter_sources'),
+            (' hpo_parameter_sources ', 'NA', 'Malformed hpo_parameter_sources'),
+        ):
+            with self.subTest(column=column):
+                invalid = valid.assign(**{column: value})
+                invalid.to_csv(self.cache_path, index=False)
+                valid.to_csv(self.backup_path, index=False)
+                before = self.hpo_snapshot()
+                with self.assertRaisesRegex(UnsupportedCacheSchemaError, message):
+                    stacking.load_cache_results('dataset.csv', {})
+                self.assertEqual(before, self.hpo_snapshot())
+                with self.assertRaisesRegex(UnsupportedCacheSchemaError, message):
+                    stacking.save_cache_result_entry('dataset.csv', make_cache_result(1), {})
+                self.assertEqual(before, self.hpo_snapshot())
 
 
 class ResumeLifecycleTests(unittest.TestCase):

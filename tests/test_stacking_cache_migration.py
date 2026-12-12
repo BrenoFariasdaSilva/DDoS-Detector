@@ -1,11 +1,13 @@
 """Versioned migration uses the production codec and atomic publisher without training."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from unittest import mock
 import copy
+import io
 import json
 import subprocess
 import sys
@@ -15,7 +17,7 @@ import unittest
 import pandas as pd
 
 from utils.stacking.cache_runtime import CacheRuntime, default_config
-from utils.stacking import cache_migration as migration, canonical_cache
+from utils.stacking import cache_migration as migration, cache_migration_cli, canonical_cache
 from utils.stacking.cache_identity import select_result, measurement_values
 
 
@@ -95,6 +97,25 @@ class CacheMigrationTests(unittest.TestCase):
             "synthetic": [{"name": "synthetic.csv", "sha256": sha256(synthetic.encode()).hexdigest()}],
         }
         return config
+
+    def test_hpo_provenance_survives_cold_start(self):
+        self.write([row()])
+        self.apply()
+        path = self.path()
+        self.assertEqual(len(pd.read_csv(path).columns), 41)
+        warm = copy.deepcopy(self.config)
+        warm['stacking']['hpo_sources_by_feature'] = {'Full Features': {'KNN': 'dataset'}}
+        frame, _ = self.runtime.read_validated_cache_file(str(path), config=warm)
+        sources = ' {"KNN": {"source": "dataset", "path": "hpo.csv"}} '
+        frame['hpo_parameter_sources'] = sources
+        frame = self.runtime.prepare_cache_dataframe(frame, config=warm)
+        self.runtime.persist_cache_dataframe_atomically(str(path), frame, None, None, config=warm)
+        self.assertEqual(len(pd.read_csv(path).columns), 42)
+        cold = default_config()
+        report = migration.migrate_dataset(str(self.dataset), cold, mode='apply', runtime=CacheRuntime(cold))
+        self.assertFalse(report['summary']['migration_required'])
+        restored, _ = CacheRuntime(cold).read_validated_cache_file(str(path), config=cold)
+        self.assertEqual(restored['hpo_parameter_sources'].tolist(), [sources])
 
     def test_preview_apply_verify_and_idempotency_all_runs(self):
         for run in range(1, 6):
@@ -653,3 +674,228 @@ assert metadata(migrated)['status'] == 'migrated'
                     canonical_cache.acceptance(migrated, self.observed_config(original="changed")),
                     "incompatible_scientific_identity",
                 )
+
+
+SOURCE = ' { "KNN" : {"selection": "dataset", "source_artifact": "fixture.csv"} } '
+
+
+class CacheHpoSchemaTests(unittest.TestCase):
+    """Use bounded invented records; never read historical production artifacts."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="stacking-hpo-schema-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.config = default_config()
+        self.runtime = CacheRuntime(self.config)
+
+    def path(self, run=1):
+        return Path(self.runtime.get_cache_file_path(str(self.root), config=self.config, experiment_run=run))
+
+    def snapshot(self):
+        return {
+            str(path.relative_to(self.root)): (path.read_bytes(), path.stat().st_mtime_ns)
+            for path in self.root.rglob("*")
+            if path.is_file()
+        }
+
+    def initialize(self, counts=(1,)):
+        """Build schema-v2 fixtures through the existing migration implementation."""
+        ordinal = 0
+        for run, count in enumerate(counts, 1):
+            records = []
+            for index in range(count):
+                mode = "original_training_augmented_training" if index % 2 else "original_only"
+                record = row(run, mode=mode)
+                record["n_samples_train"] = 1000 if mode == "original_only" else 1250
+                record["n_samples_test"] = 26
+                classes = [f"Class{label:02d}" for label in range(13)]
+                record["attack_types_combined"] = json.dumps(classes)
+                record["per_class_f1_scores"] = json.dumps(
+                    [{"class_label": label, "f1_score": 0.5 + index / 100} for index, label in enumerate(classes)]
+                )
+                record["dataset"] = str(self.root) + "/"
+                record["experiment_id"] = f"invented-{run}-{index}"
+                record["hyperparameters"] = json.dumps({"n_neighbors": ordinal + 1})
+                optimized = ordinal < 146
+                record["hyperparameters_enabled"] = optimized
+                record["hyperparameter_mode"] = "Optimized Hyperparameters" if optimized else "Default Hyperparameters"
+                records.append(record)
+                ordinal += 1
+            path = self.path(run)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(records).to_csv(path, index=False)
+        migration.migrate_dataset(str(self.root), self.config, mode="apply", runtime=self.runtime)
+        for run in range(1, len(counts) + 1):
+            self.assertEqual(len(pd.read_csv(self.path(run)).columns), 41)
+            self.assertEqual(self.path(run).read_bytes(), Path(str(self.path(run)) + ".bak").read_bytes())
+
+    def add_sources(self, value=SOURCE):
+        """Reproduce the warm-context normalization and durable publication path."""
+        warm = copy.deepcopy(self.config)
+        warm["stacking"]["hpo_sources_by_feature"] = {"Full Features": {"KNN": {"selection": "dataset"}}}
+        runtime = CacheRuntime(warm)
+        frame, _ = runtime.read_validated_cache_file(str(self.path()), config=warm, expected_experiment_run=1)
+        frame["hpo_parameter_sources"] = value
+        with runtime.cache_file_lock(str(self.path())):
+            runtime.persist_cache_dataframe_atomically(str(self.path()), frame, None, None, config=warm)
+        self.assertEqual(len(pd.read_csv(self.path()).columns), 42)
+
+    def test_warm_publication_then_repeated_cold_start_preserves_mixed_470_records(self):
+        self.initialize((164, 95, 99, 99, 13))
+        self.add_sources()
+        expected = {}
+        for run in range(1, 6):
+            frame = pd.read_csv(self.path(run), float_precision="round_trip")
+            expected[run] = frame.to_dict("records")
+        stable = self.snapshot()
+        for _ in range(2):
+            cold = default_config()
+            runtime = CacheRuntime(cold)
+            with redirect_stdout(io.StringIO()):
+                report = cache_migration_cli.ensure_startup_migration(str(self.root), cold, runtime)
+            assert report is not None
+            self.assertEqual(report["summary"]["primary_records"], 470)
+            self.assertFalse(report["summary"]["migration_required"])
+            for mode in ("preview", "verify", "apply"):
+                report = migration.migrate_dataset(str(self.root), cold, mode=mode, runtime=runtime)
+                self.assertEqual(report["summary"]["primary_records"], 470)
+                self.assertEqual(sum(run["unique_records"] for run in report["runs"]), 470)
+                self.assertEqual(report["summary"]["files_modified"], 0)
+                self.assertTrue(report["summary"]["metrics_preserved"])
+            optimized = 0
+            for run, count in enumerate((164, 95, 99, 99, 13), 1):
+                run_config = migration.run_config(cold, run)
+                frame, recovered = runtime.read_validated_cache_file(
+                    str(self.path(run)), config=run_config, expected_experiment_run=run
+                )
+                self.assertEqual(len(frame), count)
+                self.assertEqual(len(recovered), count)
+                self.assertEqual(len(frame.columns), 42 if run == 1 else 41)
+                observed = frame.to_dict("records")
+                self.assertEqual(
+                    [measurement_values(record) for record in observed],
+                    [measurement_values(record) for record in expected[run]],
+                )
+                self.assertEqual(
+                    [record["hyperparameters"] for record in observed],
+                    [record["hyperparameters"] for record in expected[run]],
+                )
+                optimized += int(frame.hyperparameters_enabled.sum())
+                self.assertEqual(
+                    {json.loads(record["cache_provenance"])["scope"]["seed"] for record in observed}, {41 + run}
+                )
+                if run == 1:
+                    self.assertEqual(frame.hpo_parameter_sources.tolist(), [SOURCE] * count)
+                    self.assertEqual(
+                        [record["hpo_parameter_sources"] for record in recovered.values()], [SOURCE] * count
+                    )
+            self.assertEqual(optimized, 146)
+            self.assertEqual(stable, self.snapshot())
+
+    def test_empty_optional_column_survives_cold_migration_and_load(self):
+        self.initialize()
+        self.add_sources("")
+        stable = self.snapshot()
+        cold = default_config()
+        runtime = CacheRuntime(cold)
+        report = migration.migrate_dataset(str(self.root), cold, mode="apply", runtime=runtime)
+        self.assertFalse(report["summary"]["migration_required"])
+        frame, recovered = runtime.read_validated_cache_file(str(self.path()), config=cold, expected_experiment_run=1)
+        self.assertIn("hpo_parameter_sources", frame)
+        self.assertEqual(frame.hpo_parameter_sources.tolist(), [""])
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(stable, self.snapshot())
+
+    def test_legacy_schema_remains_current_even_with_runtime_hpo_context(self):
+        self.initialize()
+        stable = self.snapshot()
+        for context in ("hpo_context", "hpo_legacy_context", "hpo_sources_by_feature"):
+            warm = copy.deepcopy(self.config)
+            warm["stacking"][context] = {"fixture": "present"}
+            report = migration.migrate_dataset(str(self.root), warm, mode="apply", runtime=CacheRuntime(warm))
+            self.assertFalse(report["summary"]["migration_required"])
+            self.assertEqual(stable, self.snapshot())
+
+    def test_unknown_column_is_rejected_without_publication(self):
+        self.initialize()
+        for path in (self.path(), Path(str(self.path()) + ".bak")):
+            frame = pd.read_csv(path)
+            frame["unrecognized_scientific_field"] = "must not disappear"
+            frame.to_csv(path, index=False)
+        stable = self.snapshot()
+        with self.assertRaisesRegex(ValueError, "Unsupported cache columns.*unrecognized_scientific_field"):
+            migration.migrate_dataset(str(self.root), self.config, mode="apply", runtime=self.runtime)
+        self.assertEqual(stable, self.snapshot())
+
+    def test_malformed_populated_provenance_is_rejected_without_publication(self):
+        self.initialize()
+        for payload in ("{not-json}", "[]", '{"KNN": 3}', "NA", "null", "NaN"):
+            with self.subTest(payload=payload):
+                for path in (self.path(), Path(str(self.path()) + ".bak")):
+                    frame = pd.read_csv(path)
+                    frame["hpo_parameter_sources"] = payload
+                    frame.to_csv(path, index=False)
+                stable = self.snapshot()
+                with self.assertRaises(ValueError):
+                    migration.migrate_dataset(str(self.root), self.config, mode="apply", runtime=self.runtime)
+                self.assertEqual(stable, self.snapshot())
+
+    def test_backup_provenance_enriches_matching_primary_without_fabrication(self):
+        self.initialize()
+        legacy = self.path().read_bytes()
+        self.add_sources()
+        self.path().write_bytes(legacy)
+        report = migration.migrate_dataset(str(self.root), self.config, mode="apply", runtime=self.runtime)
+        self.assertTrue(report["summary"]["metrics_preserved"])
+        frame, recovered = self.runtime.read_validated_cache_file(str(self.path()), config=self.config)
+        self.assertEqual(frame.hpo_parameter_sources.tolist(), [SOURCE])
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(self.path().read_bytes(), Path(str(self.path()) + ".bak").read_bytes())
+
+    def test_conflicting_primary_backup_provenance_refuses_publication(self):
+        self.initialize()
+        self.add_sources()
+        backup = Path(str(self.path()) + ".bak")
+        frame = pd.read_csv(backup)
+        frame["hpo_parameter_sources"] = '{"KNN": {"selection": "different-source"}}'
+        frame.to_csv(backup, index=False)
+        stable = self.snapshot()
+        with self.assertRaisesRegex(ValueError, "Conflicting hpo_parameter_sources"):
+            migration.migrate_dataset(str(self.root), self.config, mode="apply", runtime=self.runtime)
+        self.assertEqual(stable, self.snapshot())
+
+    def test_interrupted_extended_publication_recovers_on_fresh_cold_restart(self):
+        self.initialize()
+        old_backup = Path(str(self.path()) + ".bak").read_bytes()
+        frame, _ = self.runtime.read_validated_cache_file(str(self.path()), config=self.config)
+        frame["hpo_parameter_sources"] = SOURCE
+        replace = self.runtime.replace_cache_file_atomically
+        destinations = []
+
+        def interrupted(temporary, destination):
+            destinations.append(destination)
+            if len(destinations) == 2:
+                raise OSError("injected backup interruption")
+            return replace(temporary, destination)
+
+        with mock.patch.object(self.runtime, "replace_cache_file_atomically", side_effect=interrupted):
+            with self.runtime.cache_file_lock(str(self.path())):
+                with self.assertRaisesRegex(OSError, "injected backup interruption"):
+                    self.runtime.persist_cache_dataframe_atomically(
+                        str(self.path()), frame, None, None, config=self.config
+                    )
+        self.assertEqual(Path(str(self.path()) + ".bak").read_bytes(), old_backup)
+        self.assertEqual(len(pd.read_csv(self.path()).columns), 42)
+        self.assertEqual(list(self.path().parent.glob("*.tmp")), [])
+        cold = default_config()
+        with redirect_stdout(io.StringIO()):
+            cache_migration_cli.ensure_startup_migration(str(self.root), cold, CacheRuntime(cold))
+        self.assertEqual(self.path().read_bytes(), Path(str(self.path()) + ".bak").read_bytes())
+        recovered = pd.read_csv(self.path())
+        self.assertEqual(len(recovered), 1)
+        self.assertEqual(recovered.hpo_parameter_sources.tolist(), [SOURCE])
+        stable = self.snapshot()
+        with redirect_stdout(io.StringIO()):
+            cache_migration_cli.ensure_startup_migration(str(self.root), default_config(), CacheRuntime())
+        self.assertEqual(stable, self.snapshot())

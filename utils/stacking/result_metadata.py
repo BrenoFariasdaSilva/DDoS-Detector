@@ -9,6 +9,7 @@ from typing import Any
 from typing import List
 from typing import Optional
 from utils.stacking import result_serialization
+from utils.stacking.cache_schema import present_columns
 import datetime
 import json
 import math
@@ -61,11 +62,7 @@ def get_cache_results_csv_columns(
         if isinstance(configured_columns, list) and configured_columns
         else list(get_default_stacking_config()["cache_results_csv_columns"])
     )
-    if (
-        config.get("stacking", {}).get("hpo_context")
-        or config.get("stacking", {}).get("hpo_legacy_context")
-        or config.get("stacking", {}).get("hpo_sources_by_feature")
-    ) and "hpo_parameter_sources" not in columns:
+    if "hpo_parameter_sources" not in columns:
         columns.append("hpo_parameter_sources")
     if "cache_provenance" not in columns:
         columns.append("cache_provenance")
@@ -93,6 +90,8 @@ def result_file_schema_is_current(
             return False  # Require persisted canonical names only.
         if allow_additional_columns:  # Preserve legitimate final-result extension columns after configured fields.
             return columns[: len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
+        if 'cache_schema_version' in expected_columns:
+            expected_columns = present_columns(expected_columns, columns)
         return columns == expected_columns  # Require exact cache schema ordering.
     except Exception:  # Let normal validation report unreadable or malformed files.
         _exit_if_coordinator_memory_exhaustion()

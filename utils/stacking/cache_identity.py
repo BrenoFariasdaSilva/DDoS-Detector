@@ -125,6 +125,13 @@ def merge_measurements(target, other):
             target[field] = other[field]
             if other.get("_cache_origin"):
                 target["_cache_origin"] = other["_cache_origin"]
+    left_source, right_source = target.get('hpo_parameter_sources'), other.get('hpo_parameter_sources')
+    left_known = isinstance(left_source, str) and bool(left_source)
+    right_known = isinstance(right_source, str) and bool(right_source)
+    if left_known and right_known and json.loads(left_source) != json.loads(right_source):
+        raise ValueError('Conflicting hpo_parameter_sources for equivalent cache results')
+    if not left_known and right_known:
+        target['hpo_parameter_sources'] = right_source
     return True
 
 
@@ -654,6 +661,8 @@ def prepare_cache_dataframe(
         df, config=config, expected_experiment_run=expected_experiment_run, source_path=source_path
     )  # Normalize current and legacy cache schemas.
     deduped_df = deduplicate_cache_dataframe(normalized_df)  # Remove duplicate rows by resume identity.
-    ordered_df = deduped_df[get_cache_results_csv_columns(config)]  # Enforce canonical cache column order.
+    from utils.stacking.cache_schema import present_columns
+
+    ordered_df = deduped_df[present_columns(get_cache_results_csv_columns(config), deduped_df.columns)]
 
     return ordered_df  # Return prepared cache rows.
