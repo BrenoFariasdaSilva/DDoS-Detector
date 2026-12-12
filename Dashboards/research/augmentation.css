@@ -1,0 +1,76 @@
+.comparison {
+    --ink: var(--ddos-text);
+    --muted: var(--ddos-muted);
+    --paper: var(--ddos-surface);
+    --line: var(--ddos-border);
+    font: 13px Inter, ui-sans-serif, system-ui, sans-serif;
+    color: var(--ink);
+    color-scheme: var(--ddos-color-scheme);
+    min-width: 0;
+}
+* { box-sizing: border-box }
+h1 { font-size: 25px; letter-spacing: -.6px; margin: 0 0 8px }
+p { color: var(--muted); margin: 0 0 20px; font-size: 14px; line-height: 1.6 }
+.top, .cards, .controls, .legend, .choice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
+.top { justify-content: space-between; align-items: flex-start }
+.tag { background: var(--ddos-tint); padding: 8px 12px; border-radius: 10px; font-weight: 700; font-size: 12px }
+.cards { gap: 12px; margin-bottom: 18px }
+.card, .wrapper, .panel {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    box-shadow: 0 3px 12px #17243a07;
+}
+.card { padding: 15px 18px; min-width: 175px }
+.card span { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .65px }
+.card strong { font-size: 25px; display: block; margin-top: 3px }
+.legend { gap: 15px; font-size: 12px; color: var(--muted); margin: 16px 0 }
+.legend span { padding: 5px 9px; border-radius: 5px; font-weight: 700 }
+.legend span:last-child { padding: 0; font-weight: 400 }
+.controls, .wrapper { margin-bottom: 12px }
+input, select, button, summary {
+    padding: 9px 11px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font: inherit;
+    color: var(--ink);
+    max-width: 100%;
+}
+input[type=search] { width: 260px }
+button, summary, select, label { cursor: pointer }
+button { background: #153867; color: white; border-color: #153867 }
+button:hover, th button:hover { background: #285578 }
+button:disabled { opacity: .55; cursor: default }
+:focus-visible { outline: 3px solid var(--ddos-accent); outline-offset: -3px }
+.count { margin-left: auto; font-size: 12px; color: var(--muted) }
+.panel { position: absolute; z-index: 5; padding: 12px; max-height: 45vh; overflow: auto; box-shadow: 0 6px 24px #102a4533 }
+.panel label { display: flex; gap: 7px; padding: 6px 0; align-items: center; flex: 1 }
+.choice button { padding: 4px 10px }
+.wrapper { overflow: auto; max-height: 75vh }
+table { border-spacing: 0; width: 100%; white-space: nowrap; font-size: 12px }
+th { position: sticky; top: 0; z-index: 2; background: #244f76; color: white; height: 40px; padding: 0 }
+thead tr + tr th { top: 40px; background: #173656; border-bottom: 2px solid #0e2441 }
+th button { width: 100%; font-weight: 700; padding: 12px 9px; background: transparent; border: 0; border-radius: 0 }
+th button:focus-visible { outline-color: #ffda76 }
+th[aria-sort=none] span { color: #bad1e4 }
+th:not([aria-sort=none]) span { color: #ffda76 }
+td { padding: 10px 11px; border-bottom: 1px solid light-dark(#eaf0f7,var(--line)); background: var(--paper) }
+tr:nth-child(even) td:not(.num,.missing) { background: light-dark(#f8fafc,var(--ddos-surface-alt)) }
+tbody tr:hover td { outline: 1px solid var(--line); outline-offset: -1px }
+.num { font-variant-numeric: tabular-nums; text-align: right }
+.baseline { font-weight: 750; background: light-dark(#eff4fa,#1d3853) }
+.up { background: light-dark(#daf6e6,#123e34); color: light-dark(#11683c,#88efb8); font-weight: 750 }
+.down { background: light-dark(#ffe5e3,#502830); color: light-dark(#a52a2a,#ffb6af); font-weight: 750 }
+.same, .context { background: light-dark(#e9f0f9,#22374d); color: var(--muted); font-weight: 650 }
+.missing { text-align: center; color: light-dark(#77879d,#98abc1); background: light-dark(#f6f8fb,#111f2e) }
+@media (min-width: 900px) {
+    td:first-child, thead tr + tr th:first-child { position: sticky; left: 0; z-index: 1 }
+    thead tr + tr th:first-child { z-index: 3 }
+}
+@media (max-width: 700px) {
+    .top { margin-bottom: 10px }
+    .card { min-width: 125px; flex: 1; padding: 10px }
+    .card strong { font-size: 19px }
+    .panel { left: 0; right: 0 }
+}

@@ -23,6 +23,7 @@ from Dashboards.theme import theme_css
 from Dashboards.sections import artifact_section
 from Dashboards.table_view import interactive_table
 from Dashboards.research.workspace import research_workspace
+from Dashboards.research.augmentation_page import augmentation_page
 from Dashboards.research.methodology_page import methodology_page
 from Dashboards.views import (
     artifact_view,
@@ -83,6 +84,7 @@ def main() -> None:
         *[profile.title for profile in PROFILES.values()],
         "Research Workspace",
         "Methodology Comparison",
+        "Data Augmentation Comparison",
         "Data Explorer",
         "Data Sources",
         "Metric Definitions",
@@ -116,7 +118,7 @@ def main() -> None:
             '<p>Explore experiment results, compare models, and inspect feature selection, '
             'optimization, and synthetic-data analyses.</p></div>'
         )
-    else:
+    elif st.session_state.get(PAGE_KEY) != "Data Augmentation Comparison":
         st.title("DDoS-Detector — Experiment Analytics")
         st.caption("Read-only scientific experiment results")
     page = st.sidebar.selectbox("Dashboard", pages, key=PAGE_KEY, on_change=mark_workspace_changed)
@@ -130,6 +132,10 @@ def main() -> None:
 
     if page == "Research Workspace":
         research_workspace(root, selected)
+        return
+
+    if page == "Data Augmentation Comparison":
+        augmentation_page(root, selected, dataset)
         return
 
     if page == "Methodology Comparison":
