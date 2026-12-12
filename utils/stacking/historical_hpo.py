@@ -1,11 +1,11 @@
 """Recover completed optimized variants without making them future HPO sources."""
 
 from utils.stacking import canonical_cache
-from utils.stacking.cache_identity import ResumeCache, scientific_parameters
+from utils.stacking.cache_identity import ResumeCache, apply_augmented_split_evidence, scientific_parameters
 from utils.stacking.grid_planning import select_configured_grid
 
 
-def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, config, runtime):
+def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, config, runtime, *, split_evidence=None):
     """Apply the production rules and matcher using each completed row's parameters.
 
     Feature/population descriptors come from the current inputs. Only effective
@@ -36,6 +36,7 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
         config.get('execution', {}).get('execution_mode', 'combined_files'),
         runtime.get_current_experiment_run(config),
     )
+    apply_augmented_split_evidence(tasks, split_evidence)
     by_key = {}
     for task in tasks:
         key = runtime.build_resume_cache_key(

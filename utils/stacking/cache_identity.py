@@ -217,6 +217,28 @@ def parameters_match(task, row):
     return json.dumps(expected, sort_keys=True) == json.dumps(actual, sort_keys=True)
 
 
+def augmented_training_count_matches(task, training_count):
+    """Check training size against every original split consistent with the available evidence."""
+    original = task.get("original_train_count")
+    bounds = task.get("original_train_bounds")
+    if bounds is None and original is None:
+        return True
+    lower, upper = bounds if bounds is not None else (original, original)
+    return training_count is not None and upper < training_count <= lower + round(lower * task["augmentation_ratio"])
+
+
+def apply_augmented_split_evidence(tasks, evidence):
+    """Use recorded test size and original training bounds without guessing a total row count."""
+    if evidence is None:
+        return
+    test_count, bounds = evidence
+    for task in tasks:
+        task["expected_n_samples_test"] = test_count
+        task["expected_n_samples_train"] = None
+        if task["augmentation_ratio"] is not None:
+            task["original_train_bounds"] = bounds
+
+
 def select_result(cache, key, task, *, sequence=False):
     """Resolve a precise candidate without dropping another variant from the cache."""
     if not cache:
@@ -263,13 +285,8 @@ def select_result(cache, key, task, *, sequence=False):
             for field in ("n_samples_train", "n_samples_test")
         ):
             continue
-        if task.get("original_train_count") is not None and not sequence:
-            original = task["original_train_count"]
-            training_count = row.get("n_samples_train")
-            if training_count is None or not original < training_count <= original + round(
-                original * task["augmentation_ratio"]
-            ):
-                continue
+        if not sequence and not augmented_training_count_matches(task, row.get("n_samples_train")):
+            continue
         return row
     return None
 
@@ -309,21 +326,19 @@ def validated_rows(frame, run, runtime, source):
                         raise ValueError(field)
             flags = {}
             for field in ("hyperparameters_enabled", "feature_selection_enabled", "data_augmentation_enabled"):
-                if pd.notna(row[field]):
-                    flag = runtime.resolve_boolean_value(row[field], None)
-                    if flag is None or (isinstance(row[field], (int, float)) and row[field] not in (0, 1)):
-                        raise ValueError(field)
-                    flags[field] = flag
-            if pd.notna(row["hyperparameter_mode"]):
-                enabled = runtime.resolve_boolean_value(row["hyperparameter_mode"], None)
-                if enabled is None or flags.get("hyperparameters_enabled", enabled) != enabled:
-                    raise ValueError("hyperparameter_mode")
-            elif "hyperparameters_enabled" not in flags:
-                raise ValueError("missing hyperparameter configuration")
+                raw_flag = str(row[field]).casefold()
+                if raw_flag not in ("true", "false", "1", "0"):
+                    raise ValueError(field)
+                flags[field] = raw_flag in ("true", "1")
+            mode = row["hyperparameter_mode"]
+            if mode not in ("Default Hyperparameters", "Optimized Hyperparameters") or (
+                flags["hyperparameters_enabled"] != (mode == "Optimized Hyperparameters")
+            ):
+                raise ValueError("hyperparameter_mode")
             augmented = row["experiment_mode"] != "original_only"
-            if flags.get("data_augmentation_enabled", augmented) != augmented:
+            if flags["data_augmentation_enabled"] != augmented:
                 raise ValueError("inconsistent augmentation flag")
-            if row["feature_set"] == "Full Features" and flags.get("feature_selection_enabled") is True:
+            if row["feature_set"] == "Full Features" and flags["feature_selection_enabled"]:
                 raise ValueError("inconsistent feature selection")
             if augmented:
                 if not math.isfinite(float(row["augmentation_ratio"])) or float(row["augmentation_ratio"]) <= 0:

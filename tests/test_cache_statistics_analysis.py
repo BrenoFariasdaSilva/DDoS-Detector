@@ -266,14 +266,3 @@ def test_pca_fixed_seed_remains_fixed_across_logical_runs():
     for observation, seed in ((first, 42), (second, 43)):
         observation["hyperparameters"] = json.dumps({"random_state": seed, "pca_policy": {"random_state": 42}})
     assert observation_variant(first) == observation_variant(second)
-
-
-def test_same_run_explicit_seed_distinguishes_classifiers_without_random_state():
-    from Dashboards.research.identity import canonical_observations
-    from utils.stacking.statistics_identity import observation_variant
-
-    first = dict(row(), experiment_seed=42, hyperparameters='{"n_neighbors":5}')
-    second = dict(row(), experiment_seed=99, hyperparameters='{"n_neighbors":5}')
-    assert observation_variant(first) != observation_variant(second)
-    assert len(canonical_observations(pd.DataFrame([first, second]))) == 2
-    assert len(analysis.repeated_groups([first, second])) == 2

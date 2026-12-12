@@ -7,7 +7,6 @@ EXPERIMENT_CONFIGURATION_COLUMNS = [  # Preserve non-result columns useful for i
     "experiment_mode",  # Include original versus augmented testing mode.
     "execution_mode",  # Include separate-files versus combined-files mode.
     "data_source",  # Include original or augmented source label.
-    "experiment_seed",  # Preserve the recorded experiment split.
     "dataset",  # Include dataset identity because one Cache_Results directory can contain multiple cache families.
     "attack_types_combined",  # Include combined-files attack scope.
     "augmentation_ratio",  # Include exact augmented-test ratio.

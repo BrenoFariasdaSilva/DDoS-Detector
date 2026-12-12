@@ -104,6 +104,9 @@ def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
             experiment_run=run,
             cache_schema_version=CACHE_SCHEMA_VERSION,
             hyperparameters_enabled=False,
+            hyperparameter_mode="Default Hyperparameters",
+            feature_selection_enabled=False,
+            data_augmentation_enabled=False,
             weighted_precision=0.8,
             weighted_recall=0.8,
             fpr=0.1,
@@ -131,6 +134,7 @@ def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
         augmented = dict(
             base,
             data_source='TrainingAugmented@50%_CombinedFiles',
+            data_augmentation_enabled=True,
             experiment_mode='original_training_augmented_training',
             augmentation_ratio=0.5,
             n_samples_train=60,

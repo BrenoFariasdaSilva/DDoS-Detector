@@ -1254,7 +1254,11 @@ class ResumeLifecycleTests(unittest.TestCase):
             ("features_list", "bad"),
             ("attack_types_combined", "null"),
             ("hyperparameters_enabled", "??"),
+            ("hyperparameters_enabled", None),
+            ("feature_selection_enabled", None),
+            ("data_augmentation_enabled", None),
             ("data_augmentation_enabled", False),
+            ("hyperparameter_mode", None),
         ):
             with self.subTest(field=field):
                 damaged = frame.assign(**{field: bad})

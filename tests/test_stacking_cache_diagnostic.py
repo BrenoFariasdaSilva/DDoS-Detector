@@ -374,3 +374,26 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.assertEqual(report["totals"]["recovered"], 0)
         self.assertEqual(report["totals"]["incompatible_tasks"], 1)
         self.assertEqual(report["details"][0]["reason"], "effective_estimator_parameters")
+
+    def test_augmented_only_cache_recovers_without_original_results(self):
+        self.source.write_text("a,b,Label\n" + "1,2,A\n2,3,B\n" * 6 + "5,6,A\n", encoding="utf-8")
+        self.config["execution"]["test_data_augmentation"] = True
+        self.config["stacking"]["methods"]["augmentation"] = True
+        self.config["stacking"]["augmentation_ratios"] = [0.5]
+        with mock.patch(
+            'sys.argv', ['stacking.py', '--separate-files', '--test-augmentation', '--skip-combination', '0']
+        ):
+            self.config = stacking.merge_configs(stacking.get_default_config(), self.config, stacking.parse_cli_args())
+        self.save(
+            1,
+            experiment_mode="original_training_augmented_training",
+            data_source="TrainingAugmented@50%",
+            augmentation_ratio=0.5,
+            n_samples_train=15,
+            n_samples_test=3,
+        )
+        report = self.report(1)
+        self.assertEqual(report["totals"]["skipped"], 1)
+        self.assertEqual(report["totals"]["recovered"], 1)
+        self.assertEqual(report["totals"]["unresolved"], 0)
+        self.assertEqual(report["details"][0]["augmentation_ratio"], 0.5)
