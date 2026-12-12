@@ -686,7 +686,7 @@ assert metadata(migrated)['status'] == 'migrated'
                 Path(str(self.path()) + ".bak").unlink(missing_ok=True)
                 self.apply()
                 migrated = next(iter(migration.preview_cache(str(self.dataset), current_config, self.runtime).values()))
-                expected = "verified" if proof["status"] == "verified" else "migrated"
+                expected = proof["status"]
                 self.assertEqual(canonical_cache.acceptance(migrated, current_config), expected)
                 self.assertEqual(
                     canonical_cache.acceptance(migrated, self.observed_config(original="changed")),

@@ -41,6 +41,7 @@ FIELDS = (
     "historical_candidates",
     "verified",
     "migrated",
+    "legacy_trusted",
     "on_disk_recovered",
     "after_migration_recovered",
     "recovered",
@@ -299,7 +300,7 @@ def _mismatch(task, row, config, runtime):
     """Explain available scientific contradictions without replacing the production matcher."""
     reasons = []
     policy = canonical_cache.acceptance(row, config)
-    if policy not in ("verified", "migrated"):
+    if policy not in ("verified", "migrated", "legacy_trusted"):
         reasons.append(policy)
     if policy == "incompatible_scientific_identity":
         proof = canonical_cache.metadata(row)
@@ -540,7 +541,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, observ
         if match is not None:
             matched_identities.add(canonical_cache.base_identity(match))
             status = canonical_cache.acceptance(match, config)
-            summary["verified" if status == "verified" else "migrated"] += 1
+            summary[status] += 1
             summary["recovered"] += 1
             summary["after_migration_recovered"] += 1
             raw_selected = raw_index.get(key, [])
@@ -594,10 +595,10 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, observ
         summary["recovered"] += 1
         summary["after_migration_recovered"] += 1
         status = canonical_cache.acceptance(row, config)
-        summary["verified" if status == "verified" else "migrated"] += 1
+        summary[status] += 1
         if any(
             canonical_cache.base_identity(raw) == canonical_cache.base_identity(row)
-            and canonical_cache.acceptance(raw, config) in ("verified", "migrated")
+            and canonical_cache.acceptance(raw, config) in ("verified", "migrated", "legacy_trusted")
             for raw in on_disk_cache.values()
         ):
             summary["on_disk_recovered"] += 1
@@ -655,8 +656,8 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, observ
     summary["migration_required"] = bool((summary["migration"] or {}).get("migration_required", False))
     summary["metadata_policy"] = (
         "Original-only rows supply consistent legacy schema, class scope and split cardinality; selector artifacts and"
-        " current estimator parameters are checked independently. Missing historical input/PCA proof remains migration"
-        " uncertainty."
+        " current estimator parameters are checked independently. Compatible historical rows without independent"
+        " input proof are legacy_trusted by default; strict mode withholds them."
     )
     return summary, details
 
@@ -684,17 +685,6 @@ def run(config, runtime, *, emit=True):
         for reference, mode in refs:
             reader = _quiet_runtime(runtime)
             paths = _source_paths(reference, mode, config, reader)
-            observed, source_errors, revisions = _observe_inputs(paths, reference, digests, emit=emit)
-            scans.append(
-                {
-                    "dataset": reference,
-                    "mode": mode,
-                    "original": original_identity(observed.get("original", [])),
-                    "synthetic": input_identity(config, None, observed.get("synthetic"), None)["synthetic"],
-                    "bytes": sum(revision[2] for group in revisions.values() for _, revision, _ in group),
-                    "errors": source_errors,
-                }
-            )
             prepared = []
             snapshots = []
             runs = runtime.validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1))
@@ -712,6 +702,24 @@ def run(config, runtime, *, emit=True):
                     cache.artifact_summaries = raw.artifact_summaries
                 prepared.extend(cache.values())
                 snapshots.append((run_config, cache))
+            strict = not config["stacking"].get("trust_legacy_cache", True)
+            verify_existing = any((canonical_cache.metadata(row) or {}).get("status") == "verified" for row in prepared)
+            scan_policy = "strict_scan" if strict else "verified_scan" if verify_existing else "legacy_trust_no_scan"
+            if strict or verify_existing:
+                observed, source_errors, revisions = _observe_inputs(paths, reference, digests, emit=emit)
+            else:
+                observed, source_errors, revisions = {}, {}, {}
+            scans.append(
+                {
+                    "dataset": reference,
+                    "mode": mode,
+                    "policy": scan_policy,
+                    "original": original_identity(observed.get("original", [])),
+                    "synthetic": input_identity(config, None, observed.get("synthetic"), None)["synthetic"],
+                    "bytes": sum(revision[2] for group in revisions.values() for _, revision, _ in group),
+                    "errors": source_errors,
+                }
+            )
             for run_config, cache in snapshots:
                 summary, records = _run(
                     reference, mode, run_config, runtime, prepared, cache, paths, observed, source_errors
@@ -758,7 +766,10 @@ def render(result, format_name="summary"):
         writer.writerows(result["details"])
     else:
         for scan in result.get("input_scans", []):
-            print(f"  Input scan {scan['dataset']} | stable bytes={scan['bytes']}")
+            if scan.get("policy") == "legacy_trust_no_scan":
+                print(f"  Input scan skipped under legacy trust: {scan['dataset']}")
+            else:
+                print(f"  Input scan {scan['dataset']} | stable bytes={scan['bytes']}")
             for error in scan["errors"].values():
                 print(f"  Input scan limitation: {error}")
         for report in result["runs"]:
@@ -777,6 +788,7 @@ def render(result, format_name="summary"):
                 )
             print(
                 f"  [CACHE - VERIFIED] {report['verified']} | [CACHE - MIGRATED] {report['migrated']} |"
+                f" [CACHE - LEGACY TRUSTED] {report['legacy_trusted']} |"
                 f" [CACHE - UNRESOLVED] {report['unresolved']}"
             )
             print(

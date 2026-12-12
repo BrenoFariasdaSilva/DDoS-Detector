@@ -69,6 +69,7 @@ class CacheDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.root = Path(directory.name)
         self.dataset = str(self.root) + "/"
         self.config = stacking.get_default_config()
+        self.config["stacking"]["trust_legacy_cache"] = False
         self.config["execution"].update(
             dataset_path=self.dataset, execution_mode="combined_files", test_data_augmentation=True
         )
@@ -190,6 +191,12 @@ class CacheDiagnosticTests(ReadOnlyDiagnosticTestCase):
             self.assertEqual(report["totals"]["on_disk_recovered"], 0)
             self.assertEqual(before, self.snapshot())
             self.assertFalse(any(item["status"] == "rejected" for item in report["details"]))
+        self.config["stacking"]["trust_legacy_cache"] = True
+        with self.forbidden_operations():
+            trusted = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(trusted["totals"]["recovered"], 10)
+        self.assertEqual(trusted["totals"]["historical_variants"], 5)
+        self.assertGreater(trusted["totals"]["legacy_trusted"], 0)
 
     def test_exact_combined_hpo_and_normal_builder_use_identical_source(self):
         from utils.hpo_features import PROTOCOL, digest
@@ -370,18 +377,14 @@ class CacheDiagnosticTests(ReadOnlyDiagnosticTestCase):
 
     def test_strict_policy_does_not_falsely_verify_historical_rows(self):
         before = self.snapshot()
-        for alias in (None, False, True):
-            with self.subTest(deprecated_alias=alias):
-                self.config["stacking"].pop("trust_legacy_cache", None)
-                if alias is not None:
-                    self.config["stacking"]["trust_legacy_cache"] = alias
-                with self.forbidden_operations():
-                    result = cache_recovery.run(self.config, stacking, emit=False)
-                self.assertEqual(result["totals"]["recovered"], 25)
-                self.assertEqual(result["totals"]["migrated"], 25)
-                self.assertEqual(result["totals"]["verified"], 0)
-                self.assertEqual(result["totals"]["pending"], 0)
-                self.assertEqual(before, self.snapshot())
+        with self.forbidden_operations():
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(result["totals"]["recovered"], 25)
+        self.assertEqual(result["totals"]["migrated"], 25)
+        self.assertEqual(result["totals"]["legacy_trusted"], 0)
+        self.assertEqual(result["totals"]["verified"], 0)
+        self.assertEqual(result["totals"]["pending"], 0)
+        self.assertEqual(before, self.snapshot())
 
     def test_wrong_dataset_metadata_is_not_used_for_population_inference(self):
         self.config["stacking"]["experiment_runs"] = 1
@@ -429,7 +432,8 @@ class CacheDiagnosticTests(ReadOnlyDiagnosticTestCase):
         with self.forbidden_operations(), mock.patch("sys.argv", args), redirect_stdout(output):
             self.assertEqual(cache_recovery.cli(stacking), 0)
         result = json.loads(output.getvalue())
-        self.assertEqual(result["totals"]["migrated"], 25)
+        self.assertEqual(result["totals"]["legacy_trusted"], 20)
+        self.assertEqual(result["totals"]["migrated"], 5)
         self.assertEqual(result["totals"]["verified"], 0)
         alias_output = io.StringIO()
         with (
@@ -505,24 +509,16 @@ class CacheDiagnosticTests(ReadOnlyDiagnosticTestCase):
             "--config",
             str(path),
         ]
-        results = []
-        for include_alias in (True, False):
-            if not include_alias:
-                path.write_text(settings)
-            before = self.snapshot()
-            with (
-                self.forbidden_operations(),
-                mock.patch("sys.argv", args),
-                redirect_stdout(io.StringIO()) as output,
-            ):
-                self.assertEqual(cache_recovery.cli(stacking), 0)
-            result = json.loads(output.getvalue())
-            self.assertEqual(result["totals"]["migrated"], 25)
-            self.assertEqual(result["totals"]["verified"], 0)
-            self.assertEqual(before, self.snapshot())
-            results.append(result)
-        self.assertEqual(results[0]["totals"], results[1]["totals"])
-        self.assertEqual(results[0]["details"], results[1]["details"])
+        before = self.snapshot()
+        with self.forbidden_operations(), mock.patch("sys.argv", args), redirect_stdout(io.StringIO()):
+            self.assertEqual(cache_recovery.cli(stacking), 2)
+        self.assertEqual(before, self.snapshot())
+        path.write_text(settings + "  trust_legacy_cache: false\n")
+        with self.forbidden_operations(), mock.patch("sys.argv", args), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(cache_recovery.cli(stacking), 0)
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["totals"]["migrated"], 25)
+        self.assertEqual(result["totals"]["verified"], 0)
 
     def test_yaml_inspection_is_detected_before_supervision(self):
         from utils.boot_recovery import stacking_recovery_requested, maybe_stacking_boot_launch
@@ -810,8 +806,12 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                         "status": "migrated",
                         "identity": canonical_cache.base_identity(row),
                         "scope": context,
-                        "available_evidence": context,
-                        "prior_provenance": {"version": 1, "status": "historical", "available_evidence": context},
+                        "available_evidence": context if ratio is None else {"seed": context["seed"]},
+                        "prior_provenance": {
+                            "version": 1,
+                            "status": "historical",
+                            "available_evidence": context if ratio is None else {"seed": context["seed"]},
+                        },
                         "unbound_inputs": [],
                         "association_kind": "owner_authorized_schema_migration",
                         "decision_id": canonical_cache.digest([canonical_cache.base_identity(row), context]),
@@ -883,15 +883,53 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                 )
                 self.assertFalse(any(run["migration_required"] for run in result["runs"]))
                 self.assertEqual(totals["on_disk_recovered"], totals["recovered"])
-                hits = [item for item in result["details"] if item["status"] in ("verified", "migrated")]
+                self.assertEqual(totals["legacy_trusted"], totals["recovered"])
+                self.assertEqual(totals["verified"], 0)
+                hits = [
+                    item for item in result["details"] if item["status"] in ("verified", "migrated", "legacy_trusted")
+                ]
                 self.assertEqual(sum(item["augmentation_ratio"] == 0.25 for item in hits), 61)
                 self.assertEqual(sum(item["augmentation_ratio"] == 0.50 for item in hits), 11)
                 self.assertEqual(len({item["result_identity_sha256"] for item in hits}), totals["recovered"])
+                if expression == "0||svm":
+                    repeated = cache_recovery.run(config, stacking, emit=False)
+                    self.assertEqual(result["totals"], repeated["totals"])
+                    self.assertEqual(result["details"], repeated["details"])
+                    self.assertEqual(result["input_scans"], repeated["input_scans"])
                 self.assertEqual(before, self.snapshot())
+
+    def test_verified_row_is_checked_and_reported_separately(self):
+        self.config["stacking"]["experiment_runs"] = 1
+        path = canonical_cache.cache_path(self.dataset, self.plans[0][0], stacking)
+        frame = pd.read_csv(path)
+        encoded = frame.loc[0, "cache_provenance"]
+        assert isinstance(encoded, str)
+        proof = json.loads(encoded)
+        frame.loc[0, "cache_provenance"] = json.dumps(
+            {
+                "version": 1,
+                "status": "verified",
+                "identity": proof["identity"],
+                "context": proof["scope"],
+            }
+        )
+        frame.to_csv(path, index=False)
+        Path(str(path) + ".bak").write_bytes(path.read_bytes())
+        before = self.snapshot()
+        with self.forbidden_operations():
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(result["totals"]["verified"], 1)
+        self.assertEqual(result["totals"]["legacy_trusted"], 72)
+        self.assertEqual(result["totals"]["migrated"], 91)
+        self.assertEqual(result["totals"]["recovered"], 164)
+        self.assertEqual(result["input_scans"][0]["policy"], "verified_scan")
+        self.assertGreater(result["input_scans"][0]["bytes"], 0)
+        self.assertEqual(before, self.snapshot())
 
     def test_streaming_and_descriptor_reuse_across_runs(self):
         from utils.stacking import synthetic_provenance
 
+        self.config["stacking"]["trust_legacy_cache"] = False
         original_hasher = synthetic_provenance.sha256_stream
         reads = []
 
@@ -915,6 +953,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
             self.assertEqual(first[key], second[key])
 
     def test_current_missing_unreadable_changed_and_tampered_sources(self):
+        self.config["stacking"]["trust_legacy_cache"] = False
         self.config["stacking"]["experiment_runs"] = 1
         manifest = self.synthetic.with_suffix(".provenance.json")
         original_bytes, manifest_bytes = self.synthetic.read_bytes(), manifest.read_bytes()
@@ -934,7 +973,8 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         missing = inspect()
         self.assertEqual(missing["totals"]["unresolved"], 72)
         self.assertEqual(
-            {d["reason"] for d in missing["details"] if d["status"] == "unresolved"}, {"missing_synthetic_sources"}
+            {d["reason"] for d in missing["details"] if d["status"] == "unresolved"},
+            {"missing_independent_historical_augmented_input_proof"},
         )
         self.synthetic.write_bytes(original_bytes)
         with mock.patch.object(cache_recovery, "describe_synthetic_source", side_effect=PermissionError("denied")):
@@ -1014,9 +1054,16 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.assertEqual(counter, 2)
         hit = recovered[("Full Features", "KNN")]
         self.assertIn(
-            canonical_cache.digest([canonical_cache.base_identity(hit), canonical_cache.provenance_token(hit)]),
-            {detail["result_identity_sha256"] for detail in report["details"] if detail["status"] == "migrated"},
+            canonical_cache.base_identity(hit),
+            {detail["task_identity_sha256"] for detail in report["details"] if detail["status"] == "legacy_trusted"},
         )
+        restarted = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(restarted["runs"][0]["recovered"], 164)
+        self.assertEqual(restarted["runs"][0]["legacy_trusted"], 164)
+        self.assertEqual(restarted["runs"][0]["verified"], 0)
+        path = canonical_cache.cache_path(self.dataset, config, stacking)
+        self.assertEqual(path.read_bytes(), Path(str(path) + ".bak").read_bytes())
+        self.assertEqual(hit["weighted_f1_score"], row["weighted_f1_score"])
 
     def test_first_binding_claims_are_not_independent_historical_evidence(self):
         self.config["stacking"]["experiment_runs"] = 1
@@ -1035,16 +1082,23 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         Path(str(path) + ".bak").write_bytes(path.read_bytes())
         before = self.snapshot()
         result = cache_recovery.run(self.config, stacking, emit=False)
-        self.assertEqual(result["totals"]["unresolved"], 72)
-        self.assertEqual(result["totals"]["recovered"], 92)
+        self.assertEqual(result["totals"]["unresolved"], 0)
+        self.assertEqual(result["totals"]["recovered"], 164)
+        self.assertEqual(result["totals"]["legacy_trusted"], 164)
+        self.assertEqual(result["totals"]["verified"], 0)
+        strict = copy.deepcopy(self.config)
+        strict["stacking"]["trust_legacy_cache"] = False
+        strict_report = cache_recovery.run(strict, stacking, emit=False)
+        self.assertEqual(strict_report["totals"]["unresolved"], 72)
         self.assertEqual(
-            {detail["reason"] for detail in result["details"] if detail["status"] == "unresolved"},
+            {detail["reason"] for detail in strict_report["details"] if detail["status"] == "unresolved"},
             {"missing_independent_historical_augmented_input_proof"},
         )
         self.assertEqual(before, self.snapshot())
 
     def test_inherited_normal_identity_cannot_cover_a_missing_synthetic_input(self):
         inherited = copy.deepcopy(self.plans[0][0])
+        inherited["stacking"]["trust_legacy_cache"] = False
         inherited["stacking"]["experiment_runs"] = 1
         self.synthetic.unlink()
         result = cache_recovery.run(inherited, stacking, emit=False)
@@ -1052,7 +1106,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.assertEqual(result["totals"]["unresolved"], 72)
         self.assertEqual(
             {detail["reason"] for detail in result["details"] if detail["status"] == "unresolved"},
-            {"missing_synthetic_sources"},
+            {"missing_independent_historical_augmented_input_proof"},
         )
 
     def test_recorded_scientific_changes_reject_augmented_pca(self):
@@ -1060,7 +1114,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         path = canonical_cache.cache_path(self.dataset, config, stacking)
         _, rows = stacking.read_validated_cache_file(str(path), config=config)
         row = next(row for row in rows.values() if row["augmentation_ratio"] and row["feature_set"] == "PCA Components")
-        self.assertEqual(canonical_cache.acceptance(row, config), "migrated")
+        self.assertEqual(canonical_cache.acceptance(row, config), "legacy_trusted")
         for field, value in {
             "seed": 47,
             "preprocessing": {"test_size": 0.3},
@@ -1075,6 +1129,55 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                 proof["scope"][field] = value
                 changed["cache_provenance"] = proof
                 self.assertEqual(canonical_cache.acceptance(changed, config), "incompatible_scientific_identity")
+
+    def test_default_trust_still_requires_the_exact_augmented_task(self):
+        from utils.stacking.cache_identity import ResumeCache, select_result, scientific_parameters
+
+        config = self.plans[0][0]
+        path = canonical_cache.cache_path(self.dataset, config, stacking)
+        _, rows = stacking.read_validated_cache_file(str(path), config=config)
+        row = next(
+            item
+            for item in rows.values()
+            if item["model_name"] == "KNN"
+            and item["augmentation_ratio"] == 0.25
+            and item["feature_set"] == "Full Features"
+        )
+        key = stacking.build_cache_identity_from_row(row)
+        task = {
+            "classifier_name": "KNN",
+            "experiment_run": 1,
+            "dataset": self.dataset,
+            "expected_n_features": row["n_features"],
+            "expected_feature_names": row["features_list"],
+            "expected_model": row["model"],
+            "expected_parameters": scientific_parameters(row["hyperparameters"]),
+        }
+
+        def match(candidate, expected=task):
+            cache = ResumeCache({stacking.build_cache_identity_from_row(candidate): candidate})
+            cache.context_config = config
+            return select_result(cache, key, expected)
+
+        self.assertIsNotNone(match(row))
+        for changed_task in (
+            {**task, "expected_feature_names": ["different"]},
+            {**task, "expected_parameters": {"n_neighbors": 999}},
+            {**task, "experiment_run": 2},
+        ):
+            self.assertIsNone(match(row, changed_task))
+        for field, value in (
+            ("model_name", "SVM"),
+            ("augmentation_ratio", 0.5),
+            ("experiment_run", 2),
+            ("cache_provenance", "{"),
+        ):
+            self.assertIsNone(match({**row, field: value}))
+        contradiction = copy.deepcopy(row)
+        proof = canonical_cache.metadata(contradiction)
+        proof["known_incompatibility"] = "recorded_scientific_conflict"
+        contradiction["cache_provenance"] = proof
+        self.assertIsNone(match(contradiction))
 
 
 if __name__ == "__main__":

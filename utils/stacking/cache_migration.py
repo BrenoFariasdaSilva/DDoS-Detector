@@ -104,12 +104,12 @@ def migrate_row(row, config):
     if proof and proof.get("identity") not in (None, canonical_cache.base_identity(row)):
         migrated["cache_schema_version"] = SCHEMA_VERSION
         return migrated, "incompatible_scientific_identity"
-    if before_version == SCHEMA_VERSION and proof and proof.get("status") in ("verified", "migrated"):
+    if before_version == SCHEMA_VERSION and proof and proof.get("status") in ("verified", "migrated", "legacy_trusted"):
         if proof.get("identity") != canonical_cache.base_identity(row):
             return migrated, "incompatible_scientific_identity"
         return migrated, "migratable" if receipt_changed else "already_current"
     migrated["cache_schema_version"] = SCHEMA_VERSION
-    if proof and proof["status"] in ("verified", "migrated"):
+    if proof and proof["status"] in ("verified", "migrated", "legacy_trusted"):
         return migrated, "migratable"
     context = canonical_cache.scientific_context(config, row)
     if proof and proof.get("known_incompatibility"):

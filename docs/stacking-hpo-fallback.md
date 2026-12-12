@@ -144,10 +144,13 @@ Expected primary records: 470. No additional migration is expected.
   --cache-recovery-only
 ```
 
-With independently compatible historical evidence, expected recovery by run is
-164/164, 95/95, 99/99, 99/99 and 13/13. The validated configuration has 2,280
-ordinary pending combinations. Verify the actual unresolved and incompatible
-counts before restarting training.
+With default legacy trust, compatible historical results count as recovered
+without claiming independent input verification. Expected recovery by run is
+164/164, 95/95, 99/99, 99/99 and 13/13, with 2,280 ordinary pending
+combinations for the unrestricted plan. The 72 Run 1 augmented results are
+`legacy_trusted` when their historical input fingerprints are unavailable.
+Set `stacking.trust_legacy_cache: false` for an explicit strict diagnostic.
+Verify the actual unresolved and incompatible counts before restarting training.
 
 ### D. Read-only production plan with unchanged skip rules
 

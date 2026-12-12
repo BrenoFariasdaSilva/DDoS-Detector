@@ -149,6 +149,7 @@ def get_default_stacking_config(*, HPO_DEFAULT_POLICY):
         "rerun_cached_experiments": 0,
         "max_cached_experiments": None,  # Leave cached-run creation unlimited unless rerun mode sets a cap.
         "experiment_runs": 1,  # Require one completed run per logical experiment by default
+        "trust_legacy_cache": True,  # Reuse compatible historical results without claiming verified inputs.
         "methods": {
             "augmentation": True,  # Enable data augmentation combination by default
             "feature_selection": True,  # Enable feature selection combination by default
