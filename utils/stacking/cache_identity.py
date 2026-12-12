@@ -244,10 +244,14 @@ def select_result(cache, key, task, *, sequence=False):
             expected_seed = context.get("evaluation", {}).get("random_state", 42)
         if seed is not None and expected_seed is not None and seed != expected_seed:
             continue
-        if "accuracy" in row and any(
-            row.get(name) is None
-            for name in ("weighted_precision", "weighted_recall", "weighted_f1_score", "fpr", "fnr")
-        ):
+        try:
+            scores = [
+                float(row[name])
+                for name in ('accuracy', 'weighted_precision', 'weighted_recall', 'weighted_f1_score', 'fpr', 'fnr')
+            ]
+        except (KeyError, TypeError, ValueError):
+            continue
+        if any(not math.isfinite(value) or not 0 <= value <= 1 for value in scores):
             continue
         if "experiment_run" in row and row["experiment_run"] != task.get("experiment_run", row["experiment_run"]):
             continue

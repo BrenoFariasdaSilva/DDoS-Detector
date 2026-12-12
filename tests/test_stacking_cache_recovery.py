@@ -1098,6 +1098,17 @@ class ResumeLifecycleTests(unittest.TestCase):
             else:
                 model.fit(x, y)
             row = {
+                **{
+                    metric: 0.9
+                    for metric in (
+                        'accuracy',
+                        'weighted_precision',
+                        'weighted_recall',
+                        'weighted_f1_score',
+                        'fpr',
+                        'fnr',
+                    )
+                },
                 "model": type(model).__name__,
                 "n_features": 2,
                 "features_list": self.features,

@@ -399,3 +399,37 @@ def test_plain_mapping_applies_the_same_cv_and_class_scope_checks(cache):
     assert select_result({key: incompatible_cv}, key[:8], task) is None
     incompatible_classes = dict(saved, per_class_f1_scores='[{"class_label":"X","f1_score":0.8}]')
     assert select_result({key: incompatible_classes}, key[:8], task) is None
+
+
+@pytest.mark.parametrize(
+    'missing', ['accuracy', 'weighted_precision', 'weighted_recall', 'weighted_f1_score', 'fpr', 'fnr']
+)
+def test_plain_mapping_requires_complete_scientific_measurements(cache, missing):
+    dataset, config, runtime, path = cache
+    write(path, [dict(row(), dataset=str(dataset))])
+    key, saved = next(iter(canonical_cache.reconcile(str(dataset), config, runtime).items()))
+    task = {
+        'classifier_name': 'KNN',
+        'dataset': str(dataset),
+        'experiment_run': 1,
+        'expected_n_features': 2,
+        'expected_feature_names': ['a', 'b'],
+    }
+    assert select_result({key: saved}, key[:8], task) is saved
+    incomplete = {name: value for name, value in saved.items() if name != missing}
+    assert select_result({key: incomplete}, key[:8], task) is None
+
+
+@pytest.mark.parametrize('accuracy', [None, float('nan'), float('inf'), -0.1, 1.1])
+def test_plain_mapping_rejects_invalid_scientific_measurements(cache, accuracy):
+    dataset, config, runtime, path = cache
+    write(path, [dict(row(), dataset=str(dataset))])
+    key, saved = next(iter(canonical_cache.reconcile(str(dataset), config, runtime).items()))
+    task = {
+        'classifier_name': 'KNN',
+        'dataset': str(dataset),
+        'experiment_run': 1,
+        'expected_n_features': 2,
+        'expected_feature_names': ['a', 'b'],
+    }
+    assert select_result({key: dict(saved, accuracy=accuracy)}, key[:8], task) is None

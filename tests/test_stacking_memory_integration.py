@@ -63,7 +63,7 @@ class StackingMemoryIntegrationTests(unittest.TestCase):
             complete = stacking.resolve_fully_cached_ratios(tasks, {"cache": object()}, ["attack"])
         self.assertEqual(complete, {0.50})
 
-    def test_identity_only_augmented_cache_cannot_skip_source_provenance(self):
+    def test_incomplete_augmented_result_cannot_skip_pending_training(self):
         metadata = {"Full Features": {"feature_count": 2, "feature_names": ["a", "b"]}}
         plan: list[tuple[str, bool, float | None, str]] = [("Full Features", False, 0.25, "Random Forest")]
         task = stacking.build_feature_process_plan(plan, metadata, 100, "/tmp/fixture", "combined_files", 1)[0]
@@ -77,14 +77,14 @@ class StackingMemoryIntegrationTests(unittest.TestCase):
             task["classifier_name"],
             task["hyperparameters_enabled"],
         )
-        plausible_but_unproven = {
+        incomplete_result = {
             "n_features": 2,
             "features_list": ["a", "b"],
             "n_samples_train": 100,
             "n_samples_test": 20,
         }
         self.assertEqual(
-            stacking.resolve_fully_cached_ratios([task], {key: plausible_but_unproven}, ["attack"]),
+            stacking.resolve_fully_cached_ratios([task], {key: incomplete_result}, ["attack"]),
             set(),
         )
 
