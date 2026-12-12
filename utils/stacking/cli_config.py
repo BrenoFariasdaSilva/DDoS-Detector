@@ -17,12 +17,6 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         help="Report recovery for every configured run without training or modifying artifacts",
     )
     parser.add_argument(
-        "--trust-legacy-cache",
-        action="store_true",
-        default=None,
-        help="Deprecated compatibility alias; automatic cache migration no longer requires this option",
-    )
-    parser.add_argument(
         "--cache-recovery-format",
         choices=("summary", "json", "csv"),
         default="summary",

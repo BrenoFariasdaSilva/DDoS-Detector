@@ -113,7 +113,7 @@ jobs:
         run: >-
           python -m pytest -ra -W error tests/test_dataset_hpo.py
           tests/test_hpo_feature_sets.py tests/test_stacking_cache_recovery.py tests/test_stacking_cache_diagnostic.py
-          tests/test_stacking_cache_migration.py tests/test_stacking_cache_migration_cli.py
+          tests/test_stacking_cache_migration.py tests/test_stacking_artifact_inputs.py
       - name: Run isolated management diagnostic
         run: python -W error -m utils.boot_recovery test
       - name: Verify generated user unit syntax without installing it

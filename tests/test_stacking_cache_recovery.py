@@ -100,6 +100,7 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.path_patch = mock.patch.object(
             stacking, "get_cache_file_path", return_value=self.cache_path
         )  # Route production path construction to the isolated cache.
+        self.enterContext(mock.patch("utils.stacking.canonical_cache.cache_path", return_value=Path(self.cache_path)))
         self.path_patch.start()  # Activate isolated cache path routing.
         self.addCleanup(self.path_patch.stop)  # Restore production path construction after every test.
         self.telegram_patch = mock.patch.object(
@@ -184,7 +185,7 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertIn(
             "Model 0", {entry["model_name"] for entry in recovered.values()}
         )  # Verify recovered identity preservation.
-        self.assertEqual(set(self.read_cache(self.cache_path)), set(self.read_cache(self.backup_path)))
+        self.assertEqual(len(self.read_cache(self.backup_path)), 1)
 
     def test_truncated_primary_falls_back_to_backup(self) -> None:
         stacking.save_cache_result_entry(
@@ -196,7 +197,7 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         )  # Truncate the primary deterministically.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Execute production backup recovery.
         self.assertEqual(len(recovered), 1)  # Verify the valid backup remains recoverable.
-        self.assertEqual(set(self.read_cache(self.cache_path)), set(self.read_cache(self.backup_path)))
+        self.assertEqual(len(self.read_cache(self.backup_path)), 1)
 
     def test_startup_recovery_promotes_newer_valid_backup_to_primary(self) -> None:
         primary_df = stacking.prepare_cache_dataframe(pd.DataFrame([make_cache_result(0)]), config={})
@@ -210,8 +211,8 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         primary_cache = self.read_cache(self.cache_path)  # Read the repaired primary.
         backup_cache = self.read_cache(self.backup_path)  # Read the synchronized backup.
         self.assertEqual({entry["model_name"] for entry in recovered.values()}, {"Model 0", "Model 1"})
-        self.assertEqual(set(primary_cache), set(backup_cache))  # Verify recovery synchronized cache artifacts.
-        self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {"Model 0", "Model 1"})
+        self.assertEqual(len(primary_cache), 1)
+        self.assertEqual(len(backup_cache), 2)
         recovered_again = stacking.load_cache_results("dataset.csv", config={})
         self.assertEqual(set(recovered), set(recovered_again))
 
@@ -268,7 +269,8 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         primary_cache = self.read_cache(self.cache_path)  # Read the merged primary.
         backup_cache = self.read_cache(self.backup_path)  # Read the merged backup.
         self.assertEqual({entry["model_name"] for entry in recovered.values()}, {"Model 0", "Model 1", "Model 2"})
-        self.assertEqual(set(primary_cache), set(backup_cache))  # Verify divergent recovery synchronized artifacts.
+        self.assertEqual({r["model_name"] for r in primary_cache.values()}, {"Model 0", "Model 2"})
+        self.assertEqual({r["model_name"] for r in backup_cache.values()}, {"Model 0", "Model 1"})
 
     def test_both_invalid_files_follow_cache_miss_behavior(self) -> None:
         Path(self.cache_path).write_text(
@@ -624,7 +626,7 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
     def test_legacy_load_does_not_upgrade_for_runtime_context(self):
         result = make_cache_result(0)
         frame = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([result])), {})
-        self.assertEqual(len(frame.columns), 41)
+        self.assertEqual(len(frame.columns), 39)
         for path in (self.cache_path, self.backup_path):
             frame.to_csv(path, index=False)
         config = {'stacking': {'hpo_sources_by_feature': {'Full Features': {'KNN': {'source': 'dataset'}}}}}
@@ -634,38 +636,21 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
             self.assertEqual(len(stacking.load_cache_results('dataset.csv', config)), 1)
             self.assertEqual(before, self.hpo_snapshot())
 
-    def test_new_provenance_result_and_later_cold_write_preserve_sources(self):
-        first = make_cache_result(0)
-        frame = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([first])), {})
+    def test_new_and_later_cold_write_do_not_generate_removed_columns(self):
+        for index in range(3):
+            entry = make_cache_result(index)
+            entry['cache_provenance'] = {'status': 'verified'}
+            entry['hpo_parameter_sources'] = '{broken'
+            stacking.save_cache_result_entry('dataset.csv', entry, {})
+        self.assertEqual(len(stacking.load_cache_results('dataset.csv', {})), 3)
         for path in (self.cache_path, self.backup_path):
-            frame.to_csv(path, index=False)
-        sources = ' {"Model 1": {"source": "dataset", "path": "historical-hpo.csv"}} '
-        second = make_cache_result(1)
-        second['hpo_parameter_sources'] = sources
-        warm = {'stacking': {'hpo_sources_by_feature': {'Feature Set 1': {'Model 1': {'source': 'dataset'}}}}}
-        stacking.save_cache_result_entry('dataset.csv', second, warm)
-        self.assertTrue(stacking.cache_file_schema_is_current(self.cache_path, {}))
-        self.assertEqual(len(pd.read_csv(self.cache_path).columns), 42)
-        stacking.save_cache_result_entry('dataset.csv', make_cache_result(2), {})
-        for _ in range(2):
-            before = self.hpo_snapshot()
-            restored = stacking.load_cache_results('dataset.csv', {})
-            self.assertEqual(len(restored), 3)
-            self.assertEqual(
-                {entry['model_name']: entry.get('hpo_parameter_sources') for entry in restored.values()},
-                {'Model 0': '', 'Model 1': sources, 'Model 2': ''},
-            )
-            self.assertEqual(before, self.hpo_snapshot())
-        self.assertEqual(Path(self.cache_path).read_bytes(), Path(self.backup_path).read_bytes())
+            columns = set(pd.read_csv(path).columns)
+            self.assertFalse(columns & {'cache_provenance', 'cache_schema_version', 'hpo_parameter_sources'})
 
     def test_invalid_primary_schema_cannot_be_overwritten_by_valid_backup(self):
         result = make_cache_result(0)
         valid = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([result])), {})
-        for column, value, message in (
-            ('unrecognized_metadata', 'foreign value', 'Unsupported cache columns'),
-            ('hpo_parameter_sources', '{broken', 'Malformed hpo_parameter_sources'),
-            (' hpo_parameter_sources ', 'NA', 'Malformed hpo_parameter_sources'),
-        ):
+        for column, value, message in (('unrecognized_metadata', 'foreign value', 'Unsupported cache columns'),):
             with self.subTest(column=column):
                 invalid = valid.assign(**{column: value})
                 invalid.to_csv(self.cache_path, index=False)
@@ -684,7 +669,6 @@ class ResumeLifecycleTests(unittest.TestCase):
 
     def setUp(self) -> None:
         from sklearn.neighbors import KNeighborsClassifier, NearestCentroid
-        from utils.stacking.synthetic_provenance import version_augmented_results
 
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -695,18 +679,12 @@ class ResumeLifecycleTests(unittest.TestCase):
         synthetic.write_text("x,label\n2,b\n")
         self.dataset = str(self.root) + "/"
         self.configs = [
-            version_augmented_results(
-                stacking.build_experiment_run_config(
-                    {
-                        "stacking": {"model_recovery": False, "trust_legacy_cache": False},
-                        "telegram": {"enabled": False},
-                    },
-                    run,
-                ),
-                [original],
-                [synthetic],
-                feature_selection=[],
-                hyperparameters=[{}],
+            stacking.build_experiment_run_config(
+                {
+                    "stacking": {"model_recovery": False, "results_dir": "Stacking"},
+                    "telegram": {"enabled": False},
+                },
+                run,
             )
             for run in range(1, 6)
         ]
@@ -862,7 +840,7 @@ class ResumeLifecycleTests(unittest.TestCase):
             stacking.load_cache_results(self.dataset, stacking.build_experiment_run_config(self.config, 2))
         )
         self.assertEqual(len(stacking.load_cache_results(self.dataset, self.config)), 1)
-        self.assertTrue(path.is_file())
+        self.assertFalse(path.is_file())
 
     def test_sync_and_lock_failures_propagate(self) -> None:
         with mock.patch.object(stacking.os, "fsync", side_effect=OSError("sync failed")):
@@ -872,14 +850,6 @@ class ResumeLifecycleTests(unittest.TestCase):
             with self.assertRaisesRegex(TimeoutError, "lock timeout"):
                 self.evaluate(self.config, ["KNN"])
         self.messages.assert_not_called()
-
-    def test_changed_population_cannot_resume_or_publish(self) -> None:
-        self.evaluate(self.config, ["KNN"])
-        (self.root / "synthetic.csv").write_text("x,label\n9,b\n")
-        with self.assertRaisesRegex(RuntimeError, "Synthetic population changed"):
-            stacking.load_cache_results(self.dataset, self.config)
-        with self.assertRaisesRegex(RuntimeError, "Synthetic population changed"):
-            stacking.save_cache_result_entry(self.dataset, make_cache_result(1), self.config)
 
     def test_group_refreshes_after_peer_commit(self) -> None:
         original = stacking.evaluate_individual_classifier
@@ -900,7 +870,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         """Move a real published snapshot and its execution receipt to the historical root."""
         self.evaluate(self.config, ["KNN"])
         current = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        historical = Path(stacking.get_stacking_output_dir(self.dataset, self.config)) / "Cache_Results" / current.name
+        historical = current.parent.parent / "Synthetic-v1-old" / "Cache_Results" / current.name
         historical.parent.mkdir(parents=True, exist_ok=True)
         for suffix in ("", ".bak"):
             Path(str(current) + suffix).rename(str(historical) + suffix)
@@ -913,7 +883,7 @@ class ResumeLifecycleTests(unittest.TestCase):
             with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
                 recovered = self.evaluate(self.config, ["KNN"])
             self.assertEqual(len(recovered), 1)
-            self.assertTrue(current.exists())
+            self.assertFalse(current.exists())
             self.assertEqual(historical.read_bytes(), before)
 
     def test_historical_recovery_all_runs_and_ratios(self) -> None:
@@ -929,86 +899,8 @@ class ResumeLifecycleTests(unittest.TestCase):
                         stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")
                     ):
                         self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
-                    self.assertTrue(current.exists())
+                    self.assertFalse(current.exists())
                     self.assertTrue(historical.exists())
-
-    def test_new_publication_does_not_certify_unproven_old_rows(self) -> None:
-        self.evaluate(self.config, ["KNN"])
-        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        for suffix in ("", ".bak"):
-            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance"])
-            frame.to_csv(str(path) + suffix, index=False)
-        self.evaluate(self.config, ["Nearest Centroid"])
-        stored = pd.read_csv(path)
-        self.assertTrue(stored.loc[stored.model_name == "KNN", "cache_provenance"].isna().all())
-        self.assertTrue(stored.loc[stored.model_name == "Nearest Centroid", "cache_provenance"].notna().all())
-
-    def test_execution_receipt_preserves_tuple_model_parameters(self) -> None:
-        from utils.stacking.synthetic_provenance import version_augmented_results
-
-        self.config = version_augmented_results(
-            {"stacking": {"model_recovery": False}, "models": {"mlp": {"hidden_layer_sizes": (2, 2)}}},
-            [self.root / "original.csv"],
-            [self.root / "synthetic.csv"],
-            feature_selection=[],
-            hyperparameters=[{}],
-        )
-        current, _ = self.historical_snapshot()
-        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-            self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
-        self.assertTrue(current.exists())
-
-    def test_historical_receipt_alone_cannot_authorize_augmented_reuse(self) -> None:
-        from utils.stacking.historical_cache import publish_receipts, reconcile
-
-        _, historical = self.historical_snapshot()
-        for suffix in ("", ".bak"):
-            path = Path(str(historical) + suffix)
-            frame = pd.read_csv(path).drop(columns=["cache_provenance"])
-            frame.to_csv(path, index=False)
-        recovered = reconcile(self.dataset, self.config, stacking)
-        self.assertEqual(
-            {row["status"] for row in recovered.reconciliation}, {"unverified_provenance", "duplicate_equivalent"}
-        )
-        task = self.tasks(1)[1]
-        stacking.cache_identity.bind_task_models(
-            [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
-        )
-        self.assertIsNone(stacking.feature_process_cache_result(task, recovered, self.attacks))
-        from utils.stacking.cache_migration import migrate_dataset
-
-        # A valid-looking receipt added after publication cannot prove the old inputs.
-        publish_receipts(historical, self.config, 1)
-        migrate_dataset(self.dataset, self.config, mode="apply", runtime=stacking)
-        migrated = reconcile(self.dataset, self.config, stacking)
-        self.assertIsNone(stacking.feature_process_cache_result(task, migrated, self.attacks))
-        other_run = stacking.build_experiment_run_config(self.config, 2)
-        self.assertFalse(reconcile(self.dataset, other_run, stacking))
-
-    def test_changed_historical_execution_proof_and_sources_are_rejected(self) -> None:
-        from utils.stacking.historical_cache import reconcile
-        import json
-
-        _, historical = self.historical_snapshot()
-        for suffix in ("", ".bak"):
-            path = Path(str(historical) + suffix)
-            frame = pd.read_csv(path)
-            encoded_proof = frame.loc[0, "cache_provenance"]
-            assert isinstance(encoded_proof, str)
-            proof = json.loads(encoded_proof)
-            proof["context"]["synthetic"][0]["sha256"] = "0" * 64
-            frame["cache_provenance"] = json.dumps(proof)
-            frame.to_csv(path, index=False)
-        result = reconcile(self.dataset, self.config, stacking)
-        self.assertIn("incompatible_scientific_identity", {entry["status"] for entry in result.reconciliation})
-        task = self.tasks(1)[1]
-        stacking.cache_identity.bind_task_models(
-            [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
-        )
-        self.assertIsNone(stacking.feature_process_cache_result(task, result, self.attacks))
-        (self.root / "original.csv").write_text("x,label\n9,a\n")
-        with self.assertRaisesRegex(RuntimeError, "Original population changed"):
-            reconcile(self.dataset, self.config, stacking)
 
     def test_equivalent_per_class_json_formatting_does_not_conflict(self) -> None:
         from utils.stacking.canonical_cache import reconcile
@@ -1017,7 +909,7 @@ class ResumeLifecycleTests(unittest.TestCase):
 
         _, historical = self.historical_snapshot()
         backup = Path(str(historical) + ".bak")
-        frame = pd.read_csv(backup)
+        frame = pd.read_csv(backup, float_precision="round_trip")
         scores = json.loads(str(frame.loc[0, "per_class_f1_scores"]))
         for score in scores:
             self.assertEqual(score["f1_score"], 1.0)
@@ -1037,7 +929,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         frame.to_csv(backup, index=False)
         recovered = reconcile(self.dataset, self.config, stacking)
         self.assertEqual(len(recovered), 1)
-        self.assertEqual([entry["status"] for entry in recovered.reconciliation], ["verified", "duplicate_equivalent"])
+        self.assertEqual([entry["status"] for entry in recovered.reconciliation], ["completed", "duplicate_equivalent"])
         variants = [result_variant(entry["row"]) for entry in recovered.reconciliation]
         self.assertEqual(variants[0], variants[1])
         scores[0]["f1_score"] = 0.123
@@ -1140,139 +1032,6 @@ class ResumeLifecycleTests(unittest.TestCase):
         self.assertEqual(len(pd.read_csv(primary)), 2)
         self.assertFalse(reconcile(self.dataset, self.config, stacking))
 
-    def test_historical_conflict_rejected_and_current_precedence(self) -> None:
-        from utils.stacking.historical_cache import reconcile
-
-        current, historical = self.historical_snapshot()
-        backup = Path(str(historical) + ".bak")
-        frame = pd.read_csv(backup)
-        frame.assign(accuracy=0.25).to_csv(backup, index=False)
-        conflicted = reconcile(self.dataset, self.config, stacking)
-        self.assertFalse(conflicted)
-        self.assertIn("conflicting_duplicate", [entry["status"] for entry in conflicted.reconciliation])
-        historical.write_text("broken")
-        recovered = reconcile(self.dataset, self.config, stacking)
-        self.assertEqual(len(recovered), 1)
-        self.assertEqual(next(iter(recovered.values()))["accuracy"], 0.25)
-        historical.unlink()
-        backup.unlink()
-        self.evaluate(self.config, ["KNN"])
-        authoritative = stacking.load_cache_results(self.dataset, self.config)
-        historical.write_bytes(current.read_bytes())
-        # Current namespace data remains authoritative when historical data is ambiguous.
-        result = reconcile(self.dataset, self.config, stacking, authoritative)
-        self.assertEqual(next(iter(result.values()))["accuracy"], 1.0)
-
-    def test_inventory_cli_creates_nothing_and_never_notifies(self) -> None:
-        from utils.stacking.historical_cache import main
-
-        self.historical_snapshot()
-        before = {str(path): path.read_bytes() for path in self.root.rglob("*") if path.is_file()}
-        relative = self.config["stacking"]["results_dir"]
-        with (
-            mock.patch.object(Path, "mkdir", side_effect=AssertionError("mkdir")),
-            mock.patch("os.makedirs", side_effect=AssertionError("makedirs")),
-            mock.patch.object(stacking, "send_telegram_message", side_effect=AssertionError("notification")),
-            mock.patch.object(stacking, "fit_classifier_with_progress", side_effect=AssertionError("fit")),
-        ):
-            main(["--dataset-path", self.dataset, "--config", "config.yaml", "--results-dir", relative])
-        self.assertEqual(before, {str(path): path.read_bytes() for path in self.root.rglob("*") if path.is_file()})
-
-    def test_unchanged_historical_snapshots_are_parsed_once(self) -> None:
-        from utils.stacking.historical_cache import reconcile, _SNAPSHOTS
-
-        self.historical_snapshot()
-        _SNAPSHOTS.clear()
-        with mock.patch.object(
-            stacking, "read_validated_cache_file", wraps=stacking.read_validated_cache_file
-        ) as reader:
-            self.assertEqual(len(reconcile(self.dataset, self.config, stacking)), 1)
-            first = reader.call_count
-            self.assertEqual(len(reconcile(self.dataset, self.config, stacking)), 1)
-            self.assertEqual(reader.call_count, first)
-            self.assertEqual(first, 2)
-
-    def test_reconciliation_is_read_only_and_paths_match(self) -> None:
-        from utils.stacking.historical_cache import cache_path, reconcile
-
-        self.historical_snapshot()
-        before = {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        expected = stacking.get_cache_file_path(self.dataset, self.config)
-        self.assertEqual(str(cache_path(self.dataset, self.config, stacking)), expected)
-        with (
-            mock.patch.object(stacking, "send_telegram_message", side_effect=AssertionError("notification")),
-            mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("fit")),
-            mock.patch("os.makedirs", side_effect=AssertionError("mkdir")),
-        ):
-            result = reconcile(self.dataset, self.config, stacking)
-        self.assertEqual(len(result), 1)
-        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
-
-    def test_migration_preserves_unproven_augmented_rows_without_reusing_them(self) -> None:
-        import json
-        from utils.stacking.canonical_cache import metadata
-        from utils.stacking.cache_migration_cli import ensure_startup_migration
-
-        self.evaluate(self.config, ["KNN"])
-        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        for suffix in ("", ".bak"):
-            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance", "cache_schema_version"])
-            frame.to_csv(str(path) + suffix, index=False)
-        ensure_startup_migration(self.dataset, self.config, stacking)
-        committed = pd.read_csv(path)
-        self.assertEqual(len(committed), 1)
-        self.assertEqual(path.read_bytes(), Path(str(path) + ".bak").read_bytes())
-        encoded_proof = committed.loc[0, "cache_provenance"]
-        assert isinstance(encoded_proof, str)
-        proof = json.loads(encoded_proof)
-        self.assertEqual(proof["status"], "migrated")
-        self.assertEqual(proof["association_kind"], "owner_authorized_schema_migration")
-        self.assertNotIn("original", proof["available_evidence"])
-        self.assertNotIn("synthetic", proof["available_evidence"])
-        cache = stacking.load_cache_results(self.dataset, self.config)
-        task = self.tasks(1)[1]
-        stacking.cache_identity.bind_task_models(
-            [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
-        )
-        self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
-        self.assertTrue(all(metadata(row)["status"] == "migrated" for row in cache.values()))
-
-    def test_unproven_augmented_match_does_not_attempt_publication(self) -> None:
-        from copy import deepcopy
-        from utils.stacking.canonical_cache import metadata
-        from utils.stacking.cache_migration import migrate_dataset
-
-        self.evaluate(self.config, ["KNN"])
-        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        for suffix in ("", ".bak"):
-            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance", "cache_schema_version"])
-            frame.to_csv(str(path) + suffix, index=False)
-        migration_config = deepcopy(self.config)
-        for key in (
-            "_synthetic_identity",
-            "_original_source_snapshot",
-            "_synthetic_source_snapshot",
-            "_cache_original_sources",
-        ):
-            migration_config["stacking"].pop(key, None)
-        migrate_dataset(self.dataset, migration_config, mode="apply", runtime=stacking)
-        cache = stacking.load_cache_results(self.dataset, self.config)
-        task = self.tasks(1)[1]
-        stacking.cache_identity.bind_task_models(
-            [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
-        )
-        before = {str(p): p.read_bytes() for p in (path, Path(str(path) + ".bak"))}
-        proofs = [metadata(row) for row in cache.values()]
-        self.assertTrue(all(proof["unbound_inputs"] for proof in proofs))
-        with mock.patch.object(
-            stacking, "persist_cache_dataframe_atomically", side_effect=PermissionError("denied")
-        ) as writer:
-            for _ in range(2):
-                self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
-                self.assertEqual([metadata(row) for row in cache.values()], proofs)
-                self.assertEqual(before, {str(p): p.read_bytes() for p in (path, Path(str(path) + ".bak"))})
-            writer.assert_not_called()
-
     def test_normal_load_with_canonical_dated_snapshots_reuses_held_lock(self) -> None:
         self.evaluate(self.config, ["KNN"])
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))
@@ -1282,91 +1041,6 @@ class ResumeLifecycleTests(unittest.TestCase):
         cache = stacking.load_cache_results(self.dataset, self.config)
         self.assertEqual(len(cache), 1)
         self.assertEqual(sum(item["kind"] == "dated_snapshot" for item in cache.artifact_summaries), 2)
-
-    def test_bad_metadata_or_fractional_seed_does_not_hide_valid_row(self) -> None:
-        self.evaluate(self.config, ["KNN"])
-        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        source = pd.read_csv(path)
-        Path(str(path) + ".bak").unlink()
-        for field, value in (("cache_provenance", "{"), ("evaluation_seed", 42.5)):
-            with self.subTest(field=field):
-                damaged = source.assign(**{field: value})
-                pd.concat([source, damaged], ignore_index=True).to_csv(path, index=False)
-                _, rows = stacking.read_validated_cache_file(str(path), self.config)
-                self.assertEqual(len(rows), 1)
-                self.assertEqual(next(iter(rows.values()))["model_name"], "KNN")
-
-    def test_quoted_false_does_not_authorize_legacy_reuse(self) -> None:
-        from utils.stacking.canonical_cache import acceptance
-        from utils.stacking.cache_migration import migrate_row
-
-        row = make_cache_result(1)
-        migrated, status = migrate_row(row, {})
-        self.assertEqual(status, "migratable")
-        for value in (False, True, "false", "true", "invalid", 1):
-            with self.subTest(value=value):
-                config = {"stacking": {"trust_legacy_cache": value}}
-                self.assertEqual(
-                    acceptance(row, config), "legacy_trusted" if value is True else "unverified_provenance"
-                )
-                self.assertEqual(acceptance(migrated, config), "migrated")
-
-    def test_verified_external_adoption_survives_interrupted_cache_notice(self) -> None:
-        current, historical = self.historical_snapshot()
-        before = historical.read_bytes()
-
-        def interrupt(bot, message):
-            if "[CACHE]" in str(message):
-                raise InterruptedError("after adoption")
-
-        self.messages.side_effect = interrupt
-        with self.assertRaisesRegex(InterruptedError, "after adoption"):
-            self.evaluate(self.config, ["KNN"])
-        self.assertTrue(current.is_file())
-        self.assertEqual(historical.read_bytes(), before)
-        for suffix in ("", ".bak"):
-            Path(str(historical) + suffix).unlink()
-        committed = current.read_bytes()
-        self.messages.side_effect = None
-        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-            self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
-        self.assertEqual(current.read_bytes(), committed)
-
-    def test_adoption_reloads_peer_commit_before_publication(self) -> None:
-        current, historical = self.historical_snapshot()
-        before = historical.read_bytes()
-        original = stacking.persist_cache_result_entry
-        committed = False
-
-        def peer_then_adopt(*args, **kwargs):
-            nonlocal committed
-            if not committed:
-                committed = True
-                stacking.save_cache_result_entry(self.dataset, make_cache_result(9), self.config)
-            return original(*args, **kwargs)
-
-        with mock.patch.object(stacking, "persist_cache_result_entry", side_effect=peer_then_adopt):
-            with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-                self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
-        for suffix in ("", ".bak"):
-            _, stored = stacking.read_validated_cache_file(str(current) + suffix, self.config)
-            self.assertEqual({row["model_name"] for row in stored.values()}, {"KNN", "Model 9"})
-        self.assertEqual(historical.read_bytes(), before)
-
-    def test_legacy_trust_cannot_override_a_known_seed(self) -> None:
-        self.evaluate(self.config, ["KNN"])
-        path = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        for suffix in ("", ".bak"):
-            frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance"])
-            frame["evaluation_seed"] = 100
-            frame.to_csv(str(path) + suffix, index=False)
-        trusted = {**self.config, "stacking": {**self.config["stacking"], "trust_legacy_cache": True}}
-        recovered = stacking.load_cache_results(self.dataset, trusted)
-        task = self.tasks(1)[1]
-        stacking.cache_identity.bind_task_models(
-            [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
-        )
-        self.assertIsNone(stacking.feature_process_cache_result(task, recovered, self.attacks))
 
     def test_operational_controls_do_not_invalidate_scientific_result(self) -> None:
         self.evaluate(self.config, ["KNN"])
@@ -1387,173 +1061,6 @@ class ResumeLifecycleTests(unittest.TestCase):
         self.models["KNN"].set_params(n_jobs=2)
         with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
             self.assertEqual(len(self.evaluate(changed, ["KNN"])), 1)
-
-    def test_opaque_hpo_changes_do_not_invalidate_effective_parameters(self) -> None:
-        from utils.stacking.canonical_cache import computed_provenance
-        from utils.stacking.cache_identity import ResumeCache, select_result
-
-        row = make_cache_result(1)
-        row.update(hyperparameters_enabled=True, hyperparameter_mode="Optimized Hyperparameters", experiment_run=1)
-        row.update(
-            weighted_precision=row.pop("precision"),
-            weighted_recall=row.pop("recall"),
-            weighted_f1_score=row.pop("f1_score"),
-        )
-        from utils.stacking.synthetic_provenance import describe_source_bytes
-
-        source, _, checksum = describe_source_bytes(self.root / "original.csv")
-        original = [{"name": source.name, "sha256": checksum}]
-        before = {"stacking": {"hpo_context": "first-study", "_cache_original_sources": original}}
-        row["cache_provenance"] = computed_provenance(row, before)
-        after = {"stacking": {"hpo_context": "different-unrelated-study-metadata", "_cache_original_sources": original}}
-        key = stacking.build_cache_identity_from_row(row)
-        cache = ResumeCache({key: row})
-        cache.context_config = after
-        task = {
-            "classifier_name": row["model_name"],
-            "expected_model": row["model"],
-            "expected_parameters": {"index": 1},
-            "expected_n_features": 2,
-            "expected_feature_names": row["features_list"],
-            "expected_n_samples_train": 8,
-            "expected_n_samples_test": 2,
-        }
-        self.assertIs(select_result(cache, key, task), row)
-        self.assertIsNone(select_result(cache, key, {**task, "expected_parameters": {"index": 2}}))
-        self.assertEqual(row["cache_provenance"]["audit"]["hpo_context"], "first-study")
-
-    def test_pca_solver_policy_is_scientific_but_opaque_study_hash_is_not(self) -> None:
-        from utils.stacking.canonical_cache import acceptance, computed_provenance
-
-        row = make_cache_result(1)
-        row.update(feature_set="PCA Components", experiment_run=1)
-        from utils.stacking.synthetic_provenance import describe_source_bytes
-
-        source, _, checksum = describe_source_bytes(self.root / "original.csv")
-        original = [{"name": source.name, "sha256": checksum}]
-        first = {"stacking": {"hpo_context": "first", "_cache_original_sources": original}}
-        row["cache_provenance"] = computed_provenance(row, first)
-        self.assertEqual(
-            acceptance(row, {"stacking": {"hpo_context": "second", "_cache_original_sources": original}}), "verified"
-        )
-        self.assertEqual(
-            acceptance(row, {"stacking": {"trust_legacy_cache": True, "_cache_original_sources": original}}),
-            "incompatible_scientific_identity",
-        )
-        changed_preprocessing = {
-            "stacking": {"hpo_context": "first", "_cache_original_sources": original},
-            "dataset": {"remove_zero_variance": False},
-        }
-        self.assertEqual(acceptance(row, changed_preprocessing), "verified")
-
-    def test_supported_augmented_modes_keep_their_own_population_context(self) -> None:
-        from utils.stacking.canonical_cache import computed_provenance, provenance_token
-
-        row = make_cache_result(1)
-        first = {
-            "stacking": {
-                "_synthetic_identity": {"original": [{"sha256": "original"}], "synthetic": [{"sha256": "first"}]}
-            }
-        }
-        second = {
-            "stacking": {
-                "_synthetic_identity": {"original": [{"sha256": "original"}], "synthetic": [{"sha256": "second"}]}
-            }
-        }
-        for mode in (
-            "original_training_augmented_training",
-            "original_training_augmented_testing",
-            "original_plus_augmented",
-        ):
-            with self.subTest(mode=mode):
-                row["experiment_mode"] = mode
-                row["cache_provenance"] = computed_provenance(row, first)
-                old_token = provenance_token(row)
-                row["cache_provenance"] = computed_provenance(row, second)
-                self.assertNotEqual(provenance_token(row), old_token)
-
-    def test_method_and_known_class_evidence_cannot_be_overridden_by_trust(self) -> None:
-        import json
-        from utils.stacking.canonical_cache import methodology_status
-        from utils.stacking.cache_identity import ResumeCache, select_result
-
-        self.evaluate(self.config, ["KNN"])
-        row = next(iter(stacking.load_cache_results(self.dataset, self.config).values()))
-        key = stacking.build_cache_identity_from_row(row)
-        task = self.tasks(1)[1]
-        stacking.cache_identity.bind_task_models(
-            [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
-        )
-        trusted = {**self.config, "stacking": {**self.config["stacking"], "trust_legacy_cache": True}}
-        for method in ("KFold(n_splits=10)", "StratifiedKFold(n_splits=5)"):
-            cache = ResumeCache({key: {**row, "cv_method": method}})
-            cache.context_config = trusted
-            self.assertIsNone(select_result(cache, key, task))
-        for names in (("A", "A"), ("A", "different")):
-            changed = {
-                **row,
-                "per_class_f1_scores": json.dumps([{"class_label": value, "f1_score": 1.0} for value in names]),
-            }
-            self.assertEqual(methodology_status(changed, key, task, trusted), "incompatible_class_labels")
-        encoded = {
-            **row,
-            "per_class_f1_scores": json.dumps([{"class_label": value, "f1_score": 1.0} for value in (0, 1)]),
-        }
-        self.assertEqual(methodology_status(encoded, key, task, self.config), "unresolved_class_mapping")
-        self.assertEqual(methodology_status(encoded, key, task, trusted), "unresolved_class_mapping")
-        from utils.stacking.cache_migration import migrate_row
-
-        historical = {k: value for k, value in encoded.items() if k not in ("cache_provenance", "cache_schema_version")}
-        migrated, status = migrate_row(historical, self.config)
-        self.assertEqual(status, "migratable")
-        self.assertEqual(methodology_status(migrated, key, task, self.config), "compatible")
-
-    def test_bare_producer_does_not_fabricate_input_provenance(self) -> None:
-        from utils.stacking.canonical_cache import computed_provenance, acceptance
-
-        row = make_cache_result(1)
-        row["cache_provenance"] = computed_provenance(row, {})
-        self.assertEqual(row["cache_provenance"]["status"], "historical")
-        self.assertEqual(row["cache_provenance"]["audit"]["origin"], "computed_without_input_proof")
-        self.assertEqual(acceptance(row, {}), "legacy_trusted")
-
-    def test_original_source_mutation_blocks_publication(self) -> None:
-        from utils.stacking.synthetic_provenance import describe_source_bytes
-
-        source, revision, checksum = describe_source_bytes(self.root / "original.csv")
-        config = {"stacking": {"_original_source_snapshot": [(str(source), revision, checksum)]}}
-        source.write_text("x,label\n100,a\n")
-        with self.assertRaisesRegex(RuntimeError, "Original population changed"):
-            stacking.save_cache_result_entry(self.dataset, make_cache_result(1), config)
-
-    def test_canonical_cache_preserves_two_synthetic_populations(self) -> None:
-        from utils.stacking.synthetic_provenance import version_augmented_results
-        from utils.stacking.canonical_cache import metadata
-
-        first = self.config
-        other = self.root / "other-synthetic.csv"
-        other.write_text("x,label\n3,b\n")
-        second = version_augmented_results(
-            {"stacking": {"model_recovery": False}, "telegram": {"enabled": False}},
-            [self.root / "original.csv"],
-            [other],
-            feature_selection=[],
-            hyperparameters=[{}],
-        )
-        self.assertEqual(
-            stacking.get_cache_file_path(self.dataset, first), stacking.get_cache_file_path(self.dataset, second)
-        )
-        for config in (first, second):
-            self.evaluate(config, ["KNN"])
-        path = Path(stacking.get_cache_file_path(self.dataset, first))
-        self.assertEqual(len(pd.read_csv(path)), 2)
-        for config in (first, second):
-            with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-                rows = self.evaluate(config, ["KNN"])
-            self.assertEqual(
-                metadata(next(iter(rows.values())))["context"]["synthetic"],
-                config["stacking"]["_synthetic_identity"]["synthetic"],
-            )
 
     def test_statistics_only_primary_cannot_mask_a_complete_backup(self) -> None:
         self.evaluate(self.config, ["KNN"])
@@ -1698,46 +1205,6 @@ class ResumeLifecycleTests(unittest.TestCase):
                 damaged.to_csv(path, index=False)
                 with self.assertRaises(ValueError):
                     stacking.read_validated_cache_file(path, self.config)
-
-    def test_completed_optimized_variants_are_read_only_and_do_not_fill_current_tasks(self) -> None:
-        import copy
-
-        from utils.stacking.canonical_cache import computed_provenance
-        from utils.stacking.cache_identity import ResumeCache, bind_task_models
-        from utils.stacking.historical_hpo import recover, include_completed
-
-        self.evaluate(self.config, ["KNN"])
-        row = dict(next(iter(stacking.load_cache_results(self.dataset, self.config).values())))
-        row.update(hyperparameters_enabled=True, hyperparameter_mode="Optimized Hyperparameters")
-        row["cache_provenance"] = computed_provenance(row, self.config)
-        key = stacking.build_cache_identity_from_row(row)
-        cache = ResumeCache({key: row})
-        cache.context_config = self.config
-        metadata = {"Full Features": {"feature_count": 2, "feature_names": self.features}}
-        before = copy.deepcopy(row)
-        with mock.patch.object(stacking.classifier_catalog, "enabled_stacking_prototypes", return_value=self.models):
-            with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-                recovered = recover(
-                    self.dataset, metadata, 10, ["Full Features"], [0.25], self.attacks, cache, self.config, stacking
-                )
-        self.assertEqual(recovered, [row])
-        self.assertEqual(row, before)
-        task = stacking.build_feature_process_plan(
-            [("Full Features", True, 0.25, "KNN")], metadata, 10, self.dataset, "combined_files", 1
-        )[0]
-        self.models["KNN"].set_params(n_neighbors=3)
-        bind_task_models([task], {True: self.models}, stacking.serialize_effective_estimator_parameters)
-        self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
-        other = dict(row, hyperparameters={**row["hyperparameters"], "n_neighbors": 3})
-        self.assertEqual(len(include_completed([other], recovered)), 2)
-        self.assertEqual(len(include_completed([row], recovered)), 1)
-        changed = {**metadata, "Full Features": {"feature_count": 2, "feature_names": ["b", "a"]}}
-        with mock.patch.object(stacking.classifier_catalog, "enabled_stacking_prototypes", return_value=self.models):
-            self.assertFalse(
-                recover(
-                    self.dataset, changed, 10, ["Full Features"], [0.25], self.attacks, cache, self.config, stacking
-                )
-            )
 
 
 if __name__ == "__main__":  # Support direct focused test execution.

@@ -11,7 +11,7 @@ from utils.hpo_features import PROTOCOL, digest
 from utils.hpo_search import software_identity
 from utils.hpo_stacking import SCOPED
 from utils.stacking.dataset_hpo import artifact_paths, build_models, dataset_key
-from utils.stacking.canonical_cache import scientific_context
+from utils.stacking.dataset_hpo import _artifact_context as scientific_context
 
 
 @pytest.fixture

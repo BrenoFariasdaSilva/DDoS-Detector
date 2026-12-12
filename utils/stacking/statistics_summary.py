@@ -7,6 +7,7 @@ EXPERIMENT_CONFIGURATION_COLUMNS = [  # Preserve non-result columns useful for i
     "experiment_mode",  # Include original versus augmented testing mode.
     "execution_mode",  # Include separate-files versus combined-files mode.
     "data_source",  # Include original or augmented source label.
+    "experiment_seed",  # Preserve the recorded experiment split.
     "dataset",  # Include dataset identity because one Cache_Results directory can contain multiple cache families.
     "attack_types_combined",  # Include combined-files attack scope.
     "augmentation_ratio",  # Include exact augmented-test ratio.
@@ -24,7 +25,6 @@ EXPERIMENT_CONFIGURATION_COLUMNS = [  # Preserve non-result columns useful for i
     "cv_method",  # Include cross-validation method metadata.
     "hyperparameters",  # Include persisted estimator parameter metadata for auditability.
     "features_list",  # Include canonical feature payload for auditability.
-    "cache_provenance",  # Preserve the evidence scope of canonical population variants.
 ]  # Finish deterministic configuration column order.
 
 AGGREGATED_METRICS = [  # Limit statistics to result metrics and code-backed runtime fields.

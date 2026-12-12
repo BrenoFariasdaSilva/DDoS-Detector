@@ -5,7 +5,6 @@ input summaries are unavailable. This is structural evidence, never input proof.
 Feature-selection artifacts and estimator settings remain independently checked.
 """
 
-from collections import defaultdict
 from contextlib import redirect_stdout
 import copy
 import csv
@@ -21,35 +20,22 @@ from typing import Any
 
 from utils.hpo_stacking import MODE
 from utils.stacking import canonical_cache, feature_artifact_loading, run_configuration
-from utils.stacking.cache_identity import ResumeCache, bind_task_models, parameters_match
+from utils.stacking.cache_identity import bind_task_models, parameters_match
 from utils.stacking.dataset_hpo import deferred_scoped_candidates
 from utils.stacking.grid_planning import select_configured_grid
 from utils.stacking.planning import models_for_feature
 from utils.stacking.synthetic_inputs import find_data_augmentation_file
-from utils.stacking.synthetic_provenance import (
-    describe_source_bytes,
-    describe_synthetic_source,
-    input_identity,
-    original_identity,
-    source_revisions,
-)
 
 FIELDS = (
     "canonical",
     "skipped",
     "eligible",
     "historical_candidates",
-    "verified",
-    "migrated",
-    "legacy_trusted",
-    "on_disk_recovered",
-    "after_migration_recovered",
     "recovered",
     "planned_recovered",
     "historical_variants",
     "pending",
     "unresolved",
-    "incompatible",
     "incompatible_tasks",
     "corrupt",
     "corrupt_sources",
@@ -155,34 +141,6 @@ def _source_paths(reference, mode, config, reader):
     return original, [path for path in synthetic if path]
 
 
-def _observe_inputs(paths, reference, digests, *, emit):
-    """Stream the ordered populations once, retaining descriptors and errors only."""
-    observed, failures, revisions = {}, {}, {}
-    for kind, files, describe in zip(
-        ("original", "synthetic"), paths, (describe_source_bytes, describe_synthetic_source)
-    ):
-        try:
-            if not files:
-                failures[kind] = f"missing_{kind}_sources"
-                continue
-            before = source_revisions(files, synthetic=(kind == "synthetic"))
-            if emit:
-                size = sum(revision[2] for _, revision, _ in before)
-                print(
-                    f"[CACHE INPUT SCAN] {reference} | {kind} | {len(files)} files | {size} bytes | streaming SHA-256",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            records = [describe(path, digests=digests) for path in files]
-            if source_revisions(files, synthetic=(kind == "synthetic")) != before:
-                raise RuntimeError(f"{kind.capitalize()} inputs changed during hashing: {reference}")
-            observed[kind] = records
-            revisions[kind] = before
-        except (OSError, RuntimeError, ValueError) as error:
-            failures[kind] = f"{kind}_source_{type(error).__name__}: {error}"
-    return observed, failures, revisions
-
-
 def _consistent(rows, getter):
     """Accept a metadata value only when all independent records agree."""
     values = {json.dumps(getter(row), sort_keys=True): getter(row) for row in rows}
@@ -264,56 +222,29 @@ def _features(reference, config, names, runtime):
     return modes, runtime.build_feature_process_metadata(names, ga, pca, rfe, extra), basis
 
 
-def _row_detail(row, status, reason, source=None, *, config=None):
-    """Keep detailed reports bounded to identity, source and decision fields."""
-    fields = (
-        "experiment_run",
-        "execution_mode",
-        "feature_set",
-        "model_name",
-        "augmentation_ratio",
-        "hyperparameters_enabled",
-    )
-    from utils.stacking.cache_identity import scientific_parameters
-
-    parameters = row.get("hyperparameters")
-    identity = canonical_cache.base_identity(row) if "dataset" in row and parameters else None
-    recorded = canonical_cache.provenance_token(row) if identity else None
+def _row_detail(row, status, reason, source=None, **kwargs):
+    """Describe a saved configuration and its cache decision."""
     return {
-        **{name: row.get(name) for name in fields},
+        **{
+            field: row.get(field)
+            for field in (
+                "experiment_run",
+                "execution_mode",
+                "feature_set",
+                "model_name",
+                "augmentation_ratio",
+                "hyperparameters_enabled",
+            )
+        },
         "status": status,
         "reason": reason,
         "source": source,
-        "task_identity_sha256": identity,
-        "recorded_provenance_sha256": recorded if recorded != "legacy" else None,
-        "result_identity_sha256": canonical_cache.digest([identity, recorded]) if identity else None,
-        "current_context_sha256": (
-            canonical_cache.digest(canonical_cache.scientific_context(config, row)) if config is not None else None
-        ),
-        "effective_parameters_sha256": (
-            canonical_cache.digest(scientific_parameters(parameters)) if parameters else None
-        ),
     }
 
 
 def _mismatch(task, row, config, runtime):
     """Explain available scientific contradictions without replacing the production matcher."""
     reasons = []
-    policy = canonical_cache.acceptance(row, config)
-    if policy not in ("verified", "migrated", "legacy_trusted"):
-        reasons.append(policy)
-    if policy == "incompatible_scientific_identity":
-        proof = canonical_cache.metadata(row)
-        recorded = (proof or {}).get("context") or (proof or {}).get("scope") or row.get("_legacy_context", {})
-        current = canonical_cache.scientific_context(config, row)
-        if isinstance(recorded, dict):
-            reasons.extend(
-                "provenance." + field
-                for field, value in recorded.items()
-                if value is not None
-                and current.get(field) is not None
-                and canonical_cache.digest(value) != canonical_cache.digest(current[field])
-            )
     if os.path.abspath(row["dataset"]) != os.path.abspath(task["dataset"]):
         reasons.append("dataset_identity")
     if row.get("experiment_run") != task["experiment_run"]:
@@ -335,7 +266,7 @@ def _mismatch(task, row, config, runtime):
     return ",".join(reasons) or "conflicting_or_incomplete_result"
 
 
-def _run(reference, mode, config, runtime, population_rows, cache, paths, observed, source_errors):
+def _run(reference, mode, config, runtime, population_rows, cache, paths):
     """Apply the production plan and matcher to one logical run."""
     rows = list(cache.values())
     run_index = runtime.get_current_experiment_run(config)
@@ -347,8 +278,6 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, observ
         name: entry["feature_names"] for name, entry in metadata.items()
     }
     config["stacking"]["_hpo_feature_modes"] = modes
-    original = original_identity(observed["original"]) if "original" in observed else None
-    config["stacking"]["_cache_original_sources"] = original
     hp_runs: list[tuple] = [(False, reader.get_models(config=config), {})]
     hpo_output = io.StringIO()
     # Per-file scoped HPO derives split indices and may select a different PCA basis
@@ -423,8 +352,6 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, observ
         get_run=runtime.get_current_experiment_run,
         warn=lambda message: None,
     )
-    if paths[1] and any(item[2] is not None for item in grid.plan):
-        config["stacking"]["_synthetic_identity"] = input_identity(config, original, observed.get("synthetic"), basis)
     tasks = runtime.build_feature_process_plan(
         grid.plan,
         metadata,
@@ -451,366 +378,110 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths, observ
     ledger = cache.reconciliation
     summary["duplicates"] = sum(entry["status"] == "duplicate_equivalent" for entry in ledger)
     summary["conflicting"] = sum(entry["status"] == "conflicting_duplicate" for entry in ledger)
-    summary["corrupt_sources"] = sum(
-        entry["status"] == "invalid_or_corrupt" and entry.get("row") is None for entry in ledger
-    )
+    summary["corrupt_sources"] = sum(entry["status"] == "invalid_or_corrupt" for entry in ledger)
     summary["corrupt"] = sum(source.get("invalid", 0) for source in cache.artifact_summaries)
     summary["historical_candidates"] = len(rows)
-    details = []
-    on_disk_cache = getattr(cache, "migration_on_disk", cache)
-    raw_index: dict[tuple, list] = defaultdict(list)
-    for identity, row in on_disk_cache.items():
-        raw_index[identity[:8]].append((identity, row))
-    candidate_index: dict[tuple, list] = defaultdict(list)
-    source_index: dict[tuple, str] = {}
-    source_by_base: dict[str, str] = {}
-    for identity, row in cache.items():
-        candidate_index[identity[:8]].append((identity, row))
-    for entry in ledger:
-        if entry.get("row") is not None:
-            row = entry["row"]
-            token = (canonical_cache.digest(canonical_cache.base_identity(row)), canonical_cache.provenance_token(row))
-            source_index.setdefault(token, entry["path"])
-            source_by_base.setdefault(token[0], entry["path"])
-    matched_identities = set()
-    eligible_keys = set()
-    summary["plan_complete"] = bool(names) and not any(deferred.values()) and (not ratios or bool(paths[1]))
-    summary["configured_grid_upper_bound"] = not summary["plan_complete"]
+    details, matched = [], set()
     for task in tasks:
-        key = runtime.build_resume_cache_key(
-            mode,
-            task["data_source_label"],
-            task["experiment_mode"],
-            task["augmentation_ratio"],
-            attacks,
-            task["feature_set"],
-            task["classifier_name"],
-            task["hyperparameters_enabled"],
-        )
-        eligible_keys.add(key)
-        if not names:
+        if not names or not count:
             summary["unresolved"] += 1
-            details.append(
-                _row_detail(
-                    {**task, "model_name": task["classifier_name"]},
-                    "unresolved",
-                    "input_schema_unavailable_configured_grid_upper_bound",
-                )
-            )
+            details.append(_row_detail(task, "unresolved", "saved_population_metadata_unavailable"))
             continue
-        selected = candidate_index.get(key, [])
-        candidates = [row for _, row in selected]
-        statuses = {canonical_cache.acceptance(row, config) for row in candidates}
-        if statuses == {"incompatible_scientific_identity"}:
-            summary["incompatible_tasks"] += 1
-            reason = ";".join(sorted({_mismatch(task, row, config, runtime) for row in candidates}))
-            details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "incompatible", reason))
-            continue
-        pca_basis_unresolved = candidates and scoped_pca and task["feature_set"] == "PCA Components"
-        if (task["hyperparameters_enabled"] and task["classifier_name"] in deferred.get(task["feature_set"], ())) or (
-            pca_basis_unresolved
-        ):
+        if task["hyperparameters_enabled"] and task["classifier_name"] in deferred.get(task["feature_set"], ()):
             summary["unresolved"] += 1
-            details.append(
-                _row_detail(
-                    {**task, "model_name": task["classifier_name"]},
-                    "unresolved",
-                    "per_file_hpo_requires_independent_cleaned_split_evidence",
-                )
-            )
+            details.append(_row_detail(task, "unresolved", "current_hpo_selection_requires_cleaned_split"))
             continue
-        if candidates and (
-            count is None
-            or not metadata[task["feature_set"]]["feature_names"]
-            or (mode == "combined_files" and attacks is None)
-        ):
-            summary["unresolved"] += 1
-            details.append(
-                _row_detail(
-                    {**task, "model_name": task["classifier_name"]},
-                    "unresolved",
-                    "missing_independent_population_or_feature_metadata",
-                )
-            )
-            continue
-        scoped = ResumeCache(selected)
-        scoped.context_config = config
-        scoped.synthetic_namespace = cache.synthetic_namespace
-        scoped.conflicts = getattr(cache, "conflicts", set())
-        match = runtime.feature_process_cache_result(task, scoped, attacks)
+        match = runtime.feature_process_cache_result(task, cache, attacks)
         if match is not None:
-            matched_identities.add(canonical_cache.base_identity(match))
-            status = canonical_cache.acceptance(match, config)
-            summary[status] += 1
             summary["recovered"] += 1
-            summary["after_migration_recovered"] += 1
-            raw_selected = raw_index.get(key, [])
-            raw_scoped = ResumeCache(raw_selected)
-            raw_scoped.context_config = config
-            raw_scoped.synthetic_namespace = getattr(on_disk_cache, "synthetic_namespace", True)
-            raw_scoped.conflicts = getattr(on_disk_cache, "conflicts", set())
-            if runtime.feature_process_cache_result(task, raw_scoped, attacks) is not None:
-                summary["on_disk_recovered"] += 1
-            base = canonical_cache.digest(canonical_cache.base_identity(match))
-            source = source_index.get((base, canonical_cache.provenance_token(match))) or source_by_base.get(base)
-            details.append(_row_detail(match, status, "production_cache_match", source, config=config))
-        elif any(status.startswith("unresolved_") for status in statuses):
-            summary["unresolved"] += 1
-            reasons = set()
-            for row in candidates:
-                status = canonical_cache.acceptance(row, config)
-                if status == "unresolved_historical_provenance":
-                    reasons.add("missing_independent_historical_augmented_input_proof")
-                elif status == "unresolved_provenance":
-                    relevant = ("original",) if task["augmentation_ratio"] is None else ("original", "synthetic")
-                    reasons.update(source_errors[kind] for kind in relevant if kind in source_errors)
-                    if not any(kind in source_errors for kind in relevant):
-                        reasons.add("current_scientific_context_incomplete")
-            details.append(
-                _row_detail(
-                    {**task, "model_name": task["classifier_name"]},
-                    "unresolved",
-                    ";".join(sorted(reasons)),
-                )
-            )
+            matched.add(canonical_cache.base_identity(match))
+            details.append(_row_detail(match, "recovered", "saved_configuration_match"))
         else:
             summary["pending"] += 1
-            reason = (
-                "no_matching_completed_result"
-                if not candidates
-                else ";".join(sorted({_mismatch(task, row, config, runtime) for row in candidates}))
+            details.append(
+                _row_detail(
+                    {**task, "model_name": task["classifier_name"]}, "pending", "no_matching_completed_configuration"
+                )
             )
-            details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "pending", reason))
     summary["planned_recovered"] = summary["recovered"]
-    from utils.stacking.historical_hpo import recover as recover_historical_hpo
+    from utils.stacking.historical_hpo import recover
 
-    historical = recover_historical_hpo(reference, metadata, count or 0, modes, ratios, attacks, cache, config, runtime)
-    if scoped_pca:
-        historical = [row for row in historical if row["feature_set"] != "PCA Components"]
-    historical_identities = {canonical_cache.base_identity(row) for row in historical}
-    for row in historical:
-        if canonical_cache.base_identity(row) in matched_identities:
-            continue
-        summary["historical_variants"] += 1
-        summary["recovered"] += 1
-        summary["after_migration_recovered"] += 1
-        status = canonical_cache.acceptance(row, config)
-        summary[status] += 1
-        if any(
-            canonical_cache.base_identity(raw) == canonical_cache.base_identity(row)
-            and canonical_cache.acceptance(raw, config) in ("verified", "migrated", "legacy_trusted")
-            for raw in on_disk_cache.values()
-        ):
-            summary["on_disk_recovered"] += 1
-        details.append(_row_detail(row, "historical_variant", "recorded_effective_parameters_completed_only"))
-    incompatible_ids = set()
-    for entry in ledger:
-        row = entry.get("row")
-        if row is None:
-            details.append(
-                _row_detail(
-                    {"experiment_run": run_index, "execution_mode": mode},
-                    "rejected",
-                    entry.get("error", entry["status"]),
-                    entry["path"],
-                )
-            )
-            continue
-        key = runtime.build_cache_identity_from_row(row)
-        status = entry["status"]
-        if status not in ("duplicate_equivalent", "conflicting_duplicate", "invalid_or_corrupt"):
-            status = canonical_cache.acceptance(row, config)
-        if row.get("experiment_mode") not in ("original_only", "original_training_augmented_training"):
-            reason = "incompatible_experiment_mode"
-            incompatible_ids.add(canonical_cache.digest(canonical_cache.base_identity(row)))
-        elif canonical_cache.base_identity(row) in historical_identities and key[:8] not in eligible_keys:
-            details.append(
-                _row_detail(
-                    row, "historical_variant_source", "completed_configuration_outside_current_hpo_plan", entry["path"]
-                )
-            )
-            continue
-        elif key[:8] not in eligible_keys:
-            reason = "excluded_by_current_plan"
-        elif status == "incompatible_scientific_identity":
-            reason = "known_scientific_contradiction"
-            incompatible_ids.add(canonical_cache.digest(canonical_cache.base_identity(row)))
-        elif status in ("duplicate_equivalent", "conflicting_duplicate", "invalid_or_corrupt"):
-            reason = status
-        else:
-            details.append(
-                _row_detail(row, "source_candidate", status + "_requires_production_task_match", entry["path"])
-            )
-            continue
-        details.append(
-            _row_detail(row, "rejected" if status != "duplicate_equivalent" else status, reason, entry["path"])
-        )
-    summary["incompatible"] = len(incompatible_ids)
-    assert summary["eligible"] == sum(
-        summary[field] for field in ("planned_recovered", "pending", "unresolved", "incompatible_tasks")
-    )
+    for row in recover(reference, metadata, count or 0, modes, ratios, attacks, cache, config, runtime):
+        identity = canonical_cache.base_identity(row)
+        if identity not in matched and not (scoped_pca and row["feature_set"] == "PCA Components"):
+            matched.add(identity)
+            summary["historical_variants"] += 1
+            summary["recovered"] += 1
+            details.append(_row_detail(row, "recovered", "saved_effective_parameters"))
+    summary["plan_complete"] = bool(names and count) and not any(deferred.values())
+    summary["configured_grid_upper_bound"] = not summary["plan_complete"]
+    summary["sources"] = cache.artifact_summaries
     summary["hpo_sources"] = config.get("stacking", {}).get("hpo_sources_by_feature", {})
     summary["hpo_diagnostics"] = hpo_output.getvalue().splitlines()
-    summary["sources"] = cache.artifact_summaries
-    summary["migration"] = getattr(cache, "migration_report", None)
-    summary["migration_required"] = bool((summary["migration"] or {}).get("migration_required", False))
-    summary["metadata_policy"] = (
-        "Original-only rows supply consistent legacy schema, class scope and split cardinality; selector artifacts and"
-        " current estimator parameters are checked independently. Compatible historical rows without independent"
-        " input proof are legacy_trusted by default; strict mode withholds them."
+    assert summary["eligible"] == sum(
+        summary[field] for field in ("planned_recovered", "pending", "unresolved", "incompatible_tasks")
     )
     return summary, details
 
 
 def run(config, runtime, *, emit=True):
-    """Inspect all configured runs without starting the normal execution lifecycle."""
+    """Inspect the normal experiment plan using the same read-only cache loader."""
     config = copy.deepcopy(config)
     config.setdefault("execution", {})["cache_recovery_only"] = True
     config["execution"]["verbose"] = False
-    for field in (
-        "_synthetic_identity",
-        "_synthetic_source_snapshot",
-        "_original_source_snapshot",
-        "_cache_original_sources",
-        "_cache_hpo_unresolved",
-        "_cache_scoped_hpo_active",
-        "hpo_context",
-        "hpo_legacy_context",
-    ):
-        config.setdefault("stacking", {}).pop(field, None)
-    reports, details, scans = [], [], []
-    digests: dict = {}
+    reports, details = [], []
     with redirect_stdout(io.StringIO()):
-        refs = _references(config, runtime)
-        for reference, mode in refs:
-            reader = _quiet_runtime(runtime)
-            paths = _source_paths(reference, mode, config, reader)
-            prepared = []
-            snapshots = []
-            runs = runtime.validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1))
-            for index in range(1, runs + 1):
-                run_config = runtime.build_experiment_run_config(config, index)
-                run_config["execution"]["execution_mode"] = mode
-                from utils.stacking.cache_migration import preview_cache
-
-                raw = canonical_cache.reconcile(reference, run_config, runtime)
-                cache = preview_cache(reference, run_config, runtime)
-                cache.migration_on_disk = raw
-                if not getattr(cache, "reconciliation", None):
-                    cache.reconciliation = raw.reconciliation
-                if not getattr(cache, "artifact_summaries", None):
-                    cache.artifact_summaries = raw.artifact_summaries
-                prepared.extend(cache.values())
-                snapshots.append((run_config, cache))
-            strict = not config["stacking"].get("trust_legacy_cache", True)
-            verify_existing = any((canonical_cache.metadata(row) or {}).get("status") == "verified" for row in prepared)
-            scan_policy = "strict_scan" if strict else "verified_scan" if verify_existing else "legacy_trust_no_scan"
-            if strict or verify_existing:
-                observed, source_errors, revisions = _observe_inputs(paths, reference, digests, emit=emit)
-            else:
-                observed, source_errors, revisions = {}, {}, {}
-            scans.append(
-                {
-                    "dataset": reference,
-                    "mode": mode,
-                    "policy": scan_policy,
-                    "original": original_identity(observed.get("original", [])),
-                    "synthetic": input_identity(config, None, observed.get("synthetic"), None)["synthetic"],
-                    "bytes": sum(revision[2] for group in revisions.values() for _, revision, _ in group),
-                    "errors": source_errors,
-                }
-            )
-            for run_config, cache in snapshots:
-                summary, records = _run(
-                    reference, mode, run_config, runtime, prepared, cache, paths, observed, source_errors
-                )
+        for reference, mode in _references(config, runtime):
+            paths = _source_paths(reference, mode, config, _quiet_runtime(runtime))
+            snapshots, population_rows = [], []
+            for index in range(
+                1, runtime.validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1)) + 1
+            ):
+                current = runtime.build_experiment_run_config(config, index)
+                current["execution"]["execution_mode"] = mode
+                cache = canonical_cache.reconcile(reference, current, runtime)
+                population_rows.extend(cache.values())
+                snapshots.append((current, cache))
+            for current, cache in snapshots:
+                summary, records = _run(reference, mode, current, runtime, population_rows, cache, paths)
                 reports.append(summary)
                 details.extend(records)
-            if paths != _source_paths(reference, mode, config, reader):
-                raise RuntimeError(f"Input source inventory changed during cache recovery: {reference}")
-            for kind, files in zip(("original", "synthetic"), paths):
-                if kind in revisions and revisions[kind] != source_revisions(files, synthetic=(kind == "synthetic")):
-                    raise RuntimeError(f"{kind.capitalize()} inputs changed during cache recovery: {reference}")
-    totals = {field: sum(report[field] for report in reports) for field in FIELDS}
-    result = {"runs": reports, "totals": totals, "details": details, "input_scans": scans}
+    result = {
+        "runs": reports,
+        "totals": {field: sum(report[field] for report in reports) for field in FIELDS},
+        "details": details,
+    }
     if emit:
         render(result, config.get("execution", {}).get("cache_recovery_format", "summary"))
     return result
 
 
 def render(result, format_name="summary"):
-    """Print concise human output or machine-readable details to standard output."""
+    """Print configuration-based recovery counts or detailed machine-readable output."""
     if format_name == "json":
         print(json.dumps(result, sort_keys=True, allow_nan=False))
     elif format_name == "csv":
-        writer = csv.DictWriter(
-            sys.stdout,
-            fieldnames=(
-                "experiment_run",
-                "execution_mode",
-                "feature_set",
-                "model_name",
-                "augmentation_ratio",
-                "hyperparameters_enabled",
-                "status",
-                "reason",
-                "source",
-                "task_identity_sha256",
-                "recorded_provenance_sha256",
-                "result_identity_sha256",
-                "current_context_sha256",
-                "effective_parameters_sha256",
-            ),
+        fields = (
+            "experiment_run",
+            "execution_mode",
+            "feature_set",
+            "model_name",
+            "augmentation_ratio",
+            "hyperparameters_enabled",
+            "status",
+            "reason",
+            "source",
         )
+        writer = csv.DictWriter(sys.stdout, fieldnames=fields)
         writer.writeheader()
         writer.writerows(result["details"])
     else:
-        for scan in result.get("input_scans", []):
-            if scan.get("policy") == "legacy_trust_no_scan":
-                print(f"  Input scan skipped under legacy trust: {scan['dataset']}")
-            else:
-                print(f"  Input scan {scan['dataset']} | stable bytes={scan['bytes']}")
-            for error in scan["errors"].values():
-                print(f"  Input scan limitation: {error}")
         for report in result["runs"]:
-            for message in report.get("hpo_diagnostics", []):
-                print(message)
-            if report["historical_variants"]:
-                print(f"[HPO - HISTORICAL] Run {report['run']} | completed variants={report['historical_variants']}")
             print(
                 f"[CACHE RECOVERY] Run {report['run']} | Seed {report['seed']} | {report['mode']} | {report['dataset']}"
             )
             print("  " + " | ".join(f"{name}={report[name]}" for name in FIELDS))
-            if not report["plan_complete"]:
-                print(
-                    "  Plan incomplete. The configured grid includes tasks whose current inputs or HPO plan are"
-                    " unresolved."
-                )
-            print(
-                f"  [CACHE - VERIFIED] {report['verified']} | [CACHE - MIGRATED] {report['migrated']} |"
-                f" [CACHE - LEGACY TRUSTED] {report['legacy_trusted']} |"
-                f" [CACHE - UNRESOLVED] {report['unresolved']}"
-            )
-            print(
-                f"  Migration required: {'Yes' if report['migration_required'] else 'No'} | available on"
-                f" disk={report['on_disk_recovered']} | expected after automatic"
-                f" migration={report['after_migration_recovered']}"
-            )
-            for source in report["sources"]:
-                print(f"  Source {source['kind']} {source['path']} | valid={source['valid']}")
         print("[CACHE TOTAL] " + " | ".join(f"{name}={result['totals'][name]}" for name in FIELDS))
-        print(
-            "[CACHE - REJECTED] See incompatible/corrupt/conflicting counts; detailed reasons are available with"
-            " --cache-recovery-format json or csv."
-        )
-        print(
-            "Corrupt rows and duplicate counts describe source records; corrupt_sources counts unreadable files."
-            " planned_recovered counts eligible tasks; historical_variants counts additional completed configurations."
-        )
-        print(
-            "Authorized schema migration preserves available structural evidence. It does not independently verify"
-            " missing historical input provenance."
-        )
 
 
 def cli(runtime):

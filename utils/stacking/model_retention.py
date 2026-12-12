@@ -7,7 +7,7 @@ mutable process state, and tests retain their existing semantics.
 
 from collections.abc import Callable
 from typing import Any, Protocol
-from utils.stacking.synthetic_provenance import describe_synthetic_source
+from utils.stacking.artifact_inputs import describe_synthetic_source
 
 
 class ModelRetentionRuntime(Protocol):

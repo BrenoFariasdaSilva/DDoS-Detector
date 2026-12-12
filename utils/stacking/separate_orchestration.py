@@ -9,7 +9,6 @@ from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking.pending_metric_order import preserve_model_order
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
-from utils.stacking.synthetic_provenance import assert_synthetic_namespace, version_augmented_results
 from utils.stacking.grid_planning import (
     GridPlan,
     HyperparameterRuns,
@@ -163,20 +162,7 @@ def _run_separate_dataset(
     _runtime,
 ) -> None:
     """Prepare, execute and publish a single dataset grid with its own failure boundary."""
-    from utils.stacking.synthetic_provenance import describe_source_bytes
-    from utils.stacking.cache_migration_cli import ensure_startup_migration
 
-    ensure_startup_migration(file, config, _runtime)
-    if _runtime.Path(file).is_file():
-        source, revision, checksum = describe_source_bytes(file)
-        config = {
-            **config,
-            "stacking": {
-                **config.get("stacking", {}),
-                "_cache_original_sources": [{"name": source.name, "sha256": checksum}],
-                "_original_source_snapshot": [(str(source), revision, checksum)],
-            },
-        }
     rerun_cached_experiments = rerun_count > 0
     grid_progress = None  # Initialize shared progress state for safe cleanup
     try:  # Protect individual-file orchestration
@@ -397,15 +383,6 @@ def _run_separate_dataset(
             del df_original  # Release already-loaded dataset before continuing to next file.
             _runtime.gc.collect()  # Reclaim dataset memory after intentional all-skipped exit.
             return  # Move to next file without cache recovery, matrices, workers, or result writes.
-        if any(item[2] is not None for item in evaluation_plan):
-            config = version_augmented_results(
-                config,
-                [file],
-                [artifacts["augmented_file"]],
-                feature_selection=_runtime.normalize_metadata_for_json([ga_sel, pca_n, rfe_sel, extra_trees_sel]),
-                hyperparameters=_runtime.normalize_metadata_for_json([params for _, _, params in hp_runs]),
-                namespace=not rerun_cached_experiments,
-            )
         publish_runtime_plan(_runtime, file, config, evaluation_plan, skip_summary, "separate_files", None)
         metric_sort_active = not rerun_cached_experiments and resolve_policy(config).enabled
         if metric_sort_active:
@@ -754,7 +731,6 @@ def _execute_separate_grid(
                 del df_sampled  # Drop prior-ratio DataFrame reference.
                 _runtime.gc.collect()  # Reclaim prior-ratio memory before loading next source.
                 df_sampled = None  # Restore empty lifecycle state before current ratio construction.
-            assert_synthetic_namespace(config)
             df_augmented = _runtime.load_and_validate_augmented_data(
                 file,
                 df_original,
@@ -764,7 +740,6 @@ def _execute_separate_grid(
                     for task in evaluation_plan
                 ),
             )  # Load augmented contents once for current ratio group.
-            assert_synthetic_namespace(config)
             if df_augmented is None:  # Skip current ratio when augmented loading or validation fails.
                 active_ratio = augmentation_ratio  # Prevent repeated failed reloads within same ratio group.
                 continue  # Advance without retaining augmented data.

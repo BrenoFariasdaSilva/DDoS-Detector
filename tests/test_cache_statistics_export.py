@@ -183,7 +183,7 @@ def test_symlinked_output_rejected(tmp_path):
     assert not list(destination.iterdir())
 
 
-def test_reports_preserve_population_context_columns(tmp_path):
+def test_reports_withhold_conflicting_results_without_provenance_grouping(tmp_path):
     cache = tmp_path / "Stacking" / "Cache_Results"
     cache.mkdir(parents=True)
     path = cache / "CACHE-A_Run_1.csv"
@@ -200,7 +200,6 @@ def test_reports_preserve_population_context_columns(tmp_path):
     assert result is not None
     root = tmp_path / "Stacking" / "Statistics"
     pairs = read_csv(root / "Augmentation" / "Matched_Pairs.csv")
-    assert len(pairs) == 2
-    assert len({row["candidate_scientific_context"] for row in pairs}) == 2
+    assert len(pairs) == 0
     summaries = read_csv(root / "Augmentation" / "Matched_Run_Summary.csv")
-    assert len({row["candidate_scientific_context"] for row in summaries}) == 2
+    assert len(summaries) == 0

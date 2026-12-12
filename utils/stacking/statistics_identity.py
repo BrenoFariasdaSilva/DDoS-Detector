@@ -3,7 +3,6 @@
 import json
 from hashlib import sha256
 
-from utils.stacking.canonical_cache import metadata
 from utils.stacking.cache_identity import scientific_parameters
 
 
@@ -20,22 +19,6 @@ def normalized(value, run=1, *, fixed=False):
     if isinstance(value, (tuple, list)):
         return [normalized(item, run, fixed=fixed) for item in value]
     return value
-
-
-def payload(row):
-    """Read the producer's provenance without claiming missing historical evidence."""
-    proof = metadata(row)
-    if proof is None:
-        return None
-    if proof["status"] == "verified":
-        context = proof.get("context")
-    elif proof["status"] in ("legacy_trusted", "migrated"):
-        context = proof.get("scope")
-    else:
-        context = proof.get("available_evidence", {})
-    if not isinstance(context, dict):
-        raise ValueError("Missing scientific analysis context")
-    return {"status": proof["status"], "context": normalized(context, int(row.get("experiment_run", 1)))}
 
 
 def token(value):
@@ -62,7 +45,7 @@ def observation_variant(row):
     """Distinguish same-label observations before aggregating across logical runs."""
     return token(
         {
-            "proof": payload(row),
+            "seed": run_seed(row),
             "features": persisted_value(row, "features_list"),
             "parameters": persisted_value(row, "hyperparameters"),
             "model": persisted_value(row, "model"),
@@ -73,23 +56,17 @@ def observation_variant(row):
 
 def cohort(row, dimension):
     """Hold known population and non-target settings fixed for one contrast."""
-    proof = payload(row)
-    if proof is None:
-        return ""
-    context = dict(proof["context"])
-    if dimension == "Augmentation":
-        # Each candidate population is compared to the shared original baseline.
-        for key in ("synthetic", "allocation", "selection"):
-            context.pop(key, None)
-    if dimension == "Feature_Selection":
-        context.pop("feature_basis", None)
-        context.pop("pca_policy", None)
-    if dimension == "Hyperparameters":
-        context.pop("hpo_context", None)
-        context.pop("hpo_legacy_context", None)
-    result = {"status": proof["status"], "context": context}
+    result = {"seed": run_seed(row)}
     if dimension != "Feature_Selection":
         result["features"] = persisted_value(row, "features_list")
     if dimension not in ("Classifiers", "Hyperparameters"):
         result["parameters"] = persisted_value(row, "hyperparameters")
     return token(result)
+
+
+def run_seed(row):
+    """Group repeated derived seeds while distinguishing different experiment splits."""
+    seed = row.get('experiment_seed')
+    if seed is None or seed == '' or seed != seed:
+        return None
+    return int(float(seed)) - (int(row.get('experiment_run', 1)) - 1)

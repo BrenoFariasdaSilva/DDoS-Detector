@@ -127,14 +127,7 @@ def build_cached_telegram_result_messages(
         f" {combination_header}\n{cached_msg}"
     )
     record_validated_recovery(f"{feature_set_name}/{model_name}", combination_header)
-    from utils.stacking.canonical_cache import metadata
-
-    proof = metadata(cached_result)
-    status = (proof or {}).get("status")
-    label = (
-        "[CACHE] [VERIFIED]" if status == "verified" else "[CACHE] [MIGRATED]" if status == "migrated" else "[CACHE]"
-    )
-    return f"{label} {cached_msg}", telegram_msg.replace("[CACHE]", label, 1)
+    return f"[CACHE] {cached_msg}", telegram_msg
 
 
 def build_telegram_pipeline_summary(

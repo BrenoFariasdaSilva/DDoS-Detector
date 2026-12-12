@@ -178,28 +178,6 @@
       ],
       "baseline_ast_sha256": "4c5fcaa12dd5e8bb6079a80fbd7bebecd3de627ff963644e1c5d91a27d67a62c"
     },
-    "stacking.py": {
-      "baseline_file_sha256": "4d839fe6b04c9c38506901ea63a921b140d67cc49ca89f837818d57717b9ae9f",
-      "edits": [
-        {
-          "candidate_kind": "FunctionDef",
-          "candidate_ast_sha256": "a4760383d0f2cf2f23720813bbc7a87ccffed55261ddd1808681b2c89a97613d",
-          "baseline_kind": "FunctionDef",
-          "baseline_ast_sha256": "501d7234494a2e2fca8007bdc2f04e53b3d2d0e8b8f57292bf868618ca64a9a4",
-          "baseline_source": "def setup_telegram_bot(config=None, start_inbound_listener=False):\n    \"\"\"\n    Set up the Telegram bot for progress messages.\n\n    :param config: Configuration dictionary (uses global CONFIG if None)\n    :param start_inbound_listener: Whether this process should own inbound Telegram polling\n    :return: None.\n    \"\"\"\n    try:\n        if config is None:\n            config = CONFIG\n        telegram_enabled = config.get('telegram', {}).get('enabled', True)\n        if not telegram_enabled:\n            return\n        verbose_output(f'{BackgroundColors.GREEN}Setting up Telegram bot for messages...{Style.RESET_ALL}', config=config)\n        verify_dot_env_file(config)\n        global TELEGRAM_BOT\n        try:\n            TELEGRAM_BOT = TelegramBot()\n            telegram_module.TELEGRAM_BOT = TELEGRAM_BOT\n            notification_context.publish_device_context(telegram_module, __file__, system_name=platform.system, basename=os.path.basename)\n            telegram_module.EXECUTION_ID = ensure_execution_id(config)\n            if start_inbound_listener:\n                TELEGRAM_BOT.start_inbound_listener()\n        except Exception as e:\n            print(f'{BackgroundColors.RED}Failed to initialize Telegram bot: {e}{Style.RESET_ALL}')\n            TELEGRAM_BOT = None\n    except Exception as e:\n        notification_context.report_exception(e, send_exception_via_telegram)\n        raise",
-          "purpose": "Apply notification policy, provider selection and exception ownership"
-        },
-        {
-          "candidate_kind": "ImportFrom",
-          "candidate_ast_sha256": "05a980d8dcc66f3c39e9d74fd9f1b72acb3245e47f64af2c8ba2e9c63cc3196b",
-          "baseline_kind": "ImportFrom",
-          "baseline_ast_sha256": "ec7dfa65f0d0b174e3e576269a2c68aa9362efe9d39409e34e2bcaaa33face48",
-          "baseline_source": "from telegram_bot import TelegramBot, send_exception_via_telegram, send_telegram_message, setup_global_exception_hook",
-          "purpose": "Expose durable acceptance while preserving existing public imports"
-        }
-      ],
-      "baseline_ast_sha256": "132b15225bfccd6934a688a23a7e1fa735e0012bdfc553705aac613d9c8f9e46"
-    },
     "utils/stacking/classifier_execution.py": {
       "baseline_file_sha256": "3db7f8a155024ba2de9eaac681e9cf0485bb7f362436128c0271a35e28a0ba82",
       "edits": [

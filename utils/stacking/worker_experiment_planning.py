@@ -12,7 +12,7 @@ from typing import Tuple
 from utils.stacking import runtime_planning
 from utils.stacking.cache_identity import select_result
 from utils.stacking.planning import resolve_feature_set_worker_key
-from utils.stacking.synthetic_provenance import describe_synthetic_source
+from utils.stacking.artifact_inputs import describe_synthetic_source
 import math
 import os
 
@@ -225,17 +225,6 @@ def feature_process_cache_result(
     :param attack_types_combined: Combined attack scope, or None.
     :return: Compatible cached result dictionary, or None.
     """
-    if (
-        task.get("experiment_mode") == "original_training_augmented_training"
-        and not getattr(cache_dict, "synthetic_namespace", False)
-        and getattr(cache_dict, "context_config", None) is None
-    ):
-        if not task.get("collect_committed"):
-            return None
-        # A rerun outside a versioned namespace can collect its own newly committed rows only.
-        cache_dict = {
-            key: row for key, row in (cache_dict or {}).items() if row.get("experiment_id") == task["experiment_id"]
-        }
     if not cache_dict:  # Return a cache miss when no recovered entries exist
         return None  # Signal that this task remains pending
     resume_key = build_resume_cache_key(

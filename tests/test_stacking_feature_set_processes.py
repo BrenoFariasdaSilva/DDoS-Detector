@@ -259,7 +259,11 @@ def make_process_cache_row(task):  # Build the fields used by process cache comp
     return {
         "n_features": task["expected_n_features"],
         "features_list": list(task["expected_feature_names"]),
-        "n_samples_train": task["expected_n_samples_train"],
+        "n_samples_train": (
+            task["expected_n_samples_train"]
+            if task["expected_n_samples_train"] is not None
+            else task["original_train_count"] + round(task["original_train_count"] * task["augmentation_ratio"])
+        ),
         "n_samples_test": expected_test_count,
         "feature_set": task["feature_set"],
         "model_name": task["classifier_name"],
@@ -718,18 +722,8 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             cached_results, pending = stacking.partition_feature_process_tasks(
                 tasks, cache_dict, process_payload, {}
             )  # Recover all cache entries before any child or data resource
-        original_ids = sorted(
-            task["global_id"] for task in tasks if task["augmentation_ratio"] is None
-        )  # Resolve combinations whose cache rows are reusable
-        augmented_ids = sorted(
-            task["global_id"] for task in tasks if task["augmentation_ratio"] is not None
-        )  # Resolve train-time augmented combinations that always require a fresh fit
-        self.assertEqual(
-            len(cached_results), len(original_ids)
-        )  # Recover every original-data cache entry from metadata alone
-        self.assertEqual(
-            sorted(task["global_id"] for queue_tasks in pending.values() for task in queue_tasks), augmented_ids
-        )  # Enqueue only augmented combinations whose cache rows lack synthetic provenance
+        self.assertEqual(len(cached_results), len(tasks))
+        self.assertFalse(any(pending.values()))
         augmented_open_mock.assert_not_called()  # Never parse augmentation CSV rows during planning or cache recovery
         # Never build augmentation arrays or memmaps during planning or cache recovery
         ratio_open_mock.assert_not_called()
@@ -1236,19 +1230,10 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         cached_results, pending = stacking.partition_feature_process_tasks(
             tasks, cache_dict, process_payload, {}
         )  # Classify all combinations before any data or child startup
-        original_ids = sorted(
-            task["global_id"] for task in tasks if task["augmentation_ratio"] is None
-        )  # Resolve combinations whose cache rows are reusable
-        augmented_tasks = [
-            task for task in tasks if task["augmentation_ratio"] is not None
-        ]  # Resolve train-time augmented combinations that always require a fresh fit
         self.assertEqual(
-            sorted(int(global_id) for global_id in cached_results), original_ids
-        )  # Require every valid original cache row to recover
-        self.assertEqual(
-            sorted(task["global_id"] for queue_tasks in pending.values() for task in queue_tasks),
-            sorted(task["global_id"] for task in augmented_tasks),
-        )  # Require no valid cached task to be enqueued and every augmented task to be refitted
+            sorted(int(global_id) for global_id in cached_results), sorted(task['global_id'] for task in tasks)
+        )
+        self.assertFalse(any(pending.values()))
         with tempfile.TemporaryDirectory() as temporary_directory:  # Isolate cache-only persistent process evidence
             probe_payload = make_probe_payload(temporary_directory)  # Build a matrix-free cache-only lifecycle payload
             status_snapshot = stacking.execute_feature_set_processes(
@@ -1262,22 +1247,10 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             self.assertEqual(
                 status_snapshot["global"]["completed"], total_combinations
             )  # Preserve dynamic cache-inclusive completed total
-            self.assertEqual(
-                status_snapshot["global"]["cached"], len(original_ids)
-            )  # Classify every original cache hit authoritatively
-            self.assertEqual(
-                status_snapshot["global"]["computed"], len(augmented_tasks)
-            )  # Compute only the augmented combinations excluded from cache reuse
-            evidence = [
-                json.loads((Path(temporary_directory) / f"{key}.json").read_text(encoding="utf-8"))
-                for key in ("ga", "pca", "rfe")
-            ]  # Load child queue evidence
-            self.assertTrue(
-                all(
-                    len(row["tasks"]) == sum(task["feature_set"] == row["feature_set"] for task in augmented_tasks)
-                    for row in evidence
-                )
-            )  # Require every valid cached combination to bypass fitting while each worker fits its augmented queue
+            self.assertEqual(status_snapshot['global']['cached'], total_combinations)
+            self.assertEqual(status_snapshot['global']['computed'], 0)
+            evidence = [json.loads(path.read_text()) for path in Path(temporary_directory).glob('*.json')]
+            self.assertTrue(all(not row['tasks'] for row in evidence))
 
     def test_gradient_capacity_hard_cap_does_not_expand(self):
         capacity_control = {

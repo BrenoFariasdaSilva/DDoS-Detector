@@ -35,12 +35,9 @@ def get_stacking_results_csv_columns(
         if isinstance(configured_columns, list) and configured_columns
         else list(get_default_stacking_config()["results_csv_columns"])
     )
-    if (
-        config.get("stacking", {}).get("hpo_context")
-        or config.get("stacking", {}).get("hpo_legacy_context")
-        or config.get("stacking", {}).get("hpo_sources_by_feature")
-    ) and "hpo_parameter_sources" not in columns:
-        columns.append("hpo_parameter_sources")
+    from utils.stacking.cache_schema import REMOVED_COLUMNS
+
+    columns = [column for column in columns if column not in REMOVED_COLUMNS]
     return columns
 
 
@@ -62,12 +59,11 @@ def get_cache_results_csv_columns(
         if isinstance(configured_columns, list) and configured_columns
         else list(get_default_stacking_config()["cache_results_csv_columns"])
     )
-    if "hpo_parameter_sources" not in columns:
-        columns.append("hpo_parameter_sources")
-    if "cache_provenance" not in columns:
-        columns.append("cache_provenance")
-    if "cache_schema_version" not in columns:
-        columns.append("cache_schema_version")
+    from utils.stacking.cache_schema import REMOVED_COLUMNS
+
+    columns = [column for column in columns if column not in REMOVED_COLUMNS]
+    if "experiment_seed" not in columns:
+        columns.append("experiment_seed")
     return columns
 
 
@@ -90,8 +86,7 @@ def result_file_schema_is_current(
             return False  # Require persisted canonical names only.
         if allow_additional_columns:  # Preserve legitimate final-result extension columns after configured fields.
             return columns[: len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
-        if 'cache_schema_version' in expected_columns:
-            expected_columns = present_columns(expected_columns, columns)
+        expected_columns = present_columns(expected_columns, columns)
         return columns == expected_columns  # Require exact cache schema ordering.
     except Exception:  # Let normal validation report unreadable or malformed files.
         _exit_if_coordinator_memory_exhaustion()

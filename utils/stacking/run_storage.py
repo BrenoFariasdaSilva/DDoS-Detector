@@ -408,107 +408,6 @@ def build_cached_rerun_evaluation_plan(
     )
 
 
-def migrate_cache_storage_for_reference(csv_path, config=None, *, _runtime):
-    """
-    Normalize cache CSV files for one dataset reference before planning.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = _runtime.CONFIG  # Preserve established configuration fallback.
-    legacy_path = _runtime.Path(
-        _runtime.get_cache_file_path(csv_path, config=config, experiment_run=1, legacy=True)
-    )  # Resolve the old unsuffixed cache path.
-    discovered = _runtime.discover_result_storage_files(
-        str(legacy_path)
-    )  # Discover relevant legacy and run-specific cache files.
-    grouped_runs = sorted(
-        {run_index for _, run_index, _ in discovered}
-    )  # Resolve every run with existing cache storage.
-    for run_index in grouped_runs:  # Normalize each run-specific cache independently.
-        target_path = _runtime.Path(
-            _runtime.get_cache_file_path(csv_path, config=config, experiment_run=run_index, legacy=False)
-        )  # Resolve the destination run-specific cache.
-        backup_path = _runtime.Path(
-            _runtime.get_cache_backup_path(str(target_path))
-        )  # Resolve the destination backup cache.
-        legacy_backup = _runtime.Path(
-            _runtime.get_cache_backup_path(str(legacy_path))
-        )  # Resolve the optional legacy backup source.
-        source_frames = []  # Accumulate valid normalized sources.
-        primary_df = None  # Track the validated target primary.
-        backup_df = None  # Track the validated target backup.
-        with _runtime.cache_file_lock(
-            str(target_path), exclusive=True
-        ):  # Serialize migration with writers for this run.
-            candidates = [legacy_backup, legacy_path] if run_index == 1 else []
-            source_paths = [path for path in [*candidates, backup_path, target_path] if path.is_file()]
-            for source_path in source_paths:  # Read every source under the target lock.
-                try:  # Validate each source through the production cache reader.
-                    source_df, _ = _runtime.read_validated_cache_file(
-                        str(source_path), config=config, expected_experiment_run=run_index
-                    )  # Normalize missing run columns from the filename.
-                except Exception as exc:  # Exclude unusable or conflicting files from the merge.
-                    _exit_if_coordinator_memory_exhaustion()
-                    print(
-                        f"{_runtime.BackgroundColors.YELLOW}Warning: Cache migration skipped unusable source"
-                        f" {_runtime.BackgroundColors.CYAN}{source_path}{_runtime.BackgroundColors.YELLOW}:"
-                        f" {exc}{_runtime.Style.RESET_ALL}"
-                    )  # Report the exact source failure.
-                    continue  # Continue with remaining recovery sources.
-                if source_path == target_path:  # Remember the valid primary for backup preservation.
-                    primary_df = source_df  # Store validated primary rows.
-                elif source_path == backup_path:  # Remember the valid backup for rollback preservation.
-                    backup_df = source_df  # Store validated backup rows.
-                source_frames.append(source_df)  # Retain valid rows for merging.
-            if not source_frames:  # Leave storage untouched when no valid source exists.
-                continue  # Move to the next run.
-            merged_df = _runtime.prepare_cache_dataframe(
-                _runtime.pd.concat(source_frames, ignore_index=True), config=config, expected_experiment_run=run_index
-            )  # Merge and dedupe by canonical identity.
-            recovered_count = 0  # Keep artifact recovery absent when historical model recovery is disabled.
-            if config.get("stacking", {}).get("model_recovery", False):  # Gate artifact recovery at its boundary.
-                artifact_root = target_path.parent  # Resolve run cache artifact directory.
-                merged_df, recovered_count = (
-                    _runtime.backfill_saved_evaluation_metrics(  # Recover historical artifacts.
-                        merged_df, artifact_root
-                    )
-                )
-            if recovered_count:  # Report successful cache-row artifact recovery.
-                message = f"[ARTIFACT RECOVERY] Recovered {recovered_count} cache row(s): "  # Build message.
-                output = f"{_runtime.BackgroundColors.GREEN}{message}{_runtime.BackgroundColors.CYAN}"  # Add colors.
-                output += f"{target_path}{_runtime.Style.RESET_ALL}"  # Add target path.
-                print(output)  # Report count.
-            storage_is_current = (  # Detect a fully synchronized canonical cache without mutating it.
-                primary_df is not None  # Require validated primary content.
-                and backup_df is not None  # Require validated backup content.
-                and _runtime.cache_file_schema_is_current(
-                    str(target_path), config=config
-                )  # Require canonical primary columns.
-                and _runtime.cache_file_schema_is_current(
-                    str(backup_path), config=config
-                )  # Require canonical backup columns.
-                and primary_df.reset_index(drop=True).equals(  # Require authoritative primary content.
-                    merged_df.reset_index(drop=True)  # Compare normalized authoritative rows.
-                )  # Finish primary content comparison.
-                and backup_df.reset_index(drop=True).equals(  # Require synchronized backup content.
-                    merged_df.reset_index(drop=True)  # Compare normalized authoritative rows.
-                )  # Finish backup content comparison.
-            )  # Finish canonical cache state comparison.
-            if storage_is_current:  # Keep repeated migration byte-stable once primary and backup are canonical mirrors.
-                continue  # Skip unnecessary atomic replacement.
-            _runtime.persist_cache_dataframe_atomically(
-                str(target_path), merged_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
-            )  # Publish normalized cache and backup atomically.
-            print(
-                f"{_runtime.BackgroundColors.GREEN}[STARTUP MIGRATION] Normalized cache results for run {run_index}:"
-                f" {_runtime.BackgroundColors.CYAN}{target_path}{_runtime.Style.RESET_ALL}"
-            )  # Report cache migration.
-
-
 def migrate_final_storage_for_reference(csv_path, config=None, *, _runtime):
     """
     Normalize final-result CSV files for one dataset reference before planning.
@@ -627,7 +526,7 @@ def migrate_final_storage_for_reference(csv_path, config=None, *, _runtime):
 
 def migrate_result_storage_files_for_reference(csv_path, config=None, *, _runtime):
     """
-    Normalize cache and final-result CSV files for one dataset reference.
+    Normalize final-result exports without converting the result cache.
 
     :param csv_path: Dataset file or directory identity used for result placement.
     :param config: Runtime configuration dictionary.
@@ -636,9 +535,6 @@ def migrate_result_storage_files_for_reference(csv_path, config=None, *, _runtim
 
     if config is None:  # Use global configuration when no configuration is supplied.
         config = _runtime.CONFIG  # Preserve established configuration fallback.
-    _runtime.migrate_cache_storage_for_reference(
-        csv_path, config=config
-    )  # Normalize cache storage before cache lookup.
     _runtime.migrate_final_storage_for_reference(
         csv_path, config=config
     )  # Normalize final-result storage before final publication.

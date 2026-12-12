@@ -20,7 +20,6 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 import stacking
-from utils.stacking.synthetic_provenance import version_augmented_results
 
 
 class RetentionPolicyTests(unittest.TestCase):
@@ -280,14 +279,7 @@ class HistoricalPruningTests(unittest.TestCase):
 
     def run_sequential(self, cache, *, keep=False):
         # Direct evaluator calls need the source binding normally supplied by orchestration.
-        self.config = version_augmented_results(
-            self.config,
-            [self.source],
-            [self.synthetic_source],
-            feature_selection=False,
-            hyperparameters=False,
-            namespace=False,
-        )
+        self.config = self.config
         self.config['stacking']['keep_trained_models'] = keep
         self.config['stacking']['memory_management']['disk_forest_min_train_nbytes'] = 0
         self.config['stacking']['memory_management']['spill_min_array_nbytes'] = 0
@@ -333,7 +325,7 @@ class HistoricalPruningTests(unittest.TestCase):
         cache: dict[Any, Any] = {}
         results, _ = self.run_sequential(cache)
         row = results[('Full Features', 'Random Forest')]
-        self.assertEqual(row['cache_provenance']['status'], 'verified')
+        self.assertNotIn('cache_provenance', row)
         self.assertFalse(row.get('exported_model_filename'))
         self.assertFalse(list(self.root.rglob('*_model.joblib')))
         self.assertFalse(list(self.root.rglob('trees.zip')))
@@ -428,7 +420,7 @@ class HistoricalPruningTests(unittest.TestCase):
         self.assertTrue(model.is_file())
 
 
-class HistoricalCacheProvenanceTests(unittest.TestCase):
+class HistoricalCacheMaintenanceTests(unittest.TestCase):
     @staticmethod
     def historical_row():
         row: dict[str, Any] = {
@@ -462,11 +454,10 @@ class HistoricalCacheProvenanceTests(unittest.TestCase):
         )
         return row
 
-    def test_metric_maintenance_does_not_claim_current_source_provenance(self):
+    def test_metric_maintenance_does_not_add_cache_metadata(self):
         from contextlib import nullcontext
         from types import SimpleNamespace
         from utils.stacking import model_artifacts
-        from utils.stacking.canonical_cache import metadata
 
         row = self.historical_row()
         row.update(
@@ -485,10 +476,7 @@ class HistoricalCacheProvenanceTests(unittest.TestCase):
         committed = []
 
         def persist(reference, entry, cache, config=None):
-            proof = metadata(entry)
-            self.assertIsNotNone(proof)
-            self.assertEqual(proof["status"], "historical")
-            self.assertNotIn("context", proof)
+            self.assertNotIn("cache_provenance", entry)
             committed.append(entry.copy())
 
         runtime.persist_cache_result_entry = persist
@@ -502,11 +490,10 @@ class HistoricalCacheProvenanceTests(unittest.TestCase):
         self.assertEqual(len(committed), 1)
         self.assertEqual(result.loc[0, "macro_f1_score"], 0.75)
 
-    def test_filename_only_maintenance_does_not_claim_current_source_provenance(self):
+    def test_filename_only_maintenance_does_not_add_cache_metadata(self):
         from contextlib import nullcontext
         from types import SimpleNamespace
         from utils.stacking import model_artifacts
-        from utils.stacking.canonical_cache import metadata
 
         row = self.historical_row()
         row.update(
@@ -538,9 +525,7 @@ class HistoricalCacheProvenanceTests(unittest.TestCase):
         committed = []
 
         def persist(reference, entry, cache, config=None):
-            proof = metadata(entry)
-            self.assertEqual(proof["status"], "historical")
-            self.assertNotIn("context", proof)
+            self.assertNotIn("cache_provenance", entry)
             committed.append(entry.copy())
 
         runtime.persist_cache_result_entry = persist

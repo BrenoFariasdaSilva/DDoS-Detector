@@ -19,12 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
 ALLOCATION_GUARDS = {
-    'stacking.py': ('07a94779a675f06bfe2ab3cb7120b72a1c583e875b0a7686a16c58444272d7fb', 5),
+    'stacking.py': ('5430c386a9c428b8214998a21aa4c8b1a355b31a290a49962eabd92f70294bbf', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
     # Reviewed optional HPO cache metadata; allocation escapes remain unchanged.
-    'utils/stacking/cache_storage.py': ('9dfc824f2857e69f69e0fac85c55c4e6ab7c6b066480f06d4835a98d409f6af6', 10),
+    'utils/stacking/cache_storage.py': ('be5018322a8f5bf7f967512ea0e243b9448968d6649283bde2a3e634256b1b32', 4),
     # Reviewed HPO routing/provenance changes; all allocation escapes remain required.
     'utils/stacking/classifier_hyperparameters.py': (
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
@@ -60,18 +60,18 @@ ALLOCATION_GUARDS = {
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
     ),
-    'utils/stacking/model_artifacts.py': ('15ef10f2b99b612c39222a98fff6d8eec5801d6c88508d73b5c6026e89953b75', 9),
+    'utils/stacking/model_artifacts.py': ('790ef17b8f9887676fb66b420b7ee548e0339d27ba40173378e07c0180dc665a', 9),
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
     'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
-    'utils/stacking/result_metadata.py': ('22a012357624f89da0938c5b359349bd7470a434746c91b80d5ea5beffabcd9b', 3),
-    'utils/stacking/result_serialization.py': ('3c5c0289889dc3be926c5cc24d4598705bdbc396b89b04e0190d81eebeb91bba', 8),
-    'utils/stacking/run_storage.py': ('2eb0601311104ae469ee9e75d1edd38b5e1adeda7845121ebe6fc684e7541c8e', 2),
+    'utils/stacking/result_metadata.py': ('7460097a52dd7627ec169c65ec271b18e3b2421996f77444f53a44145f0defd5', 3),
+    'utils/stacking/result_serialization.py': ('c4c28f94947c35cc406a00aae4fda487530f0fd24eec456e53d759485f10136e', 8),
+    'utils/stacking/run_storage.py': ('f41f0a4014e2f1390d2dce1f9123d692d80af45b4939be366150606ec21b28ef', 1),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,
     ),
-    'utils/stacking/statistics_cache.py': ('26603bd0bdd233b9250e76424b45977424b66bb99147cac42ac56eb7bd099f6d', 1),
+    'utils/stacking/statistics_cache.py': ('86a0cd8abc9506091986506666a5054a89bc2a3206539dc4bb6c3191c7819517', 1),
     'utils/stacking/worker_lifecycle.py': ('dd7a0f3f7af0b30874d27e1d7536efa72eaeed37d0d327c2eba1f36e7edcbde4', 3),
 }
 
@@ -108,10 +108,6 @@ SOURCE_BASELINES = {
         'raw': '816ad1998c0a32e77de04b498c299cfb7a09ffcdfb1abeb41f063a3f71efc96d',
         'ast': '411e186f710a1192f65a1ac4c69ea3eb03198e9378b6e3289448eb3f87f1415d',
     },
-    'stacking.py': {
-        'raw': '6d782e54f819251838a6d7e94bbe3b8085194072703e62f81e6b6e3948f5809a',
-        'ast': '61a98825d309f1a016e89da8b7388d04511d606f74756035f9dc9f7d5e550093',
-    },
     'utils/oom_artifact.py': {
         'raw': '7034d72323a7211b48feee246cfc52ffa7cc71b0888ae309811c7668cd0807e6',
         'ast': '41d8b93fb49c844feb6c904ce4080ff70adff27cf2d27622187f2af40c958af8',
@@ -123,10 +119,6 @@ SOURCE_BASELINES = {
     'utils/wgangp_checkpoints.py': {
         'raw': 'fd987d9656314d49e324d745eb7f7fbf974d421c77c7b90ce7b431fabbc65485',
         'ast': '763cbb8d9b0b81301e940f5cb395c130e8ae0ccc32b3f0daeca611a130a5da05',
-    },
-    'utils/stacking/notifications.py': {
-        'raw': '5579264d1a4e2901c19ee150c615b7c926bd17ffc2b58f140c5e271902498e42',
-        'ast': '52638c90f3c02d3549c996836b08de665c35ab1330d14390446f487db1bdc4c1',
     },
 }
 
@@ -172,88 +164,6 @@ def _digest(node):
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()
 
 
-# Exact inverses for reviewed cache routing, pure diagnostics and notification labels.
-_CANONICAL_OPERATIONAL_EDITS = {
-    'stacking.py': {
-        '79a6ff7fc92961bb3d58c1bd028deba7f2ffb9aabf69838dfa7adbcbb6f2a125': (
-            'def normalize_result_feature_metadata(row: dict) -> dict:\n    """Exclude reserved sequence metadata from'
-            ' verified classifier feature descriptions.\n\n    :param row: Existing result or cache row containing'
-            ' feature metadata.\n    :return: A normalized copy without modifying historical model measurements.\n   '
-            ' """\n\n    normalized = dict(row)  # Keep the input record unchanged.\n    for column in'
-            ' ("features_list", "top_features"):  # Normalize both canonical and duplicate feature metadata.\n       '
-            ' raw = normalized.get(column)  # Read the existing serialized or materialized feature list.\n        if'
-            ' not isinstance(raw, (list, tuple, str)):  # Preserve absent and unsupported legacy values.\n           '
-            ' continue  # Leave unrelated metadata unchanged.\n        try:  # Decode JSON feature lists without'
-            ' interpreting arbitrary strings as code.\n            parsed = json.loads(raw) if isinstance(raw, str)'
-            ' else list(raw)  # Preserve feature order.\n        except (TypeError, ValueError):  # Preserve'
-            ' unrecognized legacy serialization.\n            continue  # Avoid destructive reconstruction of'
-            ' unfamiliar feature data.\n        if not isinstance(parsed, list) or not all(\n           '
-            ' isinstance(name, str) for name in parsed\n        ):  # Require a genuine ordered name list.\n           '
-            ' continue  # Retain unrelated serialized values unchanged.\n        features ='
-            ' feature_columns_without_lstm_metadata(parsed)  # Exclude only the two reserved LSTM metadata names.\n    '
-            '    if len(features) == len(parsed):  # Avoid rewriting unaffected historical feature fields.\n           '
-            ' continue  # Preserve original field representation.\n        reported_count: Any ='
-            ' normalized.get("n_features")  # Read the historical measured feature count.\n        try:  # Require a'
-            ' trustworthy count before rewriting an existing completed result.\n            numeric_count ='
-            ' int(reported_count)  # Interpret the count without changing it.\n        except (ValueError, TypeError,'
-            ' OverflowError):  # Leave ambiguous historical rows unchanged.\n            continue  # Do not fabricate a'
-            ' feature count.\n        if numeric_count != len(features):  # A model may actually have consumed the'
-            ' metadata columns.\n            continue  # Preserve incompatible historical results for explicit'
-            ' investigation.\n        normalized[column] = (\n            json.dumps(features) if isinstance(raw, str)'
-            ' else features\n        )  # Preserve the serialized field type.\n    return normalized  # Return safely'
-            ' corrected metadata with metrics and counts unchanged.\n'
-        ),
-        'ac5a37c7bc0c11818da638dfa6db6f70eb6f2f342a15b206e82968da8ff426fd': None,
-        '26bcf35a38675e640157781ecee03bb6a08640c3dca02b22cfb6101a0f43f27e': None,
-        'cf1aad339a4705dfaffb70e5f110812bcd2355e47cd7de0b328264a0798bafe9': None,
-        '18c04446ab6243abd17a5139b09c00e4c83df3c1867483da3379900184f19840': (
-            "models = classifier_catalog.stacking_prototypes(config)\nclassifiers_list = config.get('stacking',"
-            " {}).get('enabled_classifiers', None)\nif classifiers_list is None:\n    return {name: model for name,"
-            " model in models.items() if name not in ('FT-Transformer', 'Tabular ResNet', 'ResNet18', 'AutoEncoder',"
-            " 'LSTM')}\nunique_classifiers = list(dict.fromkeys(classifiers_list))\nfiltered_models = {k: v for k, v in"
-            " models.items() if k in unique_classifiers}\nreturn filtered_models"
-        ),
-        '79c1a84d8bda06e844303c3dc7a1db57d949c7c921bc63dd9c78e39176d57c50': None,
-        '1f203fab77b26e803c56b2d4cf4549adc9d64dad52927cfa9a16a141ca237ff9': (
-            'stacking_output_dir = get_stacking_output_dir(csv_path, config)'
-        ),
-        'eb1042c3691e7fc1057c0dbbc40ffca5b72caf8985c4aba87720721c53f99bae': None,
-        '889bc636746a318975fc7dbab2ccf95b44aca9c8ddfe350d35e18fabb494a8c2': None,
-    },
-    'utils/stacking/notifications.py': {
-        'be4fced84c32a05426d36d043437bfece5a294b6ce1df6f208b68b01a6745914': None,
-        '22446f8012879d006be36e10b7a11cf9f74d0aaae09b05dc30ff3cc753871a10': None,
-        'eea38ce592108ed0b001760438676b9cccba9a699f0bed9e2a7a02ede74a0ba9': None,
-        'bbfdc6a4c2c6d9c84e67435cde6b2a920b7ae7ea4acd24c6d1506bbabfb9408f': None,
-        '44b28257ce5d6196d18943b098fdf762c7ef88bd9f3a97ad08d691c1cbf4a105': 'return cached_msg, telegram_msg',
-    },
-}
-
-
-class CanonicalOperationalEdits(ast.NodeTransformer):
-    """Restore only the exact reviewed operational nodes to the verified base."""
-
-    def __init__(self, entries):
-        self.entries = entries
-        self.seen: Counter[str] = Counter()
-
-    def visit(self, node):
-        key = _digest(node)
-        if key not in self.entries:
-            return super().visit(node)
-        self.seen[key] += 1
-        source = self.entries[key]
-        return None if source is None else ast.parse(source, type_comments=True).body
-
-
-def undo_canonical_operational_edits(name, tree):
-    entries = _CANONICAL_OPERATIONAL_EDITS.get(name, {})
-    visitor = CanonicalOperationalEdits(entries)
-    result = visitor.visit(tree)
-    assert visitor.seen == Counter({key: 1 for key in entries}), 'unreviewed canonical recovery edit'
-    return result
-
-
 class NotificationDeliveryEdits(ast.NodeTransformer):
     """Restore exact reviewed notification nodes to the verified integration base."""
 
@@ -285,15 +195,6 @@ class NotificationDeliveryEdits(ast.NodeTransformer):
 
 
 def undo_reviewed_delivery_edits(name, tree):
-    tree = undo_canonical_operational_edits(name, tree)
-    if name == 'stacking.py':
-        # The coordinator now binds estimator inputs immediately before partitioning.
-        function = next(node for node in tree.body if getattr(node, 'name', None) == 'partition_feature_process_tasks')
-        binding = ast.parse(
-            'cache_identity.bind_task_models(tasks, model_maps, serialize_effective_estimator_parameters)'
-        ).body[0]
-        assert _digest(function.body[-2]) == _digest(binding)
-        del function.body[-2]
     entries = DELIVERY_SOURCE_EDITS['modules'].get(name, {}).get('edits', [])
     visitor = NotificationDeliveryEdits(entries)
     previous = visitor.visit(tree)
@@ -581,3 +482,9 @@ def test_additional_code_inside_a_reviewed_notification_node_is_rejected(name):
         node.value = extra.value
     with pytest.raises(AssertionError, match='unreviewed notification delivery edit'):
         undo_reviewed_delivery_edits(name, tree)
+
+
+@pytest.mark.parametrize('name', ['stacking.py', 'utils/stacking/notifications.py'])
+def test_legacy_cache_refactor_is_not_aliased_to_pre_refactor_source(name):
+    path = ROOT / name
+    assert oom_artifact.scientific_source_sha256(path) == oom_artifact.file_sha256(path)
