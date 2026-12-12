@@ -161,9 +161,14 @@ def _read_validated_cache_file(
         config = _runtime.CONFIG  # Assign the global configuration reference.
 
     low_memory = config.get("execution", {}).get("low_memory", False)  # Read the configured pandas memory mode.
+    header = _runtime.pd.read_csv(cache_path, nrows=0).columns
     raw_df = _runtime.pd.read_csv(
-        cache_path, low_memory=low_memory, float_precision="round_trip"
+        cache_path,
+        low_memory=low_memory,
+        float_precision="round_trip",
+        converters={column: str for column in header if str(column).strip() == 'hpo_parameter_sources'},
     )  # Parse the complete CSV before trusting its contents.
+    raw_df.columns = raw_df.columns.str.strip()
     from utils.stacking.cache_migration import SCHEMA_VERSION
 
     if "cache_schema_version" in raw_df:
@@ -175,6 +180,14 @@ def _read_validated_cache_file(
     source_columns = {
         str(column).strip() for column in raw_df.columns
     }  # Normalize source column names for compatibility validation.
+    from utils.stacking.cache_schema import validate_columns, validate_hpo_sources
+
+    try:
+        validate_columns(source_columns, _runtime.get_cache_results_csv_columns(config), cache_path)
+        if 'hpo_parameter_sources' in raw_df:
+            validate_hpo_sources(raw_df['hpo_parameter_sources'])
+    except ValueError as error:
+        raise UnsupportedCacheSchemaError(str(error)) from error
     missing_identity_columns = {
         "feature_set",
         "model_name",
@@ -1195,7 +1208,7 @@ def save_cache_result_entry(
                 compatible_na_dtypes = {  # Map missing row columns to populated cache dtypes.
                     column: existing_df[column].dtype  # Retain populated cache dtype.
                     for column in row_df.columns  # Visit canonical schema columns.
-                    if row_df[column].isna().all() and existing_df[column].notna().any()  # Select missing values.
+                    if column in existing_df and row_df[column].isna().all() and existing_df[column].notna().any()
                 }  # Complete dtype mapping.
                 row_df = row_df.astype(compatible_na_dtypes, errors="ignore")  # Align missing dtypes.
                 combined_df = (

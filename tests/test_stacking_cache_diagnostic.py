@@ -1,6 +1,7 @@
 """Cache-only execution must share planning without entering the training lifecycle."""
 
 from contextlib import ExitStack, redirect_stdout
+import copy
 import io
 import json
 from pathlib import Path
@@ -442,6 +443,41 @@ class CacheDiagnosticTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as output:
                 cache_recovery.render(result, format_name)
             self.assertIn(expected, output.getvalue())
+
+    def test_mixed_hpo_schema_and_skip_rules_are_read_only(self):
+        config = stacking.build_experiment_run_config(self.config, 1)
+        path = canonical_cache.cache_path(self.dataset, config, stacking)
+        frame = pd.read_csv(path)
+        sources = '{"KNN": {"source": "dataset", "path": "historical-hpo.csv"}}'
+        frame['hpo_parameter_sources'] = sources
+        for source in (path, Path(str(path) + '.bak')):
+            frame.to_csv(source, index=False)
+        before = self.snapshot()
+        for expression, eligible in (('svm', 25), ('0||svm', 20)):
+            with self.subTest(expression=expression):
+                arguments = [
+                    'stacking.py',
+                    '--skip-combination',
+                    expression,
+                    '--test-augmentation',
+                    '--enable-augmentation',
+                    '--combined-files',
+                    '--experiment-runs',
+                    '5',
+                ]
+                with mock.patch('sys.argv', arguments):
+                    settings = stacking.merge_configs(
+                        stacking.get_default_config(), copy.deepcopy(self.config), stacking.parse_cli_args()
+                    )
+                with self.forbidden_operations():
+                    report = cache_recovery.run(settings, stacking, emit=False)
+                self.assertEqual(report['totals']['canonical'], 25)
+                self.assertEqual(report['totals']['eligible'], eligible)
+                self.assertEqual(report['totals']['recovered'], eligible)
+                self.assertEqual(report['totals']['pending'], 0)
+                self.assertEqual(before, self.snapshot())
+        restored, _ = stacking.read_validated_cache_file(str(path), config=config)
+        self.assertEqual(restored['hpo_parameter_sources'].tolist(), [sources] * 5)
 
 
 if __name__ == "__main__":
