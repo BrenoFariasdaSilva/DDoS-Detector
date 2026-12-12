@@ -1462,12 +1462,21 @@ def recover_loaded_cache_model_metrics(
         if not cache_dict:  # Avoid snapshot reads and model work for empty caches.
             continue  # Move to the next relevant run.
         cache_path = _runtime.get_cache_file_path(csv_path, config=run_config)  # Resolve authoritative run cache path.
-        with _runtime.cache_file_lock(
-            cache_path, exclusive=False
-        ):  # Hold a shared lock only while copying the normalized cache snapshot.
-            result_df, _ = _runtime.read_validated_cache_file(
-                cache_path, config=run_config, expected_experiment_run=run_index
-            )  # Read the primary synchronized by load_cache_results.
+        from utils.stacking.cache_storage import read_cache_pair
+
+        with _runtime.cache_file_lock(cache_path, exclusive=False):
+            snapshots, _ = read_cache_pair(cache_path, run_config, run_index, _runtime.read_validated_cache_file)
+            if not snapshots:
+                continue
+            primary = snapshots.get("canonical")
+            backup = snapshots.get("canonical_backup")
+            result_df, _ = _runtime.merge_valid_cache_snapshots(
+                primary[1] if primary else None,
+                backup[1] if backup else None,
+                config=run_config,
+                expected_experiment_run=run_index,
+                source_path=cache_path,
+            )
         metric_fields = (  # Name canonical numeric prediction metrics.
             "accuracy",
             "weighted_precision",
@@ -1713,7 +1722,6 @@ def persist_best_result_artifacts(
                     "cv_method",
                     "hyperparameters",
                     "features_list",
-                    "hpo_parameter_sources",
                 )
             },
             "timings_seconds": {

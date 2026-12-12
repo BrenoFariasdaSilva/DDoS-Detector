@@ -93,6 +93,7 @@ def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
     import pandas as pd
     import stacking
     from utils.stacking.statistics_export import refresh_cache_statistics
+    from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
 
     monkeypatch.setattr(stacking, 'send_exception_via_telegram', lambda *a, **kw: None)
     cache = tmp_path / 'Stacking' / 'Cache_Results'
@@ -101,6 +102,15 @@ def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
     for run in (1, 5):
         base = dict(
             experiment_run=run,
+            cache_schema_version=CACHE_SCHEMA_VERSION,
+            hyperparameters_enabled=False,
+            hyperparameter_mode="Default Hyperparameters",
+            feature_selection_enabled=False,
+            data_augmentation_enabled=False,
+            weighted_precision=0.8,
+            weighted_recall=0.8,
+            fpr=0.1,
+            fnr=0.1,
             execution_mode='combined_files',
             data_source='Original Combined Files',
             experiment_mode='original_only',
@@ -124,6 +134,7 @@ def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
         augmented = dict(
             base,
             data_source='TrainingAugmented@50%_CombinedFiles',
+            data_augmentation_enabled=True,
             experiment_mode='original_training_augmented_training',
             augmentation_ratio=0.5,
             n_samples_train=60,
@@ -131,7 +142,7 @@ def test_live_cache_reader_and_shared_locks(tmp_path, monkeypatch):
             weighted_f1_score=0.9,
         )
         path = cache / f'CACHE-dataset_Run_{run}.csv'
-        pd.DataFrame([base, augmented]).to_csv(path, index=False)
+        pd.DataFrame([base, augmented]).reindex(columns=list(CACHE_COLUMNS)).to_csv(path, index=False)
     before = {p.name: p.read_bytes() for p in cache.glob('*.csv')}
     result = refresh_cache_statistics(
         str(path),

@@ -58,7 +58,7 @@ def normalize_final_results_dataframe(
     deduplicate_cache_dataframe: Callable[..., Any],
     deserialize_cache_dataframe: Callable[..., Any],
     get_stacking_results_csv_columns: Callable[..., Any],
-    normalize_cache_dataframe: Callable[..., Any],
+    normalize_final_identity_dataframe: Callable[..., Any],
     normalize_experiment_run_column: Callable[..., Any],
     normalize_stacking_metric_columns: Callable[..., Any],
     reorder_and_annotate_dataframe: Callable[..., Any],
@@ -77,9 +77,9 @@ def normalize_final_results_dataframe(
     normalized_df = normalize_stacking_metric_columns(
         normalize_experiment_run_column(df, expected_experiment_run, source_path)
     )  # Apply run metadata and legacy weighted-metric aliases in memory.
-    cache_like_df = normalize_cache_dataframe(
+    cache_like_df = normalize_final_identity_dataframe(
         normalized_df, config=config, expected_experiment_run=expected_experiment_run
-    )  # Reuse cache schema migration for identity validation.
+    )  # Prepare final results for scientific identity validation.
     deserialize_cache_dataframe(
         deduplicate_cache_dataframe(cache_like_df)
     )  # Prove canonical identities are recoverable.
@@ -144,7 +144,7 @@ def write_final_results_dataframe_temporary(
     *,
     CONFIG: dict,
     build_cache_identity_from_row: Callable[..., Any],
-    normalize_cache_dataframe: Callable[..., Any],
+    normalize_final_identity_dataframe: Callable[..., Any],
     normalize_final_results_dataframe: Callable[..., Any],
     read_validated_final_results_file: Callable[..., Any],
     remove_cache_temporary_file: Callable[..., Any],
@@ -184,13 +184,13 @@ def write_final_results_dataframe_temporary(
         )  # Prove the staged file is readable.
         expected_identities = [
             build_cache_identity_from_row(row)
-            for _, row in normalize_cache_dataframe(
+            for _, row in normalize_final_identity_dataframe(
                 prepared_df, config=config, expected_experiment_run=expected_experiment_run
             ).iterrows()
         ]  # Build identities from the authoritative snapshot.
         validated_identities = [
             build_cache_identity_from_row(row)
-            for _, row in normalize_cache_dataframe(
+            for _, row in normalize_final_identity_dataframe(
                 validated_df, config=config, expected_experiment_run=expected_experiment_run
             ).iterrows()
         ]  # Build identities from the staged file.

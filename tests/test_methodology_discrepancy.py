@@ -8,13 +8,14 @@ import pytest
 from Dashboards.readers import ArtifactError
 from Dashboards.research.methodology_discrepancy import load_discrepancy, reconcile_rows
 from Dashboards.research.methodology_source import load_source_with_audit
+from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
 
 BASE = "D/Stacking"
 REPORT = f"{BASE}/Statistics/Within_Runs/Observations.csv"
 CACHE = f"{BASE}/Cache_Results/F-Stacking_Classifiers_Results_Run_1.csv"
 
 
-def _cache(path, *, score):
+def _cache(path, *, score, append=False):
     row = dict(
         dataset="test",
         execution_mode="separate_files",
@@ -30,10 +31,12 @@ def _cache(path, *, score):
         n_samples_test="100",
         weighted_f1_score=score,
         accuracy="0.9",
+        cache_schema_version=CACHE_SCHEMA_VERSION,
     )
-    with path.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(row))
-        writer.writeheader()
+    with path.open("a" if append else "w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=CACHE_COLUMNS)
+        if not append:
+            writer.writeheader()
         writer.writerow(row)
 
 
@@ -113,11 +116,7 @@ def test_different_roots_are_not_compared(tmp_path):
 
 def test_ambiguous_cache_rows_remain_in_audit_not_exact_counts(tmp_path):
     cache, _ = _fixture(tmp_path)
-    with cache.open("a", encoding="utf-8") as stream:
-        stream.write(
-            "test,separate_files,Original,original_only,0.0,[],Full Features,RF,"
-            "Default Hyperparameters,1,split,100,0.95,0.9\n"
-        )
+    _cache(cache, score="0.95", append=True)
     result = load_discrepancy(tmp_path, REPORT, CACHE)
     assert result["cache_scope_rows"] == 0
     assert result["counts"] == {"export_only": 1}

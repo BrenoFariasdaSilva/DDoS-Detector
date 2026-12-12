@@ -8,15 +8,24 @@ avoid retaining large inputs in compatibility-wrapper frames.
 """
 
 from collections import OrderedDict
+from typing import BinaryIO
+from pathlib import Path
 from threading import RLock
 import copy
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from utils.stacking.cache_identity import (
+    coalesce_cache,
     register_result,
     result_variant,
     validated_rows,
+)
+from utils.stacking.cache_schema import (
+    CACHE_SCHEMA_VERSION,
+    InvalidCacheRecordError,
     UnsupportedCacheSchemaError,
+    cache_columns,
+    read_csv_rows,
 )
 from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
@@ -68,15 +77,22 @@ def cache_file_lock(
         cache_path
     )  # Resolve the process-local lock before opening the shared lock file.
     thread_lock.acquire()  # Prevent local threads from relying on process-level lock semantics alone.
-    lock_file = None  # Track the lock file object for reliable release.
+    lock_file: BinaryIO | None = None  # Track the lock file object for reliable release.
     file_lock_acquired = False  # Track successful operating-system lock acquisition separately from file opening.
 
     try:  # Acquire the operating-system lock and yield protected access.
         lock_path = _runtime.get_cache_lock_path(cache_path)  # Resolve the sibling synchronization file.
-        _runtime.os.makedirs(
-            _runtime.os.path.dirname(_runtime.os.path.abspath(lock_path)), exist_ok=True
-        )  # Ensure the destination directory exists before locking.
-        lock_file = open(lock_path, "a+b")  # Open a stable sibling inode shared by independent program instances.
+        if exclusive:
+            _runtime.os.makedirs(_runtime.os.path.dirname(_runtime.os.path.abspath(lock_path)), exist_ok=True)
+            lock_file = open(lock_path, "a+b")
+        else:
+            try:
+                lock_file = open(lock_path, "rb")
+            except FileNotFoundError:
+                lock_file = None
+            if lock_file is None:
+                yield None
+                return
         lock_mode = (
             _runtime.fcntl.LOCK_EX if exclusive else _runtime.fcntl.LOCK_SH
         )  # Select writer or reader synchronization semantics.
@@ -118,11 +134,7 @@ def read_validated_cache_file(cache_path, config=None, expected_experiment_run=N
         _runtime.os.path.abspath(cache_path),
         observed,
         run,
-        tuple(_runtime.get_cache_results_csv_columns(config)),
-        config.get("_statistics_only", False),
-        config.get("stacking", {}).get("methods", {}).get("feature_selection", True),
-        id(_runtime.prepare_cache_dataframe),
-        id(_runtime.pd.read_csv),
+        cache_columns(config),
     )
     with _VALIDATED_SNAPSHOT_LOCK:
         if key in _VALIDATED_SNAPSHOTS:
@@ -139,87 +151,59 @@ def read_validated_cache_file(cache_path, config=None, expected_experiment_run=N
         return result
 
 
-def _read_validated_cache_file(
-    cache_path,
-    config=None,
-    expected_experiment_run=None,
-    *,
-    _runtime,
-):
-    """
-    Read, normalize, and deserialize one cache file before it is trusted.
-
-    :param cache_path: Cache CSV path to validate.
-    :param config: Configuration dictionary, or None to use the global configuration.
-    :param expected_experiment_run: Run index encoded by the source filename.
-    :return: Prepared DataFrame and production resume dictionary.
-    """
-
-    if config is None:  # Use global configuration when no configuration is provided.
-        config = _runtime.CONFIG  # Assign the global configuration reference.
-
-    low_memory = config.get("execution", {}).get("low_memory", False)  # Read the configured pandas memory mode.
-    header = _runtime.pd.read_csv(cache_path, nrows=0).columns
-    raw_df = _runtime.pd.read_csv(
-        cache_path,
-        low_memory=low_memory,
-        float_precision="round_trip",
-        converters={column: str for column in header if str(column).strip() == 'hpo_parameter_sources'},
-    )  # Parse the complete CSV before trusting its contents.
-    raw_df.columns = raw_df.columns.str.strip()
-    if raw_df.empty:  # Reject header-only or truncated cache files without recoverable entries.
-        raise ValueError("Cache file contains no result rows")  # Surface empty cache content to recovery logic.
-    source_columns = {
-        str(column).strip() for column in raw_df.columns
-    }  # Normalize source column names for compatibility validation.
-    from utils.stacking.cache_schema import validate_columns
-
-    try:
-        validate_columns(source_columns, _runtime.get_cache_results_csv_columns(config), cache_path)
-    except ValueError as error:
-        raise UnsupportedCacheSchemaError(str(error)) from error
-    missing_identity_columns = {
-        "feature_set",
-        "model_name",
-    } - source_columns  # Require the established minimum resume identity fields.
-    if missing_identity_columns:  # Reject unrelated or structurally invalid CSV files.
-        raise ValueError(
-            f"Cache file is missing identity columns: {sorted(missing_identity_columns)}"
-        )  # Surface exact structural damage.
-    run_index = (
+def _read_validated_cache_file(cache_path, config, expected_experiment_run, *, _runtime):
+    """Decode one exact-format snapshot into stored fields and resume entries."""
+    columns = cache_columns(config)
+    run = (
         _runtime.get_current_experiment_run(config)
         if expected_experiment_run is None
         else _runtime.validate_experiment_runs(expected_experiment_run, "filename experiment_run")
-    )  # Resolve expected row run.
-    raw_df = _runtime.normalize_stacking_metric_columns(raw_df)
-    if "top_features" in raw_df:
-        if "features_list" not in raw_df:
-            raw_df["features_list"] = raw_df["top_features"]
-        else:
-            raw_df["features_list"] = raw_df["features_list"].fillna(raw_df["top_features"])
-    source_row_count = len(raw_df)
-    raw_df = validated_rows(
-        raw_df, run_index, _runtime, cache_path, statistics_only=config.get("_statistics_only", False)
     )
-    valid_row_count = len(raw_df)
-    prepared_df = _runtime.prepare_cache_dataframe(
-        raw_df, config=config, expected_experiment_run=run_index, source_path=cache_path
-    )  # Normalize legacy and current schemas through the production path.
-    cache_dict = _runtime.deserialize_cache_dataframe(
-        prepared_df
-    )  # Prove every normalized row can be deserialized by resume logic.
-    if not cache_dict:  # Reject content that produced no recoverable resume entries.
-        raise ValueError(
-            "Cache file produced no recoverable result entries"
-        )  # Surface invalid deserialization to recovery logic.
-
-    prepared_df.attrs["cache_source_counts"] = {
-        "read": source_row_count,
-        "valid": valid_row_count,
-        "invalid": source_row_count - valid_row_count,
-        "duplicates": valid_row_count - len(prepared_df),
+    with open(cache_path, encoding="utf-8-sig", newline="") as stream:
+        records = [[value if value != "" else None for value in row] for row in read_csv_rows(stream, cache_path)]
+    if not records:
+        raise ValueError(f"Cache file contains no result rows: {cache_path}")
+    frame = _runtime.pd.DataFrame(records, columns=list(columns))
+    validated_rows(frame, run, _runtime, cache_path)
+    prepared = _runtime.deduplicate_cache_dataframe(frame)
+    rows = _runtime.deserialize_cache_dataframe(prepared)
+    prepared.attrs["cache_source_counts"] = {
+        "read": len(frame),
+        "valid": len(frame),
+        "invalid": 0,
+        "duplicates": len(frame) - len(prepared),
     }
-    return prepared_df, cache_dict  # Return the validated canonical rows and their resume representation.
+    return prepared, rows
+
+
+def prepare_cache_dataframe(df, config=None, expected_experiment_run=None, source_path="cache dataframe", *, _runtime):
+    """Project completed in-memory result rows onto the fixed storage fields."""
+    config = _runtime.CONFIG if config is None else config
+    columns = cache_columns(config)
+    result = df.reindex(columns=list(columns))
+    return _runtime.deduplicate_cache_dataframe(result)
+
+
+def read_cache_pair(primary_path, config, run, read_snapshot):
+    """Inspect the primary and its sibling backup under the caller's single run lock."""
+    source_paths = ((Path(primary_path), "canonical"), (Path(f"{primary_path}.bak"), "canonical_backup"))
+    snapshots, failures = {}, {}
+    for path, kind in source_paths:
+        try:
+            snapshots[kind] = (path, *read_snapshot(str(path), config=config, expected_experiment_run=run))
+        except FileNotFoundError:
+            continue
+        except (UnsupportedCacheSchemaError, InvalidCacheRecordError):
+            raise
+        except MemoryError:
+            _exit_if_coordinator_memory_exhaustion()
+            raise
+        except (OSError, ValueError) as error:
+            failures[kind] = (path, error)
+    if failures and not snapshots:
+        _, failure = next(iter(failures.values()))
+        raise failure
+    return snapshots, failures
 
 
 def merge_valid_cache_snapshots(
@@ -245,16 +229,14 @@ def merge_valid_cache_snapshots(
     if config is None:  # Use global configuration when no configuration is provided.
         config = _runtime.CONFIG  # Assign the global configuration reference.
 
-    frames = [
-        frame for frame in (backup_df, primary_df) if frame is not None
-    ]  # Preserve primary rows over backup rows for duplicate identities.
+    frames = [frame for frame in (primary_df, backup_df) if frame is not None]
     if not frames:  # Reject callers that have no validated cache content.
         raise ValueError("No valid cache snapshots were supplied")  # Surface invalid recovery state.
-    merged_df = _runtime.prepare_cache_dataframe(
-        _runtime.pd.concat(frames, ignore_index=True),
-        config=config,
-        expected_experiment_run=expected_experiment_run,
-        source_path=source_path,
+    combined = _runtime.pd.DataFrame.from_records(
+        [row for frame in frames for row in frame.to_dict("records")], columns=list(cache_columns(config))
+    )
+    merged_df = _runtime.deduplicate_cache_dataframe(
+        combined
     )  # Normalize and deduplicate the union of valid cache rows.
     merged_cache = _runtime.deserialize_cache_dataframe(
         merged_df
@@ -268,7 +250,10 @@ def merge_valid_cache_snapshots(
 
 def load_cache_results(csv_path, config=None, notify_discovery=True, *, _runtime):
     """Read saved configurations without modifying cache files."""
-    return reconcile(csv_path, config if config is not None else _runtime.CONFIG, _runtime)
+    cache = reconcile(csv_path, config if config is not None else _runtime.CONFIG, _runtime)
+    if cache.conflicts:
+        raise InvalidCacheRecordError(f"Conflicting completed cache measurements for {csv_path}")
+    return cache
 
 
 def remove_cache_file(
@@ -319,7 +304,7 @@ def remove_cache_file(
                 # Derived reports cannot invalidate a completed, durable experiment.
                 print(f"[CACHE STATISTICS] Report refresh failed: {exc}")
     except Exception as e:
-        if isinstance(e, UnsupportedCacheSchemaError):
+        if isinstance(e, (UnsupportedCacheSchemaError, InvalidCacheRecordError)):
             raise
         print(str(e))
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
@@ -692,7 +677,7 @@ def persist_cache_result_entry(
             cache_ref_file, resume_key, config=config
         )  # Verify the real resume loader can recover the exact identity.
     except Exception as e:  # If cache persistence or recovery verification fails.
-        if isinstance(e, UnsupportedCacheSchemaError):
+        if isinstance(e, (UnsupportedCacheSchemaError, InvalidCacheRecordError)):
             raise
         publish_cache_event(_runtime, cache_ref_file, config, resume_key, "persistence_failed")
         print(
@@ -769,14 +754,14 @@ def save_cache_result_entry(
         )  # Derive cache file path from the dataset file path
         run_index = _runtime.get_current_experiment_run(config)  # Resolve the active run for cache writes.
 
-        result_entry.setdefault("experiment_seed", config.get("evaluation", {}).get("random_state", 42))
         flat_rows = _runtime.flatten_and_serialize_results(
             [result_entry]
         )  # Flatten and serialize entry using same pipeline as final results
         if not flat_rows:  # If serialization produced no rows
             raise ValueError("Cache serialization produced no rows")
 
-        row_dict = flat_rows[0]  # Extract the single flattened row dictionary
+        row_dict = flat_rows[0]
+        row_dict.setdefault("cache_schema_version", CACHE_SCHEMA_VERSION)
         if "Hardware" not in row_dict:
             from utils.run_metadata import current_hardware
 
@@ -789,92 +774,31 @@ def save_cache_result_entry(
             with _runtime.cache_file_lock(
                 cache_path, exclusive=True
             ):  # Prevent stale snapshots and concurrent replacement across threads and processes.
-                backup_path = _runtime.get_cache_backup_path(cache_path)  # Resolve the sibling known-good backup path.
-                primary_df = None  # Track validated primary content separately from backup content.
-                backup_df = None  # Track validated backup content separately from primary content.
-                primary_error = None  # Preserve primary validation failure for accurate write recovery logging.
-                backup_error = None  # Preserve backup validation failure for accurate write recovery logging.
-
-                if _runtime.os.path.isfile(
-                    cache_path
-                ):  # Validate the existing primary before it can influence the backup.
-                    try:  # Read and deserialize the existing primary cache.
-                        primary_df, _ = _runtime.read_validated_cache_file(
-                            cache_path, config=config, expected_experiment_run=run_index
-                        )  # Accept only fully validated primary content.
-                    except Exception as exc:  # Exclude corrupt, truncated, unreadable, or invalid primary content.
-                        if isinstance(exc, UnsupportedCacheSchemaError):
-                            raise
-                        _exit_if_coordinator_memory_exhaustion()
-                        primary_error = exc  # Preserve the exact primary validation failure.
-
-                if _runtime.os.path.isfile(backup_path):  # Validate the existing backup independently from the primary.
-                    try:  # Read and deserialize the existing backup cache.
-                        backup_df, _ = _runtime.read_validated_cache_file(
-                            backup_path, config=config, expected_experiment_run=run_index
-                        )  # Accept only fully validated backup content.
-                    except Exception as exc:  # Exclude invalid backup content from authoritative merging and rollback.
-                        if isinstance(exc, UnsupportedCacheSchemaError):
-                            raise
-                        _exit_if_coordinator_memory_exhaustion()
-                        backup_error = exc  # Preserve the exact backup validation failure.
-
-                if (
-                    primary_df is not None or backup_df is not None
-                ):  # Recover every valid existing entry before adding the new result.
+                snapshots, failures = read_cache_pair(cache_path, config, run_index, _runtime.read_validated_cache_file)
+                for path, error in failures.values():
+                    print(f"[CACHE RECOVERY] Using the valid sibling of {path}: {error}")
+                primary = snapshots.get("canonical")
+                backup = snapshots.get("canonical_backup")
+                primary_df = primary[1] if primary else None
+                backup_df = backup[1] if backup else None
+                if snapshots:
                     existing_df, _ = _runtime.merge_valid_cache_snapshots(
                         primary_df, backup_df, config=config, expected_experiment_run=run_index, source_path=cache_path
-                    )  # Preserve distinct primary and backup rows under the write lock.
-                    if primary_df is None and backup_df is not None:  # Report writer-side backup recovery clearly.
-                        print(
-                            f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Merging new result with valid backup"
-                            " after primary failure:"
-                            f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
-                        )  # Report writer-side backup recovery clearly.
-                    elif (
-                        primary_df is not None and backup_df is not None and len(existing_df) > len(primary_df)
-                    ):  # Report backup-only rows merged under the write lock.
-                        print(
-                            f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Merging new result with"
-                            f" {_runtime.BackgroundColors.CYAN}{len(existing_df) - len(primary_df)}{
-                                _runtime.BackgroundColors.GREEN
-                            }"
-                            " backup-only cached result(s):"
-                            f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
-                        )  # Report writer-side union recovery clearly.
-                else:  # Follow cache-miss behavior when neither source is valid.
-                    for error in (primary_error, backup_error):
-                        if isinstance(error, OSError):
-                            raise error
-                    existing_df = _runtime.pd.DataFrame(
-                        columns=_runtime.get_cache_results_csv_columns(config)
-                    )  # Start a new canonical cache snapshot.
-                    if (
-                        primary_error is not None or backup_error is not None
-                    ):  # Report invalid existing artifacts without claiming successful recovery.
-                        print(
-                            f"{_runtime.BackgroundColors.YELLOW}Warning: Starting a new cache because no valid existing"
-                            f" cache could be recovered. Primary error: {primary_error}. Backup error:"
-                            f" {backup_error}.{_runtime.Style.RESET_ALL}"
-                        )  # Log both validation outcomes accurately.
+                    )
+                else:
+                    existing_df = row_df.iloc[:0]
 
-                compatible_na_dtypes = {  # Map missing row columns to populated cache dtypes.
-                    column: existing_df[column].dtype  # Retain populated cache dtype.
-                    for column in row_df.columns  # Visit canonical schema columns.
-                    if column in existing_df and row_df[column].isna().all() and existing_df[column].notna().any()
-                }  # Complete dtype mapping.
-                row_df = row_df.astype(compatible_na_dtypes, errors="ignore")  # Align missing dtypes.
-                combined_df = (
-                    row_df.copy() if existing_df.empty else _runtime.pd.concat([existing_df, row_df], ignore_index=True)
-                )  # Merge the new atomic result with the latest locked authoritative snapshot.
-                combined_df = _runtime.prepare_cache_dataframe(
-                    combined_df, config=config, expected_experiment_run=run_index, source_path=cache_path
-                )  # Normalize, deduplicate, and order the complete merged cache.
+                combined_df = _runtime.pd.DataFrame.from_records(
+                    [*existing_df.to_dict("records"), *row_df.to_dict("records")], columns=list(cache_columns(config))
+                )
+                combined_df = _runtime.deduplicate_cache_dataframe(combined_df)
+                if coalesce_cache(_runtime.deserialize_cache_dataframe(combined_df)).conflicts:
+                    raise InvalidCacheRecordError(f"Conflicting completed cache measurements for {cache_path}")
                 _runtime.persist_cache_dataframe_atomically(
                     cache_path, combined_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
                 )  # Publish primary and backup through the centralized transaction path.
         except Exception as e:  # If any cache write operation fails
-            if isinstance(e, UnsupportedCacheSchemaError):
+            if isinstance(e, (UnsupportedCacheSchemaError, InvalidCacheRecordError)):
                 raise
             _exit_if_coordinator_memory_exhaustion()
             _runtime.verbose_output(
@@ -885,7 +809,7 @@ def save_cache_result_entry(
             )  # Log cache write failure before propagating the exception
             raise  # Propagate cache write failure so completed atomic results are not treated as safely persisted
     except Exception as e:  # Catch any unexpected errors in the cache saving process
-        if isinstance(e, UnsupportedCacheSchemaError):
+        if isinstance(e, (UnsupportedCacheSchemaError, InvalidCacheRecordError)):
             raise
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))  # Log the error message for debugging

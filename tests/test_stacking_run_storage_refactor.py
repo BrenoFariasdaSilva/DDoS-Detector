@@ -25,7 +25,6 @@ def runtime():
         parse_persisted_experiment_run_value=lambda value, _source: int(value),
     )
     rt.parse_result_storage_run_index = lambda *a: (run_storage.parse_result_storage_run_index(*a, _runtime=rt))
-    rt.strip_cache_artifact_suffix = lambda filename: (run_storage.strip_cache_artifact_suffix(filename, _runtime=rt))
     rt.parse_cache_artifact_run_index = lambda *a: (run_storage.parse_cache_artifact_run_index(*a, _runtime=rt))
     return rt
 
@@ -41,7 +40,7 @@ def test_discovery_keeps_backup_and_lock_policies(tmp_path, runtime):
         'results_Run_x.csv',
     ):
         (tmp_path / name).touch()
-    runtime.get_cache_file_path = lambda *a, **kw: legacy
+    runtime.get_cache_file_path = lambda *a, **kw: tmp_path / "results_Run_1.csv"
     rows = run_storage.discover_result_storage_files(legacy, _runtime=runtime)
     assert [(p.name, run, old) for p, run, old in rows] == [
         ('results.csv.bak', 1, True),
@@ -51,7 +50,7 @@ def test_discovery_keeps_backup_and_lock_policies(tmp_path, runtime):
     assert run_storage.discover_cache_artifact_run_numbers(
         'dataset',
         _runtime=runtime,
-    ) == [1, 2, 3, 4]
+    ) == [2, 3, 4]
     with pytest.raises(ValueError, match='does not match'):
         run_storage.parse_result_storage_run_index(
             'other.csv',

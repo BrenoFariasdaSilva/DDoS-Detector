@@ -45,7 +45,6 @@ def observation_variant(row):
     """Distinguish same-label observations before aggregating across logical runs."""
     return token(
         {
-            "seed": run_seed(row),
             "features": persisted_value(row, "features_list"),
             "parameters": persisted_value(row, "hyperparameters"),
             "model": persisted_value(row, "model"),
@@ -56,17 +55,9 @@ def observation_variant(row):
 
 def cohort(row, dimension):
     """Hold known population and non-target settings fixed for one contrast."""
-    result = {"seed": run_seed(row)}
+    result = {}
     if dimension != "Feature_Selection":
         result["features"] = persisted_value(row, "features_list")
     if dimension not in ("Classifiers", "Hyperparameters"):
         result["parameters"] = persisted_value(row, "hyperparameters")
     return token(result)
-
-
-def run_seed(row):
-    """Group repeated derived seeds while distinguishing different experiment splits."""
-    seed = row.get('experiment_seed')
-    if seed is None or seed == '' or seed != seed:
-        return None
-    return int(float(seed)) - (int(row.get('experiment_run', 1)) - 1)

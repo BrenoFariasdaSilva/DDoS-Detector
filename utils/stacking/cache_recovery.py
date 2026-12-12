@@ -1,6 +1,6 @@
 """Read-only recovery planning using the production grid and cache matcher.
 
-Original-only cache rows can supply legacy population metadata when independent
+Original-only cache rows can supply recorded population metadata when independent
 input summaries are unavailable. This is structural evidence, never input proof.
 Feature-selection artifacts and estimator settings remain independently checked.
 """
@@ -20,7 +20,12 @@ from typing import Any
 
 from utils.hpo_stacking import MODE
 from utils.stacking import canonical_cache, feature_artifact_loading, run_configuration
-from utils.stacking.cache_identity import bind_task_models, parameters_match
+from utils.stacking.cache_identity import (
+    apply_augmented_split_evidence,
+    augmented_training_count_matches,
+    bind_task_models,
+    parameters_match,
+)
 from utils.stacking.dataset_hpo import deferred_scoped_candidates
 from utils.stacking.grid_planning import select_configured_grid
 from utils.stacking.planning import models_for_feature
@@ -148,21 +153,40 @@ def _consistent(rows, getter):
 
 
 def _population(reference, rows, mode, runtime):
-    """Infer bounded legacy schema and split cardinality from original-only measurements."""
-    originals = [
+    """Resolve original feature scope and split size from matching saved observations."""
+    scoped = [
         row
         for row in rows
-        if row.get("experiment_mode") == "original_only"
-        and not runtime.is_lstm_classifier_name(row.get("model_name"))
+        if not runtime.is_lstm_classifier_name(row.get("model_name"))
         and row.get("execution_mode") == mode
         and os.path.abspath(str(row.get("dataset", ""))) == os.path.abspath(reference)
     ]
-    full = [row for row in originals if row.get("feature_set") == "Full Features"]
+    originals = [row for row in scoped if row["experiment_mode"] == "original_only"]
+    augmented = [row for row in scoped if row["experiment_mode"] == "original_training_augmented_training"]
+    basis = originals or augmented
+    full = [row for row in basis if row.get("feature_set") == "Full Features"]
     names = _consistent(full, lambda row: row["features_list"]) if full else None
     count = _consistent(originals, lambda row: int(row["n_samples_train"]) + int(row["n_samples_test"]))
+    split_evidence = None
+    if not originals and (test := _consistent(augmented, lambda row: int(row["n_samples_test"]))) is not None:
+        # The production planner uses ceil(total * 0.2) and keeps the original
+        # test set fixed during training-time augmentation.
+        possible = [
+            train
+            for train in range(max(1, 4 * test - 4), 4 * test + 1)
+            if all(
+                augmented_training_count_matches(
+                    {"original_train_count": train, "augmentation_ratio": row["augmentation_ratio"]},
+                    row["n_samples_train"],
+                )
+                for row in augmented
+            )
+        ]
+        if possible:
+            split_evidence = test, (min(possible), max(possible))
     attacks = (
         _consistent(
-            originals,
+            basis,
             lambda row: sorted(
                 json.loads(row["attack_types_combined"])
                 if isinstance(row.get("attack_types_combined"), str)
@@ -180,7 +204,7 @@ def _population(reference, rows, mode, runtime):
                 if column not in ("attack_type", "Label", "label")
             ]
         )
-    return names or [], count, attacks
+    return names or [], count, attacks, split_evidence
 
 
 def _features(reference, config, names, runtime):
@@ -242,7 +266,7 @@ def _row_detail(row, status, reason, source=None, **kwargs):
     }
 
 
-def _mismatch(task, row, config, runtime):
+def _mismatch(task, row, key, runtime):
     """Explain available scientific contradictions without replacing the production matcher."""
     reasons = []
     if os.path.abspath(row["dataset"]) != os.path.abspath(task["dataset"]):
@@ -255,14 +279,15 @@ def _mismatch(task, row, config, runtime):
         reasons.append("feature_count")
     if "expected_model" in task and not parameters_match(task, row):
         reasons.append("effective_estimator_parameters")
+    methodology = canonical_cache.methodology_status(row, key, task)
+    if methodology != "compatible":
+        reasons.append(methodology)
     if not runtime.is_lstm_classifier_name(task["classifier_name"]):
         for field in ("n_samples_train", "n_samples_test"):
             if task.get("expected_" + field) is not None and row.get(field) != task["expected_" + field]:
                 reasons.append(field)
-        if task.get("original_train_count") is not None:
-            original = task["original_train_count"]
-            if not original < row["n_samples_train"] <= original + round(original * task["augmentation_ratio"]):
-                reasons.append("augmented_training_cardinality")
+        if not augmented_training_count_matches(task, row.get("n_samples_train")):
+            reasons.append("augmented_training_cardinality")
     return ",".join(reasons) or "conflicting_or_incomplete_result"
 
 
@@ -270,7 +295,8 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
     """Apply the production plan and matcher to one logical run."""
     rows = list(cache.values())
     run_index = runtime.get_current_experiment_run(config)
-    names, count, attacks = _population(reference, population_rows, mode, runtime)
+    names, count, attacks, split_evidence = _population(reference, population_rows, mode, runtime)
+    population_known = count is not None or split_evidence is not None
     modes, metadata, basis = _features(paths[0][0] if paths[0] else reference, config, names, runtime)
     methods = config.get("stacking", {}).get("methods", {})
     reader = _quiet_runtime(runtime)
@@ -362,6 +388,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
         grid.skip_summary.get("global_ids"),
         grid.skip_summary.get("canonical_total"),
     )
+    apply_augmented_split_evidence(tasks, split_evidence)
     bind_task_models(
         tasks, {enabled: models for enabled, models, _ in hp_runs}, runtime.serialize_effective_estimator_parameters
     )
@@ -376,14 +403,21 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
         eligible=len(tasks),
     )
     ledger = cache.reconciliation
-    summary["duplicates"] = sum(entry["status"] == "duplicate_equivalent" for entry in ledger)
+    summary["duplicates"] = sum(source.get("duplicates", 0) for source in cache.artifact_summaries)
     summary["conflicting"] = sum(entry["status"] == "conflicting_duplicate" for entry in ledger)
     summary["corrupt_sources"] = sum(entry["status"] == "invalid_or_corrupt" for entry in ledger)
     summary["corrupt"] = sum(source.get("invalid", 0) for source in cache.artifact_summaries)
     summary["historical_candidates"] = len(rows)
     details, matched = [], set()
+    saved_candidates: dict[tuple, list[dict]] = {}
+    for key, row in cache.items():
+        saved_candidates.setdefault(key[:8], []).append(row)
     for task in tasks:
-        if not names or not count:
+        if not rows and not cache.conflicts:
+            summary["pending"] += 1
+            details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "pending", "no_saved_results"))
+            continue
+        if not names or not population_known:
             summary["unresolved"] += 1
             details.append(_row_detail(task, "unresolved", "saved_population_metadata_unavailable"))
             continue
@@ -397,23 +431,38 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
             matched.add(canonical_cache.base_identity(match))
             details.append(_row_detail(match, "recovered", "saved_configuration_match"))
         else:
-            summary["pending"] += 1
-            details.append(
-                _row_detail(
-                    {**task, "model_name": task["classifier_name"]}, "pending", "no_matching_completed_configuration"
-                )
+            key = runtime.build_resume_cache_key(
+                task["execution_mode"],
+                task["data_source_label"],
+                task["experiment_mode"],
+                task["augmentation_ratio"],
+                attacks,
+                task["feature_set"],
+                task["classifier_name"],
+                task["hyperparameters_enabled"],
             )
+            candidate_rows = saved_candidates.get(key)
+            detail = {**task, "model_name": task["classifier_name"]}
+            if candidate_rows:
+                summary["incompatible_tasks"] += 1
+                reasons = sorted({_mismatch(task, row, key, runtime) for row in candidate_rows})
+                details.append(_row_detail(detail, "incompatible", " | ".join(reasons)))
+            else:
+                summary["pending"] += 1
+                details.append(_row_detail(detail, "pending", "no_matching_completed_configuration"))
     summary["planned_recovered"] = summary["recovered"]
     from utils.stacking.historical_hpo import recover
 
-    for row in recover(reference, metadata, count or 0, modes, ratios, attacks, cache, config, runtime):
+    for row in recover(
+        reference, metadata, count or 0, modes, ratios, attacks, cache, config, runtime, split_evidence=split_evidence
+    ):
         identity = canonical_cache.base_identity(row)
         if identity not in matched and not (scoped_pca and row["feature_set"] == "PCA Components"):
             matched.add(identity)
             summary["historical_variants"] += 1
             summary["recovered"] += 1
             details.append(_row_detail(row, "recovered", "saved_effective_parameters"))
-    summary["plan_complete"] = bool(names and count) and not any(deferred.values())
+    summary["plan_complete"] = bool(names and population_known) and not any(deferred.values())
     summary["configured_grid_upper_bound"] = not summary["plan_complete"]
     summary["sources"] = cache.artifact_summaries
     summary["hpo_sources"] = config.get("stacking", {}).get("hpo_sources_by_feature", {})

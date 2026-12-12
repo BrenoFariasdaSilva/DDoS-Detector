@@ -6,7 +6,6 @@ from collections.abc import Callable
 from colorama import Style
 from typing import Any
 from typing import Optional
-from utils.hpo_stacking import result_sources
 import pandas as pd
 
 
@@ -109,9 +108,7 @@ def build_runtime_phase_fields(
     """
     runtime_stats = training_ram_stats or {}  # Use empty runtime stats when caller has no mutable timing holder.
     config = CONFIG if config is None else config
-    sources = result_sources(config, feature_set_name, model_name, hyperparameters_enabled)
     return {  # Build all phase fields in canonical result names.
-        **({"hpo_parameter_sources": sources} if sources else {}),
         "preprocessing_time_s": read_preprocessing_runtime(
             config, preprocessing_time_s
         ),  # Use current preprocessing timing only.

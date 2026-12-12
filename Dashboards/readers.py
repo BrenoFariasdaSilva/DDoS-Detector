@@ -6,6 +6,8 @@ import json
 import os
 import stat
 from dataclasses import dataclass
+from collections.abc import Iterator
+from itertools import chain
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -126,28 +128,62 @@ def parse_table(
     if max_rows < 1:
         raise ValueError("max_rows must be positive")
 
-    text = content.decode("utf-8-sig")
-    reader = csv.reader(io.StringIO(text), strict=True)
-
+    stream = io.StringIO(content.decode("utf-8-sig"), newline="")
+    reader = csv.reader(stream, strict=True)
     header = validated_header(reader, allow_feature_index=allow_feature_index)
+    return bounded_table(header, complete_csv_rows(reader, header), max_rows)
 
-    rows: list[tuple[str, ...]] = []
-    truncated = False
 
+def complete_csv_rows(reader, header):
+    """Stream generic artifact rows with validation."""
     for row in reader:
         if not row:
             continue
-
         if len(row) != len(header):
             raise ArtifactError("CSV contains an inconsistent row width")
+        yield row
 
-        if len(rows) == max_rows:
+
+def bounded_table(header, reader, max_rows, *, validate_complete=False):
+    """Read a complete snapshot while retaining only the requested preview."""
+    if max_rows < 1:
+        raise ValueError("max_rows must be positive")
+    rows: list[tuple[str, ...]] = []
+    truncated = False
+    for row in reader:
+        if len(rows) < max_rows:
+            rows.append(tuple(row))
+        else:
             truncated = True
-            break
+            if not validate_complete:
+                break
+    return Table(header, tuple(rows), truncated)
 
-        rows.append(tuple(row))
 
-    return Table(tuple(header), tuple(rows), truncated)
+def is_stacking_cache(relative: str) -> bool:
+    """Identify direct canonical result cache artifacts."""
+    path = PurePosixPath(relative)
+    return (
+        path.parent.name.casefold() == "cache_results"
+        and path.name.endswith((".csv", ".csv.bak"))
+        and path.name != "Run_Metrics.csv"
+    )
+
+
+def iter_artifact_csv(content: bytes, relative: str) -> tuple[tuple[str, ...], Iterator[list[str]]]:
+    """Open a bounded preview or analysis stream using the artifact's CSV schema."""
+    stream = io.StringIO(content.decode("utf-8-sig"), newline="")
+    if is_stacking_cache(relative):
+        from utils.stacking.cache_schema import CACHE_COLUMNS, read_csv_rows
+
+        reader = read_csv_rows(stream, relative)
+        first = next(reader, None)
+        if first is None:
+            raise ArtifactError("Cache file contains no result rows")
+        return CACHE_COLUMNS, chain((first,), reader)
+    generic = csv.reader(stream, strict=True)
+    header = validated_header(generic, allow_feature_index=is_top_features_report(relative))
+    return header, complete_csv_rows(generic, header)
 
 
 def is_top_features_report(relative: str) -> bool:
@@ -163,11 +199,8 @@ def is_top_features_report(relative: str) -> bool:
 
 def parse_artifact_table(content: bytes, relative: str, *, max_rows: int = MAX_ROWS) -> Table:
     """Parse a persisted CSV using its explicitly supported schema."""
-    return parse_table(
-        content,
-        allow_feature_index=is_top_features_report(relative),
-        max_rows=max_rows,
-    )
+    header, reader = iter_artifact_csv(content, relative)
+    return bounded_table(header, reader, max_rows, validate_complete=is_stacking_cache(relative))
 
 
 def read_table(root: Path, relative: str) -> Table:

@@ -9,7 +9,6 @@ from typing import Any
 from typing import List
 from typing import Optional
 from utils.stacking import result_serialization
-from utils.stacking.cache_schema import present_columns
 import datetime
 import json
 import math
@@ -35,35 +34,6 @@ def get_stacking_results_csv_columns(
         if isinstance(configured_columns, list) and configured_columns
         else list(get_default_stacking_config()["results_csv_columns"])
     )
-    from utils.stacking.cache_schema import REMOVED_COLUMNS
-
-    columns = [column for column in columns if column not in REMOVED_COLUMNS]
-    return columns
-
-
-def get_cache_results_csv_columns(
-    config: Optional[dict] = None, *, CONFIG: dict, get_default_stacking_config: Callable[..., Any]
-) -> List[str]:
-    """
-    Resolve the configured temporary cache results column order.
-
-    :param config: Configuration dictionary, or None to use the global configuration.
-    :return: Ordered list of temporary cache results column names.
-    """
-    if config is None:  # Use global configuration when no configuration is provided.
-        config = CONFIG  # Assign the global configuration reference.
-
-    configured_columns = config.get("stacking", {}).get("cache_results_csv_columns")
-    columns = (
-        list(configured_columns)
-        if isinstance(configured_columns, list) and configured_columns
-        else list(get_default_stacking_config()["cache_results_csv_columns"])
-    )
-    from utils.stacking.cache_schema import REMOVED_COLUMNS
-
-    columns = [column for column in columns if column not in REMOVED_COLUMNS]
-    if "experiment_seed" not in columns:
-        columns.append("experiment_seed")
     return columns
 
 
@@ -86,7 +56,6 @@ def result_file_schema_is_current(
             return False  # Require persisted canonical names only.
         if allow_additional_columns:  # Preserve legitimate final-result extension columns after configured fields.
             return columns[: len(expected_columns)] == expected_columns  # Require exact canonical prefix ordering.
-        expected_columns = present_columns(expected_columns, columns)
         return columns == expected_columns  # Require exact cache schema ordering.
     except Exception:  # Let normal validation report unreadable or malformed files.
         _exit_if_coordinator_memory_exhaustion()

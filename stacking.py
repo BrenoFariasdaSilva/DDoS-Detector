@@ -418,7 +418,6 @@ from utils.hpo_stacking import (  # noqa: E402, F401
     select_scoped_rows as select_scoped_rows,  # noqa: F401 - shared runtime namespace dependency
     audited_pca_count as audited_pca_count,  # noqa: F401 - shared runtime namespace dependency
     parameter_sources as parameter_sources,  # noqa: F401 - shared runtime namespace dependency
-    result_sources,  # shared runtime namespace dependency
     read_legacy_rows,  # shared runtime namespace dependency
     legacy_context as legacy_context,  # noqa: F401 - shared runtime namespace dependency
     scope_legacy_models as scope_legacy_models,  # noqa: F401 - shared runtime namespace dependency
@@ -1773,19 +1772,11 @@ def discover_result_storage_files(legacy_path: str) -> List[Tuple[Path, int, boo
     )
 
 
-def strip_cache_artifact_suffix(filename: str) -> str:
-    """Strip cache artifact suffixes used by primary, backup, and lock files."""
-    return run_storage.strip_cache_artifact_suffix(
-        filename,
-        _runtime=sys.modules[__name__],
-    )
-
-
-def parse_cache_artifact_run_index(file_path: str, legacy_path: str) -> Optional[int]:
+def parse_cache_artifact_run_index(file_path: str, first_run_path: str) -> Optional[int]:
     """Parse the run index encoded by one cache artifact filename."""
     return run_storage.parse_cache_artifact_run_index(
         file_path,
-        legacy_path,
+        first_run_path,
         _runtime=sys.modules[__name__],
     )
 
@@ -1937,7 +1928,7 @@ def normalize_final_results_dataframe(
         deduplicate_cache_dataframe=deduplicate_cache_dataframe,
         deserialize_cache_dataframe=deserialize_cache_dataframe,
         get_stacking_results_csv_columns=get_stacking_results_csv_columns,
-        normalize_cache_dataframe=normalize_cache_dataframe,
+        normalize_final_identity_dataframe=normalize_final_identity_dataframe,
         normalize_experiment_run_column=normalize_experiment_run_column,
         normalize_stacking_metric_columns=normalize_stacking_metric_columns,
         reorder_and_annotate_dataframe=reorder_and_annotate_dataframe,
@@ -1989,7 +1980,7 @@ def write_final_results_dataframe_temporary(
         purpose,
         CONFIG=CONFIG,
         build_cache_identity_from_row=build_cache_identity_from_row,
-        normalize_cache_dataframe=normalize_cache_dataframe,
+        normalize_final_identity_dataframe=normalize_final_identity_dataframe,
         normalize_final_results_dataframe=normalize_final_results_dataframe,
         read_validated_final_results_file=read_validated_final_results_file,
         remove_cache_temporary_file=remove_cache_temporary_file,
@@ -5433,19 +5424,6 @@ def get_stacking_results_csv_columns(config: Optional[dict] = None) -> List[str]
     )
 
 
-def get_cache_results_csv_columns(config: Optional[dict] = None) -> List[str]:
-    """
-    Resolve the configured temporary cache results column order.
-
-    :param config: Configuration dictionary, or None to use the global configuration.
-    :return: Ordered list of temporary cache results column names.
-    """
-
-    return result_metadata.get_cache_results_csv_columns(
-        config, CONFIG=CONFIG, get_default_stacking_config=get_default_stacking_config
-    )
-
-
 def result_file_schema_is_current(
     file_path: str, expected_columns: List[str], allow_additional_columns: bool = False
 ) -> bool:
@@ -5459,22 +5437,6 @@ def result_file_schema_is_current(
     """
 
     return result_metadata.result_file_schema_is_current(file_path, expected_columns, allow_additional_columns)
-
-
-def cache_file_schema_is_current(cache_path: str, config: Optional[dict] = None) -> bool:
-    """
-    Return whether one cache CSV header matches the configured cache schema.
-
-    :param cache_path: Cache CSV path to inspect.
-    :param config: Configuration dictionary, or None to use the global configuration.
-    :return: True when the CSV header matches the configured cache schema.
-    """
-
-    if config is None:  # Use global configuration when no configuration is provided.
-        config = CONFIG  # Assign the global configuration reference.
-
-    expected_columns = get_cache_results_csv_columns(config)  # Resolve canonical cache order.
-    return result_file_schema_is_current(cache_path, expected_columns)  # Reuse stacking schema validation.
 
 
 def resolve_boolean_value(value: Any, default: bool = False) -> bool:
@@ -5654,77 +5616,13 @@ def save_stacking_results(csv_path, results_list, config=None):
     )
 
 
-def get_cache_file_path(csv_path, config=None, experiment_run: Optional[int] = None, legacy: bool = False):
-    """
-    Generate the cache file path for a given dataset CSV path.
+def get_cache_file_path(csv_path, config=None, experiment_run: Optional[int] = None):
+    """Resolve the dataset and run cache path without creating directories."""
+    from utils.stacking.canonical_cache import cache_path
 
-    :param csv_path: Path to the dataset CSV file
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :param experiment_run: Optional one-based experiment run index
-    :param legacy: Whether to return the unsuffixed legacy cache filename
-    :return: Path to the cache file
-    """
-
-    try:
-        if config is None:  # If no config provided
-            config = CONFIG  # Use global CONFIG
-
-        verbose_output(
-            f"{BackgroundColors.GREEN}Generating cache file path for:"
-            f" {BackgroundColors.CYAN}{csv_path}{Style.RESET_ALL}",
-            config=config,
-        )  # Output the verbose message
-
-        run_index = (
-            get_current_experiment_run(config)
-            if experiment_run is None
-            else validate_experiment_runs(experiment_run, "stacking.experiment_run")
-        )  # Resolve the active run index.
-        cache_prefix = config.get("stacking", {}).get("cache_prefix", "CACHE_")  # Get cache prefix from config
-        cache_results_subdir = config.get("stacking", {}).get(
-            "cache_results_subdir", "Cache_Results"
-        )  # Get cache results subdirectory from config
-        path_is_directory = resolve_path_represents_directory(
-            str(csv_path)
-        )  # Resolve whether cache identity comes from a directory.
-        if path_is_directory:  # Use directory identity for combined-files cache names.
-            dataset_identity = resolve_canonical_dataset_identity(
-                str(csv_path), True
-            )  # Resolve canonical directory identity.
-            dataset_name = build_filename_safe_dataset_identity(
-                dataset_identity
-            )  # Build filename-safe directory identity.
-            cache_filename_prefix = (  # Use hyphen delimiter for path-derived cache identity.
-                f"{cache_prefix.rstrip('_-')}-"
-            )
-        else:  # Preserve single-file cache naming behavior.
-            dataset_name = os.path.splitext(os.path.basename(csv_path))[0]  # Get base dataset name.
-            cache_filename_prefix = cache_prefix  # Preserve configured single-file cache prefix.
-        from utils.stacking.canonical_cache import canonical_config
-
-        stacking_output_dir = get_stacking_output_dir(
-            csv_path, canonical_config(config)
-        )  # Result caches share one canonical destination while other artifacts retain their namespaces.
-        output_dir = os.path.join(
-            stacking_output_dir, cache_results_subdir
-        )  # Build cache directory inside the stacking results directory
-
-        validate_output_path(
-            stacking_output_dir, str(Path(output_dir).resolve())
-        )  # Verify cache directory is within the stacking results directory to prevent directory traversal
-        os.makedirs(output_dir, exist_ok=True)  # Ensure the cache directory exists
-        cache_filename = build_experiment_run_filename(
-            f"{cache_filename_prefix}{dataset_name}-Stacking_Classifiers_Results.csv", run_index, legacy=legacy
-        )  # Build run-specific cache filename.
-        cache_path = os.path.join(output_dir, cache_filename)  # Full cache file path
-
-        return cache_path  # Return the cache file path
-    except Exception as e:  # Catch any unexpected exceptions during cache path generation
-        print(str(e))  # Log the error message for debugging
-        send_exception_via_telegram(
-            type(e), e, e.__traceback__
-        )  # Send the exception details via Telegram for monitoring
-        raise  # Re-raise the exception to allow upstream handling if necessary
+    return str(
+        cache_path(csv_path, CONFIG if config is None else config, sys.modules[__name__], experiment_run=experiment_run)
+    )
 
 
 def safe_load_json(val):
@@ -5801,9 +5699,10 @@ def deserialize_cache_dataframe(df_cache: pd.DataFrame) -> dict:
         PHASE_RUNTIME_COLUMNS=PHASE_RUNTIME_COLUMNS,
         build_resume_cache_key=build_resume_cache_key,
         coerce_runtime_seconds=coerce_runtime_seconds,
+        normalize_result_feature_metadata=normalize_result_feature_metadata,
         parse_persisted_experiment_run_value=parse_persisted_experiment_run_value,
         pd=pd,
-        resolve_boolean_value=resolve_boolean_value,
+        resolve_hyperparameter_mode_from_row=resolve_hyperparameter_mode_from_row,
         resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
         resolve_persisted_data_augmentation_enabled=resolve_persisted_data_augmentation_enabled,
         resolve_persisted_feature_selection_enabled=resolve_persisted_feature_selection_enabled,
@@ -5909,14 +5808,10 @@ def resolve_hyperparameter_mode_from_row(row: Any) -> str:
     :return: Explicit hyperparameter mode label.
     """
 
-    mode_value = row.get("hyperparameter_mode", None)  # Read explicit HP mode when present.
-    if has_serialized_value(mode_value):  # Use explicit HP mode when it carries a value.
-        return str(mode_value).strip()  # Return normalized explicit HP mode text.
-
-    enabled_value = row.get("hyperparameters_enabled", False)  # Read legacy HP boolean flag.
-    enabled = resolve_boolean_value(enabled_value, False)  # Derive optimized mode from the semantic HP flag only.
-
-    return "Optimized Hyperparameters" if enabled else "Default Hyperparameters"  # Return the resolved HP mode label.
+    enabled = resolve_boolean_value(
+        row.get("hyperparameter_mode"), resolve_boolean_value(row.get("hyperparameters_enabled"), False)
+    )
+    return "Optimized Hyperparameters" if enabled else "Default Hyperparameters"
 
 
 def build_cache_identity_from_row(row: Any) -> tuple:
@@ -5965,31 +5860,30 @@ def find_cached_rerun_result(task: dict, cache_dict: Optional[dict]) -> Optional
     )
 
 
-def normalize_cache_dataframe(
+def normalize_final_identity_dataframe(
     df: pd.DataFrame,
     config: Optional[dict] = None,
     expected_experiment_run: Optional[int] = None,
     source_path: str = "cache dataframe",
 ) -> pd.DataFrame:
     """
-    Normalize cache rows from current and legacy temporary cache schemas.
+    Prepare final-result rows for scientific identity comparison.
 
     :param df: Cache DataFrame to normalize.
     :param config: Configuration dictionary, or None to use the global configuration.
     :param expected_experiment_run: Run index encoded by the source filename.
     :param source_path: Source CSV path used in validation errors.
-    :return: Cache DataFrame using the canonical temporary cache schema.
+    :return: A normalized final-result DataFrame for identity comparison.
     """
 
-    return cache_identity.normalize_cache_dataframe(
+    return result_serialization.normalize_final_identity_dataframe(
         df,
         config,
         expected_experiment_run,
         source_path,
         CONFIG=CONFIG,
-        add_hardware_column=add_hardware_column,
-        get_cache_results_csv_columns=get_cache_results_csv_columns,
         get_current_experiment_run=get_current_experiment_run,
+        pd=pd,
         normalize_experiment_run_column=normalize_experiment_run_column,
         normalize_result_feature_metadata=normalize_result_feature_metadata,
         normalize_stacking_metric_columns=normalize_stacking_metric_columns,
@@ -6031,14 +5925,8 @@ def prepare_cache_dataframe(
     :return: Prepared cache DataFrame using the canonical schema.
     """
 
-    return cache_identity.prepare_cache_dataframe(
-        df,
-        config,
-        expected_experiment_run,
-        source_path,
-        deduplicate_cache_dataframe=deduplicate_cache_dataframe,
-        get_cache_results_csv_columns=get_cache_results_csv_columns,
-        normalize_cache_dataframe=normalize_cache_dataframe,
+    return cache_storage.prepare_cache_dataframe(
+        df, config, expected_experiment_run, source_path, _runtime=sys.modules[__name__]
     )
 
 
@@ -6059,7 +5947,6 @@ def validate_cache_result_payload(
         CONFIG=CONFIG,
         assert_predictive_feature_schema=assert_predictive_feature_schema,
         flatten_and_serialize_results=flatten_and_serialize_results,
-        get_cache_results_csv_columns=get_cache_results_csv_columns,
         get_current_experiment_run=get_current_experiment_run,
         has_serialized_value=has_serialized_value,
         json=json,

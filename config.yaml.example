@@ -556,46 +556,6 @@ stacking: # Stacking experiment settings
     - "features_list" # Canonical complete feature list (JSON string)
     - "Hardware" # Hardware specification (CPU/GPU model)
 
-  cache_results_csv_columns: # Column ordering for temporary cache CSV export
-    - "experiment_id" # Unique experiment identifier (timestamp-based)
-    - "experiment_run" # One-based repeated experiment run index
-    - "experiment_mode" # Experiment type: "original_only" or "original_plus_augmented"
-    - "execution_mode" # Execution mode: "separate_files" or "combined_files"
-    - "data_source" # Data source label: original, augmented, or combined
-    - "dataset" # Dataset path stored by stacking.py
-    - "attack_types_combined" # JSON list for combined_files; null for separate_files
-    - "augmentation_ratio" # Ratio of augmented-to-original samples (0.0 for baseline/original-only)
-    - "feature_selection_enabled" # True only when the effective feature set applies feature selection
-    - "hyperparameters_enabled" # True/False for HP toggle
-    - "data_augmentation_enabled" # True/False for DA toggle
-    - "hyperparameter_mode" # Explicit HP mode label used by resume logic
-    - "feature_set" # Feature extraction method (e.g., "PCA", "RFE", "GA")
-    - "classifier_type" # Classifier grouping: Individual or Stacking
-    - "model_name" # Configured model label (e.g., "Random Forest")
-    - "model" # Concrete estimator class name (e.g., "RandomForestClassifier")
-    - "exported_model_filename" # Exact basename of the persisted trained classifier artifact for this experiment
-    - "n_features" # Number of features used for the evaluated row
-    - "n_samples_train" # Number of training samples
-    - "n_samples_test" # Number of testing samples
-    - "accuracy" # Classification accuracy (0.0-1.0)
-    - "weighted_precision" # Support-weighted precision (0.0-1.0)
-    - "weighted_recall" # Support-weighted recall (0.0-1.0)
-    - "weighted_f1_score" # Support-weighted F1 score; authoritative experiment score (0.0-1.0)
-    - "macro_f1_score" # Unweighted mean of per-class F1 scores (0.0-1.0)
-    - "per_class_f1_scores" # Deterministic JSON list in fitted LabelEncoder class order when available
-    - "fpr" # Binary FPR or support-weighted one-vs-rest FPR for multiclass predictions (0.0-1.0)
-    - "fnr" # Binary FNR or support-weighted one-vs-rest FNR for multiclass predictions (0.0-1.0)
-    - "elapsed_time_s" # Elapsed time in seconds for evaluation
-    - "preprocessing_time_s" # Preprocessing time in seconds
-    - "feature_selection_time_s" # Feature-selection time in seconds
-    - "hyperparameter_optimization_time_s" # Hyperparameter optimization time in seconds
-    - "training_time_s" # Model training time in seconds
-    - "inference_time_s" # Model inference time in seconds
-    - "cv_method" # Cross-validation method (e.g., "StratifiedKFold")
-    - "rfe_ranking" # RFE feature rankings (comma-separated or JSON)
-    - "hyperparameters" # Effective estimator hyperparameters used for the evaluated row (JSON string)
-    - "features_list" # Canonical complete feature list (JSON string)
-    - "Hardware" # Hardware specification (CPU/GPU model)
 
   use_suffix_filenames: false # When true, write separate CSVs per combo with suffix
 

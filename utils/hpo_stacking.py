@@ -470,17 +470,5 @@ def parameter_sources(ids, rows):
     }
 
 
-def result_sources(config, feature, classifier, optimized):
-    """Return JSON provenance for the classifier or the ensemble's base members."""
-    if not optimized:
-        return None
-    sources = (config or {}).get('stacking', {}).get('hpo_sources_by_feature', {}).get(feature, {})
-    if classifier == 'StackingClassifier':
-        selected = {name: value for name, value in sources.items() if name != 'SVM'}
-    else:
-        selected = {classifier: sources[classifier]} if classifier in sources else {}
-    return json.dumps(selected, sort_keys=True, ensure_ascii=False) if selected else None
-
-
 def for_feature(mapping, feature):
     return mapping[SCOPED].get(feature, {}) if SCOPED in mapping else mapping

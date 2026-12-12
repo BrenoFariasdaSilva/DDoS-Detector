@@ -33,7 +33,7 @@ class NotificationCoordinatorRuntime(Protocol):
     format_training_resource_suffix: Callable[..., Any]
     get_cache_backup_path: Callable[..., Any]
     get_stacking_results_file_path: Callable[..., Any]
-    normalize_cache_dataframe: Callable[..., Any]
+    normalize_final_identity_dataframe: Callable[..., Any]
     notify_new_best_result_if_applicable: Callable[..., Any]
     persist_best_result_artifacts_safely: Callable[..., Any]
     read_validated_final_results_file: Callable[..., Any]
@@ -114,7 +114,7 @@ def initialize_new_best_result_state(
                     str(final_path), config=config
                 )  # Read through production final-result validation.
                 for final_result in _runtime.deserialize_cache_dataframe(
-                    _runtime.normalize_cache_dataframe(final_df, config=config)
+                    _runtime.normalize_final_identity_dataframe(final_df, config=config)
                 ).values():  # Convert final rows into production result entries.
                     _runtime.register_known_best_result(final_result)  # Register without notification.
             except Exception as exc:  # Report unusable final source without blocking experiments.

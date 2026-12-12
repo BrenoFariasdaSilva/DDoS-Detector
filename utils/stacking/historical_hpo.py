@@ -1,12 +1,12 @@
 """Recover completed optimized variants without making them future HPO sources."""
 
 from utils.stacking import canonical_cache
-from utils.stacking.cache_identity import ResumeCache, scientific_parameters
+from utils.stacking.cache_identity import ResumeCache, apply_augmented_split_evidence, scientific_parameters
 from utils.stacking.grid_planning import select_configured_grid
 
 
-def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, config, runtime):
-    """Apply the production rules and matcher using each authorized row's parameters.
+def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, config, runtime, *, split_evidence=None):
+    """Apply the production rules and matcher using each completed row's parameters.
 
     Feature/population descriptors come from the current inputs. Only effective
     estimator parameters come from a completed row; they never enter hp_runs.
@@ -36,6 +36,7 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
         config.get('execution', {}).get('execution_mode', 'combined_files'),
         runtime.get_current_experiment_run(config),
     )
+    apply_augmented_split_evidence(tasks, split_evidence)
     by_key = {}
     for task in tasks:
         key = runtime.build_resume_cache_key(
@@ -61,7 +62,6 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
             task, expected_model=row['model'], expected_parameters=scientific_parameters(row['hyperparameters'])
         )
         scoped = ResumeCache({identity: row})
-        scoped.context_config = config
         scoped.conflicts = getattr(cache, 'conflicts', set())
         match = runtime.feature_process_cache_result(recorded, scoped, attacks)
         if match is not None:
@@ -70,7 +70,7 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
 
 
 def include_completed(results, completed):
-    """Export distinct completed configurations while preserving their metrics and provenance."""
+    """Export distinct completed configurations while preserving their recorded metrics."""
     merged = {canonical_cache.base_identity(row): row for row in completed}
     merged.update({canonical_cache.base_identity(row): row for row in results})
     return list(merged.values())

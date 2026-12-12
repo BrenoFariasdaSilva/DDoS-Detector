@@ -325,7 +325,6 @@ class HistoricalPruningTests(unittest.TestCase):
         cache: dict[Any, Any] = {}
         results, _ = self.run_sequential(cache)
         row = results[('Full Features', 'Random Forest')]
-        self.assertNotIn('cache_provenance', row)
         self.assertFalse(row.get('exported_model_filename'))
         self.assertFalse(list(self.root.rglob('*_model.joblib')))
         self.assertFalse(list(self.root.rglob('trees.zip')))
@@ -476,7 +475,6 @@ class HistoricalCacheMaintenanceTests(unittest.TestCase):
         committed = []
 
         def persist(reference, entry, cache, config=None):
-            self.assertNotIn("cache_provenance", entry)
             committed.append(entry.copy())
 
         runtime.persist_cache_result_entry = persist
@@ -525,7 +523,6 @@ class HistoricalCacheMaintenanceTests(unittest.TestCase):
         committed = []
 
         def persist(reference, entry, cache, config=None):
-            self.assertNotIn("cache_provenance", entry)
             committed.append(entry.copy())
 
         runtime.persist_cache_result_entry = persist
