@@ -227,6 +227,7 @@ def acceptance(row, config):
         proof = metadata(row)
     except (ValueError, TypeError):
         return "invalid_or_corrupt"
+    trust = config.get("stacking", {}).get("trust_legacy_cache", True) is True
     if proof is not None and proof.get("known_incompatibility"):
         return "incompatible_scientific_identity"
     if proof is not None and proof["status"] == "migrated":
@@ -257,14 +258,16 @@ def acceptance(row, config):
                     else None
                 )
                 if not isinstance(embedded, dict) or any(embedded.get(field) is None for field in required):
-                    return "unresolved_historical_provenance"
+                    return "legacy_trusted" if trust else "unresolved_historical_provenance"
                 if any(digest(embedded[field]) != digest(evidence.get(field)) for field in required):
                     return "incompatible_scientific_identity"
             if any(evidence.get(field) is None for field in required) or not all(
                 evidence.get(field) for field in ("original", "synthetic")
             ):
-                return "unresolved_historical_provenance"
-        return "unresolved_provenance" if missing else "migrated"
+                return "legacy_trusted" if trust else "unresolved_historical_provenance"
+        if missing:
+            return "legacy_trusted" if trust else "unresolved_provenance"
+        return "migrated"
     if proof is not None and proof["status"] == "historical":
         if proof.get("identity") is not None and proof["identity"] != base_identity(row):
             return "incompatible_scientific_identity"
@@ -276,7 +279,7 @@ def acceptance(row, config):
             return "incompatible_scientific_identity"
         if any(expected.get(key) is None and value is not None for key, value in evidence.items()):
             return "unresolved_provenance"
-        return "unverified_provenance"
+        return "legacy_trusted" if trust else "unverified_provenance"
     if proof is None:
         evidence = row.get("_legacy_context", {}) if row.get("experiment_mode") == "original_only" else {}
         expected = scientific_context(config, row)
@@ -284,7 +287,7 @@ def acceptance(row, config):
             return "incompatible_scientific_identity"
         if any(expected.get(k) is None and v is not None for k, v in evidence.items()):
             return "unresolved_provenance"
-        return "unverified_provenance"
+        return "legacy_trusted" if trust else "unverified_provenance"
     available = proof.get("available_evidence", {})
     if "seed" in available and available["seed"] != config.get("evaluation", {}).get("random_state", 42):
         return "incompatible_scientific_identity"
@@ -310,13 +313,13 @@ def acceptance(row, config):
         and row.get("experiment_mode") == "original_training_augmented_training"
         and (historical_missing or not all(recorded.get(field) for field in ("original", "synthetic")))
     ):
-        return "unresolved_historical_provenance"
+        return "legacy_trusted" if trust else "unresolved_historical_provenance"
     if missing:
-        return "unresolved_provenance"
+        return "legacy_trusted" if trust else "unresolved_provenance"
     if historical_missing:
-        return "unverified_provenance"
+        return "legacy_trusted" if trust else "unverified_provenance"
     if proof["status"] == "legacy_trusted":
-        return "unverified_provenance"
+        return "legacy_trusted" if trust else "unverified_provenance"
     return "verified"
 
 
@@ -517,6 +520,14 @@ def reconcile(reference, config, runtime, current=None):
                     "status": acceptance(row, config),
                 }
             )
+    conflicting_decisions = {
+        base_identity(row) for row in output.values() if (metadata(row) or {}).get("migration_decision_conflict")
+    }
+    blocked.update(
+        (key[:8], result_variant(row)[:-1])
+        for key, row in output.items()
+        if base_identity(row) in conflicting_decisions
+    )
     coalesce_cache(output, blocked)
     if current is not None and not config.get("execution", {}).get("cache_recovery_only", False):
 
@@ -527,6 +538,14 @@ def reconcile(reference, config, runtime, current=None):
 
                 bound = bind_migrated_result(reference, row, config, _runtime=runtime)
                 row.update(bound)
+                return
+            if status == "legacy_trusted":
+                proof = metadata(row)
+                if proof is None or proof["status"] != "legacy_trusted":
+                    authorized = dict(row)
+                    authorized["cache_provenance"] = legacy_authorization(row, config)
+                    runtime.persist_cache_result_entry(reference, authorized, None, config=config)
+                    row.update(authorized)
                 return
             if status != "verified":
                 return

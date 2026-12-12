@@ -52,7 +52,7 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
     recovered = {}
     for identity, row in cache.items():
         task = by_key.get(identity[:8])
-        if task is None or canonical_cache.acceptance(row, config) not in ('verified', 'migrated'):
+        if task is None or canonical_cache.acceptance(row, config) not in ('verified', 'migrated', 'legacy_trusted'):
             continue
         model = models.get(task['classifier_name'])
         if model is None or type(model).__name__ != row.get('model'):
