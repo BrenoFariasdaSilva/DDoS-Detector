@@ -61,7 +61,6 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
             task, expected_model=row['model'], expected_parameters=scientific_parameters(row['hyperparameters'])
         )
         scoped = ResumeCache({identity: row})
-        scoped.context_config = config
         scoped.conflicts = getattr(cache, 'conflicts', set())
         match = runtime.feature_process_cache_result(recorded, scoped, attacks)
         if match is not None:

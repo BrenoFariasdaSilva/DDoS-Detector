@@ -2,6 +2,7 @@
 
 import csv
 from collections.abc import Iterator
+from decimal import Decimal, InvalidOperation
 from typing import Final
 
 CACHE_COLUMNS: Final = (
@@ -102,10 +103,10 @@ def read_csv_rows(stream: Iterator[str], source: str) -> Iterator[list[str]]:
                 f"expected 40 fields, found {len(row)}"
             )
         try:
-            version = float(row[-1])
-        except ValueError:
+            version = Decimal(row[-1])
+        except InvalidOperation:
             version = None
-        if version != CACHE_SCHEMA_VERSION:
+        if version is None or not version.is_finite() or version != CACHE_SCHEMA_VERSION:
             raise UnsupportedCacheSchemaError(
                 f"Unsupported cache_schema_version in {source}, line {reader.line_num}: {row[-1]!r}"
             )

@@ -653,6 +653,54 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
                     stacking.load_cache_results("dataset.csv", {})
                 self.assertEqual(Path(self.cache_path).read_bytes(), before)
 
+    def test_unsupported_version_under_the_canonical_header_is_rejected(self):
+        frame = cache_frame(make_cache_result(0))
+        for version in ("", "3", "2.0000000000000001"):
+            with self.subTest(version=version):
+                frame.assign(cache_schema_version=version).to_csv(self.cache_path, index=False)
+                before = Path(self.cache_path).read_bytes()
+                with self.assertRaisesRegex(UnsupportedCacheSchemaError, "Unsupported cache_schema_version"):
+                    stacking.load_cache_results("dataset.csv", {})
+                self.assertEqual(Path(self.cache_path).read_bytes(), before)
+
+    def test_recorded_effective_estimator_seed_prevents_a_false_cache_hit(self):
+        import json
+
+        from sklearn.tree import DecisionTreeClassifier
+        from utils.stacking.cache_identity import scientific_parameters
+
+        result = make_cache_result(0)
+        estimator = DecisionTreeClassifier(random_state=53)
+        result.update(
+            experiment_run=12,
+            model_name="Decision Tree",
+            model=type(estimator).__name__,
+            hyperparameters=stacking.serialize_effective_estimator_parameters(estimator),
+        )
+        config = stacking.build_experiment_run_config({"evaluation": {"random_state": 42}}, 12)
+        stacking.save_cache_result_entry("dataset.csv", result, config)
+        cache = stacking.load_cache_results("dataset.csv", config)
+        task = {
+            "experiment_run": 12,
+            "dataset": "dataset.csv",
+            "execution_mode": "separate_files",
+            "experiment_mode": "original_only",
+            "augmentation_ratio": None,
+            "data_source_label": "Original",
+            "feature_set": result["feature_set"],
+            "classifier_name": result["model_name"],
+            "hyperparameters_enabled": False,
+            "expected_model": result["model"],
+            "expected_parameters": scientific_parameters(json.loads(result["hyperparameters"])),
+            "expected_n_features": 2,
+            "expected_feature_names": result["features_list"],
+            "expected_n_samples_train": 8,
+            "expected_n_samples_test": 2,
+        }
+        self.assertIsNotNone(stacking.feature_process_cache_result(task, cache, None))
+        task["expected_parameters"]["random_state"] = 54
+        self.assertIsNone(stacking.feature_process_cache_result(task, cache, None))
+
     def test_invalid_primary_schema_cannot_be_overwritten_by_valid_backup(self):
         result = make_cache_result(0)
         valid = cache_frame(result)
@@ -929,7 +977,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         frame.to_csv(backup, index=False)
         recovered = reconcile(self.dataset, self.config, stacking)
         self.assertEqual(len(recovered), 1)
-        self.assertEqual([entry["status"] for entry in recovered.reconciliation], ["completed", "duplicate_equivalent"])
+        self.assertEqual([entry["status"] for entry in recovered.reconciliation], ["completed", "backup_copy"])
         variants = [result_variant(entry["row"]) for entry in recovered.reconciliation]
         self.assertEqual(variants[0], variants[1])
         scores[0]["f1_score"] = 0.123

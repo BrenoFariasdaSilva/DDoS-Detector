@@ -144,7 +144,7 @@ def complete_csv_rows(reader, header):
         yield row
 
 
-def bounded_table(header, reader, max_rows):
+def bounded_table(header, reader, max_rows, *, validate_complete=False):
     """Read a complete snapshot while retaining only the requested preview."""
     if max_rows < 1:
         raise ValueError("max_rows must be positive")
@@ -155,18 +155,25 @@ def bounded_table(header, reader, max_rows):
             rows.append(tuple(row))
         else:
             truncated = True
+            if not validate_complete:
+                break
     return Table(header, tuple(rows), truncated)
+
+
+def is_stacking_cache(relative: str) -> bool:
+    """Identify direct canonical result cache artifacts."""
+    path = PurePosixPath(relative)
+    return (
+        path.parent.name.casefold() == "cache_results"
+        and path.name.endswith((".csv", ".csv.bak"))
+        and path.name != "Run_Metrics.csv"
+    )
 
 
 def iter_artifact_csv(content: bytes, relative: str) -> tuple[tuple[str, ...], Iterator[list[str]]]:
     """Open a bounded preview or analysis stream using the artifact's CSV schema."""
     stream = io.StringIO(content.decode("utf-8-sig"), newline="")
-    path = PurePosixPath(relative)
-    if (
-        path.parent.name.casefold() == "cache_results"
-        and path.name.endswith((".csv", ".csv.bak"))
-        and (path.name != "Run_Metrics.csv")
-    ):
+    if is_stacking_cache(relative):
         from utils.stacking.cache_schema import CACHE_COLUMNS, read_csv_rows
 
         reader = read_csv_rows(stream, relative)
@@ -193,7 +200,7 @@ def is_top_features_report(relative: str) -> bool:
 def parse_artifact_table(content: bytes, relative: str, *, max_rows: int = MAX_ROWS) -> Table:
     """Parse a persisted CSV using its explicitly supported schema."""
     header, reader = iter_artifact_csv(content, relative)
-    return bounded_table(header, reader, max_rows)
+    return bounded_table(header, reader, max_rows, validate_complete=is_stacking_cache(relative))
 
 
 def read_table(root: Path, relative: str) -> Table:

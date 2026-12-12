@@ -19,7 +19,6 @@ import pandas as pd
 class ResumeCache(dict):
     """Completed configurations plus read-only source diagnostics."""
 
-    context_config: dict | None = None
     conflicts: set[tuple] = set()
     reconciliation: list[dict]
     artifact_summaries: list[dict]
@@ -186,7 +185,6 @@ def matching_grid_cache(tasks, cache, attacks, model_maps, runtime):
         return cache
     bind_task_models(tasks, model_maps, runtime.serialize_effective_estimator_parameters)
     matches = ResumeCache()
-    matches.context_config = getattr(cache, "context_config", None)
     matches.reconciliation = getattr(cache, "reconciliation", [])
     matches.artifact_summaries = getattr(cache, "artifact_summaries", [])
     for task in tasks:

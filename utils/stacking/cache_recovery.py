@@ -242,7 +242,7 @@ def _row_detail(row, status, reason, source=None, **kwargs):
     }
 
 
-def _mismatch(task, row, config, runtime):
+def _mismatch(task, row, key, runtime):
     """Explain available scientific contradictions without replacing the production matcher."""
     reasons = []
     if os.path.abspath(row["dataset"]) != os.path.abspath(task["dataset"]):
@@ -255,6 +255,9 @@ def _mismatch(task, row, config, runtime):
         reasons.append("feature_count")
     if "expected_model" in task and not parameters_match(task, row):
         reasons.append("effective_estimator_parameters")
+    methodology = canonical_cache.methodology_status(row, key, task)
+    if methodology != "compatible":
+        reasons.append(methodology)
     if not runtime.is_lstm_classifier_name(task["classifier_name"]):
         for field in ("n_samples_train", "n_samples_test"):
             if task.get("expected_" + field) is not None and row.get(field) != task["expected_" + field]:
@@ -376,12 +379,15 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
         eligible=len(tasks),
     )
     ledger = cache.reconciliation
-    summary["duplicates"] = sum(entry["status"] == "duplicate_equivalent" for entry in ledger)
+    summary["duplicates"] = sum(source.get("duplicates", 0) for source in cache.artifact_summaries)
     summary["conflicting"] = sum(entry["status"] == "conflicting_duplicate" for entry in ledger)
     summary["corrupt_sources"] = sum(entry["status"] == "invalid_or_corrupt" for entry in ledger)
     summary["corrupt"] = sum(source.get("invalid", 0) for source in cache.artifact_summaries)
     summary["historical_candidates"] = len(rows)
     details, matched = [], set()
+    candidates: dict[tuple, list[dict]] = {}
+    for key, row in cache.items():
+        candidates.setdefault(key[:8], []).append(row)
     for task in tasks:
         if not rows and not cache.conflicts:
             summary["pending"] += 1
@@ -401,12 +407,25 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
             matched.add(canonical_cache.base_identity(match))
             details.append(_row_detail(match, "recovered", "saved_configuration_match"))
         else:
-            summary["pending"] += 1
-            details.append(
-                _row_detail(
-                    {**task, "model_name": task["classifier_name"]}, "pending", "no_matching_completed_configuration"
-                )
+            key = runtime.build_resume_cache_key(
+                task["execution_mode"],
+                task["data_source_label"],
+                task["experiment_mode"],
+                task["augmentation_ratio"],
+                attacks,
+                task["feature_set"],
+                task["classifier_name"],
+                task["hyperparameters_enabled"],
             )
+            candidate_rows = candidates.get(key)
+            detail = {**task, "model_name": task["classifier_name"]}
+            if candidate_rows:
+                summary["incompatible_tasks"] += 1
+                reasons = sorted({_mismatch(task, row, key, runtime) for row in candidate_rows})
+                details.append(_row_detail(detail, "incompatible", " | ".join(reasons)))
+            else:
+                summary["pending"] += 1
+                details.append(_row_detail(detail, "pending", "no_matching_completed_configuration"))
     summary["planned_recovered"] = summary["recovered"]
     from utils.stacking.historical_hpo import recover
 

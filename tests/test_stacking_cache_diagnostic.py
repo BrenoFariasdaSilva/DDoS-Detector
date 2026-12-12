@@ -231,6 +231,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
             report = cache_recovery.run(self.config, stacking, emit=False)
         self.assertEqual([r['recovered'] for r in report['runs']], [164, 95, 99, 99, 13])
         self.assertEqual(report['totals']['recovered'], 470)
+        self.assertEqual(report['totals']['duplicates'], 0)
         hits = [row for row in report['details'] if row['status'] == 'recovered']
         self.assertEqual(sum(row['augmentation_ratio'] == 0.25 for row in hits), 61)
         self.assertEqual(sum(row['augmentation_ratio'] == 0.5 for row in hits), 11)
@@ -306,7 +307,7 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.assertEqual([r["run"] for r in result["runs"]], list(range(1, count + 1)))
         return result
 
-    def save(self, run):
+    def save(self, run, **fields):
         config = stacking.build_experiment_run_config(self.config, run)
         row = {
             "experiment_id": f"fresh-{run}",
@@ -333,6 +334,7 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
             "features_list": ["a", "b"],
             "hyperparameters": stacking.serialize_effective_estimator_parameters(stacking.get_models(config)["KNN"]),
         }
+        row.update(fields)
         stacking.save_cache_result_entry(str(self.source), row, config)
         return Path(stacking.get_cache_file_path(str(self.source), config))
 
@@ -365,3 +367,10 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.config["execution"]["dataset_path"] = str(other)
         self.assertEqual(self.report(10)["totals"]["recovered"], 0)
         self.assertTrue(tenth.is_file())
+
+    def test_incompatible_effective_parameters_are_reported(self):
+        self.save(1, hyperparameters={"n_neighbors": 99})
+        report = self.report(1)
+        self.assertEqual(report["totals"]["recovered"], 0)
+        self.assertEqual(report["totals"]["incompatible_tasks"], 1)
+        self.assertEqual(report["details"][0]["reason"], "effective_estimator_parameters")

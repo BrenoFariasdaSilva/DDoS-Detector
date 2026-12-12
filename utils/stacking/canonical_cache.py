@@ -158,8 +158,10 @@ def reconcile(reference, config, runtime):
             identity = (key[:8], result_variant(row)[:-1])
             status = "completed"
             if identity in seen:
-                status = "duplicate_equivalent" if merge_measurements(seen[identity], row) else "conflicting_duplicate"
-                if status == "conflicting_duplicate":
+                if merge_measurements(seen[identity], row):
+                    status = "backup_copy" if kind == "canonical_backup" else "duplicate_equivalent"
+                else:
+                    status = "conflicting_duplicate"
                     blocked.add(identity)
             else:
                 seen[identity] = dict(row)
