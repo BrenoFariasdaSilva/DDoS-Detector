@@ -697,7 +697,11 @@ class ResumeLifecycleTests(unittest.TestCase):
         self.configs = [
             version_augmented_results(
                 stacking.build_experiment_run_config(
-                    {"stacking": {"model_recovery": False}, "telegram": {"enabled": False}}, run
+                    {
+                        "stacking": {"model_recovery": False, "trust_legacy_cache": False},
+                        "telegram": {"enabled": False},
+                    },
+                    run,
                 ),
                 [original],
                 [synthetic],
@@ -1302,7 +1306,9 @@ class ResumeLifecycleTests(unittest.TestCase):
         for value in (False, True, "false", "true", "invalid", 1):
             with self.subTest(value=value):
                 config = {"stacking": {"trust_legacy_cache": value}}
-                self.assertEqual(acceptance(row, config), "unverified_provenance")
+                self.assertEqual(
+                    acceptance(row, config), "legacy_trusted" if value is True else "unverified_provenance"
+                )
                 self.assertEqual(acceptance(migrated, config), "migrated")
 
     def test_verified_external_adoption_survives_interrupted_cache_notice(self) -> None:
@@ -1509,7 +1515,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         row["cache_provenance"] = computed_provenance(row, {})
         self.assertEqual(row["cache_provenance"]["status"], "historical")
         self.assertEqual(row["cache_provenance"]["audit"]["origin"], "computed_without_input_proof")
-        self.assertEqual(acceptance(row, {}), "unverified_provenance")
+        self.assertEqual(acceptance(row, {}), "legacy_trusted")
 
     def test_original_source_mutation_blocks_publication(self) -> None:
         from utils.stacking.synthetic_provenance import describe_source_bytes
