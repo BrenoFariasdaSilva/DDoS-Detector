@@ -115,7 +115,7 @@ def scientific_context(config, row):
             selection=identity.get("selection", settings.get("augmentation_selection", "legacy")),
         )
     if row.get("feature_set") == "PCA Components":
-        optimized_basis = bool(settings.get("hpo_context"))
+        optimized_basis = bool(settings.get("hpo_context") or settings.get("_cache_scoped_hpo_active"))
         result["pca_policy"] = {
             "n_components": row.get("n_features"),
             "whiten": False,
@@ -242,6 +242,28 @@ def acceptance(row, config):
                     missing = True
                 elif digest(expected[key]) != digest(recorded):
                     return "incompatible_scientific_identity"
+        if row.get("experiment_mode") == "original_training_augmented_training":
+            # A migration association or a later input binding cannot attest to
+            # the population that produced an earlier augmented measurement.
+            evidence = proof["available_evidence"]
+            required = {"original", "synthetic", "seed", "allocation", "selection"}
+            if row.get("feature_set") == "PCA Components":
+                required.add("pca_policy")
+            if "prior_provenance" in proof:
+                prior = proof["prior_provenance"]
+                embedded = (
+                    prior.get("available_evidence")
+                    if isinstance(prior, dict) and prior.get("status") == "historical"
+                    else None
+                )
+                if not isinstance(embedded, dict) or any(embedded.get(field) is None for field in required):
+                    return "unresolved_historical_provenance"
+                if any(digest(embedded[field]) != digest(evidence.get(field)) for field in required):
+                    return "incompatible_scientific_identity"
+            if any(evidence.get(field) is None for field in required) or not all(
+                evidence.get(field) for field in ("original", "synthetic")
+            ):
+                return "unresolved_historical_provenance"
         return "unresolved_provenance" if missing else "migrated"
     if proof is not None and proof["status"] == "historical":
         if proof.get("identity") is not None and proof["identity"] != base_identity(row):
@@ -256,7 +278,7 @@ def acceptance(row, config):
             return "unresolved_provenance"
         return "unverified_provenance"
     if proof is None:
-        evidence = row.get("_legacy_context", {})
+        evidence = row.get("_legacy_context", {}) if row.get("experiment_mode") == "original_only" else {}
         expected = scientific_context(config, row)
         if any(expected.get(k) is not None and digest(expected[k]) != digest(v) for k, v in evidence.items()):
             return "incompatible_scientific_identity"
@@ -283,6 +305,12 @@ def acceptance(row, config):
             missing = True
         if old is None and new is not None:
             historical_missing = True
+    if (
+        proof["status"] == "verified"
+        and row.get("experiment_mode") == "original_training_augmented_training"
+        and (historical_missing or not all(recorded.get(field) for field in ("original", "synthetic")))
+    ):
+        return "unresolved_historical_provenance"
     if missing:
         return "unresolved_provenance"
     if historical_missing:

@@ -1,9 +1,9 @@
 """Versioned, owner-authorized migration of canonical Stacking result snapshots.
 
-Migration does not establish historical provenance. Missing input fingerprints
-remain explicitly unbound until a normal matching execution durably associates
-its observed inputs. The codec, locks and atomic publisher are the production
-cache implementation, shared by standalone and automatic startup migration.
+Migration does not establish historical provenance. The original-only
+association can bind observed inputs on a normal matching execution. Augmented
+measurements require independent historical input evidence. The codec, locks
+and atomic publisher are shared by standalone and automatic startup migration.
 """
 
 from contextlib import nullcontext
@@ -77,11 +77,12 @@ def migrate_row(row, config):
     before_version = schema_version(row)
     proof = canonical_cache.metadata(row)
     receipt = row.get("_legacy_context", {})
+    augmented = row.get("experiment_mode") == "original_training_augmented_training"
     receipt_changed = False
     if proof and proof.get("known_incompatibility"):
         migrated["cache_schema_version"] = SCHEMA_VERSION
         return migrated, "incompatible_scientific_identity"
-    if proof and receipt:
+    if proof and receipt and not augmented:
         recorded = proof.get("context", proof.get("scope", proof.get("available_evidence", {})))
         available = proof.get("available_evidence", {})
         for key, value in receipt.items():
@@ -113,9 +114,11 @@ def migrate_row(row, config):
     context = canonical_cache.scientific_context(config, row)
     if proof and proof.get("known_incompatibility"):
         return migrated, "incompatible_scientific_identity"
-    evidence = copy.deepcopy(row.get("_legacy_context", {}))
+    # A sidecar can be attached to an existing CSV after its measurements were
+    # made. Preserve its claims for audit, without granting augmented reuse.
+    evidence = {} if augmented else copy.deepcopy(receipt)
     for key, value in (proof or {}).get("available_evidence", {}).items():
-        if key in evidence and canonical_cache.digest(evidence[key]) != canonical_cache.digest(value):
+        if not augmented and key in receipt and canonical_cache.digest(receipt[key]) != canonical_cache.digest(value):
             return _reject_with_evidence(
                 row,
                 (proof or {}).get("available_evidence", {}),
@@ -132,8 +135,11 @@ def migrate_row(row, config):
         scope = copy.deepcopy(proof["scope"])
     else:
         scope = {key: value for key, value in context.items() if value is not None}
-        # PCA's actual basis policy is only established by normal orchestration.
+        # Applying a schema migration does not establish the historical inputs.
         scope.pop("pca_policy", None)
+        if augmented:
+            scope.pop("original", None)
+            scope.pop("synthetic", None)
         for key, value in evidence.items():
             if (
                 key in context
@@ -166,6 +172,7 @@ def migrate_row(row, config):
             ),
             "historical_provenance": "available_evidence_only",
             "prior_provenance": proof,
+            **({"receipt_evidence": receipt} if augmented and receipt else {}),
         },
         sort_keys=True,
         allow_nan=False,
@@ -280,7 +287,7 @@ def _known_contexts(row):
     return [
         context
         for context in (
-            row.get("_legacy_context", {}),
+            row.get("_legacy_context", {}) if row.get("experiment_mode") == "original_only" else {},
             proof.get("available_evidence", {}),
             proof.get("context", proof.get("scope", {})),
         )

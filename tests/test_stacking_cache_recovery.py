@@ -954,8 +954,8 @@ class ResumeLifecycleTests(unittest.TestCase):
             self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
         self.assertTrue(current.exists())
 
-    def test_historical_receipt_rejects_missing_or_changed_proof(self) -> None:
-        from utils.stacking.historical_cache import reconcile
+    def test_historical_receipt_alone_cannot_authorize_augmented_reuse(self) -> None:
+        from utils.stacking.historical_cache import publish_receipts, reconcile
 
         _, historical = self.historical_snapshot()
         for suffix in ("", ".bak"):
@@ -973,9 +973,11 @@ class ResumeLifecycleTests(unittest.TestCase):
         self.assertIsNone(stacking.feature_process_cache_result(task, recovered, self.attacks))
         from utils.stacking.cache_migration import migrate_dataset
 
+        # A valid-looking receipt added after publication cannot prove the old inputs.
+        publish_receipts(historical, self.config, 1)
         migrate_dataset(self.dataset, self.config, mode="apply", runtime=stacking)
-        accepted = reconcile(self.dataset, self.config, stacking)
-        self.assertIsNotNone(stacking.feature_process_cache_result(task, accepted, self.attacks))
+        migrated = reconcile(self.dataset, self.config, stacking)
+        self.assertIsNone(stacking.feature_process_cache_result(task, migrated, self.attacks))
         other_run = stacking.build_experiment_run_config(self.config, 2)
         self.assertFalse(reconcile(self.dataset, other_run, stacking))
 
@@ -1202,7 +1204,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
 
-    def test_explicit_legacy_trust_persists_without_claiming_verification(self) -> None:
+    def test_migration_preserves_unproven_augmented_rows_without_reusing_them(self) -> None:
         import json
         from utils.stacking.canonical_cache import metadata
         from utils.stacking.cache_migration_cli import ensure_startup_migration
@@ -1213,8 +1215,6 @@ class ResumeLifecycleTests(unittest.TestCase):
             frame = pd.read_csv(str(path) + suffix).drop(columns=["cache_provenance", "cache_schema_version"])
             frame.to_csv(str(path) + suffix, index=False)
         ensure_startup_migration(self.dataset, self.config, stacking)
-        with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
-            self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
         committed = pd.read_csv(path)
         self.assertEqual(len(committed), 1)
         self.assertEqual(path.read_bytes(), Path(str(path) + ".bak").read_bytes())
@@ -1230,10 +1230,10 @@ class ResumeLifecycleTests(unittest.TestCase):
         stacking.cache_identity.bind_task_models(
             [task], {False: self.models}, stacking.serialize_effective_estimator_parameters
         )
-        self.assertIsNotNone(stacking.feature_process_cache_result(task, cache, self.attacks))
+        self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
         self.assertTrue(all(metadata(row)["status"] == "migrated" for row in cache.values()))
 
-    def test_failed_trust_publication_does_not_authorize_memory(self) -> None:
+    def test_unproven_augmented_match_does_not_attempt_publication(self) -> None:
         from copy import deepcopy
         from utils.stacking.canonical_cache import metadata
         from utils.stacking.cache_migration import migrate_dataset
@@ -1264,11 +1264,10 @@ class ResumeLifecycleTests(unittest.TestCase):
             stacking, "persist_cache_dataframe_atomically", side_effect=PermissionError("denied")
         ) as writer:
             for _ in range(2):
-                with self.assertRaises(PermissionError):
-                    stacking.feature_process_cache_result(task, cache, self.attacks)
+                self.assertIsNone(stacking.feature_process_cache_result(task, cache, self.attacks))
                 self.assertEqual([metadata(row) for row in cache.values()], proofs)
                 self.assertEqual(before, {str(p): p.read_bytes() for p in (path, Path(str(path) + ".bak"))})
-            self.assertEqual(writer.call_count, 2)
+            writer.assert_not_called()
 
     def test_normal_load_with_canonical_dated_snapshots_reuses_held_lock(self) -> None:
         self.evaluate(self.config, ["KNN"])

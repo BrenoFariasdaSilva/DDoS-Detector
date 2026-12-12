@@ -224,7 +224,7 @@ assert metadata(migrated)['status'] == 'migrated'
         self.assertEqual(stable, {path: path.read_bytes() for path in rollback})
 
     def test_first_normal_recovery_binds_once_and_rejects_changed_population(self):
-        self.write([row(mode="original_training_augmented_training")])
+        self.write([row()])
         self.apply()
         observed = self.observed_config()
         cache = migration.preview_cache(str(self.dataset), observed, self.runtime)
@@ -238,7 +238,7 @@ assert metadata(migrated)['status'] == 'migrated'
         stable = (self.path().read_bytes(), self.path().stat().st_mtime_ns)
         migration.bind_migrated_result(str(self.dataset), original, observed, _runtime=self.runtime)
         self.assertEqual(stable, (self.path().read_bytes(), self.path().stat().st_mtime_ns))
-        changed = self.observed_config(synthetic="changed-population")
+        changed = self.observed_config(original="changed-population")
         with self.assertRaisesRegex(ValueError, "different scientific inputs"):
             migration.bind_migrated_result(str(self.dataset), original, changed, _runtime=self.runtime)
         self.assertEqual(stable, (self.path().read_bytes(), self.path().stat().st_mtime_ns))
@@ -329,7 +329,7 @@ assert metadata(migrated)['status'] == 'migrated'
         self.assertEqual(canonical_cache.acceptance(stored, self.config), "incompatible_scientific_identity")
 
     def test_raw_external_copy_cannot_recreate_an_unbound_association(self):
-        source = row(mode="original_training_augmented_training")
+        source = row()
         self.write([source])
         namespace = self.path().parent.parent / "Synthetic-v1-old" / "Cache_Results" / self.path().name
         namespace.parent.mkdir(parents=True)
@@ -339,7 +339,7 @@ assert metadata(migrated)['status'] == 'migrated'
         pending = next(iter(migration.preview_cache(str(self.dataset), observed, self.runtime).values()))
         migration.bind_migrated_result(str(self.dataset), pending, observed, _runtime=self.runtime)
         self.apply()
-        changed = self.observed_config(synthetic="changed")
+        changed = self.observed_config(original="changed")
         cache = migration.preview_cache(str(self.dataset), changed, self.runtime)
         self.assertEqual(len(cache), 1)
         self.assertTrue(
@@ -404,7 +404,7 @@ assert metadata(migrated)['status'] == 'migrated'
         ]
         for field, unavailable, external_enriched in cases:
             with self.subTest(field=field, unavailable=unavailable, external_enriched=external_enriched):
-                complete = row(mode="original_training_augmented_training")
+                complete = row()
                 partial = {**complete, field: unavailable}
                 self.write([partial])
                 self.write([partial if external_enriched else complete], suffix=".bak")
@@ -424,7 +424,7 @@ assert metadata(migrated)['status'] == 'migrated'
                 self.assertEqual(measurement_values(enriched)[field], measurement_values(complete)[field])
                 self.assertEqual(canonical_cache.metadata(enriched), proof_before)
                 self.assertEqual(namespace.read_bytes(), source_bytes)
-                changed = self.observed_config(synthetic="changed-population")
+                changed = self.observed_config(original="changed-population")
                 changed_cache = migration.preview_cache(str(self.dataset), changed, self.runtime)
                 key = next(iter(changed_cache))
                 task = {
@@ -458,7 +458,7 @@ assert metadata(migrated)['status'] == 'migrated'
     def test_conflicting_migrated_decision_is_withheld_before_binding_in_all_modes(self):
         from utils.stacking.cache_migration_cli import successful
 
-        source = row(mode="original_training_augmented_training")
+        source = row()
         self.write([source])
         self.apply()
         observed = self.observed_config()
@@ -497,23 +497,29 @@ assert metadata(migrated)['status'] == 'migrated'
         self.assertGreater(verification["runs"][0]["conflicts"], 0)
         self.assertEqual(namespace.read_bytes(), before[2])
 
-    def test_known_namespace_population_is_retained_alongside_canonical_binding(self):
+    def test_known_namespace_population_is_retained_alongside_historical_population(self):
         source = row(mode="original_training_augmented_training")
-        self.write([source])
-        self.apply()
         observed = self.observed_config()
-        pending = next(iter(migration.preview_cache(str(self.dataset), observed, self.runtime).values()))
-        migration.bind_migrated_result(str(self.dataset), pending, observed, _runtime=self.runtime)
+
+        def historical(settings):
+            return {
+                **source,
+                "cache_provenance": json.dumps(
+                    {
+                        "version": 1,
+                        "status": "historical",
+                        "available_evidence": canonical_cache.scientific_context(settings, source),
+                    }
+                ),
+            }
+
+        self.write([historical(observed)])
+        self.apply()
         namespace = self.path().parent.parent / "Synthetic-v1-different" / "Cache_Results" / self.path().name
         namespace.parent.mkdir(parents=True)
-        pd.DataFrame([source]).to_csv(namespace, index=False)
-        evidence = self.observed_config(original="different-original")["stacking"]["_synthetic_identity"]
-        receipt = {
-            "cache_sha256": sha256(namespace.read_bytes()).hexdigest(),
-            "experiment_run": 1,
-            "identity": {"original": evidence["original"], "synthetic": evidence["synthetic"], "seed": 42},
-        }
-        Path(str(namespace) + ".provenance.json").write_text(json.dumps(receipt))
+        other = self.observed_config(original="different-original")
+        evidence = other["stacking"]["_synthetic_identity"]
+        pd.DataFrame([historical(other)]).to_csv(namespace, index=False)
         self.apply()
         cached = migration.preview_cache(str(self.dataset), observed, self.runtime)
         self.assertEqual(len(cached), 2)
@@ -591,6 +597,18 @@ assert metadata(migrated)['status'] == 'migrated'
                     canonical_cache.acceptance(rejected, self.observed_config()), "incompatible_scientific_identity"
                 )
 
+    def test_unsigned_augmented_receipt_cannot_override_embedded_proof(self):
+        source = row(mode="original_training_augmented_training")
+        observed = self.observed_config()
+        proof = canonical_cache.computed_provenance(source, observed)
+        source["cache_provenance"] = json.dumps(proof)
+        source["cache_schema_version"] = 2
+        source["_legacy_context"] = {"synthetic": [{"name": "synthetic.csv", "sha256": "later-claim"}]}
+        retained, status = migration.migrate_row(source, self.config)
+        self.assertEqual(status, "already_current")
+        self.assertEqual(canonical_cache.metadata(retained), proof)
+        self.assertEqual(canonical_cache.acceptance(retained, observed), "verified")
+
     def test_shared_feature_repair_requires_the_reported_predictor_count(self):
         source = row()
         source["features_list"] = json.dumps(["a", "__stacking_lstm_source_file", "b", "__stacking_lstm_row_order"])
@@ -606,14 +624,14 @@ assert metadata(migrated)['status'] == 'migrated'
         self.assertEqual(json.loads(str(stored.loc[0, "features_list"])), json.loads(source["features_list"]))
 
     def test_competing_first_bindings_commit_only_one_population(self):
-        self.write([row(mode="original_training_augmented_training")])
+        self.write([row()])
         self.apply()
         pending = next(iter(migration.preview_cache(str(self.dataset), self.config, self.runtime).values()))
 
         def bind(population):
             try:
                 return migration.bind_migrated_result(
-                    str(self.dataset), pending, self.observed_config(synthetic=population), _runtime=self.runtime
+                    str(self.dataset), pending, self.observed_config(original=population), _runtime=self.runtime
                 )
             except ValueError as error:
                 return error
