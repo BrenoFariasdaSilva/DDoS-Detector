@@ -130,76 +130,29 @@ def discover_result_storage_files(legacy_path, *, _runtime):
     return discovered  # Return every relevant existing primary CSV.
 
 
-def strip_cache_artifact_suffix(filename, *, _runtime):
-    """
-    Strip cache artifact suffixes used by primary, backup, and lock files.
+def parse_cache_artifact_run_index(file_path, first_run_path, *, _runtime):
+    """Return the numbered run for a matching cache artifact."""
+    from utils.stacking.statistics_cache import parse_logical_run_filename
 
-    :param filename: Cache artifact filename.
-    :return: Primary CSV filename text.
-    """
-
-    candidate_name = str(filename)  # Normalize the filename input to text.
-    for suffix in (".bak", ".lock"):  # Remove known cache artifact suffixes only.
-        if candidate_name.endswith(suffix):  # Detect one supported artifact suffix.
-            candidate_name = candidate_name[: -len(suffix)]  # Remove the matched suffix.
-    return candidate_name  # Return the primary CSV-style filename.
-
-
-def parse_cache_artifact_run_index(file_path, legacy_path, *, _runtime):
-    """
-    Parse the run index encoded by one cache artifact filename.
-
-    :param file_path: Cache primary, backup, or lock path.
-    :param legacy_path: Unsuffixed legacy cache CSV path for the same dataset.
-    :return: One-based run index, or None for unrelated artifacts.
-    """
-
-    path_name = _runtime.strip_cache_artifact_suffix(
-        _runtime.Path(str(file_path)).name
-    )  # Normalize primary, backup, and lock filenames.
-    legacy_name = _runtime.Path(str(legacy_path)).name  # Read the matching unsuffixed cache filename.
-    if path_name == legacy_name:  # Treat the unsuffixed legacy artifact as run 1.
-        return 1  # Return legacy run index.
-    legacy_file = _runtime.Path(legacy_name)  # Parse the configured legacy filename once.
-    pattern = (  # Build the exact run-specific filename pattern.
-        rf"{_runtime.re.escape(legacy_file.stem)}_Run_(\d+){_runtime.re.escape(legacy_file.suffix)}"
-    )
-    match = _runtime.re.fullmatch(pattern, path_name)  # Match only cache artifacts for this dataset identity.
-    if match is None:  # Ignore unrelated files in the cache directory.
-        return None  # Return no run index for unrelated names.
-    return _runtime.validate_experiment_runs(
-        _runtime.parse_persisted_experiment_run_value(match.group(1), "filename experiment_run"),
-        "filename experiment_run",
-    )  # Return the validated filename run.
+    candidate = parse_logical_run_filename(_runtime.Path(file_path).name)
+    expected = parse_logical_run_filename(_runtime.Path(first_run_path).name)
+    if candidate is None or expected is None or candidate[0] != expected[0]:
+        return None
+    return candidate[1]
 
 
 def discover_cache_artifact_run_numbers(csv_path, config=None, *, _runtime):
-    """
-    Discover cache run numbers from primary, backup, and lock artifacts.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: Sorted run numbers discovered from cache artifacts.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = _runtime.CONFIG  # Preserve established global fallback.
-    legacy_path = _runtime.Path(
-        _runtime.get_cache_file_path(csv_path, config=config, experiment_run=1, legacy=True)
-    )  # Resolve the unsuffixed cache filename for matching.
-    cache_directory = legacy_path.parent  # Resolve the cache artifact directory.
-    run_numbers = set()  # Accumulate unique run numbers from all artifact kinds.
-    if not cache_directory.is_dir():  # Return no runs when the cache directory does not exist.
-        return []  # Return an empty ordered list.
-    for candidate in cache_directory.iterdir():  # Inspect every sibling artifact once.
-        if not candidate.is_file():  # Ignore directories and other nonfile entries.
-            continue  # Move to the next sibling.
-        run_index = _runtime.parse_cache_artifact_run_index(
-            str(candidate), str(legacy_path)
-        )  # Parse this cache artifact if it belongs to the dataset.
-        if run_index is not None:  # Keep only matching cache artifact names.
-            run_numbers.add(run_index)  # Record the discovered run number.
-    return sorted(run_numbers)  # Return deterministic ascending run numbers.
+    """Discover numbered run allocations from cache primaries, backups and locks."""
+    first = _runtime.Path(_runtime.get_cache_file_path(csv_path, config=config, experiment_run=1))
+    if not first.parent.is_dir():
+        return []
+    return sorted(
+        {
+            run
+            for path in first.parent.iterdir()
+            if path.is_file() and (run := _runtime.parse_cache_artifact_run_index(str(path), str(first))) is not None
+        }
+    )
 
 
 def resolve_cached_rerun_target_runs(csv_paths, requested_count, config=None, max_cached_experiments=None, *, _runtime):
@@ -335,7 +288,7 @@ def resolve_cached_rerun_destination_run(csv_path, config=None, *, _runtime):
         )  # Surface missing source cache explicitly.
     destination_run = max(run_numbers) + 1  # Allocate immediately after the highest existing artifact number.
     destination_path = _runtime.get_cache_file_path(
-        csv_path, config=config, experiment_run=destination_run, legacy=False
+        csv_path, config=config, experiment_run=destination_run
     )  # Resolve destination primary path.
     destination_conflicts = [
         destination_path,
@@ -482,7 +435,6 @@ def migrate_final_storage_for_reference(csv_path, config=None, *, _runtime):
                     csv_path,
                     config=config,
                     experiment_run=run_index,
-                    legacy=False,  # Use exact result reference and run.
                 )  # Finish cache path resolution.
                 artifact_root = _runtime.Path(cache_path).parent  # Resolve scientific artifact directory.
                 merged_df, recovered_count = (

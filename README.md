@@ -913,20 +913,13 @@ until the following deployment exercise succeeds in a disposable Linux VM.
 - **Hardware provenance:** Report host labels use `CPU | Cores: N | RAM: X GB | OS: system release` (physical cores where detectable; host RAM in GiB). Experiment-row `Hardware`/`hardware` describes the execution host; report-level labels (including `Report_Hardware`) describe the report writer, not every contributing experiment. Recovered rows retain recorded hardware or remain unknown; HPO records the winning trial's host. WGAN-GP preserves structured GPU/device metadata and records generation hardware in provenance. Conversion metadata records its host separately; raw datasets, numerical confusion matrices and feature-usage matrices retain their schemas.
 - **Compatibility:** Existing entry-point signatures, serialized estimator paths, cache identities and caller-owned recovery/locking policies matter for resumed experiments. Shared helpers do not imply identical policy across producers. Validate pinned dependencies and representative CPU/GPU runs before changing performance settings or restarting a worker; use a separate checkout for validation while experiments are active.
 
-### Historical result cache conversion and recovery
+### Stacking cache and recovery
 
-Stacking has one legacy-style result cache per run, with an identical `.csv.bak`.
-Completed experiments are matched by their saved scientific configuration and results.
-Missing provenance never requires retraining. No provenance statuses, trust flags,
-input fingerprint requirements or startup conversion participate in result recovery.
-Normal execution, resume and `--cache-recovery-only` share the same matcher.
-
-Use `migrate_stacking_cache.py --dataset-path DATASET --dry-run` to preview explicit
-conversion, `--apply` to back up and consolidate results, and `--verify-only` to
-check the canonical pair. Every original CSV is permanently backed up with its
-checksum and row count. Conflicting measurements are archived and stop conversion.
-Skipped results remain stored. See [safe production conversion, verification,
-rollback and detached restart commands](docs/stacking-legacy-cache.md).
+Stacking keeps a 40-column result cache and a sibling backup for each dataset and numbered run.
+Completed experiments are matched by their saved scientific configuration. Normal execution,
+resume and `--cache-recovery-only` use the same reader and matcher. Recovery-only leaves cache
+files untouched. Missing runs start empty, and a header outside the fixed format is reported as
+an error. Results excluded by the current experiment selection remain stored.
 
 ### Completed model retention
 

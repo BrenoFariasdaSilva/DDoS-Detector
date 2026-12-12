@@ -19,12 +19,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
 ALLOCATION_GUARDS = {
-    'stacking.py': ('5430c386a9c428b8214998a21aa4c8b1a355b31a290a49962eabd92f70294bbf', 5),
+    'stacking.py': ('4fc530cd455f02d3230f94ed19a945f9fa52d2cd530354387c5256b51750271f', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    # Reviewed optional HPO cache metadata; allocation escapes remain unchanged.
-    'utils/stacking/cache_storage.py': ('be5018322a8f5bf7f967512ea0e243b9448968d6649283bde2a3e634256b1b32', 4),
+    # The fixed cache reader owns allocation escapes for all snapshot consumers.
+    'utils/stacking/cache_storage.py': ('5eb9f824cf1e225a10e90a50a258c31fe1382a390928372da1e17a7cead49b4d', 3),
     # Reviewed HPO routing/provenance changes; all allocation escapes remain required.
     'utils/stacking/classifier_hyperparameters.py': (
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
@@ -60,18 +60,18 @@ ALLOCATION_GUARDS = {
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
     ),
-    'utils/stacking/model_artifacts.py': ('790ef17b8f9887676fb66b420b7ee548e0339d27ba40173378e07c0180dc665a', 9),
+    'utils/stacking/model_artifacts.py': ('dc0041172b6804122c48ddc1634758e60ba3da00988512594f55c1a48312d2d2', 9),
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
-    'utils/stacking/reporting_pipeline.py': ('4c4896f5ece978d8e151b83423a4cf55b291ef682290bfacee490e14edb2bcd6', 4),
-    'utils/stacking/result_metadata.py': ('7460097a52dd7627ec169c65ec271b18e3b2421996f77444f53a44145f0defd5', 3),
-    'utils/stacking/result_serialization.py': ('c4c28f94947c35cc406a00aae4fda487530f0fd24eec456e53d759485f10136e', 8),
-    'utils/stacking/run_storage.py': ('f41f0a4014e2f1390d2dce1f9123d692d80af45b4939be366150606ec21b28ef', 1),
+    'utils/stacking/reporting_pipeline.py': ('a7a78f377cb3dafa23b8a005b833f8e745d890be852f4b2050e972176acff421', 2),
+    'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
+    'utils/stacking/result_serialization.py': ('171c8b0946a4a907cdce81b201c551026e602fa1a310ef391d1855ddbdfa6772', 8),
+    'utils/stacking/run_storage.py': ('78cdf270426076fb76787a6f1885bc94cd33c20096f13ecb0eb72855a48847cd', 1),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,
     ),
-    'utils/stacking/statistics_cache.py': ('86a0cd8abc9506091986506666a5054a89bc2a3206539dc4bb6c3191c7819517', 1),
+    'utils/stacking/statistics_cache.py': ('21498406bfe4a2f32eabc5b3fc7280304c29fc07e4a3126601678b094d75cb98', 0),
     'utils/stacking/worker_lifecycle.py': ('dd7a0f3f7af0b30874d27e1d7536efa72eaeed37d0d327c2eba1f36e7edcbde4', 3),
 }
 
@@ -236,8 +236,9 @@ def strip_coordinator_allocation_edits(name, tree):
         return tree
     edits = CoordinatorAllocationEdits()
     tree = edits.visit(tree)
-    assert edits.imports == 1
-    assert edits.calls == ALLOCATION_GUARDS[name][1]
+    expected_calls = ALLOCATION_GUARDS[name][1]
+    assert edits.imports == int(expected_calls > 0)
+    assert edits.calls == expected_calls
     return tree
 
 

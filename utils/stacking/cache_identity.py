@@ -2,22 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 from typing import Optional
-from utils.stacking import result_serialization
+from utils.stacking.cache_schema import InvalidCacheRecordError
 from utils.stacking.planning import models_for_feature
-import ast
+from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
 import hashlib
 import math
 import os
 import json
 import re
 import pandas as pd
-
-
-class UnsupportedCacheSchemaError(ValueError):
-    """A newer cache must never be overwritten by an older reader or backup."""
 
 
 class ResumeCache(dict):
@@ -135,11 +131,10 @@ def result_variant(row):
         str(row.get("model")),
         str(row.get("classifier_type")),
         int(row.get("experiment_run", 1)),
-        int(row["n_samples_train"]),
-        int(row["n_samples_test"]),
+        int(Decimal(str(row["n_samples_train"]))),
+        int(Decimal(str(row["n_samples_test"]))),
         tuple(json.loads(features) if isinstance(features, str) else features),
         json.dumps(scientific_parameters(params), sort_keys=True, allow_nan=False),
-        row.get("experiment_seed") if pd.notna(row.get("experiment_seed")) else None,
         measurement_token(row),
     )
 
@@ -235,14 +230,7 @@ def select_result(cache, key, task, *, sequence=False):
     for identity, row in ordered:
         if conflicts and (identity[:8], result_variant(row)[:-1]) in conflicts:
             continue
-        context = getattr(cache, "context_config", None)
-        if methodology_status(row, key, task, context) != "compatible":
-            continue
-        seed = row.get("experiment_seed")
-        expected_seed = task.get("experiment_seed")
-        if expected_seed is None and context is not None:
-            expected_seed = context.get("evaluation", {}).get("random_state", 42)
-        if seed is not None and expected_seed is not None and seed != expected_seed:
+        if methodology_status(row, key, task) != "compatible":
             continue
         try:
             scores = [
@@ -288,20 +276,12 @@ def select_result(cache, key, task, *, sequence=False):
     return None
 
 
-def validated_rows(frame, run, runtime, source, *, statistics_only=False):
-    """Validate raw fields before defaults or duplicate resolution can hide corrupt rows."""
-    frame.columns = frame.columns.str.strip()
-    seed_columns = [name for name in ("experiment_seed", "evaluation_seed", "seed", "random_state") if name in frame]
-    if seed_columns and "experiment_seed" not in frame:
-        frame["experiment_seed"] = None
-    records = []
-    for index, row in enumerate(frame.to_dict("records"), 1):
+def validated_rows(frame, run, runtime, source):
+    """Validate completed scientific records without normalizing their serialized payloads."""
+    for number, row in enumerate(frame.to_dict("records"), start=2):
         try:
-            if (
-                "experiment_run" in row
-                and runtime.parse_persisted_experiment_run_value(row["experiment_run"], "run") != run
-            ):
-                raise ValueError("wrong experiment run")
+            if runtime.parse_persisted_experiment_run_value(row["experiment_run"], "run") != run:
+                raise ValueError("experiment_run disagrees with its filename")
             for field in (
                 "dataset",
                 "execution_mode",
@@ -311,103 +291,83 @@ def validated_rows(frame, run, runtime, source, *, statistics_only=False):
                 "model_name",
                 "model",
             ):
-                if not isinstance(row.get(field), str) or not row[field].strip():
+                if not isinstance(row[field], str) or not row[field].strip():
                     raise ValueError(field)
             if row["execution_mode"] not in ("combined_files", "separate_files"):
-                raise ValueError("execution mode")
-            if row.get("classifier_type") != (
-                "Stacking" if row["model_name"] == "StackingClassifier" else "Individual"
-            ):
-                raise ValueError("classifier type")
+                raise ValueError("execution_mode")
+            if row["classifier_type"] != ("Stacking" if row["model_name"] == "StackingClassifier" else "Individual"):
+                raise ValueError("classifier_type")
             for field in ("n_features", "n_samples_train", "n_samples_test"):
-                value = float(row[field])
-                if not value.is_integer() or value <= 0:
+                value = Decimal(str(row[field]))
+                if not value.is_finite() or value != value.to_integral_value() or value <= 0:
                     raise ValueError(field)
             for field in ("accuracy", "weighted_f1_score", "weighted_precision", "weighted_recall", "fpr", "fnr"):
-                if statistics_only and field not in row and field not in ("accuracy", "weighted_f1_score"):
-                    continue  # Historical statistics exports may contain only the two comparison metrics.
                 if not 0 <= float(row[field]) <= 1:
                     raise ValueError(field)
-            for field in ("macro_f1_score", "elapsed_time_s"):
-                if field in row and pd.notna(row[field]):
-                    value = float(row[field])
+            measurements = measurement_values(row)
+            for field, value in measurements.items():
+                if value is not None and field not in ("per_class_f1_scores", "cv_method"):
                     if not math.isfinite(value) or value < 0 or (field == "macro_f1_score" and value > 1):
                         raise ValueError(field)
+            flags = {}
             for field in ("hyperparameters_enabled", "feature_selection_enabled", "data_augmentation_enabled"):
-                if field in row and pd.notna(row[field]):
+                if pd.notna(row[field]):
                     flag = runtime.resolve_boolean_value(row[field], None)
                     if flag is None or (isinstance(row[field], (int, float)) and row[field] not in (0, 1)):
                         raise ValueError(field)
-                    row[field] = flag
-            mode = row.get("hyperparameter_mode")
-            if pd.notna(mode):
-                enabled = runtime.resolve_boolean_value(str(mode), None)
-                if enabled is None or (
-                    "hyperparameters_enabled" in row
-                    and pd.notna(row["hyperparameters_enabled"])
-                    and row["hyperparameters_enabled"] != enabled
-                ):
-                    raise ValueError("hyperparameter mode")
-                row["hyperparameter_mode"] = "Optimized Hyperparameters" if enabled else "Default Hyperparameters"
+                    flags[field] = flag
+            if pd.notna(row["hyperparameter_mode"]):
+                enabled = runtime.resolve_boolean_value(row["hyperparameter_mode"], None)
+                if enabled is None or flags.get("hyperparameters_enabled", enabled) != enabled:
+                    raise ValueError("hyperparameter_mode")
+            elif "hyperparameters_enabled" not in flags:
+                raise ValueError("missing hyperparameter configuration")
             augmented = row["experiment_mode"] != "original_only"
-            if pd.notna(row.get("data_augmentation_enabled")) and row["data_augmentation_enabled"] != augmented:
+            if flags.get("data_augmentation_enabled", augmented) != augmented:
                 raise ValueError("inconsistent augmentation flag")
-            if row["feature_set"] == "Full Features" and row.get("feature_selection_enabled") is True:
+            if row["feature_set"] == "Full Features" and flags.get("feature_selection_enabled") is True:
                 raise ValueError("inconsistent feature selection")
-            if not augmented and pd.notna(row.get("augmentation_ratio")) and float(row["augmentation_ratio"]) != 0:
-                raise ValueError("inconsistent original ratio")
-            if pd.notna(row.get("per_class_f1_scores")):
-                scores = json.loads(row["per_class_f1_scores"])
-                if (
-                    not isinstance(scores, list)
-                    or not scores
-                    or not all(
-                        isinstance(score, dict) and "class_label" in score and 0 <= float(score["f1_score"]) <= 1
-                        for score in scores
-                    )
-                ):
-                    raise ValueError("per-class scores")
             if augmented:
-                ratio = float(row["augmentation_ratio"])
-                if not math.isfinite(ratio) or ratio <= 0:
-                    raise ValueError("augmentation ratio")
-            row = runtime.normalize_result_feature_metadata(row)
+                if not math.isfinite(float(row["augmentation_ratio"])) or float(row["augmentation_ratio"]) <= 0:
+                    raise ValueError("augmentation_ratio")
+            elif pd.notna(row["augmentation_ratio"]) and float(row["augmentation_ratio"]) != 0:
+                raise ValueError("inconsistent original ratio")
+            scores = measurements["per_class_f1_scores"]
+            if scores is not None and (
+                not isinstance(scores, list)
+                or not scores
+                or not all(
+                    isinstance(score, dict) and "class_label" in score and 0 <= score["f1_score"] <= 1
+                    for score in scores
+                )
+            ):
+                raise ValueError("per_class_f1_scores")
             for field in ("features_list", "hyperparameters", "attack_types_combined"):
                 if (
                     field == "attack_types_combined"
-                    and row["execution_mode"] != "combined_files"
-                    and pd.isna(row.get(field))
+                    and row["execution_mode"] == "separate_files"
+                    and pd.isna(row[field])
                 ):
                     continue
-                raw = row[field]
-                try:
-                    decoded = json.loads(raw)
-                except ValueError:
-                    decoded = ast.literal_eval(raw)
+                decoded = json.loads(row[field])
                 if field == "hyperparameters":
                     if not isinstance(decoded, dict):
                         raise ValueError(field)
-                elif not isinstance(decoded, list) or not decoded or not all(isinstance(v, str) and v for v in decoded):
+                elif not isinstance(decoded, list) or not all(isinstance(v, str) and v for v in decoded):
                     raise ValueError(field)
-                elif field == "features_list" and len(decoded) != int(row["n_features"]):
+                elif not decoded and (field != "attack_types_combined" or row["execution_mode"] == "combined_files"):
                     raise ValueError(field)
-                canonical = json.dumps(decoded, allow_nan=False)
-                if raw != canonical:
-                    row[field] = canonical
-            if seed_columns:
-                values = [row[name] for name in seed_columns if pd.notna(row[name])]
-                if any(isinstance(value, bool) or not float(value).is_integer() for value in values):
-                    raise ValueError("Persisted experiment seed must be an exact integer")
-                seeds = [int(value) for value in values]
-                if len(set(seeds)) > 1:
-                    raise ValueError("Conflicting persisted experiment seeds")
-                row["experiment_seed"] = seeds[0] if seeds else None
-            records.append(row)
-        except (TypeError, KeyError, ValueError, OverflowError, SyntaxError) as error:
-            print(f"[CACHE] Ignoring invalid row {index} in {source}: {error}")
-    if not records:
-        raise ValueError("No valid completed cache rows")
-    return pd.DataFrame(records, columns=frame.columns)
+                elif field == "features_list" and len(decoded) != int(Decimal(str(row["n_features"]))):
+                    # The runtime matcher can recognize a known LSTM representation without
+                    # changing the feature list saved in the CSV.
+                    if len(json.loads(runtime.normalize_result_feature_metadata(row)[field])) != int(
+                        Decimal(str(row["n_features"]))
+                    ):
+                        raise ValueError(field)
+                json.dumps(decoded, allow_nan=False)
+        except (TypeError, KeyError, ValueError, OverflowError, InvalidOperation) as error:
+            raise InvalidCacheRecordError(f"Invalid completed cache record {number} in {source}: {error}") from error
+    return frame
 
 
 def build_resume_cache_key(
@@ -555,82 +515,3 @@ def find_cached_rerun_result(
             continue  # Skip another feature or classifier.
         return result_entry  # Return first canonical persisted match in stable source order.
     return None  # Report no persisted rerun match.
-
-
-def normalize_cache_dataframe(
-    df: pd.DataFrame,
-    config: Optional[dict] = None,
-    expected_experiment_run: Optional[int] = None,
-    source_path: str = 'cache dataframe',
-    *,
-    CONFIG: dict,
-    add_hardware_column: Callable[..., Any],
-    get_cache_results_csv_columns: Callable[..., Any],
-    get_current_experiment_run: Callable[..., Any],
-    normalize_experiment_run_column: Callable[..., Any],
-    normalize_result_feature_metadata: Callable[..., Any],
-    normalize_stacking_metric_columns: Callable[..., Any],
-    resolve_hyperparameter_mode_from_row: Callable[..., Any],
-    resolve_persisted_augmentation_ratio: Callable[..., Any],
-    resolve_persisted_data_augmentation_enabled: Callable[..., Any],
-    resolve_persisted_feature_selection_enabled: Callable[..., Any],
-    validate_experiment_runs: Callable[..., Any],
-) -> pd.DataFrame:
-    """
-    Normalize cache rows from current and legacy temporary cache schemas.
-
-    :param df: Cache DataFrame to normalize.
-    :param config: Configuration dictionary, or None to use the global configuration.
-    :param expected_experiment_run: Run index encoded by the source filename.
-    :param source_path: Source CSV path used in validation errors.
-    :return: Cache DataFrame using the canonical temporary cache schema.
-    """
-    return result_serialization.normalize_cache_dataframe(
-        df,
-        config,
-        expected_experiment_run,
-        source_path,
-        CONFIG=CONFIG,
-        add_hardware_column=add_hardware_column,
-        get_cache_results_csv_columns=get_cache_results_csv_columns,
-        get_current_experiment_run=get_current_experiment_run,
-        normalize_experiment_run_column=normalize_experiment_run_column,
-        normalize_result_feature_metadata=normalize_result_feature_metadata,
-        normalize_stacking_metric_columns=normalize_stacking_metric_columns,
-        pd=pd,
-        resolve_hyperparameter_mode_from_row=resolve_hyperparameter_mode_from_row,
-        resolve_persisted_augmentation_ratio=resolve_persisted_augmentation_ratio,
-        resolve_persisted_data_augmentation_enabled=resolve_persisted_data_augmentation_enabled,
-        resolve_persisted_feature_selection_enabled=resolve_persisted_feature_selection_enabled,
-        validate_experiment_runs=validate_experiment_runs,
-    )
-
-
-def prepare_cache_dataframe(
-    df: pd.DataFrame,
-    config: Optional[dict] = None,
-    expected_experiment_run: Optional[int] = None,
-    source_path: str = 'cache dataframe',
-    *,
-    deduplicate_cache_dataframe: Callable[..., Any],
-    get_cache_results_csv_columns: Callable[..., Any],
-    normalize_cache_dataframe: Callable[..., Any],
-) -> pd.DataFrame:
-    """
-    Normalize, deduplicate, and order temporary cache rows.
-
-    :param df: Cache DataFrame to prepare for reading or writing.
-    :param config: Configuration dictionary, or None to use the global configuration.
-    :param expected_experiment_run: Run index encoded by the source filename.
-    :param source_path: Source CSV path used in validation errors.
-    :return: Prepared cache DataFrame using the canonical schema.
-    """
-    normalized_df = normalize_cache_dataframe(
-        df, config=config, expected_experiment_run=expected_experiment_run, source_path=source_path
-    )  # Normalize current and legacy cache schemas.
-    deduped_df = deduplicate_cache_dataframe(normalized_df)  # Remove duplicate rows by resume identity.
-    from utils.stacking.cache_schema import present_columns
-
-    ordered_df = deduped_df[present_columns(get_cache_results_csv_columns(config), deduped_df.columns)]
-
-    return ordered_df  # Return prepared cache rows.

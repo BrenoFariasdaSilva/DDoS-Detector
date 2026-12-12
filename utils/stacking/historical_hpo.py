@@ -6,7 +6,7 @@ from utils.stacking.grid_planning import select_configured_grid
 
 
 def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, config, runtime):
-    """Apply the production rules and matcher using each authorized row's parameters.
+    """Apply the production rules and matcher using each completed row's parameters.
 
     Feature/population descriptors come from the current inputs. Only effective
     estimator parameters come from a completed row; they never enter hp_runs.
@@ -70,7 +70,7 @@ def recover(reference, metadata, sample_count, modes, ratios, attacks, cache, co
 
 
 def include_completed(results, completed):
-    """Export distinct completed configurations while preserving their metrics and provenance."""
+    """Export distinct completed configurations while preserving their recorded metrics."""
     merged = {canonical_cache.base_identity(row): row for row in completed}
     merged.update({canonical_cache.base_identity(row): row for row in results})
     return list(merged.values())

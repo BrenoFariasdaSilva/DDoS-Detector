@@ -29,7 +29,6 @@ from utils.hpo_stacking import (
     read_rows,
     active_context,
     parameter_sources,
-    result_sources,
     audited_pca_count,
 )
 from utils.stacking.planning import build_evaluation_plan, models_for_feature
@@ -272,15 +271,13 @@ def test_unique_fallback_and_provenance_for_all_scheduled_modes(data):
     assert models['GA Features']['Decision Tree'] is not models['RFE Features']['Decision Tree']
     assert prototypes['Decision Tree'].get_params()['max_depth'] is None
     config['stacking']['hpo_sources_by_feature'] = parameter_sources(ids, rows)
-    source = json.loads(result_sources(config, 'GA Features', 'Decision Tree', True))['Decision Tree']
+    source = config['stacking']['hpo_sources_by_feature']['GA Features']['Decision Tree']
     assert source == {
         'experiment_id': row['experiment_id'],
         'source_feature_set': 'Full Features',
         'source_ordered_features': ['A', 'B', 'C'],
         'selection': 'fallback',
     }
-    assert json.loads(result_sources(config, 'GA Features', 'StackingClassifier', True))['Decision Tree'] == source
-    assert result_sources(config, 'GA Features', 'Decision Tree', False) is None
     scoped = {'__hpo_by_feature__': models}
     plan = build_evaluation_plan(
         [(False, prototypes, {}), (True, scoped, {'__hpo_by_feature__': params})], [None, 0.25], list(targets), True

@@ -502,40 +502,19 @@ def save_stacking_results(
         cache_path = _runtime.get_cache_file_path(
             str(csv_path), config=config
         )  # Resolve the run-specific cache path used to guard final publication.
-        backup_path = _runtime.get_cache_backup_path(cache_path)  # Resolve the matching run-specific backup path.
+        from utils.stacking.cache_storage import read_cache_pair
+
         with _runtime.cache_file_lock(
             cache_path, exclusive=True
         ):  # Serialize final export with cache writers for the same run.
-            try:  # Prefer the validated run-specific cache as the authoritative final snapshot.
-                cache_df = None  # Track validated cache rows when available.
-                if _runtime.os.path.isfile(cache_path):  # Use cache rows only when the run-specific cache exists.
-                    try:  # Read the primary run-specific cache first.
-                        cache_df, _ = _runtime.read_validated_cache_file(
-                            cache_path, config=config, expected_experiment_run=run_index
-                        )  # Read deduplicated cache rows for this run.
-                    except Exception as primary_error:  # Fall back to backup recovery before using caller rows.
-                        _exit_if_coordinator_memory_exhaustion()
-                        print(
-                            f"{_runtime.BackgroundColors.YELLOW}Warning: Final export could not use primary cache"
-                            f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}:"
-                            f" {primary_error}{_runtime.Style.RESET_ALL}"
-                        )  # Report primary cache export fallback.
-                if cache_df is None and _runtime.os.path.isfile(
-                    backup_path
-                ):  # Use the matching backup when primary rows are unavailable.
-                    try:  # Read the backup run-specific cache.
-                        cache_df, _ = _runtime.read_validated_cache_file(
-                            backup_path, config=config, expected_experiment_run=run_index
-                        )  # Read backup rows for this run.
-                    except Exception as backup_error:  # Fall back to caller rows when backup is unusable.
-                        _exit_if_coordinator_memory_exhaustion()
-                        print(
-                            f"{_runtime.BackgroundColors.YELLOW}Warning: Final export could not use backup cache"
-                            f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.BackgroundColors.YELLOW}:"
-                            f" {backup_error}{_runtime.Style.RESET_ALL}"
-                        )  # Report backup cache export fallback.
+            try:
+                snapshots, failures = read_cache_pair(cache_path, config, run_index, _runtime.read_validated_cache_file)
+                for path, error in failures.values():
+                    print(f"[CACHE RECOVERY] Final export is using the valid sibling of {path}: {error}")
+                snapshot = snapshots.get("canonical") or snapshots.get("canonical_backup")
+                cache_df = snapshot[1] if snapshot else None
                 if cache_df is not None:  # Use recovered cache rows when either source validated.
-                    df = cache_df  # Promote validated cache rows to final export.
+                    df = cache_df.drop(columns=["cache_schema_version"], errors="ignore")
                 else:  # Fall back to the caller-provided completed rows.
                     flat_rows = _runtime.flatten_and_serialize_results(
                         results_list

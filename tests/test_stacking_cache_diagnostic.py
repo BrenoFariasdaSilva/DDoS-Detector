@@ -1,4 +1,4 @@
-"""Production-shaped legacy recovery shares the real grid and matcher without training."""
+"""Production-shaped cache recovery shares the real grid and matcher without training."""
 
 from contextlib import ExitStack, redirect_stdout
 import copy
@@ -12,7 +12,8 @@ from unittest import mock
 import pandas as pd
 from sklearn.neighbors import KNeighborsClassifier
 import stacking
-from utils.stacking import cache_recovery, canonical_cache, cache_migration
+from utils.stacking import cache_recovery, canonical_cache
+from utils.stacking.cache_schema import CACHE_COLUMNS, CACHE_SCHEMA_VERSION
 
 OWNER_EXCLUSIONS = '||'.join(
     [
@@ -62,7 +63,6 @@ class ReadOnlyDiagnosticTestCase(unittest.TestCase):
             "initialize_logger",
             "send_telegram_message",
             "send_exception_via_telegram",
-            "get_cache_file_path",
             "get_stacking_output_dir",
         ):
             stack.enter_context(mock.patch.object(stacking, name, side_effect=AssertionError(name)))
@@ -190,14 +190,14 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                         "n_samples_train": 38_959_900 + round(38_959_900 * (ratio or 0)),
                         "n_samples_test": 9_739_976,
                         "accuracy": 0.9,
-                        "precision": 0.8,
-                        "recall": 0.7,
-                        "f1_score": 0.75,
+                        "weighted_precision": 0.8,
+                        "weighted_recall": 0.7,
+                        "weighted_f1_score": 0.75,
                         "fpr": 0.1,
                         "fnr": 0.2,
                         "elapsed_time_s": 1.0,
                         "cv_method": "StratifiedKFold",
-                        "cache_schema_version": 2,
+                        "cache_schema_version": CACHE_SCHEMA_VERSION,
                     }
                     if name == "LSTM":
                         row["hyperparameters"].update(
@@ -206,18 +206,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                     rows.append(row)
             path = canonical_cache.cache_path(self.dataset, config, stacking)
             path.parent.mkdir(parents=True, exist_ok=True)
-            frame = pd.DataFrame(stacking.flatten_and_serialize_results(rows))
-            if run == 1:
-                frame["hpo_parameter_sources"] = ['{"KNN":{"source":"dataset","path":"fixture.csv"}}'] + [""] * (
-                    len(rows) - 1
-                )
-            frame = stacking.prepare_cache_dataframe(frame, config=config)
-            frame['cache_provenance'] = '{"status":"migrated"}'
-            if run == 1:
-                duplicates = frame.loc[frame['data_augmentation_enabled']].copy()
-                duplicates['cache_provenance'] = '{"status":"legacy_trusted"}'
-                frame = pd.concat([frame, duplicates], ignore_index=True)
-                self.assertEqual(len(frame), 236)
+            frame = pd.DataFrame(stacking.flatten_and_serialize_results(rows)).reindex(columns=list(CACHE_COLUMNS))
             frame.to_csv(path, index=False)
             Path(str(path) + ".bak").write_bytes(path.read_bytes())
 
@@ -236,7 +225,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_all_470_and_72_augmented_are_recovered_before_and_after_conversion(self):
+    def test_all_470_and_72_augmented_are_recovered_without_writes(self):
         before = self.snapshot()
         with self.forbidden_operations():
             report = cache_recovery.run(self.config, stacking, emit=False)
@@ -246,21 +235,13 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.assertEqual(sum(row['augmentation_ratio'] == 0.25 for row in hits), 61)
         self.assertEqual(sum(row['augmentation_ratio'] == 0.5 for row in hits), 11)
         self.assertEqual(before, self.snapshot())
-        converted = cache_migration.migrate_dataset(self.dataset, self.config, mode='apply')
-        self.assertEqual(converted['summary']['unique_records'], 470)
-        self.assertEqual(converted['summary']['augmented_records'], 72)
-        self.assertEqual(converted['summary']['conflicts'], 0)
-        self.assertEqual(
-            [
-                len(pd.read_csv(canonical_cache.cache_path(self.dataset, config, stacking)))
-                for config, _, _ in self.plans
-            ],
-            [164, 95, 99, 99, 13],
-        )
-        with self.forbidden_operations():
-            after = cache_recovery.run(self.config, stacking, emit=False)
-        self.assertEqual(after['totals']['recovered'], 470)
-        self.assertEqual(report['totals']['pending'], after['totals']['pending'])
+        self.assertEqual(sum(row['augmentation_ratio'] == 0 for row in hits), 398)
+        for config, _, _ in self.plans:
+            path = canonical_cache.cache_path(self.dataset, config, stacking)
+            frame, entries = stacking.read_validated_cache_file(str(path), config)
+            self.assertEqual(tuple(frame.columns), CACHE_COLUMNS)
+            self.assertEqual(len(frame), len(entries))
+            self.assertTrue(all(row['weighted_f1_score'] == 0.75 for row in entries.values()))
 
     def test_exact_owner_exclusion_semantics_and_skipped_results_are_preserved(self):
         expression = OWNER_EXCLUSIONS
@@ -294,6 +275,93 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                 with redirect_stdout(stream):
                     cache_recovery.render(result, format_name)
                 self.assertIn('recovered', stream.getvalue())
-        self.assertFalse(
-            any(word in json.dumps(result) for word in ('legacy_trusted', 'cache_provenance', 'verified', 'migrated'))
+
+
+class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.source = self.root / "fresh" / "traffic.csv"
+        self.source.parent.mkdir()
+        self.source.write_text("a,b,Label\n" + "1,2,A\n2,3,B\n" * 5, encoding="utf-8")
+        self.config = stacking.get_default_config()
+        self.config["execution"].update(execution_mode="separate_files", dataset_path=str(self.source))
+        self.config["stacking"].update(
+            enabled_classifiers=["KNN"],
+            methods={
+                "augmentation": False,
+                "hyperparameter_optimization": False,
+                "stacking": False,
+                "feature_selection": False,
+            },
         )
+
+    def report(self, count):
+        self.config["stacking"]["experiment_runs"] = count
+        before = self.snapshot()
+        with self.forbidden_operations():
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(before, self.snapshot())
+        self.assertEqual([r["run"] for r in result["runs"]], list(range(1, count + 1)))
+        return result
+
+    def save(self, run):
+        config = stacking.build_experiment_run_config(self.config, run)
+        row = {
+            "experiment_id": f"fresh-{run}",
+            "experiment_run": run,
+            "dataset": str(self.source),
+            "execution_mode": "separate_files",
+            "experiment_mode": "original_only",
+            "data_source": "Original",
+            "feature_set": "Full Features",
+            "model_name": "KNN",
+            "model": "KNeighborsClassifier",
+            "classifier_type": "Individual",
+            "n_features": 2,
+            "n_samples_train": 8,
+            "n_samples_test": 2,
+            "accuracy": 0.8,
+            "weighted_precision": 0.8,
+            "weighted_recall": 0.8,
+            "weighted_f1_score": 0.8,
+            "fpr": 0.2,
+            "fnr": 0.2,
+            "cv_method": "StratifiedKFold",
+            "elapsed_time_s": 1.0,
+            "features_list": ["a", "b"],
+            "hyperparameters": stacking.serialize_effective_estimator_parameters(stacking.get_models(config)["KNN"]),
+        }
+        stacking.save_cache_result_entry(str(self.source), row, config)
+        return Path(stacking.get_cache_file_path(str(self.source), config))
+
+    def test_fresh_and_empty_cache_directory_are_read_only(self):
+        for count in (1, 3, 5, 10):
+            report = self.report(count)
+            self.assertEqual(report["totals"]["recovered"], 0)
+            self.assertEqual(report["totals"]["pending"], count)
+        first = Path(stacking.get_cache_file_path(str(self.source), self.config, 1))
+        self.assertFalse(first.parent.exists())
+        first.parent.mkdir(parents=True)
+        self.assertEqual(self.report(2)["totals"]["pending"], 2)
+        self.assertEqual(list(first.parent.iterdir()), [])
+
+    def test_increases_decreases_and_dataset_isolation(self):
+        for run in (1, 3):
+            self.save(run)
+        self.assertEqual(self.report(3)["totals"]["recovered"], 2)
+        for run in (4, 8):
+            self.save(run)
+        self.assertEqual(self.report(8)["totals"]["recovered"], 4)
+        self.assertEqual(self.report(2)["totals"]["recovered"], 1)
+        self.assertEqual(self.report(8)["totals"]["recovered"], 4)
+        tenth = self.save(10)
+        self.assertTrue(tenth.name.endswith("_Run_10.csv"))
+        self.assertEqual(self.report(10)["totals"]["recovered"], 5)
+        other = self.root / "different" / self.source.name
+        other.parent.mkdir()
+        other.write_bytes(self.source.read_bytes())
+        self.config["execution"]["dataset_path"] = str(other)
+        self.assertEqual(self.report(10)["totals"]["recovered"], 0)
+        self.assertTrue(tenth.is_file())

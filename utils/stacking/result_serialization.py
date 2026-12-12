@@ -4,8 +4,8 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 """
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+from decimal import Decimal, InvalidOperation
 from typing import Any, cast
-from utils.stacking.cache_schema import OPTIONAL_COLUMNS, present_columns
 
 
 def resolve_boolean_value(value, default, *, pd):
@@ -270,8 +270,8 @@ def normalize_result_feature_metadata(row: dict, *, json, feature_columns_withou
             continue  # Preserve original field representation.
         reported_count: Any = normalized.get("n_features")  # Read the historical measured feature count.
         try:  # Require a trustworthy count before rewriting an existing completed result.
-            numeric_count = int(reported_count)  # Interpret the count without changing it.
-        except (ValueError, TypeError, OverflowError):  # Leave ambiguous historical rows unchanged.
+            numeric_count = int(Decimal(str(reported_count)))  # Interpret the count without changing it.
+        except (ValueError, TypeError, OverflowError, InvalidOperation):  # Leave ambiguous historical rows unchanged.
             continue  # Do not fabricate a feature count.
         if numeric_count != len(features):  # A model may actually have consumed the metadata columns.
             continue  # Preserve incompatible historical results for explicit investigation.
@@ -312,9 +312,10 @@ def deserialize_cache_dataframe(
     PHASE_RUNTIME_COLUMNS,
     build_resume_cache_key,
     coerce_runtime_seconds,
+    normalize_result_feature_metadata,
     parse_persisted_experiment_run_value,
     pd,
-    resolve_boolean_value,
+    resolve_hyperparameter_mode_from_row,
     resolve_persisted_augmentation_ratio,
     resolve_persisted_data_augmentation_enabled,
     resolve_persisted_feature_selection_enabled,
@@ -331,7 +332,8 @@ def deserialize_cache_dataframe(
 
     cache_dict = ResumeCache()  # Initialize the resume dictionary returned to production callers.
 
-    for _, row in df_cache.iterrows():  # Deserialize every validated cache row.
+    for record in df_cache.to_dict("records"):
+        row = normalize_result_feature_metadata(record)
 
         def cache_row_value(column_name: str, default: Any = None) -> Any:
             value = row.get(column_name, default)  # Retrieve one scalar value from the cache row.
@@ -354,12 +356,8 @@ def deserialize_cache_dataframe(
         attack_types_raw_row = safe_load_json(cache_row_value("attack_types_combined", None))
         # Normalize combined attack metadata.
         attack_types_list_row = attack_types_raw_row if isinstance(attack_types_raw_row, list) else None
-        # Read explicit hyperparameter mode metadata.
-        hyperparameter_mode_row = str(cache_row_value("hyperparameter_mode", "Default Hyperparameters"))
-        # Normalize the hyperparameter identity dimension.
-        hyperparameters_enabled_row = resolve_boolean_value(
-            cache_row_value("hyperparameters_enabled", False), hyperparameter_mode_row == "Optimized Hyperparameters"
-        )
+        hyperparameter_mode_row = resolve_hyperparameter_mode_from_row(row)
+        hyperparameters_enabled_row = hyperparameter_mode_row == "Optimized Hyperparameters"
         # Build the complete production resume identity.
         cache_key = build_resume_cache_key(
             execution_mode_row,
@@ -373,7 +371,6 @@ def deserialize_cache_dataframe(
         )
 
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
-            "experiment_seed": cache_row_value("experiment_seed", None),
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
             "dataset": cache_row_value("dataset", ""),  # Restore dataset identity metadata.
             "execution_mode": execution_mode_row,  # Restore execution-mode metadata.
@@ -404,17 +401,19 @@ def deserialize_cache_dataframe(
             ),
             # Restore feature-count metadata.
             "n_features": (
-                int(n_features_value) if (n_features_value := cache_row_value("n_features", None)) is not None else None
+                int(Decimal(str(n_features_value)))
+                if (n_features_value := cache_row_value("n_features", None)) is not None
+                else None
             ),
             # Restore training sample count.
             "n_samples_train": (
-                int(n_samples_train_value)
+                int(Decimal(str(n_samples_train_value)))
                 if (n_samples_train_value := cache_row_value("n_samples_train", None)) is not None
                 else None
             ),
             # Restore test sample count.
             "n_samples_test": (
-                int(n_samples_test_value)
+                int(Decimal(str(n_samples_test_value)))
                 if (n_samples_test_value := cache_row_value("n_samples_test", None)) is not None
                 else None
             ),
@@ -470,10 +469,8 @@ def deserialize_cache_dataframe(
         }  # Complete the compatible production result entry.
 
         for column in PHASE_RUNTIME_COLUMNS:
-            if column in row.index:
+            if column in row:
                 result_entry[column] = coerce_runtime_seconds(cache_row_value(column))
-        if "hpo_parameter_sources" in row.index and cache_row_value("hpo_parameter_sources") is not None:
-            result_entry["hpo_parameter_sources"] = str(cache_row_value("hpo_parameter_sources"))
         register_result(cache_dict, cache_key, result_entry)  # Register the latest row for this resume identity.
 
     return cache_dict  # Return all validated and deserialized cache entries.
@@ -518,15 +515,13 @@ def build_cache_identity_from_row(
     )  # Return the existing resume identity tuple.
 
 
-def normalize_cache_dataframe(
+def normalize_final_identity_dataframe(
     df,
     config,
     expected_experiment_run,
     source_path,
     *,
     CONFIG,
-    add_hardware_column,
-    get_cache_results_csv_columns,
     get_current_experiment_run,
     normalize_experiment_run_column,
     normalize_result_feature_metadata,
@@ -539,7 +534,7 @@ def normalize_cache_dataframe(
     validate_experiment_runs,
 ):
     """
-    Normalize cache rows from current and legacy temporary cache schemas.
+    Prepare separate final results for the shared scientific identity codec.
 
     :param df: Cache DataFrame to normalize.
     :param config: Configuration dictionary, or None to use the global configuration.
@@ -556,8 +551,6 @@ def normalize_cache_dataframe(
     normalized_df.columns = normalized_df.columns.str.strip()  # Normalize column names before schema migration.
     # Preserve first duplicate column before canonical ordering.
     normalized_df = normalized_df.loc[:, ~normalized_df.columns.duplicated()]
-    cache_columns = get_cache_results_csv_columns(config)  # Resolve canonical cache column order.
-    cache_columns = present_columns(cache_columns, normalized_df.columns)
     methods_cfg = config.get("stacking", {}).get("methods", {})  # Read active stacking method toggles.
     # Resolve default FS flag for current execution context.
     feature_selection_default = bool(methods_cfg.get("feature_selection", True))
@@ -593,10 +586,6 @@ def normalize_cache_dataframe(
 
     if "data_augmentation_enabled" not in normalized_df.columns:  # Add DA flag when absent.
         normalized_df["data_augmentation_enabled"] = False  # Initialize DA flag before row-level resolution.
-
-    # Missing legacy hardware is unknown, not the host reading the cache.
-    if "Hardware" not in normalized_df.columns and "Hardware" in cache_columns:
-        normalized_df["Hardware"] = None
 
     # Resolve filename-aware run metadata.
     run_index = (
@@ -636,10 +625,6 @@ def normalize_cache_dataframe(
         axis=1,
     )
 
-    for column in cache_columns:  # Ensure every canonical cache column exists.
-        if column not in normalized_df.columns:  # Add missing canonical cache columns.
-            normalized_df[column] = None  # Initialize missing canonical values with None.
-
     # Normalize only provably matching historical feature lists before cache identity validation.
     normalized_df = (
         pd.DataFrame(
@@ -649,9 +634,6 @@ def normalize_cache_dataframe(
         if not normalized_df.empty
         else normalized_df
     )
-    # Apply canonical cache column order and drop duplicate legacy-only fields.
-    normalized_df = normalized_df[cache_columns]
-
     return normalized_df  # Return normalized cache rows.
 
 
@@ -676,9 +658,10 @@ def deduplicate_cache_dataframe(df, *, build_cache_identity_from_row):
         if previous is None:
             representatives[identity] = row
             continue
-        enriched = dict(row)
-        if merge_measurements(enriched, previous):
-            representatives[identity] = enriched
+        if merge_measurements(previous, row):
+            filename = row.get("exported_model_filename")
+            if isinstance(filename, str) and filename and not isinstance(previous.get("exported_model_filename"), str):
+                previous["exported_model_filename"] = filename
         else:
             # Preserve every contradictory measurement so recovery can reject the identity.
             conflicts[(identity, measurement_token(row))] = row
@@ -739,9 +722,6 @@ def flatten_and_serialize_results(
             if metric in row and row[metric] is not None:  # If metric field is present and has a value
                 row[metric] = row[metric]  # Preserve full float precision for classification metrics
 
-        # Populate features_list from legacy top_features when only the duplicate field exists.
-        if "features_list" not in row and "top_features" in row:
-            row["features_list"] = row["top_features"]  # Preserve feature metadata under the canonical field.
         # If features_list is not yet a JSON string
         if "features_list" in row and not isinstance(row["features_list"], str):
             row["features_list"] = json.dumps(row["features_list"])  # Serialize features list to JSON string
@@ -783,10 +763,6 @@ def flatten_and_serialize_results(
             row.get("data_augmentation_enabled", False),
         )
 
-        from utils.stacking.cache_schema import REMOVED_COLUMNS
-
-        for field in REMOVED_COLUMNS:
-            row.pop(field, None)
         flat_rows.append(row)  # Append the processed row to the flat list
     return flat_rows  # Return the list of flattened and serialized rows
 
@@ -798,7 +774,6 @@ def validate_cache_result_payload(
     CONFIG,
     assert_predictive_feature_schema,
     flatten_and_serialize_results,
-    get_cache_results_csv_columns,
     get_current_experiment_run,
     has_serialized_value,
     json,
@@ -842,15 +817,6 @@ def validate_cache_result_payload(
     row_df = prepare_cache_dataframe(
         pd.DataFrame([flat_rows[0]]), config=config, expected_experiment_run=row_run, source_path="cache result row"
     )
-    cache_columns = get_cache_results_csv_columns(config)  # Resolve the canonical temporary cache column order.
-    # Locate missing canonical cache columns.
-    missing_columns = [
-        column for column in cache_columns if column not in row_df.columns and column not in OPTIONAL_COLUMNS
-    ]
-    if missing_columns:  # Reject rows that cannot satisfy the configured cache schema.
-        # Raise with precise missing column names.
-        raise ValueError(f"Cache result row missing required columns: {missing_columns}")
-
     # Convert the normalized row to scalar metadata for required-field validation.
     row_values = row_df.iloc[0].to_dict()
     # List the fields required to identify and recover a completed atomic classifier result.
@@ -1021,11 +987,6 @@ def build_classifier_result_entry(
         "feature_selection_time_s": runtime_fields.get("feature_selection_time_s"),
         # Hyperparameter optimization runtime in seconds.
         "hyperparameter_optimization_time_s": runtime_fields.get("hyperparameter_optimization_time_s"),
-        **(
-            {"hpo_parameter_sources": runtime_fields["hpo_parameter_sources"]}
-            if runtime_fields.get("hpo_parameter_sources")
-            else {}
-        ),
         "training_time_s": runtime_fields.get("training_time_s"),  # Model fit runtime in seconds.
         "inference_time_s": runtime_fields.get("inference_time_s"),  # Model prediction runtime in seconds.
         "cv_method": "StratifiedKFold(n_splits=10)",  # Cross-validation method description

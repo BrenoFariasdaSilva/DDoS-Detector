@@ -303,24 +303,33 @@ def prune_completed_classifier_models(
     )  # Preserve cache identity's lexical path convention; provenance checks resolve separately.
     if not (resolved_reference.is_dir() or resolved_reference.is_file()):
         raise ValueError("Pruning requires a dataset directory or source file")
-    legacy_path = _runtime.get_cache_file_path(reference, config=config, experiment_run=1, legacy=True)
-    cache_directory = _runtime.Path(legacy_path).parent
+    from utils.stacking.statistics_cache import discover_logical_cache_runs, parse_logical_run_filename
+
+    first_run_path = _runtime.Path(_runtime.get_cache_file_path(reference, config=config, experiment_run=1))
+    cache_directory = first_run_path.parent
     if cache_directory.is_symlink():
         raise ValueError("Refusing symlinked cache directory")
-    # Do not migrate or repair historical files during destructive maintenance.
-    discovered = _runtime.discover_result_storage_files(legacy_path)
-    run_numbers = sorted({run for _, run, legacy in discovered if not legacy})
+    first_run = parse_logical_run_filename(first_run_path.name)
+    assert first_run is not None
+    discovered = [
+        (path, record["run"])
+        for record in discover_logical_cache_runs(cache_directory)
+        if record["family"] == first_run[0]
+        for path in (record["primary"], _runtime.Path(f"{record['primary']}.bak"))
+        if path.is_file() or path.is_symlink()
+    ]
+    run_numbers = sorted({run for _, run in discovered})
     summary = {"eligible": 0, "deleted": 0, "bytes": 0, "retained": 0}
-    # Include every discovered primary/backup/legacy reference in the ambiguity
+    # Include every discovered primary and backup reference in the ambiguity
     # index. If any snapshot cannot be parsed, do not delete anything.
     all_references: dict[str, set[tuple[int, tuple]]] = {}
     verified_rows = []
     snapshots = {}
-    for path, run, legacy in discovered:
+    for path, run in discovered:
         if path.is_symlink():
             raise ValueError(f"Refusing symlinked result storage: {path}")
-        _, rows = _runtime.read_validated_cache_file(str(path), config=config, expected_experiment_run=run)
-        if len(_runtime.pd.read_csv(path)) != len(rows):
+        frame, rows = _runtime.read_validated_cache_file(str(path), config=config, expected_experiment_run=run)
+        if frame.attrs["cache_source_counts"]["read"] != len(rows):
             raise ValueError(f"Refusing ambiguous duplicate cache rows: {path}")
         snapshots[str(path)] = rows
         for key, row in rows.items():

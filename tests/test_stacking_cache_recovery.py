@@ -15,9 +15,14 @@ import unittest  # Provide the repository-independent standard test runner.
 from unittest import mock  # Provide deterministic failure injection.
 
 import numpy as np  # Provide compact evaluation-flow fixtures.
-import pandas as pd  # Provide legacy cache fixtures and serialization failure injection.
+import pandas as pd  # Build cache fixtures and inject serialization failures.
 
-from utils.stacking.cache_identity import UnsupportedCacheSchemaError
+from utils.stacking.cache_schema import (
+    CACHE_COLUMNS,
+    CACHE_SCHEMA_VERSION,
+    InvalidCacheRecordError,
+    UnsupportedCacheSchemaError,
+)
 
 import stacking  # Exercise the real production cache persistence and recovery paths.
 
@@ -50,9 +55,9 @@ def make_cache_result(index: int) -> dict:
         "n_samples_train": 8,  # Provide the training sample count.
         "n_samples_test": 2,  # Provide the test sample count.
         "accuracy": 0.9,  # Provide a completed accuracy metric.
-        "precision": 0.8,  # Provide a completed precision metric.
-        "recall": 0.7,  # Provide a completed recall metric.
-        "f1_score": 0.75,  # Provide a completed F1 metric.
+        "weighted_precision": 0.8,  # Provide a completed precision metric.
+        "weighted_recall": 0.7,  # Provide a completed recall metric.
+        "weighted_f1_score": 0.75,  # Provide a completed F1 metric.
         "fpr": 0.1,  # Provide a completed false-positive rate.
         "fnr": 0.2,  # Provide a completed false-negative rate.
         "elapsed_time_s": float(index + 1),  # Provide deterministic elapsed-time metadata.
@@ -61,6 +66,11 @@ def make_cache_result(index: int) -> dict:
         "hyperparameters": {"index": index},  # Provide meaningful effective estimator parameters.
         "features_list": ["feature_a", "feature_b"],  # Provide complete ordered feature metadata.
     }  # Complete the production-compatible cache result.
+
+
+def cache_frame(*results):
+    rows = stacking.flatten_and_serialize_results(list(results))
+    return pd.DataFrame(rows).assign(cache_schema_version=CACHE_SCHEMA_VERSION).reindex(columns=list(CACHE_COLUMNS))
 
 
 def run_process_cache_writer(cache_path: str, index: int, start_event: Any) -> None:
@@ -100,7 +110,6 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.path_patch = mock.patch.object(
             stacking, "get_cache_file_path", return_value=self.cache_path
         )  # Route production path construction to the isolated cache.
-        self.enterContext(mock.patch("utils.stacking.canonical_cache.cache_path", return_value=Path(self.cache_path)))
         self.path_patch.start()  # Activate isolated cache path routing.
         self.addCleanup(self.path_patch.stop)  # Restore production path construction after every test.
         self.telegram_patch = mock.patch.object(
@@ -173,18 +182,13 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
             stacking.persist_cache_result_entry(None, make_cache_result(0), {}, config={})
         self.assertFalse(Path(self.cache_path).exists())  # Verify no cache file was created.
 
-    def test_corrupt_primary_falls_back_to_backup(self) -> None:
-        stacking.save_cache_result_entry(
-            "dataset.csv", make_cache_result(0), config={}
-        )  # Create recoverable primary and backup files.
-        Path(self.cache_path).write_text(
-            "corrupt-cache", encoding="utf-8"
-        )  # Replace the primary with invalid CSV content.
-        recovered = stacking.load_cache_results("dataset.csv", config={})  # Execute production backup recovery.
-        self.assertEqual(len(recovered), 1)  # Verify one known-good entry was recovered.
-        self.assertIn(
-            "Model 0", {entry["model_name"] for entry in recovered.values()}
-        )  # Verify recovered identity preservation.
+    def test_malformed_primary_header_fails_even_with_a_valid_backup(self):
+        stacking.save_cache_result_entry("dataset.csv", make_cache_result(0), config={})
+        Path(self.cache_path).write_text("corrupt-cache", encoding="utf-8")
+        before = self.hpo_snapshot()
+        with self.assertRaises(UnsupportedCacheSchemaError):
+            stacking.load_cache_results("dataset.csv", config={})
+        self.assertEqual(before, self.hpo_snapshot())
         self.assertEqual(len(self.read_cache(self.backup_path)), 1)
 
     def test_truncated_primary_falls_back_to_backup(self) -> None:
@@ -193,18 +197,15 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         )  # Create recoverable primary and backup files.
         primary_bytes = Path(self.cache_path).read_bytes()  # Read the complete primary bytes.
         Path(self.cache_path).write_bytes(
-            primary_bytes[: max(1, len(primary_bytes) // 3)]
+            primary_bytes.splitlines(keepends=True)[0]
         )  # Truncate the primary deterministically.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Execute production backup recovery.
         self.assertEqual(len(recovered), 1)  # Verify the valid backup remains recoverable.
         self.assertEqual(len(self.read_cache(self.backup_path)), 1)
 
     def test_startup_recovery_promotes_newer_valid_backup_to_primary(self) -> None:
-        primary_df = stacking.prepare_cache_dataframe(pd.DataFrame([make_cache_result(0)]), config={})
-        backup_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(1)]),
-            config={},
-        )
+        primary_df = cache_frame(make_cache_result(0))
+        backup_df = cache_frame(make_cache_result(0), make_cache_result(1))
         primary_df.to_csv(self.cache_path, index=False)  # Publish the older primary fixture.
         backup_df.to_csv(self.backup_path, index=False)  # Publish the newer backup fixture.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Run the real startup cache loading path.
@@ -217,11 +218,8 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(set(recovered), set(recovered_again))
 
     def test_startup_recovery_keeps_more_complete_primary(self) -> None:
-        primary_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(1)]),
-            config={},
-        )
-        backup_df = stacking.prepare_cache_dataframe(pd.DataFrame([make_cache_result(0)]), config={})
+        primary_df = cache_frame(make_cache_result(0), make_cache_result(1))
+        backup_df = cache_frame(make_cache_result(0))
         primary_df.to_csv(self.cache_path, index=False)  # Publish the newer primary fixture.
         backup_df.to_csv(self.backup_path, index=False)  # Publish the older backup fixture.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Run the real startup cache loading path.
@@ -232,37 +230,24 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual({entry["model_name"] for entry in backup_cache.values()}, {"Model 0"})
 
     def test_startup_recovery_leaves_equivalent_files_stable(self) -> None:
-        cache_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(1)]),
-            config={},
-        )
+        cache_df = cache_frame(make_cache_result(0), make_cache_result(1))
         cache_df.to_csv(self.cache_path, index=False)  # Publish primary fixture.
         cache_df.to_csv(self.backup_path, index=False)  # Publish equivalent backup fixture.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Run the real startup cache loading path.
         self.assertEqual({entry["model_name"] for entry in recovered.values()}, {"Model 0", "Model 1"})
         self.assertEqual(set(self.read_cache(self.cache_path)), set(self.read_cache(self.backup_path)))
 
-    def test_startup_recovery_ignores_invalid_backup(self) -> None:
-        primary_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(1)]),
-            config={},
-        )
-        primary_df.to_csv(self.cache_path, index=False)  # Publish the valid primary fixture.
-        Path(self.backup_path).write_text("invalid-backup", encoding="utf-8")  # Publish an invalid backup fixture.
-        recovered = stacking.load_cache_results("dataset.csv", config={})  # Run the real startup cache loading path.
-        primary_cache = self.read_cache(self.cache_path)  # Read the authoritative primary after loading.
-        self.assertEqual({entry["model_name"] for entry in recovered.values()}, {"Model 0", "Model 1"})
-        self.assertEqual({entry["model_name"] for entry in primary_cache.values()}, {"Model 0", "Model 1"})
+    def test_unsupported_backup_header_fails_even_with_a_valid_primary(self):
+        cache_frame(make_cache_result(0)).to_csv(self.cache_path, index=False)
+        Path(self.backup_path).write_text("invalid-backup", encoding="utf-8")
+        before = self.hpo_snapshot()
+        with self.assertRaises(UnsupportedCacheSchemaError):
+            stacking.load_cache_results("dataset.csv", config={})
+        self.assertEqual(before, self.hpo_snapshot())
 
     def test_startup_recovery_merges_divergent_valid_content(self) -> None:
-        primary_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(2)]),
-            config={},
-        )
-        backup_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(1)]),
-            config={},
-        )
+        primary_df = cache_frame(make_cache_result(0), make_cache_result(2))
+        backup_df = cache_frame(make_cache_result(0), make_cache_result(1))
         primary_df.to_csv(self.cache_path, index=False)  # Publish divergent primary fixture.
         backup_df.to_csv(self.backup_path, index=False)  # Publish divergent backup fixture.
         recovered = stacking.load_cache_results("dataset.csv", config={})  # Run the real startup cache loading path.
@@ -272,26 +257,13 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual({r["model_name"] for r in primary_cache.values()}, {"Model 0", "Model 2"})
         self.assertEqual({r["model_name"] for r in backup_cache.values()}, {"Model 0", "Model 1"})
 
-    def test_both_invalid_files_follow_cache_miss_behavior(self) -> None:
-        Path(self.cache_path).write_text(
-            "invalid-primary", encoding="utf-8"
-        )  # Create an invalid primary cache artifact.
-        Path(self.backup_path).write_text(
-            "invalid-backup", encoding="utf-8"
-        )  # Create an invalid backup cache artifact.
-        with mock.patch(
-            "builtins.print"
-        ) as print_mock:  # Capture recovery diagnostics without relying on terminal text output.
-            recovered = stacking.load_cache_results(
-                "dataset.csv", config={}
-            )  # Attempt production recovery from both invalid sources.
-        self.assertEqual(recovered, {})  # Verify established cache-miss behavior.
-        printed_text = " ".join(
-            str(call) for call in print_mock.call_args_list
-        )  # Flatten diagnostics for one factual assertion.
-        self.assertIn(
-            "No valid cache data could be recovered", printed_text
-        )  # Verify recovery is not claimed silently.
+    def test_invalid_pair_is_reported_and_preserved(self):
+        Path(self.cache_path).write_text("invalid-primary", encoding="utf-8")
+        Path(self.backup_path).write_text("invalid-backup", encoding="utf-8")
+        before = self.hpo_snapshot()
+        with self.assertRaises(UnsupportedCacheSchemaError):
+            stacking.load_cache_results("dataset.csv", config={})
+        self.assertEqual(before, self.hpo_snapshot())
 
     def test_unreadable_primary_does_not_overwrite_valid_backup(self) -> None:
         stacking.save_cache_result_entry(
@@ -411,25 +383,18 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(Path(self.backup_path).read_bytes(), backup_before)  # Verify known-good backup preservation.
         self.assertEqual(self.temporary_artifacts(), [])  # Verify backup replacement failure cleanup.
 
-    def test_existing_legacy_cache_remains_compatible(self) -> None:
-        legacy_result = make_cache_result(0)  # Build one complete row before removing newer context fields.
-        legacy_result.pop("feature_selection_enabled")  # Remove a field supplied by schema migration.
-        legacy_result.pop("hyperparameters_enabled")  # Remove a field supplied by hyperparameter-mode migration.
-        legacy_result.pop("data_augmentation_enabled")  # Remove a field supplied by augmentation migration.
-        pd.DataFrame([legacy_result]).to_csv(self.cache_path, index=False)  # Write the legacy-compatible CSV directly.
-        recovered = stacking.load_cache_results("dataset.csv", config={})  # Load through production schema migration.
-        self.assertEqual(len(recovered), 1)  # Verify legacy cache compatibility.
-        self.assertIn(
-            "Model 0", {entry["model_name"] for entry in recovered.values()}
-        )  # Verify legacy identity preservation.
+    def test_incomplete_header_is_rejected(self):
+        frame = cache_frame(make_cache_result(0)).drop(columns=["feature_selection_enabled"])
+        frame.to_csv(self.cache_path, index=False)
+        with self.assertRaises(UnsupportedCacheSchemaError):
+            stacking.load_cache_results("dataset.csv", config={})
 
     def test_recovered_entries_are_not_lost_during_next_write(self) -> None:
         stacking.save_cache_result_entry(
             "dataset.csv", make_cache_result(0), config={}
         )  # Create recoverable primary and backup files.
-        Path(self.cache_path).write_text(
-            "invalid-primary", encoding="utf-8"
-        )  # Corrupt only the primary before the next write.
+        primary = Path(self.cache_path)
+        primary.write_bytes(primary.read_bytes().splitlines(keepends=True)[0])
         stacking.save_cache_result_entry(
             "dataset.csv", make_cache_result(1), config={}
         )  # Merge from backup and publish a new primary.
@@ -442,11 +407,9 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         self.assertEqual(set(primary_cache), set(backup_cache))  # Verify backup synchronized after recovery write.
 
     def test_backup_only_valid_rows_are_recovered_with_valid_primary(self) -> None:
-        primary_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0)]), config={}
-        )  # Build valid primary rows.
-        backup_df = stacking.prepare_cache_dataframe(
-            pd.DataFrame([make_cache_result(0), make_cache_result(1)]), config={}
+        primary_df = cache_frame(make_cache_result(0))  # Build valid primary rows.
+        backup_df = cache_frame(
+            make_cache_result(0), make_cache_result(1)
         )  # Build valid backup rows with one extra identity.
         primary_df.to_csv(self.cache_path, index=False)  # Publish the valid but older primary fixture.
         backup_df.to_csv(self.backup_path, index=False)  # Publish the valid newer backup fixture.
@@ -623,34 +586,79 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
             for path in (Path(self.cache_path), Path(self.backup_path))
         }
 
-    def test_legacy_load_does_not_upgrade_for_runtime_context(self):
-        result = make_cache_result(0)
-        frame = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([result])), {})
-        self.assertEqual(len(frame.columns), 39)
+    def test_fixed_cache_is_stable_across_configured_contexts(self):
+        frame = cache_frame(make_cache_result(0))
+        self.assertEqual(len(frame.columns), 40)
         for path in (self.cache_path, self.backup_path):
             frame.to_csv(path, index=False)
-        config = {'stacking': {'hpo_sources_by_feature': {'Full Features': {'KNN': {'source': 'dataset'}}}}}
-        self.assertTrue(stacking.cache_file_schema_is_current(self.cache_path, config))
         before = self.hpo_snapshot()
-        for _ in range(2):
-            self.assertEqual(len(stacking.load_cache_results('dataset.csv', config)), 1)
+        for config in ({}, {"stacking": {"cache_results_csv_columns": list(CACHE_COLUMNS)}}):
+            self.assertEqual(len(stacking.load_cache_results("dataset.csv", config)), 1)
             self.assertEqual(before, self.hpo_snapshot())
+        with self.assertRaisesRegex(UnsupportedCacheSchemaError, "stacking.cache_results_csv_columns"):
+            stacking.load_cache_results("dataset.csv", {"stacking": {"cache_results_csv_columns": ["dataset"]}})
 
-    def test_new_and_later_cold_write_do_not_generate_removed_columns(self):
+    def test_every_cold_write_emits_exactly_the_canonical_header(self):
         for index in range(3):
-            entry = make_cache_result(index)
-            entry['cache_provenance'] = {'status': 'verified'}
-            entry['hpo_parameter_sources'] = '{broken'
-            stacking.save_cache_result_entry('dataset.csv', entry, {})
-        self.assertEqual(len(stacking.load_cache_results('dataset.csv', {})), 3)
+            stacking.save_cache_result_entry("dataset.csv", make_cache_result(index), {})
+        self.assertEqual(len(stacking.load_cache_results("dataset.csv", {})), 3)
         for path in (self.cache_path, self.backup_path):
-            columns = set(pd.read_csv(path).columns)
-            self.assertFalse(columns & {'cache_provenance', 'cache_schema_version', 'hpo_parameter_sources'})
+            self.assertEqual(tuple(pd.read_csv(path).columns), CACHE_COLUMNS)
+            self.assertEqual(set(pd.read_csv(path)["cache_schema_version"]), {CACHE_SCHEMA_VERSION})
+
+    def test_bom_quoted_multiline_and_json_cells_survive_append(self):
+        import csv
+        import json
+
+        entry = make_cache_result(0)
+        entry.update(
+            Hardware='Machine, "UTF-8 α"\r\nsecond line',
+            features_list=["second, feature", "first"],
+            hyperparameters='{\n  "setting": "quoted, γ", "index": 0\n}',
+        )
+        frame = cache_frame(entry)
+        frame["elapsed_time_s"] = "1.000"
+        frame.to_csv(self.cache_path, index=False, encoding="utf-8-sig")
+        with open(self.cache_path, encoding="utf-8-sig", newline="") as stream:
+            stored = next(csv.DictReader(stream))
+        cache = stacking.load_cache_results("dataset.csv", {})
+        recovered = next(iter(cache.values()))
+        self.assertEqual(recovered["hyperparameters"], json.loads(entry["hyperparameters"]))
+        self.assertEqual(recovered["features_list"], entry["features_list"])
+        stacking.save_cache_result_entry("dataset.csv", make_cache_result(1), {})
+        with open(self.cache_path, encoding="utf-8", newline="") as stream:
+            reader = csv.DictReader(stream)
+            self.assertEqual(tuple(reader.fieldnames or ()), CACHE_COLUMNS)
+            self.assertEqual(next(reader), stored)
+        self.assertEqual(Path(self.cache_path).read_bytes(), Path(self.backup_path).read_bytes())
+
+    def test_exact_header_rejects_noncanonical_order_and_spelling(self):
+        import csv
+
+        cases = (
+            CACHE_COLUMNS[:-1],
+            ("experiment_run", "experiment_id", *CACHE_COLUMNS[2:]),
+            (*CACHE_COLUMNS[:-2], "hardware", CACHE_COLUMNS[-1]),
+            (*CACHE_COLUMNS[:-1], " cache_schema_version"),
+            (*CACHE_COLUMNS, "cache_provenance", "hpo_parameter_sources"),
+            (*CACHE_COLUMNS, "experiment_seed"),
+            (*CACHE_COLUMNS, CACHE_COLUMNS[-1]),
+        )
+        for header in cases:
+            with self.subTest(header=header):
+                with open(self.cache_path, "w", encoding="utf-8", newline="") as stream:
+                    csv.writer(stream).writerow(header)
+                before = Path(self.cache_path).read_bytes()
+                with self.assertRaises(UnsupportedCacheSchemaError):
+                    stacking.load_cache_results("dataset.csv", {})
+                self.assertEqual(Path(self.cache_path).read_bytes(), before)
 
     def test_invalid_primary_schema_cannot_be_overwritten_by_valid_backup(self):
         result = make_cache_result(0)
-        valid = stacking.prepare_cache_dataframe(pd.DataFrame(stacking.flatten_and_serialize_results([result])), {})
-        for column, value, message in (('unrecognized_metadata', 'foreign value', 'Unsupported cache columns'),):
+        valid = cache_frame(result)
+        for column, value, message in (
+            ('unrecognized_metadata', 'foreign value', 'Unsupported Stacking cache header'),
+        ):
             with self.subTest(column=column):
                 invalid = valid.assign(**{column: value})
                 invalid.to_csv(self.cache_path, index=False)
@@ -830,12 +838,10 @@ class ResumeLifecycleTests(unittest.TestCase):
             row = self.evaluate(self.config, ["KNN"])[("Full Features", "KNN")]
         self.assertEqual(row["hyperparameters"]["n_neighbors"], 5)
 
-    def test_legacy_backup_in_versioned_directory_is_run_one_only(self) -> None:
+    def test_backup_only_is_scoped_to_the_requested_run(self):
         self.evaluate(self.config, ["KNN"])
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        legacy = stacking.get_cache_file_path(self.dataset, self.config, legacy=True)
         path.unlink()
-        Path(str(path) + ".bak").rename(legacy + ".bak")
         self.assertFalse(
             stacking.load_cache_results(self.dataset, stacking.build_experiment_run_config(self.config, 2))
         )
@@ -866,27 +872,22 @@ class ResumeLifecycleTests(unittest.TestCase):
             self.assertEqual(len(self.evaluate(self.config, list(self.models))), 2)
         self.assertEqual(fitted, ["Nearest Centroid", "KNN"])
 
-    def historical_snapshot(self):
-        """Move a real published snapshot and its execution receipt to the historical root."""
+    def completed_snapshot(self):
+        """Publish a completed result and return its numbered primary."""
         self.evaluate(self.config, ["KNN"])
-        current = Path(stacking.get_cache_file_path(self.dataset, self.config))
-        historical = current.parent.parent / "Synthetic-v1-old" / "Cache_Results" / current.name
-        historical.parent.mkdir(parents=True, exist_ok=True)
-        for suffix in ("", ".bak"):
-            Path(str(current) + suffix).rename(str(historical) + suffix)
-        return current, historical
+        return Path(stacking.get_cache_file_path(self.dataset, self.config))
 
-    def test_proven_historical_snapshot_recovers_before_fit(self) -> None:
-        current, historical = self.historical_snapshot()
+    def test_completed_snapshot_recovers_before_fit(self) -> None:
+        historical = self.completed_snapshot()
         before = historical.read_bytes()
         for _ in range(2):
             with mock.patch.object(stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")):
                 recovered = self.evaluate(self.config, ["KNN"])
             self.assertEqual(len(recovered), 1)
-            self.assertFalse(current.exists())
+            self.assertTrue(historical.exists())
             self.assertEqual(historical.read_bytes(), before)
 
-    def test_historical_recovery_all_runs_and_ratios(self) -> None:
+    def test_recovery_all_runs_and_ratios(self) -> None:
         for run in range(1, 6):
             for ratio in (0.25, 0.5, 0.75, 1.0):
                 with self.subTest(run=run, ratio=ratio):
@@ -894,12 +895,11 @@ class ResumeLifecycleTests(unittest.TestCase):
                     self.ratio = ratio
                     self.dataset = str(self.root / f"case-{run}-{ratio}") + "/"
                     Path(self.dataset).mkdir()
-                    current, historical = self.historical_snapshot()
+                    historical = self.completed_snapshot()
                     with mock.patch.object(
                         stacking, "evaluate_individual_classifier", side_effect=AssertionError("refit")
                     ):
                         self.assertEqual(len(self.evaluate(self.config, ["KNN"])), 1)
-                    self.assertFalse(current.exists())
                     self.assertTrue(historical.exists())
 
     def test_equivalent_per_class_json_formatting_does_not_conflict(self) -> None:
@@ -907,7 +907,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         from utils.stacking.cache_identity import result_variant
         import json
 
-        _, historical = self.historical_snapshot()
+        historical = self.completed_snapshot()
         backup = Path(str(historical) + ".bak")
         frame = pd.read_csv(backup, float_precision="round_trip")
         scores = json.loads(str(frame.loc[0, "per_class_f1_scores"]))
@@ -943,9 +943,9 @@ class ResumeLifecycleTests(unittest.TestCase):
         from utils.stacking.canonical_cache import reconcile
         import json
 
-        _, historical = self.historical_snapshot()
+        historical = self.completed_snapshot()
         backup = Path(str(historical) + ".bak")
-        complete = pd.read_csv(historical)
+        complete = pd.read_csv(historical, float_precision="round_trip")
         for missing_field in ("macro_f1_score", "per_class_f1_scores"):
             incomplete = complete.copy()
             incomplete[missing_field] = None
@@ -978,9 +978,9 @@ class ResumeLifecycleTests(unittest.TestCase):
     def test_cv_evidence_enrichment_preserves_explicit_contract(self) -> None:
         from utils.stacking.canonical_cache import reconcile
 
-        _, historical = self.historical_snapshot()
+        historical = self.completed_snapshot()
         backup = Path(str(historical) + ".bak")
-        complete = pd.read_csv(historical)
+        complete = pd.read_csv(historical, float_precision="round_trip")
         complete["cv_method"] = "StratifiedKFold(n_splits=10)"
         for old_method in (None, "StratifiedKFold", " StratifiedKFold( n_splits = 10 ) "):
             for primary_complete in (False, True):
@@ -1006,7 +1006,7 @@ class ResumeLifecycleTests(unittest.TestCase):
         self.evaluate(self.config, ["KNN"])
         primary = Path(stacking.get_cache_file_path(self.dataset, self.config))
         backup = Path(str(primary) + ".bak")
-        complete = pd.read_csv(primary)
+        complete = pd.read_csv(primary, float_precision="round_trip")
         candidate = next(iter(stacking.deserialize_cache_dataframe(complete).values()))
         for missing_field in ("macro_f1_score", "per_class_f1_scores", "cv_method"):
             with self.subTest(missing=missing_field):
@@ -1023,16 +1023,17 @@ class ResumeLifecycleTests(unittest.TestCase):
         incomplete["macro_f1_score"] = None
         incomplete.to_csv(primary, index=False)
         complete.to_csv(backup, index=False)
-        dated = primary.with_name(primary.name + ".backup_enrichment")
-        complete.assign(macro_f1_score=0.123).to_csv(dated, index=False)
-        self.assertFalse(reconcile(self.dataset, self.config, stacking))
-        dated.unlink()
         complete.assign(macro_f1_score=0.123).to_csv(backup, index=False)
-        stacking.save_cache_result_entry(self.dataset, dict(candidate), config=self.config)
-        self.assertEqual(len(pd.read_csv(primary)), 2)
+        before = primary.read_bytes(), backup.read_bytes()
+        with self.assertRaises(InvalidCacheRecordError):
+            stacking.save_cache_result_entry(self.dataset, dict(candidate), config=self.config)
+        self.assertEqual((primary.read_bytes(), backup.read_bytes()), before)
+        primary.write_bytes(complete.to_csv(index=False).encode())
+        with self.assertRaises(InvalidCacheRecordError):
+            stacking.load_cache_results(self.dataset, self.config)
         self.assertFalse(reconcile(self.dataset, self.config, stacking))
 
-    def test_normal_load_with_canonical_dated_snapshots_reuses_held_lock(self) -> None:
+    def test_read_uses_only_the_numbered_primary_and_backup(self) -> None:
         self.evaluate(self.config, ["KNN"])
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))
         for suffix in ("", ".bak"):
@@ -1040,7 +1041,7 @@ class ResumeLifecycleTests(unittest.TestCase):
             Path(str(source) + ".backup_20261019_235628").write_bytes(source.read_bytes())
         cache = stacking.load_cache_results(self.dataset, self.config)
         self.assertEqual(len(cache), 1)
-        self.assertEqual(sum(item["kind"] == "dated_snapshot" for item in cache.artifact_summaries), 2)
+        self.assertEqual({item["kind"] for item in cache.artifact_summaries}, {"canonical", "canonical_backup"})
 
     def test_operational_controls_do_not_invalidate_scientific_result(self) -> None:
         self.evaluate(self.config, ["KNN"])
@@ -1067,11 +1068,11 @@ class ResumeLifecycleTests(unittest.TestCase):
         path = Path(stacking.get_cache_file_path(self.dataset, self.config))
         frame = pd.read_csv(path).drop(columns=["weighted_precision", "weighted_recall", "fpr", "fnr"])
         frame.assign(accuracy=0.25).to_csv(path, index=False)
-        recovered = stacking.load_cache_results(self.dataset, self.config)
-        self.assertEqual(next(iter(recovered.values()))["accuracy"], 1.0)
-        frame.to_csv(path, index=False)
+        with self.assertRaises(UnsupportedCacheSchemaError):
+            stacking.load_cache_results(self.dataset, self.config)
         Path(str(path) + ".bak").unlink()
-        self.assertFalse(stacking.load_cache_results(self.dataset, self.config))
+        with self.assertRaises(UnsupportedCacheSchemaError):
+            stacking.load_cache_results(self.dataset, self.config)
 
     def test_unreadable_pair_is_not_overwritten(self) -> None:
         self.evaluate(self.config, ["KNN"])
@@ -1210,9 +1211,8 @@ class ResumeLifecycleTests(unittest.TestCase):
             with self.subTest(field=field):
                 damaged = frame.assign(**{field: bad})
                 pd.concat([frame, damaged]).to_csv(path, index=False)
-                _, entries = stacking.read_validated_cache_file(path, self.config)
-                self.assertEqual(len(entries), 1)
-                self.assertEqual(next(iter(entries.values()))["accuracy"], 1.0)
+                with self.assertRaises(InvalidCacheRecordError):
+                    stacking.read_validated_cache_file(path, self.config)
                 damaged.to_csv(path, index=False)
                 with self.assertRaises(ValueError):
                     stacking.read_validated_cache_file(path, self.config)

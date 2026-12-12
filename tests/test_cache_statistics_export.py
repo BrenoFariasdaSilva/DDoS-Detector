@@ -49,7 +49,7 @@ def callbacks():
 
     def reader(path, **kwargs):
         frame = pd.read_csv(path)
-        if not (frame.experiment_run == kwargs['expected_experiment_run']).all():
+        if 'experiment_run' not in frame or not (frame.experiment_run == kwargs['expected_experiment_run']).all():
             raise ValueError('foreign run')
         return frame, {}
 
@@ -132,7 +132,7 @@ def test_legacy_run_metrics_entry_point_publishes_the_same_report(tmp_path):
     """Historical imports and pickles still resolve to the reporting API."""
     cache = tmp_path / 'Cache_Results'
     cache.mkdir()
-    first = cache / 'CACHE-data.csv'
+    first = cache / 'CACHE-data_Run_1.csv'
     second = cache / 'CACHE-data_Run_2.csv'
     pd.DataFrame([cache_row(1, 0.0, 0.8)]).to_csv(first, index=False)
     pd.DataFrame([cache_row(2, 0.0, 0.9)]).to_csv(second, index=False)
@@ -183,18 +183,11 @@ def test_symlinked_output_rejected(tmp_path):
     assert not list(destination.iterdir())
 
 
-def test_reports_withhold_conflicting_results_without_provenance_grouping(tmp_path):
+def test_reports_withhold_conflicting_results(tmp_path):
     cache = tmp_path / "Stacking" / "Cache_Results"
     cache.mkdir(parents=True)
     path = cache / "CACHE-A_Run_1.csv"
     rows = [cache_row(1, 0.0, 0.7), cache_row(1, 0.25, 0.8), cache_row(1, 0.25, 0.9)]
-    for row, population in zip(rows, (None, "a", "b"), strict=True):
-        context = {"original": ["source"], "seed": 42}
-        if population is not None:
-            context.update(synthetic=[population], allocation={"policy": "proportional"}, selection="legacy")
-        row["cache_provenance"] = json.dumps(
-            {"version": 1, "status": "verified", "identity": "fixture", "context": context}
-        )
     pd.DataFrame(rows).to_csv(path, index=False)
     result = export.refresh_cache_statistics(str(path), {}, *callbacks())
     assert result is not None

@@ -1,6 +1,5 @@
 """Read logical experiment runs without mutating their cache artifacts."""
 
-from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
 from utils.stacking.statistics_identity import observation_variant
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -36,10 +35,10 @@ def parse_logical_run_filename(filename: str) -> Optional[Tuple[str, int, str]]:
         return None  # Return no logical cache run.
     stem = primary_name[:-4]  # Remove the CSV suffix for run parsing.
     marker = "_Run_"  # Define the existing run-number delimiter.
-    if marker not in stem:  # Treat legacy unsuffixed cache files as run 1.
-        return primary_name, 1, primary_name  # Return legacy run identity.
+    if marker not in stem:
+        return None
     family_stem, run_text = stem.rsplit(marker, 1)  # Split only the final run marker.
-    if not run_text.isdigit() or int(run_text) < 1:  # Reject malformed run suffixes.
+    if not run_text.isascii() or not run_text.isdecimal() or run_text.startswith("0"):  # Reject malformed run suffixes.
         return None  # Return no logical cache run.
     return f"{family_stem}.csv", int(run_text), primary_name  # Return run-specific cache identity.
 
@@ -63,19 +62,11 @@ def discover_logical_cache_runs(cache_directory: Path) -> List[dict]:
             continue  # Move to next cache entry.
         family_name, run_number, primary_name = parsed  # Unpack logical cache identity.
         record_key = (family_name, run_number)  # Build stable logical run key.
-        previous = logical_runs.get(record_key)
         logical_runs[record_key] = {  # Store one logical run record.
             "family": family_name,  # Store cache family name.
             "run": run_number,  # Store logical run number.
             "primary": cache_directory / primary_name,  # Store primary cache path.
         }
-        if previous is not None:
-            # Preserve an unsuffixed run 1 alongside its migrated sibling.
-            legacy = previous.get("legacy")
-            if previous["primary"] != cache_directory / primary_name:
-                legacy = previous["primary"]
-            if legacy is not None:
-                logical_runs[record_key]["legacy"] = legacy
     ordered_keys = sorted(logical_runs, key=lambda item: (item[0], item[1]))  # Sort by family and run.
     return [logical_runs[key] for key in ordered_keys]  # Return family-then-run order.
 
@@ -99,47 +90,40 @@ def read_logical_cache_dataframe(
     :param cache_file_lock: Production cache lock context manager.
     :return: Prepared cache DataFrame, or None.
     """
+    from utils.stacking.cache_storage import read_cache_pair
+
     run_number = int(record["run"])
-    frames = []
-    # Old data first; the current primary wins duplicate resume identities.
-    for primary_path in (record.get("legacy"), record["primary"]):
-        if primary_path is None:
-            continue
-        with cache_file_lock(str(primary_path), exclusive=False):
-            for path in (Path(f"{primary_path}.bak"), primary_path):
-                status = {
-                    "cache_family": record["family"],
-                    "experiment_run": run_number,
-                    "source": path.name,
-                    "status": "missing",
-                    "rows": 0,
-                    "error": "",
-                }
-                if path.is_file():
-                    try:
-                        frame, _ = read_validated_cache_file(
-                            str(path),
-                            config={**config, "_statistics_only": True},
-                            expected_experiment_run=run_number,
-                        )
-                        frames.append(frame)
-                        status.update(status="valid", rows=len(frame))
-                    except Exception as exc:
-                        _exit_if_coordinator_memory_exhaustion()
-                        status.update(status="invalid", error=str(exc))
-                if on_source is not None:
-                    on_source(status)
-    if not frames:
+    primary = str(record["primary"])
+    with cache_file_lock(primary, exclusive=False):
+        snapshots, failures = read_cache_pair(primary, config, run_number, read_validated_cache_file)
+    if on_source is not None:
+        for kind, path in (("canonical", Path(primary)), ("canonical_backup", Path(f"{primary}.bak"))):
+            status = {
+                "cache_family": record["family"],
+                "experiment_run": run_number,
+                "source": path.name,
+                "status": "missing",
+                "rows": 0,
+                "error": "",
+            }
+            if kind in snapshots:
+                status.update(status="valid", rows=len(snapshots[kind][1]))
+            elif kind in failures:
+                status.update(status="invalid", error=str(failures[kind][1]))
+            on_source(status)
+    if not snapshots:
         return None
-    merged = frames[0]
-    for frame in frames[1:]:
-        merged, _ = merge_valid_cache_snapshots(
-            frame,
-            merged,
-            config=config,
-            expected_experiment_run=run_number,
-            source_path=str(record["primary"]),
-        )
+    if len(snapshots) == 1:
+        return next(iter(snapshots.values()))[1]
+    primary_entry = snapshots.get("canonical")
+    backup_entry = snapshots.get("canonical_backup")
+    merged, _ = merge_valid_cache_snapshots(
+        primary_entry[1] if primary_entry else None,
+        backup_entry[1] if backup_entry else None,
+        config=config,
+        expected_experiment_run=run_number,
+        source_path=primary,
+    )
     return merged
 
 

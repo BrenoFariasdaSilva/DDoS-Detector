@@ -16,7 +16,7 @@ import pytest
 
 import telegram_bot
 from utils import oom_supervisor
-from utils.stacking import automl_pipeline, cache_storage, canonical_cache, feature_sets, result_serialization
+from utils.stacking import automl_pipeline, cache_storage, feature_sets, result_serialization
 
 COLORS = SimpleNamespace(GREEN='', YELLOW='', CYAN='', RED='')
 STYLE = SimpleNamespace(RESET_ALL='')
@@ -39,7 +39,7 @@ def _boundary(name, error_type, tmp_path, monkeypatch):
     failed = Mock(side_effect=failure)
     if name == 'cache':
         primary = tmp_path / 'cache.csv'
-        backup = tmp_path / 'cache.backup.csv'
+        backup = tmp_path / 'cache.csv.bak'
         primary.write_text('preserved primary bytes\n')
         backup.write_text('preserved backup bytes\n')
         runtime = SimpleNamespace(
@@ -51,7 +51,6 @@ def _boundary(name, error_type, tmp_path, monkeypatch):
             build_experiment_run_filename=lambda filename, *args, **kwargs: filename,
             cache_file_lock=lambda *_args, **_kwargs: nullcontext(),
             os=os,
-            cache_file_schema_is_current=Mock(return_value=True),
             read_validated_cache_file=failed,
             persist_cache_dataframe_atomically=Mock(),
             BackgroundColors=COLORS,
@@ -59,11 +58,6 @@ def _boundary(name, error_type, tmp_path, monkeypatch):
             verbose_output=Mock(),
             send_exception_via_telegram=Mock(),
         )
-
-        monkeypatch.setattr(
-            canonical_cache, 'source_paths', lambda *args: [(primary, 'canonical'), (backup, 'canonical_backup')]
-        )
-        monkeypatch.setattr(canonical_cache, 'snapshot_lock', lambda *args: nullcontext())
 
         def call():
             return cache_storage.load_cache_results('dataset.csv', config={}, notify_discovery=False, _runtime=runtime)
@@ -201,11 +195,14 @@ def test_unowned_or_unsupervised_allocation_preserves_legacy_fallback(
     else:
         monkeypatch.setenv(oom_supervisor.SUPERVISED_ENV, '0')
     operation = _boundary(boundary, MemoryError, tmp_path, monkeypatch)
-    assert operation.legacy(operation.call())
-    assert not coordinator.exists()
     if boundary == 'cache':
-        assert operation.failed.call_count == 2
+        with pytest.raises(MemoryError, match='bounded allocation boundary fixture'):
+            operation.call()
+        assert operation.failed.call_count == 1
         operation.unchanged()
+    else:
+        assert operation.legacy(operation.call())
+    assert not coordinator.exists()
     if boundary == 'exception-report':
         operation.sender.assert_called_once()
 
@@ -215,10 +212,13 @@ def test_ordinary_errors_keep_native_fallback_behavior_even_in_the_coordinator(
     coordinator, tmp_path, monkeypatch, boundary
 ):
     operation = _boundary(boundary, ValueError, tmp_path, monkeypatch)
-    assert operation.legacy(operation.call())
-    assert not coordinator.exists()
     if boundary == 'cache':
+        with pytest.raises(ValueError, match='bounded allocation boundary fixture'):
+            operation.call()
         operation.unchanged()
+    else:
+        assert operation.legacy(operation.call())
+    assert not coordinator.exists()
 
 
 def test_background_thread_cannot_publish_a_coordinator_allocation_marker(coordinator):

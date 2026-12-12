@@ -1,6 +1,6 @@
 """Read-only recovery planning using the production grid and cache matcher.
 
-Original-only cache rows can supply legacy population metadata when independent
+Original-only cache rows can supply recorded population metadata when independent
 input summaries are unavailable. This is structural evidence, never input proof.
 Feature-selection artifacts and estimator settings remain independently checked.
 """
@@ -148,7 +148,7 @@ def _consistent(rows, getter):
 
 
 def _population(reference, rows, mode, runtime):
-    """Infer bounded legacy schema and split cardinality from original-only measurements."""
+    """Infer feature representation and split cardinality from recorded original-only measurements."""
     originals = [
         row
         for row in rows
@@ -383,6 +383,10 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
     summary["historical_candidates"] = len(rows)
     details, matched = [], set()
     for task in tasks:
+        if not rows and not cache.conflicts:
+            summary["pending"] += 1
+            details.append(_row_detail({**task, "model_name": task["classifier_name"]}, "pending", "no_saved_results"))
+            continue
         if not names or not count:
             summary["unresolved"] += 1
             details.append(_row_detail(task, "unresolved", "saved_population_metadata_unavailable"))
