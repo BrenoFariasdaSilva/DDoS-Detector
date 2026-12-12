@@ -77,6 +77,7 @@ def main() -> None:
             *[profile.title for profile in PROFILES.values()],
             "Research Workspace",
             "Methodology Comparison",
+            "Data Augmentation Comparison",
             "Data Explorer",
             "Data Sources",
             "Metric Definitions",

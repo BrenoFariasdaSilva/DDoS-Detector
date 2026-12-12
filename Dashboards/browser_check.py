@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 from urllib.request import urlopen
 
+from Dashboards.augmentation_check import check_augmentation
 from Dashboards.fixtures import create_fixtures
 from Dashboards.theme_check import check_theme_persistence
 from Dashboards.preferences_check import check_workspace_preferences
@@ -286,6 +287,8 @@ def main():
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                         page.screenshot(path=args.output / f"mobile-overview-{appearance.lower()}.png", full_page=True)
                         page.set_viewport_size({"width": 1500, "height": 1000})
+                    if not args.results_root:
+                        check_augmentation(browser, url, root, args.output)
                     browser.close()
             finally:
                 server.terminate()
