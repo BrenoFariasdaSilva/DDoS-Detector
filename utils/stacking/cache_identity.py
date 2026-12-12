@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 from typing import Optional
-from utils.stacking.cache_schema import InvalidCacheRecordError
+from utils.stacking.cache_schema import InvalidCacheRecordError, parse_cache_flag
 from utils.stacking.planning import models_for_feature
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
@@ -326,10 +326,10 @@ def validated_rows(frame, run, runtime, source):
                         raise ValueError(field)
             flags = {}
             for field in ("hyperparameters_enabled", "feature_selection_enabled", "data_augmentation_enabled"):
-                raw_flag = str(row[field]).casefold()
-                if raw_flag not in ("true", "false", "1", "0"):
+                flag = parse_cache_flag(row[field])
+                if flag is None:
                     raise ValueError(field)
-                flags[field] = raw_flag in ("true", "1")
+                flags[field] = flag
             mode = row["hyperparameter_mode"]
             if mode not in ("Default Hyperparameters", "Optimized Hyperparameters") or (
                 flags["hyperparameters_enabled"] != (mode == "Optimized Hyperparameters")

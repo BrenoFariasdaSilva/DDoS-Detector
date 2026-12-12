@@ -166,9 +166,9 @@ def _population(reference, rows, mode, runtime):
     basis = originals or augmented
     full = [row for row in basis if row.get("feature_set") == "Full Features"]
     names = _consistent(full, lambda row: row["features_list"]) if full else None
-    count = _consistent(originals, lambda row: row["n_samples_train"] + row["n_samples_test"])
+    count = _consistent(originals, lambda row: int(row["n_samples_train"]) + int(row["n_samples_test"]))
     split_evidence = None
-    if not originals and (test := _consistent(augmented, lambda row: row["n_samples_test"])) is not None:
+    if not originals and (test := _consistent(augmented, lambda row: int(row["n_samples_test"]))) is not None:
         # The production planner uses ceil(total * 0.2) and keeps the original
         # test set fixed during training-time augmentation.
         possible = [

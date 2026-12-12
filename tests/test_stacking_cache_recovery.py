@@ -653,6 +653,18 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
                     stacking.load_cache_results("dataset.csv", {})
                 self.assertEqual(Path(self.cache_path).read_bytes(), before)
 
+    def test_explicit_numeric_flags_are_preserved(self):
+        frame = cache_frame(make_cache_result(0)).assign(
+            hyperparameters_enabled="0.0", data_augmentation_enabled="0", feature_selection_enabled="1.0"
+        )
+        frame.to_csv(self.cache_path, index=False)
+        before = Path(self.cache_path).read_bytes()
+        recovered = next(iter(stacking.load_cache_results("dataset.csv", {}).values()))
+        self.assertIs(recovered["feature_selection_enabled"], True)
+        self.assertIs(recovered["hyperparameters_enabled"], False)
+        self.assertIs(recovered["data_augmentation_enabled"], False)
+        self.assertEqual(Path(self.cache_path).read_bytes(), before)
+
     def test_unsupported_version_under_the_canonical_header_is_rejected(self):
         frame = cache_frame(make_cache_result(0))
         for version in ("", "3", "2.0000000000000001"):

@@ -4,6 +4,7 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 """
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+from utils.stacking.cache_schema import parse_cache_flag
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
@@ -370,6 +371,8 @@ def deserialize_cache_dataframe(
             hyperparameters_enabled_row,
         )
 
+        feature_selection = cache_row_value("feature_selection_enabled", False)
+        normalized_selection = parse_cache_flag(feature_selection)
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
             "dataset": cache_row_value("dataset", ""),  # Restore dataset identity metadata.
@@ -392,7 +395,7 @@ def deserialize_cache_dataframe(
             "augmentation_ratio": aug_ratio_row,  # Restore normalized augmentation ratio metadata.
             # Restore normalized feature-selection metadata.
             "feature_selection_enabled": resolve_persisted_feature_selection_enabled(
-                feature_set, cache_row_value("feature_selection_enabled", False)
+                feature_set, feature_selection if normalized_selection is None else normalized_selection
             ),
             "hyperparameters_enabled": hyperparameters_enabled_row,  # Restore normalized hyperparameter metadata.
             # Restore normalized augmentation metadata.

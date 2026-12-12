@@ -68,6 +68,18 @@ def cache_columns(config: dict) -> tuple[str, ...]:
     return CACHE_COLUMNS
 
 
+def parse_cache_flag(value: object) -> bool | None:
+    """Decode an explicit boolean or exact numeric 0/1 without changing its stored form."""
+    flag = str(value).strip().casefold()
+    if flag in ("true", "false"):
+        return flag == "true"
+    try:
+        numeric = Decimal(flag)
+    except InvalidOperation:
+        return None
+    return numeric == 1 if numeric.is_finite() and numeric in (0, 1) else None
+
+
 def validate_header(columns, source):
     """Require exact names, order, case and field count."""
     if tuple(columns) != CACHE_COLUMNS:
