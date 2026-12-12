@@ -86,7 +86,6 @@ from utils import resource_reporting
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
-from utils.stacking.cache_migration_cli import ensure_startup_migration
 import arff as arff  # noqa: F401 - legacy import
 import argparse  # For parsing command-line arguments
 import ast  # For safely evaluating Python literals
@@ -2014,15 +2013,6 @@ def persist_final_results_dataframe_atomically(
         backup_df,
         config,
         expected_experiment_run,
-        _runtime=sys.modules[__name__],
-    )
-
-
-def migrate_cache_storage_for_reference(csv_path: str, config: Optional[dict] = None) -> None:
-    """Normalize cache CSV files for one dataset reference before planning."""
-    return run_storage.migrate_cache_storage_for_reference(
-        csv_path,
-        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -5847,15 +5837,6 @@ def merge_valid_cache_snapshots(
         config,
         expected_experiment_run,
         source_path,
-        _runtime=sys.modules[__name__],
-    )
-
-
-def migrate_legacy_cache_file_for_run(csv_path: str, config: Optional[dict] = None) -> None:
-    """Delegate to :func:`cache_storage.migrate_legacy_cache_file_for_run` with the active runtime."""
-    return cache_storage.migrate_legacy_cache_file_for_run(
-        csv_path,
-        config,
         _runtime=sys.modules[__name__],
     )
 
@@ -11802,11 +11783,6 @@ def main(config=None):
             path for paths in datasets.values() for path in (paths if isinstance(paths, list) else [paths])
         ]  # Flatten resolved dataset paths without changing processing inputs
 
-        migration_inputs = (
-            [config["execution"]["csv_file"]] if config.get("execution", {}).get("csv_file") else dataset_paths
-        )
-        for path in migration_inputs:
-            ensure_startup_migration(str(path), config, sys.modules[__name__])
         dataset_paths_display = ", ".join(
             os.path.relpath(str(path)) for path in dataset_paths
         )  # Format resolved paths consistently with existing startup output

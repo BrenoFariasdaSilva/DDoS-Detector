@@ -190,49 +190,24 @@ def test_cross_run_context_changes_are_not_pooled():
     assert pairs[0]['delta_weighted_f1_score'] == pytest.approx(0.1)
 
 
-def test_provenance_variants_remain_visible_and_separate():
+def test_removed_metadata_does_not_split_equivalent_observations():
     from Dashboards.research.identity import canonical_observations
 
-    first = row(ratio=0.25)
-    second = row(ratio=0.25, f1=0.95)
-    for item, population in ((first, "population-a"), (second, "population-b")):
-        item["cache_provenance"] = json.dumps(
-            {
-                "version": 1,
-                "status": "verified",
-                "identity": "fixture",
-                "context": {"original": ["source"], "synthetic": [population], "seed": 42},
-            }
-        )
+    first = dict(row(ratio=0.25), cache_provenance='{"status":"migrated"}')
+    second = dict(first, cache_provenance='{"status":"legacy_trusted"}')
     observations = canonical_observations(pd.DataFrame([first, second]))
-    assert len(observations) == 2
-    assert len(analysis.repeated_groups(observations)) == 2
-    classifier = {**second, "model_name": "Other", "model": "Other"}
-    identity = json.loads(classifier["cache_identity"])
-    identity[-1] = "Other"
-    classifier["cache_identity"] = json.dumps(identity)
-    assert analysis.matched_pairs([first, classifier], "Classifiers") == []
+    assert len(observations) == 1
+    assert len(analysis.repeated_groups(observations)) == 1
 
 
-def test_provenance_contrasts_do_not_pool_synthetic_populations():
-    baseline = row()
-    first = row(ratio=0.25)
-    second = row(ratio=0.25, f1=0.95)
-    for item, population in ((baseline, None), (first, ["a"]), (second, ["b"])):
-        context = {"original": ["source"], "seed": 42}
-        if population is not None:
-            context.update(synthetic=population, allocation={"policy": "proportional"}, selection="legacy")
-        item["cache_provenance"] = json.dumps(
-            {"version": 1, "status": "verified", "identity": "fixture", "context": context}
-        )
-    pairs = analysis.matched_pairs([baseline, first, second], "Augmentation")
-    assert len(pairs) == 2
-    assert len({p["candidate_scientific_context"] for p in pairs}) == 2
-    assert len(analysis.paired_summary(pairs)) == 2 * len(analysis.METRICS)
+def test_conflicting_same_configuration_is_rejected_by_dashboard():
+    from Dashboards.research.identity import canonical_observations
+
+    assert canonical_observations(pd.DataFrame([row(ratio=0.25), row(ratio=0.25, f1=0.95)])) == []
 
 
 def test_scientific_observations_allow_run_seeds_and_worker_controls():
-    from utils.stacking.statistics_provenance import observation_variant
+    from utils.stacking.statistics_identity import observation_variant
 
     first = row(run=1, ratio=0.25)
     second = row(run=2, ratio=0.25)
@@ -284,6 +259,7 @@ def test_statistics_grouping_preserves_distinct_populations(tmp_path):
                 "context": {"original": [population], "seed": 42},
             }
         )
+        observation["features_list"] = json.dumps([population])
         records.append(observation)
     pd.DataFrame(records).to_csv(tmp_path / "CACHE-A_Run_1.csv", index=False)
 
@@ -304,7 +280,7 @@ def test_statistics_grouping_preserves_distinct_populations(tmp_path):
 
 def test_same_run_seed_variants_remain_distinct_observations():
     from Dashboards.research.identity import canonical_observations
-    from utils.stacking.statistics_provenance import observation_variant
+    from utils.stacking.statistics_identity import observation_variant
 
     first, second = row(), row(f1=0.9)
     for observation, seed in ((first, 42), (second, 50)):
@@ -328,7 +304,7 @@ def test_same_run_seed_variants_remain_distinct_observations():
 
 
 def test_pca_fixed_seed_remains_fixed_across_logical_runs():
-    from utils.stacking.statistics_provenance import observation_variant
+    from utils.stacking.statistics_identity import observation_variant
 
     first, second = row(run=1), row(run=2)
     for observation, seed in ((first, 42), (second, 43)):
@@ -343,32 +319,12 @@ def test_pca_fixed_seed_remains_fixed_across_logical_runs():
     assert observation_variant(first) == observation_variant(second)
 
 
-def test_migrated_results_keep_authorized_populations_and_verification_distinct():
+def test_same_run_explicit_seed_distinguishes_classifiers_without_random_state():
     from Dashboards.research.identity import canonical_observations
-    from utils.stacking.cache_migration import migrate_row
-    from utils.stacking.canonical_cache import computed_provenance, metadata, scientific_context
+    from utils.stacking.statistics_identity import observation_variant
 
-    records = []
-    for status, population, score in (("migrated", "a", 0.8), ("migrated", "b", 0.95), ("verified", "a", 0.8)):
-        observation = row(ratio=0.25, f1=score)
-        config = {"stacking": {"_synthetic_identity": {"original": ["source"], "synthetic": [population]}}}
-        historical = {
-            **observation,
-            "cache_provenance": {
-                "version": 1,
-                "status": "historical",
-                "available_evidence": scientific_context(config, observation),
-            },
-        }
-        migrated, decision = migrate_row(historical, config)
-        assert decision == "migratable"
-        proof = metadata(migrated)
-        if status == "verified":
-            proof = computed_provenance(observation, config)
-        observation["cache_schema_version"] = 2
-        observation["cache_provenance"] = json.dumps(proof)
-        records.append(observation)
-    observations = canonical_observations(pd.DataFrame(records))
-    assert len(observations) == 3
-    assert len(analysis.repeated_groups(observations)) == 3
-    assert sorted(item["weighted_f1_score"] for item in observations) == [0.8, 0.8, 0.95]
+    first = dict(row(), experiment_seed=42, hyperparameters='{"n_neighbors":5}')
+    second = dict(row(), experiment_seed=99, hyperparameters='{"n_neighbors":5}')
+    assert observation_variant(first) != observation_variant(second)
+    assert len(canonical_observations(pd.DataFrame([first, second]))) == 2
+    assert len(analysis.repeated_groups([first, second])) == 2

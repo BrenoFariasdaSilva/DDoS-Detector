@@ -13,7 +13,6 @@ import copy
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from utils.stacking.cache_identity import (
-    ResumeCache,
     register_result,
     result_variant,
     validated_rows,
@@ -22,8 +21,7 @@ from utils.stacking.cache_identity import (
 from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
-from utils.stacking.synthetic_provenance import assert_synthetic_namespace
-from utils.stacking.canonical_cache import reconcile, computed_provenance, metadata, base_identity
+from utils.stacking.canonical_cache import reconcile
 
 
 def get_cache_thread_lock(
@@ -169,23 +167,15 @@ def _read_validated_cache_file(
         converters={column: str for column in header if str(column).strip() == 'hpo_parameter_sources'},
     )  # Parse the complete CSV before trusting its contents.
     raw_df.columns = raw_df.columns.str.strip()
-    from utils.stacking.cache_migration import SCHEMA_VERSION
-
-    if "cache_schema_version" in raw_df:
-        versions = _runtime.pd.to_numeric(raw_df["cache_schema_version"], errors="coerce")
-        if (versions > SCHEMA_VERSION).any():
-            raise UnsupportedCacheSchemaError(f"Unsupported cache schema version newer than {SCHEMA_VERSION}")
     if raw_df.empty:  # Reject header-only or truncated cache files without recoverable entries.
         raise ValueError("Cache file contains no result rows")  # Surface empty cache content to recovery logic.
     source_columns = {
         str(column).strip() for column in raw_df.columns
     }  # Normalize source column names for compatibility validation.
-    from utils.stacking.cache_schema import validate_columns, validate_hpo_sources
+    from utils.stacking.cache_schema import validate_columns
 
     try:
         validate_columns(source_columns, _runtime.get_cache_results_csv_columns(config), cache_path)
-        if 'hpo_parameter_sources' in raw_df:
-            validate_hpo_sources(raw_df['hpo_parameter_sources'])
     except ValueError as error:
         raise UnsupportedCacheSchemaError(str(error)) from error
     missing_identity_columns = {
@@ -276,326 +266,9 @@ def merge_valid_cache_snapshots(
     return merged_df, merged_cache  # Return merged rows and resume entries.
 
 
-def migrate_legacy_cache_file_for_run(
-    csv_path,
-    config=None,
-    *,
-    _runtime,
-):
-    """
-    Copy valid unsuffixed cache or final rows into the run 1 cache file.
-
-    :param csv_path: Dataset file or directory identity used for cache placement.
-    :param config: Runtime configuration dictionary.
-    :return: None.
-    """
-
-    if config is None:  # Use global configuration when no configuration is supplied.
-        config = _runtime.CONFIG  # Preserve established configuration fallback.
-    if _runtime.get_current_experiment_run(config) != 1:  # Legacy unsuffixed rows represent run 1 only.
-        return  # Leave later run caches untouched.
-    cache_path = _runtime.get_cache_file_path(
-        csv_path, config=config, experiment_run=1, legacy=False
-    )  # Resolve the run 1 cache path.
-    legacy_cache_path = _runtime.get_cache_file_path(
-        csv_path, config=config, experiment_run=1, legacy=True
-    )  # Resolve the old unsuffixed cache path.
-    legacy_final_path = _runtime.get_stacking_results_file_path(
-        csv_path, config=config, experiment_run=1, legacy=True
-    )  # Resolve the old unsuffixed final result path.
-    legacy_paths = [
-        path
-        for path in (legacy_cache_path, str(legacy_final_path))
-        if path != cache_path and _runtime.os.path.isfile(path)
-    ]  # Collect only existing legacy sources.
-    if not legacy_paths:  # Return immediately when no legacy source exists.
-        return  # Preserve normal cache loading.
-
-    with _runtime.cache_file_lock(cache_path, exclusive=True):  # Serialize migration with every run 1 cache writer.
-        backup_path = _runtime.get_cache_backup_path(cache_path)  # Resolve the run 1 backup path.
-        primary_df = None  # Track a valid run 1 primary cache.
-        backup_df = None  # Track a valid run 1 backup cache.
-        if _runtime.os.path.isfile(cache_path):  # Prefer the existing run 1 primary when valid.
-            try:  # Read the current primary through production validation.
-                primary_df, _ = _runtime.read_validated_cache_file(
-                    cache_path, config=config
-                )  # Accept only validated run 1 rows.
-            except Exception as exc:  # Keep invalid primary from blocking legacy adoption.
-                if isinstance(exc, UnsupportedCacheSchemaError):
-                    raise
-                _exit_if_coordinator_memory_exhaustion()
-                print(
-                    f"{_runtime.BackgroundColors.YELLOW}Warning: Run 1 cache is unavailable during legacy migration at"
-                    f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}:"
-                    f" {exc}{_runtime.Style.RESET_ALL}"
-                )  # Report primary validation failure.
-        if _runtime.os.path.isfile(backup_path):  # Preserve backup recovery during migration.
-            try:  # Read the current backup through production validation.
-                backup_df, _ = _runtime.read_validated_cache_file(
-                    backup_path, config=config
-                )  # Accept only validated backup rows.
-            except Exception as exc:  # Keep invalid backup from blocking legacy adoption.
-                if isinstance(exc, UnsupportedCacheSchemaError):
-                    raise
-                _exit_if_coordinator_memory_exhaustion()
-                print(
-                    f"{_runtime.BackgroundColors.YELLOW}Warning: Run 1 cache backup is unavailable during legacy"
-                    f" migration at {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.BackgroundColors.YELLOW}:"
-                    f" {exc}{_runtime.Style.RESET_ALL}"
-                )  # Report backup validation failure.
-
-        legacy_frames = []  # Accumulate valid legacy source rows.
-        for legacy_path in legacy_paths:  # Read every valid unsuffixed legacy source.
-            try:  # Validate legacy rows through the same cache recovery path.
-                legacy_df, _ = _runtime.read_validated_cache_file(
-                    legacy_path, config=config
-                )  # Normalize legacy rows to the current schema.
-                legacy_frames.append(legacy_df)  # Retain valid legacy rows for merging.
-            except Exception as exc:  # Ignore unusable legacy sources without deleting them.
-                if isinstance(exc, UnsupportedCacheSchemaError):
-                    raise
-                _exit_if_coordinator_memory_exhaustion()
-                print(
-                    f"{_runtime.BackgroundColors.YELLOW}Warning: Legacy result source is unusable at"
-                    f" {_runtime.BackgroundColors.CYAN}{legacy_path}{_runtime.BackgroundColors.YELLOW}:"
-                    f" {exc}{_runtime.Style.RESET_ALL}"
-                )  # Report the unusable legacy source.
-        if not legacy_frames:  # Return when every legacy source was invalid.
-            return  # Leave existing run 1 cache unchanged.
-
-        legacy_df = _runtime.prepare_cache_dataframe(
-            _runtime.pd.concat(legacy_frames, ignore_index=True), config=config
-        )  # Dedupe overlapping legacy sources by canonical identity.
-        current_df = (
-            _runtime.merge_valid_cache_snapshots(primary_df, backup_df, config=config)[0]
-            if primary_df is not None and backup_df is not None
-            else (primary_df if primary_df is not None else backup_df)
-        )  # Preserve distinct valid rows from both run 1 sources.
-        combined_df = (
-            legacy_df if current_df is None else _runtime.pd.concat([legacy_df, current_df], ignore_index=True)
-        )  # Keep current run 1 rows after legacy rows so they win overlaps.
-        combined_df = _runtime.prepare_cache_dataframe(
-            combined_df, config=config
-        )  # Normalize and dedupe the migration snapshot.
-        if current_df is not None and len(combined_df) == len(
-            _runtime.prepare_cache_dataframe(current_df, config=config)
-        ):  # Skip publication when migration adds no identity.
-            return  # Preserve existing run 1 primary without rewriting.
-        _runtime.persist_cache_dataframe_atomically(
-            cache_path, combined_df, primary_df, backup_df, config=config
-        )  # Publish the merged run 1 cache transactionally.
-        print(
-            f"{_runtime.BackgroundColors.GREEN}[LEGACY MIGRATION] Adopted legacy run 1 rows into"
-            f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}"
-        )  # Report non-destructive cache migration.
-
-
-def load_cache_results(
-    csv_path,
-    config=None,
-    notify_discovery=True,
-    *,
-    _runtime,
-):
-    """
-    Load cached results from the cache file if it exists.
-
-    :param csv_path: Path to the dataset CSV file
-    :param config: Configuration dictionary (uses global CONFIG if None)
-    :return: Dictionary mapping full resume cache key tuple to result entry
-    """
-
-    try:
-        if config is None:  # If no config provided
-            config = _runtime.CONFIG  # Use global CONFIG
-
-        cache_path = _runtime.get_cache_file_path(csv_path, config=config)  # Get the primary cache file path.
-        backup_path = _runtime.get_cache_backup_path(cache_path)  # Resolve the sibling known-good backup path.
-        run_index = _runtime.get_current_experiment_run(config)  # Resolve the active run for cache validation.
-
-        assert_synthetic_namespace(config)
-        if run_index == 1:
-            legacy = _runtime.get_cache_file_path(csv_path, config=config, experiment_run=1, legacy=True)
-            if legacy != cache_path and any(
-                _runtime.os.path.isfile(path) for path in (legacy, _runtime.get_cache_backup_path(legacy))
-            ):
-                _runtime.migrate_cache_storage_for_reference(csv_path, config=config)
-
-        with _runtime.cache_file_lock(  # Hold writer lock because recovery may republish the primary cache.
-            cache_path,  # Use the primary path as the synchronization identity.
-            exclusive=True,  # Permit durable startup recovery writes.
-        ):
-            primary_exists = _runtime.os.path.isfile(cache_path)  # Record whether the primary cache is available.
-            backup_exists = _runtime.os.path.isfile(backup_path)  # Record whether the backup cache is available.
-
-            if (
-                not primary_exists and not backup_exists
-            ):  # Follow the established cache-miss behavior when neither file exists.
-                _runtime.verbose_output(
-                    f"{_runtime.BackgroundColors.YELLOW}No cache file found at:"
-                    f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}",
-                    config=config,
-                )  # Output the verbose cache-miss message.
-                return reconcile(csv_path, config, _runtime, ResumeCache())
-
-            if notify_discovery and primary_exists:  # Emit primary discovery only for operator-facing resume loads.
-                print(
-                    f"{_runtime.BackgroundColors.GREEN}Resume cache file found at:"
-                    f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}"
-                )  # Print the exact primary cache location.
-
-            primary_df = None  # Hold validated primary rows for union recovery.
-            backup_df = None  # Hold validated backup rows for union recovery.
-            primary_error = None  # Preserve the primary validation failure for accurate recovery reporting.
-            primary_needs_schema_migration = False  # Track old primary cache schema before validation.
-            backup_needs_schema_migration = False  # Track old backup cache schema before validation.
-            if primary_exists:  # Attempt the primary cache before considering its backup.
-                try:  # Read and deserialize the complete primary cache.
-                    primary_needs_schema_migration = not _runtime.cache_file_schema_is_current(
-                        cache_path, config=config
-                    )  # Detect old primary cache schema.
-                    primary_df, _ = _runtime.read_validated_cache_file(
-                        cache_path, config=config, expected_experiment_run=run_index
-                    )  # Validate the primary through production schema and resume logic.
-                except (
-                    Exception
-                ) as exc:  # Preserve corruption, truncation, permission, and schema failures for fallback reporting.
-                    if isinstance(exc, UnsupportedCacheSchemaError):
-                        raise
-                    _exit_if_coordinator_memory_exhaustion()
-                    primary_error = exc  # Store the exact primary error without discarding it silently.
-                    print(
-                        f"{_runtime.BackgroundColors.YELLOW}Warning: Primary cache is unavailable or invalid at"
-                        f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}:"
-                        f" {exc}{_runtime.Style.RESET_ALL}"
-                    )  # Report why backup recovery is being attempted.
-            else:  # Report a missing primary before backup recovery.
-                primary_error = FileNotFoundError(
-                    cache_path
-                )  # Represent the missing primary accurately in terminal diagnostics.
-                print(
-                    f"{_runtime.BackgroundColors.YELLOW}Warning: Primary cache is missing at"
-                    f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.BackgroundColors.YELLOW}; attempting"
-                    f" backup recovery.{_runtime.Style.RESET_ALL}"
-                )  # Announce the fallback path.
-
-            backup_error = None  # Preserve the backup validation failure when recovery is impossible.
-            if backup_exists:  # Attempt recovery only when the sibling backup exists.
-                try:  # Read and deserialize the complete backup cache.
-                    backup_needs_schema_migration = not _runtime.cache_file_schema_is_current(
-                        backup_path, config=config
-                    )  # Detect old backup cache schema.
-                    backup_df, _ = _runtime.read_validated_cache_file(
-                        backup_path, config=config, expected_experiment_run=run_index
-                    )  # Validate the backup through the same production path.
-                except Exception as exc:  # Preserve the exact backup failure for accurate cache-miss reporting.
-                    if isinstance(exc, UnsupportedCacheSchemaError):
-                        raise
-                    _exit_if_coordinator_memory_exhaustion()
-                    backup_error = exc  # Store the exact backup validation failure.
-            else:  # Represent an absent backup accurately.
-                backup_error = FileNotFoundError(backup_path)  # Store the missing backup condition.
-
-            if (
-                primary_df is not None or backup_df is not None
-            ):  # Recover every valid identity before reporting a cache miss.
-                merged_df, cache_dict = _runtime.merge_valid_cache_snapshots(
-                    primary_df, backup_df, config=config, expected_experiment_run=run_index, source_path=cache_path
-                )  # Preserve distinct primary and backup rows.
-                primary_identity_count = (  # Count trusted primary identities for recovery comparison.
-                    len(_runtime.deserialize_cache_dataframe(primary_df))
-                    if primary_df is not None
-                    else 0  # Use primary rows.
-                )
-                merged_identity_count = len(cache_dict)  # Count merged identities using the production resume mapping.
-                backup_has_recovery_rows = (  # Detect valid backup rows absent from the primary cache.
-                    backup_df is not None  # Require a valid backup recovery source.
-                    and (primary_df is None or merged_identity_count > primary_identity_count)  # Require backup rows.
-                )
-                cache_needs_schema_migration = (
-                    primary_needs_schema_migration or backup_needs_schema_migration
-                )  # Detect validated old cache schema.
-                if (
-                    backup_has_recovery_rows or cache_needs_schema_migration
-                ):  # Promote backup-only identities or persist upgraded schema.
-                    _runtime.persist_cache_dataframe_atomically(  # Republish merged cache before resume uses it.
-                        cache_path,  # Use the authoritative primary path.
-                        merged_df,  # Publish the merged valid snapshot.
-                        primary_df,  # Preserve current primary context.
-                        backup_df,  # Preserve current backup context.
-                        config=config,  # Preserve runtime cache configuration.
-                        expected_experiment_run=run_index,  # Preserve run-specific validation.
-                    )
-                    if (
-                        cache_needs_schema_migration and not backup_has_recovery_rows
-                    ):  # Report schema-only cache migration.
-                        print(
-                            f"{_runtime.BackgroundColors.GREEN}[CACHE MIGRATION] Upgraded cache schema:"
-                            f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}"
-                        )  # Report durable schema migration.
-                    elif primary_df is not None:  # Report backup-only rows merged into a valid but older primary.
-                        print(  # Report durable startup recovery.
-                            f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Synchronized "
-                            f"{_runtime.BackgroundColors.CYAN}{merged_identity_count - primary_identity_count}"
-                            f"{_runtime.BackgroundColors.GREEN} backup-only cached result(s) into primary: "
-                            f"{_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}"
-                        )
-                    else:  # Report backup recovery for a missing or invalid primary.
-                        print(  # Report durable backup promotion.
-                            f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Restored primary cache from valid"
-                            f" backup: {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
-                        )
-                if (  # Report backup-only rows after durable recovery.
-                    primary_df is not None  # Require a valid original primary.
-                    and backup_df is not None  # Require a valid backup contribution.
-                    and len(merged_df) > len(primary_df)  # Require merged rows beyond the primary.
-                ):
-                    print(
-                        f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Merged"
-                        f" {_runtime.BackgroundColors.CYAN}{len(merged_df) - len(primary_df)}{
-                            _runtime.BackgroundColors.GREEN
-                        }"
-                        " backup-only cached result(s) from:"
-                        f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
-                    )  # Report union recovery.
-                elif primary_df is not None:  # Confirm successful primary recovery.
-                    print(
-                        f"{_runtime.BackgroundColors.GREEN}Loaded cached results from:"
-                        f" {_runtime.BackgroundColors.CYAN}{cache_path}{_runtime.Style.RESET_ALL}"
-                    )  # Confirm successful primary recovery.
-                else:  # Confirm backup-only recovery.
-                    print(
-                        f"{_runtime.BackgroundColors.GREEN}[CACHE RECOVERY] Loaded"
-                        f" {_runtime.BackgroundColors.CYAN}{len(cache_dict)}{_runtime.BackgroundColors.GREEN} cached"
-                        " result(s) from valid backup:"
-                        f" {_runtime.BackgroundColors.CYAN}{backup_path}{_runtime.Style.RESET_ALL}"
-                    )  # Clearly report successful backup recovery.
-                cache_dict.synthetic_namespace = bool(config.get("stacking", {}).get("_synthetic_source_snapshot"))
-                cache_dict.artifact_summaries = [
-                    {"path": path, "kind": kind, "valid": len(frame)}
-                    for path, kind, frame in (
-                        (cache_path, "canonical", primary_df),
-                        (backup_path, "canonical_backup", backup_df),
-                    )
-                    if frame is not None
-                ]
-                return reconcile(csv_path, config, _runtime, cache_dict)
-
-            for error in (primary_error, backup_error):
-                if isinstance(error, OSError) and not isinstance(error, FileNotFoundError):
-                    raise error
-            print(
-                f"{_runtime.BackgroundColors.YELLOW}Warning: No valid cache data could be recovered. Primary error:"
-                f" {primary_error}. Backup error: {backup_error}.{_runtime.Style.RESET_ALL}"
-            )  # Report that both recovery sources failed.
-            return reconcile(csv_path, config, _runtime, ResumeCache())
-    except Exception as e:
-        if isinstance(e, UnsupportedCacheSchemaError):
-            raise
-        _exit_if_coordinator_memory_exhaustion()
-        print(str(e))
-        _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
-        raise
+def load_cache_results(csv_path, config=None, notify_discovery=True, *, _runtime):
+    """Read saved configurations without modifying cache files."""
+    return reconcile(csv_path, config if config is not None else _runtime.CONFIG, _runtime)
 
 
 def remove_cache_file(
@@ -1095,11 +768,8 @@ def save_cache_result_entry(
             csv_path, config=config
         )  # Derive cache file path from the dataset file path
         run_index = _runtime.get_current_experiment_run(config)  # Resolve the active run for cache writes.
-        assert_synthetic_namespace(config)
 
-        from utils.stacking.cache_migration import SCHEMA_VERSION
-
-        result_entry["cache_schema_version"] = SCHEMA_VERSION
+        result_entry.setdefault("experiment_seed", config.get("evaluation", {}).get("random_state", 42))
         flat_rows = _runtime.flatten_and_serialize_results(
             [result_entry]
         )  # Flatten and serialize entry using same pipeline as final results
@@ -1114,13 +784,6 @@ def save_cache_result_entry(
         row_df = _runtime.prepare_cache_dataframe(
             _runtime.pd.DataFrame([row_dict]), config=config, expected_experiment_run=run_index, source_path=cache_path
         )  # Normalize the new row to the canonical cache schema
-
-        if metadata(result_entry) is None:
-            normalized = next(iter(_runtime.deserialize_cache_dataframe(row_df).values()))
-            result_entry["cache_provenance"] = computed_provenance(normalized, config)
-            row_df["cache_provenance"] = _runtime.json.dumps(
-                result_entry["cache_provenance"], sort_keys=True, allow_nan=False
-            )
 
         try:  # Merge and persist under one lock spanning the complete read-modify-write transaction.
             with _runtime.cache_file_lock(
@@ -1195,16 +858,6 @@ def save_cache_result_entry(
                             f" {backup_error}.{_runtime.Style.RESET_ALL}"
                         )  # Log both validation outcomes accurately.
 
-                if metadata(result_entry).get("status") == "legacy_trusted" and not existing_df.empty:
-                    incoming = next(iter(_runtime.deserialize_cache_dataframe(row_df).values()))
-                    existing_df = existing_df.loc[
-                        ~existing_df.apply(
-                            lambda row: (metadata(row) is None or metadata(row)["status"] == "historical")
-                            and base_identity(row) == base_identity(incoming)
-                            and result_variant(row)[-1] == result_variant(incoming)[-1],
-                            axis=1,
-                        )
-                    ]
                 compatible_na_dtypes = {  # Map missing row columns to populated cache dtypes.
                     column: existing_df[column].dtype  # Retain populated cache dtype.
                     for column in row_df.columns  # Visit canonical schema columns.

@@ -21,16 +21,12 @@ class UnsupportedCacheSchemaError(ValueError):
 
 
 class ResumeCache(dict):
-    """A run-local mapping with provenance supplied by the loader, never by CSV fields."""
+    """Completed configurations plus read-only source diagnostics."""
 
-    synthetic_namespace = False
     context_config: dict | None = None
     conflicts: set[tuple] = set()
-    authorize_legacy: Callable | None = None
     reconciliation: list[dict]
     artifact_summaries: list[dict]
-    migration_report: dict
-    migration_on_disk: dict
 
 
 def scientific_parameters(parameters):
@@ -51,7 +47,13 @@ def scientific_parameters(parameters):
 def measurement_values(row):
     """Normalize scientific evidence without changing class labels or their order."""
     values = {
-        name: None if isinstance(row.get(name), float) and math.isnan(row[name]) else row.get(name)
+        name: (
+            None
+            if row.get(name) is None
+            or (isinstance(row.get(name), float) and math.isnan(row[name]))
+            or (isinstance(row.get(name), str) and not row[name])
+            else row.get(name)
+        )
         for name in (
             "accuracy",
             "weighted_precision",
@@ -62,17 +64,15 @@ def measurement_values(row):
             "cv_method",
             "fpr",
             "fnr",
+            "elapsed_time_s",
+            "preprocessing_time_s",
+            "feature_selection_time_s",
+            "hyperparameter_optimization_time_s",
+            "training_time_s",
+            "inference_time_s",
         )
     }
-    for field in (
-        "accuracy",
-        "weighted_precision",
-        "weighted_recall",
-        "weighted_f1_score",
-        "macro_f1_score",
-        "fpr",
-        "fnr",
-    ):
+    for field in values.keys() - {"per_class_f1_scores", "cv_method"}:
         value = values[field]
         if value is not None:
             values[field] = float(value)
@@ -123,22 +123,11 @@ def merge_measurements(target, other):
             field == "cv_method" and _more_specific_cv(left[field], right[field])
         ):
             target[field] = other[field]
-            if other.get("_cache_origin"):
-                target["_cache_origin"] = other["_cache_origin"]
-    left_source, right_source = target.get('hpo_parameter_sources'), other.get('hpo_parameter_sources')
-    left_known = isinstance(left_source, str) and bool(left_source)
-    right_known = isinstance(right_source, str) and bool(right_source)
-    if left_known and right_known and json.loads(left_source) != json.loads(right_source):
-        raise ValueError('Conflicting hpo_parameter_sources for equivalent cache results')
-    if not left_known and right_known:
-        target['hpo_parameter_sources'] = right_source
     return True
 
 
 def result_variant(row):
     """Distinguish rows sharing the historical eight-field lookup key."""
-    from utils.stacking.canonical_cache import provenance_token
-
     features = row.get("features_list")
     params = row.get("hyperparameters")
     return (
@@ -150,7 +139,7 @@ def result_variant(row):
         int(row["n_samples_test"]),
         tuple(json.loads(features) if isinstance(features, str) else features),
         json.dumps(scientific_parameters(params), sort_keys=True, allow_nan=False),
-        provenance_token(row),
+        row.get("experiment_seed") if pd.notna(row.get("experiment_seed")) else None,
         measurement_token(row),
     )
 
@@ -202,7 +191,6 @@ def matching_grid_cache(tasks, cache, attacks, model_maps, runtime):
         return cache
     bind_task_models(tasks, model_maps, runtime.serialize_effective_estimator_parameters)
     matches = ResumeCache()
-    matches.synthetic_namespace = getattr(cache, "synthetic_namespace", False)
     matches.context_config = getattr(cache, "context_config", None)
     matches.reconciliation = getattr(cache, "reconciliation", [])
     matches.artifact_summaries = getattr(cache, "artifact_summaries", [])
@@ -240,39 +228,30 @@ def select_result(cache, key, task, *, sequence=False):
     """Resolve a precise candidate without dropping another variant from the cache."""
     if not cache:
         return None
-    from utils.stacking.canonical_cache import metadata, methodology_status
+    from utils.stacking.canonical_cache import methodology_status
 
-    def precedence(item):
-        try:
-            proof = metadata(item[1])
-        except (TypeError, ValueError):
-            return 4
-        return {"verified": 0, "migrated": 1, "legacy_trusted": 2, "historical": 3}.get(
-            str((proof or {}).get("status")), 3
-        )
-
-    candidates = [(identity, row) for identity, row in cache.items() if identity[: len(key)] == key]
-    ordered = sorted(candidates, key=precedence)
+    ordered = [(identity, row) for identity, row in cache.items() if identity[: len(key)] == key]
     conflicts: set[tuple] = getattr(cache, "conflicts", set())
     for identity, row in ordered:
         if conflicts and (identity[:8], result_variant(row)[:-1]) in conflicts:
             continue
         context = getattr(cache, "context_config", None)
-        if context is not None and methodology_status(row, key, task, context) != "compatible":
+        if methodology_status(row, key, task, context) != "compatible":
+            continue
+        seed = row.get("experiment_seed")
+        expected_seed = task.get("experiment_seed")
+        if expected_seed is None and context is not None:
+            expected_seed = context.get("evaluation", {}).get("random_state", 42)
+        if seed is not None and expected_seed is not None and seed != expected_seed:
             continue
         try:
-            metadata(row)
-        except (TypeError, ValueError):
+            scores = [
+                float(row[name])
+                for name in ('accuracy', 'weighted_precision', 'weighted_recall', 'weighted_f1_score', 'fpr', 'fnr')
+            ]
+        except (KeyError, TypeError, ValueError):
             continue
-        if context is not None:
-            from utils.stacking.canonical_cache import acceptance
-
-            if acceptance(row, context) not in ("verified", "legacy_trusted", "migrated"):
-                continue
-        if "accuracy" in row and any(
-            row.get(name) is None
-            for name in ("weighted_precision", "weighted_recall", "weighted_f1_score", "fpr", "fnr")
-        ):
+        if any(not math.isfinite(value) or not 0 <= value <= 1 for value in scores):
             continue
         if "experiment_run" in row and row["experiment_run"] != task.get("experiment_run", row["experiment_run"]):
             continue
@@ -300,11 +279,11 @@ def select_result(cache, key, task, *, sequence=False):
             continue
         if task.get("original_train_count") is not None and not sequence:
             original = task["original_train_count"]
-            if not original < row["n_samples_train"] <= original + round(original * task["augmentation_ratio"]):
+            training_count = row.get("n_samples_train")
+            if training_count is None or not original < training_count <= original + round(
+                original * task["augmentation_ratio"]
+            ):
                 continue
-        authorize = getattr(cache, "authorize_legacy", None)
-        if authorize is not None:
-            authorize(row)
         return row
     return None
 
@@ -313,8 +292,8 @@ def validated_rows(frame, run, runtime, source, *, statistics_only=False):
     """Validate raw fields before defaults or duplicate resolution can hide corrupt rows."""
     frame.columns = frame.columns.str.strip()
     seed_columns = [name for name in ("experiment_seed", "evaluation_seed", "seed", "random_state") if name in frame]
-    if seed_columns and "cache_provenance" not in frame:
-        frame["cache_provenance"] = None
+    if seed_columns and "experiment_seed" not in frame:
+        frame["experiment_seed"] = None
     records = []
     for index, row in enumerate(frame.to_dict("records"), 1):
         try:
@@ -415,8 +394,6 @@ def validated_rows(frame, run, runtime, source, *, statistics_only=False):
                 canonical = json.dumps(decoded, allow_nan=False)
                 if raw != canonical:
                     row[field] = canonical
-            from utils.stacking.canonical_cache import metadata
-
             if seed_columns:
                 values = [row[name] for name in seed_columns if pd.notna(row[name])]
                 if any(isinstance(value, bool) or not float(value).is_integer() for value in values):
@@ -424,16 +401,7 @@ def validated_rows(frame, run, runtime, source, *, statistics_only=False):
                 seeds = [int(value) for value in values]
                 if len(set(seeds)) > 1:
                     raise ValueError("Conflicting persisted experiment seeds")
-                proof = metadata(row)
-                if seeds and proof is not None:
-                    context = proof.get("context", proof.get("scope", proof.get("available_evidence", {})))
-                    if context.get("seed") is not None and context["seed"] != seeds[0]:
-                        raise ValueError("Persisted seed contradicts cache provenance")
-                if seeds and proof is None:
-                    row["cache_provenance"] = json.dumps(
-                        {"version": 1, "status": "historical", "available_evidence": {"seed": seeds[0]}}
-                    )
-            metadata(row)
+                row["experiment_seed"] = seeds[0] if seeds else None
             records.append(row)
         except (TypeError, KeyError, ValueError, OverflowError, SyntaxError) as error:
             print(f"[CACHE] Ignoring invalid row {index} in {source}: {error}")

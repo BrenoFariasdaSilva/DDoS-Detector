@@ -260,11 +260,10 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
         else:
             # No combined HPO producer currently exists. Require explicit population
             # and scientific context evidence rather than interpreting a scope label as proof.
-            from utils.stacking.canonical_cache import scientific_context
 
             if data.get('predictors') != feature_map.get('Full Features'):
                 return None
-            expected = scientific_context(
+            expected = _artifact_context(
                 config,
                 {'experiment_mode': 'original_only', 'feature_set': MODE.get(strategy), 'n_features': len(outputs)},
             )
@@ -433,3 +432,47 @@ def build_models(reference, config, models, feature_map):
     if deferred is not None:
         config['stacking']['_cache_hpo_unresolved'] = unresolved
     return ({SCOPED: scoped}, {SCOPED: parameters}) if scoped else ({}, {})
+
+
+def _artifact_context(config, row):
+    """Describe available scientific inputs, excluding operational settings."""
+    settings = config.get("stacking", {})
+    identity = settings.get("_synthetic_identity", {})
+    evaluation = config.get("evaluation", {})
+    result = {
+        "contract": "stacking-evaluation-v1",
+        "original": identity.get("original", settings.get("_cache_original_sources")),
+        "seed": evaluation.get("random_state", 42),
+        "preprocessing": {
+            "numeric_only": True,
+            "drop_nonfinite": True,
+            "remove_zero_variance": True,
+            "scaler": "StandardScaler",
+            "test_size": 0.2,
+            "stratified": True,
+            "target": "last_column",
+        },
+        "evaluation": {"random_state": evaluation.get("random_state", 42)},
+    }
+    if row.get("experiment_mode") != "original_only":
+        result.update(
+            synthetic=identity.get("synthetic"),
+            allocation=identity.get(
+                "allocation", {"policy": "proportional", **settings.get("augmentation_allocation", {})}
+            ),
+            selection=identity.get("selection", settings.get("augmentation_selection", "legacy")),
+        )
+    if row.get("feature_set") == "PCA Components":
+        optimized_basis = bool(settings.get("hpo_context") or settings.get("_cache_scoped_hpo_active"))
+        result["pca_policy"] = {
+            "n_components": row.get("n_features"),
+            "whiten": False,
+            "svd_solver": "full" if optimized_basis else "auto",
+            "random_state": 42 if optimized_basis else None,
+        }
+    basis = identity.get("features", [])
+    indices = {"GA Features": 0, "PCA Components": 1, "RFE Features": 2, "Extra Trees Features": 3}
+    index = indices.get(row.get("feature_set"))
+    if isinstance(basis, list) and index is not None and len(basis) > index:
+        result["feature_basis"] = basis[index]
+    return result

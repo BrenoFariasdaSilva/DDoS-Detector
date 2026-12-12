@@ -129,7 +129,7 @@ def test_wgangp_native_history_and_nested_quality():
     assert wgangp_analyses(pd.DataFrame(), quality)[0].frame.generated_rows.iloc[0] == 12
 
 
-def test_canonical_observations_reject_duplicates():
+def test_canonical_observations_merge_equivalent_copies_and_reject_conflicts():
     import json
     import pandas as pd
     from Dashboards.research.identity import canonical_observations
@@ -156,7 +156,8 @@ def test_canonical_observations_reject_duplicates():
         "weighted_f1_score": "0.9",
     }
     assert len(canonical_observations(pd.DataFrame([row]))) == 1
-    assert canonical_observations(pd.DataFrame([row, row])) == []
+    assert len(canonical_observations(pd.DataFrame([row, row]))) == 1
+    assert canonical_observations(pd.DataFrame([row, {**row, "weighted_f1_score": "0.8"}])) == []
 
 
 def test_confusion_matrix_preserves_label_order():

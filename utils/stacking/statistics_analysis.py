@@ -5,7 +5,7 @@ from itertools import combinations
 import json
 from typing import Any, TypedDict
 
-from utils.stacking.statistics_provenance import cohort, observation_variant
+from utils.stacking.statistics_identity import cohort, observation_variant
 
 from utils.stacking.statistics_summary import AGGREGATED_METRICS, calculate_metric_statistics, finite_number
 

@@ -2,7 +2,7 @@
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
-from utils.stacking.statistics_provenance import observation_variant
+from utils.stacking.statistics_identity import observation_variant
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 RUN_METRICS_FILENAME = "Run_Metrics.csv"  # Store the derived cross-run summary filename.
@@ -165,6 +165,7 @@ def group_logical_cache_runs(
     :return: Grouped observations by exact experiment identity.
     """
     grouped: Dict[tuple, dict] = {}  # Accumulate grouped observations.
+    blocked = set()
     for record in discover_logical_cache_runs(cache_directory):  # Traverse one logical cache artifact per family.
         cache_df = read_logical_cache_dataframe(  # Load authoritative in-memory rows for this run.
             record,  # Pass logical run record.
@@ -194,9 +195,30 @@ def group_logical_cache_runs(
             run_number = int(record["run"])  # Resolve the current logical run number.
             if run_number < min(group["runs"], default=run_number):  # Prefer lowest-run representative.
                 group["representative"] = result_row  # Store earlier representative row.
+            from utils.stacking.cache_identity import measurement_token
+
+            if (identity, run_number) in blocked:
+                continue
+            prior = group['run_rows'].get(run_number)
+            if prior is not None and measurement_token(prior) != measurement_token(result_row):
+                blocked.add((identity, run_number))
+                group['runs'].discard(run_number)
+                group['run_rows'].pop(run_number)
+                if on_source is not None:
+                    on_source(
+                        {
+                            'cache_family': record['family'],
+                            'source': record['primary'].name,
+                            'status': 'conflicting_results',
+                            'experiment_run': run_number,
+                            'rows': 0,
+                            'error': 'Conflicting scientific measurements',
+                        }
+                    )
+                continue
             group["runs"].add(run_number)  # Count each logical run once per identity.
             group["run_rows"][run_number] = result_row  # Store one authoritative observation per logical run.
-    return grouped  # Return grouped authoritative observations.
+    return {key: group for key, group in grouped.items() if group["runs"]}  # Withhold contradictory observations.
 
 
 def statistics_root(cache_directory: Path, config: dict) -> Path:

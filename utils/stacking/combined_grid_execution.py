@@ -4,7 +4,6 @@ from collections.abc import Callable
 from typing import Any
 
 from utils.stacking.augmentation_recovery import restore_cached_ratio_group
-from utils.stacking.synthetic_provenance import assert_synthetic_namespace
 from utils.stacking.grid_planning import GridPlan, HyperparameterRuns, compare_augmented_grid_results
 from utils.stacking.pending_metric_order import preserve_model_order
 
@@ -272,7 +271,6 @@ def _open_synthetic_candidates(
     _runtime,
 ) -> tuple[Any, str | None]:
     """Use the session pool when present, or load and potentially spill one owned pool."""
-    assert_synthetic_namespace(config, augmentation_file_paths)
     spill_directory = None
     if _data_session is not None:
         memory_cfg = config.get("stacking", {}).get("memory_management", {})
@@ -310,12 +308,6 @@ def _open_synthetic_candidates(
             df_sampled = combined_augmented_df
         # Drop the duplicate reference while the selection source remains available.
         del combined_augmented_df
-    try:
-        assert_synthetic_namespace(config, augmentation_file_paths)
-    except BaseException:
-        if spill_directory is not None:
-            df_sampled.close()
-        raise
     return df_sampled, spill_directory
 
 

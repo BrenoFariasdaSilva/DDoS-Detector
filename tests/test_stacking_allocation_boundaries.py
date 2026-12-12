@@ -16,7 +16,7 @@ import pytest
 
 import telegram_bot
 from utils import oom_supervisor
-from utils.stacking import automl_pipeline, cache_storage, feature_sets, result_serialization
+from utils.stacking import automl_pipeline, cache_storage, canonical_cache, feature_sets, result_serialization
 
 COLORS = SimpleNamespace(GREEN='', YELLOW='', CYAN='', RED='')
 STYLE = SimpleNamespace(RESET_ALL='')
@@ -59,6 +59,11 @@ def _boundary(name, error_type, tmp_path, monkeypatch):
             verbose_output=Mock(),
             send_exception_via_telegram=Mock(),
         )
+
+        monkeypatch.setattr(
+            canonical_cache, 'source_paths', lambda *args: [(primary, 'canonical'), (backup, 'canonical_backup')]
+        )
+        monkeypatch.setattr(canonical_cache, 'snapshot_lock', lambda *args: nullcontext())
 
         def call():
             return cache_storage.load_cache_results('dataset.csv', config={}, notify_discovery=False, _runtime=runtime)

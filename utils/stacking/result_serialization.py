@@ -5,7 +5,7 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any, cast
-from utils.stacking.cache_schema import OPTIONAL_COLUMNS, present_columns, validate_hpo_sources
+from utils.stacking.cache_schema import OPTIONAL_COLUMNS, present_columns
 
 
 def resolve_boolean_value(value, default, *, pd):
@@ -373,8 +373,7 @@ def deserialize_cache_dataframe(
         )
 
         result_entry = {  # Reconstruct the production result entry without changing its established structure.
-            "cache_provenance": cache_row_value("cache_provenance", None),
-            "cache_schema_version": cache_row_value("cache_schema_version", None),
+            "experiment_seed": cache_row_value("experiment_seed", None),
             "model": cache_row_value("model", ""),  # Restore concrete estimator metadata.
             "dataset": cache_row_value("dataset", ""),  # Restore dataset identity metadata.
             "execution_mode": execution_mode_row,  # Restore execution-mode metadata.
@@ -559,8 +558,6 @@ def normalize_cache_dataframe(
     normalized_df = normalized_df.loc[:, ~normalized_df.columns.duplicated()]
     cache_columns = get_cache_results_csv_columns(config)  # Resolve canonical cache column order.
     cache_columns = present_columns(cache_columns, normalized_df.columns)
-    if 'hpo_parameter_sources' in normalized_df:
-        validate_hpo_sources(normalized_df['hpo_parameter_sources'])
     methods_cfg = config.get("stacking", {}).get("methods", {})  # Read active stacking method toggles.
     # Resolve default FS flag for current execution context.
     feature_selection_default = bool(methods_cfg.get("feature_selection", True))
@@ -786,8 +783,10 @@ def flatten_and_serialize_results(
             row.get("data_augmentation_enabled", False),
         )
 
-        if isinstance(row.get("cache_provenance"), dict):
-            row["cache_provenance"] = json.dumps(row["cache_provenance"], sort_keys=True, allow_nan=False)
+        from utils.stacking.cache_schema import REMOVED_COLUMNS
+
+        for field in REMOVED_COLUMNS:
+            row.pop(field, None)
         flat_rows.append(row)  # Append the processed row to the flat list
     return flat_rows  # Return the list of flattened and serialized rows
 

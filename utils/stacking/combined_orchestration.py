@@ -11,7 +11,6 @@ from typing import Any
 
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
-from utils.stacking.synthetic_provenance import version_augmented_results
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking import separate_orchestration
 from utils.stacking.combined_grid_execution import execute_combined_grid
@@ -173,9 +172,7 @@ def process_combined_files_evaluation(
         combined_dataset_reference = combined_dataset_identity.rstrip(
             "/"
         )  # Use directory path text without trailing separator for path APIs.
-        from utils.stacking.cache_migration_cli import ensure_startup_migration
 
-        ensure_startup_migration(combined_dataset_reference, config, _runtime)
         model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
         if model_recovery_enabled and not config.get("stacking", {}).get("automl_only", False):  # Gate recovery.
             recovery_runs = (  # Restrict recovery to caches used by this loaded combined population.
@@ -308,22 +305,6 @@ def process_combined_files_evaluation(
             None  # Release this frame's direct original combined dataframe reference before classifier fitting.
         )
         _runtime.gc.collect()  # Reclaim the released direct dataframe reference before the first evaluation slice.
-
-        from utils.stacking.synthetic_provenance import describe_source_bytes
-
-        source_records = [describe_source_bytes(path) for path in original_files_list]
-        config = {
-            **config,
-            "stacking": {
-                **config.get("stacking", {}),
-                "_cache_original_sources": [
-                    {"name": source.name, "sha256": checksum} for source, _, checksum in source_records
-                ],
-                "_original_source_snapshot": [
-                    (str(source), revision, checksum) for source, revision, checksum in source_records
-                ],
-            },
-        }
 
         default_models = _runtime.get_models(config=config)  # Create untouched default/current parameter model objects
         hp_runs: list[Any] = [
@@ -476,17 +457,6 @@ def process_combined_files_evaluation(
                 ],
             )  # Send concise all-skipped summary.
             return  # Avoid cache recovery, matrices, workers, and result writes.
-        if any(item[2] is not None for item in evaluation_plan):
-            config = version_augmented_results(
-                config,
-                original_files_list,
-                augmentation_file_paths,
-                feature_selection=_runtime.normalize_metadata_for_json(
-                    [ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features]
-                ),
-                hyperparameters=_runtime.normalize_metadata_for_json([params for _, _, params in hp_runs]),
-                namespace=not rerun_cached_experiments,
-            )
         from utils.stacking.historical_hpo import recover as recover_historical_hpo
 
         config["stacking"]["_completed_historical_hpo"] = []

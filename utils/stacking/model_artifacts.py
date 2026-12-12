@@ -9,10 +9,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from pathlib import Path
-import json
-import math
 
-from utils.stacking.canonical_cache import metadata, base_identity
 
 from typing import Any
 
@@ -1169,35 +1166,7 @@ def recover_metrics_from_stacking_model(
 
 def _historical_cache_entry(frame, row_index):
     """Keep recovered scores and filename maintenance distinct from a new computation."""
-    entry = frame.loc[row_index].to_dict()
-    if metadata(entry) is not None:
-        return entry
-    evidence = entry.get("_legacy_context")
-    evidence = dict(evidence) if isinstance(evidence, dict) else {}
-    seeds = set()
-    for field in ("seed", "random_state", "evaluation_seed", "split_seed", "run_seed"):
-        value = entry.get(field)
-        if value is None or str(value).strip().lower() in ("", "nan", "none", "<na>"):
-            continue
-        number = float(value)
-        if isinstance(value, bool) or not math.isfinite(number) or not number.is_integer():
-            raise ValueError("Invalid historical seed")
-        seeds.add(int(number))
-    if len(seeds) > 1:
-        raise ValueError("Conflicting historical seeds")
-    if seeds:
-        seed = seeds.pop()
-        if "seed" in evidence and evidence["seed"] != seed:
-            raise ValueError("Conflicting historical seed evidence")
-        evidence["seed"] = seed
-    proof = {"version": 1, "status": "historical", "identity": base_identity(entry), "available_evidence": evidence}
-    if "cache_provenance" not in frame:
-        frame["cache_provenance"] = None
-    elif frame["cache_provenance"].dtype != "object":
-        frame["cache_provenance"] = frame["cache_provenance"].astype("object")
-    frame.at[row_index, "cache_provenance"] = json.dumps(proof, sort_keys=True, allow_nan=False)
-    entry["cache_provenance"] = proof
-    return entry
+    return frame.loc[row_index].to_dict()
 
 
 def backfill_saved_model_metrics(

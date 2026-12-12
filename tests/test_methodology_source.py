@@ -221,15 +221,7 @@ def _assert_cache_populations_share_a_canonical_file(tmp_path, status):
                 "seed": 42,
             },
         }
-        if status == "migrated":
-            from utils.stacking.cache_migration import migrate_row
-            from utils.stacking.canonical_cache import metadata
-
-            config = {"stacking": {"_synthetic_identity": {"original": ["source", population]}}}
-            migrated, decision = migrate_row(original, config)
-            assert decision == "migratable"
-            proof = metadata(migrated)
-        records.append({**original, "cache_provenance": json.dumps(proof)})
+        records.append({**original, "features_list": json.dumps([population]), "cache_provenance": json.dumps(proof)})
     with path.open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(records[0]))
         writer.writeheader()
