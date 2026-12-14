@@ -4,45 +4,82 @@
 
 </div>
 
-This document records verified empirical results for the current repository documentation update. Major evaluation results use only the CICDDoS2019 `01-12` combined-files multi-class Run 1 stacking cache. Single-file, binary, and one-vs-rest attack-class results are not used as headline results.
+This document summarizes the experiment artifacts inspected on **December 14, 2026**. The primary benchmark contains 484 distinct recorded individual-classifier configurations across five numbered CICDDoS2019 `01-12` combined-files runs. The grid is incomplete. Results from single-file, binary, one-vs-rest, feature-selection, hyperparameter-search, and ensemble experiments are not pooled into the headline multi-class ranking.
 
 ## Evaluation Context
 
-Authoritative stacking result source for this update:
+The primary evidence is the dataset-local Stacking cache family:
 
 ```text
-Cache-Datasets_CICDDoS2019_01_12-Stacking_Classifiers_Results_Run_1.csv
+Stacking/Cache_Results/Cache-Datasets_CICDDoS2019_01_12-Stacking_Classifiers_Results_Run_N.csv
+N = 1, 2, 3, 4, 5
 ```
 
-Verified Run 1 schema:
+The primary CSVs were counted once per run. Backup CSVs, exported final tables, dashboard events and aggregate reports were excluded from the observation count. Each recorded configuration is identified by run, execution/experiment mode, augmentation ratio, feature representation, classifier and hyperparameter mode. All 484 records are unique at this scope and match eligible configuration identities in the available Run 1 plan when compared without the run number. This is a snapshot of recorded results, not a fresh execution or independent verification of predictions.
+
+| Run | Primary rows | SHA-256 of inspected primary CSV |
+| ---: | ---: | --- |
+| 1 | 178 | `5a23c4c21a6d2348a80bc9eea04ff2bc1f193ce3786eb5de7711b91b3942c2d9` |
+| 2 | 95 | `cb3db007edabe13de8a1ab22f1c603b6573997c0639f7a2d0b962071a2f9770d` |
+| 3 | 99 | `6daa712b8fcdc9e54eb74bff32499eaf1f35d69580010eb3dad6a40d307800d3` |
+| 4 | 99 | `e5d61a9634859089308f55755f4905f82ef1cee29c9ed9aa71bea0db3d2e1db5` |
+| 5 | 13 | `6fa5d763f158586a3734e07a21b9b9a0bcdc78967a251f2374f519bb0e836577` |
+
+The snapshot uses the fixed 40-column cache schema (version 2), as defined in [cache_schema.py](utils/stacking/cache_schema.py):
 
 ```text
 experiment_id, experiment_run, experiment_mode, execution_mode, data_source,
 dataset, attack_types_combined, augmentation_ratio, feature_selection_enabled,
 hyperparameters_enabled, data_augmentation_enabled, hyperparameter_mode,
-feature_set, classifier_type, model_name, model, n_features, n_samples_train,
-n_samples_test, accuracy, precision, recall, f1_score, fpr, fnr,
-elapsed_time_s, cv_method, rfe_ranking, hyperparameters, features_list
+feature_set, classifier_type, model_name, model, exported_model_filename,
+n_features, n_samples_train, n_samples_test, accuracy, weighted_precision,
+weighted_recall, weighted_f1_score, macro_f1_score, per_class_f1_scores, fpr,
+fnr, elapsed_time_s, preprocessing_time_s, feature_selection_time_s,
+hyperparameter_optimization_time_s, training_time_s, inference_time_s,
+cv_method, rfe_ranking, hyperparameters, features_list, Hardware,
+cache_schema_version
 ```
-
-Run 1 scope:
 
 | Field | Value |
 | --- | --- |
-| Rows | 99 |
 | Dataset identity | `Datasets/CICDDoS2019/01-12/` |
 | Execution mode | `combined_files` |
-| Experiment mode | `original_only` |
-| Data source | `Original Combined Files` |
-| Augmentation ratio | `0.0` |
+| Experiment modes | `original_only` (405 rows); `original_training_augmented_training` (79 rows) |
+| Data sources | `Original Combined Files`, `TrainingAugmented@25%_CombinedFiles`, `TrainingAugmented@50%_CombinedFiles` |
 | Class labels | BENIGN, DrDoS_DNS, DrDoS_LDAP, DrDoS_MSSQL, DrDoS_NTP, DrDoS_NetBIOS, DrDoS_SNMP, DrDoS_SSDP, DrDoS_UDP, Syn, TFTP, UDP-lag, WebDDoS |
-| Train samples | 38,959,900 for most rows; 38,959,823 for LSTM rows |
-| Test samples | 9,739,976 for most rows; 9,739,899 for LSTM rows |
-| Stacking meta-classifier rows in this CSV | None; all rows have `classifier_type = Individual` |
+| Original training samples | 38,959,900 for most rows; 38,959,823 for LSTM |
+| Original test samples | 9,739,976 for most rows; 9,739,899 for LSTM |
+| Recorded training samples at 25% | 48,699,875 for most rows; 48,699,791 for LSTM |
+| Recorded training samples at 50% | 58,439,850 (11 non-LSTM rows) |
+| Feature representations | Full (68), PCA (48 components), GA (20), RFE (10), Extra Trees (20) |
+| Classifier rows | 484 `Individual`; no SVM, stacking meta-classifier or AutoML rows in this snapshot |
+| Hyperparameter modes | 326 default; 158 optimized |
+| Macro and per-class F1 availability | 415 observations have recorded macro and per-class F1; 69 do not |
+
+Reported weighted precision, recall, and F1 use class support as weights; macro F1 is the unweighted mean across classes. Multi-class FPR and FNR use support-weighted one-vs-rest aggregation in the [evaluation code](utils/stacking/evaluation_metrics.py), not the FPR/FNR of a binary benign-versus-attack detector. A dash denotes an unrecorded value, not zero. Scores are displayed to six decimal places in the tables; rankings and summary statistics use the original stored precision.
+
+### Experiment coverage
+
+The available Run 1 producer plan and December 14 execution log describe 550 canonical configurations per run: five representations, 14 default and eight optimized classifier configurations per representation, and five augmentation ratios (0%, 25%, 50%, 75%, 100%). The active skip expression excluded 55 per run, leaving 495 eligible (99 per ratio). It excluded all SVM configurations, Random Forest with Extra Trees, Gradient Boosting with PCA, and LSTM with Full or PCA; optimized variants of the five deep-learning classifiers were not present in the canonical grid. Exclusions are scheduling decisions, not failed classifier scores.
+
+| Run | 0% | 25% | 50% | 75% | 100% | Recorded | Pending* | Coverage* | Denominator status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 99 | 68 | 11 | 0 | 0 | 178 | 317 | 35.96% | Log-reconciled |
+| 2 | 95 | 0 | 0 | 0 | 0 | 95 | 400 | 19.19% | Log-reconciled |
+| 3 | 99 | 0 | 0 | 0 | 0 | 99 | 396 | 20.00% | Projected against Run 1 plan |
+| 4 | 99 | 0 | 0 | 0 | 0 | 99 | 396 | 20.00% | Projected against Run 1 plan |
+| 5 | 13 | 0 | 0 | 0 | 0 | 13 | 482 | 2.63% | Projected against Run 1 plan |
+| Total | 405 | 68 | 11 | 0 | 0 | 484 | 1991 | 19.56% | Mixed evidence; projected total |
+
+\* Pending counts and coverage percentages for Runs 1–2 were reconciled by the December 14 log: 273 recovered, 717 pending, 990 eligible (27.58%; 1,100 canonical, 110 skipped). The attempt completed no new evaluation: the coordinator refused Run 1 for memory capacity and cancelled Run 2. For Runs 3–5, only the primary cache and the Run 1 plan were available; the 495 denominator is a **projection** assuming the same grid and exclusions, not a separately reconciled producer plan. Under that assumption, the aggregate is 2,750 canonical, 275 excluded, 2,475 eligible, 484 recorded (19.56%), and 1,991 pending.
+
+Original-only coverage is 405/495 (81.82%) across the five runs under that assumption; augmented coverage is 79/1,980 (3.99%). Runs 1, 3 and 4 contain all 99 original-only identities in the reference plan; Run 2 lacks four XGBoost configurations (GA and RFE default, PCA default and optimized). Run 5 contains 13 default RFE configurations. There are no recorded 75% or 100% augmented evaluations.
+
+Substantial training costs, shared university computing resources and interrupted jobs limit experiment completion. The recovery log predates the memory-admission correction; it does not show that the corrected scheduler completed a production-scale fit.
 
 ## Feature-Selection Results
 
-Feature-analysis files used:
+Historical selector artifacts retained from the previous documentation snapshot (not newly audited in the December 14 cache snapshot):
 
 ```text
 Feature_Analysis/Genetic_Algorithm/Genetic_Algorithm_Results.csv
@@ -55,13 +92,13 @@ Feature_Analysis/Extra_Trees/Extra_Trees_Results.csv
 
 | Method | Result Identity | Selected Representation | Test F1-Score | Test Accuracy | Test Precision | Test Recall | Test FPR | Test FNR | Runtime Fields |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Full | No reduction in `stacking.py` | 68-70 features in Run 1 rows | Reported in stacking table | Reported in stacking table | Reported in stacking table | Reported in stacking table | Reported in stacking table | Reported in stacking table | Per classifier in Run 1 |
+| Full | No reduction in `stacking.py` | 68 features in the current combined-files cache | Reported in stacking table | Reported in stacking table | Reported in stacking table | Reported in stacking table | Reported in stacking table | Reported in stacking table | Per recorded classifier |
 | PCA | Best available sweep rows tie on rounded F1 | 8, 16, 24, 32, 48, 64 components | 0.9999 | 0.9999 | 0.9999 | 0.9999 | 0.0104 to 0.0253 | 0.0000 | Feature extraction 3.38-4.14s; training 767.85-3340.42s; testing 78.69-81.34s |
 | RFE | Single exported RFE result | 10 selected features | 0.9999 | 0.9999 | 0.9999 | 0.9999 | 0.0014 | 0.0000 | Training 360s; testing 6s |
 | Genetic Algorithm | Single exported best row | 20 selected features; 67-feature union across runs | 0.999997963 | 0.999997964 | 0.999997964 | 0.999997964 | 0.000000 | 0.002980626 | Feature extraction 1.54s; training 224.93s; testing 1.28s |
 | Extra Trees | Ranked Extra-Trees-20 result | 20 selected features | 0.999997963 | 0.999997964 | 0.999997964 | 0.999997964 | 0.002978590 | 0.000002036 | Feature extraction 160s; training 160s; testing 3s; elapsed 3764s |
 
-Feature-analysis metrics above are selector/evaluator artifacts for `DrDoS_DNS.csv`; they are not used as multi-class headline classifier results.
+The retained feature-analysis metrics above are selector/evaluator artifacts for `DrDoS_DNS.csv`; they are not used as multi-class headline classifier results. They do not imply that the selected masks or PCA components were independently fitted for every current run.
 
 ### Genetic Algorithm
 
@@ -137,63 +174,143 @@ Avg Bwd Segment Size, Fwd Packet Length Mean, RST Flag Count,
 Avg Fwd Segment Size, Bwd Packet Length Max
 ```
 
-## Multi-Class Stacking Run 1 Results
+<a id="multi-class-stacking-run-1-results"></a>
 
-These are the major evaluation results for the documentation. They use only the Run 1 combined-files multi-class cache listed in [Evaluation Context](#evaluation-context).
+## Multi-Class Stacking Results Across Five Runs
 
-### Top Multi-Class Results By F1-Score
+### Leading configurations
 
-| Rank | Feature Set | Classifier | Hyperparameters | F1-Score | Accuracy | Precision | Recall | FPR | FNR | Features | Runtime (s) |
-| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | RFE Features | LSTM | Default | 0.894754 | 0.907271 | 0.909585 | 0.907271 | 0.007285 | 0.092729 | 10 | 9,909 |
-| 2 | GA Features | LSTM | Default | 0.890487 | 0.899561 | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 20 | 584 |
-| 3 | Extra Trees Features | LSTM | Default | 0.882844 | 0.891874 | 0.895705 | 0.891874 | 0.008303 | 0.108126 | 20 | 14,407 |
-| 4 | Full Features | Random Forest | Default | 0.876252 | 0.881026 | 0.876501 | 0.881026 | 0.009991 | 0.118974 | 70 | 8,879 |
-| 5 | Full Features | Random Forest | Optimized | 0.875035 | 0.888302 | 0.888312 | 0.888302 | 0.009790 | 0.111698 | 70 | 2,890 |
-| 6 | Full Features | XGBoost | Optimized | 0.873542 | 0.887141 | 0.887363 | 0.887141 | 0.010012 | 0.112859 | 68 | 10,404 |
-| 7 | Full Features | XGBoost | Default | 0.872178 | 0.886155 | 0.886552 | 0.886155 | 0.009932 | 0.113845 | 68 | 3,441 |
-| 8 | Full Features | LightGBM | Optimized | 0.867977 | 0.885235 | 0.887015 | 0.885235 | 0.010588 | 0.114765 | 68 | 3,479 |
-| 9 | Full Features | Gradient Boosting | Default | 0.865378 | 0.883520 | 0.884832 | 0.883520 | 0.010129 | 0.116480 | 68 | 159,738 |
-| 10 | PCA Components | Random Forest | Default | 0.864719 | 0.870194 | 0.863950 | 0.870194 | 0.011300 | 0.129806 | 48 | 147,773 |
+The maximum weighted F1 and maximum accuracy are different observations. The highest weighted F1 is **0.898812** (89.8812%), achieved by default LSTM with RFE in Run 2 without augmentation. Its own accuracy is 0.908844. The maximum accuracy is **0.910113** (91.0113%), achieved by default LSTM with RFE at 25% augmentation in Run 1; its own weighted F1 is 0.896183.
 
-Best F1-Score and best Accuracy are the same configuration in this Run 1 file: **RFE Features + LSTM + Default Hyperparameters**, with **0.894754 F1-Score** and **0.907271 Accuracy**.
+| Criterion | Run | Feature Set | Classifier | Hyperparameters | Aug. | Weighted F1 | Accuracy | Macro F1 | Weighted Precision | Weighted Recall | FPR | FNR | Features | Elapsed (s) |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Highest weighted F1 | 2 | RFE Features | LSTM | Default | 0% | 0.898812 | 0.908844 | — | 0.908394 | 0.908844 | 0.007189 | 0.091156 | 10 | 1,257 |
+| Highest accuracy | 1 | RFE Features | LSTM | Default | 25% | 0.896183 | 0.910113 | 0.748012 | 0.912316 | 0.910113 | 0.007307 | 0.089887 | 10 | 2,005 |
+| Highest recorded macro F1 | 4 | GA Features | LSTM | Default | 0% | 0.891091 | 0.901061 | 0.786277 | 0.904560 | 0.901061 | 0.007394 | 0.098939 | 20 | 1,277 |
+| Highest optimized weighted F1 | 3 | Full Features | Random Forest | Optimized | 0% | 0.876161 | 0.889397 | 0.741196 | 0.889968 | 0.889397 | 0.009622 | 0.110603 | 68 | 3,015 |
+
+The previous documented original-only Run 1 maximum was 0.894754 weighted F1 and 0.907271 accuracy (LSTM, RFE, default). The current maxima improve those values by approximately 0.4058 and 0.2842 percentage points, respectively. The records are not a matched between-version benchmark or evidence of superiority over the literature. The best observed macro F1 is 0.786277, with default LSTM and GA in Run 4; 69 records have no macro F1 value. The optimized-hyperparameter leader by weighted F1 is Random Forest with Full Features in Run 3 without augmentation (0.876161 F1 and 0.889397 accuracy).
+
+<a id="top-multi-class-results-by-f1-score"></a>
+
+### Top Multi-Class Results By Weighted F1-Score
+
+| Rank | Run | Feature Set | Classifier | Hyperparameters | Aug. | Weighted F1 | Accuracy | Macro F1 | Weighted Precision | Weighted Recall | FPR | FNR | Features | Elapsed (s) |
+| ---: | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2 | RFE Features | LSTM | Default | 0% | 0.898812 | 0.908844 | — | 0.908394 | 0.908844 | 0.007189 | 0.091156 | 10 | 1,257 |
+| 2 | 1 | GA Features | LSTM | Default | 25% | 0.896412 | 0.907722 | 0.780988 | 0.911023 | 0.907722 | 0.006983 | 0.092278 | 20 | 2,378 |
+| 3 | 3 | RFE Features | LSTM | Default | 0% | 0.896323 | 0.907680 | 0.759692 | 0.908737 | 0.907680 | 0.007095 | 0.092320 | 10 | 2,982 |
+| 4 | 1 | RFE Features | LSTM | Default | 25% | 0.896183 | 0.910113 | 0.748012 | 0.912316 | 0.910113 | 0.007307 | 0.089887 | 10 | 2,005 |
+| 5 | 5 | RFE Features | LSTM | Default | 0% | 0.896182 | 0.908332 | 0.748600 | 0.908984 | 0.908332 | 0.007324 | 0.091668 | 10 | 1,906 |
+| 6 | 1 | RFE Features | LSTM | Default | 0% | 0.894754 | 0.907271 | 0.738128 | 0.909585 | 0.907271 | 0.007285 | 0.092729 | 10 | 9,952 |
+| 7 | 4 | RFE Features | LSTM | Default | 0% | 0.893993 | 0.906953 | 0.743676 | 0.909016 | 0.906953 | 0.007419 | 0.093047 | 10 | 758 |
+| 8 | 4 | GA Features | LSTM | Default | 0% | 0.891091 | 0.901061 | 0.786277 | 0.904560 | 0.901061 | 0.007394 | 0.098939 | 20 | 1,277 |
+| 9 | 1 | GA Features | LSTM | Default | 0% | 0.890487 | 0.899561 | — | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 20 | 584 |
+| 10 | 3 | GA Features | LSTM | Default | 0% | 0.888480 | 0.899091 | 0.775498 | 0.905886 | 0.899091 | 0.007382 | 0.100909 | 20 | 650 |
 
 ### Best Result By Feature Set And Hyperparameter Mode
 
-| Feature Set | Hyperparameters | Best Classifier | F1-Score | Accuracy | Precision | Recall | FPR | FNR | Runtime (s) |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| RFE Features | Default | LSTM | 0.894754 | 0.907271 | 0.909585 | 0.907271 | 0.007285 | 0.092729 | 9,909 |
-| GA Features | Default | LSTM | 0.890487 | 0.899561 | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 584 |
-| Extra Trees Features | Default | LSTM | 0.882844 | 0.891874 | 0.895705 | 0.891874 | 0.008303 | 0.108126 | 14,407 |
-| Full Features | Default | Random Forest | 0.876252 | 0.881026 | 0.876501 | 0.881026 | 0.009991 | 0.118974 | 8,879 |
-| Full Features | Optimized | Random Forest | 0.875035 | 0.888302 | 0.888312 | 0.888302 | 0.009790 | 0.111698 | 2,890 |
-| PCA Components | Default | Random Forest | 0.864719 | 0.870194 | 0.863950 | 0.870194 | 0.011300 | 0.129806 | 147,773 |
-| PCA Components | Optimized | KNN | 0.858397 | 0.863974 | 0.857849 | 0.863974 | 0.013518 | 0.136026 | 36,082 |
-| GA Features | Optimized | Random Forest | 0.852454 | 0.874489 | 0.877655 | 0.874489 | 0.011248 | 0.125511 | 2,884 |
-| RFE Features | Optimized | Random Forest | 0.837992 | 0.863923 | 0.868017 | 0.863923 | 0.012668 | 0.136077 | 3,416 |
-| Extra Trees Features | Optimized | LightGBM | 0.819714 | 0.841687 | 0.855692 | 0.841687 | 0.015079 | 0.158313 | 1,632 |
+The best recorded row in each representation/hyperparameter group, selected by weighted F1 over all available runs and ratios:
+
+| Run | Feature Set | Classifier | Hyperparameters | Aug. | Weighted F1 | Accuracy | Macro F1 | Weighted Precision | Weighted Recall | FPR | FNR | Features | Elapsed (s) |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | RFE Features | LSTM | Default | 0% | 0.898812 | 0.908844 | — | 0.908394 | 0.908844 | 0.007189 | 0.091156 | 10 | 1,257 |
+| 1 | GA Features | LSTM | Default | 25% | 0.896412 | 0.907722 | 0.780988 | 0.911023 | 0.907722 | 0.006983 | 0.092278 | 20 | 2,378 |
+| 2 | Extra Trees Features | LSTM | Default | 0% | 0.882885 | 0.892640 | — | 0.897303 | 0.892640 | 0.008229 | 0.107360 | 20 | 1,275 |
+| 3 | Full Features | Random Forest | Default | 0% | 0.877751 | 0.882253 | 0.746964 | 0.877833 | 0.882253 | 0.009823 | 0.117747 | 68 | 9,992 |
+| 3 | Full Features | Random Forest | Optimized | 0% | 0.876161 | 0.889397 | 0.741196 | 0.889968 | 0.889397 | 0.009622 | 0.110603 | 68 | 3,015 |
+| 2 | PCA Components | Random Forest | Default | 0% | 0.865013 | 0.870429 | — | 0.864288 | 0.870429 | 0.011262 | 0.129571 | 48 | 120,954 |
+| 2 | PCA Components | KNN | Optimized | 0% | 0.858529 | 0.864072 | — | 0.857992 | 0.864072 | 0.013478 | 0.135928 | 48 | 34,382 |
+| 4 | GA Features | Random Forest | Optimized | 0% | 0.852688 | 0.874693 | 0.686524 | 0.877756 | 0.874693 | 0.011226 | 0.125307 | 20 | 2,644 |
+| 2 | RFE Features | Random Forest | Optimized | 0% | 0.838256 | 0.864052 | 0.652615 | 0.867926 | 0.864052 | 0.012646 | 0.135948 | 10 | 3,241 |
+| 4 | Extra Trees Features | LightGBM | Optimized | 0% | 0.820187 | 0.842049 | 0.638701 | 0.853900 | 0.842049 | 0.015028 | 0.157951 | 20 | 1,575 |
 
 ### Best Result By Classifier
 
-| Classifier | Best Feature Set | Hyperparameters | F1-Score | Accuracy | Precision | Recall | FPR | FNR |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| LSTM | RFE Features | Default | 0.894754 | 0.907271 | 0.909585 | 0.907271 | 0.007285 | 0.092729 |
-| Random Forest | Full Features | Default | 0.876252 | 0.881026 | 0.876501 | 0.881026 | 0.009991 | 0.118974 |
-| XGBoost | Full Features | Optimized | 0.873542 | 0.887141 | 0.887363 | 0.887141 | 0.010012 | 0.112859 |
-| LightGBM | Full Features | Optimized | 0.867977 | 0.885235 | 0.887015 | 0.885235 | 0.010588 | 0.114765 |
-| Gradient Boosting | Full Features | Default | 0.865378 | 0.883520 | 0.884832 | 0.883520 | 0.010129 | 0.116480 |
-| KNN | Full Features | Optimized | 0.858397 | 0.863974 | 0.857850 | 0.863974 | 0.013518 | 0.136026 |
-| MLP (Neural Net) | Full Features | Default | 0.852958 | 0.867243 | 0.866822 | 0.867243 | 0.012304 | 0.132757 |
-| Tabular ResNet | PCA Components | Default | 0.845181 | 0.872793 | 0.874795 | 0.872793 | 0.011865 | 0.127207 |
-| FT-Transformer | PCA Components | Default | 0.840449 | 0.869851 | 0.870506 | 0.869851 | 0.012027 | 0.130149 |
-| AutoEncoder | PCA Components | Default | 0.836106 | 0.865107 | 0.863043 | 0.865107 | 0.013417 | 0.134893 |
-| Logistic Regression | PCA Components | Default | 0.714344 | 0.747789 | 0.716747 | 0.747789 | 0.064463 | 0.252211 |
-| ResNet18 | PCA Components | Default | 0.654014 | 0.651344 | 0.784294 | 0.651344 | 0.034740 | 0.348656 |
-| Nearest Centroid | Full Features | Optimized | 0.606335 | 0.576145 | 0.731149 | 0.576145 | 0.036436 | 0.423855 |
+The best recorded row for each observed classifier, selected by weighted F1:
+
+| Run | Feature Set | Classifier | Hyperparameters | Aug. | Weighted F1 | Accuracy | Macro F1 | Weighted Precision | Weighted Recall | FPR | FNR | Features | Elapsed (s) |
+| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | RFE Features | LSTM | Default | 0% | 0.898812 | 0.908844 | — | 0.908394 | 0.908844 | 0.007189 | 0.091156 | 10 | 1,257 |
+| 3 | Full Features | Random Forest | Default | 0% | 0.877751 | 0.882253 | 0.746964 | 0.877833 | 0.882253 | 0.009823 | 0.117747 | 68 | 9,992 |
+| 2 | Full Features | XGBoost | Optimized | 0% | 0.874839 | 0.888183 | 0.751348 | 0.888850 | 0.888183 | 0.009847 | 0.111817 | 68 | 8,847 |
+| 3 | Full Features | LightGBM | Optimized | 0% | 0.868664 | 0.885625 | 0.716266 | 0.887449 | 0.885625 | 0.010544 | 0.114375 | 68 | 3,417 |
+| 3 | Full Features | Gradient Boosting | Default | 0% | 0.868544 | 0.884649 | 0.704634 | 0.884924 | 0.884649 | 0.009928 | 0.115351 | 68 | 160,900 |
+| 2 | Full Features | KNN | Optimized | 0% | 0.858530 | 0.864073 | 0.732952 | 0.857994 | 0.864073 | 0.013478 | 0.135927 | 68 | 41,232 |
+| 1 | Full Features | MLP (Neural Net) | Default | 0% | 0.852958 | 0.867243 | 0.695104 | 0.866822 | 0.867243 | 0.012304 | 0.132757 | 68 | 1,803 |
+| 1 | PCA Components | Tabular ResNet | Default | 25% | 0.845517 | 0.871479 | 0.682347 | 0.871007 | 0.871479 | 0.011974 | 0.128521 | 48 | 510 |
+| 1 | Full Features | FT-Transformer | Default | 50% | 0.843904 | 0.872091 | 0.679524 | 0.871582 | 0.872091 | 0.011620 | 0.127909 | 68 | 8,446 |
+| 3 | Full Features | AutoEncoder | Default | 0% | 0.836826 | 0.866886 | 0.670304 | 0.869672 | 0.866886 | 0.013118 | 0.133114 | 68 | 510 |
+| 1 | PCA Components | Logistic Regression | Default | 25% | 0.714665 | 0.748262 | 0.575227 | 0.716407 | 0.748262 | 0.064444 | 0.251738 | 48 | 7,175 |
+| 4 | PCA Components | ResNet18 | Default | 0% | 0.679300 | 0.684465 | 0.609929 | 0.811087 | 0.684465 | 0.031308 | 0.315535 | 48 | 1,582 |
+| 3 | GA Features | Nearest Centroid | Optimized | 0% | 0.632570 | 0.627695 | 0.469321 | 0.656510 | 0.627695 | 0.040564 | 0.372305 | 20 | 17 |
+
+These rankings mix unequal run and augmentation coverage. They describe the available rows, not a controlled ranking of classifier, representation or optimization effects over the complete grid.
+
+### Repeated original-only LSTM with RFE
+
+One configuration already has results in all five numbered runs: LSTM with ten RFE-selected attributes, default hyperparameters and 0% augmentation.
+
+| Run | Weighted F1 | Accuracy | Macro F1 | FPR | FNR | Elapsed (s) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.894754 | 0.907271 | 0.738128 | 0.007285 | 0.092729 | 9,952 |
+| 2 | 0.898812 | 0.908844 | — | 0.007189 | 0.091156 | 1,257 |
+| 3 | 0.896323 | 0.907680 | 0.759692 | 0.007095 | 0.092320 | 2,982 |
+| 4 | 0.893993 | 0.906953 | 0.743676 | 0.007419 | 0.093047 | 758 |
+| 5 | 0.896182 | 0.908332 | 0.748600 | 0.007324 | 0.091668 | 1,906 |
+
+| Metric | n | Mean | Sample SD | Min | Max |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Weighted F1 | 5 | 0.896013 | 0.001845 | 0.893993 | 0.898812 |
+| Accuracy | 5 | 0.907816 | 0.000772 | 0.906953 | 0.908844 |
+| Macro F1 | 4 | 0.747524 | 0.009171 | 0.738128 | 0.759692 |
+
+The table reports descriptive sample statistics on the [0, 1] score scale, with available-case aggregation for macro F1. It does not establish independent test populations, identical selected attributes or statistically significant differences. The lower macro F1 relative to weighted F1 motivates class-level analysis.
+
+### Training augmentation comparisons
+
+All available 25% and 50% observations come from Run 1. The ratios describe synthetic additions relative to original training rows, not percentages of the final training set. Stacking adds selected synthetic rows to training and evaluates against original held-out data. The WGAN-GP generator itself must receive appropriately isolated training data; these historical cache records alone cannot establish generator-training provenance, split membership, or the fitted PCA basis.
+
+| Aug. | Rows | Highest weighted F1 configuration | Weighted F1 | Highest accuracy configuration | Accuracy |
+| --- | ---: | --- | ---: | --- | ---: |
+| 0% | 405 | Run 2; RFE Features; LSTM; Default; 0% | 0.898812 | Run 2; RFE Features; LSTM; Default; 0% | 0.908844 |
+| 25% | 68 | Run 1; GA Features; LSTM; Default; 25% | 0.896412 | Run 1; RFE Features; LSTM; Default; 25% | 0.910113 |
+| 50% | 11 | Run 1; Full Features; Random Forest; Default; 50% | 0.876272 | Run 1; Full Features; XGBoost; Default; 50% | 0.885530 |
+
+At 25%, the following within-Run-1 comparisons match feature representation, classifier, hyperparameter mode, number of attributes and recorded test sample count. Positive values favor augmentation. Deltas are **percentage points** (pp), not relative percent changes.
+
+| Representation | Pairs | Mean Δ weighted F1 (pp) | Mean Δ accuracy (pp) | F1 improved | F1 declined | Equal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Full Features | 19 | +0.589 | +0.582 | 4 | 13 | 2 |
+| PCA Components | 11 | -0.552 | -0.707 | 3 | 7 | 1 |
+| GA Features | 13 | +4.238 | +4.475 | 7 | 5 | 1 |
+| RFE Features | 13 | -2.940 | -3.244 | 4 | 9 | 0 |
+| Extra Trees Features | 12 | -7.135 | -6.019 | 4 | 7 | 1 |
+| Total | 68 | -0.936 | -0.779 | 22 | 41 | 5 |
+
+| Ratio | Pairs | Mean Δ weighted F1 (pp) | Mean Δ accuracy (pp) | F1 improved | F1 declined | Equal |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 25% | 68 | -0.936 | -0.779 | 22 | 41 | 5 |
+| 50% | 11 | +0.771 | +0.863 | 4 | 6 | 1 |
+
+The positive mean for GA is strongly influenced by a single default Gradient Boosting observation with original weighted F1 near 0.000178; that baseline warrants investigation rather than attribution of the mean gain to augmentation. LSTM with GA improved from 0.890487 to 0.896412 (+0.5925 pp using stored precision); LSTM with RFE improved from 0.894754 to 0.896183 (+0.1429 pp). At 50% all 11 pairs use Full Features.
+
+A narrower comparison also requires exact recorded `features_list`, `hyperparameters`, `attack_types_combined`, and `cv_method` equality:
+
+| Ratio | Matching recorded fields | Mean Δ weighted F1 (pp) |
+| --- | ---: | ---: |
+| 25% | 44 | -1.416 |
+| 50% | 7 | -0.956 |
+
+Even this subset is metadata-limited, not proof of identical splits, seeds, estimator internals or synthetic provenance. The direction of the 50% mean depends on the matching rule; it is too early to recommend an augmentation ratio or claim an overall benefit. Use the [Data Augmentation Comparison dashboard](DASHBOARDS.md#data-augmentation-comparison) for the current audited pairing rules and conflict/unmatched-record review.
+
+### Observed computational cost
+
+The longest recorded elapsed time is 300,362 s (~83.43 h), for optimized Gradient Boosting with Full Features in original-only Run 1. Default Gradient Boosting with Full Features at 25% in Run 1 took 184,401 s (~51.22 h). These are historical `elapsed_time_s` values, not isolated fitting time or a forecast for pending experiments. Resource contention, hardware, preprocessing, estimator-specific work, and phase boundaries can vary across records.
 
 ## Hyperparameter Optimization Artifact
 
-The external hyperparameter-optimization artifact inspected for current optimized/default behavior was:
+The external hyperparameter-optimization artifact recorded in the earlier documentation snapshot was (historical context, not newly audited here):
 
 ```text
 Classifiers_Hyperparameters/Hyperparameter_Optimization_Results.csv
@@ -212,20 +329,39 @@ It contains 8 rows for GA-selected features (`n_features = 29`) and these optimi
 | Logistic Regression | 0.9997 | 0.9998 | 0.9997 | 0.9998 | 0.1169 | 0.1169 | 14.09 |
 | Nearest Centroid | 0.9997 | 0.9997 | 0.9997 | 0.9997 | 0.0722 | 0.0722 | 3.28 |
 
-These hyperparameter results are not used as headline multi-class stacking results because the requested major evaluation source is the Run 1 combined-files stacking cache.
+These historical search results are not included in the current multi-class classifier ranking.
+
+## LATAM DDoS IoT Dataset — Preparation Results
+
+The [LATAM DDoS IoT Dataset](https://ieee-dataport.org/documents/latam-ddos-iot-dataset) is being prepared for a separate evaluation. The available artifacts describe `balanced_dataset_ddos.csv` with 2,369,649 records, 15 predictors, and two labels (0 and 1). They are **preparatory artifacts**, not completed downstream Stacking experiments; their binary scores are not directly comparable to the 13-class CICDDoS2019 benchmark.
+
+| Preparation step | Recorded result | Status |
+| --- | --- | --- |
+| PCA | 8 components: explained variance 0.999812; held-out F1 0.996999. 15 components: held-out F1 0.996716. | Selector artifacts available |
+| RFE | 10 attributes; CV F1 0.998281; held-out F1 0.998222. | Selector artifact available |
+| Extra Trees | 10 of 15 attributes; CV F1 0.996374; held-out F1 0.996343. | Ranked selector artifact available |
+| Genetic Algorithm | Five search histories; latest recorded internal best F1 values range from 0.998767 to 0.998818. | Search histories, not completed downstream evaluations |
+| Hyperparameter optimization | 197/324 cached Random Forest configurations (60.80%); best 10-fold CV F1 0.998919. | Partial Random Forest search; other model completion not established |
+| WGAN-GP | 2,369,649 synthetic rows (100% of original row count); 60 epochs, batch size 256, 5 critic iterations, gradient penalty 10, latent dimension 100. | Generation reported complete; validation report accepted, with 0 invalid values and no rejected classes |
+| Final classifier evaluation | No Stacking grid result in the supplied LATAM artifacts. | Pending |
+
+The WGAN-GP result records 86,646 s of training and 794 s of generation. The reported quality checks do not prove downstream utility or that the generator had access only to a training partition. Source artifacts: dataset-local `Feature_Analysis/` selector CSVs and GA histories, `Hyperparameter_Optimization/Cache_HPO_v1/` (trial records and grid identity), and `Data_Augmentation/data_augmentation_results.csv` with the generated-sample quality/provenance JSON files.
 
 ## Current Code-Backed Interpretation
 
-- `stacking.py` supports both separate-file binary-style evaluation and combined-files multi-class evaluation. The Run 1 file used here is combined-files multi-class only.
-- `stacking.py` can evaluate `StackingClassifier`, but the authoritative Run 1 cache inspected here contains only individual classifier rows.
+- `stacking.py` supports both separate-file evaluation and combined-files multi-class evaluation. The five inspected CICDDoS2019 caches are combined-files multi-class only.
+- The optional `StackingClassifier` and AutoML are supported, but all 484 observations here have `classifier_type = Individual`. The module name is not evidence that a meta-classifier was evaluated.
 - `stacking.py` supports Full, PCA, RFE, GA, Extra Trees, and explicit feature sets. Feature modes are included only when enabled and backed by usable artifacts, except Full and explicit features.
-- `hyperparameters_enabled = False` means default estimator parameters from `config.yaml`/source defaults. `hyperparameters_enabled = True` means optimized parameters loaded from hyperparameter artifacts where matching rows exist.
-- `stacking.py` AutoML is Optuna-based model and stacking configuration search with bounded search spaces; it is not documented here as a full general-purpose AutoML platform.
-- Explainability and data augmentation are implemented, but the Run 1 source used for major results has `augmentation_ratio = 0.0` and no augmented-data headline result.
+- Default hyperparameters use applicable source/config defaults; optimized configurations use matched external search artifacts where available. Compare stored estimator settings, not labels alone.
+- The current Stacking augmentation mode adds selected synthetic rows to training, not to the held-out test set. The separate generator must be given an isolated training source to establish a training-only generation protocol. Historical result records alone do not establish that isolation.
+- The ordinary individual-classifier grid fits and evaluates a model on the held-out test data. The recorded `cv_method` does not imply that every classification row represents a fresh full cross-validation evaluation. Standalone feature selection, hyperparameter search and optional stacking/AutoML have separate validation procedures.
+- Hyperparameter/selector artifacts and historical test-set-based PCA component selection can affect selection bias. Confirm selector, generator and search provenance before making nested-validation or cross-dataset generalization claims.
 
 ## Reproducibility Notes
 
-- Major metrics in README.md and this file use the same Run 1 combined-files multi-class CSV and the same 6-decimal precision policy.
-- Feature-selection metrics use the actual CSV files under `Feature_Analysis/`.
-- No binary/single-class or one-vs-rest result is used as a major result.
-- No personal absolute filesystem path is required to reproduce the documented repository workflow; place result artifacts under the corresponding dataset output directories when rerunning experiments.
+- README.md and this file report the same dated primary-cache snapshot and distinguish highest weighted F1 from highest accuracy.
+- Use the five primary cache files under the dataset output directory, not backup copies or final/aggregate CSVs. The source identities and digests above identify the snapshot; no private absolute paths are necessary.
+- The Run 1 plan and December 14 log substantiate the current recovery/skip counts for Runs 1 and 2; obtain compatible per-run plans or a new recovery inspection before claiming exact completion for Runs 3–5.
+- Sort by stored weighted F1 descending, then accuracy descending; display six decimal places and preserve missing values. Do not impute unavailable macro or per-class F1.
+- The current and historical selector and HPO artifacts, and the LATAM preparation records, describe different scopes. Do not pool binary, single-file, one-vs-rest, selector, search, or preparatory scores into the multi-class benchmark.
+- Compare identical scientific settings and verify the actual training/test partitions, feature selections, synthetic generator inputs and software/hardware conditions before statistical inference. See the [Methodology Comparison dashboard](DASHBOARDS.md#methodology-comparison) for richer evidence-qualified analysis.

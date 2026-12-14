@@ -12,7 +12,7 @@ It integrates end-to-end dataset engineering, cross-dataset compatibility analys
 
 Designed for computationally demanding research, the framework incorporates adaptive parallel execution, CPU/GPU resource management, disk-backed data processing, memory-efficient training, persistent caching, checkpoint recovery, configurable experiments, statistical reporting across repeated runs, real-time progress monitoring, ETA estimation, and Telegram notifications.
 
-In a 13-class CICDDoS2019 benchmark involving approximately **48.7 million network-flow records** and 99 evaluated configurations, the leading documented individual-classifier configuration achieved an **89.4754% F1-score** and **90.7271% accuracy** using LSTM with RFE-selected features and default hyperparameters.
+In the 13-class CICDDoS2019 benchmark (approximately **48.7 million original network-flow records**), the December 14, 2026 snapshot contains **484 recorded individual-classifier evaluations across five partially completed runs**. The highest recorded weighted F1-score is **89.8812%** (LSTM + RFE, default hyperparameters, original data, Run 2). The highest recorded accuracy is **91.0113%** (LSTM + RFE, default hyperparameters, 25% training augmentation, Run 1). These are distinct evaluations, not a single combined score.
 
 Detailed experimental results: [RESULTS.md](RESULTS.md).
 
@@ -106,7 +106,7 @@ Configuration is centralized in `config.yaml`, with script defaults and CLI flag
 
 ## Architecture
 
-This diagram maps the paper's dataset-configurable methodology to the current code. Solid arrows follow the original-data experiment path; dashed arrows show optional tools, artifact handoffs, or software extensions. The separate dashed box contains implemented capabilities excluded from the paper's evaluated 99-configuration snapshot. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
+This diagram maps the paper's dataset-configurable methodology to the current code. Solid arrows follow the original-data experiment path; dashed arrows show optional tools, artifact handoffs, or software extensions. The separate dashed box contains capabilities excluded from the historical 99-configuration original-only snapshot. It is not a statement of coverage in the current result caches. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
 
 ### Methodology-to-Code Workflow
 
@@ -231,7 +231,7 @@ class node_dashboard_app,node_inventory,node_readers,node_research_views,node_ta
 
 The 10-fold CV in this diagram belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
 
-The paper's dashed block describes **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV, without making its own train/test split; pass it a pre-isolated training CSV to enforce that boundary. The optional `stacking.py` integration evaluates original-trained models on generated samples as an augmented **test** path, rather than adding generated rows to the original training partition. Neither path contributed to the 99 original-only configurations in [RESULTS.md](RESULTS.md). The same exclusion applies to stacking, AutoML, and SHAP; SVM and explicit features are other repository capabilities outside that snapshot.
+The dashed block describes **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV without making its own train/test split; pass a pre-isolated training CSV to enforce the generator's boundary. The current `stacking.py` augmentation integration adds selected synthetic rows to the original training partition and evaluates against the original held-out test data. The December 14 snapshot in [RESULTS.md](RESULTS.md) includes 405 original-only and 79 augmented-training observations, all from individual classifiers. Stacking meta-classifiers, AutoML and SVM have no result rows in this snapshot. The stored observations do not, by themselves, prove generator-training isolation or identical split membership.
 
 `dataset_descriptor.py` is an optional diagnostic tool, and `main.py` is a separate evaluator; neither is called by the `stacking.py` paper-trace path. The configured dataset paths are examples, not a CICDDoS2019 requirement. Reusing a trained model or feature mask on another dataset requires matching predictor and label semantics; configurable ingestion alone does not establish cross-dataset transfer.
 
@@ -1059,19 +1059,33 @@ Pruning is fail-closed: it preserves results, caches, backups, matrices, PCA, an
 
 ## Results
 
-Major results below use only the CICDDoS2019 `01-12` combined-files multi-class Run 1 stacking cache, with 13 labels: BENIGN, DrDoS_DNS, DrDoS_LDAP, DrDoS_MSSQL, DrDoS_NTP, DrDoS_NetBIOS, DrDoS_SNMP, DrDoS_SSDP, DrDoS_UDP, Syn, TFTP, UDP-lag, and WebDDoS.
+The current documented snapshot (December 14, 2026) uses five primary CICDDoS2019 `01-12` combined-files multi-class result caches, with 13 labels: BENIGN, DrDoS_DNS, DrDoS_LDAP, DrDoS_MSSQL, DrDoS_NTP, DrDoS_NetBIOS, DrDoS_SNMP, DrDoS_SSDP, DrDoS_UDP, Syn, TFTP, UDP-lag, and WebDDoS. All 484 recorded observations are individual-classifier evaluations; none are stacking meta-classifier or AutoML evaluations.
 
-| Rank | Feature Set | Classifier | Hyperparameters | F1-Score | Accuracy | Precision | Recall | FPR | FNR | Features | Runtime (s) |
-| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | RFE Features | LSTM | Default | 0.894754 | 0.907271 | 0.909585 | 0.907271 | 0.007285 | 0.092729 | 10 | 9,909 |
-| 2 | GA Features | LSTM | Default | 0.890487 | 0.899561 | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 20 | 584 |
-| 3 | Extra Trees Features | LSTM | Default | 0.882844 | 0.891874 | 0.895705 | 0.891874 | 0.008303 | 0.108126 | 20 | 14,407 |
-| 4 | Full Features | Random Forest | Default | 0.876252 | 0.881026 | 0.876501 | 0.881026 | 0.009991 | 0.118974 | 70 | 8,879 |
-| 5 | Full Features | Random Forest | Optimized | 0.875035 | 0.888302 | 0.888312 | 0.888302 | 0.009790 | 0.111698 | 70 | 2,890 |
+| Criterion | Run | Feature Set | Classifier | Hyperparameters | Augmentation | Weighted F1 | Accuracy | Macro F1 |
+| --- | ---: | --- | --- | --- | ---: | ---: | ---: | ---: |
+| Highest weighted F1 | 2 | RFE Features | LSTM | Default | 0% | 0.898812 | 0.908844 | — |
+| Highest accuracy | 1 | RFE Features | LSTM | Default | 25% | 0.896183 | 0.910113 | 0.748012 |
+| Highest recorded macro F1 | 4 | GA Features | LSTM | Default | 0% | 0.891091 | 0.901061 | 0.786277 |
+| Highest optimized weighted F1 | 3 | Full Features | Random Forest | Optimized | 0% | 0.876161 | 0.889397 | 0.741196 |
 
-Best F1-Score and best Accuracy are the same Run 1 configuration: **LSTM with RFE Features and Default Hyperparameters**. The strongest optimized-hyperparameter row is **Random Forest with Full Features**, with **0.875035 F1-Score** and **0.888302 Accuracy**.
+The two headline metrics belong to different configurations: Run 2 with original data has the highest recorded weighted F1; Run 1 with 25% training augmentation has the highest recorded accuracy. Missing macro F1 is shown as a dash.
 
-See [RESULTS.md](RESULTS.md) for feature-selection artifacts, detailed top-results tables, and reproducibility context.
+| Run | Original only | 25% | 50% | Recorded | Eligible* | Pending* | Coverage* |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 99 | 68 | 11 | 178 | 495 | 317 | 35.96% |
+| 2 | 95 | 0 | 0 | 95 | 495 | 400 | 19.19% |
+| 3 | 99 | 0 | 0 | 99 | 495 | 396 | 20.00% |
+| 4 | 99 | 0 | 0 | 99 | 495 | 396 | 20.00% |
+| 5 | 13 | 0 | 0 | 13 | 495 | 482 | 2.63% |
+| Total | 405 | 68 | 11 | 484 | 2475 | 1991 | 19.56% |
+
+\* The December 14 recovery log confirms 273 recovered and 717 pending of 990 eligible in Runs 1 and 2 (27.58%). The denominator of 495 per run for Runs 3–5 is a projection using the same reference plan and exclusions; their own recovery plans were not reconciled. None of the five runs has completed the entire experimental grid. No 75% or 100% augmented results are recorded.
+
+For the original-only default LSTM + RFE configuration, five available observations yield mean weighted F1 0.896013 and mean accuracy 0.907816. These are descriptive statistics, not independent-test inference. Training augmentation has mixed results: the first run contains 68 observations at 25% and 11 at 50%; no general performance improvement is established.
+
+Preparation of the [LATAM DDoS IoT Dataset](https://ieee-dataport.org/documents/latam-ddos-iot-dataset) is underway. Feature-selection, partial hyperparameter-search and synthetic-generation artifacts are available, but downstream classifier-grid results have not yet been recorded for LATAM in this snapshot.
+
+See [RESULTS.md](RESULTS.md) for the source cache identities, full ranked tables, coverage, augmentation comparisons, repeated-run statistics, historical selector artifacts, LATAM preparation results, and reproducibility limitations.
 
 ## How to Cite?
 
