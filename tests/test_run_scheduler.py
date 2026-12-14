@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -16,7 +17,37 @@ import numpy as np
 import psutil
 
 from utils.stacking import run_scheduler as scheduler
-from utils.stacking.run_scheduler import RunBudget, RunTask, execute_runs, report_commit, report_phase
+from utils.stacking.run_budget import AdmissionError
+from utils.stacking.run_demand import FitDemand
+from utils.stacking.run_scheduler import RunBudget, RunTask, execute_runs, report_commit, report_phase, request_phase
+
+_GROUP = ('Full Features', False, 0.5)
+_LIGHT = (*_GROUP, 'Decision Tree')
+_HEAVY = (*_GROUP, 'Random Forest')
+
+
+def _demand(memory: int, scratch: int = 0) -> FitDemand:
+    return FitDemand(memory, scratch, 0, 0, {}, memory, scratch, memory, scratch)
+
+
+def _phase_fit(task: RunTask) -> None:
+    """Reach the larger allocation while the other worker still owns its grant."""
+    directory, barrier, release, recovered = task.payload
+    if not recovered and task.phases:
+        raise AssertionError('the owner sent the phase table over IPC')
+    request_phase(_GROUP)
+    if not recovered:
+        request_phase(_LIGHT, train_rows=144, test_rows=24, dtype='float32')
+        (directory / f'light-{task.run_id}').touch(exist_ok=False)
+        report_commit('light')
+        barrier.wait(timeout=10)
+    if task.run_id == 6:
+        if not release.wait(timeout=10):
+            raise RuntimeError('coordinator never saw the pressure conflict')
+        return
+    request_phase(_HEAVY, train_rows=144, test_rows=24, dtype='float32')
+    (directory / 'heavy').touch(exist_ok=False)
+    report_commit('heavy')
 
 
 def _fit(task: RunTask) -> None:
@@ -26,6 +57,8 @@ def _fit(task: RunTask) -> None:
     directory, barrier, release = task.payload
     source = np.load(directory / 'data.npy', mmap_mode='r')
     report_phase('opened')
+    request_phase(_GROUP)
+    request_phase(_LIGHT)
 
     class SynchronizedTree(DecisionTreeClassifier):
         def fit(self, X, y, sample_weight=None, check_input=True):
@@ -41,6 +74,11 @@ def _fit(task: RunTask) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     report_commit(f'tree-{task.run_id}')
+
+
+def _infeasible(task: RunTask) -> None:
+    request_phase(_HEAVY)
+    report_commit('unsafe')
 
 
 def _record(task: RunTask) -> None:
@@ -93,7 +131,7 @@ class SchedulerTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.directory = Path(temporary.name)
         self.events: list[dict] = []
-        self.tasks = [RunTask(i, None, 40, 10) for i in (2, 1)]
+        self.tasks = [RunTask(i, None, 40, 10, resident_bytes=20) for i in (2, 1)]
 
     def schedule(self, tasks, evaluate=_record, **options) -> None:
         execute_runs(
@@ -151,7 +189,8 @@ class SchedulerTests(unittest.TestCase):
         context = mp.get_context('spawn')
         release = context.Event()
         payload = (self.directory, context.Barrier(2), release)
-        tasks = [RunTask(i, payload, 40, 10) for i in (10, 6, 2)]
+        phases = {_GROUP: _demand(40, 10), _LIGHT: _demand(40, 10)}
+        tasks = [RunTask(i, payload, 40, 10, phases=phases) for i in (10, 6, 2)]
         data = np.random.default_rng(42).integers(0, 4, size=(2000, 9))
         data[:, -1] = data[:, 0] ^ data[:, 1]
         np.save(self.directory / 'data.npy', data)
@@ -174,6 +213,7 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.runs('committed'), [6, 2])
         self.assertEqual(self.runs('cached'), [10])
         self.assertIn(10, self.runs('waiting'))
+        self.assertCountEqual(self.runs('phase_granted'), [2, 2, 6, 6])
         self.assertCountEqual(self.runs('opened'), [2, 6])
         self.assertCountEqual(self.runs('fit'), [2, 6])
         self.assertEqual({e['execution_id'] for e in self.events}, {'bounded'})
@@ -247,3 +287,130 @@ class SchedulerTests(unittest.TestCase):
                 owner.kill()
                 owner.join(2)
             owner.close()
+
+    def test_sparse_inline_fallback_avoids_interpreter_overhead(self) -> None:
+        tasks = [RunTask(i, None, 50) for i in (6, 2)]
+        with patch.object(mp, 'get_context', side_effect=AssertionError('unexpected IPC')):
+            self.schedule(tasks, budget=RunBudget(55, 20, 2, interpreter_bytes=10))
+        self.assertEqual(self.runs('fallback'), [2])
+        self.assertEqual(self.runs('committed'), [2, 6])
+        self.assertEqual(self.runs('completed'), [2, 6])
+        self.assertTrue(all(e['inline'] for e in self.events if e['state'] == 'reserved'))
+
+    @unittest.skipUnless(sys.platform in ('linux', 'darwin'), 'requires POSIX run workers')
+    def test_suspended_phase_drains_peers_and_replans_from_durable_commits(self) -> None:
+        context = mp.get_context('spawn')
+        release = context.Event()
+        payload = (self.directory, context.Barrier(2), release, False)
+        phases = {_GROUP: _demand(30), _LIGHT: _demand(40), _HEAVY: _demand(120)}
+        tasks = [RunTask(i, payload, 30, phases=phases) for i in (6, 2)]
+        observed = []
+
+        def refine(task, key, train, test, dtype):
+            observed.append((task.run_id, key, train, test, dtype))
+            return _demand(85 if key == _HEAVY else 40)
+
+        def observe(event):
+            self.events.append(event)
+            if event['state'] == 'phase_denied':
+                self.assertEqual(event['resources']['required_memory_bytes'], 125)
+                self.assertFalse((self.directory / 'heavy').exists())
+                release.set()
+
+        def refresh(task):
+            if (self.directory / f'light-{task.run_id}').exists():
+                self.assertIn(6, self.runs('completed'))
+                return replace(task, payload=(*payload[:3], True))
+            return task
+
+        self.schedule(tasks, _phase_fit, refresh=refresh, refine=refine, on_event=observe)
+        self.assertEqual(self.runs('phase_denied'), [2])
+        self.assertEqual(self.runs('deferred'), [2])
+        self.assertEqual(self.runs('reserved'), [2, 6, 2])
+        self.assertEqual(self.runs('completed'), [6, 2])
+        self.assertEqual([e['identity'] for e in self.events if e['state'] == 'committed'], ['light', 'light', 'heavy'])
+        self.assertEqual(observed.count((2, _HEAVY, 144, 24, 'float32')), 2)
+        self.assertTrue((self.directory / 'heavy').exists())
+        self.assertFalse(any(p.name.startswith('Stacking-Run-') for p in mp.active_children()))
+
+    def test_pressure_rechecked_before_grant_and_never_swallowed(self) -> None:
+        phases = {_GROUP: _demand(10), _LIGHT: _demand(25, 8)}
+        task = RunTask(6, None, 10, phases=phases)
+
+        def fit(task):
+            request_phase(_GROUP)
+            report_commit('prior')
+            try:
+                request_phase(_LIGHT)
+            except Exception:
+                report_commit('caught')
+            report_commit('unsafe')
+
+        for fresh, reason in [(RunBudget(24, 20, 2), 'memory'), (RunBudget(100, 7, 2), 'scratch')]:
+            with self.subTest(reason=reason):
+                self.events.clear()
+                with patch.object(scheduler, '_budget', side_effect=[RunBudget(100, 20, 2)] * 2 + [fresh]):
+                    with self.assertRaisesRegex(AdmissionError, f'{reason} capacity.*bytes.*GiB'):
+                        self.schedule([task], fit, budget=None)
+                self.assertEqual(self.runs('phase_granted'), [6])
+                self.assertEqual(self.runs('phase_denied'), [6])
+                self.assertEqual(self.runs('failed'), [6])
+                self.assertFalse(self.runs('completed'))
+                self.assertEqual([e['identity'] for e in self.events if e['state'] == 'committed'], ['prior'])
+
+    def test_fresh_headroom_can_grow_but_stale_credit_cannot_authorize(self) -> None:
+        demand = replace(_demand(80), details={'live_fit_bytes': 30})
+        task = RunTask(2, None, 10, phases={_LIGHT: demand})
+
+        def fit(task):
+            request_phase(_LIGHT)
+            report_commit('fit')
+
+        for final, allowed in [(80, True), (79, False)]:
+            with self.subTest(final=final):
+                self.events.clear()
+                with (
+                    patch.object(scheduler, '_budget', side_effect=[RunBudget(n, 10, 1) for n in (10, final)]),
+                    patch.object(scheduler, 'observed_private', side_effect=[100, 130, 0]),
+                ):
+                    if allowed:
+                        self.schedule([task], fit, budget=None)
+                        self.assertEqual(self.runs('completed'), [2])
+                    else:
+                        with self.assertRaisesRegex(AdmissionError, 'requires 80 bytes'):
+                            self.schedule([task], fit, budget=None)
+                        self.assertFalse(self.runs('committed'))
+
+    def test_platform_restriction_does_not_affect_single_selection(self) -> None:
+        with patch.object(sys, 'platform', 'win32'):
+            with self.assertRaisesRegex(RuntimeError, 'require Linux or macOS'):
+                self.schedule(self.tasks)
+            self.schedule(self.tasks[:1])
+        self.assertEqual(self.runs('completed'), [2])
+
+    @unittest.skipUnless(sys.platform in ('linux', 'darwin'), 'requires POSIX run workers')
+    def test_no_progress_retry_is_bounded_and_never_marks_completion(self) -> None:
+        tasks = [RunTask(i, None, 30, phases={_HEAVY: _demand(101)}) for i in (6, 2)]
+        with self.assertRaisesRegex(AdmissionError, 'Run 2.*101 bytes'):
+            self.schedule(tasks, _infeasible)
+        self.assertEqual(self.runs('reserved'), [2, 6, 2])
+        self.assertCountEqual(self.runs('deferred'), [2, 6])
+        self.assertEqual(self.runs('failed'), [2])
+        self.assertEqual(self.runs('cancelled'), [6])
+        self.assertFalse(self.runs('completed') or self.runs('committed'))
+
+    def test_inline_probe_error_escapes_classifier_exception_handler(self) -> None:
+        task = RunTask(2, None, 10, phases={_HEAVY: _demand(30)})
+
+        def classifier(task):
+            try:
+                request_phase(_HEAVY)
+            except Exception:
+                report_commit('swallowed')
+
+        probes = [RunBudget(100, 20, 2), AdmissionError('invalid cgroup usage')]
+        with patch.object(scheduler, '_budget', side_effect=probes):
+            with self.assertRaisesRegex(AdmissionError, 'invalid cgroup usage'):
+                self.schedule([task], classifier, budget=None)
+        self.assertEqual(self.runs('failed'), [2])
+        self.assertFalse(self.runs('committed') or self.runs('completed'))
