@@ -46,7 +46,7 @@ ALLOCATION_GUARDS = {
         15,
     ),
     'utils/stacking/feature_artifact_loading.py': (
-        '39488634fc2285bf38d749d2d354d07be379f0cc93ad0fc111a16768d5433998',
+        '1ccd76a0b0dc04f78ce315ea8702cf8459f7eaf38e2271ab0b5e939611b7d66d',
         6,
     ),
     'utils/stacking/feature_sets.py': ('8c3686303b28b828be9f351f6feaf5e1ffd1a08e79b6cb5a4fd731ed387481a7', 1),

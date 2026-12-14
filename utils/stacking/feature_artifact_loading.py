@@ -7,6 +7,7 @@ mutable process state, and tests retain their existing semantics.
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from collections.abc import Callable
+from utils.stacking.run_artifacts import read_artifact
 from typing import Any, Protocol
 
 from utils.feature_payloads import decode_feature_payload
@@ -303,8 +304,8 @@ def extract_genetic_algorithm_features(
 
         try:  # Try to load the GA results
             low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
-            df = _runtime.pd.read_csv(
-                ga_results_path, low_memory=low_memory
+            df = read_artifact(
+                _runtime.pd.read_csv, ga_results_path, low_memory=low_memory
             )  # Load the full GA results schema to support robust fallback selection
             df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
@@ -519,7 +520,9 @@ def extract_principal_component_analysis_features(
 
         try:  # Try to load the PCA results
             low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
-            df = _runtime.pd.read_csv(pca_results_path, low_memory=low_memory)  # Load the PCA results file
+            df = read_artifact(
+                _runtime.pd.read_csv, pca_results_path, low_memory=low_memory
+            )  # Load the PCA results file
             df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
             print(
                 f"{_runtime.BackgroundColors.GREEN}[INFO] PCA analysis results loaded from:"
@@ -662,8 +665,8 @@ def extract_recursive_feature_elimination_features(
 
         try:  # Try to load the RFE runs results
             low_memory = config.get("execution", {}).get("low_memory", False)  # Read low memory flag from config
-            df = _runtime.pd.read_csv(
-                rfe_runs_path, low_memory=low_memory
+            df = read_artifact(
+                _runtime.pd.read_csv, rfe_runs_path, low_memory=low_memory
             )  # Load full RFE schema so selected-row timing can be preserved when present.
             df.columns = df.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
@@ -783,8 +786,8 @@ def extract_extra_trees_features(
             )  # Raise explicit missing-artifact error
 
         low_memory = config.get("execution", {}).get("low_memory", False)  # Read low-memory CSV mode
-        df = _runtime.pd.read_csv(
-            extra_trees_results_path, low_memory=low_memory
+        df = read_artifact(
+            _runtime.pd.read_csv, extra_trees_results_path, low_memory=low_memory
         )  # Load the ranked Extra Trees result file
         df.columns = df.columns.str.strip()  # Normalize result column names
 
