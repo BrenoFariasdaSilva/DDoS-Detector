@@ -683,10 +683,30 @@ Look for `phase_granted`, `fit`, `committed` and finally `finalized`.
 | Resource | How to read the decision |
 | --- | --- |
 | RAM | Bytes are exact accounting units. Divide by 1,073,741,824 for GiB. Host headroom is available memory less the watcher reserve on total RAM. Each visible finite Linux cgroup v2 high or max limit also bounds headroom at its threshold less current use. Swap and reclaimable cache provide no extra credit. |
-| Shared inputs | `shared_bytes` measures files already on disk. Preparation reserves a shared working set once, including full-width source access even for reduced features. The fit accounts for the arrays it still owns. |
-| Private work | The scheduler checks fresh headroom against current and proposed peaks, including spawned runtimes. It credits only bounded consumption observed around the probe. Linux uses anonymous proportional and private dirty pages, macOS uses USS. Missing or restricted observations earn zero credit. Avoid summing shared RSS. |
-| Storage | Future scratch and atomic output writes share one allowance on the same device. The planner keeps 10% of available space free and credits only attributable allocated split and ratio blocks. Verify external quotas and free inodes separately. |
+| Shared inputs | `shared_bytes` measures files on disk. Preparation reserves the full original working set once, even for reduced features. Different lanes can touch disjoint candidate pages, so their candidate allowances add up. A fit retains its own arrays. |
+| Private work | Fresh headroom must cover active and proposed peaks. Only observed startup memory can offset a spawned runtime. Missing observations, later growth and inline execution earn no credit. |
+| Storage | Same-device scratch and output share a budget. The planner reserves 10% of available space, deducts attributable live split and ratio blocks from future writes, and checks available inodes including missing directories. |
 | CPU and accelerator | Affinity, visible CPU quotas and nested jobs constrain overlap. Accelerators, Gradient Boosting and ensembles retain exclusive fit locks. Unknown device capacity cannot authorize a device fit. |
+
+After an initial pair refusal, `staggered` means one evaluator can start safely.
+The coordinator rechecks the queue on phase changes, durable commits, worker exit and
+at two-second intervals. A fit can free enough capacity for another preparation. A
+worker limit or insufficient room for a spawned runtime can still require inline work.
+Elapsed-time ordering ranks pending classifiers within each feature, hyperparameter
+and ratio group. Groups retain first-seen order for preparation reuse, with the ensemble
+last inside its group. The fastest estimate across groups need not be first.
+
+With one evaluation job, multiclass Gradient Boosting can still use up to four
+class workers. KNN can request native threads, and neural models can start loaders.
+These claims estimate potential CPU use. Check `quota_cpus`, `required_cpus` and
+`oversubscribed` for isolated work. The scheduler preserves estimator settings.
+An ensemble claims the available CPU pool during fitting.
+
+Linux checks advertised user and group quotas including soft limits. An unverifiable
+advertised quota, including a project quota, blocks new writes. With `statvfs_only`,
+verify site limits separately. Unplanned files and changing quotas can still cause
+write failures. The forest archive bound assumes uncompressed binary trees and
+atomic publication. Small compressed archives cannot predict worst-case disk usage.
 
 When two reservations conflict, look for `waiting` or `fallback`. If a later grant is denied,
 the lane releases its locks, active siblings drain and the owner rechecks durable results before
@@ -754,9 +774,10 @@ At preparation and fit decisions, inspect these `resources` fields in `[RUN]` JS
   and creation time. It excludes other descendants. An incomplete PSS sum is unavailable.
 - `evidence` describes the headroom probe. Compare `available_memory_bytes` with
   `required_memory_bytes`, including modeled private commitments still unconsumed and
-  a shared resident allowance. Linux's legacy `observed_private_bytes` probe takes the
-  smaller of proportional anonymous and private dirty bytes. That is a bound, without
-  establishing their exact intersection or the ownership of every allocation.
+  a resident allowance. Linux bounds private dirty anonymous bytes from below
+  with `max(0, Anonymous + Private_Dirty - Rss)` from a single rollup. macOS uses USS.
+  The smaller of the two readings bracketing admission is capped by the first verified
+  reading and the runtime allowance. Neither reading identifies live estimator arrays.
   `credited_private_bytes` records the amount actually applied. Progress samples never grant capacity.
 - With the watcher enabled, `memory_samples.jsonl` retains target and legacy child fields.
   `target_memory` details the target. When tree capture is on, `tree_memory` also includes
