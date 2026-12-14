@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, redirect_stdout
 import copy
+import csv
 import io
 import json
 from pathlib import Path
@@ -77,6 +78,7 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
 
     original_counts = (92, 95, 99, 99, 13)
     quarter_count = 61
+    eligible_only = False
 
     def setUp(self):
 
@@ -139,14 +141,16 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
         self.synthetic = synthetic
         features = [["a"], 1, ["b"], ["a", "b"]]
         self.metadata = stacking.build_feature_process_metadata(["a", "b", "c"], *features)
-        with mock.patch('sys.argv', ['stacking.py', '--skip-combination', OWNER_EXCLUSIONS]):
+        exclusions = OWNER_EXCLUSIONS.removeprefix('0||') if self.eligible_only else OWNER_EXCLUSIONS
+        with mock.patch('sys.argv', ['stacking.py', '--skip-combination', exclusions]):
             owner_config = stacking.merge_configs(stacking.get_default_config(), {}, stacking.parse_cli_args())
         owner_rules = owner_config['stacking']['compiled_skip_combinations']
         self.plans = []
         for run, original_count in enumerate(self.original_counts, 1):
             config = stacking.build_experiment_run_config(self.config, run)
             models = stacking.get_models(config)
-            optimized = {name: models[name] for name in list(models)[2:10]}
+            subset = ["Random Forest", *list(models)[2:9]] if self.eligible_only else list(models)[2:10]
+            optimized = {name: models[name] for name in subset}
             self.assertEqual(len(models), 14)
             self.assertNotIn("SVM", optimized)
             hp: list[tuple[bool, dict, dict]] = [(False, models, {}), (True, optimized, {})]
@@ -164,6 +168,7 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
                 if ratio is not None:
                     if count > 61:
                         group.extend(item for item in plan if item[2] == ratio and item[1])
+                if ratio is not None or self.eligible_only:
                     group, _ = stacking.apply_skip_combination_rules(group, owner_rules, 'CLI')
                 group = group[:count]
                 self.assertEqual(len(group), count)
@@ -325,6 +330,58 @@ class SelectedRunDiagnosticTests(_ProductionShapedInventory):
             self.assertEqual(report['totals']['unresolved'], 0)
             self.assertEqual(report['totals']['incompatible_tasks'], 0)
             self.assertEqual(report['totals']['pending'], 681 if expression == OWNER_EXCLUSIONS else 695)
+        self.assertEqual(before, self.snapshot())
+
+
+class AdmissionDiagnosticTests(_ProductionShapedInventory):
+    """Exercise an eight-model HPO roster with exactly 55 excluded experiments."""
+
+    original_counts = (99, 95, 99, 99, 13)
+    quarter_count = 68
+    eligible_only = True
+
+    def test_eligible_snapshots_and_forecast(self):
+        """Keep unresolved evidence separate and projections out of scientific rows."""
+        before = self.snapshot()
+        for augmented_only in (False, True):
+            expression = OWNER_EXCLUSIONS if augmented_only else OWNER_EXCLUSIONS.removeprefix('0||')
+            args = [
+                'stacking.py',
+                '--skip-combination',
+                expression,
+                '--experiment-run-workers',
+                '1=1,2=1',
+                '--test-augmentation',
+                '--disable-model-recovery',
+            ]
+            with mock.patch('sys.argv', args):
+                config = stacking.merge_configs(
+                    stacking.get_default_config(), copy.deepcopy(self.config), stacking.parse_cli_args()
+                )
+            with (
+                self.forbidden_operations(),
+                mock.patch('multiprocessing.process.BaseProcess.start', side_effect=AssertionError('spawn')),
+            ):
+                report = cache_recovery.run(config, stacking, emit=False)
+                resources = report["resources"]
+                self.assertEqual(resources["selected_run_ids"], [1, 2])
+                self.assertEqual([r["pending"] for r in report["runs"]], [317, 396] if augmented_only else [317, 400])
+                self.assertEqual([r["recovered"] for r in report["runs"]], [79, 0] if augmented_only else [178, 95])
+                for item, estimate in zip(report["runs"], resources["runs"], strict=True):
+                    self.assertEqual(item["canonical"], 550)
+                    self.assertEqual(item["skipped"], 154 if augmented_only else 55)
+                    self.assertEqual(item["eligible"], 396 if augmented_only else 495)
+                    self.assertGreater(estimate["minimum_modeled_memory_bytes"], 0)
+                    self.assertEqual(len(estimate["representatives"]), 3)
+                    self.assertIn("phase_bytes", estimate["representatives"][0]["details"])
+                self.assertEqual(any(not row["augmentation_ratio"] for row in report["details"]), not augmented_only)
+                stream = io.StringIO()
+                with redirect_stdout(stream):
+                    cache_recovery.render(report, "csv")
+                rows = list(csv.DictReader(io.StringIO(stream.getvalue())))
+                self.assertEqual(len(rows), len(report["details"]))
+                self.assertEqual([row["status"] for row in rows], [row["status"] for row in report["details"]])
+                self.assertTrue(all(row["resource_schema"] == "1" for row in rows))
         self.assertEqual(before, self.snapshot())
 
 
