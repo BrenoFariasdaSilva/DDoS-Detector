@@ -231,6 +231,8 @@ def maybe_supervise(
         return
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--config')
+    if script_name == 'stacking':
+        parser.add_argument('--process-name')
     add_oom_recovery_arguments(parser)
     cli, _ = parser.parse_known_args(sys.argv[1:])
 
@@ -330,16 +332,19 @@ def maybe_supervise(
         launch_allowed = stacking_launch_allowed
     from utils.oom_notifications import build_oom_notification_callback
 
-    raise SystemExit(
-        supervise(
-            context['argv'],
-            context['cwd'],
-            policy,
-            launch_allowed=launch_allowed,
-            script_name=script_name,
-            notification_callback=build_oom_notification_callback(config, script_name),
+    from utils.stacking.process_titles import supervisor_title
+
+    with supervisor_title(script_name, 'OOM Supervisor', config, getattr(cli, 'process_name', None)):
+        raise SystemExit(
+            supervise(
+                context['argv'],
+                context['cwd'],
+                policy,
+                launch_allowed=launch_allowed,
+                script_name=script_name,
+                notification_callback=build_oom_notification_callback(config, script_name),
+            )
         )
-    )
 
 
 def _terminate_child_group(child: subprocess.Popen) -> None:

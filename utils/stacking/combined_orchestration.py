@@ -11,6 +11,8 @@ from typing import Any
 
 from utils.stacking.runtime_recovery import log_pipeline_failure
 from utils.stacking.run_artifacts import combined_inputs
+from contextlib import ExitStack
+from utils.stacking.run_context import grid_scope
 from utils.stacking.run_selection import apply_selection, selected_run_ids
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
@@ -48,12 +50,14 @@ def process_combined_files_evaluation(
     :return: None
     """
 
+    contexts = ExitStack()
     combined_files_df = _owned_combined_files_df.pop()
 
     try:
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
 
+        contexts.enter_context(grid_scope(config, _planning is not None, dataset_name, "combined_files"))
         if "experiment_run" not in config.get("stacking", {}) and (ids := selected_run_ids(config)):
             apply_selection(dict(config))
             if any(config["evaluation"].get("feature_set_workers", {}).values()):
@@ -279,7 +283,7 @@ def process_combined_files_evaluation(
         )  # Print closing separator
         _runtime.send_telegram_message(
             _runtime.TELEGRAM_BOT,
-            f"Starting combined files evaluation | Dataset: {dataset_name} | Attack types: {len(attack_types_list)}",
+            f"Planning combined files evaluation | Dataset: {dataset_name} | Attack types: {len(attack_types_list)}",
         )  # Send only the combined-files stage transition after the startup configuration
 
         if config.get("stacking", {}).get(
@@ -763,6 +767,8 @@ def process_combined_files_evaluation(
             "Combined files evaluation failure", e, {"dataset": dataset_name, "execution_mode": "combined_files"}
         )  # Notify before re-raising combined-files evaluation failure
         raise
+    finally:
+        contexts.close()
 
 
 def orchestrate_all_combinations(input_path, dataset_name=None, config=None, *, _runtime):

@@ -26,6 +26,8 @@ from threadpoolctl import threadpool_limits
 
 from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom
 from utils.oom_supervisor import is_memory_exhaustion
+from utils.stacking.process_titles import base_title, process_title, thread_target
+from utils.stacking.run_context import RunContext, current, scope
 from utils.stacking.run_budget import (
     RunBudget as RunBudget,
     RunTask as RunTask,
@@ -59,6 +61,21 @@ def request_phase(
         raise _Deferred
 
 
+Notice = tuple[RunContext, list[str], str | None, str | None]
+Delivery = Callable[[Notice], bool]
+_DELIVER: ContextVar[Delivery | None] = ContextVar('run_delivery', default=None)
+
+
+def forward_notification(messages, event_id=None, stream_id=None) -> bool:
+    """Transfer text and immutable scope only. The parent owns credentials and acceptance."""
+    deliver = _DELIVER.get()
+    context = current()
+    if deliver is None or context is None:
+        return False
+    lines = [messages] if isinstance(messages, str) else list(messages)
+    return deliver((context, lines, event_id, stream_id))
+
+
 EventSink = Callable[[dict], None]
 _EVALUATION_EVENT: ContextVar[Callable[[str, str], None] | None] = ContextVar('run_event', default=None)
 
@@ -67,6 +84,11 @@ def emit(execution_id: str, run_id: int, state: str, *, on_event: EventSink | No
     """Deliver one ordered lifecycle record from the sole output owner."""
     event = dict(execution_id=execution_id, run_id=run_id, state=state, pid=os.getpid())
     event.update(details)
+    event.setdefault('scope', 'experiment' if event.get('identity') else 'run' if run_id else 'shared')
+    event.setdefault('role', 'Coordinator')
+    event.setdefault('phase', state)
+    event.setdefault('attempt', 1)
+    event['event_schema'] = 2
     if on_event is None:
         write_event(event)
     else:
@@ -90,7 +112,8 @@ def report_phase(state: str) -> None:
     """Report progress from an inline or spawned evaluator."""
     send = _EVALUATION_EVENT.get()
     if send is not None:
-        send(state, '')
+        value = current()
+        send(state, value.identity if value else '')
 
 
 def _check_payload(value: Any) -> None:
@@ -147,7 +170,7 @@ def _interpreter_bytes() -> int:
         return process.memory_info().rss
 
 
-def _watch_parent(parent: int) -> None:
+def _watch_parent(parent: int, run_id: int) -> None:
     """Stay in the enrolled process group and fail closed if its leader is lost."""
     if sys.platform == 'linux':
         libc = ctypes.CDLL(None, use_errno=True)
@@ -163,28 +186,62 @@ def _watch_parent(parent: int) -> None:
             wait([owner.sentinel])
             os._exit(1)
 
-        threading.Thread(target=watch, daemon=True).start()
+        threading.Thread(target=thread_target(watch, 'Watcher', run_id), daemon=True).start()
     if os.getppid() != parent:
         raise RuntimeError('run coordinator exited during startup')
 
 
 def _evaluate(
-    task: RunTask, evaluate: Callable[[RunTask], None], report: Callable[[str, str], None], grant: Grant
+    task: RunTask,
+    evaluate: Callable[[RunTask], None],
+    report: Callable[[str, str], None],
+    grant: Grant,
+    context: RunContext,
+    title: str | None,
+    delivery: Delivery | None,
 ) -> None:
+    from utils.stacking.run_sinks import contextual_streams
+
+    delivery_token = _DELIVER.set(delivery)
     token = _EVALUATION_EVENT.set(report)
     grant_token = _GRANT.set(grant)
     try:
-        report('active', '')
-        evaluate(task)
+        with scope(context), process_title(title, context.role, task.run_id), contextual_streams():
+            report('active', '')
+            evaluate(task)
     finally:
+        _DELIVER.reset(delivery_token)
         _GRANT.reset(grant_token)
         _EVALUATION_EVENT.reset(token)
 
 
-def _worker(task: RunTask, evaluate: Callable[[RunTask], None], channel: Connection, parent: int) -> None:
+def _worker(
+    task: RunTask,
+    evaluate: Callable[[RunTask], None],
+    channel: Connection,
+    parent: int,
+    context: RunContext,
+    title: str | None,
+    notifications: bool,
+) -> None:
     """Execute one admitted run and send compact events without a queue feeder."""
+    # Heartbeat threads and the main fit thread share one ordered duplex pipe.
+    lock = threading.Lock()
+
+    def send(state: str, detail: str) -> None:
+        with lock:
+            channel.send((state, detail))
+
+    def forward(notice: Notice) -> bool:
+        with lock:
+            channel.send(('notification', notice))
+            return channel.recv() is True
 
     def grant(request: Request) -> bool:
+        with lock:
+            return exchange(request)
+
+    def exchange(request: Request) -> bool:
         channel.send(('grant', (request, None)))
         answer = channel.recv()
         if isinstance(answer, str):
@@ -195,15 +252,15 @@ def _worker(task: RunTask, evaluate: Callable[[RunTask], None], channel: Connect
 
     with channel:
         try:
-            _watch_parent(parent)
+            _watch_parent(parent, task.run_id)
             # Estimator and extraction jobs retain their own explicit settings.
             with threadpool_limits(limits=1):
-                _evaluate(task, evaluate, lambda state, identity: channel.send((state, identity)), grant)
-            channel.send(('returned', ''))
+                _evaluate(task, evaluate, send, grant, context, title, forward if notifications else None)
+            send('returned', '')
         except _Deferred:
-            channel.send(('deferred', ''))
+            send('deferred', '')
         except BaseException as exc:
-            channel.send(('oom' if is_memory_exhaustion(exc) else 'error', f'{type(exc).__name__}: {exc}'[:512]))
+            send('oom' if is_memory_exhaustion(exc) else 'error', f'{type(exc).__name__}: {exc}'[:512])
             raise SystemExit(1) from exc
 
 
@@ -220,6 +277,7 @@ class _Lane:
     returned: bool = False
     failure: str = ''
     oom: bool = False
+    delivery: Delivery | None = None
 
 
 @contextmanager
@@ -282,6 +340,10 @@ def _read(lane: _Lane, notify: Callable[..., None], grant: Callable[[_Lane, Requ
             return
         if state == 'grant':
             lane.reader.send(grant(lane, *detail))
+        elif state == 'notification':
+            if detail[0].run_id != lane.task.run_id:
+                raise RuntimeError('notification run does not match evaluator')
+            lane.reader.send(bool(lane.delivery and lane.delivery(detail)))
         elif state == 'deferred':
             lane.deferred = True
         elif state == 'returned':
@@ -292,7 +354,7 @@ def _read(lane: _Lane, notify: Callable[..., None], grant: Callable[[_Lane, Requ
         else:
             if state == 'active' and lane.process.pid is not None:
                 lane.baseline = observed_private(lane.process.pid)
-            extra = {'identity': detail} if state == 'committed' else {}
+            extra = {'identity': detail} if detail else {}
             notify(lane.task.run_id, state, pid=lane.process.pid, **extra)
 
 
@@ -336,17 +398,17 @@ def _reap(
         notify(run_id, 'completed', pid=pid)
 
 
-def _spawn(task: RunTask, evaluate: Callable[[RunTask], None]) -> _Lane:
+def _spawn(task: RunTask, evaluate: Callable[[RunTask], None], label: RunContext, delivery: Delivery | None) -> _Lane:
     context = mp.get_context('spawn')
     reader, sender = context.Pipe(duplex=True)
     process = context.Process(
         target=_worker,
         name=f'Stacking-Run-{task.run_id}',
-        args=(replace(task, phases={}), evaluate, sender, os.getpid()),
+        args=(replace(task, phases={}), evaluate, sender, os.getpid(), label, base_title(), delivery is not None),
     )
     try:
         process.start()
-        return _Lane(task, process, reader, time.monotonic(), task)
+        return _Lane(task, process, reader, time.monotonic(), task, delivery=delivery)
     except BaseException:
         reader.close()
         process.close()
@@ -365,6 +427,7 @@ def execute_runs(
     shared_bytes: int = 0,
     execution_id: str = '',
     on_event: EventSink | None = None,
+    delivery: Delivery | None = None,
     budget: RunBudget | None = None,
     output_dir: str | Path | None = None,
     refine: Callable[[RunTask, tuple, int, int, str], FitDemand] | None = None,
@@ -380,7 +443,27 @@ def execute_runs(
         raise RuntimeError('parallel experiment runs require Linux or macOS')
     execution_id = execution_id or uuid.uuid4().hex
 
+    attempts: dict[int, int] = {}
+    roles: dict[int, str] = {}
+    started: set[int] = set()
+
+    def label(task: RunTask, role: str) -> RunContext:
+        return replace(
+            current() or RunContext(),
+            execution_id=execution_id,
+            run_id=task.run_id,
+            role=role,
+            phase='evaluation',
+            identity='',
+            attempt=attempts[task.run_id],
+        )
+
     def notify(run_id: int, state: str, **details: Any) -> None:
+        if state == 'active':
+            started.add(run_id)
+        elif state in ('completed', 'deferred', 'failed', 'cancelled'):
+            started.discard(run_id)
+        details.update(attempt=attempts.get(run_id, 1), role=roles.get(run_id, 'Coordinator'))
         emit(execution_id, run_id, state, on_event=on_event, **details)
 
     for task in pending:
@@ -450,7 +533,12 @@ def execute_runs(
             measured=claim.measured,
             active=peers,
         )
-        result.update(requested_workers=requested, admitted_workers=len(peers) + int(result['allowed']))
+        result.update(
+            requested_workers=requested,
+            admitted_workers=len(active) + int(inline and result['allowed']),
+            projected_workers=len(peers) + 1,
+            active_workers=len(started),
+        )
         return result
 
     def phase(
@@ -483,6 +571,7 @@ def execute_runs(
             state,
             pid=pid,
             phase_key=key,
+            phase='fit' if train is not None else 'prepare',
             train_rows=train,
             test_rows=test,
             dtype=dtype,
@@ -516,6 +605,9 @@ def execute_runs(
         return selected
 
     def reserved(task: RunTask, result: dict, inline: bool) -> None:
+        roles[task.run_id] = 'Inline' if inline else 'Evaluator'
+        attempts[task.run_id] = attempts.get(task.run_id, 0) + 1
+        result['admitted_workers'] = len(active) + 1
         notify(
             task.run_id,
             'reserved',
@@ -553,7 +645,15 @@ def execute_runs(
             return True
 
         try:
-            _evaluate(task, evaluate, lambda state, key: notify(task.run_id, state, identity=key), inline_grant)
+            _evaluate(
+                task,
+                evaluate,
+                lambda state, key: notify(task.run_id, state, **({'identity': key} if key else {})),
+                inline_grant,
+                label(task, 'Inline'),
+                base_title(),
+                delivery,
+            )
         except _Deferred as deferred:
             if deferred.__cause__ is not None:
                 notify(task.run_id, 'failed', reason=type(deferred.__cause__).__name__)
@@ -582,7 +682,7 @@ def execute_runs(
                             break
                         reserved(selected, result, False)
                         check()
-                        active[selected.run_id] = _spawn(selected, evaluate)
+                        active[selected.run_id] = _spawn(selected, evaluate, label(selected, 'Evaluator'), delivery)
                         check()
                         selected = next_candidate()
                     if not active:

@@ -1237,6 +1237,8 @@ def start_explainability_process(
     :return: Process record for the started child process.
     """
 
+    from utils.stacking.process_titles import base_title
+
     model_snapshot, X_test_snapshot, y_test_snapshot, feature_names_snapshot, config_snapshot = (
         _runtime.snapshot_explainability_inputs(model, X_test, y_test, feature_names, config)
     )  # Snapshot only explainability inputs before process dispatch.
@@ -1260,7 +1262,7 @@ def start_explainability_process(
             feature_set,
             execution_mode,
             config_snapshot,
-            _runtime.CURRENT_RUNTIME_PROCESS_NAME,
+            base_title() or _runtime.CURRENT_RUNTIME_PROCESS_NAME,
         ),
         name=f"Explainability-{model_name}",
     )  # Build child process for existing explainability pipeline.

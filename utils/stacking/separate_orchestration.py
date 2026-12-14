@@ -7,6 +7,8 @@ from typing import Any
 from utils.stacking.augmentation_recovery import restore_cached_ratio_group
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking.pending_metric_order import preserve_model_order
+from contextlib import ExitStack
+from utils.stacking.run_context import grid_scope
 from utils.stacking.run_selection import apply_selection, selected_run_ids
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
@@ -173,7 +175,9 @@ def _run_separate_dataset(
 
     rerun_cached_experiments = rerun_count > 0
     grid_progress = None  # Initialize shared progress state for safe cleanup
+    contexts = ExitStack()
     try:  # Protect individual-file orchestration
+        contexts.enter_context(grid_scope(config, _planning is not None, file, "separate_files"))
         config, hpo_rows, legacy_models, legacy_params = _resolve_file_hpo(
             file, config, hyperparameters_requested, rerun_cached_experiments, _runtime=_runtime
         )
@@ -510,6 +514,7 @@ def _run_separate_dataset(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)  # Send exception
         return  # Continue with next file
     finally:  # Always close the shared grid progress bar
+        contexts.close()
         if grid_progress is not None:  # Verify progress state was created
             grid_progress["progress_bar"].close()  # Close the one full-grid progress bar
 

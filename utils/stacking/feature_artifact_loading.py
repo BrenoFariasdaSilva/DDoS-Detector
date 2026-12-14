@@ -714,8 +714,8 @@ def extract_recursive_feature_elimination_features(
                 rfe_features = [str(f) for f in rfe_features]  # Ensure all feature names are strings
 
                 _runtime.verbose_output(
-                    f"{_runtime.BackgroundColors.GREEN}Successfully extracted RFE top features from Run 1. Total"
-                    f" features: {_runtime.BackgroundColors.CYAN}{len(rfe_features)}{_runtime.Style.RESET_ALL}",
+                    f"{_runtime.BackgroundColors.GREEN}Successfully extracted RFE top features from artifact row 1."
+                    f" Total features: {_runtime.BackgroundColors.CYAN}{len(rfe_features)}{_runtime.Style.RESET_ALL}",
                     config=config,
                 )  # Output the verbose message
 

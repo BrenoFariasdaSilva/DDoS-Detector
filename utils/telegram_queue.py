@@ -337,6 +337,12 @@ def accept(
             **(context or {}),
             'source_sequence': sequence,
         }
+        cleaned = [_redact(message, token) for message in messages]
+        # The relay carries producer metadata inside its original context.
+        # Derive continuations from the redacted text, never from a new payload.
+        source = captured_context.get('original') if captured_context.get('authority_handoff') else captured_context
+        size = source.get('stacking_header_chars') if isinstance(source, dict) else None
+        continuation = cleaned[0][:size] if cleaned and type(size) is int and 0 < size <= 1024 else ''
         records.append(
             {
                 'item_id': item_id,
@@ -349,9 +355,9 @@ def accept(
                 'context': captured_context,
                 'pid': os.getpid(),
                 'chat_id': target_chat_id,
-                'messages': [_redact(message, token) for message in messages],
+                'messages': cleaned,
                 'parse_mode': parse_mode,
-                'parts': message_parts([_redact(message, token) for message in messages], parse_mode),
+                'parts': _message_parts(cleaned, parse_mode, continuation),
                 'attempts': 0,
                 'next_attempt_at': 0.0,
             }
@@ -390,19 +396,26 @@ def message_parts(messages: list[str], parse_mode: str | None = 'MarkdownV2') ->
     Producers supply literal escaped MarkdownV2. Rich markup that spans a split
     may be rejected by Telegram; the sender retains it for explicit repair.
     """
+    return _message_parts(messages, parse_mode, '')
+
+
+def _message_parts(messages: list[str], parse_mode: str | None, continuation: str) -> list[dict[str, Any]]:
+    """Repeat a bounded producer header on each independently retried part."""
     text = '\n'.join(messages)
+    prefix = ''
+    prefix_units = len(continuation.encode('utf-16-le')) // 2
     parts = []
     start = index = units = 0
     while index < len(text):
         end = index + (2 if parse_mode == 'MarkdownV2' and text[index] == '\\' and index + 1 < len(text) else 1)
         cost = len(text[index:end].encode('utf-16-le')) // 2
         if units + cost > 4096:
-            parts.append({'text': text[start:index], 'parse_mode': parse_mode, 'status': 'pending'})
-            start, units = index, 0
+            parts.append({'text': prefix + text[start:index], 'parse_mode': parse_mode, 'status': 'pending'})
+            start, units, prefix = index, prefix_units, continuation
         units += cost
         index = end
     if start < len(text):
-        parts.append({'text': text[start:], 'parse_mode': parse_mode, 'status': 'pending'})
+        parts.append({'text': prefix + text[start:], 'parse_mode': parse_mode, 'status': 'pending'})
     if not parts:
         raise ValueError('empty Telegram notification')
     return parts

@@ -102,6 +102,13 @@ def test_process_trace_and_durable_resume(inputs, combined, capfd):
     assert Counter(event["run_id"] for event in fits) == {2: 5, 6: 5}
     assert len({event["pid"] for event in fits} - {os.getpid()}) == 2
     assert states.count("committed") == 10
+    for state in ("evaluating", "fit", "phase_granted"):
+        related = [e for e in events if e["state"] == state and (state != "phase_granted" or e["train_rows"])]
+        assert Counter((e["run_id"], e.get("identity")) for e in related) == Counter(
+            (e["run_id"], e["identity"]) for e in events if e["state"] == "committed"
+        )
+    assert all(e["scope"] == "experiment" and e["role"] == "Evaluator" for e in fits)
+    assert all(e["scope"] == "shared" for e in events if not e["run_id"])
     caches = sorted(source.parent.rglob("Cache*Run_*.csv"))
     assert len(caches) == 2
     for run, cache in zip((2, 6), caches, strict=True):
@@ -341,3 +348,66 @@ def test_fit_grant_excludes_materialized_arrays_without_crediting_them_again(tmp
     assert observed_scratch(tmp_path, task) == 0
     capacity = run_scheduler.RunBudget(grant.private_bytes, 0, 1, output_bytes=grant.scratch_bytes)
     assert decide(task, budget=capacity)["allowed"]
+
+
+def test_selected_notifications_are_owned_and_correlated(inputs, monkeypatch, capfd):
+    """One parent acknowledges distinct sparse evaluator notices, including after inline recovery."""
+    from utils.stacking.run_context import current, telegram_message, RunContext
+    from utils.stacking.run_sinks import contextual_streams
+
+    cfg, source, _ = inputs
+    cfg["telegram"]["enabled"] = True
+    notices: list[tuple[RunContext, str]] = []
+    owner = os.getpid()
+
+    def accept(bot, messages, *args, **kwargs):
+        assert os.getpid() == owner
+        value = current()
+        assert value is not None
+        lines = [messages] if isinstance(messages, str) else messages
+        notices.extend((value, telegram_message(line)) for line in lines)
+        return True
+
+    monkeypatch.setattr(stacking, "TELEGRAM_BOT", object())
+    monkeypatch.setattr(stacking, "_accept_telegram_message", accept)
+    monkeypatch.setattr(stacking, "_send_telegram_message", accept)
+    cfg["stacking"]["augmentation_ratios"] = [0.25]
+    with contextual_streams():
+        _execute(cfg, source, True)
+    output = capfd.readouterr().out
+    events = _events(output)
+    fits = Counter((e["run_id"], e["identity"]) for e in events if e["state"] == "fit")
+    assert len(fits) == 4
+    shared = [event for event in events if event["scope"] == "shared"]
+    assert {"original_ready", "cleanup", "preflight"} <= {event["state"] for event in shared}
+    assert all(
+        event["mode"] == "combined_files" and event["dataset"] and event["selected_ids"] == [2, 6] for event in shared
+    )
+    active = set()
+    for event in events:
+        if event["state"] == "active":
+            active.add(event["run_id"])
+        if event["state"] in ("completed", "deferred"):
+            active.discard(event["run_id"])
+        if event["state"] in ("reserved", "phase_granted"):
+            assert event["resources"]["active_workers"] == len(active)
+    plans = [(ctx.run_id, line) for ctx, line in notices if "Planning combined files evaluation" in line]
+    assert [run for run, _ in plans] == [2, 6]
+    for run, line in plans:
+        assert f"Experiment Run: {run} | [PLANNING]" in line
+        assert f"[RUN {run}][PLANNING]" in output
+        assert f"[RUN {run}][EVALUATION]" in output
+    starts = [(ctx.run_id, ctx.identity) for ctx, line in notices if "[TRAINING START]" in line]
+    assert Counter(starts) == fits
+    assert current() is None
+
+    notices.clear()
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"]["enabled_classifiers"].append("KNN")
+    with contextual_streams():
+        _execute(cfg, source, True)
+    grants = [e for e in _events(capfd.readouterr().out) if e["state"] == "phase_granted"]
+    assert grants and all(e["resources"]["active_workers"] == 1 for e in grants)
+    inline = [ctx for ctx, line in notices if "[TRAINING START]" in line]
+    assert [(ctx.run_id, ctx.role) for ctx in inline] == [(6, "Inline")] * 2
+    assert current() is None

@@ -41,9 +41,10 @@ def storage_paths(reference, config, runtime):
     return (Path(configured).expanduser() if configured else output / "Array_Cache"), output
 
 
-def preflight(reference, config, runtime, required=1):
+def preflight(reference, config, runtime, required=1, *, mode="combined_files"):
     """Screen only mandatory snapshot storage. An evaluator may never be needed."""
     from utils.stacking.run_scheduler import emit
+    from utils.stacking.run_selection import selected_run_ids
 
     scratch, output = storage_paths(reference, config, runtime)
     budget = probe(config, scratch, output)
@@ -52,6 +53,8 @@ def preflight(reference, config, runtime, required=1):
         0,
         "preflight",
         dataset=str(reference),
+        mode=mode,
+        selected_ids=list(selected_run_ids(config)),
         minimum_snapshot_bytes=required,
         available_scratch_bytes=budget.scratch_bytes,
         admission="pending_staging",

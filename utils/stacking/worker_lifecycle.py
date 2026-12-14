@@ -42,6 +42,32 @@ def run_feature_set_process_worker(
     :return: None.
     """
 
+    from contextlib import ExitStack
+    from utils.stacking.process_titles import process_title
+    from utils.stacking.run_context import scope
+
+    config = process_payload["config"]
+    run_id = config.get("stacking", {}).get("experiment_run", 1)
+    execution_id = config.get("runtime", {}).get("execution_id", "")
+    with (
+        process_title(
+            process_payload.get("runtime_process_name"),
+            "Feature",
+            run_id,
+            feature=process_payload.get("feature_set", ""),
+            worker=process_payload.get("worker_index", 1),
+        ),
+        scope(run_id=run_id, phase="worker", role="Feature", execution_id=execution_id),
+        ExitStack() as streams,
+    ):
+        _run_feature_queue(process_payload, status_queue, status_state, streams, _runtime)
+
+
+def _run_feature_queue(process_payload, status_queue, status_state, streams, _runtime):
+    """Keep one stable feature identity across every queued task, including error reporting."""
+    from utils.stacking.run_context import task_scope
+    from utils.stacking.run_sinks import contextual_streams
+
     resource_state: dict[str, Any] = {
         "original_resources": None,
         "ratio_data": None,
@@ -49,11 +75,6 @@ def run_feature_set_process_worker(
         "cache_dict": {},
     }  # Track bounded worker resources and the latest cache snapshot
     active_task: Optional[dict] = None  # Track exact task identity for failure and abrupt-death reporting
-    worker_process_name = _runtime.build_feature_worker_process_name(
-        process_payload.get("runtime_process_name"),
-        process_payload.get("feature_set"),
-        process_payload.get("worker_index"),
-    )  # Keep one stable idle title for this persistent worker.
     capacity_gate: Any = process_payload.get(
         "capacity_gate"
     )  # Resolve the coordinator-owned matrix-capacity admission gate
@@ -65,16 +86,13 @@ def run_feature_set_process_worker(
     retention_lock = None
     try:  # Surface every child failure through both status queue and nonzero exit code
         retention_lock = _runtime.acquire_model_retention_session_lock(exclusive=False)
-        if worker_process_name is not None:  # Re-apply parent-selected runtime title inside spawned feature workers.
-            _runtime.set_runtime_process_name(
-                worker_process_name
-            )  # Prevent spawn import fallback names from leaking into htop and identify idle feature workers.
         _runtime.configure_feature_process_parent_death(
             process_payload["coordinator_pid"]
         )  # Prevent spawned work from surviving a killed detached coordinator
         _runtime.initialize_feature_process_logger(
             process_payload["config"]
         )  # Initialize append-only process-safe child logging after spawn
+        streams.enter_context(contextual_streams())
         task_queue = list(
             process_payload["tasks"]
         )  # Copy only matrix-free descriptors into feature-local sequential order
@@ -163,24 +181,12 @@ def run_feature_set_process_worker(
                     capacity_acquired = True  # Record current combination admission ownership.
                 try:
                     active_task = task  # Record current task before lifecycle transition.
-                    active_process_name = _runtime.build_feature_task_process_name(
-                        process_payload.get("runtime_process_name"), task
-                    )  # Distinguish the current combination in htop while this worker owns it.
-                    if active_process_name is not None:
-                        _runtime.set_runtime_process_name(
-                            active_process_name
-                        )  # Show feature set, classifier, ratio, and run identity instead of only the top-level title.
-                    _runtime.process_feature_process_task(
-                        task, process_payload, model_maps, resource_state, status_queue, status_state
-                    )  # Process one reserved combination through existing evaluation logic.
+                    with task_scope(task, process_payload.get("attack_types_combined"), _runtime):
+                        _runtime.process_feature_process_task(
+                            task, process_payload, model_maps, resource_state, status_queue, status_state
+                        )
                     active_task = None  # Clear successfully completed task identity.
                 finally:
-                    if worker_process_name is not None:
-                        _runtime.set_runtime_process_name(
-                            worker_process_name
-                            # Restore the persistent worker identity between combinations and before any
-                            # failure handling.
-                        )
                     if capacity_acquired:  # Release current combination admission before next task.
                         if isinstance(acquired_capacity_gate, dict):
                             _runtime.release_dynamic_feature_capacity(
@@ -303,18 +309,21 @@ def run_feature_set_process_worker(
                 acquired_capacity_gate.release()
             acquired_capacity_gate = None  # Clear released phase gate ownership
             capacity_acquired = False  # Clear local ownership before logger shutdown
-        try:  # Flush and close only this child process's logger handle
-            if _runtime.logger is not None:  # Close only an initialized child logger
-                _runtime.logger.flush()  # Flush final worker records
-                _runtime.logger.close()  # Close this process's append-only file handle
-        except Exception:  # Keep logger cleanup from replacing a child failure
-            pass  # Preserve the worker outcome
+        try:
+            streams.close()  # Complete any pending contextual lines while the logger still owns its file.
         finally:
-            try:
-                _runtime.cleanup_tracked_feature_source_directories(config=process_payload.get("config"))
+            try:  # Flush and close only this child process's logger handle
+                if _runtime.logger is not None:
+                    _runtime.logger.flush()
+                    _runtime.logger.close()
+            except Exception:  # Keep logger cleanup from replacing a child failure
+                pass
             finally:
-                if retention_lock is not None:
-                    retention_lock.close()
+                try:
+                    _runtime.cleanup_tracked_feature_source_directories(config=process_payload.get("config"))
+                finally:
+                    if retention_lock is not None:
+                        retention_lock.close()
 
 
 def execute_feature_set_processes(
@@ -367,7 +376,8 @@ def execute_feature_set_processes(
         context, pending_tasks
     )  # Build shared pending-run duration state without extra cache reads.
     tasks_by_global_id = {
-        task["global_id"]: task for task in tasks
+        task["global_id"]: dict(task, attack_types_combined=process_payload.get("attack_types_combined"))
+        for task in tasks
     }  # Index the authoritative dynamic plan for completion-event verification
     execution_id = _runtime.ensure_execution_id(
         process_payload["config"]

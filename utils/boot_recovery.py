@@ -548,7 +548,10 @@ def maybe_boot_launch(
         announce('BLOCKED', requested=True, reason=str(error), remediation='repair immutable execution context')
         return
     record = enroll(registry, context, oom, policy, boot=boot)
-    raise SystemExit(run_record(registry, record['run_id'], replay=False))
+    from utils.stacking.process_titles import supervisor_title
+
+    with supervisor_title(script_name, 'Boot Supervisor', config, getattr(cli, 'process_name', None)):
+        raise SystemExit(run_record(registry, record['run_id'], replay=False))
 
 
 def stacking_recovery_requested(script_path: str, argv: list[str] | None = None, *, preflight: bool = False) -> bool:

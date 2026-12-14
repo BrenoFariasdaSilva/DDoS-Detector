@@ -64,6 +64,12 @@ def _fixture(tmp_path, mode, maximum=2, config_suffix='.yaml', enabled=None):
             boot_recovery.maybe_stacking_boot_launch(__file__)
             assert not any(name in sys.modules for name in ('numpy', 'pandas', 'torch'))
             attempt = int(os.environ.get('DDOS_DETECTOR_AUTO_RESTART_ATTEMPT', '0'))
+            if mode == 'typed':
+                import subprocess
+                title = subprocess.check_output(
+                    ['ps', '-ww', '-o', 'command=', '-p', str(os.getppid())], text=True
+                ).strip()
+                (root / f'supervisor-{{attempt}}').write_text(title)
             with (root / 'attempts.jsonl').open('a') as stream:
                 stream.write(json.dumps({{'attempt': attempt, 'argv': sys.argv,
                     'pid': os.getpid(), 'owner': os.getppid(),
@@ -162,6 +168,9 @@ def test_early_hook_retries_typed_allocation_before_scientific_imports(tmp_path,
     assert len({row['execution_id'] for row in rows}) == 1
     assert rows[0]['execution_id']
     assert rows[0]['argv'] == rows[1]['argv']
+    if mode == 'typed':
+        for attempt in (0, 1):
+            assert (tmp_path / f'supervisor-{attempt}').read_text() == 'literal $(value); ü [OOM Supervisor]'
     confirmed = [event for event in events if event['event'] == 'confirmed_oom']
     assert len(confirmed) == 1
     assert confirmed[0]['evidence'] == 'typed_allocation_failure'

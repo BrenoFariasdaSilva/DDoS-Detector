@@ -7,6 +7,9 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from contextlib import ExitStack
+from functools import partial
+from utils.stacking.run_context import at_fit_entry, encode, scope
 from utils.stacking.cache_identity import ResumeCache, bind_task_models, select_result
 from utils.stacking.classifier_result_reporting import EvaluationState, report_evaluation
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
@@ -941,6 +944,7 @@ def run_individual_classifiers_for_feature_set(
     """
 
     reservation = None
+    experiment = ExitStack()
     training_ram_stats: EvaluationState | None = None
     try:
         if config is None:  # If no config provided
@@ -1045,6 +1049,8 @@ def run_individual_classifiers_for_feature_set(
                 model_name,
                 hyperparameters_enabled,
             )
+            experiment.close()
+            experiment.enter_context(scope(identity=encode(key), phase="evaluation"))
             latest = cache_dict
             if isinstance(cache_dict, ResumeCache):
                 reservation, latest = reserve_evaluation(task, cache_ref_file, config, attack_types_combined, _runtime)
@@ -1214,18 +1220,23 @@ def run_individual_classifiers_for_feature_set(
                 rerun_training_tasks_by_global_id[current_combination] = (
                     rerun_training_task  # Register the task for normal sender lookup.
                 )
-                _runtime.send_feature_process_training_start_notification(
-                    {
-                        "feature_set": name,
-                        "global_id": current_combination,
-                        "initial_eta": "unavailable",
-                        "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
-                    },
-                    rerun_training_tasks_by_global_id,
-                    total_steps,
-                    rerun_training_start_ids,
-                    rerun_training_unavailable_ids,
-                    {},
+                experiment.enter_context(
+                    at_fit_entry(
+                        partial(
+                            _runtime.send_feature_process_training_start_notification,
+                            {
+                                "feature_set": name,
+                                "global_id": current_combination,
+                                "initial_eta": "unavailable",
+                                "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
+                            },
+                            rerun_training_tasks_by_global_id,
+                            total_steps,
+                            rerun_training_start_ids,
+                            rerun_training_unavailable_ids,
+                            {},
+                        )
+                    )
                 )  # Send through the existing training-start sender.
 
                 def send_rerun_training_eta(
@@ -1545,6 +1556,7 @@ def run_individual_classifiers_for_feature_set(
         print(str(e))
         raise
     finally:
+        experiment.close()
         if reservation is not None:
             reservation.close()
 
@@ -1624,22 +1636,24 @@ def run_stacking_evaluation_for_feature_set(
     """
 
     reservation = None
+    experiment = ExitStack()
     stacking_ram_stats: EvaluationState | None = None
     try:
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
 
+        resume_key = _runtime.build_resume_cache_key(
+            execution_mode_str,
+            data_source_label,
+            experiment_mode,
+            augmentation_ratio,
+            attack_types_combined,
+            name,
+            "StackingClassifier",
+            hyperparameters_enabled,
+        )  # Build the full resume cache key for the stacking classifier
+        experiment.enter_context(scope(identity=encode(resume_key), phase="evaluation"))
         if cache_dict or isinstance(cache_dict, ResumeCache):
-            resume_key = _runtime.build_resume_cache_key(
-                execution_mode_str,
-                data_source_label,
-                experiment_mode,
-                augmentation_ratio,
-                attack_types_combined,
-                name,
-                "StackingClassifier",
-                hyperparameters_enabled,
-            )  # Build the full resume cache key for the stacking classifier
             expected = {
                 "experiment_run": _runtime.get_current_experiment_run(config),
                 "dataset": file,
@@ -1881,18 +1895,23 @@ def run_stacking_evaluation_for_feature_set(
             rerun_training_unavailable_ids = _runtime.cast(
                 _runtime.Set[int], set()
             )  # Store starts that began with unavailable ETA for this stacking fit.
-            _runtime.send_feature_process_training_start_notification(
-                {
-                    "feature_set": name,
-                    "global_id": current_combination,
-                    "initial_eta": "unavailable",
-                    "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
-                },
-                rerun_training_tasks_by_global_id,
-                total_steps,
-                rerun_training_start_ids,
-                rerun_training_unavailable_ids,
-                {},
+            experiment.enter_context(
+                at_fit_entry(
+                    partial(
+                        _runtime.send_feature_process_training_start_notification,
+                        {
+                            "feature_set": name,
+                            "global_id": current_combination,
+                            "initial_eta": "unavailable",
+                            "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
+                        },
+                        rerun_training_tasks_by_global_id,
+                        total_steps,
+                        rerun_training_start_ids,
+                        rerun_training_unavailable_ids,
+                        {},
+                    )
+                )
             )  # Send through the existing training-start sender.
 
             def send_rerun_stacking_training_eta(
@@ -2189,6 +2208,7 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)
         raise
     finally:
+        experiment.close()
         if reservation is not None:
             reservation.close()
 

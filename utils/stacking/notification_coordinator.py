@@ -6,6 +6,9 @@ mutable process state, and tests retain their existing semantics.
 """
 
 from collections.abc import Callable
+from contextlib import nullcontext
+
+from utils.stacking.run_context import current, task_scope
 from typing import Any, Protocol
 
 
@@ -241,6 +244,22 @@ def build_feature_process_notification_result(
     return notification_result  # Return canonical scalar notification fields.
 
 
+def _notification_scope(task: dict, runtime: NotificationCoordinatorRuntime):
+    """Recover a child task identity without changing standalone notification callers."""
+    if current() is None:
+        return nullcontext()
+    return task_scope(task, task.get("attack_types_combined"), runtime)
+
+
+def _counter(task: dict, dynamic_total: int) -> str:
+    """Pair the canonical ID with its original total, including exclusions."""
+    total = int(task.get("canonical_total") or dynamic_total)
+    label = f"{int(task['global_id'])}/{total}"
+    if total != dynamic_total:
+        return f"{label} (canonical ID, {dynamic_total} eligible)"
+    return label
+
+
 def build_feature_process_training_start_message(
     task,
     dynamic_total,
@@ -285,7 +304,7 @@ def build_feature_process_training_start_message(
     )
     return (  # Return compact start notification.
         f"[TRAINING START] Started {task['classifier_name']} classifier training | {combination_header} | Local"
-        f" combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | Initial"
+        f" combination: {local_label} | Global combination: {_counter(task, dynamic_total)} | Initial"
         f" ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments:"
         f" {eta_pending_label}{resource_suffix}"
     )
@@ -340,12 +359,12 @@ def build_feature_process_training_eta_message(
     return (
         f"{combination_prefix} [TRAINING ETA] {task['classifier_name']} training ETA is now available |"
         f" {combination_header} | Local combination: {local_label} | Global combination:"
-        f" {int(task['global_id'])}/{int(dynamic_total)} | ETA: {eta_label} | Previous Run Duration:"
+        f" {_counter(task, dynamic_total)} | ETA: {eta_label} | Previous Run Duration:"
         f" {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}"
         if combination_prefix
         else (
             f"[TRAINING ETA] {task['classifier_name']} training ETA is now available | {combination_header} | Local"
-            f" combination: {local_label} | Global combination: {int(task['global_id'])}/{int(dynamic_total)} | ETA:"
+            f" combination: {local_label} | Global combination: {_counter(task, dynamic_total)} | ETA:"
             f" {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments:"
             f" {eta_pending_label}{resource_suffix}"
         )
@@ -398,7 +417,9 @@ def send_feature_process_training_start_notification(
             message_task, dynamic_total, eta_label, resource_snapshot
         )  # Build message from authoritative task fields.
         try:  # Isolate Telegram transport from scientific training.
-            if _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True:
+            with _notification_scope(task, _runtime):
+                accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg)
+            if accepted is True:
                 notified_training_start_global_ids.add(global_id)  # Suppress only durably accepted duplicates.
                 if eta_label == "unavailable":
                     training_start_unavailable_global_ids.add(global_id)
@@ -460,7 +481,9 @@ def send_feature_process_training_eta_notification(
         message_task, dynamic_total, eta_label, resource_snapshot
     )  # Build message from authoritative task fields and factual ETA.
     try:  # Isolate Telegram transport from scientific training.
-        if _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True:
+        with _notification_scope(task, _runtime):
+            accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg)
+        if accepted is True:
             notified_training_eta_global_ids.add(global_id)  # Failed local acceptance remains retryable.
     except Exception:  # Preserve existing Telegram failure isolation under patched senders.
         pass  # Keep training flow valid when notification delivery fails.
@@ -521,7 +544,7 @@ def send_feature_process_result_notification(
         and (result_entry.get("augmentation_ratio") is None or actual_augmentation_ratio == expected_augmentation_ratio)
     )  # Preserve accepted legacy cache notification semantics
     identity_matches = (exact_identity_matches or legacy_cache_identity_matches) and 1 <= global_id <= int(
-        dynamic_total
+        task.get("canonical_total") or dynamic_total
     )  # Require one authoritative dynamic plan identity for every notification
     if not identity_matches:  # Isolate malformed notification metadata from scientific completion
         return False  # Avoid sending stale or cross-feature result data
@@ -535,7 +558,7 @@ def send_feature_process_result_notification(
             experiment_run=task["experiment_run"],
         )  # Reuse the established sequential combination formatter without trailing classifier
         telegram_msg = (  # Use authoritative weighted F1 with legacy read fallback.
-            f"Finished combination {global_id}/{int(dynamic_total)}: {task['classifier_name']} - {combination_header}"
+            f"Finished combination {_counter(task, dynamic_total)}: {task['classifier_name']} - {combination_header}"
             f" with weighted F1: {_runtime.resolve_result_metric_float(result_entry, 'weighted_f1_score')} in"
             f" {_runtime.calculate_execution_time(0, result_entry.get('elapsed_time_s', 0))}"
         )
@@ -553,7 +576,8 @@ def send_feature_process_result_notification(
         )  # Reuse the existing cache message construction
     accepted = False
     try:  # Isolate Telegram transport from completed scientific work
-        accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True
+        with _notification_scope(task, _runtime):
+            accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg) is True
         if accepted:
             notified_global_ids.add(global_id)  # Reserve only after durable local acceptance.
     except (
@@ -563,9 +587,10 @@ def send_feature_process_result_notification(
     comparison_key = "_coordinator_new_best_decision"
     comparison_already_recorded = comparison_key in task
     if not comparison_already_recorded:
-        task[comparison_key] = (
-            bool(_runtime.notify_new_best_result_if_applicable(result_entry)) if event == "computed" else False
-        )  # Scientific comparison is independent from retrying durable notification acceptance.
+        with _notification_scope(task, _runtime):
+            task[comparison_key] = (
+                bool(_runtime.notify_new_best_result_if_applicable(result_entry)) if event == "computed" else False
+            )  # Scientific comparison is independent from retrying durable notification acceptance.
     is_new_best = task[comparison_key]
     publication_key = "_coordinator_new_best_decision_published"
     if new_best_decision is not None and not task.get(
