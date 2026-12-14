@@ -78,11 +78,28 @@ def test_production_shapes_only(ratio, old_private, old_disk, new_private, new_d
     assert demand.details["test_rows"] == 9_739_976
     assert demand.details["train_rows"] == TRAIN + round(TRAIN * (ratio or 0))
     assert demand.details["selected_matrix_bytes"] == (ORIGINAL + round(TRAIN * (ratio or 0))) * 10 * 8
-    # List of copied windows plus contiguous 3D tensors alone rule this out,
-    # even without the shared source, runtime, or recurrent model.
+    # Even a single full dense eager partition pair exceeds this budget.
+    count = ORIGINAL + round(TRAIN * (ratio or 0))
+    assert (count - 14) * 8 * 68 * 8 > budget
     sequence = fixture("LSTM", "Full Features", ratio)
-    assert sequence.details["model_workspace_bytes"]["window_tensors"] > budget
-    assert sequence.fit_bytes > budget
+    assert sequence.details["model_workspace_bytes"]["sequence_indices"] == (2 * count - 14) * 4
+    assert sequence.fit_bytes < (count - 14) * 8 * 68 * 8
+
+
+@pytest.mark.parametrize("ratio", [None, 0.25, 0.50, 0.75, 1.0])
+@pytest.mark.parametrize("feature", WIDTHS)
+def test_indexed_sequence_production_shapes(feature, ratio):
+    """Across all ratios only the gathered batch expands the sequence dimension."""
+    count = ORIGINAL + round(TRAIN * (ratio or 0))
+    demand = fixture("LSTM", feature, ratio)
+    work = demand.details["model_workspace_bytes"]
+    assert "window_tensors" not in work and "window_list_and_grouping" not in work
+    assert work["sequence_indices"] == (count * 2 - 14) * 4
+    assert work["window_labels"] == (count - 14) * 8
+    assert work["batch_gather_cast"] == 4096 * 8 * WIDTHS[feature] * 12
+    assert work["batch_positions"] == 4096 * 8 * 16
+    assert work["mixed_label_scan"] == 32 * (1 << 20)
+    assert work["previous_sequence_batch"] == 1024 * 8 * WIDTHS[feature] * 4
 
 
 @pytest.mark.parametrize("feature", WIDTHS)
@@ -272,3 +289,19 @@ def test_disk_forest_separate_devices_and_post_preparation_handoff():
     assert decide(fit, budget=RunBudget(GIB, scratch - 1, 1, output_bytes=output))["reason"] == "scratch capacity"
     assert decide(fit, budget=RunBudget(GIB, scratch, 1, output_bytes=output - 1))["reason"] == "output capacity"
     assert decide(fit, budget=RunBudget(GIB, scratch + output, 1))["allowed"]
+
+
+@pytest.mark.parametrize("normalization", ["layer_norm", "none"])
+@pytest.mark.parametrize("hidden,head", [(128, (64,)), (4, (256,)), (16, (24, 12))])
+def test_lstm_estimated_parameters_match_actual_network(normalization, hidden, head):
+    """Count recurrent, normalization and classifier parameters in the retained model."""
+    import torch
+    from lstm import LSTMClassifier
+    from utils.stacking.run_demand import _neural
+
+    params = dict(hidden_size=hidden, classifier_hidden_dims=head, normalization=normalization, device="cpu")
+    with torch.random.fork_rng(devices=[]):
+        net = LSTMClassifier(**params).build_network(20, 13)
+    model = _neural("LSTM", params, 1024, 256, 20, 13, 8, False)
+    assert model.retained == sum(t.numel() * t.element_size() for t in net.state_dict().values())
+    assert model.work["training_tensors"] >= 1024 * 4 * 4 * sum(head)
