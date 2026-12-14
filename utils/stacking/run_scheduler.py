@@ -26,6 +26,7 @@ from threadpoolctl import threadpool_limits
 
 from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom
 from utils.oom_supervisor import is_memory_exhaustion
+from utils.stacking.memory_telemetry import creation_time, owned_snapshot
 from utils.stacking.process_titles import base_title, process_title, thread_target
 from utils.stacking.run_context import RunContext, current, scope
 from utils.stacking.run_budget import (
@@ -271,6 +272,7 @@ class _Lane:
     reader: Connection
     started: float
     current: RunTask
+    created: float | None = None
     deferred: bool = False
     probing: bool = False
     baseline: int | None = None
@@ -408,7 +410,9 @@ def _spawn(task: RunTask, evaluate: Callable[[RunTask], None], label: RunContext
     )
     try:
         process.start()
-        return _Lane(task, process, reader, time.monotonic(), task, delivery=delivery)
+        return _Lane(
+            task, process, reader, time.monotonic(), task, created=creation_time(process.pid), delivery=delivery
+        )
     except BaseException:
         reader.close()
         process.close()
@@ -471,6 +475,7 @@ def execute_runs(
             _check_payload(task.payload)
         notify(task.run_id, 'pending')
     overhead = (budget.interpreter_bytes if budget else _interpreter_bytes()) if requested > 1 else 0
+    coordinator_created = creation_time(os.getpid())
     active: dict[int, _Lane] = {}
     retry: dict[int, RunTask] = {}
 
@@ -565,6 +570,19 @@ def execute_runs(
         if inline and budget is None and current.accelerator_bytes:
             accelerator_free = accelerator_available(current.details.get('device', ''))
         result = admission(current, inline=inline, pid=pid, baseline=initial, accelerator_free=accelerator_free)
+        # Measure only at the explicit preparation/fit boundary. A proposal
+        # has no process. Inline execution uses the coordinator once.
+        result['memory'] = owned_snapshot(
+            [
+                (
+                    'Inline' if inline else 'Coordinator',
+                    original.run_id if inline else None,
+                    os.getpid(),
+                    coordinator_created,
+                ),
+                *(('Evaluator', run_id, lane.process.pid, lane.created) for run_id, lane in active.items()),
+            ]
+        )
         state = 'phase_granted' if result['allowed'] else 'phase_denied'
         notify(
             original.run_id,

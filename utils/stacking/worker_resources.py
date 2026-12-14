@@ -2,8 +2,13 @@
 
 import os
 import time
+from contextvars import ContextVar
 
 import psutil
+
+from utils.stacking import memory_telemetry
+
+_ETA_SAMPLE: ContextVar[dict | None] = ContextVar("stacking_eta_sample", default=None)
 
 
 def _read(fn):
@@ -28,9 +33,13 @@ def _host_cpu():
 class WorkerResourceSampler:
     """One scope-owned sampler; no sleeping, background sampling or global state."""
 
-    def __init__(self):
+    def __init__(self, config=None):
+        watcher = config.get("memory_watcher") if isinstance(config, dict) else None
+        self.threshold = watcher.get("system_memory_threshold_percent", 90) if isinstance(watcher, dict) else 90
+        self.latest = None
         self.pid = os.getpid()
         self.process = _read(lambda: psutil.Process(self.pid))
+        self.started = _read(lambda: self.process.create_time())
         self.previous_time = time.monotonic()
         self.previous_cpu = _read(lambda: _process_cpu(self.process))
         self.previous_host = _read(_host_cpu)
@@ -41,16 +50,18 @@ class WorkerResourceSampler:
         now = time.monotonic()
         cpu = _read(lambda: _process_cpu(self.process))
         host = _read(_host_cpu)
-        memory = _read(lambda: self.process.memory_info())
-        system = _read(psutil.virtual_memory)
+        memory = memory_telemetry.sample_process(
+            self.pid, expected_start=self.started, threshold_percent=self.threshold
+        )
         result = {
             'worker_pid': self.pid,
             'worker_cpu_percent': None,
             'system_cpu_percent': None,
-            'worker_rss_bytes': memory.rss if memory is not None else None,
-            'system_total_memory_bytes': system.total if system is not None else None,
-            'system_available_memory_bytes': system.available if system is not None else None,
-            'system_memory_percent': system.percent if system is not None else None,
+            'worker_rss_bytes': memory["rss_bytes"],
+            'system_total_memory_bytes': memory["host_total_bytes"],
+            'system_available_memory_bytes': memory["host_available_bytes"],
+            'system_memory_percent': memory["host_percent"],
+            'memory': memory,
         }
         elapsed = now - self.previous_time
         if cpu is not None and self.previous_cpu is not None and elapsed >= 0.05 and cpu >= self.previous_cpu:
@@ -61,11 +72,29 @@ class WorkerResourceSampler:
             if total > 0 and 0 <= busy <= total:
                 result['system_cpu_percent'] = 100 * busy / total
         self.previous_time, self.previous_cpu, self.previous_host = now, cpu, host
+        self.latest = result
         return result
+
+    def with_eta_sample(self, callback):
+        """Share exactly the just-emitted progress sample with its synchronous ETA callback."""
+        if callback is None:
+            return None
+
+        def relay(label, seconds):
+            token = _ETA_SAMPLE.set(self.latest)
+            try:
+                return callback(label, seconds)
+            finally:
+                _ETA_SAMPLE.reset(token)
+
+        return relay
 
 
 def worker_instant_snapshot():
-    """Used in queue events without an interval; CPU explicitly unavailable."""
+    """Reuse the current ETA interval. Other instantaneous events have no CPU interval."""
+    existing = _ETA_SAMPLE.get()
+    if existing and existing.get("worker_pid") == os.getpid():
+        return dict(existing)
     snapshot = WorkerResourceSampler().sample()
     snapshot['worker_cpu_percent'] = None
     snapshot['system_cpu_percent'] = None

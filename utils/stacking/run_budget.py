@@ -6,6 +6,8 @@ import os
 import shutil
 import stat
 import sys
+import time
+from datetime import datetime, timezone
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -105,6 +107,11 @@ def probe(config: dict, scratch_dir: str | Path, output_dir: str | Path | None =
     cpus = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else (os.cpu_count() or 1)
     groups: list[dict] = []
     evidence = {
+        'sampled_at': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
+        'sampled_monotonic': time.monotonic(),
+        'pressure_scope': 'host_and_visible_cgroups',
+        'host_used_bytes': memory.total - memory.available,
+        'host_headroom_bytes': max(0, available),
         'host_available_bytes': memory.available,
         'host_total_bytes': memory.total,
         'threshold_percent': fraction * 100,
@@ -146,7 +153,7 @@ def probe(config: dict, scratch_dir: str | Path, output_dir: str | Path | None =
         )
     scratch = _disk(scratch_dir)
     output = _disk(output_dir) if output_dir is not None else scratch
-    evidence.update(scratch=scratch, output=output)
+    evidence.update(scratch=scratch, output=output, effective_memory_bytes=max(0, available))
     output_limit = None if output['device'] == scratch['device'] else output['usable_bytes']
     return RunBudget(max(0, available), scratch['usable_bytes'], cpus, evidence=evidence, output_bytes=output_limit)
 
@@ -297,6 +304,7 @@ def decide(
         'reserved_private_bytes': private,
         'observed_private_bytes': sum(r.measured if r.measured is not None else r.observed for r in claims),
         'private_probe': 'anonymous_private_bound' if sys.platform == 'linux' else 'uss',
+        'private_probe_definition': 'min(Pss_Anon, Private_Dirty)' if sys.platform == 'linux' else 'psutil USS',
         'credited_private_bytes': credit,
         'unconsumed_private_bytes': private - credit,
         'required_memory_gib': round(needed / 2**30, 3),
