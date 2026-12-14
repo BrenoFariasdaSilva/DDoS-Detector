@@ -53,7 +53,7 @@ class _Deferred(BaseException):
 def request_phase(
     key: tuple, *, train_rows: int | None = None, test_rows: int | None = None, dtype: Any = None
 ) -> None:
-    """Synchronously replace a group/fit reservation before allocating its resources."""
+    """Request a synchronous grant before allocating resources for a group or fit."""
     grant = _GRANT.get()
     if grant is not None and not grant((key, train_rows, test_rows, None if dtype is None else str(dtype))):
         raise _Deferred
