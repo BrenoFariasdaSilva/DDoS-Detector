@@ -59,6 +59,7 @@ if __name__ in {"__main__", "__mp_main__"}:
 
 
 from utils import notification_context, runtime_logging, telegram_queue
+from utils.stacking import run_context, run_sinks
 import atexit  # For playing a sound when the program finishes
 import argparse
 import asyncio  # For asynchronous operations
@@ -313,7 +314,7 @@ class TelegramBot:
             self._inbound_listener_stop_event.clear()  # Reset stop signal before starting
             self._inbound_listener_owner_pid = os.getpid()  # Own listener in the creating process only
             self._inbound_listener_thread = threading.Thread(
-                target=self._run_inbound_listener,
+                target=run_sinks.owned_thread(self._run_inbound_listener, "Telegram", shared=True),
                 args=(poll_timeout_seconds, retry_delay_seconds),
                 name="telegram-inbound-listener",
                 daemon=True,
@@ -494,7 +495,7 @@ class TelegramBot:
             self._inbound_listener_stop_event.clear()
             self._inbound_listener_owner_pid = os.getpid()
             self._inbound_listener_thread = threading.Thread(
-                target=self._run_inbound_listener,
+                target=run_sinks.owned_thread(self._run_inbound_listener, "Telegram", shared=True),
                 args=(self._inbound_poll_timeout_seconds, self._inbound_retry_delay_seconds),
                 name="telegram-inbound-listener",
                 daemon=True,
@@ -838,6 +839,8 @@ def enqueue_telegram_messages(
     stream_id: str | None = None,
 ) -> bool:
     """Durably enqueue locally; repeated lifecycle event IDs are not appended again."""
+    context = {"script": str(RUNNING_CODE), "execution_id": str(EXECUTION_ID), "event_kind": "notification"}
+    messages, event_id = run_sinks.notification(messages, event_id, context, escape_markdown_v2)
     return telegram_queue.enqueue(
         str(bot.TELEGRAM_BOT_TOKEN or ""),
         str(bot.CHAT_ID or ""),
@@ -845,7 +848,7 @@ def enqueue_telegram_messages(
         target_chat_id=chat_id,
         event_id=event_id,
         stream_id=stream_id,
-        context={"script": str(RUNNING_CODE), "execution_id": str(EXECUTION_ID), "event_kind": "notification"},
+        context=context,
     )
 
 
@@ -1091,7 +1094,10 @@ def accept_telegram_message(bot, messages, condition=True, *, event_id=None, str
             if isinstance(messages, str):  # If a single string is provided
                 messages = [messages]  # Convert it to a list
 
-            execution_suffix = f" - Execution ID: {str(EXECUTION_ID)}" if EXECUTION_ID else ""  # Preserve old prefix
+            # Stacking's asynchronous and synchronous senders share one contextual envelope at enqueue.
+            active = run_context.current()
+            scoped = active is not None and bool(active.execution_id or active.run_id)
+            execution_suffix = f" - Execution ID: {EXECUTION_ID}" if EXECUTION_ID and not scoped else ""
             prefixed_messages = [  # Prefix each message with device info and running code
                 escape_markdown_v2(
                     strip_ansi(f"{str(TELEGRAM_DEVICE_INFO)} - {str(RUNNING_CODE)}{execution_suffix}: {str(msg)}")

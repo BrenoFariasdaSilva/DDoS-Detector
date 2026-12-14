@@ -28,6 +28,7 @@ from sklearn._loss.loss import HalfMultinomialLoss
 from sklearn.tree import DecisionTreeRegressor
 
 from classifiers._knn_prediction import _resources
+from utils.stacking.process_titles import base_title, thread_target
 
 # The version/source guard below validates this private sklearn entry point.
 _update_terminal_regions = getattr(_gb, "_update_terminal_regions")
@@ -221,9 +222,10 @@ def _parallel_stage(
 
     # No raw prediction, fitted ensemble or real RNG mutation until ALL
     # tree constructions have joined and their RNG consumption is verified.
+    fit = thread_target(fit_tree, "GB") if base_title() else fit_tree
     with ThreadPoolExecutor(max_workers=workers) as pool:
         try:
-            fitted = list(pool.map(fit_tree, range(classes)))
+            fitted = list(pool.map(fit, range(classes)))
         except BaseException:
             pool.shutdown(wait=True, cancel_futures=True)
             raise

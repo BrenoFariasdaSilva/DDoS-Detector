@@ -13,6 +13,8 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+from utils.stacking.run_sinks import owned_thread
+
 
 def read_system_ram_percent(psutil: Any) -> float:
     """Read the current system RAM percentage."""
@@ -159,7 +161,10 @@ def start_ram_monitor(
     stop_event = threads.Event()
     safe_interval = max(float(interval), 0.1)
     thread = threads.Thread(
-        target=sampler, args=(stop_event, samples, safe_interval), name="training-ram-monitor", daemon=True
+        target=owned_thread(sampler, "RAM"),
+        args=(stop_event, samples, safe_interval),
+        name="training-ram-monitor",
+        daemon=True,
     )
     thread.start()
     return {"stop_event": stop_event, "samples": samples, "thread": thread, "interval_seconds": safe_interval}

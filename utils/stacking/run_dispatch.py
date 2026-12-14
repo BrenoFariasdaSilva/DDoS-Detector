@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout, closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from time import monotonic
@@ -27,7 +27,9 @@ from utils.stacking.run_resources import (
     storage_paths,
 )
 from utils.stacking.runtime_planning import add_explicit_metadata
-from utils.stacking.run_scheduler import RunTask, emit, execute_runs, report_phase, write_event
+from utils.stacking.run_selection import selected_run_ids
+from utils.stacking.run_context import scope as run_scope, encode, current
+from utils.stacking.run_scheduler import Notice, RunTask, emit, execute_runs, report_phase, write_event
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,7 @@ class Evaluation:
     population: Population
     artifacts: ArtifactReads
     estimates: dict
+    log_path: str | None = None
 
 
 def _models(runtime, config, parameters):
@@ -79,7 +82,16 @@ def _models(runtime, config, parameters):
 def _evaluate(task: RunTask) -> None:
     """Run just the missing groups through the established locked evaluation path."""
     with evaluating_run(task.payload.population.directory), timing_scope(estimates=task.payload.estimates):
-        _execute_grid(task.payload)
+        context = current()
+        if task.payload.log_path and context and context.role == "Evaluator":
+            from Logger import Logger, SAO_PAULO_TIMEZONE_NAME
+            from utils.stacking.run_sinks import contextual_streams
+
+            sink = Logger(task.payload.log_path, clean=False, timestamp_timezone=SAO_PAULO_TIMEZONE_NAME)
+            with closing(sink), redirect_stdout(sink), redirect_stderr(sink), contextual_streams():
+                _execute_grid(task.payload)
+        else:
+            _execute_grid(task.payload)
 
 
 def _execute_grid(work: Evaluation) -> None:
@@ -170,6 +182,7 @@ class Scope:
         self.dimensions = dimensions
         self.feature_names = feature_names
         self.execution_id = runtime.ensure_execution_id(config)
+        self.identities: dict[tuple, str] = {}
         self.grids: dict[int, Grid] = {}
         self.index: dict[int, dict] = {}
         self.revisions: dict[int, tuple] = {}
@@ -198,6 +211,18 @@ class Scope:
         bind_resources(tasks, maps, rt.serialize_effective_estimator_parameters)
         members = {}
         for task, item in zip(tasks, selection.plan, strict=True):
+            self.identities[run, item] = encode(
+                rt.build_resume_cache_key(
+                    task["execution_mode"],
+                    task["data_source_label"],
+                    task["experiment_mode"],
+                    task["augmentation_ratio"],
+                    self.attacks,
+                    task["feature_set"],
+                    task["classifier_name"],
+                    task["hyperparameters_enabled"],
+                )
+            )
             _, optimized, _, classifier = item
             if classifier != "StackingClassifier":
                 continue
@@ -229,13 +254,16 @@ class Scope:
             self.execution_id,
             0,
             "synthetic_needed",
+            dataset=self.reference,
+            mode=self.mode,
             runs=len(needed),
+            selected_ids=list(self.grids),
             original_rows=self.dimensions.rows,
             dtype=self.dimensions.dtype,
             width=len(first.features),
             synthetic_rows=None,
         )
-        preflight(self.reference, self.config, self.runtime)
+        preflight(self.reference, self.config, self.runtime, mode=self.mode)
         if any(grid.synthetic != first.synthetic or grid.features != first.features for grid in needed):
             raise ValueError("Incompatible synthetic input scopes across selected runs")
         rt = self.runtime
@@ -270,6 +298,9 @@ class Scope:
             self.execution_id,
             0,
             "synthetic_ready",
+            dataset=self.reference,
+            mode=self.mode,
+            selected_ids=list(self.grids),
             files=len(first.synthetic),
             elapsed_seconds=monotonic() - started,
             **vars(self.dimensions),
@@ -324,24 +355,59 @@ class Scope:
         )
         return {timing_key(task): {key: task[key] for key in fields if key in task} for task in pending}
 
+    def _deliver(self, notice: Notice) -> bool:
+        """Acknowledge only durable acceptance by the existing coordinator outbox."""
+        context, messages, event_id, stream_id = notice
+        if context.run_id not in self.grids or context.execution_id != self.execution_id:
+            raise RuntimeError("notification scope does not belong to this coordinator")
+        with run_scope(context):
+            return (
+                self.runtime._accept_telegram_message(
+                    self.runtime.TELEGRAM_BOT, messages, event_id=event_id, stream_id=stream_id
+                )
+                is True
+            )
+
     def _event(self, event: dict) -> None:
         """Invalidate only committed partitions and reconcile them from disk before export."""
         run = event["run_id"]
+        key = event.get("phase_key")
+        if key is not None and len(key) == 4:
+            event.update(identity=self.identities[run, key], scope="experiment")
         if event["state"] == "committed":
             seen = self.committed.setdefault(run, set())
             if event["identity"] in seen:
                 return  # A later model filename update is part of the same experiment.
             seen.add(event["identity"])
             self.revisions.pop(run, None)
-        event.update(dataset=self.reference, mode=self.mode)
+        event.update(
+            dataset=self.reference,
+            mode=self.mode,
+            committed=len(self.committed.get(run, ())),
+            aggregate_committed=sum(map(len, self.committed.values())),
+        )
         write_event(event)
+        if event["state"] in ("active", "failed", "cancelled") and self.runtime.TELEGRAM_BOT is not None:
+            with run_scope(run_id=run, phase=event["state"], attempt=event["attempt"]):
+                self.runtime.send_telegram_message(
+                    self.runtime.TELEGRAM_BOT, f"{self.mode} | {event['role']} {event['state']} | {self.reference}"
+                )
 
     def _pending(self, run: int) -> GridPlan:
         grid = self.grids[run]
         matches = self._matches(run)
         missing = [i for i, match in enumerate(matches) if match is None]
         plan = [grid.selection.plan[i] for i in missing]
-        emit(self.execution_id, run, "classified", recovered=len(matches) - len(plan), pending=len(plan))
+        emit(
+            self.execution_id,
+            run,
+            "classified",
+            on_event=self._event,
+            canonical=grid.selection.skip_summary["canonical_total"],
+            eligible=len(matches),
+            recovered=len(matches) - len(plan),
+            pending=len(plan),
+        )
         payload = dict(
             config=grid.config, file=self.reference, execution_mode=self.mode, attack_types_combined=self.attacks
         )
@@ -420,13 +486,23 @@ class Scope:
         artifacts.verify()
         self.runtime.gc.collect()
         shared = sum(p.stat().st_size for p in population.directory.rglob("*") if p.is_file())
-        emit(self.execution_id, 0, "staging_released", shared_bytes=shared, elapsed_seconds=monotonic() - started)
+        emit(
+            self.execution_id,
+            0,
+            "staging_released",
+            dataset=self.reference,
+            mode=self.mode,
+            selected_ids=list(self.grids),
+            shared_bytes=shared,
+            elapsed_seconds=monotonic() - started,
+        )
         tasks = []
         reservations = {}
         for run, grid in self.grids.items():
-            pending = self._pending(run)
+            with run_scope(run_id=run, phase="planning"):
+                pending = self._pending(run)
             if not pending:
-                emit(self.execution_id, run, "cached")
+                emit(self.execution_id, run, "cached", on_event=self._event)
                 continue
             work = Evaluation(
                 grid.config,
@@ -440,6 +516,7 @@ class Scope:
                 population,
                 artifacts,
                 self.estimates[run],
+                getattr(getattr(self.runtime, "logger", None), "logfile_path", None),
             )
             metadata = any(
                 item[3] == "StackingClassifier" or self.runtime.is_lstm_classifier_name(item[3]) for item in pending
@@ -460,7 +537,8 @@ class Scope:
             self._load(task.run_id)
             if before == self.revisions[task.run_id]:
                 return task
-            pending = self._pending(task.run_id)
+            with run_scope(run_id=task.run_id, phase="planning"):
+                pending = self._pending(task.run_id)
             if not pending:
                 return None
             if not set(pending).issubset(task.payload.pending):
@@ -481,37 +559,41 @@ class Scope:
                 self.attacks,
             )
         if tasks:
-            execute_runs(
-                tasks,
-                _evaluate,
-                config=self.config,
-                refresh=refresh,
-                refine=refine,
-                output_dir=storage_paths(self.reference, self.config, self.runtime)[1],
-                scratch_dir=str(population.directory),
-                shared_bytes=shared,
-                execution_id=self.execution_id,
-                on_event=self._event,
-            )
-        for run in self.grids:
-            self._finalize(run)
-            emit(self.execution_id, run, "finalized")
-            if self.runtime.TELEGRAM_BOT is not None and run in self.committed:
-                self.runtime.send_telegram_message(
-                    self.runtime.TELEGRAM_BOT,
-                    f"Run {run} finalized | {self.reference} | Verified commits: {len(self.committed[run])}",
+            with run_scope(execution_id=self.execution_id, mode=self.mode, dataset=self.reference):
+                execute_runs(
+                    tasks,
+                    _evaluate,
+                    config=self.config,
+                    refresh=refresh,
+                    refine=refine,
+                    output_dir=storage_paths(self.reference, self.config, self.runtime)[1],
+                    scratch_dir=str(population.directory),
+                    shared_bytes=shared,
+                    execution_id=self.execution_id,
+                    on_event=self._event,
+                    delivery=self._deliver if self.runtime.TELEGRAM_BOT is not None else None,
                 )
+        for run in self.grids:
+            with run_scope(run_id=run, phase="finalized"):
+                self._finalize(run)
+                emit(self.execution_id, run, "finalized", on_event=self._event)
+                if self.runtime.TELEGRAM_BOT is not None and run in self.committed:
+                    self.runtime.send_telegram_message(
+                        self.runtime.TELEGRAM_BOT,
+                        f"Run {run} finalized | {self.reference} | Verified commits: {len(self.committed[run])}",
+                    )
 
 
 @contextmanager
 def _scope(holder, paths, reference, attacks, signatures, config, runtime, features=None):
+    mode = "separate_files" if attacks is None else "combined_files"
     directory = runtime.create_feature_process_temp_directory(reference, config=config)
     owner = None
     execution_id = runtime.ensure_execution_id(config)
     try:
         started = monotonic()
         frame = holder.pop()
-        preflight(reference, config, runtime, int(frame.memory_usage(deep=False).sum()))
+        preflight(reference, config, runtime, int(frame.memory_usage(deep=False).sum()), mode=mode)
         distribution = runtime.compute_class_distribution(frame, "attack_type") if attacks is not None else None
         dimensions = Dimensions.original(frame, distribution)
         owner = CombinedDatasetSession(frame, paths, directory, signatures, distribution)
@@ -520,7 +602,10 @@ def _scope(holder, paths, reference, attacks, signatures, config, runtime, featu
             execution_id,
             0,
             "original_ready",
+            mode=mode,
             files=len(paths),
+            dataset=reference,
+            selected_ids=list(selected_run_ids(config)),
             elapsed_seconds=monotonic() - started,
             **vars(dimensions),
         )
@@ -534,7 +619,7 @@ def _scope(holder, paths, reference, attacks, signatures, config, runtime, featu
                 owner.close()
         finally:
             runtime.cleanup_feature_process_directory(directory)
-            emit(execution_id, 0, "cleanup")
+            emit(execution_id, 0, "cleanup", dataset=reference, mode=mode, selected_ids=list(selected_run_ids(config)))
 
 
 def combined_runs(holder, paths, attacks, name, signatures, ids, config, runtime):
@@ -568,7 +653,7 @@ def separate_runs(input_path, ids, config, runtime):
     )
     methods = config["stacking"].get("methods", {})
     for index, file in enumerate(files, 1):
-        preflight(file, config, runtime)
+        preflight(file, config, runtime, mode="separate_files")
         signatures = source_signatures([file])
         frame, features = runtime.load_and_preprocess_dataset(file, None, config=config)
         if frame is None:

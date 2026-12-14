@@ -12,6 +12,9 @@ import sys  # Resolve active and original output streams.
 import threading  # Run low-overhead heartbeat reporting beside blocking fits.
 import time  # Measure elapsed training time with a monotonic clock.
 from typing import Any, Callable, Optional  # Define progress context and callback type hints.
+from contextvars import Context, copy_context
+from utils.stacking.run_context import current
+from utils.stacking.run_sinks import owned_thread
 from xgboost.callback import TrainingCallback  # Use XGBoost's public boosting-round callback API.
 
 DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES = 15.0  # Define the single built-in recurring training-progress default.
@@ -205,6 +208,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         self.report_lock = threading.Lock()  # Serialize heartbeat and callback timing inside this classifier task only.
         self.stop_event = threading.Event()  # Create a scope-owned heartbeat stop event.
         self.thread: Optional[threading.Thread] = None  # Initialize the optional heartbeat thread reference.
+        self._context: Context | None = None
         self.eta_callback = eta_callback  # Store optional ETA notification callback.
         self.eta_callback_reported = False  # Track one ETA callback emission per training scope.
         self.resource_suffix_callback = resource_suffix_callback  # Store optional resource suffix callback.
@@ -269,6 +273,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         :return: Active TrainingProgress instance.
         """
 
+        self._context = copy_context() if current() is not None else None
         self.start_time = time.monotonic()  # Record a monotonic timestamp immediately before blocking training.
         self.last_report_time = (
             self.start_time
@@ -283,7 +288,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     f"training-heartbeat-{os.getpid()}-{id(self)}"
                 )
                 self.thread = threading.Thread(
-                    target=self.emit_heartbeats, name=thread_name, daemon=True
+                    target=owned_thread(self.emit_heartbeats, "Progress"), name=thread_name, daemon=True
                 )  # Create one low-overhead daemon heartbeat thread.
                 self.thread.start()  # Start heartbeat waiting immediately before the blocking fit.
             except Exception:  # Continue with the original blocking fit if thread startup is unavailable.
@@ -340,6 +345,12 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         :return: True when a heartbeat was emitted, otherwise False.
         """
 
+        if self._context is not None:
+            return self._context.copy().run(self._report_heartbeat)
+        return self._report_heartbeat()
+
+    def _report_heartbeat(self) -> bool:
+        """Keep ETA and recovery callbacks in the fit scope that started them."""
         try:  # Keep reporting failures isolated from estimator training.
             now = time.monotonic()  # Read the monotonic clock for this interval decision.
             with self.report_lock:  # Coordinate heartbeat timing with public unit callbacks for this task only.
@@ -393,7 +404,8 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     f" {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} |"
                     " ETA Pending Run Experiments:"
                     f" {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | ETA"
-                    f" Source: {eta_source} | PID: {os.getpid()}{self.resource_suffix()}",
+                    f" Source: {eta_source} | PID: {os.getpid()}{self.resource_suffix()}"
+                    f"{' | ETA scope: active fit' if self._context is not None else ''}",
                     file=self.output_stream,
                 )  # Write contextual heartbeat with factual ETA when units exist.
                 self.output_stream.flush()  # Flush every heartbeat immediately to detached logs.
@@ -421,6 +433,13 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         :return: None.
         """
 
+        if self._context is not None:
+            self._context.copy().run(self._report_unit, completed_units)
+        else:
+            self._report_unit(completed_units)
+
+    def _report_unit(self, completed_units: int) -> None:
+        """Libraries may invoke the same public callback on a different thread."""
         try:  # Keep progress output isolated from estimator training semantics.
             completed = int(completed_units)  # Normalize the callback's completed-unit count.
             total = int(self.total_units) if self.total_units is not None else 0  # Resolve the exact public unit total.
@@ -464,7 +483,8 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     f" {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} |"
                     " ETA Pending Run Experiments:"
                     f" {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID:"
-                    f" {os.getpid()}{self.resource_suffix()}",
+                    f" {os.getpid()}{self.resource_suffix()}"
+                    f"{' | ETA scope: active fit | ETA Source: completed units' if self._context is not None else ''}",
                     file=self.output_stream,
                 )  # Write one active ETA row for normal in-progress output.
                 self.output_stream.flush()  # Flush every emitted genuine progress record immediately to detached logs.

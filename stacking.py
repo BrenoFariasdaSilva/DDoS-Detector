@@ -868,7 +868,9 @@ def accept_telegram_message(bot, messages, condition=True, *, event_id=None, str
     from utils.stacking.run_artifacts import in_run_lane
 
     if in_run_lane():
-        return False
+        from utils.stacking.run_scheduler import forward_notification
+
+        return bool(condition and forward_notification(messages, event_id, stream_id))
     return _accept_telegram_message(bot, messages, condition, event_id=event_id, stream_id=stream_id)
 
 
@@ -876,8 +878,11 @@ def send_telegram_message(bot, messages, condition=True):
     """Keep the external transport with the run coordinator."""
     from utils.stacking.run_artifacts import in_run_lane
 
-    if not in_run_lane():
-        return _send_telegram_message(bot, messages, condition)
+    if in_run_lane():
+        if condition:
+            accept_telegram_message(bot, messages)
+        return
+    return _send_telegram_message(bot, messages, condition)
 
 
 def log_training_phase(
@@ -1031,6 +1036,9 @@ def fit_classifier_with_progress(
         from utils.stacking.run_scheduler import report_phase
 
         report_phase("fit")
+    from utils.stacking.run_context import announce_fit
+
+    announce_fit()
     return classifier_execution.fit_classifier_with_progress(
         model,
         X_train,
@@ -5023,19 +5031,24 @@ def run_explainability_process(
     :return: None.
     """
 
-    global CONFIG  # Allow the child process to reuse the standard CONFIG fallback.
+    from contextlib import ExitStack
+    from utils.stacking.process_titles import process_title
+    from utils.stacking.run_context import scope
+    from utils.stacking.run_sinks import contextual_streams
+
+    global CONFIG
     retention_lock = None
-    try:  # Initialize child-side runtime state before reporting startup.
+    run_id = get_current_experiment_run(config)
+    execution_id = config.get("runtime", {}).get("execution_id")
+    contexts = ExitStack()
+    try:
+        contexts.enter_context(process_title(runtime_process_name, "Explainability", run_id))
+        contexts.enter_context(scope(run_id=run_id, phase="worker", role="Explainability", execution_id=execution_id))
         retention_lock = acquire_model_retention_session_lock(exclusive=False)
-        if (
-            runtime_process_name is not None
-        ):  # Re-apply parent-selected runtime title inside spawned explainability children.
-            set_runtime_process_name(
-                runtime_process_name
-            )  # Prevent spawn import fallback names from leaking into htop.
         CONFIG = config  # Set child CONFIG so existing fallback logic remains valid.
         if logger is None:  # Initialize child logging only when the child has no logger.
             initialize_logger(config=config)  # Attach child stdout and stderr to the existing log file in append mode.
+        contexts.enter_context(contextual_streams())
         setup_telegram_bot(config=config)  # Initialize Telegram in the child when configured.
         status_queue.put(
             {"status": "started", "pid": os.getpid(), "model_name": model_name, "feature_set": feature_set}
@@ -5079,8 +5092,11 @@ def run_explainability_process(
         except Exception:  # Avoid masking child process status during logger flush.
             pass  # Preserve the original child process status.
         finally:
-            if retention_lock is not None:
-                retention_lock.close()
+            try:
+                if retention_lock is not None:
+                    retention_lock.close()
+            finally:
+                contexts.close()
 
 
 def drain_explainability_status_queue(status_queue: Any) -> List[dict]:
@@ -11656,12 +11672,21 @@ def main(config=None):
     if __name__ == "__main__":
         preflight_table_images()  # Verify image output before expensive computation.
 
+    from contextlib import ExitStack
+    from utils.stacking.process_titles import process_title
+    from utils.stacking.run_context import scope
+    from utils.stacking.run_sinks import contextual_streams
+
+    contexts = ExitStack()
     normal_completion = False  # Track whether the program reached successful explainability finalization.
     retention_lock = acquire_model_retention_session_lock(exclusive=False)
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
         execution_id = ensure_execution_id(config)  # Preserve or create the one execution ID for this top-level run.
+        contexts.enter_context(scope(execution_id=execution_id))
+        contexts.enter_context(process_title(CURRENT_RUNTIME_PROCESS_NAME, "Coordinator"))
+        contexts.enter_context(contextual_streams())
         telegram_module.EXECUTION_ID = (
             execution_id  # Make early Telegram exception formatting use the same ID after setup.
         )
@@ -11822,7 +11847,21 @@ def main(config=None):
                     config=config
                 )  # Retry exact current-run spill cleanup after every normal, failed, or interrupted execution
             finally:
-                retention_lock.close()
+                try:
+                    retention_lock.close()
+                finally:
+                    contexts.close()
+
+
+def _initial_title(requested: str | None, script_path: str, config: dict | None = None) -> None:
+    """Keep CLI validation intact on systems without the optional title extension."""
+    try:
+        set_runtime_process_name(requested, script_path=script_path, config=config)
+    except RuntimeError as exc:
+        if not isinstance(exc.__cause__, ImportError):
+            raise
+        if config is not None:
+            print("Full process title unavailable. Install setproctitle for command-line labels.", file=sys.stderr)
 
 
 if __name__ == "__main__":
@@ -11839,13 +11878,13 @@ if __name__ == "__main__":
 
     try:  # Protect top-level execution to ensure errors are reported and notified
         cli_args = parse_cli_args()  # Parse command-line arguments into namespace
-        set_runtime_process_name(
+        _initial_title(
             cli_args.process_name, script_path=__file__
         )  # Apply immediate CLI or generated htop identity before configuration and logging initialization.
         config = initialize_config(
             config_path=cli_args.config, cli_args=cli_args
         )  # Merge configuration from file and CLI
-        set_runtime_process_name(
+        _initial_title(
             cli_args.process_name, script_path=__file__, config=config
         )  # Re-apply with merged config so config.yaml can override only when CLI omitted the process name.
         CURRENT_RUNTIME_PROCESS_NAME = resolve_runtime_process_name(

@@ -629,6 +629,28 @@ processes on Linux and macOS. Disable feature-set workers for multiple runs. A s
 combined run can use the existing feature-set pool. Independent feature pools each require at
 least one slot and cannot enforce a shared limit across runs.
 
+#### Identify a run during execution
+
+The coordinator owns shared staging and notification delivery. A planning message for Run 6
+means its grid is being resolved. A run starts only after admission. Local lines identify
+the run, and Telegram includes the experiment run alongside the execution ID. The first RFE
+artifact row is a selector choice independent of the experiment run. Training stages count
+units in the current fit. Pending duration estimates the work remaining in serial order.
+
+In htop toggle between command line and short thread names. With setproctitle, the full
+command keeps the requested process name and appends a role such as `[Coordinator]`,
+`[Run 6] [Evaluator]`, `[Run 6] [Inline]` or `[Run 6] [Feature GA] [Worker 1]`.
+An inline run temporarily uses the coordinator PID. Linux short names such as
+`DDOS-R6-EVAL` have a 15-byte limit. Native library threads can retain their own names.
+Inspect `ps -eLo pid,ppid,tid,nlwp,comm,args -ww` and group threads by process.
+Use the recovery registry and process start identity for ownership decisions.
+
+Structured `[RUN]` events retain their original fields. Schema 2 adds scope, role, phase
+and attempt. For a fit or durable commit, join the serialized cache identity with the
+dataset and run ID. Run zero is shared. Counts of verified commits are distinct from
+recovered rows. A projected worker count describes a candidate, while active workers
+and admitted reservations describe the scheduler's state at the decision.
+
 #### Check resource capacity before selecting runs
 
 Start with `--n-jobs 1 --feature-extraction-n-jobs 1`. The number of selected IDs sets the

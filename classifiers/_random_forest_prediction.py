@@ -22,6 +22,7 @@ from sklearn.ensemble import RandomForestClassifier
 
 # Reuse the existing fail-closed CPU affinity/cgroup/available-memory probe.
 from classifiers._knn_prediction import _resources
+from utils.stacking.process_titles import base_title, thread_target
 
 _SUPPORTED = {'1.7.0', '1.8.0'}
 _BLOCK_ROWS = 32768
@@ -132,6 +133,7 @@ def _predict_rows(model, X, method, cancellation_check, workers):
         with cast(AbstractContextManager, sklearn.config_context(**sklearn_config)):
             return original(X[start : start + _BLOCK_ROWS])
 
+    predict = thread_target(block, 'RF') if base_title() else block
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='rf-predict') as pool:
         # Submit at most workers blocks, never queue the entire dataset. Await and
         # release the wave before proceeding. Context exit joins on every failure.
@@ -139,7 +141,7 @@ def _predict_rows(model, X, method, cancellation_check, workers):
             if cancellation_check is not None:
                 cancellation_check()
             starts = range(start, min(start + workers * _BLOCK_ROWS, len(X)), _BLOCK_ROWS)
-            pending = [(offset, pool.submit(block, offset)) for offset in starts]
+            pending = [(offset, pool.submit(predict, offset)) for offset in starts]
             for offset, future in pending:
                 values = future.result()
                 result[offset : offset + len(values)] = values

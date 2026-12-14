@@ -923,6 +923,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
         prepared_split = {
             "y_test": np.zeros(2, dtype=np.int64)
         }  # Provide minimal original split metadata behind the patched preparation boundary
+
         with (
             mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=mock.Mock()),
             mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
@@ -1998,6 +1999,13 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
             "y_encoded": np.array([0, 1], dtype=np.int64),
             "shared": True,
         }  # Provide shared ratio resources without a y_raw frame view
+
+        def simulated_fit(*args):
+            from utils.stacking.run_context import announce_fit
+
+            announce_fit()
+            return {"persisted": True}
+
         with (
             mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=combination_lock),
             mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
@@ -2008,7 +2016,7 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
                 return_value={"y_test": np.zeros(2, dtype=np.int64)},
             ),
             mock.patch.object(
-                stacking, "evaluate_feature_process_augmented_training_task", return_value={"persisted": True}
+                stacking, "evaluate_feature_process_augmented_training_task", side_effect=simulated_fit
             ) as evaluation_mock,
             mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate scheduling while retaining the generic augmented task flow
