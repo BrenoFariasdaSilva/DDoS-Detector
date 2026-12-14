@@ -305,3 +305,91 @@ def test_lstm_estimated_parameters_match_actual_network(normalization, hidden, h
     model = _neural("LSTM", params, 1024, 256, 20, 13, 8, False)
     assert model.retained == sum(t.numel() * t.element_size() for t in net.state_dict().values())
     assert model.work["training_tensors"] >= 1024 * 4 * 4 * sum(head)
+
+
+def test_initial_production_grants_and_column_gather_transition():
+    """Reconstruct the logged pair. Depth seven reproduces the observed GB ceiling, as a fixture assumption."""
+    from utils.stacking.run_budget import Reservation
+    from utils.stacking.run_resources import Reservations
+
+    startup = 491_470_848
+    limits = RunBudget(116_417_038_336, 900_608_440_320, 8)
+
+    def prep(run, demand):
+        return RunTask(
+            run,
+            None,
+            demand.preparation_bytes,
+            demand.preparation_scratch_bytes,
+            resident_bytes=demand.resident_bytes,
+            details={**demand.details, "phase": "prepare", "output_bytes": 0},
+        )
+
+    for gather, needed in [(False, 174_122_298_576), (True, 164_148_562_992)]:
+        parameters = dict(metadata_bytes=8_084_179_416, column_gather=gather)
+        gb = fixture(
+            "Gradient Boosting",
+            "Full Features",
+            0.25,
+            config={"models": {"gradient_boosting": {"max_depth": 7}}},
+            **parameters,
+        )
+        second = fixture("XGBoost", "GA Features", **parameters)
+        one, two = prep(1, gb), prep(2, second)
+        assert gb.details["metadata_bytes"] == 16_394_656_008
+        result = decide(
+            two, budget=limits, active=[Reservation(one, startup)], overhead=startup, shared_bytes=STAGED_FILES
+        )
+        assert result["required_memory_bytes"] == needed
+        assert result["required_scratch_bytes"] == 95_065_303_568
+        assert result["resident_bytes"] == 27_366_332_544
+        assert result["reason"] == "memory capacity"
+        assert decide(one, budget=limits)["required_memory_bytes"] == (95_265_976_920 if gather else 100_252_844_712)
+        fit = Reservations.phase(gb)
+        assert fit.private_bytes == 100_571_908_848
+        # Replay the reported historic credit separately. An inline grant today earns zero startup credit.
+        inline = RunTask(1, None, fit.private_bytes, fit.scratch_bytes, details=fit.details)
+        assert decide(inline, budget=limits, observed=385_982_464)["required_memory_bytes"] == 100_185_926_384
+        assert decide(inline, budget=limits)["allowed"]
+        assert not decide(two, budget=limits, active=[Reservation(inline, startup)], overhead=startup)["allowed"]
+        same = prep(2, gb)
+        assert decide(same, budget=limits, active=[Reservation(one)])["resident_bytes"] == 28_239_932_544
+
+
+def test_historical_estimator_threads_bound_before_peer_admission():
+    """Use the effective historical CPU parameters even if YAML requests a single thread."""
+    from utils.stacking.run_budget import Reservation, cpu_claim
+
+    task = {
+        "classifier_name": "LSTM",
+        "expected_n_features": 20,
+        "feature_set": "GA Features",
+        "resource_parameters": {"torch_threads": 6, "data_loader_workers": 2, "device": "cpu"},
+    }
+    cfg = {"models": {"lstm": {"torch_threads": 1}}}
+    demand = estimate_fit(task, rows=10000, width=68, classes=13, dtype="float64", config=cfg)
+    first = RunTask(2, None, 1, details={**demand.details, "phase": "fit", "output_bytes": 0})
+    second = RunTask(6, None, 1, details={"phase": "prepare"})
+    result = decide(
+        second, budget=RunBudget(10, 10, 8), active=[Reservation(first, cpus=cpu_claim(first, cfg, 8, spawned=True))]
+    )
+    assert result["reason"] == "CPU capacity" and result["required_cpus"] == 9
+
+
+def test_stacking_nested_cv_includes_concurrent_member_and_fold_copies():
+    """The 10-fold call receives the same job count as the outer member pool."""
+
+    def workspace(jobs):
+        demand = estimate_fit(
+            {"classifier_name": "StackingClassifier", "ensemble_parameters": {"KNN": {}, "Decision Tree": {}}},
+            rows=20_000,
+            width=10,
+            classes=4,
+            config={"evaluation": {"n_jobs": jobs}},
+        )
+        return demand.details["model_workspace_bytes"]
+
+    serial, pair, many = map(workspace, (1, 2, 12))
+    assert pair["fold_copies"] == 4 * serial["fold_copies"]
+    assert many["fold_copies"] == 20 * serial["fold_copies"]
+    assert pair["base_fits"] > 2 * serial["base_fits"]
