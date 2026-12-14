@@ -91,6 +91,8 @@ def inode_demand(details: dict, scratch: int, output: int) -> tuple[int, int]:
     # train/test, labels and optionally a position index.
     preparation = details.get("phase") != "fit"
     count = 0
+    if preparation and details.get("pca_replay_bytes"):
+        count += 1
     if preparation and details.get("split_disk_bytes"):
         count += 5
     if preparation and details.get("ratio_disk_bytes"):

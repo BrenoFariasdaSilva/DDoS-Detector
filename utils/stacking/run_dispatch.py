@@ -81,7 +81,13 @@ def _models(runtime, config, parameters):
 
 def _evaluate(task: RunTask) -> None:
     """Run just the missing groups through the established locked evaluation path."""
-    with evaluating_run(task.payload.population.directory), timing_scope(estimates=task.payload.estimates):
+    from utils.stacking.pca_replay import replay_scope
+
+    with (
+        evaluating_run(task.payload.population.directory),
+        timing_scope(estimates=task.payload.estimates),
+        replay_scope(task.payload.population.directory, task.run_id),
+    ):
         context = current()
         if task.payload.log_path and context and context.role == "Evaluator":
             from Logger import Logger, SAO_PAULO_TIMEZONE_NAME

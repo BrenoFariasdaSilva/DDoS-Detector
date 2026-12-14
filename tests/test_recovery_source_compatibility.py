@@ -62,7 +62,7 @@ ALLOCATION_GUARDS = {
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('c0e49558c992f7a13556a62ac3821e693742210adca38b46beacf24badbb7966', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('a3e32e2647130eda8d7075f2246b6e4eeb7b84abd0a70dcb8401431827522c4a', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('108ec030b45d8b16af4bccd63bd115de056efd28a0a1bf451b8399e3aae1f0cd', 2),
     'utils/stacking/reporting_pipeline.py': ('42de09e9f1acdd7b0d41b21908307bef22ed0b9035097fac2132eb061f6567a6', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),

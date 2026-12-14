@@ -62,6 +62,10 @@ def request_phase(
     grant = _GRANT.get()
     if grant is not None and not grant((key, train_rows, test_rows, None if dtype is None else str(dtype))):
         raise _Deferred
+    if grant is not None and len(key) == 3:
+        from utils.stacking.pca_replay import select_group
+
+        select_group(key)
 
 
 Notice = tuple[RunContext, list[str], str | None, str | None]

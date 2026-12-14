@@ -19,7 +19,7 @@ import numpy as np
 from classifiers.catalog import MODULES, STACKING_NAMES
 
 MIB = 1 << 20
-POLICY = "stacking-allocations-v2"
+POLICY = "stacking-allocations-v3"
 
 
 @dataclass(frozen=True)
@@ -518,12 +518,18 @@ def estimate_fit(
                 + train * width * merged.itemsize
                 + quota * width * (candidates.itemsize * 2 + merged.itemsize)
             )
+    replay_bytes = 0
     if pca:
+        from utils.stacking.pca_replay import RECORD_BYTES
+
+        replay_bytes = RECORD_BYTES
         # sklearn auto selects covariance_eigh for tall thin inputs. Explicit
         # HPO/full SVD or other shapes may need a centered copy and U matrix.
         covariance = width <= 1000 and original >= 10 * width and not config.get("stacking", {}).get("hpo_context")
         solver = width**2 * 8 * 4 if covariance else original * width * scaled.itemsize * 3
         projection = train * selected * fit.itemsize
+        # One bounded fingerprint slice plus JSON encoding of the 624-word RNG state.
+        phases["pca_replay"] = fixed + full + selected_bytes + MIB + replay_bytes + 624 * 40
         phases["pca"] = (
             fixed
             + full
@@ -542,7 +548,7 @@ def estimate_fit(
         if spill and selected_bytes >= threshold and feature not in ("Full Features", "Explicit Features")
         else 0
     )
-    preparation_disk = split_disk + ratio_disk + source_spill + selected_spill
+    preparation_disk = replay_bytes + split_disk + ratio_disk + source_spill + selected_spill
     if source_spill:
         phases["spill_source"] = fixed + full + source_spill
     if selected_spill:
@@ -607,7 +613,7 @@ def estimate_fit(
     # file on the output filesystem, then renames it without another copy.
     output_reservation = output if archive.tree else 2 * output
     future_fit_disk = forest_disk + archive.scratch + output_reservation
-    fit_disk = split_disk + ratio_disk + selected_spill + future_fit_disk
+    fit_disk = replay_bytes + split_disk + ratio_disk + selected_spill + future_fit_disk
     if feature in ("Full Features", "Explicit Features"):
         fit_disk += source_spill
     phases.update(fit_phases)
@@ -667,6 +673,7 @@ def estimate_fit(
         "fit_peak_phase": max(fit_phases, key=lambda phase: fit_phases[phase]),
         "split_disk_bytes": split_disk,
         "ratio_disk_bytes": ratio_disk,
+        "pca_replay_bytes": replay_bytes,
         "source_spill_bytes": source_spill,
         "selected_spill_bytes": selected_spill,
         "spill_disk_bytes": source_spill + selected_spill,

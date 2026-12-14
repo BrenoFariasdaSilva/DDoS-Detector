@@ -411,3 +411,65 @@ def test_selected_notifications_are_owned_and_correlated(inputs, monkeypatch, ca
     inline = [ctx for ctx, line in notices if "[TRAINING START]" in line]
     assert [(ctx.run_id, ctx.role) for ctx in inline] == [(6, "Inline")] * 2
     assert current() is None
+
+
+def _pca_worker(directory, retry):
+    """Verify a real randomized SVD with different caller RNG state on a spawned retry."""
+    from sklearn.decomposition import PCA
+
+    from utils.stacking.pca_replay import ColdProjection, replay_scope, select_group
+
+    data = np.random.default_rng(14).standard_normal((64, 8))
+    state = np.random.get_state()
+    try:
+        np.random.seed(11 if retry else 32)
+        np.random.normal()  # Include a cached Gaussian as well as the generator and position.
+        initial = pickle.dumps(np.random.get_state())
+        with replay_scope(directory, 6):
+            select_group(("PCA Components", False, None))
+            projection = ColdProjection({"source": "flows"})
+            assert projection.retry is retry
+            model = PCA(3, svd_solver="randomized")
+            train = projection.fit_transform(model, data)
+            assert model.get_params()["random_state"] is None
+            projection.verify(model, train, model.transform(data[:3]))
+            assert (pickle.dumps(np.random.get_state()) == initial) is retry
+        assert ColdProjection(None).path is None
+    finally:
+        np.random.set_state(state)
+
+
+def test_spawned_pca_retry_validates_run_group_and_projection(tmp_path):
+    """A retry can change process without borrowing another ratio, HP mode or run's cold fit."""
+    import multiprocessing
+
+    from utils.stacking.pca_replay import RECORD_BYTES, ColdProjection, replay_scope, select_group
+
+    _pca_worker(tmp_path, False)
+    (path,) = tmp_path.iterdir()
+    assert 0 < path.stat().st_size <= RECORD_BYTES
+    child = multiprocessing.get_context("spawn").Process(target=_pca_worker, args=(tmp_path, True))
+    child.start()
+    try:
+        child.join(60)
+        assert child.exitcode == 0
+    finally:
+        if child.is_alive():
+            child.terminate()
+            child.join()
+        child.close()
+    for run, hp, ratio in [(6, True, None), (6, False, 0.25), (2, False, None)]:
+        with replay_scope(tmp_path, run):
+            select_group(("PCA Components", hp, ratio))
+            assert not ColdProjection({"source": "flows"}).retry
+    with pytest.raises(RuntimeError, match="identity changed"), replay_scope(tmp_path, 6):
+        select_group(("PCA Components", False, None))
+        ColdProjection({"source": "other"})
+    evidence = json.loads(path.read_bytes())
+    evidence["fingerprint"] = "invalid"
+    path.write_text(json.dumps(evidence))
+    with pytest.raises(RuntimeError, match="projection changed"):
+        _pca_worker(tmp_path, True)
+    path.write_text("{")
+    with pytest.raises(RuntimeError, match="integrity"):
+        _pca_worker(tmp_path, True)

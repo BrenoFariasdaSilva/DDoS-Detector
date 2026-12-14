@@ -108,6 +108,7 @@ def _disk(path: str | Path) -> dict:
         **limits,
         "usable_bytes": limits["free_bytes"] * 9 // 10,
         "missing_directories": missing,
+        "allocation_unit": os.statvfs(directory).f_frsize if hasattr(os, "statvfs") else None,
     }
 
 
@@ -380,6 +381,10 @@ def decide(
         future_output = int(r.task.details.get('output_bytes', 0))
         if not 0 <= future_output <= r.task.scratch_bytes:
             raise ValueError('output reservation exceeds total future disk demand')
+        replay = r.task.details.get("pca_replay_bytes", 0)
+        if replay and r.task.details.get("phase") != "fit":
+            unit = budget.evidence.get("scratch", {}).get("allocation_unit") or 1
+            scratch += (-replay) % unit
         output += future_output
         scratch += r.task.scratch_bytes - future_output
         remaining = max(0, r.task.scratch_bytes - future_output - r.scratch_used)

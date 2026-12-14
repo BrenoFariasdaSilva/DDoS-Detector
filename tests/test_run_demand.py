@@ -115,6 +115,10 @@ def test_selected_representations_keep_upstream_width(feature):
     assert e["fit_resident_bytes"] == 0
     assert e["output_bytes"] == 2 * e["persistent_output_bytes"] <= d.fit_scratch_bytes
     if feature == "PCA Components":
+        from utils.stacking.pca_replay import RECORD_BYTES
+
+        assert e["pca_replay_bytes"] == RECORD_BYTES
+        assert e["phase_bytes"]["pca_replay"] >= e["full_matrix_bytes"] + e["selected_matrix_bytes"] + 2**20
         # Original-only PCA fit followed by projection and concatenation.
         assert e["phase_bytes"]["pca"] >= e["full_matrix_bytes"] + 2 * 2 * TRAIN * 48 * 8
 
