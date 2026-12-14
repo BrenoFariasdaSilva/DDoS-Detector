@@ -629,16 +629,51 @@ processes on Linux and macOS. Disable feature-set workers for multiple runs. A s
 combined run can use the existing feature-set pool. Independent feature pools each require at
 least one slot and cannot enforce a shared limit across runs.
 
-Start with `--n-jobs 1 --feature-extraction-n-jobs 1`. Inspect `[RUN]` records for the execution ID,
-run ID, PID, reservations, waiting reason, fits and commits. Run ID 0 marks dataset preparation
-or cleanup. A request for five runs can queue four of them. Admission accounts for CPU slots,
-available memory, Linux cgroup limits, the memory watcher threshold and scratch space.
-Private splits, estimators and native allocations can exceed estimates. Accelerator models,
-Gradient Boosting and ensembles take an exclusive fit lock. Measure a representative single run
-and leave headroom for temporary files, memory spikes and GPU use before requesting overlap.
-An impossible reservation fails visibly. A worker failure stops admission and cancels siblings.
-After ownership is released, repeat the same command to recover durable rows. Interrupted work
-that had yet to commit can repeat.
+#### Check resource capacity before selecting runs
+
+Start with `--n-jobs 1 --feature-extraction-n-jobs 1`. The number of selected IDs sets the
+maximum concurrency. For example, `--experiment-run-workers 2=1,6=1` can run 2 and 6 together or run 2
+then 6 inline. It never fills gaps. Use a single coordinator for the output directory.
+
+Run the same scientific arguments with `--cache-recovery-only --cache-recovery-format json`
+before a large job. The existing `runs`, `details` and `totals` describe recovery. The additional
+`resources` object (schema 1) gives selected IDs, assumptions, a provisional schedule and
+representative light, median and heavy demands by modeled memory. CSV appends resource columns
+to the original rows. Summary shows the limiting phase and compact estimates. Inspect
+`planned_recovered` separately from historical variants, incompatible entries and unresolved
+evidence. Missing population or class evidence can leave capacity unknown.
+
+This inspection reads saved results, feature and HPO tables and, when needed, a CSV header.
+It does not load training matrices, start evaluators or reserve future capacity. The examples
+assume float64, recorded attack labels and requested quotas. Actual availability, class counts,
+eligible synthetic rows, dtypes, accelerator capacity and the pending order can change. To exclude
+the original-only experiments, prepend `0||` to the quoted skip expression. A process name
+containing `AugOnly` has no effect on selection.
+
+During execution, inspect `[RUN]` JSON records for the execution ID, run ID, PID and dataset.
+Run 0 identifies preparation or cleanup. An early disk check covers mandatory snapshots.
+The owner validates cache evidence before loading a needed synthetic pool. A fully recovered run
+requires no evaluation grant. Each pending group needs permission to prepare its split and
+transformations. The next check uses observed train and test counts before classifier-specific
+copies, sequence construction or fitting. A `reserved` record alone proves no training.
+Look for `phase_granted`, `fit`, `committed` and finally `finalized`.
+
+| Resource | How to read the decision |
+| --- | --- |
+| RAM | Bytes are exact accounting units. Divide by 1,073,741,824 for GiB. Host headroom is available memory less the watcher reserve on total RAM. Each visible finite Linux cgroup v2 high or max limit also bounds headroom at its threshold less current use. Swap and reclaimable cache provide no extra credit. |
+| Shared inputs | `shared_bytes` measures files already on disk. Preparation reserves a shared working set once, including full-width source access even for reduced features. The fit accounts for the arrays it still owns. |
+| Private work | The scheduler checks fresh headroom against current and proposed peaks, including spawned runtimes. It credits only bounded consumption observed around the probe. Linux uses anonymous proportional and private dirty pages, macOS uses USS. Missing or restricted observations earn zero credit. Avoid summing shared RSS. |
+| Storage | Future scratch and atomic output writes share one allowance on the same device. The planner keeps 10% of available space free and credits only attributable allocated split and ratio blocks. Verify external quotas and free inodes separately. |
+| CPU and accelerator | Affinity, visible CPU quotas and nested jobs constrain overlap. Accelerators, Gradient Boosting and ensembles retain exclusive fit locks. Unknown device capacity cannot authorize a device fit. |
+
+When two reservations conflict, look for `waiting` or `fallback`. If a later grant is denied,
+the lane releases its locks, active siblings drain and the owner rechecks durable results before
+one isolated retry. A refusal in isolation stops the job with a nonzero exit and the limiting
+resource. Inspect the phase, requirement and available bytes. Free capacity, arrange more
+memory or choose a larger spill filesystem before retrying the same command after owner release.
+The same seeds and persisted identities apply. Uncommitted work can repeat. Native libraries,
+object sizes, unbounded trees and external pressure can exceed estimates. Measure a representative
+run and inspect the watcher and cgroup events before relying on overlap.
 
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
 
@@ -782,6 +817,14 @@ Wait until status shows the owner and its descendants released before relaunchin
 For an unmanaged holder, inspect the exact lock with `stat`, `findmnt -T`, `lslocks`, `lsof --` or `fuser -v --`
 where available, and correlate its PID, parent, group, session and start time with `ps` before taking action.
 Missing process output alone does not prove release, and cross-host lock behavior depends on the filesystem.
+
+For a confirmed dead owner, use `make boot-recovery-cancel ARGS="--run-id RUN_ID"` followed
+by `make boot-recovery-status`. Management persists cancellation before checking permission
+to signal. A request with `--terminate` can therefore return 2 with the cancellation recorded
+when process identity cannot be proved. No signal is sent in that case. If boot recovery
+reports unauthenticated Python sources, inspect `git ls-files --others --exclude-standard -- '*.py'`
+in that checkout. Review ownership and provenance before changing any files. This warning
+is independent of run capacity.
 
 `SIGINT`/Ctrl-C records cancellation; use the management cancellation command for durable exclusion.
 An ambiguous `SIGTERM` (including exit 143), owner disappearance or controller stop preserves interruption and
