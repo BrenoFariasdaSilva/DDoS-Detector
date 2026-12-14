@@ -86,6 +86,8 @@ from utils import resource_reporting
 from utils import dataframe_reporting
 from utils import runtime_logging
 from utils import configuration
+import yaml as _yaml
+from utils.stacking.run_selection import apply_selection, load_yaml, RunSelectionError
 import arff as arff  # noqa: F401 - legacy import
 import argparse  # For parsing command-line arguments
 import ast  # For safely evaluating Python literals
@@ -166,7 +168,6 @@ import tracemalloc  # noqa: E402
 
 # Generate collision-resistant watcher run identifiers; preserve the lightweight CLI bootstrap
 import uuid  # noqa: E402
-import yaml  # Import YAML library  # noqa: E402 - preserve the lightweight CLI bootstrap
 from colorama import Style  # For terminal text styling  # noqa: E402 - preserve the lightweight CLI bootstrap
 from fractions import (  # noqa: E402 - CLI/path bootstrap
     Fraction,
@@ -321,9 +322,9 @@ from sklearn.tree import (  # noqa: E402, F401 - shared runtime namespace
 # preserve the lightweight CLI bootstrap; shared runtime namespace dependency
 from telegram_bot import (  # noqa: E402, F401
     TelegramBot,  # shared runtime namespace dependency
-    accept_telegram_message as accept_telegram_message,
-    send_exception_via_telegram,  # shared runtime namespace dependency
-    send_telegram_message,  # shared runtime namespace dependency
+    accept_telegram_message as _accept_telegram_message,
+    send_exception_via_telegram as _send_exception_via_telegram,
+    send_telegram_message as _send_telegram_message,
     setup_global_exception_hook,  # noqa: F401 - shared runtime namespace dependency
 )  # For sending progress messages to Telegram
 
@@ -604,6 +605,7 @@ class BackgroundColors:  # Colors for the terminal
 CONFIG: dict[str, Any] = {}  # Will be initialized by initialize_config() - holds all runtime settings
 
 # Telegram Bot Setup:
+yaml = _yaml  # Preserve the public module binding for callers.
 TELEGRAM_BOT = None  # Global Telegram bot instance (initialized in setup_telegram_bot)
 STACKING_FAILURE_TELEGRAM_IDENTITIES: set[str] = (
     set()
@@ -849,6 +851,35 @@ def stop_training_ram_monitor(monitor: Optional[dict]) -> dict:
     )
 
 
+def send_exception_via_telegram(exc_type, exc_value, exc_tb):
+    """Let the parent report lane failures and keep the existing OOM exit policy."""
+    from utils.stacking.run_artifacts import in_run_lane
+
+    if in_run_lane():
+        from utils import oom_supervisor
+
+        oom_supervisor.exit_if_coordinator_memory_exhaustion(exc_value)
+        return
+    return _send_exception_via_telegram(exc_type, exc_value, exc_tb)
+
+
+def accept_telegram_message(bot, messages, condition=True, *, event_id=None, stream_id=None):
+    """Reserve durable notification ownership for the parent."""
+    from utils.stacking.run_artifacts import in_run_lane
+
+    if in_run_lane():
+        return False
+    return _accept_telegram_message(bot, messages, condition, event_id=event_id, stream_id=stream_id)
+
+
+def send_telegram_message(bot, messages, condition=True):
+    """Keep the external transport with the run coordinator."""
+    from utils.stacking.run_artifacts import in_run_lane
+
+    if not in_run_lane():
+        return _send_telegram_message(bot, messages, condition)
+
+
 def log_training_phase(
     feature_set: Optional[str],
     classifier_name: str,
@@ -996,6 +1027,10 @@ def fit_classifier_with_progress(
     forest_dataset_file: Optional[str] = None,
 ) -> Any:  # Fit one estimator with safe progress reporting
     """Delegate to :func:`classifier_execution.fit_classifier_with_progress` with the active runtime."""
+    if config and any(config.get("evaluation", {}).get("experiment_run_workers", {}).values()):
+        from utils.stacking.run_scheduler import report_phase
+
+        report_phase("fit")
     return classifier_execution.fit_classifier_with_progress(
         model,
         X_train,
@@ -1507,12 +1542,16 @@ def load_config_file(config_path=None):
             return {}  # Return empty dict
 
         try:  # Try to load YAML file
-            config = configuration.read_yaml(config_path, yaml.safe_load, empty_mapping=False)
+            config = configuration.read_yaml(config_path, load_yaml, empty_mapping=False)
             return config or {}  # Return loaded config or empty dict
+        except RunSelectionError:
+            raise
         except Exception as e:  # If loading fails
             _exit_if_coordinator_memory_exhaustion()
             print(f"{BackgroundColors.YELLOW}Warning: Failed to load config file {config_path}: {e}{Style.RESET_ALL}")
             return {}  # Return empty dict on error
+    except RunSelectionError:
+        raise
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         _exit_if_coordinator_memory_exhaustion()
         print(str(e))  # Print error to terminal for server logs
@@ -4538,37 +4577,40 @@ def evaluate_individual_classifier(
     """Delegate to :func:`individual_evaluation.evaluate_individual_classifier` using the active domain dependencies."""
     _owned_model = [model]
     del model
-    return individual_evaluation.evaluate_individual_classifier(
-        _owned_model,
-        model_name,
-        X_train,
-        y_train,
-        X_test,
-        y_test,
-        dataset_file,
-        scaler,
-        feature_names,
-        feature_set,
-        config,
-        phase_metadata,
-        training_ram_stats,
-        fit_model,
-        notification_context,
-        hyperparameters_enabled,
-        augmentation_ratio,
-        precomputed_predictions,
-        precomputed_prediction_seconds,
-        training_eta_callback,
-        estimated_training_seconds,
-        cancellation_checker,
-        local_combination_index,
-        local_combination_total,
-        active_workers_callback,
-        previous_run_duration_label,
-        eta_pending_run_experiments_label,
-        class_labels,
-        _runtime=sys.modules[__name__],
-    )
+    from utils.stacking.run_artifacts import model_capacity
+
+    with model_capacity(model_name, config):
+        return individual_evaluation.evaluate_individual_classifier(
+            _owned_model,
+            model_name,
+            X_train,
+            y_train,
+            X_test,
+            y_test,
+            dataset_file,
+            scaler,
+            feature_names,
+            feature_set,
+            config,
+            phase_metadata,
+            training_ram_stats,
+            fit_model,
+            notification_context,
+            hyperparameters_enabled,
+            augmentation_ratio,
+            precomputed_predictions,
+            precomputed_prediction_seconds,
+            training_eta_callback,
+            estimated_training_seconds,
+            cancellation_checker,
+            local_combination_index,
+            local_combination_total,
+            active_workers_callback,
+            previous_run_duration_label,
+            eta_pending_run_experiments_label,
+            class_labels,
+            _runtime=sys.modules[__name__],
+        )
 
 
 def evaluate_stacking_classifier(
@@ -4593,28 +4635,31 @@ def evaluate_stacking_classifier(
     estimated_training_seconds: Optional[float] = None,
 ):  # Evaluate stacking with RAM statistics and notification context
     """Delegate to :func:`classifier_execution.evaluate_stacking_classifier` with the active runtime."""
-    return classifier_execution.evaluate_stacking_classifier(
-        model,
-        X_train,
-        y_train,
-        X_test,
-        y_test,
-        config,
-        training_ram_stats,
-        fit_model,
-        notification_context,
-        feature_set,
-        hyperparameters_enabled,
-        augmentation_ratio,
-        training_eta_callback,
-        local_combination_index,
-        local_combination_total,
-        previous_run_duration_label,
-        eta_pending_run_experiments_label,
-        class_labels,
-        estimated_training_seconds,
-        _runtime=sys.modules[__name__],
-    )
+    from utils.stacking.run_artifacts import model_capacity
+
+    with model_capacity("StackingClassifier", config):
+        return classifier_execution.evaluate_stacking_classifier(
+            model,
+            X_train,
+            y_train,
+            X_test,
+            y_test,
+            config,
+            training_ram_stats,
+            fit_model,
+            notification_context,
+            feature_set,
+            hyperparameters_enabled,
+            augmentation_ratio,
+            training_eta_callback,
+            local_combination_index,
+            local_combination_total,
+            previous_run_duration_label,
+            eta_pending_run_experiments_label,
+            class_labels,
+            estimated_training_seconds,
+            _runtime=sys.modules[__name__],
+        )
 
 
 def save_shap_summary_and_bar_plots(
@@ -11400,7 +11445,12 @@ def run_stacking_pipeline(config_path=None, **config_overrides):
         else:  # Direct override
             config[key] = value  # Set value directly
 
-    initialize_logger(config=config)  # Setup logging
+    evaluation = config_overrides.get("evaluation", {})
+    if "experiment_run_workers" in evaluation:
+        config["evaluation"]["experiment_run_workers"] = evaluation["experiment_run_workers"]
+    apply_selection(config)
+    if not config.get("execution", {}).get("cache_recovery_only"):
+        initialize_logger(config=config)
 
     main(config=config)  # Execute stacking pipeline
 
@@ -11598,6 +11648,7 @@ def main(config=None):
     :param config: Configuration dictionary (uses global CONFIG if None)
     :return: None
     """
+    apply_selection(dict(config or CONFIG))
     if (config or CONFIG).get("execution", {}).get("cache_recovery_only", False):
         from utils.stacking.cache_recovery import run
 

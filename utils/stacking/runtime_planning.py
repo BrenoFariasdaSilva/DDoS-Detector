@@ -304,6 +304,16 @@ def partition_evaluation_plan_by_cache(
     return cached_results, pending_by_feature  # Return the cache-aware task split.
 
 
+def add_explicit_metadata(metadata, modes, features, config, sanitize):
+    """Resolve the explicit subset in requested order for both recovery and evaluation."""
+    if "Explicit Features" not in modes:
+        return
+    lookup = {sanitize(name): name for name in features}
+    requested = config["stacking"]["feature_sets_config"]["explicit_features"]
+    names = list(dict.fromkeys(lookup[sanitize(name)] for name in requested if sanitize(name) in lookup))
+    metadata["Explicit Features"] = {"feature_names": names, "feature_count": len(names)}
+
+
 def build_feature_process_plan(
     evaluation_plan,
     feature_metadata,
@@ -400,7 +410,11 @@ def build_feature_process_plan(
         tasks.append(
             {
                 "feature_set": feature_set_name,
-                "worker_key": resolve_feature_set_worker_key(feature_set_name),
+                "worker_key": (
+                    "explicit"
+                    if feature_set_name == "Explicit Features"
+                    else resolve_feature_set_worker_key(feature_set_name)
+                ),
                 "global_id": stable_global_index,
                 "canonical_total": stable_canonical_total,
                 "total_combinations": len(evaluation_plan),

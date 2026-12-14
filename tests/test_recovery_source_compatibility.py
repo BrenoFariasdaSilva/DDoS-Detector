@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
 ALLOCATION_GUARDS = {
-    'stacking.py': ('4fc530cd455f02d3230f94ed19a945f9fa52d2cd530354387c5256b51750271f', 5),
+    'stacking.py': ('4f996972da319d4b18942514550f510d234b0a13b2597a72589ea216c6810074', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
@@ -46,7 +46,7 @@ ALLOCATION_GUARDS = {
         15,
     ),
     'utils/stacking/feature_artifact_loading.py': (
-        '39488634fc2285bf38d749d2d354d07be379f0cc93ad0fc111a16768d5433998',
+        '1ccd76a0b0dc04f78ce315ea8702cf8459f7eaf38e2271ab0b5e939611b7d66d',
         6,
     ),
     'utils/stacking/feature_sets.py': ('8c3686303b28b828be9f351f6feaf5e1ffd1a08e79b6cb5a4fd731ed387481a7', 1),
@@ -60,13 +60,13 @@ ALLOCATION_GUARDS = {
         '052fdd095e0a9238f1ffc9f68b99ae4dd5a6fe56f28b7aaf06ad1e9032fd8c49',
         1,
     ),
-    'utils/stacking/model_artifacts.py': ('dc0041172b6804122c48ddc1634758e60ba3da00988512594f55c1a48312d2d2', 9),
+    'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('a93e8b6e63eaa260f3462108a77096abe936e0d45b520ccfe548727a68ee42ad', 2),
     'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
-    'utils/stacking/reporting_pipeline.py': ('a7a78f377cb3dafa23b8a005b833f8e745d890be852f4b2050e972176acff421', 2),
+    'utils/stacking/reporting_pipeline.py': ('42de09e9f1acdd7b0d41b21908307bef22ed0b9035097fac2132eb061f6567a6', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),
-    'utils/stacking/run_storage.py': ('78cdf270426076fb76787a6f1885bc94cd33c20096f13ecb0eb72855a48847cd', 1),
+    'utils/stacking/run_storage.py': ('d49283085585325e0c6f00859342da3e721d18722c1a876497d4de64693bb616', 1),
     'utils/stacking/saved_evaluation_evidence.py': (
         '6ae92299c48467effd4cac00f7fd9b43fd3e3cdf220199426782d00aa32c93fc',
         4,

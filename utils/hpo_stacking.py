@@ -1,5 +1,6 @@
 """Validated HPO-to-stacking selection and explicit parameter transfer."""
 
+from utils.stacking.run_artifacts import read_artifact
 from typing import Any
 
 import json
@@ -65,7 +66,7 @@ def read_rows(file, config):
     path = result_path(file, config)
     if not path.is_file():
         return []
-    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    frame = read_artifact(pd.read_csv, path, dtype=str, keep_default_na=False)
     if 'experiment_id' not in frame or 'experiment_identity' not in frame:
         return []  # Legacy has no exact identity; never treat it as v1.
     return [
@@ -91,7 +92,7 @@ def read_legacy_rows(file, config, match_dataset):
     path = legacy_result_path(file, config)
     if config.get('stacking', {}).get('combined_files_evaluation', True) or not path.is_file():
         return path, [], None
-    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    frame = read_artifact(pd.read_csv, path, dtype=str, keep_default_na=False)
     frame.columns = frame.columns.str.strip()
     if not {'base_csv', 'dataset_path', 'model', 'feature_selection_method'}.issubset(frame.columns):
         return path, [], None

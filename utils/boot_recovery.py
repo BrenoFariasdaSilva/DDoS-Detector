@@ -551,30 +551,46 @@ def maybe_boot_launch(
     raise SystemExit(run_record(registry, record['run_id'], replay=False))
 
 
-def stacking_recovery_requested(script_path: str, argv: list[str] | None = None) -> bool:
-    """Recognize read-only Stacking intent before any supervision or logging starts."""
+def stacking_recovery_requested(script_path: str, argv: list[str] | None = None, *, preflight: bool = False) -> bool:
+    """Recognize read-only intent and validate run selection before any supervision or logging."""
     arguments = sys.argv[1:] if argv is None else argv
     if '--cache-recovery-only' in arguments:
         return True
+    import yaml
+
+    from utils.stacking.run_selection import RunSelectionError, load_yaml, validate_launch
+
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument('--config', default=str(Path(script_path).parent / 'config.yaml'))
     parsed, _ = parser.parse_known_args(arguments)
+    path = Path(parsed.config)
     try:
-        import yaml
-
-        config = yaml.safe_load(Path(parsed.config).read_text()) or {}
-        return (
-            isinstance(config, dict)
-            and isinstance(config.get('execution'), dict)
-            and config['execution'].get('cache_recovery_only') is True
-        )
+        config = load_yaml(path.read_text()) if path.is_file() else {}
+    except RunSelectionError as error:
+        parser.error(str(error))
     except (OSError, ValueError, TypeError, yaml.YAMLError):
         return False  # Normal configuration validation reports unreadable or malformed files.
+    if not isinstance(config, dict):
+        return False
+    execution = config.get('execution')
+    if isinstance(execution, dict) and execution.get('cache_recovery_only') is True:
+        return True
+    if preflight:
+        try:
+            validate_launch(config, arguments)
+        except ValueError as error:
+            parser.error(str(error))
+    return False
 
 
 def maybe_stacking_boot_launch(script_path: str) -> None:
     """Enter shared supervision before Stacking's scientific imports."""
-    if any(arg.split('=', 1)[0] in INSPECTION for arg in sys.argv[1:]) or stacking_recovery_requested(script_path):
+    arguments = sys.argv[1:]
+    if any(arg in {'-h', '--help', '--version', '--dry-run'} for arg in arguments):
+        return
+    if stacking_recovery_requested(script_path, preflight=True) or any(
+        arg.split('=', 1)[0] in INSPECTION for arg in arguments
+    ):
         return
     from utils.oom_supervisor import maybe_supervise
 

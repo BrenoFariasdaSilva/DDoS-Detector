@@ -329,3 +329,14 @@ def test_explicit_config_overrides_symlink_and_target_defaults(tmp_path):
     assert policy == {'enabled': True, 'maximum': 1}
     assert completed.returncode == 0, completed.stderr
     assert [row['attempt'] for row in rows] == [0, 1]
+
+
+def test_run_selection_replayed_verbatim_after_coordinator_oom(tmp_path):
+    arguments = ("--experiment-runs", "5", "--experiment-run-workers", "2=1,6=1")
+    completed, rows, events = _run(tmp_path, "typed", extra_args=arguments)
+    assert completed.returncode == 0, completed.stderr
+    assert [row["attempt"] for row in rows] == [0, 1]
+    assert rows[0]["argv"] == rows[1]["argv"]
+    assert rows[1]["argv"][1:5] == list(arguments)
+    assert "--skip-combination" not in rows[1]["argv"]
+    assert events[-1]["event"] == "recovered"

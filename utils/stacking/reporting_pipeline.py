@@ -8,6 +8,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 """
 
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
+from utils.stacking.run_selection import describe_runs, selected_run_ids
 
 
 def plot_per_class_metric(
@@ -365,6 +366,33 @@ def generate_augmentation_tsne_visualization(
         raise
 
 
+def _publish_separate(frame, path, config, runtime, **options):
+    """Keep sibling datasets in the shared run CSV while rendering file-specific features separately."""
+    if not selected_run_ids(config):
+        runtime.generate_csv_and_image(frame, path, is_visualizable=True, index=False, **options)
+        return
+    from tempfile import TemporaryDirectory
+
+    target = runtime.Path(path)
+    with runtime.cache_file_lock(str(target), exclusive=True):
+        if target.exists():
+            previous = runtime.pd.read_csv(target, dtype=str, keep_default_na=False)
+            run = str(runtime.get_current_experiment_run(config))
+            if not previous["experiment_run"].eq(run).all():
+                raise ValueError(f"Inconsistent experiment run in {target}")
+            siblings = previous.loc[~previous["dataset"].isin(frame["dataset"])]
+            if not siblings.empty:
+                frame = runtime.pd.concat([siblings, frame], ignore_index=True)
+        frame = frame.sort_values("dataset", kind="stable")
+        with TemporaryDirectory(dir=target.parent) as directory:
+            staged = runtime.Path(directory) / target.name
+            runtime.generate_csv_and_image(frame, staged, is_visualizable=True, index=False, **options)
+            staged.replace(target)
+            image = staged.with_suffix(".png")
+            if image.exists():
+                image.replace(target.with_suffix(".png"))
+
+
 def save_augmentation_comparison_results(
     file_path,
     comparison_results,
@@ -442,9 +470,7 @@ def save_augmentation_comparison_results(
 
         df = _runtime.add_hardware_column(df, existing_columns)  # Add hardware specifications column
 
-        _runtime.generate_csv_and_image(
-            df, output_path, is_visualizable=True, index=False
-        )  # Save CSV and generate PNG image
+        _publish_separate(df, output_path, config, _runtime)
         print(
             f"{_runtime.BackgroundColors.GREEN}Saved augmentation comparison results to"
             f" {_runtime.BackgroundColors.CYAN}{output_path}{_runtime.Style.RESET_ALL}"
@@ -513,6 +539,12 @@ def save_stacking_results(
                     print(f"[CACHE RECOVERY] Final export is using the valid sibling of {path}: {error}")
                 snapshot = snapshots.get("canonical") or snapshots.get("canonical_backup")
                 cache_df = snapshot[1] if snapshot else None
+                if selected_run_ids(config) and len(snapshots) == 2:
+                    backup = snapshots["canonical_backup"][1]
+                    if not snapshots["canonical"][1].equals(backup):
+                        cache_df, _ = _runtime.merge_valid_cache_snapshots(
+                            cache_df, backup, config=config, expected_experiment_run=run_index, source_path=cache_path
+                        )
                 if cache_df is not None:  # Use recovered cache rows when either source validated.
                     df = cache_df.drop(columns=["cache_schema_version"], errors="ignore")
                 else:  # Fall back to the caller-provided completed rows.
@@ -537,9 +569,7 @@ def save_stacking_results(
                     row_count=len(df),
                     event_outcome="starting",
                 )  # Publish final export start
-                _runtime.generate_csv_and_image(
-                    df, str(output_path), is_visualizable=True, index=False, encoding="utf-8"
-                )  # Persist results CSV and generate PNG
+                _publish_separate(df, str(output_path), config, _runtime, encoding="utf-8")
                 _runtime.write_memory_phase_event(
                     "final_export",
                     config=config,
@@ -566,6 +596,8 @@ def save_stacking_results(
                     row_count=len(df) if 'df' in locals() else None,
                     event_outcome=f"failed:{e}",
                 )  # Publish final export failure
+                if selected_run_ids(config):
+                    raise
                 print(
                     f"{_runtime.BackgroundColors.RED}Failed to write Stacking Classifier CSV to"
                     f" {_runtime.BackgroundColors.CYAN}{output_path}{_runtime.BackgroundColors.RED}:"
@@ -1163,6 +1195,7 @@ def log_resolved_configuration(
             f"{_runtime.BackgroundColors.GREEN}[INFO] Method toggle — AutoML:"
             f" {_runtime.BackgroundColors.CYAN}{automl_enabled}{_runtime.Style.RESET_ALL}"
         )  # Log AutoML toggle state
+        print(f"[INFO] Experiment runs: {describe_runs(config)}")
         feature_set_workers = _runtime.validate_feature_set_workers(
             config.get("evaluation", {}).get("feature_set_workers", None)
         )  # Resolve the effective persistent process mapping

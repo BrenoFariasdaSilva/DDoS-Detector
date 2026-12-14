@@ -251,3 +251,17 @@ def test_generic_failure_notice_does_not_override_specific_oom_outcome(monkeypat
     )
     assert notice.called is expected
     runtime.send_telegram_message.assert_called_once()
+
+
+def test_feature_oom_cannot_add_a_global_exclusion_for_selected_siblings():
+    runtime = _runtime()
+    payload = _payload()
+    payload["config"]["evaluation"] = {"experiment_run_workers": {2: 1, 6: 1}}
+    result = runtime_recovery.schedule_oom_restart_if_needed(
+        _confirmed_failure(), {"experiment_run": 2}, payload, {}, _runtime=runtime
+    )
+    assert result["confirmed_oom"] == "Yes"
+    assert result["restart_scheduled"] == "No"
+    assert "cannot scope" in result["restart_reason"]
+    runtime.transform_argv_with_skip_rule.assert_not_called()
+    runtime.schedule_detached_restart.assert_not_called()

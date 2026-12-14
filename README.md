@@ -598,6 +598,48 @@ Recovery replays the same script, arguments, working directory, and configuratio
 
 Useful `stacking.py` CLI controls include `--combined-files`, `--separate-files`, `--both`, `--feature-sets full,pca,rfe,ga,extra_trees`, `--enable-hyperparameters`, `--disable-hyperparameters`, `--enable-automl`, `--disable-automl`, `--enable-stacking`, `--disable-stacking`, `--experiment-runs`, `--rerun-cached-experiments`, `--skip-combination`, `--only-combination`, and `--disable-explainability`.
 
+#### Select independent Stacking runs
+
+With no `evaluation.experiment_run_workers` setting or only zeros, Stacking runs 1 through
+`stacking.experiment_runs` sequentially without a run pool. The five YAML keys are examples.
+A CLI map replaces the entire YAML map. Use each positive decimal ID once and assign exactly 0 or 1.
+A 1 selects that run and keeps its original seed and result paths. As soon as any ID is active,
+omitted and zero entries stay inactive, regardless of the count. No other runs start afterward.
+
+| Add to a Stacking invocation | Eligible runs in admission order |
+| --- | --- |
+| `--experiment-runs 5 --experiment-run-workers 1=0` | 1 through 5 sequentially, including when YAML selects other IDs |
+| `--experiment-runs 5 --experiment-run-workers 1=1,2=1,3=0,4=0,5=0` | 1 and 2 |
+| `--experiment-run-workers 2=1` | 2 alone |
+| `--experiment-run-workers 6=1,2=1` | 2 and 6, starting 6 if absent |
+| `--experiment-run-workers 1=1,2=1,3=1,4=1,5=1` | All five, subject to admission |
+
+Wait for the old owner to exit before launching one coordinator. Inspect `make boot-recovery-status`
+and live processes first. To inspect eligible work, run the same arguments directly with
+`python stacking.py` and append `--cache-recovery-only --cache-recovery-format json`.
+Keep the same feature, HPO, augmentation and filter options. Quote filters containing `||` or `&`.
+The diagnostic reports unresolved evidence separately and performs no training.
+Clear positive selections before cached reruns, statistics-only runs or model pruning.
+
+Combined mode prepares one population. Separate mode prepares one file at a time.
+The coordinator validates results and backups per ID, shares read-only input snapshots and
+orders pending experiments within each run. It skips fully cached runs and can evaluate a single
+remaining run inline. Final reports still use committed results. Multiple runs use spawned
+processes on Linux and macOS. Disable feature-set workers for multiple runs. A single selected
+combined run can use the existing feature-set pool. Independent feature pools each require at
+least one slot and cannot enforce a shared limit across runs.
+
+Start with `--n-jobs 1 --feature-extraction-n-jobs 1`. Inspect `[RUN]` records for the execution ID,
+run ID, PID, reservations, waiting reason, fits and commits. Run ID 0 marks dataset preparation
+or cleanup. A request for five runs can queue four of them. Admission accounts for CPU slots,
+available memory, Linux cgroup limits, the memory watcher threshold and scratch space.
+Private splits, estimators and native allocations can exceed estimates. Accelerator models,
+Gradient Boosting and ensembles take an exclusive fit lock. Measure a representative single run
+and leave headroom for temporary files, memory spikes and GPU use before requesting overlap.
+An impossible reservation fails visibly. A worker failure stops admission and cancels siblings.
+After ownership is released, repeat the same command to recover durable rows. Interrupted work
+that had yet to commit can repeat.
+
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
 
 ### Automatic recovery after Linux reboot

@@ -5,6 +5,7 @@ transfers, never evidence of optimization on the combined population. Modern
 identities remain validated; contradictory metadata is never a fallback.
 """
 
+from utils.stacking.run_artifacts import read_artifact, read_constituent
 from typing import Any
 
 import ast
@@ -178,7 +179,7 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
                 not selector.is_file()
                 or not sidecar.is_file()
                 or file_digest(selector) != proof.get('artifact_sha256')
-                or json.loads(sidecar.read_text()) != proof
+                or json.loads(read_artifact(Path.read_text, sidecar)) != proof
                 or proof.get('held_out_test_used') is not False
             ):
                 return None
@@ -233,7 +234,7 @@ def _candidate(row, path, reference, config, models, source_frames, feature_map,
 
             if source not in source_frames:
                 source_frames.clear()  # Retain at most one constituent matrix during validation.
-                frame = pd.read_csv(source, low_memory=False)
+                frame = read_constituent(pd.read_csv, source)
                 columns = [sanitize(column) for column in frame.columns]
                 if len(columns) < 2 or len(set(columns)) != len(columns) or any(not column for column in columns):
                     return None
@@ -359,7 +360,7 @@ def build_models(reference, config, models, feature_map):
     for path in artifact_paths(reference, config):
         if not path.is_file():
             continue
-        frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+        frame = read_artifact(pd.read_csv, path, dtype=str, keep_default_na=False)
         frame.columns = frame.columns.str.strip()
         candidates.extend(
             _candidates(frame.to_dict('records'), path, reference, config, models, source_frames, feature_map, deferred)

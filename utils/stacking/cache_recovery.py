@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from utils.hpo_stacking import MODE
-from utils.stacking import canonical_cache, feature_artifact_loading, run_configuration
+from utils.stacking import canonical_cache, feature_artifact_loading, run_configuration, run_selection
 from utils.stacking.cache_identity import (
     apply_augmented_split_evidence,
     augmented_training_count_matches,
@@ -29,6 +29,7 @@ from utils.stacking.cache_identity import (
 from utils.stacking.dataset_hpo import deferred_scoped_candidates
 from utils.stacking.grid_planning import select_configured_grid
 from utils.stacking.planning import models_for_feature
+from utils.stacking.runtime_planning import add_explicit_metadata
 from utils.stacking.synthetic_inputs import find_data_augmentation_file
 
 FIELDS = (
@@ -378,6 +379,7 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
         get_run=runtime.get_current_experiment_run,
         warn=lambda message: None,
     )
+    add_explicit_metadata(metadata, modes, names, config, runtime.sanitize_feature_name)
     tasks = runtime.build_feature_process_plan(
         grid.plan,
         metadata,
@@ -478,14 +480,22 @@ def run(config, runtime, *, emit=True):
     config = copy.deepcopy(config)
     config.setdefault("execution", {})["cache_recovery_only"] = True
     config["execution"]["verbose"] = False
+    run_selection.apply_selection(config)
+    targets = run_selection.experiment_run_ids(config)
     reports, details = [], []
     with redirect_stdout(io.StringIO()):
         for reference, mode in _references(config, runtime):
             paths = _source_paths(reference, mode, config, _quiet_runtime(runtime))
             snapshots, population_rows = [], []
-            for index in range(
-                1, runtime.validate_experiment_runs(config.get("stacking", {}).get("experiment_runs", 1)) + 1
-            ):
+            # Other numbered caches supply population evidence only. Their rows
+            # cannot satisfy a selected run or contribute to its recovery totals.
+            if run_selection.selected_run_ids(config):
+                history = set(runtime.discover_cache_artifact_run_numbers(reference, config)) - set(targets)
+                for index in sorted(history):
+                    evidence = runtime.build_experiment_run_config(config, index)
+                    evidence["execution"]["execution_mode"] = mode
+                    population_rows.extend(canonical_cache.reconcile(reference, evidence, runtime).values())
+            for index in targets:
                 current = runtime.build_experiment_run_config(config, index)
                 current["execution"]["execution_mode"] = mode
                 cache = canonical_cache.reconcile(reference, current, runtime)
@@ -539,7 +549,7 @@ def cli(runtime):
         args = runtime.parse_cli_args()
         defaults = runtime.get_default_config()
         path = Path(args.config) if args.config else Path(runtime.__file__).parent / "config.yaml"
-        loaded = runtime.yaml.safe_load(path.read_text()) if path.is_file() else {}
+        loaded = run_selection.load_yaml(path.read_text()) if path.is_file() else {}
         loaded = loaded or {}
         names = inspect.signature(run_configuration.merge_configs).parameters
         dependencies = {

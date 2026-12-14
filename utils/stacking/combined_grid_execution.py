@@ -38,7 +38,7 @@ def execute_combined_grid(
     df_sampled = None
     prepared_original_splits = None
     try:  # Ensure the shared progress bar is closed after the complete grid
-        if _data_session is not None:
+        if _data_session is not None and _runtime.sequential_combined_reuse_enabled(config):
             prepared_original_splits = _runtime.CombinedRunSplits(
                 _data_session,
                 _runtime.get_current_experiment_run(config),
@@ -74,6 +74,11 @@ def execute_combined_grid(
             )  # Restrict current group to eligible classifiers.
             if metric_sort_active and "StackingClassifier" in planned_classifier_names:
                 group_models = preserve_model_order(base_models, group_models)
+            members = grid_progress.get("ensemble_members", {}).get(
+                (feature_mode_name, hyperparameters_enabled, augmentation_ratio)
+            )
+            if members is not None and "StackingClassifier" in planned_classifier_names:
+                group_models = {name: base_models[name] for name in members}
             hp_label = (
                 "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
             )  # Build active HP label
@@ -128,6 +133,7 @@ def execute_combined_grid(
                     original_files_list,
                     config,
                     rebuild=_runtime.combine_files_for_combined_evaluation,
+                    session=_data_session,
                 )
                 if (
                     ratio_original_df is None and prepared_original_splits is None
@@ -188,6 +194,7 @@ def execute_combined_grid(
                 original_files_list,
                 config,
                 rebuild=_runtime.combine_files_for_combined_evaluation,
+                session=_data_session,
                 require_rebuild=True,
             )
             original_df_for_run_holder = [
@@ -242,11 +249,17 @@ def execute_combined_grid(
                 df_sampled.close()
             df_sampled = None  # Drop final augmented sample reference.
             _runtime.gc.collect()  # Reclaim final ratio memory before comparison generation.
-        all_comparison_results = compare_augmented_grid_results(
-            hp_runs,
-            results_original_by_hp,
-            ratio_results_by_hp,
-            compare=lambda original, ratios: _runtime.generate_ratio_comparison_report(original, ratios, config=config),
+        all_comparison_results = (
+            []
+            if "ensemble_members" in grid_progress
+            else compare_augmented_grid_results(
+                hp_runs,
+                results_original_by_hp,
+                ratio_results_by_hp,
+                compare=lambda original, ratios: _runtime.generate_ratio_comparison_report(
+                    original, ratios, config=config
+                ),
+            )
         )
     finally:  # Close shared grid progress even if a classifier evaluation fails
         if _data_session is None and isinstance(df_sampled, _runtime.DiskSyntheticSource):
@@ -319,12 +332,15 @@ def _take_original_population(
     *,
     rebuild: Callable[..., tuple],
     require_rebuild: bool = False,
+    session=None,
 ):
     """Consume the initial original frame or rebuild it when no split owner is active."""
     if prepared_splits is not None:
         return None
     if original_holder:
         return original_holder.pop()
+    if session is not None:
+        return session.load_original()
     frame, _, _ = rebuild(source_files, config=config)
     if frame is None and require_rebuild:
         raise RuntimeError("Failed to rebuild original combined files dataframe for later HP slice")

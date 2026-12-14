@@ -1,0 +1,546 @@
+"""Prepare one dataset scope, admit pending runs and publish in numeric order."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from utils.stacking.worker_planning_history import timing_key, timing_scope
+from utils.stacking import combined_orchestration, separate_orchestration
+from utils.stacking.cache_identity import bind_task_models
+from utils.stacking.combined_data import CombinedDatasetSession, source_signatures
+from utils.stacking.combined_grid_execution import execute_combined_grid
+from utils.stacking.dashboard_plan import publish_runtime_plan
+from utils.stacking.grid_planning import ConfiguredGrid, GridPlan, compare_augmented_grid_results
+from utils.stacking.historical_hpo import recover
+from utils.stacking.pending_sort import resolve_policy
+from utils.stacking.run_artifacts import ArtifactReads, evaluating_run, preparing_inputs
+from utils.stacking.run_inputs import Population, RunView
+from utils.stacking.runtime_planning import add_explicit_metadata
+from utils.stacking.run_scheduler import RunTask, emit, execute_runs, report_phase, write_event
+
+
+@dataclass(frozen=True)
+class Grid:
+    """Coordinator-only evidence and ordered scientific intent for one numbered run."""
+
+    config: dict
+    features: list
+    selectors: separate_orchestration._FeatureSelectors
+    parameters: dict
+    selection: ConfiguredGrid
+    metadata: dict
+    modes: list
+    synthetic: list
+    ratios: list
+    tasks: list[dict]
+    members: dict
+
+
+@dataclass(frozen=True)
+class Evaluation:
+    """The complete spawn payload, without cache rows or fitted state."""
+
+    config: dict
+    reference: str
+    attacks: list | None
+    features: list
+    selectors: separate_orchestration._FeatureSelectors
+    parameters: dict
+    members: dict
+    pending: GridPlan
+    population: Population
+    artifacts: ArtifactReads
+    estimates: dict
+
+
+def _models(runtime, config, parameters):
+    defaults = runtime.get_models(config=config)
+    runs: list[tuple[bool, dict, dict]] = [(False, defaults, {})]
+    if parameters:
+        scoped = {
+            feature: {name: runtime.clone(defaults[name]).set_params(**values) for name, values in models.items()}
+            for feature, models in parameters[runtime.HPO_SCOPED].items()
+        }
+        runs.append((True, {runtime.HPO_SCOPED: scoped}, parameters))
+    return runs
+
+
+def _evaluate(task: RunTask) -> None:
+    """Run just the missing groups through the established locked evaluation path."""
+    with evaluating_run(task.payload.population.directory), timing_scope(estimates=task.payload.estimates):
+        _execute_grid(task.payload)
+
+
+def _execute_grid(work: Evaluation) -> None:
+    import stacking as runtime
+
+    config = work.config
+    work.artifacts.verify()
+    view = RunView(work.population, any(item[2] is not None for item in work.pending))
+    progress = runtime.create_grid_progress(len(work.pending), f"Run {runtime.get_current_experiment_run(config)} grid")
+    progress.update(evaluation_plan=work.pending, plan_printed=True, ensemble_members=work.members)
+    previous = runtime.CONFIG
+    runtime.CONFIG = config
+    try:
+        report_phase("opened")
+        models = _models(runtime, config, work.parameters)
+        selectors = work.selectors
+        methods = config["stacking"].get("methods", {})
+        metric_sort = resolve_policy(config).enabled
+        if work.attacks is None:
+            separate_orchestration._execute_separate_grid(
+                work.reference,
+                view.load_original(),
+                work.features,
+                selectors,
+                models,
+                work.pending,
+                progress,
+                {},
+                set(),
+                config,
+                metric_sort_active=metric_sort,
+                fs_toggle=methods.get("feature_selection", True),
+                _prepared=view,
+                _runtime=runtime,
+            )
+        else:
+            execute_combined_grid(
+                [],
+                list(view.paths),
+                list(work.population.synthetic_paths),
+                work.reference,
+                work.attacks,
+                work.reference,
+                work.features,
+                selectors.ga,
+                selectors.pca,
+                selectors.rfe,
+                selectors.extra_trees,
+                models,
+                work.pending,
+                progress,
+                {},
+                set(),
+                config,
+                methods,
+                metric_sort_active=metric_sort,
+                _data_session=view,
+                _runtime=runtime,
+            )
+        work.artifacts.verify()
+        work.population.verify()
+    finally:
+        runtime.CONFIG = previous
+        progress["progress_bar"].close()
+        view.close()
+
+
+def _revision(path: str) -> tuple:
+    try:
+        return source_signatures([path])
+    except FileNotFoundError:
+        if Path(path).is_symlink():
+            raise
+        return ()
+
+
+class Scope:
+    """One owner per combined dataset or separate input file."""
+
+    def __init__(self, reference, attacks, owner, config, runtime, feature_names=None):
+        """Isolate all cache and plan state for one source population."""
+        self.reference = reference
+        self.attacks = attacks
+        self.mode = "separate_files" if attacks is None else "combined_files"
+        self.owner = owner
+        self.config = config
+        self.runtime = runtime
+        self.feature_names = feature_names
+        self.execution_id = runtime.ensure_execution_id(config)
+        self.grids: dict[int, Grid] = {}
+        self.index: dict[int, dict] = {}
+        self.revisions: dict[int, tuple] = {}
+        self.history: dict[str, dict] = {}
+        self.estimates: dict[int, dict] = {}
+        self.committed: dict[int, set[str]] = {}
+
+    def add(self, config, features, selectors, hp_runs, selection, metadata, modes, paths, ratios):
+        """Bind the same effective parameters as the evaluator before releasing prototypes."""
+        rt = self.runtime
+        run = rt.get_current_experiment_run(config)
+        summary = selection.skip_summary
+        add_explicit_metadata(metadata, modes, features, config, rt.sanitize_feature_name)
+        tasks = rt.build_feature_process_plan(
+            selection.plan,
+            metadata,
+            self.owner.sample_count,
+            self.reference,
+            self.mode,
+            run,
+            summary["global_ids"],
+            summary["canonical_total"],
+        )
+        maps = {enabled: models for enabled, models, _ in hp_runs}
+        bind_task_models(tasks, maps, rt.serialize_effective_estimator_parameters)
+        members = {}
+        for task, item in zip(tasks, selection.plan, strict=True):
+            feature, optimized, ratio, classifier = item
+            if classifier != "StackingClassifier":
+                continue
+            base = rt.models_for_feature(maps[optimized], feature)
+            group, _, _ = rt.filter_models_for_plan_group(base, selection.plan, feature, optimized, ratio)
+            if self.attacks is None and optimized and config["stacking"].get("hpo_sources_by_feature"):
+                group = base
+            members[item[:3]] = tuple(group)
+            model = rt.build_evaluation_stacking_model(group, config=config)
+            bind_task_models([task], {optimized: {classifier: model}}, rt.serialize_effective_estimator_parameters)
+        parameters: dict = next((params for enabled, _, params in hp_runs if enabled), {})
+        self.grids[run] = Grid(
+            config, features, selectors, parameters, selection, metadata, modes, paths, ratios, tasks, members
+        )
+
+    def _prepare_synthetic(self):
+        # Prune only with the same full scientific matcher used at final classification.
+        needed = [
+            grid
+            for run, grid in self.grids.items()
+            if grid.synthetic
+            and any(
+                item[2] is not None and match is None
+                for item, match in zip(grid.selection.plan, self._matches(run), strict=True)
+            )
+        ]
+        if not needed:
+            return
+        first = needed[0]
+        if any(grid.synthetic != first.synthetic or grid.features != first.features for grid in needed):
+            raise ValueError("Incompatible synthetic input scopes across selected runs")
+        rt = self.runtime
+        metadata = any(
+            item[3] == "StackingClassifier" or rt.is_lstm_classifier_name(item[3])
+            for grid in needed
+            for item in grid.selection.plan
+        )
+
+        def build():
+            if self.attacks is None:
+                return rt.load_and_validate_augmented_data(
+                    self.reference, self.owner.load_original(), config=first.config, include_lstm_metadata=metadata
+                )
+            return rt.combine_files_for_combined_evaluation(first.synthetic, config=first.config)[0]
+
+        memory = first.config["stacking"].get("memory_management", {})
+        threshold = int(memory.get("spill_min_array_nbytes", 1073741824) or 0)
+        if self.attacks is None or not memory.get("spill_full_feature_arrays_after_full_eval", True):
+            threshold = 2**63
+        source = self.owner.get_synthetic(
+            first.synthetic,
+            build,
+            first.features,
+            threshold,
+            max(1, int(memory.get("process_memmap_chunk_rows", 100000))),
+        )
+        if source is None or source.empty:
+            raise ValueError("Required synthetic population is unavailable")
+        emit(self.execution_id, 0, "synthetic_ready", files=len(first.synthetic))
+
+    def _load(self, run: int) -> dict:
+        """Reuse unchanged validated snapshots. A concurrent change requires locked reconciliation."""
+        grid = self.grids[run]
+        rt = self.runtime
+        primary = rt.get_cache_file_path(self.reference, config=grid.config)
+        backup = rt.get_cache_backup_path(primary)
+        for _ in range(3):
+            before = (_revision(primary), _revision(backup))
+            if self.revisions.get(run) == before:
+                return self.index[run]
+            cache = rt.load_cache_results(self.reference, config=grid.config, notify_discovery=False)
+            if before == (_revision(primary), _revision(backup)):
+                self.index[run] = cache
+                self.revisions[run] = before
+                return cache
+        raise RuntimeError(f"Run {run} cache kept changing during planning")
+
+    def _matches(self, run: int) -> list:
+        cache = self._load(run)
+        return [self.runtime.feature_process_cache_result(task, cache, self.attacks) for task in self.grids[run].tasks]
+
+    def _timings(self, run: int, pending: list[dict]) -> dict:
+        """Load earlier runs once per cache namespace. Never derive a seed from a derived run."""
+        rt = self.runtime
+        config = self.grids[run].config
+        evidence = {}
+        for prior in rt.discover_cache_artifact_run_numbers(self.reference, config=config):
+            if prior >= run:
+                continue
+            path = rt.get_cache_file_path(self.reference, config=config, experiment_run=prior)
+            if prior in self.grids and rt.get_cache_file_path(self.reference, config=self.grids[prior].config) == path:
+                evidence[prior] = self._load(prior)
+            else:
+                if path not in self.history:
+                    historical = dict(config, stacking=dict(config["stacking"], experiment_run=prior))
+                    self.history[path] = rt.load_cache_results(
+                        self.reference, config=historical, notify_discovery=False
+                    )
+                evidence[prior] = self.history[path]
+        with timing_scope(history=evidence):
+            rt.annotate_previous_run_durations(pending, self.reference, config, self.attacks, self.index[run])
+        fields = (
+            "previous_run_duration_seconds",
+            "previous_run_duration_label",
+            "eta_runtime_estimate_s",
+            "eta_runtime_estimate_source",
+        )
+        return {timing_key(task): {key: task[key] for key in fields if key in task} for task in pending}
+
+    def _event(self, event: dict) -> None:
+        """Invalidate only committed partitions and reconcile them from disk before export."""
+        run = event["run_id"]
+        if event["state"] == "committed":
+            seen = self.committed.setdefault(run, set())
+            if event["identity"] in seen:
+                return  # A later model filename update is part of the same experiment.
+            seen.add(event["identity"])
+            self.revisions.pop(run, None)
+        event.update(dataset=self.reference, mode=self.mode)
+        write_event(event)
+
+    def _pending(self, run: int) -> GridPlan:
+        grid = self.grids[run]
+        matches = self._matches(run)
+        missing = [i for i, match in enumerate(matches) if match is None]
+        plan = [grid.selection.plan[i] for i in missing]
+        emit(self.execution_id, run, "classified", recovered=len(matches) - len(plan), pending=len(plan))
+        payload = dict(
+            config=grid.config, file=self.reference, execution_mode=self.mode, attack_types_combined=self.attacks
+        )
+        if plan:
+            self.estimates[run] = self._timings(run, [grid.tasks[i] for i in missing])
+        if plan and resolve_policy(grid.config).enabled:
+            return self.runtime.order_sequential_tasks_by_metrics(
+                plan, grid.metadata, self.owner.sample_count, self.index[run], payload, grid.selection.skip_summary
+            )
+        if plan and grid.config["stacking"].get("sort_pending_by_elapsed_time"):
+            return self.runtime.order_sequential_combined_tasks_by_runtime(
+                [grid.tasks[i] for i in missing], self.index[run], payload
+            )
+        return plan
+
+    def _finalize(self, run: int) -> None:
+        """Reconstruct the complete export from verified rows, even after an all-hit run."""
+        grid = self.grids[run]
+        rt = self.runtime
+        rows = self._matches(run)
+        if any(row is None for row in rows):
+            raise RuntimeError(f"Run {run} ended with {rows.count(None)} uncommitted results")
+        originals: dict = {}
+        ratios: dict = {False: {}, True: {}}
+        for item, row in zip(grid.selection.plan, rows, strict=True):
+            feature, optimized, ratio, name = item
+            target = originals.setdefault(optimized, {}) if ratio is None else ratios[optimized].setdefault(ratio, {})
+            target[feature, name] = row
+        comparisons = compare_augmented_grid_results(
+            [(False, {}, {}), (True, {}, {})],
+            originals,
+            ratios,
+            compare=lambda original, augmented: rt.generate_ratio_comparison_report(
+                original, augmented, config=grid.config
+            ),
+        )
+        if self.attacks is None:
+            rt.save_stacking_results(self.reference, rows, config=grid.config)
+            if comparisons:
+                rt.save_augmentation_comparison_results(self.reference, comparisons, config=grid.config)
+        else:
+            grid.config["stacking"]["_completed_historical_hpo"] = recover(
+                self.reference,
+                grid.metadata,
+                self.owner.sample_count,
+                grid.modes,
+                grid.ratios,
+                self.attacks,
+                self.index[run],
+                grid.config,
+                rt,
+            )
+            directory = rt.save_combined_files_results_to_csv(self.reference, rows, config=grid.config)
+            if comparisons:
+                rt.save_combined_files_augmentation_comparison(
+                    None, None, directory, config=grid.config, comparison_results=comparisons
+                )
+            if grid.config["stacking"].get("methods", {}).get("automl", True):
+                rt.run_automl_pipeline(
+                    self.reference,
+                    self.owner.load_original(),
+                    grid.features,
+                    data_source_label="Original Combined Files",
+                    config=grid.config,
+                )
+        rt.remove_cache_file(self.reference, config=grid.config)
+
+    def dispatch(self, artifacts: ArtifactReads):
+        """Stage once, reconcile each partition and reserve resources only for misses."""
+        if not self.grids:
+            return
+        self._prepare_synthetic()
+        population = Population.publish(self.owner)
+        population.verify()
+        artifacts.verify()
+        self.runtime.gc.collect()
+        shared = sum(p.stat().st_size for p in population.directory.rglob("*") if p.is_file())
+        emit(self.execution_id, 0, "staging_released", shared_bytes=shared)
+        tasks = []
+        for run, grid in self.grids.items():
+            pending = self._pending(run)
+            if not pending:
+                emit(self.execution_id, run, "cached")
+                continue
+            work = Evaluation(
+                grid.config,
+                self.reference,
+                self.attacks,
+                grid.features,
+                grid.selectors,
+                grid.parameters,
+                grid.members,
+                pending,
+                population,
+                artifacts,
+                self.estimates[run],
+            )
+            # Train/test, scaling, feature selection and estimator copies are private.
+            matrix = population.sample_count * (8 * len(grid.features) + 64)
+            augmented = 1 + max((item[2] or 0) for item in pending)
+            private = int(matrix * (3 + 3 * augmented))
+            scratch = int(matrix * (2 + 2 * augmented))
+            tasks.append(RunTask(run, work, private, scratch))
+
+        def refresh(task: RunTask) -> RunTask | None:
+            population.verify()
+            artifacts.verify()
+            before = self.revisions[task.run_id]
+            self._load(task.run_id)
+            if before == self.revisions[task.run_id]:
+                return task
+            pending = self._pending(task.run_id)
+            if not pending:
+                return None
+            if not set(pending).issubset(task.payload.pending):
+                raise RuntimeError(f"Run {task.run_id} lost committed cache evidence while waiting")
+            return replace(task, payload=replace(task.payload, pending=pending, estimates=self.estimates[task.run_id]))
+
+        for grid in self.grids.values():
+            publish_runtime_plan(
+                self.runtime,
+                self.reference,
+                grid.config,
+                grid.selection.plan,
+                grid.selection.skip_summary,
+                self.mode,
+                self.attacks,
+            )
+        if tasks:
+            execute_runs(
+                tasks,
+                _evaluate,
+                config=self.config,
+                refresh=refresh,
+                scratch_dir=str(population.directory),
+                shared_bytes=shared,
+                execution_id=self.execution_id,
+                on_event=self._event,
+            )
+        for run in self.grids:
+            self._finalize(run)
+            emit(self.execution_id, run, "finalized")
+            if self.runtime.TELEGRAM_BOT is not None and run in self.committed:
+                self.runtime.send_telegram_message(
+                    self.runtime.TELEGRAM_BOT,
+                    f"Run {run} finalized | {self.reference} | Verified commits: {len(self.committed[run])}",
+                )
+
+
+@contextmanager
+def _scope(holder, paths, reference, attacks, signatures, config, runtime, features=None):
+    directory = runtime.create_feature_process_temp_directory(reference, config=config)
+    owner = None
+    execution_id = runtime.ensure_execution_id(config)
+    try:
+        frame = holder.pop()
+        distribution = runtime.compute_class_distribution(frame, "attack_type") if attacks is not None else None
+        owner = CombinedDatasetSession(frame, paths, directory, signatures, distribution)
+        del frame
+        emit(execution_id, 0, "original_ready", files=len(paths))
+        scope = Scope(reference, attacks, owner, config, runtime, features)
+        with preparing_inputs() as reads:
+            yield scope
+        scope.dispatch(reads)
+    finally:
+        try:
+            if owner is not None:
+                owner.close()
+        finally:
+            runtime.cleanup_feature_process_directory(directory)
+            emit(execution_id, 0, "cleanup")
+
+
+def combined_runs(holder, paths, attacks, name, signatures, ids, config, runtime):
+    """Resolve feature artifacts per run against one immutable combined population."""
+    reference = runtime.resolve_combined_files_dataset_identity(paths).rstrip("/")
+    with _scope(holder, paths, reference, attacks, signatures, config, runtime) as scope:
+        for run in ids:
+            derived = runtime.build_experiment_run_config(config, run)
+            if derived["stacking"].get("automl_only"):
+                names = runtime.feature_columns_without_lstm_metadata(list(scope.owner.columns[:-1]))
+                runtime.run_automl_pipeline(
+                    reference,
+                    scope.owner.load_original(),
+                    names,
+                    data_source_label="Original Combined Files",
+                    config=derived,
+                )
+                continue
+            combined_orchestration.process_combined_files_evaluation(
+                paths, [None], attacks, name, derived, scope.owner, _runtime=runtime, _planning=scope
+            )
+
+
+def separate_runs(input_path, ids, config, runtime):
+    """Keep only one file's input snapshots and recovery evidence alive at a time."""
+    csv = config.get("execution", {}).get("csv_file")
+    files = (
+        [input_path]
+        if not csv and Path(input_path).is_file()
+        else runtime.determine_files_to_process(csv, input_path, config=config)
+    )
+    methods = config["stacking"].get("methods", {})
+    for index, file in enumerate(files, 1):
+        signatures = source_signatures([file])
+        frame, features = runtime.load_and_preprocess_dataset(file, None, config=config)
+        if frame is None:
+            raise ValueError(f"Cannot prepare separate dataset {file}")
+        holder = [frame]
+        del frame
+        with _scope(holder, [file], file, None, signatures, config, runtime, features) as scope:
+            for run in ids:
+                derived = runtime.build_experiment_run_config(config, run)
+                if derived["stacking"].get("automl_only"):
+                    runtime.run_automl_pipeline(file, scope.owner.load_original(), features, config=derived)
+                    continue
+                separate_orchestration._run_separate_dataset(
+                    file,
+                    index,
+                    len(files),
+                    derived,
+                    feature_selection_enabled=methods.get("feature_selection", True),
+                    hyperparameters_requested=methods.get("hyperparameter_optimization", True),
+                    stacking_enabled=methods.get("stacking", True),
+                    augmentation_requested=methods.get("augmentation", True)
+                    and config.get("execution", {}).get("test_data_augmentation", False),
+                    rerun_count=0,
+                    _runtime=runtime,
+                    _planning=scope,
+                )

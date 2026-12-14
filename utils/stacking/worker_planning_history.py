@@ -2,13 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
 from utils.stacking import runtime_planning
 import os
+
+_history: ContextVar[dict | None] = ContextVar("run_history", default=None)
+_estimates: ContextVar[dict | None] = ContextVar("run_estimates", default=None)
+
+
+@contextmanager
+def timing_scope(*, history=None, estimates=None) -> Iterator[None]:
+    """Use coordinator evidence in planning and compact per-task estimates in evaluators."""
+    history_token = _history.set(history)
+    estimates_token = _estimates.set(estimates)
+    try:
+        yield
+    finally:
+        _estimates.reset(estimates_token)
+        _history.reset(history_token)
+
+
+def timing_key(task: dict) -> tuple:
+    """Identify one grid slot within an already isolated dataset and run."""
+    return task["feature_set"], task["hyperparameters_enabled"], task["augmentation_ratio"], task["classifier_name"]
 
 
 def build_previous_run_duration_seconds_by_task(
@@ -41,20 +63,21 @@ def build_previous_run_duration_seconds_by_task(
     duration_seconds_by_task: Dict[Any, Optional[float]] = {
         task["global_id"]: None for task in tasks
     }  # Initialize every task with no trusted duration.
+    evidence = _history.get()
+    known_runs = (
+        evidence.keys() if evidence is not None else discover_cache_artifact_run_numbers(csv_path, config=active_config)
+    )
     prior_runs = [
-        run_number
-        for run_number in discover_cache_artifact_run_numbers(csv_path, config=active_config)
-        if int(run_number) < current_run
+        run_number for run_number in known_runs if int(run_number) < current_run
     ]  # Keep only genuinely earlier logical runs.
     if not prior_runs:  # Return defaults when no earlier cache artifact exists.
         return duration_seconds_by_task  # Preserve first-execution semantics.
     for run_number in prior_runs:  # Visit every earlier run so longest matching duration wins.
-        run_config = build_experiment_run_config(
-            active_config, int(run_number)
-        )  # Build run-specific cache configuration.
-        run_cache = load_cache_results(
-            csv_path, config=run_config, notify_discovery=False
-        )  # Load authoritative recovered rows for this logical run.
+        if evidence is not None:
+            run_cache = evidence[run_number]
+        else:
+            run_config = build_experiment_run_config(active_config, int(run_number))
+            run_cache = load_cache_results(csv_path, config=run_config, notify_discovery=False)
         if not run_cache:  # Ignore empty or unrecoverable earlier runs.
             continue  # Move to next earlier run.
         if history_rows is not None:
@@ -149,6 +172,11 @@ def annotate_previous_run_durations(
     :return: None.
     """
     if not tasks:
+        return
+    estimates = _estimates.get()
+    if estimates is not None:
+        for task in tasks:
+            task.update(estimates.get(timing_key(task), {}))
         return
     history_rows: List[dict] = []
     duration_seconds_by_task = build_previous_run_duration_seconds_by_task(

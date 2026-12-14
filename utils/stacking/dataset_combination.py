@@ -71,6 +71,9 @@ def process_single_file(
             )  # Publish failed source-file load
             return None  # Return None
 
+        from utils.stacking.run_artifacts import retain_constituent
+
+        retain_constituent(f, df, config)
         df_clean = preprocess_dataframe(
             df, remove_zero_variance=True, config=config
         )  # Always remove zero-variance features before stacking evaluation.

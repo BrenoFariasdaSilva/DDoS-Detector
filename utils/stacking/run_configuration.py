@@ -12,7 +12,7 @@ from utils.skip_combinations import compile_only_combination_rules
 from utils.skip_combinations import compile_skip_combination_rules
 from utils.stacking import cache_storage
 from utils.stacking import cli_config
-from utils.stacking import pending_sort
+from utils.stacking import pending_sort, run_selection
 from utils.stacking.gradient_prediction import validate_gradient_prediction_rows
 from utils.stacking.gradient_training import validate_gradient_training_workers
 from utils.stacking.random_forest_prediction import resolve_rf_prediction_settings
@@ -259,6 +259,7 @@ def merge_configs(
                 classification_mode, classification_mode
             )  # Normalize legacy mode name to canonical value before assigning
 
+        run_selection.apply_selection(config, cli_args)
         cache_storage.statistics_enabled(config)  # Reject invalid report configuration before training.
         if not isinstance(config.get("stacking", {}).get("keep_trained_models", False), bool):
             raise ValueError("stacking.keep_trained_models must be a boolean")
@@ -354,6 +355,8 @@ def merge_configs(
         )  # Parse allowlist rules once before datasets load.
         resolve_restart_policy(config, "stacking")  # Validate recovery policy before experiments begin.
         return config  # Return final merged configuration
+    except run_selection.RunSelectionError:
+        raise
     except Exception as e:  # Catch any exception to ensure logging and Telegram alert
         print(str(e))  # Print error to terminal for server logs
         send_exception_via_telegram(type(e), e, e.__traceback__)  # Send full traceback via Telegram

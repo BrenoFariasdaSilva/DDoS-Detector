@@ -566,6 +566,7 @@ stacking: # Stacking experiment settings
 evaluation: # Evaluation and CV defaults
   n_jobs: 1 # Number of parallel jobs for model training (1 preserves sequential memory-safe classifier fitting)
   feature_extraction_n_jobs: 1 # Number of threads used for feature extraction/transformation such as PCA (-1 uses available CPUs); classifier training still uses evaluation.n_jobs
+  experiment_run_workers: {1: 0, 2: 0, 3: 0, 4: 0, 5: 0} # If absent or all zero, run 1 through experiment_runs sequentially. Set any valid IDs to 1 to select only those runs in numeric order. CLI replaces this map.
   feature_set_workers: {full: 0, ga: 0, pca: 0, rfe: 0, extra_trees: 0} # Persistent Linux feature-set process counts; set full=1,ga=1,pca=1,rfe=1,extra_trees=1 through CLI for five workers
   training_progress_interval_minutes: 15 # Recurring per-classifier training progress and heartbeat interval in positive finite minutes
   threads_limit: 2 # Thread limit for parallel classifier evaluation (prevents resource exhaustion)
