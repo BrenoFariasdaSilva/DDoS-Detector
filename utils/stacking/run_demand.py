@@ -374,6 +374,7 @@ def estimate_fit(
     synthetic_rows: int | None = None,
     synthetic_dtype: str = "float64",
     disk_backed: bool = False,
+    column_gather: bool = False,
     synthetic_quota: int | None = None,
     metadata_bytes: int = 0,
     include_metadata: bool = False,
@@ -456,12 +457,18 @@ def estimate_fit(
     sidecar = 16 * count if include_metadata else 0
     labels = 8 * count
     fixed = metadata + sidecar + labels
-    # Mixed blocks may materialize to_numpy before advanced indexing. Split
-    # and scaling temporaries have disjoint lifetimes (preprocessing_pipeline).
+    # The reader retains one promoted train/test pair even if dirty mapped
+    # pages are reclaimable. Confirm the column layout before eliminating
+    # the second full-width matrix. Stratification precedes either gather.
+    gather_workspace = min(rows, chunk) * source.itemsize if column_gather else raw
     phases = {
-        "split": split_fixed + raw * 2 + rows * 8 * 4 + original_sidecar,
+        "split": split_fixed + raw + gather_workspace + rows * 8 * 4 + original_sidecar,
         "scale": split_fixed + raw + original * width * 9 + (base if source.kind != "f" else 0),
     }
+    if column_gather:
+        # sklearn stratifies through sorted positions, permutations, and
+        # two Python lists of NumPy indices before converting back to intp.
+        phases["stratify"] = split_fixed + rows * (8 * 8 + 32 + 8)
     if quota:
         # Candidate encodings, class positions, sampling permutation, sorted
         # selected indices and labels precede either merge implementation.
@@ -594,6 +601,8 @@ def estimate_fit(
         # The original and candidate numeric snapshots are not being read
         # during a fit. Its run-local mapped inputs are included in live.
         "fit_resident_bytes": 0,
+        "column_gather": column_gather,
+        "gather_workspace_bytes": gather_workspace,
         "metadata_bytes": metadata,
         "metadata_source": "original_sample_and_pool_allowance" if metadata_bytes else "short_string_allowance",
         "full_matrix_bytes": full,

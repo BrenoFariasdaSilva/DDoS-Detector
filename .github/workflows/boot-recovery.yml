@@ -119,7 +119,7 @@ jobs:
           tests/test_hpo_feature_sets.py tests/test_stacking_cache_recovery.py tests/test_stacking_cache_diagnostic.py
           tests/test_stacking_artifact_inputs.py
           tests/test_run_selection.py tests/test_run_scheduler.py tests/test_run_dispatch.py
-          tests/test_run_budget.py tests/test_run_demand.py
+          tests/test_run_budget.py tests/test_run_demand.py tests/test_stacking_split_storage.py
           tests/test_run_process_titles.py tests/test_stacking_run_sinks.py
       - name: Verify live Stacking memory attribution and report units
         run: >-

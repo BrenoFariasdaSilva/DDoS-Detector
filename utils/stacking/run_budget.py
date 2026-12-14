@@ -182,6 +182,7 @@ def observed_scratch(directory: str | Path, task: RunTask) -> int:
         if root.is_symlink() or ratio.is_symlink():
             return 0
         paths = [root / 'split.joblib', root / 'metadata.joblib']
+        paths.extend(root / f'partition-{index}.dat' for index in range(2))
         paths.extend(ratio.glob('*.dat'))
         paths.extend(ratio.glob('*.joblib'))
         device = Path(directory).stat().st_dev

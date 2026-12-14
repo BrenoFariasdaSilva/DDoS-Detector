@@ -88,6 +88,7 @@ class Dimensions:
     synthetic_rows: int | None = None
     synthetic_dtype: str = "float64"
     disk_backed: bool = False
+    column_gather: bool = False
 
     @classmethod
     def original(cls, frame, distribution):
@@ -95,7 +96,14 @@ class Dimensions:
         sample = frame.iloc[:4096].select_dtypes(exclude="number")
         metadata = int(sample.memory_usage(index=False, deep=True).sum()) * len(frame) // max(1, len(sample))
         classes = len(distribution) if distribution else int(frame.iloc[:, -1].nunique())
-        return cls(len(frame), frame_dtype(frame), classes, metadata)
+        # Unknown pandas extension layouts retain the full materialization allowance.
+        numeric = frame.iloc[:0, :-1].select_dtypes(include="number")
+        gather = bool(
+            frame.columns.is_unique
+            and len(numeric.columns)
+            and all(isinstance(dtype, np.dtype) and dtype.kind in "iuf" for dtype in numeric.dtypes)
+        )
+        return cls(len(frame), frame_dtype(frame), classes, metadata, column_gather=gather)
 
     def augmented(self, source):
         """Identify the actual staged pool, independent of a particular training quota."""

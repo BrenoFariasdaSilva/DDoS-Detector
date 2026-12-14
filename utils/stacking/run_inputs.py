@@ -36,7 +36,11 @@ class Population:
             if source.matrix is None:
                 raise RuntimeError("Cannot share a closed synthetic pool")
             shape, dtype, columns = source.matrix.shape, source.matrix.dtype.str, source.columns
-            joblib.dump((source.labels, source.source_codes, source.row_order), owner.directory / "metadata.joblib")
+            import pandas as pd
+            from utils.stacking.augmentation_selection import compact_labels
+
+            targets = compact_labels(source.labels, np=np, pd=pd)
+            joblib.dump((targets, source.source_codes, source.row_order), owner.directory / "metadata.joblib")
             close_matrix(source.matrix)
             source.matrix = source.labels = source.source_codes = source.row_order = None
         elif source is not None:

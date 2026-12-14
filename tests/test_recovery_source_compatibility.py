@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
 ALLOCATION_GUARDS = {
-    'stacking.py': ('9e0b855bb1c3ac378da847161ba3c06082c7e4500d3fbaffb107c755152796e2', 5),
+    'stacking.py': ('499224524bf02788b9a8335a116272b93268c51dd3b8732007ff7dd4d569fab9', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
@@ -62,7 +62,7 @@ ALLOCATION_GUARDS = {
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('c0e49558c992f7a13556a62ac3821e693742210adca38b46beacf24badbb7966', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('41e539935bd6d5ada5820c9cec94eb12ca3eee91f651cb1b677d1e68ab3ef6e1', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('a3e32e2647130eda8d7075f2246b6e4eeb7b84abd0a70dcb8401431827522c4a', 2),
     'utils/stacking/reporting_pipeline.py': ('42de09e9f1acdd7b0d41b21908307bef22ed0b9035097fac2132eb061f6567a6', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),

@@ -129,7 +129,11 @@ def scale_and_split(
             y if isinstance(y, _runtime.pd.Series) else _runtime.pd.Series(y)
         )  # Normalize target to pandas Series only when needed
 
-        if isinstance(X, _runtime.pd.DataFrame):  # If features are a DataFrame
+        from utils.stacking.split_storage import Predictors
+
+        if isinstance(X, Predictors):
+            X_values = X
+        elif isinstance(X, _runtime.pd.DataFrame):  # If features are a DataFrame
             non_numeric_cols = [
                 c for c in X.columns if not _runtime.pd.api.types.is_numeric_dtype(X[c])
             ]  # Detect non-numeric feature columns for warning and filtering
@@ -301,7 +305,9 @@ def prepare_evaluation_data_splits(
             for column in df.iloc[:0, :-1].select_dtypes(include=_runtime.np.number).columns
             if not _runtime.is_lstm_metadata_column(column)
         ]
-        X_full = df[numeric_columns]  # Select numeric predictive columns once.
+        from utils.stacking.split_storage import predictors
+
+        X_full = predictors(df, numeric_columns, config)
         y = df.iloc[:, -1]  # Extract target column as the last column
         del df  # Drop the original mixed-type frame before allocating split matrices.
         _runtime.gc.collect()  # Force garbage collection to reclaim memory from released feature view references

@@ -697,6 +697,19 @@ The same seeds and persisted identities apply. Uncommitted work can repeat. Nati
 object sizes, unbounded trees and external pressure can exceed estimates. Measure a representative
 run and inspect the watcher and cgroup events before relying on overlap.
 
+For native numeric frames, the splitter gathers the original stratified indices in
+column chunks. A combined split cache can write float32 and float64 partitions directly
+to its own files above `spill_min_array_nbytes`. Each later group opens private
+copy-on-write views. The planner counts the full destination and scaler workspace even
+for mapped arrays. Extension dtypes and uncertain layouts retain the materialization
+allowance. Full-width scaling preserves the fitted scaler, recovery evidence and PCA
+inputs even when only a subset of features is pending.
+
+The disk candidate pool can dictionary-encode repeated string labels once for all
+evaluators. Mixed or missing labels keep their original representation. Row positions
+are retained across groups when a sequence consumer needs them. The selection, order
+and fitted transformations always belong to the individual run.
+
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
 
 ### Interpreting Stacking memory
