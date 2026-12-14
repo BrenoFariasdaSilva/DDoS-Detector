@@ -187,7 +187,7 @@ class CombinedRunSplits:
                 train = merge_scaled_training(
                     original_train, source.matrix, positions, scaler, self.ratio_directory / 'train.dat', chunk_rows
                 )
-                if source.source_codes is not None:
+                if (self.include_metadata or include_positions) and source.source_codes is not None:
                     dump(positions, self.ratio_directory / 'synthetic-positions.joblib', compress=0)
                 del positions
                 test = copy_matrix(original_test, self.ratio_directory / 'test.dat', chunk_rows=chunk_rows)

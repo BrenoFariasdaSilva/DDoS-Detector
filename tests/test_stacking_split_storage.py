@@ -132,3 +132,42 @@ def test_nonnative_frames_and_unknown_descriptors_keep_materialization_budget():
     assert planned.preparation_bytes < baseline.preparation_bytes
     assert planned.details["phase_bytes"]["scale"] == baseline.details["phase_bytes"]["scale"]
     assert planned.resident_bytes == baseline.resident_bytes
+
+
+@pytest.mark.parametrize("sequence", [False, True])
+def test_positions_are_kept_only_for_a_sequence_consumer(tmp_path, sequence):
+    from utils.stacking.disk_arrays import close_matrix
+
+    rows = 36
+    x = np.arange(rows, dtype=np.float64)
+    frame = pd.DataFrame(
+        {
+            "x": x,
+            stacking.LSTM_SOURCE_FILE_COLUMN: np.resize(["a", "b"], rows),
+            stacking.LSTM_ROW_ORDER_COLUMN: np.arange(rows),
+            "target": np.resize(["A", "B"], rows),
+        }
+    )
+    path = tmp_path / "source.csv"
+    frame.to_csv(path, index=False)
+    owner = CombinedDatasetSession(frame, [path], tmp_path)
+    source = owner.get_synthetic([path], lambda: frame, ["x"], 1, 5)
+    splits = CombinedRunSplits(owner, 2, 42, ["x"], sequence)
+    scaler = StandardScaler().fit(x[:30, None])
+    args = (0.5, x[:30, None], x[30:, None], source, scaler)
+    positions = np.arange(0, 30, 2)
+    try:
+        result = splits.get_disk_augmented(*args, lambda: (positions, positions % 2), 5)
+        for value in result:
+            close_matrix(value)
+        assert (splits.ratio_directory / "synthetic-positions.joblib").is_file() == sequence
+        reopened = splits.get_disk_augmented(
+            *args, lambda: pytest.fail("selection repeated"), 5, include_positions=sequence
+        )
+        if sequence:
+            np.testing.assert_array_equal(reopened[3], positions)
+        for value in reopened:
+            close_matrix(value)
+    finally:
+        splits.close()
+        owner.close()
