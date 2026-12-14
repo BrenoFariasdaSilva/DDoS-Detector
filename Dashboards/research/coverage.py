@@ -43,10 +43,14 @@ def coverage(plan, observations):
             raise ValueError("Invalid planned experiment identity")
         if families and row["cache_family"] not in families:
             raise ValueError("Plan cache family is outside the selected observation scope")
+        pending = row.get("resource_pending", False)
+        if type(pending) is not bool or (pending and row.get("skip") is not False):
+            raise ValueError("Invalid resource status for planned experiment")
         key = (row["cache_family"], json.dumps(identity), run)
         if key in seen:
             raise ValueError("Duplicate planned experiment identity")
         seen.add(key)
-        status = "completed" if key in complete else "skipped" if row.get("skip") is True else "pending"
+        # A historical variant can share the eight-field key even when the producer rejected it for this plan.
+        status = "completed" if key in complete and not pending else "skipped" if row.get("skip") is True else "pending"
         result.append(dict(zip(KEYS, key), status=status))
     return pd.DataFrame(result)

@@ -95,6 +95,8 @@ def reconcile_plan(plan, observations, *, source_path):
         key = (item["cache_family"], item["cache_identity"], item["experiment_run"])
         row = observed.pop(key, None)
         identity = json.loads(item["cache_identity"])
+        if record.get("resource_pending"):
+            row = None  # No compatible observation for this snapshot, including historical same-key results.
         # A planner skip is an eligibility decision, not evidence of runtime failure.
         status = (
             "completed"

@@ -708,12 +708,31 @@ verify site limits separately. Unplanned files and changing quotas can still cau
 write failures. The forest archive bound assumes uncompressed binary trees and
 atomic publication. Small compressed archives cannot predict worst-case disk usage.
 
-When two reservations conflict, look for `waiting` or `fallback`. If a later grant is denied,
-the lane releases its locks, active siblings drain and the owner rechecks durable results before
-one isolated retry. A refusal in isolation stops the job with a nonzero exit and the limiting
-resource. Inspect the phase, requirement and available bytes. Free capacity, arrange more
-memory or choose a larger spill filesystem before retrying the same command after owner release.
-The same seeds and persisted identities apply. Uncommitted work can repeat. Native libraries,
+When reservations conflict, look for `waiting` or `fallback`. A refused concurrent phase
+unwinds before the owner retries in isolation. In a selected run, the first isolated
+refusal triggers `resource_retry`, durable cache reconciliation and a fresh check. A
+narrower assignment can release the candidate pool or sequence metadata needed only by
+later groups. A second isolated refusal (`isolation_denied`) leaves the affected fit or
+preparation group pending while other work continues in its established order. A failed
+probe, missing committed evidence, invalid input, cancellation or actual allocation error
+still follows the error or recovery path. Existing all-zero sequential behavior is unchanged.
+
+For an interrupted cold PCA group, a small run-local scratch record preserves NumPy state
+and exact projection fingerprints. A retry repeats the original fitting path and checks
+the resulting arrays. A later invocation uses normal fitted-transformer cache semantics.
+Keep scratch on a filesystem supporting hard links for atomic marker publication.
+
+Check the final `resource_deferred` and `unsupported` events for each unresolved identity,
+reason, attempt and phase demand. `runnable_finished` means only the runnable subset drained.
+An `incomplete` run retains its verified cache rows and skips complete-run exports.
+A best-effort dashboard plan marks unresolved records `resource_pending` so historical
+observations cannot complete them. Check `dashboard_plan_published` before relying on that
+view. The captured log remains the operational record. A `partial` execution exits with
+status **3** after feasible work drains. This status alone triggers no OOM restart.
+After owner release and a capacity or evidence change, rerun with identical scientific
+arguments. There is no persistent exclusion list. Uncommitted work can repeat.
+
+Native libraries,
 object sizes, unbounded trees and external pressure can exceed estimates. Measure a representative
 run and inspect the watcher and cgroup events before relying on overlap.
 

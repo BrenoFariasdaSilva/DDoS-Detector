@@ -62,6 +62,10 @@ def request_phase(
     grant = _GRANT.get()
     if grant is not None and not grant((key, train_rows, test_rows, None if dtype is None else str(dtype))):
         raise _Deferred
+    if grant is not None and len(key) == 3:
+        from utils.stacking.pca_replay import select_group
+
+        select_group(key)
 
 
 Notice = tuple[RunContext, list[str], str | None, str | None]
@@ -437,6 +441,8 @@ def execute_runs(
     budget: RunBudget | None = None,
     output_dir: str | Path | None = None,
     refine: Callable[[RunTask, tuple, int, int, str], FitDemand] | None = None,
+    on_drained: Callable[[RunTask], RunTask | None] | None = None,
+    on_refusal: Callable[[RunTask, tuple | None, dict], RunTask | None] | None = None,
 ) -> None:
     """Admit in numeric order. Refresh queued and suspended work before granting a lane."""
     pending = deque(sorted(tasks, key=lambda task: task.run_id))
@@ -478,7 +484,7 @@ def execute_runs(
             last_wait[run_id] = signature
         if state == 'active':
             started.add(run_id)
-        elif state in ('completed', 'deferred', 'failed', 'cancelled'):
+        elif state in ('completed', 'runnable_finished', 'deferred', 'failed', 'cancelled'):
             started.discard(run_id)
         details.update(attempt=attempts.get(run_id, 1), role=roles.get(run_id, 'Coordinator'))
         emit(execution_id, run_id, state, on_event=on_event, **details)
@@ -655,25 +661,30 @@ def execute_runs(
             admitted_workers=result['admitted_workers'],
         )
 
-    def sequential(task: RunTask) -> None:
+    def isolated(task: RunTask) -> tuple[tuple | None, dict] | None:
         device = (
             accelerator_available(task.details.get('device', '')) if task.accelerator_bytes and not budget else None
         )
         result = admission(task, inline=True, accelerator_free=device)
         if not result['allowed']:
+            if on_refusal is not None:
+                return None, result
             notify(task.run_id, 'failed', reason=result['reason'], resources=result)
             raise refusal(task.run_id, result)
         reserved(task, result, True)
         initial = 0 if budget is not None else observed_private(os.getpid(), expected_start=coordinator_created)
         denied: dict = {}
+        denied_key: tuple | None = None
 
         def inline_grant(request: Request) -> bool:
+            nonlocal denied_key
             try:
                 _, decision = phase(task, request, os.getpid(), initial=initial, inline=True)
             except Exception as error:
                 # A failing probe or estimator is not a recoverable classifier error.
                 raise _Deferred from error
             if not decision['allowed']:
+                denied_key = request[0]
                 denied.update(decision)
                 return False
             return True
@@ -692,12 +703,36 @@ def execute_runs(
             if deferred.__cause__ is not None:
                 notify(task.run_id, 'failed', reason=type(deferred.__cause__).__name__)
                 raise deferred.__cause__ from None
+            if on_refusal is not None and denied_key is not None:
+                # Evaluate again only after all original reservations and model locks unwind.
+                started.discard(task.run_id)
+                return denied_key, denied
             notify(task.run_id, 'failed', reason=denied['reason'])
             raise refusal(task.run_id, denied) from None
         except BaseException as exc:
             notify(task.run_id, 'cancelled' if isinstance(exc, KeyboardInterrupt) else 'failed', reason=str(exc))
             raise
-        notify(task.run_id, 'completed')
+        return None
+
+    def sequential(task: RunTask) -> None:
+        retried = False
+        while True:
+            denial = isolated(task)
+            if denial is None:
+                started.discard(task.run_id)
+                replacement = on_drained(task) if retried and on_drained is not None else None
+                if replacement is None:
+                    notify(task.run_id, 'runnable_finished' if retried else 'completed')
+                    return
+            else:
+                assert on_refusal is not None
+                retried = True
+                replacement = on_refusal(task, *denial)
+            if replacement is None:
+                return
+            if replacement.run_id != task.run_id:
+                raise RuntimeError('isolated retry changed run identity')
+            task = replacement
 
     def parallel(first: RunTask) -> None:
         baseline = capture_oom_baseline()
@@ -750,8 +785,8 @@ def execute_runs(
 
     try:
         while pending or retry:
-            # A suspended run receives at most one isolated replay. Its cache
-            # refresh omits durable commits. A second denial is terminal.
+            # Drain peers before replay. Isolated refusals are terminal unless
+            # the owner reconciles durable rows and returns bounded work.
             replay = bool(retry)
             first = retry.pop(min(retry)) if replay else pending.popleft()
             selected = refreshed(first)

@@ -147,6 +147,18 @@ class SchedulerTests(unittest.TestCase):
             **options,
         )
 
+    def test_drained_prefix_is_inactive_after_tail_refusal(self) -> None:
+        """A refused continuation cannot keep a finished evaluator in the active count."""
+        retry = iter([RunTask(2, None, 1), RunTask(2, None, 50), None])
+        self.schedule(
+            [RunTask(2, None, 60), RunTask(6, None, 1)],
+            budget=RunBudget(25, 20, 2),
+            on_refusal=lambda *_: next(retry),
+            on_drained=lambda _: RunTask(2, None, 50),
+        )
+        self.assertEqual(self.runs('committed'), [2, 6])
+        self.assertEqual([e['resources']['active_workers'] for e in self.events if e['state'] == 'reserved'], [0, 0])
+
     def runs(self, state: str) -> list[int]:
         return [event['run_id'] for event in self.events if event['state'] == state]
 

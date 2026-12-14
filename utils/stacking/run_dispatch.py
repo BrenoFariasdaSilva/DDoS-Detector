@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from datetime import datetime, timezone
 from contextlib import contextmanager, redirect_stderr, redirect_stdout, closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -28,6 +30,8 @@ from utils.stacking.run_resources import (
 )
 from utils.stacking.runtime_planning import add_explicit_metadata
 from utils.stacking.run_selection import selected_run_ids
+from utils.stacking.run_budget import AdmissionError
+from utils.stacking.run_outcome import batch, current_outcomes
 from utils.stacking.run_context import scope as run_scope, encode, current
 from utils.stacking.run_scheduler import Notice, RunTask, emit, execute_runs, report_phase, write_event
 
@@ -81,7 +85,13 @@ def _models(runtime, config, parameters):
 
 def _evaluate(task: RunTask) -> None:
     """Run just the missing groups through the established locked evaluation path."""
-    with evaluating_run(task.payload.population.directory), timing_scope(estimates=task.payload.estimates):
+    from utils.stacking.pca_replay import replay_scope
+
+    with (
+        evaluating_run(task.payload.population.directory),
+        timing_scope(estimates=task.payload.estimates),
+        replay_scope(task.payload.population.directory, task.run_id),
+    ):
         context = current()
         if task.payload.log_path and context and context.role == "Evaluator":
             from Logger import Logger, SAO_PAULO_TIMEZONE_NAME
@@ -189,6 +199,8 @@ class Scope:
         self.history: dict[str, dict] = {}
         self.estimates: dict[int, dict] = {}
         self.committed: dict[int, set[str]] = {}
+        self.blocked: dict[int, dict[tuple, dict]] = {}
+        self.denials: Counter[tuple] = Counter()
 
     def add(self, config, features, selectors, hp_runs, selection, metadata, modes, paths, ratios):
         """Bind the same effective parameters as the evaluator before releasing prototypes."""
@@ -475,11 +487,52 @@ class Scope:
                 )
         rt.remove_cache_file(self.reference, config=grid.config)
 
+    def _verify_outcome(self, run: int) -> tuple[dict, GridPlan]:
+        """Only still-missing, explicitly blocked identities can remain incomplete."""
+        grid = self.grids[run]
+        rows = self._matches(run)
+        unresolved = [key for key, row in zip(grid.selection.plan, rows, strict=True) if row is None]
+        blocked = self.blocked.get(run, {})
+        if any(key not in blocked or self.identities[run, key] in self.committed.get(run, ()) for key in unresolved):
+            raise RuntimeError(f"Run {run} lost verified cache evidence or failed to commit")
+        reasons: Counter[str] = Counter()
+        unsupported = 0
+        for key in unresolved:
+            detail = blocked[key]
+            reasons[detail["reason"]] += 1
+            unknown = detail["reason"] in ("unknown demand", "accelerator capacity unknown")
+            unsupported += int(unknown)
+            emit(
+                self.execution_id,
+                run,
+                "unsupported" if unknown else "resource_deferred",
+                on_event=self._event,
+                phase_key=key,
+                **detail,
+            )
+        total = len(rows)
+        committed = len(self.committed.get(run, ()))
+        verified = total - len(unresolved)
+        counts = dict(
+            eligible=total,
+            committed=committed,
+            recovered=verified - committed,
+            verified=verified,
+            pending=len(unresolved),
+            deferred=len(unresolved) - unsupported,
+            unsupported=unsupported,
+            reasons=dict(reasons),
+        )
+        current_outcomes().record((self.mode, self.reference, run), counts)
+        return counts, unresolved
+
+    @batch
     def dispatch(self, artifacts: ArtifactReads):
         """Stage once, reconcile each partition and reserve resources only for misses."""
         if not self.grids:
             return
         started = monotonic()
+        original_dimensions = self.dimensions
         self._prepare_synthetic()
         population = Population.publish(self.owner)
         population.verify()
@@ -498,6 +551,21 @@ class Scope:
         )
         tasks = []
         reservations = {}
+        tails: dict[int, list] = {}
+
+        def needs_metadata(keys):
+            return any(
+                item[3] == "StackingClassifier" or self.runtime.is_lstm_classifier_name(item[3]) for item in keys
+            )
+
+        def build(run, work):
+            # Match the exact inputs RunView and CombinedRunSplits open for
+            # this assignment, including a cache refresh or narrowed retry.
+            inputs = self.dimensions if any(item[2] is not None for item in work.pending) else original_dimensions
+            planner = Reservations(self.grids[run], inputs, needs_metadata(work.pending))
+            reservations[run] = planner
+            return planner.build(run, work)
+
         for run, grid in self.grids.items():
             with run_scope(run_id=run, phase="planning"):
                 pending = self._pending(run)
@@ -518,11 +586,7 @@ class Scope:
                 self.estimates[run],
                 getattr(getattr(self.runtime, "logger", None), "logfile_path", None),
             )
-            metadata = any(
-                item[3] == "StackingClassifier" or self.runtime.is_lstm_classifier_name(item[3]) for item in pending
-            )
-            reservations[run] = Reservations(grid, self.dimensions, metadata)
-            tasks.append(reservations[run].build(run, work))
+            tasks.append(build(run, work))
 
         def refine(task, key, train_rows, test_rows, dtype):
             planner = reservations[task.run_id]
@@ -530,23 +594,103 @@ class Scope:
             demand.details["maximum_pending_ratio"] = task.details["maximum_pending_ratio"]
             return demand
 
-        def refresh(task: RunTask) -> RunTask | None:
+        def refresh(task: RunTask, *, reconcile: bool = False) -> RunTask | None:
+            """Rebuild just the remaining work in the assignment's original order."""
             population.verify()
             artifacts.verify()
-            before = self.revisions.get(task.run_id)
-            self._load(task.run_id)
-            if before == self.revisions[task.run_id]:
+            run = task.run_id
+            if reconcile:
+                self.revisions.pop(run, None)
+            before = self.revisions.get(run)
+            self._load(run)
+            if before == self.revisions[run]:
                 return task
-            with run_scope(run_id=task.run_id, phase="planning"):
-                pending = self._pending(task.run_id)
-            if not pending:
+            with run_scope(run_id=run, phase="planning"):
+                remaining = set(self._pending(run))
+            blocked = self.blocked.get(run, {})
+            assigned = [*task.payload.pending, *tails.pop(run, ())]
+            if not remaining.issubset(set(assigned).union(blocked)) or any(
+                self.identities[run, key] in self.committed.get(run, ()) for key in remaining
+            ):
+                raise RuntimeError(f"Run {run} lost committed cache evidence while waiting")
+            # Once a concurrent writer has supplied a deferred identity it
+            # must stay present, even if an unrelated refusal follows.
+            for key in set(blocked).difference(remaining):
+                del blocked[key]
+            ordered = [key for key in assigned if key in remaining and key not in blocked]
+            if not ordered:
                 return None
-            if not set(pending).issubset(task.payload.pending):
-                raise RuntimeError(f"Run {task.run_id} lost committed cache evidence while waiting")
-            remaining = set(pending)
-            ordered = [key for key in task.payload.pending if key in remaining]
-            work = replace(task.payload, pending=ordered, estimates=self.estimates[task.run_id])
-            return reservations[task.run_id].build(task.run_id, work)
+            if reconcile:
+                # Do not deny an original-only or ordinary group solely
+                # because a later group would open a pool or sidecars.
+                group = ordered[0][:3]
+                end = next((i for i, key in enumerate(ordered) if key[:3] != group), len(ordered))
+                head, tail = ordered[:end], ordered[end:]
+                if (group[2] is None and any(k[2] is not None for k in tail)) or (
+                    not needs_metadata(head) and needs_metadata(tail)
+                ):
+                    tails[run] = tail
+                    ordered = head
+            return build(run, replace(task.payload, pending=ordered, estimates=self.estimates[run]))
+
+        def drained(task):
+            if task.run_id not in tails:
+                return None
+            next_task = refresh(task, reconcile=True)
+            if next_task and set(next_task.payload.pending).intersection(task.payload.pending):
+                raise RuntimeError("Isolated assignment returned without durable results")
+            return next_task
+
+        def refused(task: RunTask, key: tuple | None, decision: dict) -> RunTask | None:
+            """Handle only an explicit negative grant received in isolation."""
+            run = task.run_id
+            reason = decision["reason"]
+            if (
+                decision["allowed"]
+                or decision["active_peers"]
+                or reason
+                not in {
+                    "CPU capacity",
+                    "memory capacity",
+                    "scratch capacity",
+                    "output capacity",
+                    "scratch_inodes capacity",
+                    "output_inodes capacity",
+                    "accelerator capacity",
+                    "accelerator capacity unknown",
+                    "unknown demand",
+                }
+            ):
+                raise AdmissionError(f"Unexpected isolated refusal for Run {run}: {reason}")
+            key = task.payload.pending[0][:3] if key is None else key
+            if len(key) not in (3, 4) or key not in task.phases:
+                raise RuntimeError(f"Unknown refused phase in Run {run}")
+            affected = [item for item in task.payload.pending if item[: len(key)] == key]
+            self.denials[run, key] += 1
+            attempt = self.denials[run, key]
+            if attempt > 2 or not affected:
+                raise RuntimeError(f"Run {run} refused an exhausted or inactive phase")
+            detail = dict(
+                phase="prepare" if len(key) == 3 else "fit",
+                attempt=attempt,
+                role="Inline",
+                reason=reason,
+                resources=decision,
+                refused_at=datetime.now(timezone.utc).isoformat(),
+            )
+            if attempt == 2:
+                for item in affected:
+                    self.blocked.setdefault(run, {})[item] = detail
+            emit(
+                self.execution_id,
+                run,
+                "resource_retry" if attempt == 1 else "isolation_denied",
+                on_event=self._event,
+                phase_key=key,
+                affected=len(affected),
+                **detail,
+            )
+            return refresh(task, reconcile=True)
 
         for grid in self.grids.values():
             publish_runtime_plan(
@@ -566,6 +710,8 @@ class Scope:
                     config=self.config,
                     refresh=refresh,
                     refine=refine,
+                    on_refusal=refused,
+                    on_drained=drained,
                     output_dir=storage_paths(self.reference, self.config, self.runtime)[1],
                     scratch_dir=str(population.directory),
                     shared_bytes=shared,
@@ -573,10 +719,43 @@ class Scope:
                     on_event=self._event,
                     delivery=self._deliver if self.runtime.TELEGRAM_BOT is not None else None,
                 )
+        population.verify()
+        artifacts.verify()
         for run in self.grids:
+            counts, unresolved = self._verify_outcome(run)
+            if unresolved:
+                # Historical metrics can share a lookup key without matching this run's scientific inputs.
+                grid = self.grids[run]
+                published = publish_runtime_plan(
+                    self.runtime,
+                    self.reference,
+                    grid.config,
+                    grid.selection.plan,
+                    grid.selection.skip_summary,
+                    self.mode,
+                    self.attacks,
+                    resource_pending=set(unresolved),
+                )
+                emit(
+                    self.execution_id,
+                    run,
+                    "incomplete",
+                    on_event=self._event,
+                    dashboard_plan_published=published,
+                    **counts,
+                )
+                if self.runtime.TELEGRAM_BOT is not None:
+                    with run_scope(run_id=run, phase="incomplete"):
+                        self.runtime.send_telegram_message(
+                            self.runtime.TELEGRAM_BOT,
+                            f"{self.mode} | {self.reference} | Verified {counts['verified']}/{counts['eligible']}"
+                            f" | Pending: {counts['pending']} | Deferred: {counts['deferred']}"
+                            f" | Unsupported: {counts['unsupported']} | Reasons: {counts['reasons']}",
+                        )
+                continue
             with run_scope(run_id=run, phase="finalized"):
                 self._finalize(run)
-                emit(self.execution_id, run, "finalized", on_event=self._event)
+                emit(self.execution_id, run, "finalized", on_event=self._event, **counts)
                 if self.runtime.TELEGRAM_BOT is not None and run in self.committed:
                     self.runtime.send_telegram_message(
                         self.runtime.TELEGRAM_BOT,
@@ -643,6 +822,7 @@ def combined_runs(holder, paths, attacks, name, signatures, ids, config, runtime
             )
 
 
+@batch
 def separate_runs(input_path, ids, config, runtime):
     """Keep only one file's input snapshots and recovery evidence alive at a time."""
     csv = config.get("execution", {}).get("csv_file")

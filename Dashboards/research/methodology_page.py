@@ -774,8 +774,8 @@ def methodology_page(root: Path, artifacts) -> None:
                         f"Validated stable producer plan snapshot · SHA-256 {plan_result['plan_sha256']} · "
                         f"published {plan_result['published_utc'] or 'unknown'} · "
                         f"Run {plan_result['plan_run']} · family {plan_result['plan_family']}. "
-                        "The sidecar has no configuration fingerprint or runtime status. "
-                        "Plan eligibility is a scheduling decision, not execution telemetry."
+                        "The sidecar has no configuration fingerprint. Resource-pending tasks remain eligible "
+                        "and incomplete at publication time. This snapshot does not track live execution."
                     )
                     eligible = sum(item["plan_eligible"] is True for item in scoped_plan_rows)
                     complete = sum(

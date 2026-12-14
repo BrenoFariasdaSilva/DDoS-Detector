@@ -511,12 +511,16 @@ def apply_pca_transformation(
                 " fitted transformer will be reused before fitting when provenance matches.",
             )  # Send one stage-level PCA notification through the existing Telegram path.
 
+            from utils.stacking.pca_replay import ColdProjection
+
+            projection = ColdProjection(pca_cache_context)
             pca = (
                 _runtime.load_stacking_pca_cache(pca_cache_context, pca_artifact_paths, config=config)
-                if pca_cache_context is not None and pca_artifact_paths is not None
+                if not projection.retry and pca_cache_context is not None and pca_artifact_paths is not None
                 else None
             )  # Load only a strictly compatible provenance-bearing fitted transformer.
-            if pca is None:  # Fit PCA only when no compatible fitted transformer cache is available.
+            if pca is None:  # A retried cold group must reproduce fit_transform after publishing the transformer.
+                cold = True
                 print(
                     f"{_runtime.BackgroundColors.GREEN}[INFO] Compatible fitted PCA transformer cache was not loaded."
                     " Fitting PCA and transforming the training matrix now using"
@@ -529,8 +533,8 @@ def apply_pca_transformation(
                 with _runtime.threadpool_limits(
                     limits=effective_feature_extraction_n_jobs
                 ):  # Limit only PCA BLAS and OpenMP work without changing process-global defaults permanently.
-                    X_train_pca = pca.fit_transform(
-                        X_fit_scaled
+                    X_train_pca = projection.fit_transform(
+                        pca, X_fit_scaled
                     )  # Fit exact PCA on original training rows only and transform those rows.
                     if (
                         fit_rows < train_rows
@@ -539,7 +543,7 @@ def apply_pca_transformation(
                             (X_train_pca, pca.transform(X_train_scaled[fit_rows:])), axis=0
                         )  # Preserve original-then-synthetic training row order.
                 if (
-                    pca_cache_context is not None and pca_artifact_paths is not None
+                    not projection.retry and pca_cache_context is not None and pca_artifact_paths is not None
                 ):  # Persist only when complete provenance and safe dataset-local paths exist.
                     print(
                         f"{_runtime.BackgroundColors.GREEN}[INFO] Saving provenance-bearing fitted PCA transformer"
@@ -552,6 +556,7 @@ def apply_pca_transformation(
                         pca, pca_cache_context, pca_artifact_paths, config=config
                     )  # Atomically save transformer and companion metadata without changing evaluation semantics.
             else:  # Reuse the validated fitted transformer without fitting again.
+                cold = False
                 with _runtime.threadpool_limits(
                     limits=effective_feature_extraction_n_jobs
                 ):  # Limit only cached PCA training transformation numerical work.
@@ -563,6 +568,8 @@ def apply_pca_transformation(
                 limits=effective_feature_extraction_n_jobs
             ):  # Limit only PCA testing transformation numerical work.
                 X_test_pca = pca.transform(X_test_scaled)  # Transform the testing data with the same fitted PCA state.
+            if cold:
+                projection.verify(pca, X_train_pca, X_test_pca)
 
             print(
                 f"{_runtime.BackgroundColors.GREEN}[INFO] PCA feature extraction completed. Transformed training data"

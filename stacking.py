@@ -209,6 +209,7 @@ from utils.stacking.random_forest_prediction import (  # noqa: E402, F401 - CLI 
 from utils.stacking.gradient_capacity import (  # noqa: E402, F401 - shared runtime namespace
     gradient_feature_fit_cap as gradient_feature_fit_cap,  # noqa: F401 - shared runtime namespace
 )  # noqa: E402, F401 - preserve the lightweight CLI bootstrap; shared runtime namespace dependency
+from utils.stacking.run_outcome import outcomes, PartialExit  # noqa: E402 - CLI/path bootstrap
 from utils.stacking.worker_resources import (  # noqa: E402 - CLI/path bootstrap
     WorkerResourceSampler,
     worker_instant_snapshot,
@@ -11683,12 +11684,13 @@ def main(config=None):
     from utils.stacking.run_sinks import contextual_streams
 
     contexts = ExitStack()
-    normal_completion = False  # Track whether the program reached successful explainability finalization.
+    normal_completion = False  # Track completion of the workload and its explainability jobs.
     retention_lock = acquire_model_retention_session_lock(exclusive=False)
     try:
         if config is None:  # If no config provided
             config = CONFIG  # Use global CONFIG
         execution_id = ensure_execution_id(config)  # Preserve or create the one execution ID for this top-level run.
+        outcomes_report = contexts.enter_context(outcomes())
         contexts.enter_context(scope(execution_id=execution_id))
         contexts.enter_context(process_title(CURRENT_RUNTIME_PROCESS_NAME, "Coordinator"))
         contexts.enter_context(contextual_streams())
@@ -11777,7 +11779,17 @@ def main(config=None):
         finalize_pending_explainability_jobs(
             config=config, terminate=False
         )  # Wait for asynchronous explainability artifacts before final program reporting
-        normal_completion = True  # Mark successful explainability finalization before final success reporting.
+        counts = outcomes_report.counts()
+        if counts.get("pending"):
+            from utils.stacking.run_scheduler import emit
+
+            emit(execution_id, 0, "partial", exit_status=3, **counts)
+            summary = outcomes_report.describe()
+            print(summary)
+            send_telegram_message(TELEGRAM_BOT, summary)
+            finalize_memory_watcher(config=config, phase="partial_completion", event_outcome="pending_resources")
+            raise PartialExit()
+        normal_completion = True  # All selected work and explainability jobs have finished.
         record_recovery_completion()
 
         finish_time = datetime.datetime.now()  # Get the finish time of the program
@@ -11924,6 +11936,8 @@ if __name__ == "__main__":
             except Exception:  # Ignore logger cleanup errors during interrupt handling
                 pass  # Continue to re-raise the interrupt
             raise  # Re-raise KeyboardInterrupt to preserve original exit semantics
+    except PartialExit:
+        raise  # The coordinator already published the incomplete status.
     except BaseException as e:  # Catch everything (including SystemExit) and report
         if isinstance(e, SystemExit) and getattr(e, "code", None) in (
             None,
