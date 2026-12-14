@@ -6,7 +6,22 @@
 
 This document summarizes the experiment artifacts inspected on **December 14, 2026**. The primary benchmark contains 484 distinct recorded individual-classifier configurations across five numbered CICDDoS2019 `01-12` combined-files runs. The grid is incomplete. Results from single-file, binary, one-vs-rest, feature-selection, hyperparameter-search, and ensemble experiments are not pooled into the headline multi-class ranking.
 
-## Evaluation Context
+## Table of Contents
+
+- [CICDDoS2019 Dataset Results](#cicddos2019-results)
+  - [Evaluation Context](#evaluation-context)
+  - [Feature-Selection Results](#feature-selection-results)
+  - [Multi-Class Stacking Results Across Five Runs](#multi-class-stacking-results-across-five-runs)
+  - [Hyperparameter Optimization Artifact](#hyperparameter-optimization-artifact)
+  - [Current Code-Backed Interpretation](#current-code-backed-interpretation)
+  - [Reproducibility Notes](#reproducibility-notes)
+- [LATAM DDoS IoT Dataset — Preparation Results](#latam-ddos-iot-preparation-results)
+
+<a id="cicddos2019-results"></a>
+
+## CICDDoS2019 Dataset Results
+
+### Evaluation Context
 
 The primary evidence is the dataset-local Stacking cache family:
 
@@ -58,7 +73,7 @@ cache_schema_version
 
 Reported weighted precision, recall, and F1 use class support as weights; macro F1 is the unweighted mean across classes. Multi-class FPR and FNR use support-weighted one-vs-rest aggregation in the [evaluation code](utils/stacking/evaluation_metrics.py), not the FPR/FNR of a binary benign-versus-attack detector. A dash denotes an unrecorded value, not zero. Scores are displayed to six decimal places in the tables; rankings and summary statistics use the original stored precision.
 
-### Experiment coverage
+#### Experiment coverage
 
 The available Run 1 producer plan and December 14 execution log describe 550 canonical configurations per run: five representations, 14 default and eight optimized classifier configurations per representation, and five augmentation ratios (0%, 25%, 50%, 75%, 100%). The active skip expression excluded 55 per run, leaving 495 eligible (99 per ratio). It excluded all SVM configurations, Random Forest with Extra Trees, Gradient Boosting with PCA, and LSTM with Full or PCA; optimized variants of the five deep-learning classifiers were not present in the canonical grid. Exclusions are scheduling decisions, not failed classifier scores.
 
@@ -77,7 +92,7 @@ Original-only coverage is 405/495 (81.82%) across the five runs under that assum
 
 Substantial training costs, shared university computing resources and interrupted jobs limit experiment completion. The recovery log predates the memory-admission correction; it does not show that the corrected scheduler completed a production-scale fit.
 
-## Feature-Selection Results
+### Feature-Selection Results
 
 Historical selector artifacts retained from the previous documentation snapshot (not newly audited in the December 14 cache snapshot):
 
@@ -88,7 +103,7 @@ Feature_Analysis/PCA/PCA_Results.csv
 Feature_Analysis/Extra_Trees/Extra_Trees_Results.csv
 ```
 
-### Feature-Selection Summary
+#### Feature-Selection Summary
 
 | Method | Result Identity | Selected Representation | Test F1-Score | Test Accuracy | Test Precision | Test Recall | Test FPR | Test FNR | Runtime Fields |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
@@ -100,7 +115,7 @@ Feature_Analysis/Extra_Trees/Extra_Trees_Results.csv
 
 The retained feature-analysis metrics above are selector/evaluator artifacts for `DrDoS_DNS.csv`; they are not used as multi-class headline classifier results. They do not imply that the selected masks or PCA components were independently fitted for every current run.
 
-### Genetic Algorithm
+#### Genetic Algorithm
 
 Source row: `tool = Genetic Algorithm`, `run_index = best`, `model = RandomForestClassifier`, `cv_method = StratifiedKFold(n_splits=10)`, `train_test_split = 80%/20%`, `scaling = StandardScaler`.
 
@@ -115,7 +130,7 @@ bwd packets/s, rst flag count, ack flag count, subflow bwd bytes,
 init_win_bytes_backward, idle mean, idle max, inbound
 ```
 
-### RFE
+#### RFE
 
 Source row: `tool = RFE`, `model = Random Forest`, `cv_method = StratifiedKFold(n_splits=10)`, `train_test_split = test_size=0.2`, `scaling = standard`.
 
@@ -129,7 +144,7 @@ Init_Win_bytes_forward, Inbound
 
 The RFE CSV also stores a 70-entry ranking list. Top ranking entries include Source Port, Destination Port, Flow Bytes/s, Bwd Packets/s, Subflow Bwd Packets, Init_Win_bytes_forward, Inbound, Protocol, and Bwd Header Length.
 
-### PCA
+#### PCA
 
 Source rows: `tool = PCA`, `model = Random Forest`, `cv_method = StratifiedKFold(n_splits=10)`, `train_test_split = 80/20 split`, `scaling = StandardScaler`.
 
@@ -144,7 +159,7 @@ Source rows: `tool = PCA`, `model = Random Forest`, `cv_method = StratifiedKFold
 
 `stacking.py` selects the best PCA component count from `PCA_Results.csv` and applies a PCA transformer for the `PCA Components` feature set.
 
-### Extra Trees
+#### Extra Trees
 
 Source row: `tool = Extra Trees`, `run_index = ranked`, `model = ExtraTreesClassifier`, `cv_method = StratifiedKFold(n_splits=10)`, `train_test_split = 80%/20%`, `scaling = none`, `n_estimators = 200`, `random_state = 42`, `n_jobs = 1`.
 
@@ -176,9 +191,9 @@ Avg Fwd Segment Size, Bwd Packet Length Max
 
 <a id="multi-class-stacking-run-1-results"></a>
 
-## Multi-Class Stacking Results Across Five Runs
+### Multi-Class Stacking Results Across Five Runs
 
-### Leading configurations
+#### Leading configurations
 
 The maximum weighted F1 and maximum accuracy are different observations. The highest weighted F1 is **0.898812** (89.8812%), achieved by default LSTM with RFE in Run 2 without augmentation. Its own accuracy is 0.908844. The maximum accuracy is **0.910113** (91.0113%), achieved by default LSTM with RFE at 25% augmentation in Run 1; its own weighted F1 is 0.896183.
 
@@ -193,7 +208,7 @@ The previous documented original-only Run 1 maximum was 0.894754 weighted F1 and
 
 <a id="top-multi-class-results-by-f1-score"></a>
 
-### Top Multi-Class Results By Weighted F1-Score
+#### Top Multi-Class Results By Weighted F1-Score
 
 | Rank | Run | Feature Set | Classifier | Hyperparameters | Aug. | Weighted F1 | Accuracy | Macro F1 | Weighted Precision | Weighted Recall | FPR | FNR | Features | Elapsed (s) |
 | ---: | ---: | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -208,7 +223,7 @@ The previous documented original-only Run 1 maximum was 0.894754 weighted F1 and
 | 9 | 1 | GA Features | LSTM | Default | 0% | 0.890487 | 0.899561 | — | 0.902714 | 0.899561 | 0.007567 | 0.100439 | 20 | 584 |
 | 10 | 3 | GA Features | LSTM | Default | 0% | 0.888480 | 0.899091 | 0.775498 | 0.905886 | 0.899091 | 0.007382 | 0.100909 | 20 | 650 |
 
-### Best Result By Feature Set And Hyperparameter Mode
+#### Best Result By Feature Set And Hyperparameter Mode
 
 The best recorded row in each representation/hyperparameter group, selected by weighted F1 over all available runs and ratios:
 
@@ -225,7 +240,7 @@ The best recorded row in each representation/hyperparameter group, selected by w
 | 2 | RFE Features | Random Forest | Optimized | 0% | 0.838256 | 0.864052 | 0.652615 | 0.867926 | 0.864052 | 0.012646 | 0.135948 | 10 | 3,241 |
 | 4 | Extra Trees Features | LightGBM | Optimized | 0% | 0.820187 | 0.842049 | 0.638701 | 0.853900 | 0.842049 | 0.015028 | 0.157951 | 20 | 1,575 |
 
-### Best Result By Classifier
+#### Best Result By Classifier
 
 The best recorded row for each observed classifier, selected by weighted F1:
 
@@ -247,7 +262,7 @@ The best recorded row for each observed classifier, selected by weighted F1:
 
 These rankings mix unequal run and augmentation coverage. They describe the available rows, not a controlled ranking of classifier, representation or optimization effects over the complete grid.
 
-### Repeated original-only LSTM with RFE
+#### Repeated original-only LSTM with RFE
 
 One configuration already has results in all five numbered runs: LSTM with ten RFE-selected attributes, default hyperparameters and 0% augmentation.
 
@@ -267,7 +282,7 @@ One configuration already has results in all five numbered runs: LSTM with ten R
 
 The table reports descriptive sample statistics on the [0, 1] score scale, with available-case aggregation for macro F1. It does not establish independent test populations, identical selected attributes or statistically significant differences. The lower macro F1 relative to weighted F1 motivates class-level analysis.
 
-### Training augmentation comparisons
+#### Training augmentation comparisons
 
 All available 25% and 50% observations come from Run 1. The ratios describe synthetic additions relative to original training rows, not percentages of the final training set. Stacking adds selected synthetic rows to training and evaluates against original held-out data. The WGAN-GP generator itself must receive appropriately isolated training data; these historical cache records alone cannot establish generator-training provenance, split membership, or the fitted PCA basis.
 
@@ -304,11 +319,11 @@ A narrower comparison also requires exact recorded `features_list`, `hyperparame
 
 Even this subset is metadata-limited, not proof of identical splits, seeds, estimator internals or synthetic provenance. The direction of the 50% mean depends on the matching rule; it is too early to recommend an augmentation ratio or claim an overall benefit. Use the [Data Augmentation Comparison dashboard](DASHBOARDS.md#data-augmentation-comparison) for the current audited pairing rules and conflict/unmatched-record review.
 
-### Observed computational cost
+#### Observed computational cost
 
 The longest recorded elapsed time is 300,362 s (~83.43 h), for optimized Gradient Boosting with Full Features in original-only Run 1. Default Gradient Boosting with Full Features at 25% in Run 1 took 184,401 s (~51.22 h). These are historical `elapsed_time_s` values, not isolated fitting time or a forecast for pending experiments. Resource contention, hardware, preprocessing, estimator-specific work, and phase boundaries can vary across records.
 
-## Hyperparameter Optimization Artifact
+### Hyperparameter Optimization Artifact
 
 The external hyperparameter-optimization artifact recorded in the earlier documentation snapshot was (historical context, not newly audited here):
 
@@ -331,6 +346,27 @@ It contains 8 rows for GA-selected features (`n_features = 29`) and these optimi
 
 These historical search results are not included in the current multi-class classifier ranking.
 
+### Current Code-Backed Interpretation
+
+- `stacking.py` supports both separate-file evaluation and combined-files multi-class evaluation. The five inspected CICDDoS2019 caches are combined-files multi-class only.
+- The optional `StackingClassifier` and AutoML are supported, but all 484 observations here have `classifier_type = Individual`. The module name is not evidence that a meta-classifier was evaluated.
+- `stacking.py` supports Full, PCA, RFE, GA, Extra Trees, and explicit feature sets. Feature modes are included only when enabled and backed by usable artifacts, except Full and explicit features.
+- Default hyperparameters use applicable source/config defaults; optimized configurations use matched external search artifacts where available. Compare stored estimator settings, not labels alone.
+- The current Stacking augmentation mode adds selected synthetic rows to training, not to the held-out test set. The separate generator must be given an isolated training source to establish a training-only generation protocol. Historical result records alone do not establish that isolation.
+- The ordinary individual-classifier grid fits and evaluates a model on the held-out test data. The recorded `cv_method` does not imply that every classification row represents a fresh full cross-validation evaluation. Standalone feature selection, hyperparameter search and optional stacking/AutoML have separate validation procedures.
+- Hyperparameter/selector artifacts and historical test-set-based PCA component selection can affect selection bias. Confirm selector, generator and search provenance before making nested-validation or cross-dataset generalization claims.
+
+### Reproducibility Notes
+
+- README.md and this file report the same dated primary-cache snapshot and distinguish highest weighted F1 from highest accuracy.
+- Use the five primary cache files under the dataset output directory, not backup copies or final/aggregate CSVs. The source identities and digests above identify the snapshot; no private absolute paths are necessary.
+- The Run 1 plan and December 14 log substantiate the current recovery/skip counts for Runs 1 and 2; obtain compatible per-run plans or a new recovery inspection before claiming exact completion for Runs 3–5.
+- Sort by stored weighted F1 descending, then accuracy descending; display six decimal places and preserve missing values. Do not impute unavailable macro or per-class F1.
+- The current and historical selector and HPO artifacts, and the LATAM preparation records, describe different scopes. Do not pool binary, single-file, one-vs-rest, selector, search, or preparatory scores into the multi-class benchmark.
+- Compare identical scientific settings and verify the actual training/test partitions, feature selections, synthetic generator inputs and software/hardware conditions before statistical inference. See the [Methodology Comparison dashboard](DASHBOARDS.md#methodology-comparison) for richer evidence-qualified analysis.
+
+<a id="latam-ddos-iot-preparation-results"></a>
+
 ## LATAM DDoS IoT Dataset — Preparation Results
 
 The [LATAM DDoS IoT Dataset](https://ieee-dataport.org/documents/latam-ddos-iot-dataset) is being prepared for a separate evaluation. The available artifacts describe `balanced_dataset_ddos.csv` with 2,369,649 records, 15 predictors, and two labels (0 and 1). They are **preparatory artifacts**, not completed downstream Stacking experiments; their binary scores are not directly comparable to the 13-class CICDDoS2019 benchmark.
@@ -346,22 +382,3 @@ The [LATAM DDoS IoT Dataset](https://ieee-dataport.org/documents/latam-ddos-iot-
 | Final classifier evaluation | No Stacking grid result in the supplied LATAM artifacts. | Pending |
 
 The WGAN-GP result records 86,646 s of training and 794 s of generation. The reported quality checks do not prove downstream utility or that the generator had access only to a training partition. Source artifacts: dataset-local `Feature_Analysis/` selector CSVs and GA histories, `Hyperparameter_Optimization/Cache_HPO_v1/` (trial records and grid identity), and `Data_Augmentation/data_augmentation_results.csv` with the generated-sample quality/provenance JSON files.
-
-## Current Code-Backed Interpretation
-
-- `stacking.py` supports both separate-file evaluation and combined-files multi-class evaluation. The five inspected CICDDoS2019 caches are combined-files multi-class only.
-- The optional `StackingClassifier` and AutoML are supported, but all 484 observations here have `classifier_type = Individual`. The module name is not evidence that a meta-classifier was evaluated.
-- `stacking.py` supports Full, PCA, RFE, GA, Extra Trees, and explicit feature sets. Feature modes are included only when enabled and backed by usable artifacts, except Full and explicit features.
-- Default hyperparameters use applicable source/config defaults; optimized configurations use matched external search artifacts where available. Compare stored estimator settings, not labels alone.
-- The current Stacking augmentation mode adds selected synthetic rows to training, not to the held-out test set. The separate generator must be given an isolated training source to establish a training-only generation protocol. Historical result records alone do not establish that isolation.
-- The ordinary individual-classifier grid fits and evaluates a model on the held-out test data. The recorded `cv_method` does not imply that every classification row represents a fresh full cross-validation evaluation. Standalone feature selection, hyperparameter search and optional stacking/AutoML have separate validation procedures.
-- Hyperparameter/selector artifacts and historical test-set-based PCA component selection can affect selection bias. Confirm selector, generator and search provenance before making nested-validation or cross-dataset generalization claims.
-
-## Reproducibility Notes
-
-- README.md and this file report the same dated primary-cache snapshot and distinguish highest weighted F1 from highest accuracy.
-- Use the five primary cache files under the dataset output directory, not backup copies or final/aggregate CSVs. The source identities and digests above identify the snapshot; no private absolute paths are necessary.
-- The Run 1 plan and December 14 log substantiate the current recovery/skip counts for Runs 1 and 2; obtain compatible per-run plans or a new recovery inspection before claiming exact completion for Runs 3–5.
-- Sort by stored weighted F1 descending, then accuracy descending; display six decimal places and preserve missing values. Do not impute unavailable macro or per-class F1.
-- The current and historical selector and HPO artifacts, and the LATAM preparation records, describe different scopes. Do not pool binary, single-file, one-vs-rest, selector, search, or preparatory scores into the multi-class benchmark.
-- Compare identical scientific settings and verify the actual training/test partitions, feature selections, synthetic generator inputs and software/hardware conditions before statistical inference. See the [Methodology Comparison dashboard](DASHBOARDS.md#methodology-comparison) for richer evidence-qualified analysis.
