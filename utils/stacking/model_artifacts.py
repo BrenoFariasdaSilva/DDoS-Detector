@@ -1452,9 +1452,12 @@ def recover_loaded_cache_model_metrics(
     )  # Restrict maintenance to cache runs relevant to current execution.
     latest_cache: dict = {}  # Accumulate synchronized in-memory cache entries.
     for run_index in dict.fromkeys(int(value) for value in selected_runs):  # Visit each relevant logical run once.
-        run_config = _runtime.build_experiment_run_config(
-            config, run_index
-        )  # Resolve run-specific paths and identity validation.
+        if config.get("stacking", {}).get("experiment_run") == run_index and any(
+            config.get("evaluation", {}).get("experiment_run_workers", {}).values()
+        ):
+            run_config = config
+        else:
+            run_config = _runtime.build_experiment_run_config(config, run_index)
         cache_dict = _runtime.load_cache_results(
             csv_path, config=run_config, notify_discovery=False
         )  # Load authoritative primary/backup rows before selecting work.

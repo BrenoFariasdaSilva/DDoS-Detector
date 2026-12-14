@@ -72,8 +72,11 @@ class ReadOnlyDiagnosticTestCase(unittest.TestCase):
         return stack
 
 
-class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
+class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
     """Synthetic five-run inventory with the production grid and historical row counts."""
+
+    original_counts = (92, 95, 99, 99, 13)
+    quarter_count = 61
 
     def setUp(self):
 
@@ -140,7 +143,7 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
             owner_config = stacking.merge_configs(stacking.get_default_config(), {}, stacking.parse_cli_args())
         owner_rules = owner_config['stacking']['compiled_skip_combinations']
         self.plans = []
-        for run, original_count in enumerate((92, 95, 99, 99, 13), 1):
+        for run, original_count in enumerate(self.original_counts, 1):
             config = stacking.build_experiment_run_config(self.config, run)
             models = stacking.get_models(config)
             optimized = {name: models[name] for name in list(models)[2:10]}
@@ -150,11 +153,17 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
             self.plans.append((config, models, optimized))
             plan = stacking.build_evaluation_plan(hp, [None, 0.25, 0.5, 0.75, 1.0], list(self.metadata), False)
             rows: list[dict] = []
-            for ratio, count in ((None, original_count), (0.25, 61 if run == 1 else 0), (0.5, 11 if run == 1 else 0)):
+            for ratio, count in (
+                (None, original_count),
+                (0.25, self.quarter_count if run == 1 else 0),
+                (0.5, 11 if run == 1 else 0),
+            ):
                 group = [
                     item for item in plan if item[2] == ratio and item[3] != "SVM" and (ratio is None or not item[1])
                 ]
                 if ratio is not None:
+                    if count > 61:
+                        group.extend(item for item in plan if item[2] == ratio and item[1])
                     group, _ = stacking.apply_skip_combination_rules(group, owner_rules, 'CLI')
                 group = group[:count]
                 self.assertEqual(len(group), count)
@@ -225,6 +234,8 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
+
+class ProductionShapedDiagnosticTests(_ProductionShapedInventory):
     def test_all_470_and_72_augmented_are_recovered_without_writes(self):
         before = self.snapshot()
         with self.forbidden_operations():
@@ -276,6 +287,45 @@ class ProductionShapedDiagnosticTests(ReadOnlyDiagnosticTestCase):
                 with redirect_stdout(stream):
                     cache_recovery.render(result, format_name)
                 self.assertIn('recovered', stream.getvalue())
+
+
+class SelectedRunDiagnosticTests(_ProductionShapedInventory):
+    """Use reproducible 484-row fixtures with matching backups and both filter variants."""
+
+    original_counts = (99, 95, 99, 99, 13)
+    quarter_count = 68
+
+    def test_selected_reports_match_sequential_evidence(self):
+        before = self.snapshot()
+        for run, (config, _, _) in enumerate(self.plans, 1):
+            path = canonical_cache.cache_path(self.dataset, config, stacking)
+            self.assertEqual(path.read_bytes(), Path(str(path) + ".bak").read_bytes())
+            frame, entries = stacking.read_validated_cache_file(str(path), config)
+            self.assertEqual(tuple(frame.columns), CACHE_COLUMNS)
+            self.assertEqual(len(entries), [178, 95, 99, 99, 13][run - 1])
+        for expression in (OWNER_EXCLUSIONS.removeprefix('0||'), OWNER_EXCLUSIONS):
+            argv = ['stacking.py', '--test-augmentation', '--disable-model-recovery', '--skip-combination', expression]
+            with mock.patch('sys.argv', argv):
+                sequential = stacking.merge_configs(
+                    stacking.get_default_config(), copy.deepcopy(self.config), stacking.parse_cli_args()
+                )
+            selected = copy.deepcopy(sequential)
+            selected['evaluation']['experiment_run_workers'] = {2: 1, 1: 1, 3: 0}
+            with self.forbidden_operations():
+                legacy = cache_recovery.run(sequential, stacking, emit=False)
+                report = cache_recovery.run(selected, stacking, emit=False)
+            self.assertEqual(report['runs'], legacy['runs'][:2])
+            self.assertEqual(report['details'], [d for d in legacy['details'] if d['experiment_run'] in (1, 2)])
+            self.assertEqual(report['totals']['historical_candidates'], 273)
+            self.assertEqual(report['totals']['duplicates'], 0)
+            if expression == OWNER_EXCLUSIONS:
+                self.assertEqual([r['recovered'] for r in report['runs']], [79, 0])
+            else:
+                self.assertEqual([r['recovered'] for r in report['runs']], [169, 86])
+            self.assertEqual(report['totals']['unresolved'], 0)
+            self.assertEqual(report['totals']['incompatible_tasks'], 0)
+            self.assertEqual(report['totals']['pending'], 681 if expression == OWNER_EXCLUSIONS else 695)
+        self.assertEqual(before, self.snapshot())
 
 
 class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
@@ -367,6 +417,60 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.config["execution"]["dataset_path"] = str(other)
         self.assertEqual(self.report(10)["totals"]["recovered"], 0)
         self.assertTrue(tenth.is_file())
+
+    def test_selected_export_uses_disjoint_valid_snapshots(self):
+        self.config["evaluation"]["experiment_run_workers"] = {2: 1}
+        config = stacking.build_experiment_run_config(self.config, 2)
+        primary = self.save(2)
+        self.save(2, feature_set="Explicit Features", features_list=["b"], n_features=1)
+        rows = pd.read_csv(primary)
+        rows.iloc[:1].to_csv(primary, index=False)
+        rows.iloc[1:].to_csv(str(primary) + ".bak", index=False)
+        cache = stacking.load_cache_results(str(self.source), config, notify_discovery=False)
+        self.assertEqual(len(cache), 2)
+        with (
+            mock.patch.object(stacking, "generate_table_image_from_dataframe"),
+            mock.patch.object(stacking, "export_feature_artifacts"),
+        ):
+            stacking.save_stacking_results(str(self.source), list(cache.values()), config=config)
+        final = pd.read_csv(stacking.get_stacking_results_file_path(str(self.source), config=config))
+        self.assertEqual(set(final.feature_set), {"Full Features", "Explicit Features"})
+
+    def test_selected_explicit_subset_uses_its_own_ordered_identity(self):
+        self.save(2)
+        self.save(2, feature_set="Explicit Features", features_list=["b"], n_features=1)
+        self.config["evaluation"]["experiment_run_workers"] = {2: 1, 6: 1}
+        self.config["stacking"]["methods"]["feature_selection"] = True
+        self.config["stacking"]["feature_sets_config"].update(
+            use_full=True, use_ga=False, use_pca=False, use_rfe=False, use_extra_trees=False, explicit_features=["b"]
+        )
+        before = self.snapshot()
+        with self.forbidden_operations():
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual([r["recovered"] for r in result["runs"]], [2, 0])
+        self.assertEqual([r["pending"] for r in result["runs"]], [0, 2])
+        self.assertEqual(before, self.snapshot())
+
+    def test_sparse_json_report_uses_history_without_counting_it(self):
+        self.save(1)
+        primary = self.save(2)
+        self.save(10)
+        primary.unlink()
+        self.config["evaluation"]["experiment_run_workers"] = {6: 1, 2: 1}
+        self.config["execution"]["cache_recovery_format"] = "json"
+        before = self.snapshot()
+        output = io.StringIO()
+        with self.forbidden_operations(), redirect_stdout(output):
+            result = cache_recovery.run(self.config, stacking)
+        self.assertEqual(json.loads(output.getvalue()), result)
+        self.assertEqual([r["run"] for r in result["runs"]], [2, 6])
+        self.assertEqual([r["seed"] for r in result["runs"]], [43, 47])
+        self.assertEqual([r["recovered"] for r in result["runs"]], [1, 0])
+        self.assertEqual([r["pending"] for r in result["runs"]], [0, 1])
+        self.assertEqual(result["totals"]["historical_candidates"], 1)
+        self.assertEqual([row["experiment_run"] for row in result["details"]], [2, 6])
+        self.assertTrue(result["runs"][1]["plan_complete"])
+        self.assertEqual(before, self.snapshot())
 
     def test_incompatible_effective_parameters_are_reported(self):
         self.save(1, hyperparameters={"n_neighbors": 99})

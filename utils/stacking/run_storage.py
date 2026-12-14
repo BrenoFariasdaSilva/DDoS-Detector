@@ -381,6 +381,11 @@ def migrate_final_storage_for_reference(csv_path, config=None, *, _runtime):
     grouped_runs = sorted(
         {run_index for _, run_index, _ in discovered}
     )  # Resolve every run with existing final-result storage.
+    from utils.stacking.run_selection import selected_run_ids
+
+    selected = selected_run_ids(config)
+    if selected:
+        grouped_runs = sorted(set(grouped_runs).intersection(selected))
     for run_index in grouped_runs:  # Normalize each run-specific final file independently.
         target_path = _runtime.get_stacking_results_file_path(
             csv_path, config=config, experiment_run=run_index, legacy=False
