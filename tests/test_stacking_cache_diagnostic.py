@@ -79,6 +79,9 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
     original_counts = (92, 95, 99, 99, 13)
     quarter_count = 61
     eligible_only = False
+    feature_names = ["a", "b", "c"]
+    selectors = [["a"], 1, ["b"], ["a", "b"]]
+    attacks = ["A", "B"]
 
     def setUp(self):
 
@@ -139,8 +142,8 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
             )
         )
         self.synthetic = synthetic
-        features = [["a"], 1, ["b"], ["a", "b"]]
-        self.metadata = stacking.build_feature_process_metadata(["a", "b", "c"], *features)
+        features = self.selectors
+        self.metadata = stacking.build_feature_process_metadata(self.feature_names, *features)
         exclusions = OWNER_EXCLUSIONS.removeprefix('0||') if self.eligible_only else OWNER_EXCLUSIONS
         with mock.patch('sys.argv', ['stacking.py', '--skip-combination', exclusions]):
             owner_config = stacking.merge_configs(stacking.get_default_config(), {}, stacking.parse_cli_args())
@@ -180,7 +183,7 @@ class _ProductionShapedInventory(ReadOnlyDiagnosticTestCase):
                         "experiment_id": f"fixture-{run}-{len(rows)}",
                         "dataset": self.dataset,
                         "execution_mode": "combined_files",
-                        "attack_types_combined": '["A", "B"]',
+                        "attack_types_combined": json.dumps(self.attacks),
                         "classifier_type": "Individual",
                         "hyperparameters_enabled": optimized_mode,
                         "hyperparameter_mode": (
@@ -385,6 +388,157 @@ class AdmissionDiagnosticTests(_ProductionShapedInventory):
         self.assertEqual(before, self.snapshot())
 
 
+class CompleteForecastTests(_ProductionShapedInventory):
+    """Verify the full forecast at production metadata scale without loading its population."""
+
+    original_counts = (99, 95, 99, 99, 13)
+    quarter_count = 68
+    eligible_only = True
+    feature_names = [f"column-{i}" for i in range(68)]
+    selectors = [feature_names[:20], 48, feature_names[:10], feature_names[-20:]]
+    attacks = [f"class-{i}" for i in range(13)]
+
+    def test_every_pending_identity_has_one_joinable_forecast(self):
+        """Keep scientific rows ordered and omit all recovered and skipped rows from estimates."""
+        from utils.stacking import run_forecast
+        from utils.stacking.run_budget import RunBudget
+
+        argv = [
+            "stacking.py",
+            "--skip-combination",
+            OWNER_EXCLUSIONS.removeprefix("0||"),
+            "--experiment-run-workers",
+            "2=1,1=1",
+            "--test-augmentation",
+            "--disable-model-recovery",
+            "--sort-pending-by-elapsed-time",
+        ]
+        with mock.patch("sys.argv", argv):
+            config = stacking.merge_configs(
+                stacking.get_default_config(), copy.deepcopy(self.config), stacking.parse_cli_args()
+            )
+        before = self.snapshot()
+        budget = RunBudget(120 * 2**30, 2**44, 8)
+        with (
+            self.forbidden_operations(),
+            mock.patch.object(run_forecast, "probe", return_value=budget) as probe,
+            mock.patch("threadpoolctl.threadpool_info", return_value=[{"num_threads": 1}]) as native,
+            mock.patch.object(run_forecast, "_interpreter_bytes", return_value=2**29),
+            mock.patch.object(run_forecast, "estimate_fit", wraps=run_forecast.estimate_fit) as estimate,
+        ):
+            report = cache_recovery.run(config, stacking, emit=False)
+            rendered = {}
+            for fmt in ("summary", "json", "csv"):
+                stream = io.StringIO()
+                with redirect_stdout(stream):
+                    cache_recovery.render(report, fmt)
+                rendered[fmt] = stream.getvalue()
+        self.assertEqual(self.snapshot(), before)
+        probe.assert_called_once()
+        native.assert_called_once()
+        self.assertEqual(estimate.call_count, 717)
+        for entry in report["resources"]["runs"]:
+            for row in entry["experiments"]:
+                phase = row["breakdown"]
+                self.assertFalse(phase["column_gather"])
+                self.assertEqual(
+                    phase["original_resident_bytes"] + phase["candidate_resident_bytes"],
+                    row["preparation_shared_bytes"],
+                )
+                self.assertEqual(bool(phase["pca_replay_bytes"]), row["feature_set"] == "PCA Components")
+                self.assertEqual(
+                    row["peak_memory_bytes"],
+                    max(
+                        row["preparation_private_bytes"] + row["preparation_shared_bytes"],
+                        row["fit_private_bytes"] + row["fit_shared_bytes"],
+                    ),
+                )
+        resources = json.loads(rendered["json"])["resources"]
+        self.assertEqual(resources["schema_version"], 1)
+        self.assertEqual(resources["forecast_schema"], 2)
+        self.assertEqual(len(resources["observations"]), 1)
+        self.assertEqual(resources["forecast_counts"]["cached"], 273)
+        self.assertEqual(resources["forecast_counts"]["skipped"], 110)
+        self.assertEqual(sum(resources["forecast_counts"].values()), 1100)
+        self.assertIn("First (elapsed_time)", rendered["summary"])
+        table = list(csv.DictReader(io.StringIO(rendered["csv"])))
+        self.assertEqual(len(table), 990)
+        self.assertEqual(sum(bool(row["forecast_observation"]) for row in table), 1)
+        self.assertEqual(sum(bool(row["forecast_identity"]) for row in table), 717)
+        self.assertTrue(all(not row["forecast_identity"] for row in table if row["status"] == "recovered"))
+        offset = 0
+        for run, expected in zip(resources["runs"], (317, 400), strict=True):
+            self.assertIn(run["observation_id"], resources["observations"])
+            forecasts = run["experiments"]
+            self.assertEqual(len({row["identity"] for row in forecasts}), expected)
+            self.assertEqual(len({row["global_id"] for row in forecasts}), expected)
+            self.assertEqual({row["selected_width"] for row in forecasts}, {10, 20, 48, 68})
+            self.assertEqual(sorted(row["scheduled_position"] for row in forecasts), list(range(1, expected + 1)))
+            first = next(row for row in forecasts if row["scheduled_position"] == 1)
+            self.assertEqual(run["first_planned_global_id"], first["global_id"])
+            for key, highest in run["maxima"].items():
+                self.assertEqual(highest["bytes"], max(r[key] for r in forecasts if r["confidence"] != "unknown"))
+            for row in forecasts:
+                csv_row = table[offset + row["detail_index"]]
+                self.assertEqual(row["cache_status"], "pending")
+                self.assertEqual((row["rows"], row["classes"]), (48_699_876, 13))
+                self.assertEqual(row["peer_run"], 3 - run["run"])
+                self.assertEqual(row["seed"], 41 + run["run"])
+                self.assertEqual(row["identity"], csv_row["forecast_identity"])
+                key = json.loads(row["identity"])
+                self.assertEqual(key[6:], [csv_row["feature_set"], csv_row["model_name"]])
+                self.assertEqual(json.loads(csv_row["forecast_breakdown"]), row["breakdown"])
+                self.assertEqual(csv_row["forecast_solo"], row["solo"])
+                self.assertIn("phase_bytes", row["breakdown"])
+            offset += run["eligible"]
+
+    def test_only_available_combined_inputs_receive_forecasts(self):
+        """Retain historical augmented hits without forecasting unavailable augmented training."""
+        from utils.stacking import run_forecast
+
+        self.synthetic.unlink()
+        self.config["evaluation"]["experiment_run_workers"] = {1: 1, 2: 1}
+        before = self.snapshot()
+        with (
+            self.forbidden_operations(),
+            mock.patch.object(run_forecast, "estimate_fit", wraps=run_forecast.estimate_fit) as estimate,
+        ):
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(self.snapshot(), before)
+        forecasts = [row for run in result["resources"]["runs"] for row in run["experiments"]]
+        missing = [row for row in forecasts if row["augmentation_ratio"]]
+        originals = [row for row in forecasts if not row["augmentation_ratio"]]
+        self.assertTrue(missing and originals)
+        self.assertTrue(any(row["status"] == "recovered" and row["augmentation_ratio"] for row in result["details"]))
+        self.assertEqual(estimate.call_count, len(originals))
+        self.assertTrue(all(row["scheduled_position"] is not None for row in originals))
+        self.assertTrue(all(row["scheduled_position"] is None and row["solo"] == "unknown" for row in missing))
+        self.assertTrue(all("synthetic source" in row["solo_reason"] for row in missing))
+
+    def test_probe_failure_preserves_metric_order_and_all_identities(self):
+        """Keep every eligible identity visible when live capacity cannot be observed."""
+        from utils.stacking import run_forecast
+
+        self.config["stacking"]["pending_sort"] = {"enabled": True}
+        self.config["evaluation"]["experiment_run_workers"] = {1: 1}
+        before = self.snapshot()
+        with (
+            self.forbidden_operations(),
+            mock.patch.object(run_forecast, "probe", side_effect=OSError("missing budget")),
+            mock.patch.object(
+                stacking, "order_sequential_tasks_by_metrics", wraps=stacking.order_sequential_tasks_by_metrics
+            ) as order,
+        ):
+            report = cache_recovery.run(self.config, stacking, emit=False)
+        order.assert_called_once()
+        self.assertEqual(self.snapshot(), before)
+        (run,) = report["resources"]["runs"]
+        self.assertEqual(run["order"], "metrics")
+        self.assertEqual(len(run["experiments"]), run["pending"] + run["incompatible_tasks"] + run["unresolved"])
+        self.assertTrue(all(row["solo"] == "unknown" for row in run["experiments"]))
+        self.assertIn("probe unavailable", report["resources"]["observations"][run["observation_id"]]["reason"])
+
+
 class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -444,6 +598,173 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         row.update(fields)
         stacking.save_cache_result_entry(str(self.source), row, config)
         return Path(stacking.get_cache_file_path(str(self.source), config))
+
+    def test_forecast_multi_dataset_without_trusted_population(self):
+        """Resolve each scope once and report unknown dimensions without reading source rows."""
+        from utils.stacking import run_forecast
+
+        other = self.source.with_name("other.csv")
+        other.write_bytes(self.source.read_bytes())
+        self.config["execution"].update(dataset_path=str(self.source.parent), execution_mode="both")
+        self.config["evaluation"]["experiment_run_workers"] = {2: 1, 6: 1}
+        before = self.snapshot()
+        with (
+            self.forbidden_operations(),
+            mock.patch.object(run_forecast, "estimate_fit", side_effect=AssertionError("untrusted dimensions")),
+            mock.patch.object(run_forecast, "probe", wraps=run_forecast.probe) as probe,
+        ):
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        resources = result["resources"]
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(probe.call_count, 3)
+        self.assertEqual(len(resources["observations"]), 3)
+        self.assertEqual(resources["selected_run_ids"], [2, 6])
+        self.assertEqual(resources["forecast_counts"]["unknown"], 6)
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            cache_recovery.render(result, "summary")
+        summary = stream.getvalue().split("[RESOURCES]", 1)[1]
+        for run in resources["runs"]:
+            self.assertTrue(
+                any(
+                    line.startswith(f"  Run {run['run']} | {run['status']} | {run['plan']} |")
+                    and line.endswith(f" | {run['mode']} | {run['dataset']}")
+                    for line in summary.splitlines()
+                )
+            )
+            (row,) = run["experiments"]
+            self.assertEqual(row["solo"], "unknown")
+            self.assertIsNone(row["classes"])
+            self.assertNotIn("peak_memory_bytes", row)
+
+    def test_forecast_cached_rerun_cap_and_source_filter(self):
+        """Use source coverage and suppress completed destinations without allocating a run."""
+        self.save(1)
+        self.config["stacking"].update(
+            rerun_cached_experiments=4, max_cached_experiments=2, enabled_classifiers=["KNN", "Nearest Centroid"]
+        )
+        before = self.snapshot()
+        with self.forbidden_operations():
+            result = cache_recovery.run(self.config, stacking, emit=False)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(result["resources"]["selected_run_ids"], [1, 2])
+        first, second = result["resources"]["runs"]
+        self.assertEqual([row["solo"] for row in first["experiments"]], ["excluded"])
+        self.assertEqual(second["order"], "cached_f1")
+        self.assertEqual(
+            {row["classifier"]: row["scheduled_position"] for row in second["experiments"]},
+            {"KNN": 1, "Nearest Centroid": None},
+        )
+
+    def test_no_probe_for_fully_recovered_and_no_unproven_compatibility(self):
+        """Do not estimate cached results and keep incompatible evidence visible."""
+        from utils.stacking import run_forecast
+
+        self.save(1)
+        with mock.patch.object(run_forecast, "probe", side_effect=AssertionError("cached")):
+            report = self.report(1)
+        self.assertEqual(report["resources"]["runs"][0]["experiments"], [])
+        self.assertEqual(report["resources"]["observations"], {})
+        self.save(2, hyperparameters={"n_neighbors": 99})
+        report = self.report(2)
+        (row,) = report["resources"]["runs"][1]["experiments"]
+        self.assertEqual((row["cache_status"], row["solo"]), ("incompatible", "unknown"))
+
+    def test_selected_ensemble_checks_current_member_parameters(self):
+        """A different ensemble must remain pending even if its individual members are cached."""
+        self.config["stacking"]["methods"]["stacking"] = True
+        self.config["evaluation"]["experiment_run_workers"] = {1: 1}
+        settings = stacking.build_experiment_run_config(self.config, 1)
+        model = stacking.build_evaluation_stacking_model(stacking.get_models(settings), config=settings)
+        exact = stacking.serialize_effective_estimator_parameters(model)
+        self.save(1)
+        ensemble = dict(model_name="StackingClassifier", model="StackingClassifier", classifier_type="Stacking")
+        self.save(1, **ensemble, hyperparameters={"old": True})
+        report = self.report(1)
+        self.assertEqual(report["totals"]["planned_recovered"], 1)
+        self.assertEqual(report["totals"]["incompatible_tasks"], 1)
+        (pending,) = report["resources"]["runs"][0]["experiments"]
+        self.assertEqual(pending["classifier"], "StackingClassifier")
+        self.assertEqual(pending["cache_status"], "incompatible")
+        self.save(1, **ensemble, hyperparameters=exact)
+        report = self.report(1)
+        self.assertEqual(report["totals"]["planned_recovered"], 2)
+        self.assertFalse(report["resources"]["runs"][0]["experiments"])
+
+    def test_elapsed_order_respects_legacy_separate_file_policy(self):
+        self.config["stacking"].update(
+            enabled_classifiers=["KNN", "Nearest Centroid"], sort_pending_by_elapsed_time=True
+        )
+        self.save(1, hyperparameters={"n_neighbors": 99}, elapsed_time_s=60.0)
+        self.save(
+            1,
+            model_name="Nearest Centroid",
+            model="NearestCentroid",
+            hyperparameters={"metric": "manhattan"},
+            elapsed_time_s=1.0,
+        )
+        for workers, order, positions in [({}, "canonical", [1, 2]), ({1: 1}, "elapsed_time", [2, 1])]:
+            self.config["evaluation"]["experiment_run_workers"] = workers
+            (projection,) = self.report(1)["resources"]["runs"]
+            self.assertEqual(projection["order"], order)
+            self.assertEqual([row["scheduled_position"] for row in projection["experiments"]], positions)
+
+    def test_missing_rerun_source_is_unresolved(self):
+        self.config["stacking"].update(rerun_cached_experiments=2)
+        report = self.report(2)
+        self.assertEqual(report["resources"]["forecast_counts"]["unknown"], 2)
+        for run in report["resources"]["runs"]:
+            self.assertEqual(run["status"], "unknown")
+            self.assertIn("rerun source", run["reason"])
+            (row,) = run["experiments"]
+            self.assertIsNone(row["scheduled_position"])
+            self.assertIn("rerun source", row["solo_reason"])
+
+    def test_missing_augmentation_source_does_not_schedule_a_fit(self):
+        self.config["execution"]["test_data_augmentation"] = True
+        self.config["stacking"]["methods"]["augmentation"] = True
+        self.config["stacking"]["augmentation_ratios"] = [0.5]
+        self.config["evaluation"]["experiment_run_workers"] = {1: 1}
+        self.save(1)
+        report = self.report(1)
+        self.assertEqual(report["totals"]["pending"], 1)
+        (run,) = report["resources"]["runs"]
+        self.assertIsNone(run["first_planned_global_id"])
+        (row,) = run["experiments"]
+        self.assertEqual(row["solo"], "unknown")
+        self.assertIn("synthetic source", row["solo_reason"])
+        self.assertIsNone(row["scheduled_position"])
+        self.assertNotIn("peak_memory_bytes", row)
+
+    def test_cached_rerun_executes_whole_groups_in_first_seen_order(self):
+        self.config["execution"]["test_data_augmentation"] = True
+        self.config["stacking"]["methods"]["augmentation"] = True
+        self.config["stacking"].update(
+            enabled_classifiers=["KNN", "Nearest Centroid"], augmentation_ratios=[0.5], rerun_cached_experiments=2
+        )
+        synthetic = self.source.parent / "Data_Augmentation/Samples/traffic_data_augmented.csv"
+        synthetic.parent.mkdir(parents=True)
+        synthetic.write_bytes(self.source.read_bytes())
+        self.save(1, weighted_f1_score=0.9)
+        self.save(
+            1,
+            model_name="Nearest Centroid",
+            model="NearestCentroid",
+            hyperparameters={"metric": "euclidean"},
+            weighted_f1_score=0.5,
+        )
+        self.save(
+            1,
+            experiment_mode="original_training_augmented_training",
+            data_source="TrainingAugmented@50%",
+            augmentation_ratio=0.5,
+            n_samples_train=12,
+            n_samples_test=2,
+            weighted_f1_score=0.7,
+        )
+        run = self.report(2)["resources"]["runs"][1]
+        self.assertEqual([row["scheduled_position"] for row in run["experiments"]], [1, 2, 3, None])
+        self.assertEqual([row["global_id"] for row in run["experiments"]], [1, 2, 3, 4])
 
     def test_only_the_header_is_shared_across_selected_runs(self):
         """Read the header once per inspection and preserve unknown population status."""
@@ -571,3 +892,71 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         self.assertEqual(report["totals"]["recovered"], 1)
         self.assertEqual(report["totals"]["unresolved"], 0)
         self.assertEqual(report["details"][0]["augmentation_ratio"], 0.5)
+
+
+class PhaseForecastTests(unittest.TestCase):
+    """Check the same ledger used for grants against fixed capacities."""
+
+    @staticmethod
+    def _sample(run, budget, name="Nearest Centroid", device="cpu"):
+        from utils.stacking.phase_forecast import Experiment
+        from utils.stacking.run_demand import FitDemand
+
+        details = {
+            "classifier": name,
+            "classes": 13,
+            "train_rows": 4096,
+            "confidence": "preliminary",
+            "device": device,
+            "quota_source": "observed",
+            "preparation_memory_bytes": 80,
+            "fit_memory_bytes": 20,
+            "fit_resident_bytes": 0,
+            "preparation_peak_phase": "split",
+            "fit_peak_phase": "training",
+            "output_bytes": 10,
+        }
+        demand = FitDemand(70, 30, 10, 0 if device == "cpu" else 80, details, 70, 20, 20, 30)
+        example = Experiment(dict(run=run, global_id=2, classifier=name, solo="unknown"))
+        example.model(demand, {})
+        example.assess(budget, {}, 1)
+        return example
+
+    def test_staggered_preparation_capacity_and_exclusive_fits(self):
+        """Keep both overheads, share one resident promise and apply the real model lock."""
+        from utils.stacking.run_budget import RunBudget
+
+        budget = RunBudget(110, 100, 8)
+        first = self._sample(1, budget)
+        second = self._sample(2, budget, "Gradient Boosting")
+        first.pair(second, budget, 5)
+        self.assertEqual(first.row["overlap"], "staggered")
+        self.assertEqual(second.row["fit_cpus"], 4)
+        self.assertEqual(
+            first.row["overlap_checks"],
+            {
+                "prepare+prepare": "memory capacity",
+                "prepare+fit": "feasible",
+                "fit+prepare": "feasible",
+                "fit+fit": "exclusive fit",
+            },
+        )
+        capped = RunBudget(200, 100, 1)
+        first.pair(second, capped, 5)
+        self.assertEqual(first.row["overlap"], "queued")
+        shared = RunBudget(160, 100, 8)
+        first.pair(self._sample(2, shared), shared, 5)
+        self.assertEqual(first.row["overlap"], "feasible")
+
+    def test_unknown_accelerator_and_disk_reasons(self):
+        """Do not invent VRAM, disk or inode availability."""
+        from utils.stacking.run_budget import RunBudget
+
+        budget = RunBudget(200, 100, 8)
+        unknown = self._sample(1, budget, "LSTM", "cuda").row
+        self.assertEqual((unknown["solo"], unknown["solo_reason"]), ("unknown", "accelerator capacity unknown"))
+        self.assertEqual(self._sample(1, budget, "LSTM", "auto").row["solo"], "conditional")
+        no_output = RunBudget(200, 100, 8, output_bytes=5)
+        self.assertEqual(self._sample(1, no_output).row["solo_reason"], "output capacity")
+        no_inode = RunBudget(200, 100, 8, evidence={"scratch": {"free_inodes": 0}})
+        self.assertEqual(self._sample(1, no_inode).row["solo_reason"], "scratch_inodes capacity")
