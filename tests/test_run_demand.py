@@ -8,6 +8,7 @@ import pytest
 
 from classifiers.catalog import MODULES
 from utils.stacking.run_demand import estimate_fit
+from utils.stacking.run_budget import RunBudget, RunTask, decide
 
 GIB = 1 << 30
 ORIGINAL, LOADED, TRAIN = 48_699_876, 50_063_112, 38_959_900
@@ -176,3 +177,98 @@ def test_unverified_or_unsupported_is_not_free():
     for demand in (unresolved, sample("unregistered")):
         assert demand.fit_bytes >= sys.maxsize
         assert demand.details["confidence"] == "unknown"
+
+
+def forest_case(*, threshold=0, ratio=0.25, dataset="fixture", spill=False, params=None, bound=True):
+    model = {
+        "n_jobs": 1,
+        "random_state": 42,
+        "n_estimators": 100,
+        "warm_start": False,
+        "oob_score": False,
+        **(params or {}),
+    }
+    memory = {
+        "spill_min_array_nbytes": 0,
+        "disk_forest_min_train_nbytes": threshold,
+        "spill_full_feature_arrays_after_full_eval": spill,
+    }
+    task = {
+        "classifier_name": "Random Forest",
+        "augmentation_ratio": ratio,
+        "dataset": dataset,
+        "expected_model": "RandomForestClassifier",
+        "resource_parameters": model if bound else {},
+    }
+    return estimate_fit(
+        task, rows=10_000, width=8, classes=3, synthetic_rows=5_000, config={"stacking": {"memory_management": memory}}
+    )
+
+
+def test_disk_forest_cast_and_archive_thresholds_are_independent():
+    # 8,000 original train rows + 2,000 synthetic. Eligibility uses the
+    # post-cast float32 matrix even if spilling the cast is disabled.
+    boundary = 10_000 * 8 * 4
+    disk = forest_case(threshold=boundary)
+    ram = forest_case(threshold=boundary + 1)
+    tree = (2 * 10_000 - 1) * (64 + 3 * 8)
+    info = disk.details
+    assert info["forest_cast_disk_bytes"] == 0
+    assert info["forest_storage"] == "disk"
+    assert info["model_workspace_bytes"]["single_tree"] == tree
+    assert info["retained_model_bytes"] == 0
+    assert info["phase_bytes"]["tree_serialization"] >= info["live_fit_bytes"] + tree
+    assert info["phase_bytes"]["tree_deserialization"] >= info["live_fit_bytes"] + 3 * tree
+    assert info["forest_archive_bytes"] > tree * 100
+    assert ram.details["retained_model_bytes"] == tree * 100
+    assert ram.details["forest_archive_bytes"] == 0
+    assert disk.fit_bytes < ram.fit_bytes
+    assert forest_case(threshold=-1, spill=True).details["forest_cast_disk_bytes"] == 12_000 * 8 * 4
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"dataset": None},
+        {"ratio": None},
+        {"threshold": -1},
+        {"params": {"n_jobs": 2}},
+        {"params": {"n_jobs": -1}},
+        {"params": {"n_jobs": None}},
+        {"params": {"random_state": None}},
+        {"params": {"warm_start": True}},
+        {"params": {"oob_score": True}},
+    ],
+)
+def test_disk_forest_does_not_credit_incompatible_paths(options):
+    info = forest_case(**options).details
+    assert info["forest_storage"] == "ram"
+    assert info["forest_archive_bytes"] == 0 < info["retained_model_bytes"]
+
+
+def test_unknown_forest_settings_and_ensemble_never_assume_streaming():
+    info = forest_case(bound=False).details
+    assert info["forest_storage"] == "uncertain"
+    assert info["forest_archive_bytes"] > info["retained_model_bytes"] > 0
+    stack = sample(
+        "StackingClassifier",
+        augmentation_ratio=0.25,
+        ensemble_parameters={"Random Forest": {"n_jobs": 1, "random_state": 42, "n_estimators": 100}},
+    )
+    assert stack.details["forest_archive_bytes"] == 0
+    assert stack.details["retained_model_bytes"] > 0
+
+
+def test_disk_forest_separate_devices_and_post_preparation_handoff():
+    demand = forest_case(spill=True)
+    info = demand.details
+    scratch = info["forest_archive_bytes"] + info["forest_cast_disk_bytes"]
+    output = info["output_bytes"]
+    assert output == info["persistent_output_bytes"] > info["forest_archive_bytes"]
+    assert info["future_fit_disk_bytes"] == scratch + output < demand.fit_scratch_bytes
+    fit = RunTask(2, None, demand.fit_bytes, info["future_fit_disk_bytes"], details=info)
+    limits = RunBudget(demand.fit_bytes, scratch, 1, output_bytes=output)
+    assert decide(fit, budget=limits)["allowed"]
+    assert decide(fit, budget=RunBudget(GIB, scratch - 1, 1, output_bytes=output))["reason"] == "scratch capacity"
+    assert decide(fit, budget=RunBudget(GIB, scratch, 1, output_bytes=output - 1))["reason"] == "output capacity"
+    assert decide(fit, budget=RunBudget(GIB, scratch + output, 1))["allowed"]

@@ -143,7 +143,7 @@ def _model(
 ) -> _Model:
     """Estimate a dense estimator's incremental peak over its caller-owned arrays."""
     p = {**config.get("models", {}).get(MODULES.get(name), {}), **params}
-    jobs = int(config.get("evaluation", {}).get("n_jobs", 1))
+    jobs = int(p.get("n_jobs") or config.get("evaluation", {}).get("n_jobs", 1))
     if jobs < 1:
         jobs = os.cpu_count() or 1
     n = train * width
@@ -299,6 +299,55 @@ def _estimate_model(
         device,
         sum(model.accelerator for model in models),
     )
+
+
+@dataclass(frozen=True)
+class _ForestArchive:
+    """Scratch archive, plus streaming costs for a verified disk-backed fit."""
+
+    scratch: int = 0
+    tree: int = 0
+    trees: int = 0
+
+
+def _forest_archive(task: dict, memory: dict, model: _Model, train: int, width: int) -> _ForestArchive:
+    """Mirror classifier_execution and random_forest.fit_sequential.
+
+    The sequential wrapper receives float32 even when the original array was
+    float64 and the cast itself is resident. StackingClassifier members bypass
+    that wrapper entirely. Missing runtime settings cannot justify a RAM credit.
+    """
+    threshold = int(memory.get("disk_forest_min_train_nbytes", 1 << 30))
+    if (
+        task.get("classifier_name") != "Random Forest"
+        or not task.get("augmentation_ratio")
+        or not 0 <= threshold <= train * width * 4
+    ):
+        return _ForestArchive()
+    params = task.get("resource_parameters") or task.get("expected_parameters") or {}
+    if (
+        params.get("n_jobs", 1) != 1
+        or params.get("warm_start")
+        or params.get("oob_score")
+        or not isinstance(params.get("random_state", 42), (int, np.integer))
+        or task.get("dataset", "") is None
+    ):
+        return _ForestArchive()
+
+    trees = int(params.get("n_estimators") or 100)
+    tree = (model.retained + trees - 1) // trees
+    # ZIP64 tree members contain a joblib estimator header and the raw
+    # nodes/values. Allow 64 KiB per header and directory entry, zlib's
+    # compressBound expansion and append_tree's final 1 MiB space check.
+    raw = tree + 65536
+    archive = trees * (raw + (raw >> 12) + (raw >> 14) + (raw >> 25) + 13) + MIB
+    if (
+        task.get("dataset")
+        and task.get("expected_model") == "RandomForestClassifier"
+        and {"n_jobs", "warm_start", "oob_score", "random_state", "n_estimators"} <= params.keys()
+    ):
+        return _ForestArchive(archive, tree, trees)
+    return _ForestArchive(archive)
 
 
 def _numeric_dtype(label: str) -> np.dtype:
@@ -480,6 +529,10 @@ def estimate_fit(
         and train * selected * fit.itemsize >= threshold
     ):
         forest_disk = count * selected * 4
+    archive = _forest_archive(task, memory, model, train, selected)
+    if archive.tree:
+        # append_tree clears estimators_ before growing the next tree.
+        model = _Model({**model.work, "single_tree": archive.tree}, 0)
     # Explicit subsets retain the upstream matrix. The other sole-mode paths
     # close full mappings before yielding selected features for fitting.
     live = fixed + selected_bytes + (full if feature == "Explicit Features" else 0)
@@ -490,11 +543,27 @@ def estimate_fit(
         "prediction_metrics": live + model.retained + probabilities * 2 + metrics,
         "persistence": live + model.retained + min(16 * MIB, max(model.retained, selected_bytes)),
     }
+    if archive.tree:
+        cast = model.work["float32_order_copy"]
+        # Joblib streams 16 MiB chunks into DEFLATE. DiskForestTrees reads
+        # one member at a time. During __setstate__, NumPy arrays overlap
+        # the new native tree and the previous sequential job's bound method.
+        write_buffer = min(archive.tree, 16 * MIB)
+        fit_phases["tree_serialization"] = live + cast + archive.tree + 2 * write_buffer + MIB
+        fit_phases["tree_deserialization"] = (
+            live + cast + probabilities + (2 + int(archive.trees > 1)) * archive.tree + MIB
+        )
+        fit_phases["prediction_metrics"] += cast + archive.tree
+        fit_phases["persistence"] += cast
     fitting = max(fit_phases.values())
     # One model and companion reports; include headers and an atomic staging
     # copy. Existing files already reduce filesystem free space.
-    output = model.retained + MIB + classes**2 * 64 + width * selected * 8
-    fit_disk = split_disk + ratio_disk + selected_spill + forest_disk + 2 * output
+    output = max(archive.scratch, model.retained) + MIB + classes**2 * 64 + width * selected * 8
+    # write_disk_forest_bundle copies the owned archive to a sibling temp
+    # file on the output filesystem, then renames it without another copy.
+    output_reservation = output if archive.tree else 2 * output
+    future_fit_disk = forest_disk + archive.scratch + output_reservation
+    fit_disk = split_disk + ratio_disk + selected_spill + future_fit_disk
     if feature in ("Full Features", "Explicit Features"):
         fit_disk += source_spill
     phases.update(fit_phases)
@@ -533,7 +602,14 @@ def estimate_fit(
         "peak_phase": max(phases, key=lambda phase: phases[phase]),
         "model_workspace_bytes": model.work,
         "retained_model_bytes": model.retained,
-        "output_bytes": 2 * output,
+        "output_bytes": output_reservation,
+        "future_fit_disk_bytes": future_fit_disk,
+        "forest_archive_bytes": archive.scratch,
+        "forest_storage": (
+            "disk"
+            if archive.tree
+            else "uncertain" if archive.scratch else "ram" if task.get("classifier_name") == "Random Forest" else None
+        ),
         "persistent_output_bytes": output,
         "forest_cast_disk_bytes": forest_disk,
         "preparation_peak_phase": preparation_peak,
