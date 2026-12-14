@@ -10,6 +10,7 @@ import shutil
 import numpy as np
 from joblib import dump, load
 
+from utils.stacking.split_storage import SplitStorage
 from utils.stacking.disk_arrays import DiskSyntheticSource, close_matrix, copy_matrix, merge_scaled_training
 
 
@@ -116,6 +117,8 @@ class CombinedRunSplits:
         self.target_column = session.target_column
         self.directory = session.directory / f'run-{run}'
         self.directory.mkdir(mode=0o700)
+        self.storage = SplitStorage(self.directory)
+        self.direct = False
         self.base_path = self.directory / 'split.joblib'
         self.metadata_path = self.directory / 'metadata.joblib'
         self.prepared = False
@@ -130,26 +133,33 @@ class CombinedRunSplits:
         if self.invalid:
             return None
         if not self.prepared:
-            result = prepare([self.session.load_original()], self.include_metadata)
-            if result is None:
-                self.invalid = True
-                return None
-            if len(result) != (8 if self.include_metadata else 6):
-                raise ValueError('Unexpected original split tuple')
-            required = sum(value.nbytes for value in result[:4])
-            if self.include_metadata:
-                required += sum(int(value.memory_usage(deep=False).sum()) for value in result[6:])
-            if shutil.disk_usage(self.directory).free < required:
-                raise OSError('Insufficient disk space for run-local original split')
-            dump(result[:6], self.base_path, compress=0)
-            if self.include_metadata:
-                dump(result[6:], self.metadata_path, compress=0)
-            del result  # No resident train/test arrays retained by the cache owner.
+            with self.storage.preparing():
+                result = prepare([self.session.load_original()], self.include_metadata)
+                if result is None:
+                    self.invalid = True
+                    return None
+                if len(result) != (8 if self.include_metadata else 6):
+                    raise ValueError('Unexpected original split tuple')
+                self.direct = self.storage.mapped(result)
+                offset = 2 if self.direct else 0
+                required = sum(value.nbytes for value in result[offset:4])
+                if self.include_metadata:
+                    required += sum(int(value.memory_usage(deep=False).sum()) for value in result[6:])
+                if shutil.disk_usage(self.directory).free < required:
+                    raise OSError('Insufficient disk space for run-local original split')
+                dump(result[offset:6], self.base_path, compress=0)
+                if self.include_metadata:
+                    dump(result[6:], self.metadata_path, compress=0)
+                del result  # No resident train/test arrays retained by the cache owner.
+            if not self.direct:
+                self.storage.discard()
             self.prepared = True
             print(f'[MEMORY] Run {self.run}: saved original split and fitted scaler (seed={self.seed})')
         else:
             print(f'[MEMORY] Run {self.run}: reusing original split and fitted scaler (seed={self.seed})')
         result = load(self.base_path, mmap_mode='c')
+        if self.direct:
+            result = self.storage.reopen() + result
         if include_metadata:
             result += load(self.metadata_path, mmap_mode='c')
         return result
