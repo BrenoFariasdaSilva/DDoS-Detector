@@ -8,6 +8,8 @@ mutable process state, and tests retain their existing semantics.
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from utils.stacking.run_context import at_fit_entry
+
 
 class ExperimentTransactionRuntime(Protocol):
     """Structural contract for live domain collaborators."""
@@ -206,16 +208,23 @@ def process_feature_process_task(
         _runtime.ACTIVE_METRIC_COMPARISON_BASELINES = _runtime.find_metric_comparison_baselines(
             task, resource_state["cache_dict"]
         )  # Snapshot comparison rows before fitting or inference.
+
+        def training_start() -> None:
+            if _runtime.feature_process_runtime_skip_requested(task, process_payload):
+                raise _runtime.RuntimeSkipRequested(
+                    f"Runtime skip requested before fit for active {task['classifier_name']}"
+                )
+            _runtime.publish_feature_process_training_start_event(task, process_payload, status_queue, status_state)
+            _runtime.await_feature_process_notification_acknowledgement(task, process_payload)
+            if _runtime.feature_process_runtime_skip_requested(task, process_payload):
+                raise _runtime.RuntimeSkipRequested(
+                    f"Runtime skip requested before fit for active {task['classifier_name']}"
+                )
+
         if task["augmentation_ratio"] is None:  # Load only original resources required for a pending fit
-            _runtime.publish_feature_process_training_start_event(
-                task, process_payload, status_queue, status_state
-            )  # Publish one non-cached original-data start event before data loading or fit begins.
-            _runtime.await_feature_process_notification_acknowledgement(
-                task, process_payload
-            )  # Let the coordinator send or isolate failure before expensive fitting starts.
             if _runtime.feature_process_runtime_skip_requested(
                 task, process_payload
-            ):  # Honor active skip accepted after training-start notification but before data loading
+            ):  # Honor active skip before data loading
                 raise _runtime.RuntimeSkipRequested(
                     f"Runtime skip requested before fit for active {task['classifier_name']}"
                 )
@@ -245,22 +254,17 @@ def process_feature_process_task(
                 _runtime.log_feature_process_combination(
                     task, status_state, "Original memmap data loading completed"
                 )  # Confirm exact required original resources are ready
-            evaluation_output = _runtime.evaluate_feature_process_original_task(
-                task,
-                process_payload,
-                resource_state["original_resources"],
-                model_prototype,
-                resource_state["cache_dict"],
-                status_state,
-                status_queue,
-            )  # Fit, predict, calculate metrics, and retain exact artifact evidence locally.
+            with at_fit_entry(training_start):
+                evaluation_output = _runtime.evaluate_feature_process_original_task(
+                    task,
+                    process_payload,
+                    resource_state["original_resources"],
+                    model_prototype,
+                    resource_state["cache_dict"],
+                    status_state,
+                    status_queue,
+                )  # Fit, predict, calculate metrics, and retain exact artifact evidence locally.
         else:  # Fit a distinct model on the exact augmentation ratio and fixed original test partition.
-            _runtime.publish_feature_process_training_start_event(
-                task, process_payload, status_queue, status_state
-            )  # Notify Telegram that uncached augmented evaluation has started.
-            _runtime.await_feature_process_notification_acknowledgement(
-                task, process_payload
-            )  # Serialize start delivery without blocking indefinitely on Telegram.
             if _runtime.feature_process_runtime_skip_requested(task, process_payload):
                 raise _runtime.RuntimeSkipRequested(
                     f"Runtime skip requested before augmented evaluation for active {task['classifier_name']}"
@@ -314,16 +318,17 @@ def process_feature_process_task(
                 status_state,
                 f"Training augmentation source loaded; original held-out test rows={original_test_rows}",
             )  # Report fixed evaluation partition evidence.
-            evaluation_output = _runtime.evaluate_feature_process_augmented_training_task(
-                task,
-                process_payload,
-                resource_state["original_resources"],
-                resource_state["ratio_data"],
-                model_prototype,
-                resource_state["cache_dict"],
-                status_state,
-                status_queue,
-            )  # Fit fresh ratio model and evaluate only original held-out test rows.
+            with at_fit_entry(training_start):
+                evaluation_output = _runtime.evaluate_feature_process_augmented_training_task(
+                    task,
+                    process_payload,
+                    resource_state["original_resources"],
+                    resource_state["ratio_data"],
+                    model_prototype,
+                    resource_state["cache_dict"],
+                    status_state,
+                    status_queue,
+                )  # Fit fresh ratio model and evaluate only original held-out test rows.
         if (
             isinstance(evaluation_output, tuple) and len(evaluation_output) == 4
         ):  # Accept production evaluator output containing local artifact evidence.

@@ -597,11 +597,18 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             "cache_dict": {},
         }  # Provide original split and active ratio data to skip unrelated loading
         combination_lock = mock.Mock()  # Observe reservation cleanup
+
+        def simulated_fit(*args):
+            from utils.stacking.run_context import announce_fit
+
+            announce_fit()
+            return result_entry
+
         with (
             mock.patch.object(stacking, "acquire_feature_process_combination_lock", return_value=combination_lock),
             mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
             mock.patch.object(
-                stacking, "evaluate_feature_process_augmented_training_task", return_value=result_entry
+                stacking, "evaluate_feature_process_augmented_training_task", side_effect=simulated_fit
             ) as training_mock,
             mock.patch.object(stacking, "log_feature_process_combination"),
         ):  # Isolate the train-time augmented fit
@@ -628,6 +635,56 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             statuses.index("training_start"),
             next(index for index, record in enumerate(records) if record.get("event") == "computed"),
         )  # Announce training before publishing its completion
+
+    def test_nested_skip_or_recovery_before_fit_never_claims_training(self):
+        """Suppress starts on a late skip, recovered model or failed preparation."""
+        from utils.stacking.run_context import announce_fit
+
+        for outcome in ("skipped", "recovered", "failure"):
+            with self.subTest(outcome=outcome):
+                task = make_notification_task("Full Features", 1, 1)
+                state = stacking.create_feature_process_status(
+                    mp.get_context("spawn"), [task], {"Full Features": [task]}
+                )
+                events: queue.Queue[Any] = queue.Queue()
+                resources = dict(original_resources={"loaded": True}, ratio_data=None, active_ratio=None, cache_dict={})
+
+                def evaluate(*args):
+                    if outcome == "failure":
+                        raise ValueError("preparation failed")
+                    if outcome == "skipped":
+                        raise stacking.RuntimeSkipRequested("late skip")
+                    return make_notification_result(task)
+
+                def process():
+                    stacking.process_feature_process_task(
+                        task,
+                        {"feature_set": "Full Features"},
+                        {False: {"Random Forest": object()}},
+                        resources,
+                        events,
+                        state,
+                    )
+
+                with (
+                    mock.patch.object(stacking, "acquire_feature_process_combination_lock"),
+                    mock.patch.object(stacking, "reload_feature_process_task_cache", return_value=(None, {})),
+                    mock.patch.object(
+                        stacking, "evaluate_feature_process_original_task", side_effect=evaluate
+                    ) as evaluation,
+                    mock.patch.object(stacking, "log_feature_process_combination"),
+                    mock.patch.object(stacking, "publish_feature_process_training_start_event") as publish,
+                    mock.patch.object(stacking, "await_feature_process_notification_acknowledgement") as ack,
+                ):
+                    if outcome == "failure":
+                        with self.assertRaisesRegex(ValueError, "preparation failed"):
+                            process()
+                    else:
+                        process()
+                    evaluation.assert_called_once()
+                    announce_fit()
+                    publish.assert_not_called()
+                    ack.assert_not_called()
 
     def test_notification_follows_status_and_persistence_before_cleanup(
         self,
