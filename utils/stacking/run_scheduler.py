@@ -36,6 +36,8 @@ from utils.stacking.run_budget import (
     accelerator_available,
     decide as decide,
     observed_private,
+    cpu_claim,
+    interpreter_private,
     observed_scratch,
     probe as probe,
     refusal,
@@ -160,7 +162,7 @@ def _lane_cpus(config: dict, cpus: int) -> int:
 def _interpreter_bytes() -> int:
     """Budget a fresh scientific runtime without multiplying shared library RSS."""
     process = psutil.Process()
-    if sys.platform == 'linux' and (anonymous := observed_private(process.pid)):
+    if sys.platform == 'linux' and (anonymous := interpreter_private(process.pid)):
         return anonymous
     try:
         private = process.memory_full_info().uss
@@ -355,7 +357,7 @@ def _read(lane: _Lane, notify: Callable[..., None], grant: Callable[[_Lane, Requ
             lane.oom = state == 'oom'
         else:
             if state == 'active' and lane.process.pid is not None:
-                lane.baseline = observed_private(lane.process.pid)
+                lane.baseline = observed_private(lane.process.pid, expected_start=lane.created)
             extra = {'identity': detail} if detail else {}
             notify(lane.task.run_id, state, pid=lane.process.pid, **extra)
 
@@ -449,6 +451,8 @@ def execute_runs(
 
     attempts: dict[int, int] = {}
     roles: dict[int, str] = {}
+    last_wait: dict[int, tuple] = {}
+    revision = 0
     started: set[int] = set()
 
     def label(task: RunTask, role: str) -> RunContext:
@@ -463,6 +467,15 @@ def execute_runs(
         )
 
     def notify(run_id: int, state: str, **details: Any) -> None:
+        nonlocal revision
+        if state in ('phase_granted', 'committed', 'completed', 'deferred'):
+            revision += 1
+        if state == 'waiting':
+            # Poll capacity without flooding logs or repeatedly reading queued caches.
+            signature = (details.get('reason'), revision)
+            if last_wait.get(run_id) == signature:
+                return
+            last_wait[run_id] = signature
         if state == 'active':
             started.add(run_id)
         elif state in ('completed', 'deferred', 'failed', 'cancelled'):
@@ -492,15 +505,12 @@ def execute_runs(
             runtime = 0 if inline else overhead
             if owner is None or budget is not None:
                 return Reservation(current, runtime)
-            usage = observed_private(owner)
-            # Credit runtime up to its own allowance. A larger interpreter,
-            # failed baseline or allocator retention cannot fund future fits.
-            runtime_credit = min(runtime, usage)
-            reusable = current.details.get('live_fit_bytes', 0)
-            if current.details.get('phase') == 'prepare':
-                reusable = 0
-            live = min(reusable, max(0, usage - max(initial, runtime))) if initial else 0
-            return Reservation(current, runtime, runtime_credit + live, observed_scratch(scratch_dir, current), usage)
+            expected = coordinator_created if inline else active[current.run_id].created
+            usage = observed_private(owner, expected_start=expected)
+            # Growth can include unrelated allocations or retained arenas.
+            # Only the verified startup floor can offset runtime overhead.
+            credit = min(runtime, usage, initial or 0)
+            return Reservation(current, runtime, credit, observed_scratch(scratch_dir, current), usage)
 
         def samples() -> list[Reservation]:
             return [
@@ -525,6 +535,8 @@ def execute_runs(
         claim = peers.pop()
         if proposed is not None:
             peers.append(Reservation(proposed, overhead))
+        if budget is None:
+            peers = [replace(r, cpus=cpu_claim(r.task, config, limits.cpus, spawned=True)) for r in peers]
         if budget is None and task.accelerator_bytes:
             limits = replace(limits, accelerator_bytes=accelerator_free)
         result = decide(
@@ -532,7 +544,11 @@ def execute_runs(
             budget=limits,
             shared_bytes=shared_bytes,
             overhead=claim.overhead,
-            cpus=_lane_cpus(config, limits.cpus),
+            cpus=(
+                _lane_cpus(config, limits.cpus)
+                if budget is not None
+                else cpu_claim(task, config, limits.cpus, spawned=not inline)
+            ),
             observed=claim.observed,
             scratch_used=claim.scratch_used,
             measured=claim.measured,
@@ -648,7 +664,7 @@ def execute_runs(
             notify(task.run_id, 'failed', reason=result['reason'], resources=result)
             raise refusal(task.run_id, result)
         reserved(task, result, True)
-        initial = 0 if budget is not None else observed_private(os.getpid())
+        initial = 0 if budget is not None else observed_private(os.getpid(), expected_start=coordinator_created)
         denied: dict = {}
 
         def inline_grant(request: Request) -> bool:
@@ -706,11 +722,15 @@ def execute_runs(
                     if not active:
                         break
                     count = len(active)
+                    previous = revision
+                    deadline = time.monotonic() + 2.0
                     while len(active) == count:
                         check()
                         readers = [lane.reader for lane in active.values() if not lane.reader.closed]
                         wait([*readers, *(lane.process.sentinel for lane in active.values())], timeout=0.25)
                         _reap(active, baseline, notify, grant, retry)
+                        if pending and not retry and (revision != previous or time.monotonic() >= deadline):
+                            break
                     check()
                     selected = next_candidate() if active else None
             finally:
@@ -744,6 +764,17 @@ def execute_runs(
                     parallel(selected)
                     continue
                 notify(pending[0].run_id, 'waiting', reason=pair['reason'], resources=pair)
+                # A standalone preparation can become a smaller fit. Retain a
+                # separate coordinator so grants and capacity stay observable.
+                if (
+                    one['allowed']
+                    and selected.details.get('phase') == 'prepare'
+                    and pair['reason'] != 'worker limit'
+                    and selected.phases
+                ):
+                    notify(first.run_id, 'staggered', reason=pair['reason'], inline=False)
+                    parallel(selected)
+                    continue
                 notify(first.run_id, 'fallback', reason=pair['reason'], inline=True)
             elif replay:
                 notify(first.run_id, 'fallback', reason='phase retry in isolation', inline=True)

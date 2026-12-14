@@ -19,7 +19,7 @@ import numpy as np
 from classifiers.catalog import MODULES, STACKING_NAMES
 
 MIB = 1 << 20
-POLICY = "stacking-allocations-v1"
+POLICY = "stacking-allocations-v2"
 
 
 @dataclass(frozen=True)
@@ -311,18 +311,23 @@ def _estimate_model(
     # feature_matrix_preparation builds an unpruned 50-tree meta forest.
     meta_state = 50 * (2 * max(1, train) - 1) * (64 + classes * 8)
     jobs = int(config.get("evaluation", {}).get("n_jobs", 1))
-    workers = min(len(models), jobs if jobs > 0 else (os.cpu_count() or 1))
+    parallelism = jobs if jobs > 0 else (os.cpu_count() or 1)
+    workers = min(len(models), parallelism)
+    # StackingClassifier dispatches members and also passes n_jobs to
+    # cross_val_predict. Ten stratified folds can overlap within each member.
+    folds = min(10, parallelism)
     concurrent = sorted((model.peak for model in models), reverse=True)[:workers]
     device = max(models, key=lambda model: model.accelerator).device
     return _Model(
         {
-            "fold_copies": workers * train * (width * item + 8),
-            "base_fits": sum(concurrent),
+            "fold_copies": workers * folds * train * (width * item + 8),
+            "base_fits": folds * sum(concurrent),
             "meta_probabilities": train * classes * len(models) * 8 * 2,
         },
         sum(model.retained for model in models) + meta_state,
         device,
-        sum(model.accelerator for model in models),
+        folds * sum(model.accelerator for model in models)
+        + sum(model.retained for model in models if model.accelerator),
     )
 
 
@@ -608,6 +613,7 @@ def estimate_fit(
     phases.update(fit_phases)
     exact = not ratio or synthetic_quota is not None or train_rows is not None
     confidence = "unknown" if unknown or model.peak >= sys.maxsize else "preliminary" if preliminary else "modeled"
+    parameters = task.get("resource_parameters") or task.get("expected_parameters") or {}
     details = {
         "policy": POLICY,
         "confidence": confidence,
@@ -615,6 +621,10 @@ def estimate_fit(
         "execution_mode": mode,
         "feature_set": feature,
         "classifier": task.get("classifier_name"),
+        "original_resident_bytes": raw,
+        "candidate_resident_bytes": resident - raw,
+        "estimator_jobs": parameters.get("n_jobs"),
+        "estimator_threads": {k: parameters[k] for k in ("torch_threads", "data_loader_workers") if k in parameters},
         "classes": classes or None,
         "rows": rows or None,
         "width": width or None,
@@ -657,6 +667,8 @@ def estimate_fit(
         "fit_peak_phase": max(fit_phases, key=lambda phase: fit_phases[phase]),
         "split_disk_bytes": split_disk,
         "ratio_disk_bytes": ratio_disk,
+        "source_spill_bytes": source_spill,
+        "selected_spill_bytes": selected_spill,
         "spill_disk_bytes": source_spill + selected_spill,
     }
     return FitDemand(

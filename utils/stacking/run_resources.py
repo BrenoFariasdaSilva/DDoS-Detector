@@ -60,6 +60,11 @@ def preflight(reference, config, runtime, required=1, *, mode="combined_files"):
         admission="pending_staging",
         **budget.evidence,
     )
+    volume = budget.evidence.get("scratch", {})
+    inodes = volume.get("free_inodes")
+    minimum = volume.get("missing_directories", 0) + 2  # Owned staging directory and original snapshot.
+    if inodes is not None and inodes < minimum:
+        raise AdmissionError(f"Snapshot inode capacity at {scratch}: need at least {minimum}, available {inodes}.")
     if budget.scratch_bytes < required:
         raise AdmissionError(
             f"Snapshot disk capacity at {scratch}: need at least {required} bytes, "

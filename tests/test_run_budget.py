@@ -134,13 +134,14 @@ def test_accelerator_and_explicit_cpu_policy():
 
 def test_linux_private_probe_excludes_file_rss_and_stale_measurements(monkeypatch):
     """Never infer future interpreter cost from file-backed or swapped data."""
-    from pathlib import Path
+    from utils.stacking.memory_telemetry import parse_rollup
 
     text = 'Rss: 5000 kB\nPss_Anon: 300 kB\nPrivate_Dirty: 280 kB\nSwap: 100 kB\n'
     monkeypatch.setattr(ledger.sys, 'platform', 'linux')
-    monkeypatch.setattr(Path, 'read_text', lambda path: text)
-    assert ledger.observed_private(1) == 280 * 1024
-    monkeypatch.setattr(Path, 'read_text', lambda path: 'Private_Dirty: 280 kB\n')
+    monkeypatch.setattr(ledger, 'sample_process', lambda *args, **kwargs: parse_rollup(text))
+    assert ledger.interpreter_private(1) == 280 * 1024
+    text = 'Private_Dirty: 280 kB\n'
+    assert ledger.interpreter_private(1) == 0
     assert ledger.observed_private(1) == 0
 
 

@@ -119,6 +119,7 @@ jobs:
           tests/test_hpo_feature_sets.py tests/test_stacking_cache_recovery.py tests/test_stacking_cache_diagnostic.py
           tests/test_stacking_artifact_inputs.py
           tests/test_run_selection.py tests/test_run_scheduler.py tests/test_run_dispatch.py
+          tests/test_stacking_calibration.py tests/test_stacking_adaptive.py
           tests/test_run_budget.py tests/test_run_demand.py tests/test_stacking_split_storage.py
           tests/test_run_process_titles.py tests/test_stacking_run_sinks.py
           tests/test_lstm_indexed_windows.py tests/test_lstm_sequence_ablation.py tests/test_lstm_hpo.py
