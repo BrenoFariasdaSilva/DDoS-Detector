@@ -111,6 +111,13 @@ def stacking_suffix(
 ) -> str:
     """Format worker and system metrics using existing field aliases and units."""
     resource = snapshot if isinstance(snapshot, dict) else {}
+    detail = ""
+    if isinstance(report := resource.get("memory"), dict):
+        from utils.stacking.memory_telemetry import is_fresh, memory_suffix
+
+        detail = memory_suffix(report)
+        if not is_fresh(report):
+            resource = {}
     worker_cpu = (
         resolve(resource, "worker_cpu_percent", "process_tree_cpu_percent", "target_cpu_percent")
         if allow_worker_cpu
@@ -141,7 +148,7 @@ def stacking_suffix(
     return (
         f" | Worker CPU: {percent(worker_cpu)} | System CPU: {percent(system_cpu)}"
         f" | Worker RAM: {gib(worker_ram)} | System RAM: {ram}"
-        " | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS"
+        f" | Worker CPU Unit: one logical CPU | Worker RAM Unit: RSS{detail}"
     )
 
 

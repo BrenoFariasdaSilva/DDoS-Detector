@@ -979,7 +979,7 @@ def build_training_progress(
     interval_seconds = (
         interval_minutes * 60.0
     )  # Convert minutes to seconds once before entering the seconds-based timing implementation.
-    resource_sampler = WorkerResourceSampler()
+    resource_sampler = WorkerResourceSampler(active_config)
 
     def resource_suffix_callback():
         return f"{active_workers_callback() if active_workers_callback is not None else ''}{
@@ -997,7 +997,7 @@ def build_training_progress(
         report_interval_seconds=interval_seconds,
         hyperparameters_enabled=hyperparameters_enabled,
         augmentation_ratio=augmentation_ratio,
-        eta_callback=eta_callback,
+        eta_callback=resource_sampler.with_eta_sample(eta_callback),
         resource_suffix_callback=resource_suffix_callback,
         estimated_finish_suffix_callback=format_estimated_finish_time_suffix,
         estimated_total_seconds=estimated_total_seconds,

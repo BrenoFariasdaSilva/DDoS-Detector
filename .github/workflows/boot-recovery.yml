@@ -121,6 +121,10 @@ jobs:
           tests/test_run_selection.py tests/test_run_scheduler.py tests/test_run_dispatch.py
           tests/test_run_budget.py tests/test_run_demand.py
           tests/test_run_process_titles.py tests/test_stacking_run_sinks.py
+      - name: Verify live Stacking memory attribution and report units
+        run: >-
+          python -W error -m pytest -ra -s -W error
+          tests/test_stacking_memory_telemetry.py tests/test_stacking_memory_reporting.py
       - name: Run isolated management diagnostic
         run: python -W error -m utils.boot_recovery test
       - name: Verify generated user unit syntax without installing it
