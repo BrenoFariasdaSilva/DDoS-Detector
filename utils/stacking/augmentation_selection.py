@@ -21,6 +21,48 @@ ALLOCATION_POLICIES = (
 )
 
 
+class CandidateLabels:
+    """Represent repeated string targets by immutable classes and mapped integer codes."""
+
+    def __init__(self, values, codes):
+        """Bind one exact string dictionary to the ordered row codes."""
+        self.values = values
+        self.codes = codes
+
+    def __len__(self):
+        """Count candidates without expanding their labels."""
+        return len(self.codes)
+
+    def __getitem__(self, positions):
+        """Decode only the requested labels."""
+        return self.values[self.codes[positions]]
+
+
+def compact_labels(labels, *, np, pd, chunk=100000):
+    """Dictionary-encode only low-cardinality, non-null string arrays without coercion."""
+    if not labels.dtype.hasobject or not len(labels):
+        return labels
+    # Bound discovery even for an accidentally unique identifier column.
+    classes = pd.Index(pd.unique(labels[:chunk]))
+    if len(classes) > 65536:
+        return labels
+    codes = np.empty(len(labels), dtype=np.uint16)
+    for start in range(0, len(labels), chunk):
+        block = labels[start : start + chunk]
+        if pd.api.types.infer_dtype(block, skipna=False) != "string" or pd.isna(block).any():
+            return labels
+        unseen = pd.Index(pd.unique(block)).difference(classes, sort=False)
+        if len(classes) + len(unseen) > 65536:
+            return labels
+        if len(unseen):
+            classes = classes.append(unseen)
+        positions = classes.get_indexer(block)
+        if (positions < 0).any():
+            return labels
+        codes[start : start + len(block)] = positions
+    return CandidateLabels(classes.to_numpy(copy=False), codes)
+
+
 def encode_known_synthetic_labels(labels, class_labels, *, np, pd):
     """Encode synthetic labels in original-training class order and mark classes absent from training.
 
@@ -30,6 +72,9 @@ def encode_known_synthetic_labels(labels, class_labels, *, np, pd):
     """
 
     class_positions = pd.Index(np.asarray(class_labels))  # Map each original-training class to its encoded position.
+
+    if isinstance(labels, CandidateLabels):
+        return np.asarray(class_positions.get_indexer(labels.values), dtype=np.int64)[labels.codes]
 
     # Use exact label identity and -1 for unusable synthetic classes.
     return np.asarray(class_positions.get_indexer(np.asarray(labels)), dtype=np.int64)

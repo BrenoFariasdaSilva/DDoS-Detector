@@ -8572,7 +8572,12 @@ def select_disk_synthetic_training_rows(source, y_train, label_encoder, augmenta
     selected_positions = select_synthetic_training_indices(
         candidate_labels, y_train, augmentation_ratio, config=config, class_labels=label_encoder.classes_
     )
-    y_synthetic = np.asarray(label_encoder.transform(source.labels[selected_positions]), dtype=np.int64)
+    if isinstance(source.labels, augmentation_selection.CandidateLabels):
+        y_synthetic = candidate_labels[selected_positions]
+        if (y_synthetic < 0).any():
+            raise ValueError("Selected synthetic labels absent from original training classes")
+    else:
+        y_synthetic = np.asarray(label_encoder.transform(source.labels[selected_positions]), dtype=np.int64)
     return selected_positions, y_synthetic
 
 
