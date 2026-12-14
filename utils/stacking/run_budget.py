@@ -397,7 +397,9 @@ def decide(
     output_volume = budget.evidence.get("output", {})
     scratch_inodes = scratch_volume.get("free_inodes")
     output_inodes = output_volume.get("free_inodes")
-    if not scratch_volume.get("model_lock_present") and any(r.task.details.get("phase") == "fit" for r in claims):
+    if not scratch_volume.get("model_lock_present") and any(
+        r.task.details.get("phase") in ("fit", "forecast_fit") for r in claims
+    ):
         scratch_files += 1
     if scratch_files:
         scratch_files += scratch_volume.get("missing_directories", 0)
