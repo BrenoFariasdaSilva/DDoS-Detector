@@ -9,6 +9,8 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from typing import Any
 
+from utils.stacking.run_artifacts import combined_inputs
+from utils.stacking.run_selection import apply_selection, selected_run_ids
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
 from utils.stacking.dashboard_plan import publish_runtime_plan
@@ -32,6 +34,7 @@ def process_combined_files_evaluation(
     _original_signatures=None,
     *,
     _runtime,
+    _planning=None,
 ):
     """
     Process evaluation for combined files evaluation mode with optional data augmentation.
@@ -49,6 +52,31 @@ def process_combined_files_evaluation(
     try:
         if config is None:  # If no config provided
             config = _runtime.CONFIG  # Use global CONFIG
+
+        if "experiment_run" not in config.get("stacking", {}) and (ids := selected_run_ids(config)):
+            apply_selection(dict(config))
+            if any(config["evaluation"].get("feature_set_workers", {}).values()):
+                return _runtime.process_combined_files_evaluation(
+                    original_files_list,
+                    combined_files_df,
+                    attack_types_list,
+                    dataset_name,
+                    config=_runtime.build_experiment_run_config(config, ids[0]),
+                )
+            from utils.stacking.run_dispatch import combined_runs
+
+            holder = [combined_files_df]
+            del combined_files_df
+            return combined_runs(
+                holder,
+                original_files_list,
+                attack_types_list,
+                dataset_name,
+                _original_signatures,
+                ids,
+                config,
+                _runtime,
+            )
 
         if _data_session is None and _runtime.sequential_combined_reuse_enabled(config):
             reference = _runtime.resolve_combined_files_dataset_identity(original_files_list).rstrip("/")
@@ -182,7 +210,7 @@ def process_combined_files_evaluation(
             )
             _runtime.recover_loaded_cache_model_metrics(  # Reuse normal data before planning consumes its reference.
                 combined_dataset_reference,
-                combined_files_df,
+                _data_session.load_original() if _planning is not None else combined_files_df,
                 original_files_list,
                 attack_types_list,
                 config,
@@ -457,6 +485,21 @@ def process_combined_files_evaluation(
                 ],
             )  # Send concise all-skipped summary.
             return  # Avoid cache recovery, matrices, workers, and result writes.
+        if _planning is not None:
+            _planning.add(
+                config,
+                feature_names,
+                separate_orchestration._FeatureSelectors(
+                    ga_selected_features, pca_n_components, rfe_selected_features, extra_trees_selected_features
+                ),
+                hp_runs,
+                selection,
+                feature_metadata_by_name,
+                historical_feature_modes,
+                augmentation_file_paths,
+                augmentation_ratios,
+            )
+            return
         from utils.stacking.historical_hpo import recover as recover_historical_hpo
 
         config["stacking"]["_completed_historical_hpo"] = []
@@ -1288,32 +1331,37 @@ def execute_both_mode_pipeline(
         )  # Print closing separator
 
         original_signatures = (
-            _runtime.source_signatures(files_to_process) if _runtime.sequential_combined_reuse_enabled(config) else None
+            _runtime.source_signatures(files_to_process)
+            if selected_run_ids(config) or _runtime.sequential_combined_reuse_enabled(config)
+            else None
         )
-        combined_files_df, attack_types_list, target_col_name = _runtime.combine_files_for_combined_evaluation(
-            files_to_process, config=config
-        )  # Combine files for combined files evaluation
+        with combined_inputs(files_to_process, config, _runtime):
+            combined_files_df, attack_types_list, target_col_name = _runtime.combine_files_for_combined_evaluation(
+                files_to_process, config=config
+            )  # Combine files for combined files evaluation
 
-        if combined_files_df is None:  # If combination failed
-            print(
-                f"{_runtime.BackgroundColors.RED}Failed to create combined files evaluation dataset. Skipping combined"
-                f" files evaluation.{_runtime.Style.RESET_ALL}"
-            )  # Print error about combination failure
-        else:  # If combination succeeded
-            combined_files_df_holder = [
-                combined_files_df
-            ]  # Transfer the combined dataframe so the caller can release its direct reference.
-            combined_files_df = None  # Release caller-side combined dataframe reference before nested model evaluation.
-            _runtime.gc.collect()  # Reclaim caller-side dataframe references before combined evaluation starts.
-            _runtime.process_combined_files_evaluation(
-                files_to_process,
-                combined_files_df_holder.pop(),
-                attack_types_list,
-                local_dataset_name,
-                config=config,
-                _original_signatures=original_signatures,
-            )  # Process combined files evaluation workflow
-            del combined_files_df_holder  # Release the empty transfer holder after combined evaluation returns.
+            if combined_files_df is None:  # If combination failed
+                if selected_run_ids(config):
+                    raise ValueError("Could not prepare selected combined inputs")
+                print(
+                    f"{_runtime.BackgroundColors.RED}Failed to create combined files evaluation dataset. Skipping"
+                    f" combined files evaluation.{_runtime.Style.RESET_ALL}"
+                )  # Print error about combination failure
+            else:  # If combination succeeded
+                combined_files_df_holder = [
+                    combined_files_df
+                ]  # Transfer the combined dataframe so the caller can release its direct reference.
+                combined_files_df = None  # Transfer ownership before evaluation.
+                _runtime.gc.collect()  # Reclaim caller-side dataframe references before combined evaluation starts.
+                _runtime.process_combined_files_evaluation(
+                    files_to_process,
+                    combined_files_df_holder.pop(),
+                    attack_types_list,
+                    local_dataset_name,
+                    config=config,
+                    _original_signatures=original_signatures,
+                )  # Process combined files evaluation workflow
+                del combined_files_df_holder  # Release the empty transfer holder after combined evaluation returns.
 
             del combined_files_df  # Release combined files evaluation dataframe to free memory after evaluation
             _runtime.gc.collect()  # Force garbage collection to reclaim memory from combined files evaluation
@@ -1396,34 +1444,35 @@ def execute_combined_files_mode_pipeline(
         )  # Publish ordered combined-file list
         original_signatures = (
             _runtime.source_signatures(ordered_files_to_process)
-            if _runtime.sequential_combined_reuse_enabled(config)
+            if selected_run_ids(config) or _runtime.sequential_combined_reuse_enabled(config)
             else None
         )
-        combined_files_df, attack_types_list, target_col_name = _runtime.combine_files_for_combined_evaluation(
-            ordered_files_to_process, config=config
-        )  # Combine files for combined files evaluation
+        with combined_inputs(ordered_files_to_process, config, _runtime):
+            combined_files_df, attack_types_list, target_col_name = _runtime.combine_files_for_combined_evaluation(
+                ordered_files_to_process, config=config
+            )  # Combine files for combined files evaluation
 
-        if combined_files_df is None:  # If combination failed
-            print(
-                f"{_runtime.BackgroundColors.RED}Failed to create combined files evaluation dataset. Skipping combined"
-                f" files evaluation.{_runtime.Style.RESET_ALL}"
-            )  # Print error about combination failure
-            return  # Exit function early
+            if combined_files_df is None:  # If combination failed
+                if selected_run_ids(config):
+                    raise ValueError("Could not prepare selected combined inputs")
+                print(
+                    f"{_runtime.BackgroundColors.RED}Failed to create combined files evaluation dataset. Skipping"
+                    f" combined files evaluation.{_runtime.Style.RESET_ALL}"
+                )  # Print error about combination failure
+                return  # Exit function early
 
-        combined_files_df_holder = [
-            combined_files_df
-        ]  # Transfer the combined dataframe through a one-item holder so the caller can release its direct reference.
-        combined_files_df = None  # Release caller-side combined dataframe reference before entering model evaluation.
-        _runtime.gc.collect()  # Reclaim caller-side dataframe references before nested evaluation starts.
-        _runtime.process_combined_files_evaluation(
-            ordered_files_to_process,
-            combined_files_df_holder.pop(),
-            attack_types_list,
-            local_dataset_name,
-            config=config,
-            _original_signatures=original_signatures,
-        )  # Process combined files evaluation workflow with ordered files preserved.
-        del combined_files_df_holder  # Release the empty transfer holder after evaluation returns.
+            combined_files_df_holder = [combined_files_df]  # Transfer the only reference.
+            combined_files_df = None  # Transfer ownership before evaluation.
+            _runtime.gc.collect()  # Reclaim caller-side dataframe references before nested evaluation starts.
+            _runtime.process_combined_files_evaluation(
+                ordered_files_to_process,
+                combined_files_df_holder.pop(),
+                attack_types_list,
+                local_dataset_name,
+                config=config,
+                _original_signatures=original_signatures,
+            )  # Process combined files evaluation workflow with ordered files preserved.
+            del combined_files_df_holder  # Release the empty transfer holder after evaluation returns.
 
         del combined_files_df  # Release the empty combined dataframe placeholder after evaluation
         _runtime.gc.collect()  # Force garbage collection to reclaim memory from combined files evaluation

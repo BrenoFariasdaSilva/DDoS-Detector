@@ -10,6 +10,15 @@ from utils.stacking.run_metrics import parse_logical_run_filename, statistics_ro
 
 def publish_cache_event(runtime, reference, config, identity, state):
     """Best-effort observation; the caller's persistence outcome stays authoritative."""
+    if (
+        state == "persistence_verified"
+        and config
+        and any(config.get("evaluation", {}).get("experiment_run_workers", {}).values())
+    ):
+        import json
+        from utils.stacking.run_scheduler import report_commit
+
+        report_commit(json.dumps(identity, separators=(",", ":")))
     try:
         run = runtime.get_current_experiment_run(config)
         path = Path(runtime.get_cache_file_path(reference, config=config))

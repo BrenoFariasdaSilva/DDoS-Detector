@@ -7,6 +7,7 @@ from typing import Any
 from utils.stacking.augmentation_recovery import restore_cached_ratio_group
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking.pending_metric_order import preserve_model_order
+from utils.stacking.run_selection import apply_selection, selected_run_ids
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
 from utils.stacking.grid_planning import (
@@ -47,6 +48,12 @@ def orchestrate_all_combinations(
     """
     if config is None:  # If no config provided
         config = _runtime.CONFIG  # Use global CONFIG
+
+    if "experiment_run" not in config.get("stacking", {}) and (ids := selected_run_ids(config)):
+        apply_selection(dict(config))
+        from utils.stacking.run_dispatch import separate_runs
+
+        return separate_runs(input_path, ids, config, _runtime)
 
     rerun_cached_experiment_count = _runtime.resolve_cached_rerun_count(
         config
@@ -159,6 +166,7 @@ def _run_separate_dataset(
     stacking_enabled: bool,
     augmentation_requested: bool,
     rerun_count: int,
+    _planning=None,
     _runtime,
 ) -> None:
     """Prepare, execute and publish a single dataset grid with its own failure boundary."""
@@ -235,9 +243,10 @@ def _run_separate_dataset(
             artifacts.get("extra_trees") if feature_selection_enabled else None
         )  # Use Extra Trees artifact only when feature selection is enabled
 
-        df_original, feature_names = _runtime.load_and_preprocess_dataset(
-            file, None, config=config
-        )  # Load the original dataset once for every grid slice
+        if _planning is None:
+            df_original, feature_names = _runtime.load_and_preprocess_dataset(file, None, config=config)
+        else:
+            df_original, feature_names = _planning.owner.load_original(), _planning.feature_names
         if df_original is None:  # Skip files that cannot be loaded
             return  # Move to the next file
         model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
@@ -299,6 +308,7 @@ def _run_separate_dataset(
                 f"{_runtime.BackgroundColors.YELLOW}[WARNING] {message}{_runtime.Style.RESET_ALL}"
             ),
         )
+        historical_modes = feature_mode_names
         evaluation_plan, skip_summary = selection.plan, selection.skip_summary
         only_rules, only_summary = selection.only_rules, selection.only_summary
         feature_mode_names = list(
@@ -383,6 +393,19 @@ def _run_separate_dataset(
             del df_original  # Release already-loaded dataset before continuing to next file.
             _runtime.gc.collect()  # Reclaim dataset memory after intentional all-skipped exit.
             return  # Move to next file without cache recovery, matrices, workers, or result writes.
+        if _planning is not None:
+            _planning.add(
+                config,
+                feature_names,
+                selectors,
+                hp_runs,
+                selection,
+                feature_metadata_by_name,
+                historical_modes,
+                [artifacts["augmented_file"]] if augmentation_ratios else [],
+                augmentation_ratios,
+            )
+            return
         publish_runtime_plan(_runtime, file, config, evaluation_plan, skip_summary, "separate_files", None)
         metric_sort_active = not rerun_cached_experiments and resolve_policy(config).enabled
         if metric_sort_active:
@@ -482,6 +505,8 @@ def _run_separate_dataset(
         print(
             f"{_runtime.BackgroundColors.RED}Orchestration failed for file {file}: {e}{_runtime.Style.RESET_ALL}"
         )  # Error
+        if _planning is not None:
+            raise
         _runtime.send_exception_via_telegram(type(e), e, e.__traceback__)  # Send exception
         return  # Continue with next file
     finally:  # Always close the shared grid progress bar
@@ -630,6 +655,7 @@ def _execute_separate_grid(
     *,
     metric_sort_active: bool,
     fs_toggle: bool,
+    _prepared=None,
     _runtime,
 ) -> tuple[list[dict], list[dict]]:
     """Run original, cached, and augmented slices in their canonical order."""
@@ -664,6 +690,11 @@ def _execute_separate_grid(
         ):
             # The evaluator filters individual tasks itself; preserve all validated ensemble members.
             group_models = base_models
+        members = grid_progress.get("ensemble_members", {}).get(
+            (feature_mode_name, hyperparameters_enabled, augmentation_ratio)
+        )
+        if members is not None and "StackingClassifier" in planned_classifier_names:
+            group_models = {name: base_models[name] for name in members}
         hp_label = (
             "Optimized Hyperparameters" if hyperparameters_enabled else "Default Hyperparameters"
         )  # Build explicit active HP label
@@ -731,14 +762,18 @@ def _execute_separate_grid(
                 del df_sampled  # Drop prior-ratio DataFrame reference.
                 _runtime.gc.collect()  # Reclaim prior-ratio memory before loading next source.
                 df_sampled = None  # Restore empty lifecycle state before current ratio construction.
-            df_augmented = _runtime.load_and_validate_augmented_data(
-                file,
-                df_original,
-                config=config,
-                include_lstm_metadata=any(
-                    task[3] == "StackingClassifier" or _runtime.is_lstm_classifier_name(task[3])
-                    for task in evaluation_plan
-                ),
+            df_augmented = (
+                _prepared.synthetic
+                if _prepared is not None
+                else _runtime.load_and_validate_augmented_data(
+                    file,
+                    df_original,
+                    config=config,
+                    include_lstm_metadata=any(
+                        task[3] == "StackingClassifier" or _runtime.is_lstm_classifier_name(task[3])
+                        for task in evaluation_plan
+                    ),
+                )
             )  # Load augmented contents once for current ratio group.
             if df_augmented is None:  # Skip current ratio when augmented loading or validation fails.
                 active_ratio = augmentation_ratio  # Prevent repeated failed reloads within same ratio group.
@@ -787,10 +822,14 @@ def _execute_separate_grid(
         del df_sampled  # Drop final augmented sample reference.
         _runtime.gc.collect()  # Reclaim final ratio memory before comparison generation.
 
-    all_comparison_results = compare_augmented_grid_results(
-        hp_runs,
-        results_original_by_hp,
-        ratio_results_by_hp,
-        compare=lambda original, ratios: _runtime.generate_ratio_comparison_report(original, ratios, config=config),
+    all_comparison_results = (
+        []
+        if "ensemble_members" in grid_progress
+        else compare_augmented_grid_results(
+            hp_runs,
+            results_original_by_hp,
+            ratio_results_by_hp,
+            compare=lambda original, ratios: _runtime.generate_ratio_comparison_report(original, ratios, config=config),
+        )
     )
     return all_grid_results, all_comparison_results

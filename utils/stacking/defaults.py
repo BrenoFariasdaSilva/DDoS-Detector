@@ -467,6 +467,7 @@ def get_default_config(
             "n_jobs": 1,
             # Use one thread for feature extraction by default without changing classifier training parallelism
             "feature_extraction_n_jobs": 1,
+            "experiment_run_workers": {},  # A missing selection preserves sequential execution.
             "feature_set_workers": {
                 'full': 0,
                 'ga': 0,

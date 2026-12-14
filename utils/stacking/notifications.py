@@ -4,6 +4,7 @@ Runtime collaborators are passed by the entry point to retain its policies and t
 """
 
 from utils.oom_artifact import record_validated_recovery
+from utils.stacking.run_selection import describe_runs
 
 
 def build_telegram_combination_header(
@@ -210,7 +211,7 @@ def build_telegram_pipeline_summary(
     test_data_augmentation = execution_cfg.get("test_data_augmentation", True)
     augmentation_ratios = stacking_cfg.get("augmentation_ratios", [0.25, 0.50, 0.75, 1.00])
     # Resolve repeated runs for the consolidated startup notification
-    experiment_runs = validate_experiment_runs(stacking_cfg.get("experiment_runs", 1))
+    validate_experiment_runs(stacking_cfg.get("experiment_runs", 1))
     # Resolve persistent process configuration for startup notification
     feature_set_workers = validate_feature_set_workers(config.get("evaluation", {}).get("feature_set_workers", None))
     # Read compiled skip rules for startup notification.
@@ -239,7 +240,7 @@ def build_telegram_pipeline_summary(
         f"Dataset name: {dataset_name}" if dataset_name else None,
         f"Execution ID: {execution_id}",  # Report copyable top-level execution identity.
         f"Execution mode: {resolved_mode}",  # Report the authoritative classification mode once
-        f"Experiment runs: {experiment_runs}",  # Report repeated-run count in the first Telegram summary
+        f"Experiment runs: {describe_runs(config)}",
         # Report requested complete cached reruns.
         f"Rerun cached experiments: {rerun_cached_experiment_count if rerun_cached_experiment_count else 'OFF'}",
         # Report all pipeline method toggles

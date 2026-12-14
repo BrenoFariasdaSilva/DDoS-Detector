@@ -5,6 +5,7 @@ Keep the original argument defaults, precedence and validation order.
 
 from utils.oom_policy import add_oom_recovery_arguments, apply_oom_cli_overrides
 from utils.stacking.augmentation_selection import NESTED_SELECTION
+from utils.stacking.run_selection import register_workers
 
 
 def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_cached_experiments):
@@ -325,6 +326,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         default=None,  # Keep unlimited cached runs when absent.
         help="Maximum total logical cached result runs allowed in cached rerun mode",  # Explain scope.
     )  # Register cached-run maximum CLI argument.
+    register_workers(parser)
     parser.add_argument(
         '--experiment-runs',
         dest='experiment_runs',
@@ -410,6 +412,16 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
     )  # Enable optional Python allocation reports
 
 
+def resolve_cli_execution_mode(config, cli_args):
+    """Apply the existing mode precedence consistently during preflight and execution."""
+    if getattr(cli_args, "both", False):
+        return "both"
+    combined = getattr(cli_args, "combined_files_flag", None)
+    if combined is None:
+        combined = config.get("stacking", {}).get("combined_files_evaluation", True)
+    return "combined_files" if combined else "separate_files"
+
+
 def apply_execution_overrides(config, cli_args):
     """Apply execution, dataset, method and retention overrides."""
     if getattr(cli_args, "cache_recovery_only", None) is not None:
@@ -435,18 +447,7 @@ def apply_execution_overrides(config, cli_args):
         config["execution"]["test_data_augmentation"] = cli_args.test_augmentation
     if getattr(cli_args, "augmentation_selection", None) is not None:
         config.setdefault("stacking", {})["augmentation_selection"] = cli_args.augmentation_selection
-    if hasattr(cli_args, "both") and cli_args.both:  # Both mode flag takes precedence
-        config["execution"]["execution_mode"] = "both"
-    else:
-        # Read combined_files_evaluation from stacking config (config.yaml), defaulting to True
-        cfg_combined_files = config.get("stacking", {}).get("combined_files_evaluation", True)
-        # CLI explicitly set (--combined-files or --separate-files)
-        if hasattr(cli_args, "combined_files_flag") and cli_args.combined_files_flag is not None:
-            effective_combined_files = cli_args.combined_files_flag  # CLI overrides config.yaml
-        else:
-            effective_combined_files = cfg_combined_files  # Fall back to config.yaml value
-        # Map boolean flag to execution_mode string
-        config["execution"]["execution_mode"] = "combined_files" if effective_combined_files else "separate_files"
+    config["execution"]["execution_mode"] = resolve_cli_execution_mode(config, cli_args)
 
     if hasattr(cli_args, "top_n_features") and cli_args.top_n_features is not None:  # CLI override for top-N features
         if not isinstance(cli_args.top_n_features, int) or cli_args.top_n_features <= 0:  # Validate positive integer
