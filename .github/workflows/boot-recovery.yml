@@ -120,6 +120,7 @@ jobs:
           tests/test_stacking_artifact_inputs.py
           tests/test_run_selection.py tests/test_run_scheduler.py tests/test_run_dispatch.py
           tests/test_run_budget.py tests/test_run_demand.py
+          tests/test_run_process_titles.py tests/test_stacking_run_sinks.py
       - name: Run isolated management diagnostic
         run: python -W error -m utils.boot_recovery test
       - name: Verify generated user unit syntax without installing it
