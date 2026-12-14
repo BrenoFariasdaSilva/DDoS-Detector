@@ -309,3 +309,35 @@ def test_ensemble_projection_keeps_recovered_members_and_scoped_parameters():
     assert list(tasks[-1]["ensemble_parameters"]) == ["KNN"]
     assert tasks[-1]["ensemble_parameters"]["KNN"]["n_neighbors"] == 7
     assert result.candidates[0].details["model_workspace_bytes"]["meta_probabilities"] == 80 * 2 * 8 * 2
+
+
+def test_fit_grant_excludes_materialized_arrays_without_crediting_them_again(tmp_path):
+    """A selected-feature spill has already reduced free space at the handoff."""
+    from utils.stacking.run_budget import RunTask, decide, observed_scratch
+    from utils.stacking.run_demand import estimate_fit
+    from utils.stacking.run_resources import Reservations
+
+    demand = estimate_fit(
+        {
+            "classifier_name": "KNN",
+            "feature_set": "PCA Components",
+            "expected_n_features": 4,
+            "augmentation_ratio": 0.5,
+        },
+        rows=2000,
+        width=12,
+        classes=2,
+        synthetic_rows=1000,
+        disk_backed=True,
+        config={"stacking": {"memory_management": {"spill_min_array_nbytes": 0}}},
+    )
+    assert demand.details["spill_disk_bytes"] > 0
+    grant = Reservations.phase(demand)
+    assert grant.scratch_bytes == demand.details["output_bytes"] < demand.fit_scratch_bytes
+    task = RunTask(2, None, grant.private_bytes, grant.scratch_bytes, details=grant.details)
+    path = tmp_path / "run-2"
+    path.mkdir()
+    (path / "split.joblib").write_bytes(bytes(8192))
+    assert observed_scratch(tmp_path, task) == 0
+    capacity = run_scheduler.RunBudget(grant.private_bytes, 0, 1, output_bytes=grant.scratch_bytes)
+    assert decide(task, budget=capacity)["allowed"]

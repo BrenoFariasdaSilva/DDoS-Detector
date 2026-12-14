@@ -137,9 +137,17 @@ class Reservations:
         return replace(
             demand,
             private_bytes=demand.fit_bytes,
-            scratch_bytes=demand.fit_scratch_bytes,
+            # The selected arrays, split and active ratio are already reflected in
+            # free space at this boundary. They cannot fund future model files.
+            scratch_bytes=demand.details["future_fit_disk_bytes"],
             resident_bytes=demand.details["fit_resident_bytes"],
-            details={**demand.details, "phase": "fit", "peak_phase": demand.details["fit_peak_phase"]},
+            details={
+                **demand.details,
+                "phase": "fit",
+                "peak_phase": demand.details["fit_peak_phase"],
+                "split_disk_bytes": 0,
+                "ratio_disk_bytes": 0,
+            },
         )
 
     def build(self, run, work):
