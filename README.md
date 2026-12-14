@@ -710,6 +710,15 @@ evaluators. Mixed or missing labels keep their original representation. Row posi
 are retained across groups when a sequence consumer needs them. The selection, order
 and fitted transformations always belong to the individual run.
 
+LSTM fitting and HPO use the original partition rows plus ordered source positions,
+valid window starts and final-timestep labels. Only each requested batch expands across
+timesteps. Group sorting and validation still need memory proportional to row count.
+The estimator reserves both partitions, grouping, mixed-label scanning, recurrent state
+and transfer buffers. The ordinary array-returning utility writes large numeric outputs
+to temporary storage in chunks, including shuffled-history ablations. Its small and
+object-dtype outputs stay in memory. Indexed training views borrow their inputs and
+cannot be detached into background explainability jobs.
+
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
 
 ### Interpreting Stacking memory
