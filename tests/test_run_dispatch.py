@@ -284,7 +284,7 @@ def test_ensemble_projection_keeps_recovered_members_and_scoped_parameters():
         execution_mode="combined_files",
         expected_n_features=3,
     )
-    tasks = [dict(common, classifier_name=name) for name in ("KNN", "StackingClassifier")]
+    tasks: list[dict] = [dict(common, classifier_name=name) for name in ("KNN", "StackingClassifier")]
     summary = dict(
         dataset="fixture",
         run=2,
