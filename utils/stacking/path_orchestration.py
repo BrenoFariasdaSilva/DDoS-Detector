@@ -4,6 +4,7 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from utils.stacking.runtime_recovery import log_pipeline_failure
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 
 
@@ -194,7 +195,7 @@ def process_files_in_path(input_path, dataset_name, config, *, _runtime):
                 files_to_process, local_dataset_name, config=config
             )  # Run separate files evaluation pipeline only
     except Exception as e:
-        print(str(e))
+        log_pipeline_failure(e)
         _runtime.report_stacking_execution_failure(
             "Path processing failure",
             e,
@@ -229,7 +230,7 @@ def process_dataset_paths(dataset_name, paths, config, *, _runtime):
         for input_path in paths:  # For each path in the dataset's paths list
             _runtime.process_files_in_path(input_path, dataset_name, config=config)  # Process all files in  this path
     except Exception as e:
-        print(str(e))
+        log_pipeline_failure(e)
         _runtime.report_stacking_execution_failure(
             "Dataset path processing failure", e, {"dataset": dataset_name}
         )  # Notify before re-raising dataset processing failure

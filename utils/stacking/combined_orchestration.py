@@ -9,6 +9,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from typing import Any
 
+from utils.stacking.runtime_recovery import log_pipeline_failure
 from utils.stacking.run_artifacts import combined_inputs
 from utils.stacking.run_selection import apply_selection, selected_run_ids
 from utils.stacking.pending_sort import resolve_policy
@@ -757,7 +758,7 @@ def process_combined_files_evaluation(
         except Exception:  # If cache removal fails for any reason
             pass  # Proceed without failing the run since the CSV output is already written
     except Exception as e:
-        print(str(e))
+        log_pipeline_failure(e)
         _runtime.report_stacking_execution_failure(
             "Combined files evaluation failure", e, {"dataset": dataset_name, "execution_mode": "combined_files"}
         )  # Notify before re-raising combined-files evaluation failure
@@ -1382,7 +1383,7 @@ def execute_both_mode_pipeline(
             f"{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}{'='*100}{_runtime.Style.RESET_ALL}\n"
         )  # Print final separator
     except Exception as e:
-        print(str(e))
+        log_pipeline_failure(e)
         _runtime.report_stacking_execution_failure(
             "Both-mode pipeline failure", e, {"dataset": local_dataset_name, "execution_mode": "both"}
         )  # Notify before re-raising both-mode pipeline failure
@@ -1477,7 +1478,7 @@ def execute_combined_files_mode_pipeline(
         del combined_files_df  # Release the empty combined dataframe placeholder after evaluation
         _runtime.gc.collect()  # Force garbage collection to reclaim memory from combined files evaluation
     except Exception as e:
-        print(str(e))
+        log_pipeline_failure(e)
         _runtime.report_stacking_execution_failure(
             "Combined files mode pipeline failure",
             e,
