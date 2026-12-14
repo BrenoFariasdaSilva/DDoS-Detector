@@ -699,6 +699,61 @@ run and inspect the watcher and cgroup events before relying on overlap.
 
 Large compatible sequential augmented Random Forest fits can store completed trees in a self-contained ZIP64 artifact while retaining the existing `.joblib` filename. These artifacts are intentionally not direct `joblib.load` files; production consumers must use `utils.stacking.disk_forest.load_classifier_bundle`, which also remains compatible with legacy joblib bundles. Set `stacking.memory_management.disk_forest_min_train_nbytes` to a negative value to disable this storage mode.
 
+### Interpreting Stacking memory
+
+Progress and its Telegram ETA use one sample from the fitting process per emitted row.
+`Worker RAM` retains its legacy RSS meaning. `Process RSS` shows it in greater detail.
+Worker CPU uses one logical CPU as 100% and can exceed 100%. System CPU covers the host.
+`System RAM`, host used and classifier training RAM percentages use host pressure.
+Host used means total minus available. The OS may count cached pages as available while
+the same pages remain resident in a process. Machine fields use bytes and displays use
+GiB (1,073,741,824 bytes). Measurements are sequential, timestamped in UTC and can
+change between reads. Progress marks a snapshot older than 30 seconds as stale.
+
+| Reading | Interpretation |
+| --- | --- |
+| RSS | All resident mappings, including clean files, repeated views and pages shared with other processes. Summing RSS can count the same page repeatedly. |
+| PSS and File PSS | Resident mappings apportioned among users of each page, including processes outside this execution. File PSS counts the file portion. Proportional anonymous and shared-memory fields are separate. |
+| USS | Linux private clean plus private dirty. A clean read-only file mapped by one process can be privately accounted. A second reader can change the split. Private/shared accounting does not follow the mapping flags alone. macOS uses psutil USS when supported. |
+| Anonymous | Linux rollup `Anonymous`. A private copy-on-write fault can increase this value. It cannot establish live allocations attributable to one estimator. |
+| Linux detail | `smaps_rollup` supplies anonymous/file/shmem PSS, clean/dirty private/shared pages, swap and huge-page counters. Approximate `status` fields such as `RssFile` stay separate. Never add overlapping fields. `rss_source` identifies a fallback to `status`. Unsupported or inaccessible metrics remain null or unavailable. |
+| Pressure | Visible cgroup v2 levels can include other work and charged file cache. Compare current usage to each high/max limit. Dirty or writeback pages, shmem and historical peaks must not be added to current usage. No extra capacity is assumed from cache, swap or RSS minus SHR. |
+
+For example, an operator reported 68.154 GiB RSS, 68.148 PSS and 68.146 USS alongside
+25.260 GiB anonymous and 42.888 GiB File PSS. These are rounded process observations.
+The subsequent 131,226,100 KiB total and 100,616,400 KiB available imply 83.441 GiB
+host-only headroom at a 90% threshold, before checking cgroups and outstanding commitments.
+Neither sample determines the next fit's peak or whether another evaluator fits.
+
+At preparation and fit decisions, inspect these `resources` fields in `[RUN]` JSON.
+
+- `memory.processes` lists the coordinator and owned run evaluators. Inline execution lists
+  its host process once for the current run. `memory.aggregate` deduplicates leaders by TGID
+  and creation time. It excludes other descendants. An incomplete PSS sum is unavailable.
+- `evidence` describes the headroom probe. Compare `available_memory_bytes` with
+  `required_memory_bytes`, including modeled private commitments still unconsumed and
+  a shared resident allowance. Linux's legacy `observed_private_bytes` probe takes the
+  smaller of proportional anonymous and private dirty bytes. That is a bound, without
+  establishing their exact intersection or the ownership of every allocation.
+  `credited_private_bytes` records the amount actually applied. Progress samples never grant capacity.
+- With the watcher enabled, `memory_samples.jsonl` retains target and legacy child fields.
+  `target_memory` details the target. When tree capture is on, `tree_memory` also includes
+  auxiliary descendants of unknown role. Child detail lives in `process_tree.jsonl`.
+  Never add those totals to the scheduler aggregate or to cgroup charges.
+
+For a read-only Linux check, choose a current process from a trusted phase record.
+Use its exact `tgid` and `started` values, keeping all digits. `ID` may also be a thread of
+that same process. Supply the configured pressure threshold (default 90).
+
+```bash
+python -B -m utils.stacking.memory_telemetry "$ID" --tgid "$TGID" --started "$STARTED" --threshold-percent 90
+```
+
+The command resolves the leader, checks the caller's UID and the expected creation time,
+then reports process and cgroup measurements and `free -h` when available. Add `--json`
+for exact fields. Recheck the phase record if the process exits or its identity changes.
+Use [Linux procfs documentation](https://docs.kernel.org/filesystems/proc.html) for kernel accounting details.
+
 ### Automatic recovery after Linux reboot
 
 On supported Linux hosts, **effective OOM restart automatically requests boot recovery**. A normal
