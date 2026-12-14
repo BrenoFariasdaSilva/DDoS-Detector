@@ -673,6 +673,10 @@ def _execute_separate_grid(
     for feature_mode_name, hyperparameters_enabled, augmentation_ratio in dict.fromkeys(
         (item[0], item[1], item[2]) for item in evaluation_plan
     ):  # Execute canonical feature, hyperparameter, and ratio groups.
+        if "ensemble_members" in grid_progress:
+            from utils.stacking.run_scheduler import request_phase
+
+            request_phase((feature_mode_name, hyperparameters_enabled, augmentation_ratio))
         _, base_models, hp_params_map = next(
             run for run in hp_runs if run[0] == hyperparameters_enabled
         )  # Resolve models belonging to current canonical slice.

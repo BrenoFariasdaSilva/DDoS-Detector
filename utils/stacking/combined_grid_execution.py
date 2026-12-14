@@ -61,6 +61,10 @@ def execute_combined_grid(
         for feature_mode_name, hyperparameters_enabled, augmentation_ratio in dict.fromkeys(
             (item[0], item[1], item[2]) for item in evaluation_plan
         ):  # Execute feature, hyperparameter, and ratio groups in canonical plan order.
+            if "ensemble_members" in grid_progress:
+                from utils.stacking.run_scheduler import request_phase
+
+                request_phase((feature_mode_name, hyperparameters_enabled, augmentation_ratio))
             if _data_session is not None:
                 _data_session.assert_original_sources()
                 _data_session.assert_synthetic_sources(augmentation_file_paths)

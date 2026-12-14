@@ -6,7 +6,6 @@ import ctypes
 import json
 import multiprocessing as mp
 import os
-import shutil
 import signal
 import sys
 import threading
@@ -16,38 +15,48 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from multiprocessing.connection import Connection, wait
 from multiprocessing.process import BaseProcess
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psutil
 from threadpoolctl import threadpool_limits
 
-from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom, read_cgroup_paths
+from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom
 from utils.oom_supervisor import is_memory_exhaustion
+from utils.stacking.run_budget import (
+    RunBudget as RunBudget,
+    RunTask as RunTask,
+    Reservation,
+    accelerator_available,
+    decide as decide,
+    observed_private,
+    observed_scratch,
+    probe as probe,
+    refusal,
+)
+
+if TYPE_CHECKING:
+    from utils.stacking.run_demand import FitDemand
+
+Request = tuple[tuple, int | None, int | None, str | None]
+Grant = Callable[[Request], bool]
+_GRANT: ContextVar[Grant | None] = ContextVar('run_grant', default=None)
 
 
-@dataclass(frozen=True)
-class RunTask:
-    """One run's descriptors and incremental peak estimates, excluding shared mappings."""
-
-    run_id: int
-    payload: Any
-    private_bytes: int
-    scratch_bytes: int = 0
-    exclusive: str = ''
+class _Deferred(BaseException):
+    """Bypass classifier Exception handlers so evaluation unwinds and releases its locks."""
 
 
-@dataclass(frozen=True)
-class RunBudget:
-    """Available resources after existing processes, staging, and safety reserves."""
-
-    memory_bytes: int
-    scratch_bytes: int
-    cpus: int
-    max_workers: int | None = None
+def request_phase(
+    key: tuple, *, train_rows: int | None = None, test_rows: int | None = None, dtype: Any = None
+) -> None:
+    """Request a synchronous grant before allocating resources for a group or fit."""
+    grant = _GRANT.get()
+    if grant is not None and not grant((key, train_rows, test_rows, None if dtype is None else str(dtype))):
+        raise _Deferred
 
 
 EventSink = Callable[[dict], None]
@@ -98,30 +107,8 @@ def _check_payload(value: Any) -> None:
             _check_payload(item)
 
 
-def _budget(config: dict, scratch_dir: str | Path) -> RunBudget:
-    """Respect the watcher's pressure boundary and all visible cgroup v2 ancestors."""
-    threshold = config.get('memory_watcher', {}).get('system_memory_threshold_percent')
-    fraction = min(1.0, max(0.0, float(90 if threshold is None else threshold) / 100))
-    memory = psutil.virtual_memory()
-    available = memory.available - int(memory.total * (1 - fraction))
-    cpus = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else (os.cpu_count() or 1)
-    root = Path('/sys/fs/cgroup')
-    groups = {root} if sys.platform == 'linux' else set()
-    for path in read_cgroup_paths():
-        if '..' not in path.parts and path.is_relative_to(root):
-            groups.update(p for p in (path, *path.parents) if p.is_relative_to(root))
-    for group in groups:
-        for name in ('memory.max', 'memory.high'):
-            limit = group / name
-            if limit.is_file() and (value := limit.read_text().strip()) != 'max':
-                used = int((group / 'memory.current').read_text())
-                available = min(available, int(int(value) * fraction) - used)
-        cpu = group / 'cpu.max'
-        if cpu.is_file():
-            quota, period = cpu.read_text().split()
-            if quota != 'max':
-                cpus = min(cpus, max(1, int(quota) // int(period)))
-    return RunBudget(max(0, available), int(shutil.disk_usage(scratch_dir).free * 0.9), cpus)
+def _budget(config: dict, scratch_dir: str | Path, output_dir: str | Path | None = None) -> RunBudget:
+    return probe(config, scratch_dir, output_dir)
 
 
 def _lane_cpus(config: dict, cpus: int) -> int:
@@ -149,6 +136,8 @@ def _lane_cpus(config: dict, cpus: int) -> int:
 def _interpreter_bytes() -> int:
     """Budget a fresh scientific runtime without multiplying shared library RSS."""
     process = psutil.Process()
+    if sys.platform == 'linux' and (anonymous := observed_private(process.pid)):
+        return anonymous
     try:
         private = process.memory_full_info().uss
         # Darwin samples showed 400 MiB child footprints versus 275 MiB
@@ -179,24 +168,40 @@ def _watch_parent(parent: int) -> None:
         raise RuntimeError('run coordinator exited during startup')
 
 
-def _evaluate(task: RunTask, evaluate: Callable[[RunTask], None], report: Callable[[str, str], None]) -> None:
+def _evaluate(
+    task: RunTask, evaluate: Callable[[RunTask], None], report: Callable[[str, str], None], grant: Grant
+) -> None:
     token = _EVALUATION_EVENT.set(report)
+    grant_token = _GRANT.set(grant)
     try:
         report('active', '')
         evaluate(task)
     finally:
+        _GRANT.reset(grant_token)
         _EVALUATION_EVENT.reset(token)
 
 
 def _worker(task: RunTask, evaluate: Callable[[RunTask], None], channel: Connection, parent: int) -> None:
     """Execute one admitted run and send compact events without a queue feeder."""
+
+    def grant(request: Request) -> bool:
+        channel.send(('grant', (request, None)))
+        answer = channel.recv()
+        if isinstance(answer, str):
+            # Query in the actual evaluator, never create a coordinator CUDA context.
+            channel.send(('grant', (request, accelerator_available(answer))))
+            answer = channel.recv()
+        return answer is True
+
     with channel:
         try:
             _watch_parent(parent)
             # Estimator and extraction jobs retain their own explicit settings.
             with threadpool_limits(limits=1):
-                _evaluate(task, evaluate, lambda state, identity: channel.send((state, identity)))
+                _evaluate(task, evaluate, lambda state, identity: channel.send((state, identity)), grant)
             channel.send(('returned', ''))
+        except _Deferred:
+            channel.send(('deferred', ''))
         except BaseException as exc:
             channel.send(('oom' if is_memory_exhaustion(exc) else 'error', f'{type(exc).__name__}: {exc}'[:512]))
             raise SystemExit(1) from exc
@@ -208,6 +213,10 @@ class _Lane:
     process: BaseProcess
     reader: Connection
     started: float
+    current: RunTask
+    deferred: bool = False
+    probing: bool = False
+    baseline: int | None = None
     returned: bool = False
     failure: str = ''
     oom: bool = False
@@ -264,28 +273,40 @@ def _shutdown(lanes: Iterable[_Lane]) -> None:
                 child.kill()
 
 
-def _read(lane: _Lane, notify: Callable[..., None]) -> None:
+def _read(lane: _Lane, notify: Callable[..., None], grant: Callable[[_Lane, Request, int | None], bool | str]) -> None:
     while not lane.reader.closed and lane.reader.poll():
         try:
             state, detail = lane.reader.recv()
         except EOFError:
             lane.reader.close()
             return
-        if state == 'returned':
+        if state == 'grant':
+            lane.reader.send(grant(lane, *detail))
+        elif state == 'deferred':
+            lane.deferred = True
+        elif state == 'returned':
             lane.returned = True
         elif state in ('error', 'oom'):
             lane.failure = detail
             lane.oom = state == 'oom'
         else:
+            if state == 'active' and lane.process.pid is not None:
+                lane.baseline = observed_private(lane.process.pid)
             extra = {'identity': detail} if state == 'committed' else {}
             notify(lane.task.run_id, state, pid=lane.process.pid, **extra)
 
 
-def _reap(active: dict[int, _Lane], baseline: dict, notify: Callable[..., None]) -> None:
+def _reap(
+    active: dict[int, _Lane],
+    baseline: dict,
+    notify: Callable[..., None],
+    grant: Callable[[_Lane, Request, int | None], bool | str],
+    retry: dict[int, RunTask],
+) -> None:
     """Drain until one lane exits. A clean exit alone cannot attest completion."""
     for run_id, lane in list(active.items()):
         process = lane.process
-        _read(lane, notify)
+        _read(lane, notify, grant)
         if not wait([process.sentinel], timeout=2 if lane.failure else 0):
             if lane.failure:
                 error = MemoryError if lane.oom else RuntimeError
@@ -298,11 +319,15 @@ def _reap(active: dict[int, _Lane], baseline: dict, notify: Callable[..., None])
         process.join(timeout=2)
         if process.exitcode is None:
             raise RuntimeError(f'Run {run_id} failed to terminate')
-        _read(lane, notify)
+        _read(lane, notify, grant)
         code = process.exitcode
         lane.reader.close()
         process.close()
         del active[run_id]
+        if code == 0 and lane.deferred:
+            retry[run_id] = lane.task
+            notify(run_id, 'deferred', pid=pid)
+            continue
         if code != 0 or not lane.returned:
             reason = lane.failure or f'worker exited without success (exit code {code})'
             notify(run_id, 'failed', pid=pid, reason=reason)
@@ -313,13 +338,15 @@ def _reap(active: dict[int, _Lane], baseline: dict, notify: Callable[..., None])
 
 def _spawn(task: RunTask, evaluate: Callable[[RunTask], None]) -> _Lane:
     context = mp.get_context('spawn')
-    reader, sender = context.Pipe(duplex=False)
+    reader, sender = context.Pipe(duplex=True)
     process = context.Process(
-        target=_worker, name=f'Stacking-Run-{task.run_id}', args=(task, evaluate, sender, os.getpid())
+        target=_worker,
+        name=f'Stacking-Run-{task.run_id}',
+        args=(replace(task, phases={}), evaluate, sender, os.getpid()),
     )
     try:
         process.start()
-        return _Lane(task, process, reader, time.monotonic())
+        return _Lane(task, process, reader, time.monotonic(), task)
     except BaseException:
         reader.close()
         process.close()
@@ -339,127 +366,270 @@ def execute_runs(
     execution_id: str = '',
     on_event: EventSink | None = None,
     budget: RunBudget | None = None,
+    output_dir: str | Path | None = None,
+    refine: Callable[[RunTask, tuple, int, int, str], FitDemand] | None = None,
 ) -> None:
-    """Admit in numeric order. Refresh waiting work before allocating its lane."""
+    """Admit in numeric order. Refresh queued and suspended work before granting a lane."""
     pending = deque(sorted(tasks, key=lambda task: task.run_id))
     if not pending:
         return
-    if len({task.run_id for task in pending}) != len(pending):
+    requested = len(pending)
+    if len({task.run_id for task in pending}) != requested:
         raise ValueError('duplicate experiment run')
-    if shared_bytes < 0 or any(min(t.private_bytes, t.scratch_bytes) < 0 for t in pending):
-        raise ValueError('negative run reservation')
+    if requested > 1 and sys.platform not in ('linux', 'darwin'):
+        raise RuntimeError('parallel experiment runs require Linux or macOS')
     execution_id = execution_id or uuid.uuid4().hex
 
     def notify(run_id: int, state: str, **details: Any) -> None:
         emit(execution_id, run_id, state, on_event=on_event, **details)
 
-    limits = budget or _budget(config, scratch_dir)
-    if limits.cpus < 1 or (limits.max_workers is not None and limits.max_workers < 1):
-        raise ValueError('run budget must admit at least one CPU and one worker')
-    cpus = _lane_cpus(config, limits.cpus)
-    inline = len(pending) == 1
-    overhead = 0 if inline or budget is not None else _interpreter_bytes()
-    active: dict[int, _Lane] = {}
-    baseline = {} if inline else capture_oom_baseline()
     for task in pending:
-        if not inline:
+        if requested > 1:
             _check_payload(task.payload)
         notify(task.run_id, 'pending')
+    overhead = (budget.interpreter_bytes if budget else _interpreter_bytes()) if requested > 1 else 0
+    active: dict[int, _Lane] = {}
+    retry: dict[int, RunTask] = {}
 
-    def blocked(task: RunTask) -> str:
-        if active:
-            if task.exclusive or any(lane.task.exclusive for lane in active.values()):
-                return task.exclusive or 'exclusive run in progress'
-            if limits.max_workers is not None and len(active) >= limits.max_workers:
-                return 'worker limit'
-            if (len(active) + 1) * cpus > limits.cpus:
-                return 'CPU capacity'
-        current = budget or _budget(config, scratch_dir)
-        private = task.private_bytes + overhead
-        memory = shared_bytes + sum(lane.task.private_bytes + overhead for lane in active.values())
-        disk = sum(lane.task.scratch_bytes for lane in active.values())
-        if private > min(limits.memory_bytes - memory, current.memory_bytes):
-            return 'memory capacity'
-        if task.scratch_bytes > min(limits.scratch_bytes - disk, current.scratch_bytes):
-            return 'scratch capacity'
-        return ''
+    def admission(
+        task: RunTask,
+        *,
+        inline: bool = False,
+        proposed: RunTask | None = None,
+        pid: int | None = None,
+        baseline: int | None = None,
+        accelerator_free: int | None = None,
+    ) -> dict:
+        def sample(current: RunTask, owner: int | None, initial: int | None) -> Reservation:
+            runtime = 0 if inline else overhead
+            if owner is None or budget is not None:
+                return Reservation(current, runtime)
+            usage = observed_private(owner)
+            # Credit runtime up to its own allowance. A larger interpreter,
+            # failed baseline or allocator retention cannot fund future fits.
+            runtime_credit = min(runtime, usage)
+            reusable = current.details.get('live_fit_bytes', 0)
+            if current.details.get('phase') == 'prepare':
+                reusable = 0
+            live = min(reusable, max(0, usage - max(initial, runtime))) if initial else 0
+            return Reservation(current, runtime, runtime_credit + live, observed_scratch(scratch_dir, current), usage)
 
-    def refreshed(task: RunTask) -> RunTask | None:
-        selected = refresh(task)
-        if selected is not None:
-            if selected.run_id != task.run_id or min(selected.private_bytes, selected.scratch_bytes) < 0:
-                raise ValueError('invalid refreshed run identity or reservation')
-            if not inline and selected.payload is not task.payload:
-                _check_payload(selected.payload)
-        return selected
+        def samples() -> list[Reservation]:
+            return [
+                sample(lane.current, lane.process.pid, lane.baseline)
+                for lane in active.values()
+                if lane.task.run_id != task.run_id
+            ] + [sample(task, pid, baseline)]
 
-    if inline:
-        first = pending.popleft()
-        selected = refreshed(first)
+        # Bracket the headroom probe. A disappeared worker, shrinking spill
+        # file or failed observation never retains a stale high credit.
+        before = samples()
+        limits = budget or _budget(config, scratch_dir, output_dir)
+        peers = [
+            replace(
+                a,
+                observed=min(a.observed, b.observed),
+                scratch_used=min(a.scratch_used, b.scratch_used),
+                measured=b.measured,
+            )
+            for a, b in zip(before, samples(), strict=True)
+        ]
+        claim = peers.pop()
+        if proposed is not None:
+            peers.append(Reservation(proposed, overhead))
+        if budget is None and task.accelerator_bytes:
+            limits = replace(limits, accelerator_bytes=accelerator_free)
+        result = decide(
+            task,
+            budget=limits,
+            shared_bytes=shared_bytes,
+            overhead=claim.overhead,
+            cpus=_lane_cpus(config, limits.cpus),
+            observed=claim.observed,
+            scratch_used=claim.scratch_used,
+            measured=claim.measured,
+            active=peers,
+        )
+        result.update(requested_workers=requested, admitted_workers=len(peers) + int(result['allowed']))
+        return result
+
+    def phase(
+        original: RunTask,
+        request: Request,
+        pid: int,
+        *,
+        initial: int | None,
+        inline: bool = False,
+        accelerator_free: int | None = None,
+    ) -> tuple[RunTask, dict]:
+        key, train, test, dtype = request
+        demand = original.phases[key]
+        if refine is not None and train is not None and test is not None and dtype is not None:
+            demand = refine(original, key, train, test, dtype)
+        current = replace(
+            original,
+            private_bytes=demand.private_bytes,
+            scratch_bytes=demand.scratch_bytes,
+            resident_bytes=demand.resident_bytes,
+            accelerator_bytes=demand.accelerator_bytes,
+            details=demand.details,
+        )
+        if inline and budget is None and current.accelerator_bytes:
+            accelerator_free = accelerator_available(current.details.get('device', ''))
+        result = admission(current, inline=inline, pid=pid, baseline=initial, accelerator_free=accelerator_free)
+        state = 'phase_granted' if result['allowed'] else 'phase_denied'
+        notify(
+            original.run_id,
+            state,
+            pid=pid,
+            phase_key=key,
+            train_rows=train,
+            test_rows=test,
+            dtype=dtype,
+            reason=result['reason'],
+            resources=result,
+        )
+        return current, result
+
+    def grant(lane: _Lane, request: Request, available: int | None) -> bool | str:
+        assert lane.process.pid is not None
+        demand = lane.task.phases[request[0]]
+        if budget is None and demand.accelerator_bytes and not lane.probing:
+            lane.probing = True
+            return demand.details.get('device', '')
+        lane.probing = False
+        current, result = phase(lane.task, request, lane.process.pid, initial=lane.baseline, accelerator_free=available)
+        if result['allowed']:
+            lane.current = current
+            return True
+        # Keep the previous allocation until the worker has unwound and exited.
+        return False
+
+    def refreshed(first: RunTask) -> RunTask | None:
+        selected = refresh(first)
         if selected is None:
             notify(first.run_id, 'cached')
-            return
-        if reason := blocked(selected):
-            notify(selected.run_id, 'failed', reason=reason)
-            raise RuntimeError(f'Run {selected.run_id} exceeds available {reason}')
-        notify(selected.run_id, 'reserved', inline=True)
-        try:
-            _evaluate(selected, evaluate, lambda state, key: notify(first.run_id, state, identity=key))
-        except BaseException as exc:
-            notify(selected.run_id, 'cancelled' if isinstance(exc, KeyboardInterrupt) else 'failed', reason=str(exc))
-            raise
-        notify(selected.run_id, 'completed')
-        return
+        elif selected.run_id != first.run_id:
+            raise ValueError('invalid refreshed run identity')
+        elif requested > 1 and selected.payload is not first.payload:
+            _check_payload(selected.payload)
+        return selected
 
-    if sys.platform not in ('linux', 'darwin'):
-        raise RuntimeError('parallel experiment runs require Linux or macOS')
-    with _cancellation() as check:
+    def reserved(task: RunTask, result: dict, inline: bool) -> None:
+        notify(
+            task.run_id,
+            'reserved',
+            inline=inline,
+            resources=result,
+            shared_bytes=shared_bytes,
+            private_bytes=task.private_bytes + result['overhead_bytes'],
+            scratch_bytes=task.scratch_bytes,
+            cpus=result['lane_cpus'],
+            requested_workers=requested,
+            admitted_workers=result['admitted_workers'],
+        )
+
+    def sequential(task: RunTask) -> None:
+        device = (
+            accelerator_available(task.details.get('device', '')) if task.accelerator_bytes and not budget else None
+        )
+        result = admission(task, inline=True, accelerator_free=device)
+        if not result['allowed']:
+            notify(task.run_id, 'failed', reason=result['reason'], resources=result)
+            raise refusal(task.run_id, result)
+        reserved(task, result, True)
+        initial = 0 if budget is not None else observed_private(os.getpid())
+        denied: dict = {}
+
+        def inline_grant(request: Request) -> bool:
+            try:
+                _, decision = phase(task, request, os.getpid(), initial=initial, inline=True)
+            except Exception as error:
+                # A failing probe or estimator is not a recoverable classifier error.
+                raise _Deferred from error
+            if not decision['allowed']:
+                denied.update(decision)
+                return False
+            return True
+
         try:
-            while pending or active:
-                check()
-                _reap(active, baseline, notify)
-                while pending:
-                    first = pending[0]
-                    if active and (reason := blocked(first)):
-                        notify(first.run_id, 'waiting', reason=reason)
-                        break
-                    selected = refreshed(first)
+            _evaluate(task, evaluate, lambda state, key: notify(task.run_id, state, identity=key), inline_grant)
+        except _Deferred as deferred:
+            if deferred.__cause__ is not None:
+                notify(task.run_id, 'failed', reason=type(deferred.__cause__).__name__)
+                raise deferred.__cause__ from None
+            notify(task.run_id, 'failed', reason=denied['reason'])
+            raise refusal(task.run_id, denied) from None
+        except BaseException as exc:
+            notify(task.run_id, 'cancelled' if isinstance(exc, KeyboardInterrupt) else 'failed', reason=str(exc))
+            raise
+        notify(task.run_id, 'completed')
+
+    def parallel(first: RunTask) -> None:
+        baseline = capture_oom_baseline()
+        with _cancellation() as check:
+            try:
+                selected: RunTask | None = first
+                while selected or active:
                     check()
-                    if selected is None:
-                        pending.popleft()
-                        notify(first.run_id, 'cached')
-                        continue
-                    if reason := blocked(selected):
-                        if active:
-                            notify(first.run_id, 'waiting', reason=reason)
+                    while selected is not None:
+                        result = admission(selected)
+                        if not result['allowed']:
+                            pending.appendleft(selected)
+                            notify(selected.run_id, 'waiting', reason=result['reason'], resources=result)
+                            if not active:
+                                retry[selected.run_id] = pending.popleft()
                             break
-                        pending.popleft()
-                        notify(first.run_id, 'failed', reason=reason)
-                        raise RuntimeError(f'Run {first.run_id} exceeds available {reason}')
-                    notify(
-                        first.run_id,
-                        'reserved',
-                        private_bytes=selected.private_bytes + overhead,
-                        shared_bytes=shared_bytes,
-                        scratch_bytes=selected.scratch_bytes,
-                        cpus=cpus,
-                    )
-                    check()
-                    active[first.run_id] = _spawn(selected, evaluate)
-                    pending.popleft()
-                    check()
-                while active:
-                    check()
-                    readers = [lane.reader for lane in active.values() if not lane.reader.closed]
-                    wait([*readers, *(lane.process.sentinel for lane in active.values())], timeout=0.25)
-                    count = len(active)
-                    _reap(active, baseline, notify)
-                    if len(active) < count:
+                        reserved(selected, result, False)
+                        check()
+                        active[selected.run_id] = _spawn(selected, evaluate)
+                        check()
+                        selected = next_candidate()
+                    if not active:
                         break
-                check()
-        finally:
-            _shutdown(active.values())
-            for lane in active.values():
-                notify(lane.task.run_id, 'cancelled')
-            for task in pending:
-                notify(task.run_id, 'cancelled')
+                    count = len(active)
+                    while len(active) == count:
+                        check()
+                        readers = [lane.reader for lane in active.values() if not lane.reader.closed]
+                        wait([*readers, *(lane.process.sentinel for lane in active.values())], timeout=0.25)
+                        _reap(active, baseline, notify, grant, retry)
+                    check()
+                    selected = next_candidate() if active else None
+            finally:
+                _shutdown(active.values())
+                for run_id in active:
+                    notify(run_id, 'cancelled')
+
+    def next_candidate() -> RunTask | None:
+        while pending and not retry:
+            result = admission(pending[0])
+            if not result['allowed']:
+                notify(pending[0].run_id, 'waiting', reason=result['reason'], resources=result)
+                break
+            if selected := refreshed(pending.popleft()):
+                return selected
+        return None
+
+    try:
+        while pending or retry:
+            # A suspended run receives at most one isolated replay. Its cache
+            # refresh omits durable commits. A second denial is terminal.
+            replay = bool(retry)
+            first = retry.pop(min(retry)) if replay else pending.popleft()
+            selected = refreshed(first)
+            if selected is None:
+                continue
+            if not replay and pending:
+                one = admission(selected)
+                pair = admission(pending[0], proposed=selected) if one['allowed'] else one
+                if pair['allowed']:
+                    parallel(selected)
+                    continue
+                notify(pending[0].run_id, 'waiting', reason=pair['reason'], resources=pair)
+                notify(first.run_id, 'fallback', reason=pair['reason'], inline=True)
+            elif replay:
+                notify(first.run_id, 'fallback', reason='phase retry in isolation', inline=True)
+            sequential(selected)
+    finally:
+        for task in (*retry.values(), *pending):
+            notify(task.run_id, 'cancelled')

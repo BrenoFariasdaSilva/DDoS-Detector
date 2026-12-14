@@ -28,8 +28,10 @@ from utils.stacking.cache_identity import (
 )
 from utils.stacking.dataset_hpo import deferred_scoped_candidates
 from utils.stacking.grid_planning import select_configured_grid
+from utils.stacking import run_forecast
 from utils.stacking.planning import models_for_feature
 from utils.stacking.runtime_planning import add_explicit_metadata
+from utils.stacking.run_artifacts import preparing_inputs, read_artifact
 from utils.stacking.synthetic_inputs import find_data_augmentation_file
 
 FIELDS = (
@@ -201,7 +203,7 @@ def _population(reference, rows, mode, runtime):
         names = runtime.feature_columns_without_lstm_metadata(
             [
                 column
-                for column in runtime.pd.read_csv(reference, nrows=0).columns
+                for column in read_artifact(runtime.pd.read_csv, reference, nrows=0).columns
                 if column not in ("attack_type", "Label", "label")
             ]
         )
@@ -472,7 +474,18 @@ def _run(reference, mode, config, runtime, population_rows, cache, paths):
     assert summary["eligible"] == sum(
         summary[field] for field in ("planned_recovered", "pending", "unresolved", "incompatible_tasks")
     )
-    return summary, details
+    projection = run_forecast.forecast(
+        summary,
+        details,
+        tasks,
+        {enabled: models for enabled, models, _ in hp_runs},
+        names,
+        count,
+        attacks,
+        config,
+        runtime,
+    )
+    return summary, details, projection
 
 
 def run(config, runtime, *, emit=True):
@@ -482,7 +495,7 @@ def run(config, runtime, *, emit=True):
     config["execution"]["verbose"] = False
     run_selection.apply_selection(config)
     targets = run_selection.experiment_run_ids(config)
-    reports, details = [], []
+    reports, details, resources = [], [], []
     with redirect_stdout(io.StringIO()):
         for reference, mode in _references(config, runtime):
             paths = _source_paths(reference, mode, config, _quiet_runtime(runtime))
@@ -501,12 +514,19 @@ def run(config, runtime, *, emit=True):
                 cache = canonical_cache.reconcile(reference, current, runtime)
                 population_rows.extend(cache.values())
                 snapshots.append((current, cache))
-            for current, cache in snapshots:
-                summary, records = _run(reference, mode, current, runtime, population_rows, cache, paths)
-                reports.append(summary)
-                details.extend(records)
+            forecasts = []
+            with preparing_inputs():
+                for current, cache in snapshots:
+                    summary, records, projection = _run(
+                        reference, mode, current, runtime, population_rows, cache, paths
+                    )
+                    reports.append(summary)
+                    details.extend(records)
+                    forecasts.append(projection)
+            resources.extend(run_forecast.project(forecasts, reference, config, runtime))
     result = {
         "runs": reports,
+        "resources": run_forecast.report(targets, resources),
         "totals": {field: sum(report[field] for report in reports) for field in FIELDS},
         "details": details,
     }
@@ -530,16 +550,39 @@ def render(result, format_name="summary"):
             "status",
             "reason",
             "source",
+            "resource_schema",
+            "dataset",
+            "selected_ids",
+            "eligible",
+            "planned_recovered",
+            "pending",
+            "resource_status",
+            "expected_plan",
+            "minimum_modeled_memory_bytes",
+            "limiting_reason",
+            "example_phase_bytes",
         )
         writer = csv.DictWriter(sys.stdout, fieldnames=fields)
         writer.writeheader()
-        writer.writerows(result["details"])
+        writer.writerows(run_forecast.csv_rows(result))
     else:
         for report in result["runs"]:
             print(
                 f"[CACHE RECOVERY] Run {report['run']} | Seed {report['seed']} | {report['mode']} | {report['dataset']}"
             )
             print("  " + " | ".join(f"{name}={report[name]}" for name in FIELDS))
+        print("[RESOURCES] " + result["resources"]["assumptions"])
+        for entry in result["resources"]["runs"]:
+            print(
+                f"  Run {entry['run']} | {entry['status']} | {entry['plan']} | "
+                f"minimum_modeled_memory_bytes={entry['minimum_modeled_memory_bytes']} | {entry.get('reason', '')}"
+            )
+            for sample in entry["representatives"]:
+                details = sample["details"]
+                print(
+                    f"    {details['feature_set']} / {details['classifier']} / {details['peak_phase']} "
+                    f"| {sample['required_memory_bytes'] / 2**30:.2f} GiB | {sample['reason'] or 'preliminary'}"
+                )
         print("[CACHE TOTAL] " + " | ".join(f"{name}={result['totals'][name]}" for name in FIELDS))
 
 

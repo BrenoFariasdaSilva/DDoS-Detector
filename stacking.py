@@ -11796,7 +11796,7 @@ def main(config=None):
         finalize_memory_watcher(
             config=config, phase="abnormal_completion", event_outcome=str(e)
         )  # Publish abnormal watcher terminal phase
-        print(str(e))
+        runtime_recovery.log_pipeline_failure(e)
         report_stacking_execution_failure(
             "Main pipeline failure",
             e,
@@ -11887,7 +11887,7 @@ if __name__ == "__main__":
         ):  # Preserve expected successful CLI exits without error notification
             raise  # Re-raise normal SystemExit success
         try:  # Try to log and notify about the fatal error
-            print(f"Fatal error: {e}")  # Print the exception message to terminal for visibility
+            runtime_recovery.log_pipeline_failure(e, fatal=True)
             report_stacking_execution_failure(
                 "Module entry-point failure",
                 e,

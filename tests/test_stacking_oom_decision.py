@@ -265,3 +265,26 @@ def test_feature_oom_cannot_add_a_global_exclusion_for_selected_siblings():
     assert "cannot scope" in result["restart_reason"]
     runtime.transform_argv_with_skip_rule.assert_not_called()
     runtime.schedule_detached_restart.assert_not_called()
+
+
+def test_admission_diagnosis_at_fatal_boundary(capsys):
+    """Preserve the original failure, stack frames and unrelated error output."""
+    from utils.stacking.run_budget import AdmissionError
+    from utils.stacking.runtime_recovery import log_pipeline_failure
+
+    failure = AdmissionError('insufficient snapshot storage')
+    with pytest.raises(AdmissionError) as outcome:
+        try:
+            raise failure
+        except AdmissionError as error:
+            for _ in range(5):
+                log_pipeline_failure(error)
+            log_pipeline_failure(error, fatal=True)
+            raise
+    assert outcome.value is failure
+    log_pipeline_failure(ValueError('independent error'))
+    output = capsys.readouterr().out
+    assert output.count('insufficient snapshot storage') == 1
+    assert 'Traceback (most recent call last)' in output and 'raise failure' in output
+    assert 'Fatal error: insufficient snapshot storage' in output
+    assert 'independent error' in output

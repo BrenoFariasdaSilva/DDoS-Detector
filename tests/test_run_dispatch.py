@@ -218,3 +218,126 @@ def test_hpo_reuse_and_recovery(inputs, capfd):
         assert set(frame.hyperparameters_enabled) == {False, True}
     with patch.object(run_dispatch, "execute_runs", side_effect=AssertionError("repeat fit")):
         _execute(cfg, source, True)
+
+
+def test_sparse_inline_and_late_refusal(inputs, monkeypatch, capfd):
+    """Preserve only durable work across a rejected fit and retry in numeric sparse order."""
+    from dataclasses import replace
+    from utils.stacking.run_budget import AdmissionError
+    from utils.stacking.run_resources import Reservations
+
+    cfg, source, _ = inputs
+    cfg["stacking"]["augmentation_ratios"] = [0.25]
+    monkeypatch.setattr(run_scheduler, "_interpreter_bytes", lambda: 3 * 2**30)
+    estimate = Reservations.estimate
+
+    def refuse_second(self, key, *measurements):
+        demand = estimate(self, key, *measurements)
+        if measurements and key[2] == 0.25:
+            return replace(demand, fit_bytes=4 * 2**30)
+        return demand
+
+    with patch.object(Reservations, "estimate", refuse_second), pytest.raises(AdmissionError, match="memory"):
+        _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert [event["run_id"] for event in events if event["state"] == "committed"] == [2]
+    assert not any(event["state"] in ("completed", "finalized") for event in events)
+    assert events[-1]["state"] == "cleanup"
+    assert not list(source.parent.rglob("FeatureSource_*"))
+    _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert [(e["run_id"], e["inline"]) for e in events if e["state"] == "reserved"] == [(2, True), (6, True)]
+    assert [e["run_id"] for e in events if e["state"] == "fit"] == [2, 6, 6]
+    assert [e["run_id"] for e in events if e["state"] == "finalized"] == [2, 6]
+    fits = [e["resources"]["details"] for e in events if e["state"] == "phase_granted" and e["train_rows"]]
+    assert [fit["synthetic_quota"] for fit in fits] == [24, 0, 24]
+    assert all(fit["quota_source"] == "observed" for fit in fits)
+
+
+def test_preflight_refuses_empty_storage_before_read(inputs, monkeypatch):
+    """Reject a full snapshot filesystem without opening a CSV or starting a worker."""
+    from utils.stacking import run_resources
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    monkeypatch.setattr(run_resources, "probe", lambda *args: run_scheduler.RunBudget(2**31, 0, 1))
+    with patch.object(pd, "read_csv", side_effect=AssertionError("raw input opened")):
+        with pytest.raises(AdmissionError, match="Snapshot disk capacity"):
+            _execute(cfg, source, True)
+
+
+def test_ensemble_projection_keeps_recovered_members_and_scoped_parameters():
+    """Use eligible models even after a member's individual result has committed."""
+    from sklearn.neighbors import KNeighborsClassifier
+    from sklearn.tree import DecisionTreeClassifier
+    from utils.stacking.run_forecast import forecast
+
+    config = stacking.get_default_config()
+    config["evaluation"]["n_jobs"] = 1
+    feature = "Full Features"
+    models = {"KNN": KNeighborsClassifier(n_neighbors=7), "Decision Tree": DecisionTreeClassifier(max_depth=3)}
+    maps = {True: {"__hpo_by_feature__": {feature: models}}}
+    common = dict(
+        feature_set=feature,
+        hyperparameters_enabled=True,
+        augmentation_ratio=None,
+        execution_mode="combined_files",
+        expected_n_features=3,
+    )
+    tasks: list[dict] = [dict(common, classifier_name=name) for name in ("KNN", "StackingClassifier")]
+    summary = dict(
+        dataset="fixture",
+        run=2,
+        eligible=2,
+        planned_recovered=1,
+        pending=1,
+        unresolved=0,
+        incompatible_tasks=0,
+        plan_complete=True,
+    )
+    result = forecast(
+        summary,
+        [{"status": "recovered"}, {"status": "pending"}],
+        tasks,
+        maps,
+        list("abc"),
+        100,
+        ["A", "B"],
+        config,
+        stacking,
+    )
+    assert list(tasks[-1]["ensemble_parameters"]) == ["KNN"]
+    assert tasks[-1]["ensemble_parameters"]["KNN"]["n_neighbors"] == 7
+    assert result.candidates[0].details["model_workspace_bytes"]["meta_probabilities"] == 80 * 2 * 8 * 2
+
+
+def test_fit_grant_excludes_materialized_arrays_without_crediting_them_again(tmp_path):
+    """A selected-feature spill has already reduced free space at the handoff."""
+    from utils.stacking.run_budget import RunTask, decide, observed_scratch
+    from utils.stacking.run_demand import estimate_fit
+    from utils.stacking.run_resources import Reservations
+
+    demand = estimate_fit(
+        {
+            "classifier_name": "KNN",
+            "feature_set": "PCA Components",
+            "expected_n_features": 4,
+            "augmentation_ratio": 0.5,
+        },
+        rows=2000,
+        width=12,
+        classes=2,
+        synthetic_rows=1000,
+        disk_backed=True,
+        config={"stacking": {"memory_management": {"spill_min_array_nbytes": 0}}},
+    )
+    assert demand.details["spill_disk_bytes"] > 0
+    grant = Reservations.phase(demand)
+    assert grant.scratch_bytes == demand.details["output_bytes"] < demand.fit_scratch_bytes
+    task = RunTask(2, None, grant.private_bytes, grant.scratch_bytes, details=grant.details)
+    path = tmp_path / "run-2"
+    path.mkdir()
+    (path / "split.joblib").write_bytes(bytes(8192))
+    assert observed_scratch(tmp_path, task) == 0
+    capacity = run_scheduler.RunBudget(grant.private_bytes, 0, 1, output_bytes=grant.scratch_bytes)
+    assert decide(task, budget=capacity)["allowed"]

@@ -13,6 +13,21 @@ from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_
 from typing import Any
 
 
+def _request_fit(key, train, test):
+    """Recheck after locked recovery, before cloning, forest conversion or sequence construction."""
+    from utils.stacking.run_artifacts import in_run_lane
+
+    if in_run_lane():
+        from utils.stacking.run_scheduler import request_phase
+
+        dtype = getattr(train, "dtype", None)
+        if dtype is None:
+            import numpy as np
+
+            dtype = np.result_type(*train.dtypes)
+        request_phase(key, train_rows=len(train), test_rows=len(test), dtype=str(dtype))
+
+
 def reserve_evaluation(task, reference, config, attacks, runtime):
     """Share the worker reservation and reload after any competing writer has finished."""
     payload = {"cache_ref_file": reference, "config": config, "attack_types_combined": attacks}
@@ -1083,6 +1098,7 @@ def run_individual_classifiers_for_feature_set(
                     transformer,
                 )  # Explain the exact persisted classifier when its compatible artifact exists.
                 continue  # Move to next model because this one has already been recovered
+            _request_fit((name, hyperparameters_enabled, augmentation_ratio, model_name), X_train_values, X_test_values)
             eta_pending_run_experiments_label = _runtime.build_eta_pending_run_experiments_label(
                 active_pending_duration_tasks
             )  # Include current classifier and later pending classifiers.
@@ -1716,6 +1732,7 @@ def run_stacking_evaluation_for_feature_set(
                     current_combination,
                 )  # Return the cached stacking result entry without re-running the evaluation
 
+        _request_fit((name, hyperparameters_enabled, augmentation_ratio, "StackingClassifier"), X_train_df, X_test_df)
         _runtime.log_training_phase(
             name, "StackingClassifier", "Model preparation", "Started", hyperparameters_enabled, augmentation_ratio
         )  # Mark contextual stacking clone and artifact identity preparation.

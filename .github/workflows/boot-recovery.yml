@@ -8,6 +8,8 @@ on:
       - 'tests/test_dataset_hpo.py'
       - 'tests/test_hpo_feature_sets.py'
       - 'tests/test_stacking_cache_recovery.py'
+      - 'tests/test_run_*.py'
+      - 'tests/test_stacking_cache_diagnostic.py'
       - 'utils/boot_*.py'
       - 'utils/service_setup.py'
       - 'tests/test_service_setup.py'
@@ -41,6 +43,8 @@ on:
       - 'tests/test_dataset_hpo.py'
       - 'tests/test_hpo_feature_sets.py'
       - 'tests/test_stacking_cache_recovery.py'
+      - 'tests/test_run_*.py'
+      - 'tests/test_stacking_cache_diagnostic.py'
       - 'utils/boot_*.py'
       - 'utils/service_setup.py'
       - 'tests/test_service_setup.py'
@@ -115,6 +119,7 @@ jobs:
           tests/test_hpo_feature_sets.py tests/test_stacking_cache_recovery.py tests/test_stacking_cache_diagnostic.py
           tests/test_stacking_artifact_inputs.py
           tests/test_run_selection.py tests/test_run_scheduler.py tests/test_run_dispatch.py
+          tests/test_run_budget.py tests/test_run_demand.py
       - name: Run isolated management diagnostic
         run: python -W error -m utils.boot_recovery test
       - name: Verify generated user unit syntax without installing it

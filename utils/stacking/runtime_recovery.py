@@ -644,6 +644,20 @@ def schedule_oom_restart_if_needed(
     return decision  # Return decision metadata.
 
 
+def log_pipeline_failure(error: BaseException, *, fatal: bool = False) -> None:
+    """Leave the admission traceback and one diagnosis to the CLI boundary."""
+    from utils.stacking.run_budget import AdmissionError
+
+    if isinstance(error, AdmissionError):
+        if not fatal:
+            return
+        import traceback
+
+        print("Traceback (most recent call last):")
+        traceback.print_tb(error.__traceback__, file=sys.stdout)
+    print(f"Fatal error: {error}" if fatal else str(error))
+
+
 def report_stacking_execution_failure(
     category,
     exception,
