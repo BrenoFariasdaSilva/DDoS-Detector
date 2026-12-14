@@ -82,18 +82,43 @@ def _neural(
     inputs = width
     if name == "LSTM":
         length, stride = int(p.get("sequence_length", 8)), int(p.get("sequence_stride", 1))
-        # One source group maximizes windows. utils.lstm_sequences appends
-        # indexed copies before np.asarray builds the contiguous partition.
-        windows = [max(0, (n - length) // stride + 1) for n in (train, test)]
+        # Bound each partition even when a stride wider than a window
+        # restarts at several short source groups. Keep the grouping sort
+        # and validation permutation budgets independent of feature width.
+        if length < 2 or stride < 1:
+            raise ValueError("Invalid LSTM sequence length or stride")
+        partitions = (train, test)
+        windows = [max(0, (n - length) // min(length, stride) + 1) for n in partitions]
         inputs *= length
-        work["window_tensors"] = sum(windows) * (item * inputs + 8)
-        work["window_list_and_grouping"] = max(windows) * (item * inputs + 192) + max(train, test) * 64
+        work["sequence_indices"] = sum(
+            (n + w) * (4 if n <= np.iinfo(np.int32).max else 8) for n, w in zip(partitions, windows, strict=True)
+        )
+        work["window_labels"] = 8 * sum(windows)
+        # The previous float32 training batch survives evaluation of the next assignment.
+        work["previous_sequence_batch"] = min(windows[0], int(p.get("batch_size", 1024))) * inputs * 4
+        # Metadata copy, group keys, positions, sorted blocks and stable mergesort work arrays.
+        work["sequence_grouping"] = max(partitions) * 160
+        # The scanner keeps label, comparison and selected-start temporaries for one chunk.
+        work["mixed_label_scan"] = 32 * min(max(windows) * length, max(1 << 20, length))
+        work["validation_indices_labels"] = windows[0] * 160
+        work["batch_positions"] = (
+            max(
+                min(windows[0], int(p.get("batch_size", 1024))),
+                min(windows[1], int(p.get("prediction_batch_size", 4096))),
+            )
+            * length
+            * 16
+        )
         hidden = int(p.get("hidden_size", 128))
         directions = 2 if p.get("bidirectional") else 1
         layers = int(p.get("num_layers", 1))
         weights = 4 * hidden * directions * (width + hidden + 2 + (layers - 1) * (hidden * (1 + directions) + 2))
-        weights += _layers([hidden * directions, *p.get("classifier_hidden_dims", [64]), classes])
-        activations = length * hidden * 6 * layers * directions
+        head = p.get("classifier_hidden_dims", [64])
+        weights += _layers([hidden * directions, *head, classes])
+        if p.get("normalization", "layer_norm") == "layer_norm":
+            weights += 2 * sum(head)
+        # Head projection, normalization, activation and dropout outputs.
+        activations = length * hidden * 6 * layers * directions + 4 * sum(head)
     elif name == "FT-Transformer":
         token = int(p.get("token_dim", 32))
         feed = ceil(token * float(p.get("ffn_multiplier", 2)))
@@ -550,6 +575,13 @@ def estimate_fit(
         "prediction_metrics": live + model.retained + probabilities * 2 + metrics,
         "persistence": live + model.retained + min(16 * MIB, max(model.retained, selected_bytes)),
     }
+    if "sequence_indices" in model.work:
+        # Both partitions remain accessible through prediction. Account for
+        # CPU gathers and device workspace at inference as well as fitting.
+        fit_phases["prediction_metrics"] += sum(
+            model.work[k]
+            for k in ("sequence_indices", "window_labels", "batch_positions", "batch_gather_cast", "training_tensors")
+        )
     if archive.tree:
         cast = model.work["float32_order_copy"]
         # Joblib streams 16 MiB chunks into DEFLATE. DiskForestTrees reads

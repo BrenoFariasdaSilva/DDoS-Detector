@@ -21,6 +21,8 @@ from sklearn.base import BaseEstimator, ClassifierMixin  # Provide sklearn estim
 from sklearn.model_selection import train_test_split  # Derive validation sequences only from training input
 from torch import nn  # Build recurrent neural layers
 
+from utils.lstm_sequences import SequenceWindows
+
 
 class LSTMSequenceIndexDataset:  # Store CPU-backed sequence data with bounded batch transfer
     """
@@ -355,6 +357,20 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
         sequence_features = (
             features.to_numpy(copy=False) if hasattr(features, "to_numpy") else np.asarray(features)
         )  # Preserve arrays and memmaps without unconditional duplication
+        self._check_sequence_shape(sequence_features, labels)
+        return sequence_features
+
+    def _validated_input(self, features: Any, labels: Optional[np.ndarray]) -> np.ndarray | SequenceWindows:
+        """Keep the ordinary public array validator and bypass conversion only for indexed partitions."""
+        if isinstance(features, SequenceWindows):
+            self._check_sequence_shape(features, labels)
+            return features
+        return self.validate_sequence_input(features, labels)
+
+    def _check_sequence_shape(
+        self, sequence_features: np.ndarray | SequenceWindows, labels: Optional[np.ndarray]
+    ) -> None:
+        """Apply the same provenance, sequence length and alignment checks to both layouts."""
         if not bool(self.trusted_sequence_input):  # Require explicit upstream sequence-validation signal
             raise ValueError(
                 "LSTM requires trusted_sequence_input=true after partition-local windows are built from verified"
@@ -379,7 +395,6 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
             )  # Reject empty or degenerate inputs
         if labels is not None and sequence_features.shape[0] != labels.shape[0]:  # Require sample alignment
             raise ValueError("X sequence sample count must match y label count")  # Reject misaligned labels
-        return sequence_features  # Return validated CPU-backed sequence features
 
     def build_network(
         self, n_features: int, n_classes: int
@@ -431,7 +446,7 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
     ) -> "LSTMClassifier":  # Fit from CPU sequence arrays using bounded device batches
         self.validate_parameters()  # Validate public controls before allocation
         labels = np.asarray(y).reshape(-1)  # Normalize labels to one vector
-        features = self.validate_sequence_input(X, labels)  # Validate genuine pre-windowed sequence input
+        features = self._validated_input(X, labels)  # Validate genuine pre-windowed sequence input
         self.classes_ = np.unique(labels)  # Record dynamic class labels
         if self.classes_.shape[0] < 2:  # Require classification targets
             raise ValueError("LSTMClassifier requires at least two classes")  # Reject single-class input
@@ -459,7 +474,7 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
         else:
             # HPO supplies windows built from disjoint source-row partitions.
             validation_targets = np.asarray(validation_data[1]).reshape(-1)
-            validation_features = self.validate_sequence_input(validation_data[0], validation_targets)
+            validation_features = self._validated_input(validation_data[0], validation_targets)
             if (
                 validation_features.shape[2] != features.shape[2]
                 or not np.isin(validation_targets, self.classes_).all()
@@ -642,9 +657,13 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
         return self  # Return fitted estimator
 
     def predict_logits(self, X: Any) -> np.ndarray:  # Produce CPU logits through bounded batches
+        return self._predict_batches(X, labels_only=False)
+
+    def _predict_batches(self, X: Any, *, labels_only: bool) -> np.ndarray:
+        """Retain only the requested output and the current batch on the host."""
         if not hasattr(self, "model_") or not hasattr(self, "classes_"):  # Require fitted state
             raise RuntimeError("LSTMClassifier is not fitted")  # Reject inference before fit
-        features = self.validate_sequence_input(X, None)  # Validate sequence input without labels
+        features = self._validated_input(X, None)  # Validate sequence input without labels
         if features.shape[1] != int(self.sequence_length_) or features.shape[2] != int(
             self.n_features_in_
         ):  # Require fitted sequence shape
@@ -656,7 +675,7 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
         dataset = LSTMSequenceIndexDataset(features)  # Wrap CPU-backed sequence storage
         network = self.model_.to(effective_device)  # Move model parameters to inference device
         network.eval()  # Disable dropout during inference
-        outputs = []  # Accumulate CPU batch logits
+        outputs = None  # Allocate final CPU storage once the network output dtype is known.
         with torch.inference_mode():  # Disable autograd during inference
             for batch_start in range(
                 0, features.shape[0], int(self.prediction_batch_size)
@@ -665,21 +684,28 @@ class LSTMClassifier(ClassifierMixin, BaseEstimator):  # Expose LSTM through skl
                     batch_start, min(batch_start + int(self.prediction_batch_size), features.shape[0]), dtype=np.int64
                 )  # Select current sequence range
                 batch_features = dataset.batch_features(batch_indices, effective_device)  # Transfer current batch only
-                outputs.append(network(batch_features).cpu().numpy())  # Return current logits to CPU
+                logits = network(batch_features).cpu().numpy()
+                result = self.classes_[np.argmax(logits, axis=1)] if labels_only else logits
+                if outputs is None:
+                    outputs = np.empty((len(features), *result.shape[1:]), dtype=result.dtype)
+                outputs[batch_start : batch_start + len(result)] = result
+                del result, logits, batch_features
         self.model_ = network.to("cpu")  # Restore CPU-safe fitted state
         self.inference_device_ = str(effective_device)  # Record effective inference device
         if effective_device.type == "cuda":  # Release unused cached CUDA allocations
             torch.cuda.empty_cache()  # Return cached CUDA blocks
-        return (
-            np.concatenate(outputs, axis=0) if outputs else np.empty((0, len(self.classes_)), dtype=np.float32)
-        )  # Return CPU logits in sequence order
+        if outputs is None:  # Input validation normally requires at least two samples.
+            return self.classes_[:0] if labels_only else np.empty((0, len(self.classes_)), dtype=np.float32)
+        return outputs
 
     def predict_proba(self, X: Any) -> np.ndarray:  # Return probabilities for stacking and explainability
         logits = self.predict_logits(X)  # Compute bounded CPU logits
         logits -= logits.max(axis=1, keepdims=True)  # Stabilize exponentiation
-        probabilities = np.exp(logits)  # Convert logits to positive scores
+        probabilities = np.exp(logits, out=logits)  # Reuse the private CPU output for probabilities.
         probabilities /= probabilities.sum(axis=1, keepdims=True)  # Normalize probabilities row-wise
         return probabilities  # Return sklearn-compatible probability matrix
 
     def predict(self, X: Any) -> np.ndarray:  # Return labels in fitted class order
+        if isinstance(X, SequenceWindows):
+            return self._predict_batches(X, labels_only=True)
         return self.classes_[np.argmax(self.predict_logits(X), axis=1)]  # Map maximum logits to original labels

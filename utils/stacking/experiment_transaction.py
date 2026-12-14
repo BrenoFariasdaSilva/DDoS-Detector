@@ -7,6 +7,7 @@ mutable process state, and tests retain their existing semantics.
 
 from collections.abc import Callable
 from typing import Any, Protocol
+from utils.lstm_sequences import indexed_sequences
 
 from utils.stacking.run_context import at_fit_entry
 
@@ -632,15 +633,16 @@ def ensure_feature_process_original_model_artifact(
             if _runtime.is_lstm_classifier_name(
                 task["classifier_name"]
             ):  # Preserve original source-local chronological sequence preparation.
-                X_train, y_train, _, _, _ = _runtime.prepare_lstm_sequence_evaluation_inputs(
-                    model,
-                    resources["X_train"],
-                    resources["y_train"],
-                    resources["X_test"],
-                    resources["y_test"],
-                    resources.get("train_row_metadata"),
-                    resources.get("test_row_metadata"),
-                )
+                with indexed_sequences():
+                    X_train, y_train, _, _, _ = _runtime.prepare_lstm_sequence_evaluation_inputs(
+                        model,
+                        resources["X_train"],
+                        resources["y_train"],
+                        resources["X_test"],
+                        resources["y_test"],
+                        resources.get("train_row_metadata"),
+                        resources.get("test_row_metadata"),
+                    )
 
             def cancellation_checker():
                 return _runtime.feature_process_runtime_skip_requested(task, process_payload)
@@ -817,16 +819,17 @@ def predict_feature_process_augmented_lstm(
                     "row_order": row_orders[batch_positions],
                 }
             )  # Preserve source and chronology per sampled row.
-            windows, expected, _ = _runtime.build_lstm_sequence_windows(
-                transformed,
-                y_encoded[batch_positions],
-                metadata,
-                sequence_length,
-                sequence_stride,
-                sequence_length,
-                label_strategy,
-                mixed_policy,
-            )  # Reuse the trained sequence policy.
+            with indexed_sequences():
+                windows, expected, _ = _runtime.build_lstm_sequence_windows(
+                    transformed,
+                    y_encoded[batch_positions],
+                    metadata,
+                    sequence_length,
+                    sequence_stride,
+                    sequence_length,
+                    label_strategy,
+                    mixed_policy,
+                )  # Reuse the trained sequence policy.
             preprocessing_seconds += (
                 _runtime.time.perf_counter() - preprocessing_started
             )  # Record preprocessing runtime.

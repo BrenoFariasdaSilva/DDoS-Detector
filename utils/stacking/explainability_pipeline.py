@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.lstm_sequences import SequenceWindows
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 
 
@@ -1371,7 +1372,12 @@ def schedule_explainability_job(
     )  # Read current system RAM usage at the exact explainability dispatch point.
     threshold = _runtime.EXPLAINABILITY_RAM_THRESHOLD_PERCENT  # Resolve strict asynchronous RAM threshold.
     can_dispatch_async = (
-        average_training_ram is not None and average_training_ram < threshold and dispatch_ram < threshold
+        # Indexed windows borrow the live partition. Never pickle or detach
+        # its backing matrix, even if a separate process appears affordable.
+        not isinstance(X_test, SequenceWindows)
+        and average_training_ram is not None
+        and average_training_ram < threshold
+        and dispatch_ram < threshold
     )  # Apply strict RAM criteria for asynchronous explainability.
     if can_dispatch_async:  # Attempt process-isolated explainability only when RAM criteria are satisfied.
         _runtime.reap_finished_explainability_processes(

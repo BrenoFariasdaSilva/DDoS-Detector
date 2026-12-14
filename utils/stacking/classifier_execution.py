@@ -14,6 +14,7 @@ from utils.stacking.cache_identity import ResumeCache, bind_task_models, select_
 from utils.stacking.classifier_result_reporting import EvaluationState, report_evaluation
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Any
+from utils.lstm_sequences import indexed_sequences
 
 
 def _request_fit(key, train, test):
@@ -1146,17 +1147,18 @@ def run_individual_classifiers_for_feature_set(
             if _runtime.is_lstm_classifier_name(
                 model_name
             ):  # Convert only LSTM inputs after split, scaling, and feature selection.
-                model_X_train, model_y_train, model_X_test, model_y_test, sequence_metadata = (
-                    _runtime.prepare_lstm_sequence_evaluation_inputs(
-                        active_model,
-                        X_train_values,
-                        y_train,
-                        X_test_values,
-                        y_test,
-                        train_row_metadata,
-                        test_row_metadata,
-                    )
-                )  # Build verified partition-local sequence tensors.
+                with indexed_sequences():
+                    model_X_train, model_y_train, model_X_test, model_y_test, sequence_metadata = (
+                        _runtime.prepare_lstm_sequence_evaluation_inputs(
+                            active_model,
+                            X_train_values,
+                            y_train,
+                            X_test_values,
+                            y_test,
+                            train_row_metadata,
+                            test_row_metadata,
+                        )
+                    )  # Build verified partition-local sequence tensors.
             artifact_feature_set = (
                 f"{name} - {'Optimized Hyperparameters' if hyperparameters_enabled else 'Default Hyperparameters'}"
                 + (
@@ -2422,17 +2424,18 @@ def evaluate_feature_process_original_task(
     if _runtime.is_lstm_classifier_name(
         task["classifier_name"]
     ):  # Convert only LSTM tasks after split, scaling, and feature materialization.
-        model_X_train, model_y_train, model_X_test, model_y_test, sequence_metadata = (
-            _runtime.prepare_lstm_sequence_evaluation_inputs(
-                active_model,
-                resources["X_train"],
-                resources["y_train"],
-                resources["X_test"],
-                resources["y_test"],
-                resources.get("train_row_metadata"),
-                resources.get("test_row_metadata"),
-            )
-        )  # Build verified partition-local sequence tensors.
+        with indexed_sequences():
+            model_X_train, model_y_train, model_X_test, model_y_test, sequence_metadata = (
+                _runtime.prepare_lstm_sequence_evaluation_inputs(
+                    active_model,
+                    resources["X_train"],
+                    resources["y_train"],
+                    resources["X_test"],
+                    resources["y_test"],
+                    resources.get("train_row_metadata"),
+                    resources.get("test_row_metadata"),
+                )
+            )  # Build verified partition-local sequence tensors.
     artifact_feature_set = (  # Preserve the existing model slot identity
         f"{task['feature_set']} -"
         f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'}"
@@ -2958,17 +2961,18 @@ def evaluate_feature_process_augmented_training_task(
         if _runtime.is_lstm_classifier_name(
             task["classifier_name"]
         ):  # Build source-local windows independently inside each partition.
-            model_X_train, model_y_train, model_X_test, model_y_test, _ = (
-                _runtime.prepare_lstm_sequence_evaluation_inputs(
-                    active_model,
-                    training_data["X_train"],
-                    training_data["y_train"],
-                    resources["X_test"],
-                    resources["y_test"],
-                    training_data["train_metadata"],
-                    resources.get("test_row_metadata"),
-                )
-            )  # Prevent synthetic and original sequences crossing source boundaries.
+            with indexed_sequences():
+                model_X_train, model_y_train, model_X_test, model_y_test, _ = (
+                    _runtime.prepare_lstm_sequence_evaluation_inputs(
+                        active_model,
+                        training_data["X_train"],
+                        training_data["y_train"],
+                        resources["X_test"],
+                        resources["y_test"],
+                        training_data["train_metadata"],
+                        resources.get("test_row_metadata"),
+                    )
+                )  # Prevent synthetic and original sequences crossing source boundaries.
         artifact_feature_set = (  # Isolate ratio-trained artifact paths.
             f"{task['feature_set']} -"
             f" {'Optimized Hyperparameters' if task['hyperparameters_enabled'] else 'Default Hyperparameters'} -"

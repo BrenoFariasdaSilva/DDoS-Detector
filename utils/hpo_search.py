@@ -33,6 +33,7 @@ from classifiers.execution import fit_pipeline, hpo_owner_config, predict_estima
 from utils.filesystem_sync import sync_directory
 from utils.hpo_features import LABELS, PROTOCOL, canonical, digest, file_digest
 from utils.hpo_progress import ProgressCallback, SearchProgress, emit_progress
+from utils.lstm_sequences import indexed_sequences
 from utils.oom_supervisor import is_memory_exhaustion
 from utils.runtime_progress import format_count_progress
 from utils.run_metadata import current_hardware
@@ -77,6 +78,37 @@ def restore_parameters(value):
     return value
 
 
+# The HPO v1 experiment ID includes these exact source digests. Recognize
+# only the verified indexed implementation, by path AND bytes. Unknown
+# edits keep their own digest and cannot resume the old namespace.
+_INDEXED_LSTM_DIGESTS = {
+    'classifiers/lstm_hpo.py': (
+        '00f2f0b55cec62e64a56b4690c3ab0a30e8e529bef8632c4d9cea369d89dc1b6',
+        '8729ecae60af48eb598865ead3e126393742e77133d152b180057aafc0b4875a',
+    ),
+    'utils/lstm_sequences.py': (
+        'd68f52b39543f254c075480a0387fc2826877381111efd7d11ecb54c624cdfc5',
+        'cb8a8a61ee366ddb41e2a5f44242768e5fbf1b59cb126cd471133e0a5c20f5cd',
+    ),
+    'lstm.py': (
+        '0c50d8ebddaf68e4ef40071deb1f9e12996046343751303a60d1c305700ea3b2',
+        '45816abf6cced52851540dd4db5c9625f69553c37a9213b40acfc4ad4cc7b7b2',
+    ),
+}
+
+
+def lstm_scientific_digest(filename: str | Path) -> str:
+    """Retain the verified eager HPO identity for byte-exact indexed implementations."""
+    actual = file_digest(filename)
+    source = Path(filename).resolve()
+    root = Path(__file__).resolve().parents[1]
+    if source.is_relative_to(root):
+        pair = _INDEXED_LSTM_DIGESTS.get(source.relative_to(root).as_posix())
+        if pair is not None and pair[0] == actual:
+            return pair[1]
+    return actual
+
+
 def software_identity(model):
     packages = [
         'numpy',
@@ -107,7 +139,9 @@ def software_identity(model):
         device = model.resolve_device()
         versions['torch'] = importlib.metadata.version('torch')
         identity['neural_runtime'] = {
-            'implementation_sha256': file_digest(inspect.getfile(type(model))),
+            'implementation_sha256': (lstm_scientific_digest if type(model).__module__ == 'lstm' else file_digest)(
+                inspect.getfile(type(model))
+            ),
             'device': str(device),
             'cuda': torch.version.cuda,
             'cudnn': torch.backends.cudnn.version(),
@@ -229,13 +263,14 @@ def evaluate_trial(
             from classifiers.lstm_hpo import fit_sequence_pipeline, scoring_windows
 
             fit_sequence_pipeline(pipeline, X[train], y[train], sequence_metadata.iloc[train], sequence_classes)
-            transformed, expected = scoring_windows(
-                pipeline,
-                X[val],
-                y[val],
-                sequence_metadata.iloc[val],
-                sequence_classes,
-            )
+            with indexed_sequences():
+                transformed, expected = scoring_windows(
+                    pipeline,
+                    X[val],
+                    y[val],
+                    sequence_metadata.iloc[val],
+                    sequence_classes,
+                )
         else:
             audit: list[Any] | None = [] if type(estimator) is GradientBoostingClassifier else None
             fit_pipeline(pipeline, X[train], y[train], performance_config, audit=audit)

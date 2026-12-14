@@ -11,7 +11,13 @@ if __name__ in {"__main__", "__mp_main__"}:
         pass
 
 
-from typing import Any, Optional
+import math
+import shutil
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Never, Optional
 
 import numpy as np
 import pandas as pd
@@ -19,6 +25,102 @@ import pandas as pd
 
 class LSTMSequenceMetadataError(ValueError):
     """Raised when row metadata is insufficient for safe LSTM windowing."""
+
+
+# Only known batch consumers opt in. Ordinary callers retain the public ndarray
+# contract, including independent, writable storage after the input is released.
+_INDEXED = ContextVar("indexed_lstm_sequences", default=False)
+_SCAN_CELLS = 1 << 20
+_WRITE_BYTES = 8 << 20
+
+
+@contextmanager
+def indexed_sequences() -> Iterator[None]:
+    """Use borrowed rows only within a classifier-owned partition lifetime."""
+    token = _INDEXED.set(True)
+    try:
+        yield
+    finally:
+        _INDEXED.reset(token)
+
+
+class SequenceWindows:
+    """Gather selected sequences in batch order without copying source rows.
+
+    The caller owns the source partition, including its mapping, through the
+    last prediction. The read-only view never changes the owner's write flags.
+    Starts point into one concatenated chronological row index. Only verified
+    group-local starts are emitted, including when source files are interleaved.
+    """
+
+    ndim = 3
+
+    def __init__(self, rows: np.ndarray, positions: np.ndarray, starts: np.ndarray, length: int) -> None:
+        """Borrow immutable features and compact chronological descriptors."""
+        self.rows = rows.view()
+        self.rows.flags.writeable = False
+        self.positions = np.lib.stride_tricks.sliding_window_view(positions, length)
+        self.starts = starts
+        self.starts.flags.writeable = False
+        self.shape = (len(starts), length, rows.shape[1])
+        self.dtype = rows.dtype
+
+    def __len__(self) -> int:
+        """Count emitted windows."""
+        return self.shape[0]
+
+    def __array__(self, dtype: Any = None, copy: bool | None = None) -> Never:
+        """Prevent accidental full-population conversion."""
+        raise TypeError("Indexed LSTM windows require explicit batch selection")
+
+    def __reduce__(self) -> Never:
+        """Prevent accidental transfer of another worker’s source data."""
+        raise TypeError("Indexed LSTM windows cannot leave their owning partition")
+
+    def __getitem__(self, indices: Any) -> np.ndarray:
+        """Select one batch, preserving duplicates, order and NumPy dtype."""
+        return self.rows[self.positions[self.starts[indices]]]
+
+
+def _array_output(index: SequenceWindows, rng: Optional[np.random.Generator]) -> np.ndarray:
+    """Stream public ndarray results to an unlinked file in chronological order.
+
+    Writing complete blocks before mapping handles space failures as I/O
+    errors, rather than a SIGBUS from faulting in a sparse writable mapping.
+    The returned array and any descendants keep the mapping alive.
+    """
+    shape, dtype = index.shape, index.dtype
+    size = math.prod(shape) * dtype.itemsize
+    if not size:
+        return np.empty(shape, dtype=dtype)
+    chunk = max(1, _WRITE_BYTES // (shape[1] * (shape[2] * dtype.itemsize + 8)))
+
+    def partitions() -> Iterator[tuple[slice, np.ndarray]]:
+        for first in range(0, len(index), chunk):
+            part = slice(first, first + chunk)
+            positions = index.positions[index.starts[part]]
+            if rng is not None:
+                for row in positions:
+                    rng.shuffle(row[:-1])
+            yield part, index.rows[positions]
+
+    # Small external requests need no filesystem access. Python object
+    # pointers cannot be mapped safely, so preserve the original direct
+    # utility's in-memory output for them. Neither path is used in training.
+    if size <= _WRITE_BYTES or dtype.hasobject:
+        result = np.empty(shape, dtype=dtype)
+        for part, values in partitions():
+            result[part] = values
+            del values
+        return result
+    if size > shutil.disk_usage(tempfile.gettempdir()).free:
+        raise OSError("Insufficient scratch space for LSTM window output")
+    with tempfile.TemporaryFile() as stream:
+        for _, values in partitions():
+            stream.write(memoryview(np.ascontiguousarray(values)).cast("B"))
+            del values
+        stream.flush()
+        return np.asarray(np.memmap(stream, mode="r+", dtype=dtype, shape=shape))
 
 
 def build_lstm_sequence_windows(
@@ -73,46 +175,53 @@ def build_lstm_sequence_windows(
         raise LSTMSequenceMetadataError("History shuffle seed must be an unsigned 32-bit integer")
     rng = np.random.default_rng(shuffle_history_seed) if shuffle_history_seed is not None else None
 
-    metadata = row_metadata.reset_index(drop=True).copy()
-    metadata["partition_position"] = np.arange(len(metadata), dtype=np.int64)
+    metadata = row_metadata[["source_file", "row_order"]].reset_index(drop=True)
     metadata["row_order"] = pd.to_numeric(metadata["row_order"], errors="raise")
-    sequences = []
-    sequence_labels = []
-    mixed_windows = 0
-    skipped_groups = 0
-    discarded_prefix_rows = 0
+    total = len(metadata)
+    # When stride exceeds length, many short sources can emit more
+    # windows than a single source with the same total row count.
+    capacity = max(0, (total - seq_len) // min(seq_len, stride) + 1)
+    dtype = np.int32 if total <= np.iinfo(np.int32).max else np.int64
+    positions = np.empty(total, dtype=dtype)
+    starts = np.empty(capacity, dtype=dtype)
+    targets = np.empty(capacity, dtype=y.dtype)
+    mixed_windows = skipped_groups = discarded_prefix_rows = offset = count = 0
+    block = max(1, _SCAN_CELLS // seq_len)
 
     for _, group in metadata.groupby("source_file", sort=False):
-        ordered_positions = group.sort_values("row_order", kind="mergesort")["partition_position"].to_numpy(
-            dtype=np.int64
-        )
-        if ordered_positions.shape[0] < min_group:
+        if len(group) < min_group:
             skipped_groups += 1
-            discarded_prefix_rows += int(ordered_positions.shape[0])
+            discarded_prefix_rows += len(group)
             continue
-        for start in range(0, ordered_positions.shape[0] - seq_len + 1, stride):
-            window_positions = ordered_positions[start : start + seq_len]
-            window_labels = y[window_positions]
-            if not np.all(window_labels == window_labels[-1]):
-                mixed_windows += 1
-                if mixed_label_window_policy == "reject":
-                    raise LSTMSequenceMetadataError("Mixed-label LSTM window encountered with reject policy")
-                if mixed_label_window_policy == "drop":
-                    continue
-            if rng is not None:
-                shuffled = window_positions.copy()
-                rng.shuffle(shuffled[:-1])
-                window_positions = shuffled
-            sequences.append(X[window_positions])
-            sequence_labels.append(window_labels[-1])
+        ordered = positions[offset : offset + len(group)]
+        ordered[:] = group.sort_values("row_order", kind="mergesort").index
+        step = min(stride, len(group))
+        candidates = np.lib.stride_tricks.sliding_window_view(ordered, seq_len)[::step]
+        for first in range(0, len(candidates), block):
+            batch = candidates[first : first + block]
+            window_labels = y[batch]
+            mixed = ~np.all(window_labels == window_labels[:, -1:], axis=1)
+            number = int(mixed.sum())
+            mixed_windows += number
+            if number and mixed_label_window_policy == "reject":
+                raise LSTMSequenceMetadataError("Mixed-label LSTM window encountered with reject policy")
+            keep = ~mixed if mixed_label_window_policy == "drop" else slice(None)
+            emitted = len(batch) - number if mixed_label_window_policy == "drop" else len(batch)
+            last = count + emitted
+            starts[count:last] = offset + np.arange(first, first + len(batch), dtype=np.int64)[keep] * step
+            targets[count:last] = window_labels[keep, -1]
+            count = last
+            del window_labels
+        offset += len(group)
 
-    if not sequences:
+    if not count:
         raise LSTMSequenceMetadataError(
             "LSTM sequence builder produced no windows; check source grouping and sequence_length"
         )
 
-    sequence_features = np.asarray(sequences, dtype=X.dtype)
-    sequence_targets = np.asarray(sequence_labels, dtype=y.dtype)
+    index = SequenceWindows(X, positions[:offset], starts[:count], seq_len)
+    sequence_features: Any = index if _INDEXED.get() and rng is None else _array_output(index, rng)
+    sequence_targets = targets[:count]
     generation_metadata = {
         "chronological_field": "row_order",
         "group_fields": ("source_file",),

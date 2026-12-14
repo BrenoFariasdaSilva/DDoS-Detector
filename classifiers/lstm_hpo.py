@@ -8,6 +8,7 @@ import psutil
 from sklearn.model_selection import train_test_split
 
 from utils.hpo_features import column_key, file_digest
+from utils.lstm_sequences import indexed_sequences
 
 SEQUENCE_PROTOCOL = 'hpo-lstm-partition-windows-v1'
 _SOURCE = 'stackinglstmsourcefile'
@@ -16,12 +17,14 @@ _ORDER = 'stackinglstmroworder'
 
 def sequence_identity():
     """Version the sequence adapter and windowing implementation independently."""
+    from utils.hpo_search import lstm_scientific_digest
+
     root = Path(__file__).resolve().parents[1]
     return {
         'protocol': SEQUENCE_PROTOCOL,
-        'adapter_sha256': file_digest(__file__),
+        'adapter_sha256': lstm_scientific_digest(__file__),
         'factory_sha256': file_digest(root / 'classifiers' / 'lstm.py'),
-        'windows_sha256': file_digest(root / 'utils' / 'lstm_sequences.py'),
+        'windows_sha256': lstm_scientific_digest(root / 'utils' / 'lstm_sequences.py'),
         'dataset_sha256': file_digest(root / 'utils' / 'hpo_features.py'),
         'internal_validation': 'stratified_rows_before_windows',
     }
@@ -67,16 +70,20 @@ def split_training_rows(y, estimator):
 
 
 def check_window_memory(rows, width, estimator):
-    """Conservatively admit materialized window tensors without changing data."""
+    """Admit row preprocessing, grouped indexing and bounded batch gather."""
     from classifiers._knn_prediction import _resources
 
     available = psutil.virtual_memory().available
     resources = _resources()
     if resources is not None:
         available = min(available, resources[1])
-    # Float64 input, list of windows plus materialized tensor, metadata/copies.
-    # This is an estimate, not a guarantee against other processes or GPU OOM.
-    estimated = rows * (2 * int(estimator.sequence_length) * width * 8 + 512 + 4 * width * 8)
+    # Preserve the existing conservative grouping, split and preprocessing
+    # budgets. The only dense overlap is a requested float64/float32 batch.
+    # This check does not guarantee native or device workspace availability.
+    length = int(estimator.sequence_length)
+    batch = min(rows, max(int(estimator.batch_size), int(estimator.prediction_batch_size)))
+    estimated = rows * (512 + 4 * width * 8) + batch * length * (16 + 12 * width)
+    estimated += min(rows * length, max(length, 1 << 20)) * 32
     if estimated > max(0, available // 2 - 256 * 1024**2):
         raise MemoryError(
             f'LSTM window estimate {estimated / 1024**3:.2f} GiB exceeds safe available RAM; '
@@ -98,15 +105,16 @@ def fit_sequence_pipeline(pipeline, X, y, metadata, classes):
     preprocessing = pipeline[:-1]
     X_train = preprocessing.fit_transform(X.iloc[train] if hasattr(X, 'iloc') else X[train])
     X_early = preprocessing.transform(X.iloc[early] if hasattr(X, 'iloc') else X[early])
-    train_X, train_y, early_X, early_y, evidence = prepare_lstm_sequence_evaluation_inputs(
-        estimator,
-        X_train,
-        y[train],
-        X_early,
-        y[early],
-        metadata.iloc[train],
-        metadata.iloc[early],
-    )
+    with indexed_sequences():
+        train_X, train_y, early_X, early_y, evidence = prepare_lstm_sequence_evaluation_inputs(
+            estimator,
+            X_train,
+            y[train],
+            X_early,
+            y[early],
+            metadata.iloc[train],
+            metadata.iloc[early],
+        )
     if not np.array_equal(np.unique(train_y), np.asarray(classes)):
         raise ValueError('LSTM optimizer windows do not cover all dataset classes')
     if not np.array_equal(np.unique(early_y), np.asarray(classes)):
@@ -146,11 +154,12 @@ def predict_sequence_raw(bundle, frame, *, labels=None):
         labels = np.zeros(len(frame), dtype=np.int8)
     raw = frame.loc[:, bundle['input_features']]
     check_window_memory(len(raw), raw.shape[1], estimator)
-    features, _, _ = window_partition(
-        estimator,
-        pipeline[:-1].transform(raw),
-        labels,
-        metadata,
-    )
+    with indexed_sequences():
+        features, _, _ = window_partition(
+            estimator,
+            pipeline[:-1].transform(raw),
+            labels,
+            metadata,
+        )
     encoded = estimator.predict(features)
     return np.asarray(bundle['classes'])[np.asarray(encoded, dtype=int)]
