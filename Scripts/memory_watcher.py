@@ -649,41 +649,16 @@ def summarize_cmdline(process: psutil.Process) -> Dict[str, Any]:  # Summarize c
 
 
 def read_process_memory(
-    process: psutil.Process,
-) -> Dict[str, Optional[int]]:  # Read memory metrics with optional USS and swap
-    """
-    Read process memory metrics.
+    process: psutil.Process, *, threshold_percent: float | None = None, pressure: bool = True
+) -> dict:
+    """Read one verified process without scanning full smaps or guessing private usage."""
+    from utils.stacking.memory_telemetry import sample_process
 
-    :param process: Process object to inspect.
-    :return: Memory metric mapping.
-    """
-
-    rss_bytes = None  # Initialize RSS as unavailable
-    vms_bytes = None  # Initialize VMS as unavailable
-    uss_bytes = None  # Initialize USS as unavailable
-    swap_bytes = None  # Initialize process swap as unavailable
-    try:  # Read standard memory metrics
-        mem_info = process.memory_info()  # Read RSS and VMS metrics
-        rss_bytes = int(getattr(mem_info, "rss", 0))  # Store RSS bytes
-        vms_bytes = int(getattr(mem_info, "vms", 0))  # Store VMS bytes
-    except Exception:  # Keep unavailable values as null
-        pass  # Preserve null metrics
-    try:  # Read extended memory metrics when supported
-        full_info = process.memory_full_info()  # Read USS and swap metrics when available
-        uss_value = getattr(full_info, "uss", None)
-        if uss_value is not None:
-            uss_bytes = int(uss_value)  # Store USS bytes when available
-        swap_value = getattr(full_info, "swap", None)
-        if swap_value is not None:
-            swap_bytes = int(swap_value)  # Store swap bytes when available
-    except Exception:  # Keep extended metrics unavailable on this platform
-        pass  # Preserve null extended metrics
-    return {
-        "rss_bytes": rss_bytes,
-        "vms_bytes": vms_bytes,
-        "uss_bytes": uss_bytes,
-        "swap_bytes": swap_bytes,
-    }  # Return process memory metrics
+    try:
+        started = process.create_time()
+    except (psutil.Error, OSError, AttributeError):
+        return sample_process(0)
+    return sample_process(process.pid, expected_start=started, threshold_percent=threshold_percent, pressure=pressure)
 
 
 def get_target_process(
@@ -701,7 +676,7 @@ def get_target_process(
         process = psutil.Process(target_pid)  # Create process handle
         actual_create_time = float(process.create_time())  # Read creation timestamp
         if (
-            expected_create_time is not None and abs(actual_create_time - expected_create_time) > 1.0
+            expected_create_time is not None and actual_create_time != expected_create_time
         ):  # Detect PID reuse by creation time
             return None, "target_identity_mismatch", actual_create_time  # Treat mismatched PID as disappeared target
         return process, None, actual_create_time  # Return verified process handle
@@ -713,7 +688,7 @@ def get_target_process(
 
 def collect_child_process_rows(
     process: psutil.Process, timestamp: str, phase_state: Dict[str, Any]
-) -> Tuple[List[Dict[str, Any]], int, int, int, Optional[str]]:  # Collect recursive child process metrics
+) -> Tuple[List[Dict[str, Any]], int, int, Optional[int], Optional[str]]:  # Collect recursive child process metrics
     """
     Collect metrics for actual child processes only.
 
@@ -726,15 +701,16 @@ def collect_child_process_rows(
     rows = []  # Initialize process-tree rows
     direct_count = 0  # Initialize direct child count
     recursive_count = 0  # Initialize recursive child count
-    nondedup_rss = 0  # Initialize non-deduplicated recursive RSS aggregate
+    nondedup_rss: Optional[int] = 0  # An empty tree has a known zero total.
     try:  # Read actual child processes
         direct_children = process.children(recursive=False)  # Read direct child PIDs
         recursive_children = process.children(recursive=True)  # Read recursive child PIDs
         direct_count = len(direct_children)  # Store direct child count
         recursive_count = len(recursive_children)  # Store recursive child count
         for child in recursive_children:  # Iterate recursive child processes
-            memory = read_process_memory(child)  # Read child memory metrics
-            nondedup_rss += int(memory.get("rss_bytes") or 0)  # Accumulate non-deduplicated RSS
+            memory = read_process_memory(child, pressure=False)  # Read child memory metrics
+            rss = memory.get("rss_bytes")
+            nondedup_rss = None if rss is None or nondedup_rss is None else nondedup_rss + int(rss)
             try:  # Read child status
                 child_status: str = child.status()  # Get child process status
             except Exception as exc:  # Handle disappearing child
@@ -759,6 +735,8 @@ def collect_child_process_rows(
                     "parent_pid": parent_pid,
                     "name": child_name,
                     "status": child_status,
+                    "memory": memory,
+                    "attribution": "descendant_unknown_role",
                     "rss_bytes": memory.get("rss_bytes"),
                     "vms_bytes": memory.get("vms_bytes"),
                     "thread_count": child_threads,
@@ -772,7 +750,7 @@ def collect_child_process_rows(
             rows,
             direct_count,
             recursive_count,
-            nondedup_rss,
+            None,
             str(exc),
         )  # Return partial process-tree metrics and error
 
@@ -790,6 +768,8 @@ def build_sample_record(
     :return: Tuple of sample record, child rows, and optional sampling error.
     """
 
+    from utils.stacking.memory_telemetry import aggregate
+
     timestamp = utc_timestamp()  # Capture sample timestamp
     sample_error = None  # Initialize sample error
     child_rows: List[Dict[str, Any]] = []  # Initialize child process rows
@@ -797,7 +777,7 @@ def build_sample_record(
     recursive_count = None  # Initialize recursive child count
     nondedup_child_rss = None  # Initialize child RSS aggregate
     process_tree_error = None  # Initialize process-tree error
-    memory = read_process_memory(process)  # Read target memory metrics
+    memory = read_process_memory(process, threshold_percent=args.system_memory_threshold_percent)
     try:  # Read target status
         status: str = process.status()  # Get target status
     except Exception as exc:  # Capture status failure
@@ -813,14 +793,10 @@ def build_sample_record(
     except Exception as exc:  # Capture thread-count failure
         thread_count = None  # Store null thread count
         sample_error = str(exc)  # Store sampling error
-    try:  # Read system memory pressure
-        virtual_memory = psutil.virtual_memory()  # Read system virtual memory snapshot
-        available_memory = int(getattr(virtual_memory, "available", 0))  # Store available system memory bytes
-        memory_percent = float(getattr(virtual_memory, "percent", 0.0))  # Store system memory used percent
-    except Exception as exc:  # Capture system memory failure
-        available_memory = None  # Store null available memory
-        memory_percent = None  # Store null memory percent
-        sample_error = str(exc)  # Store sampling error
+    available_memory = memory["host_available_bytes"]
+    memory_percent = memory["host_percent"]
+    if available_memory is None:
+        sample_error = sample_error or "Target identity or system memory unavailable"
     try:  # Read system swap pressure
         swap_memory = psutil.swap_memory()  # Read system swap snapshot
         swap_percent = float(getattr(swap_memory, "percent", 0.0))  # Store system swap used percent
@@ -843,7 +819,15 @@ def build_sample_record(
         "timestamp": timestamp,
         "target_pid": args.target_pid,
         "target_create_time": args.target_create_time,
+        "target_memory": memory,
         "target_status": status,
+        # Includes auxiliary descendants when tree capture is enabled.
+        # Scheduler-owned process attribution is available in [RUN] records.
+        "tree_memory": (
+            dict(aggregate([memory, *(row["memory"] for row in child_rows)]), scope="target_and_descendants")
+            if args.capture_process_tree and not process_tree_error
+            else None
+        ),
         "target_cpu_percent": cpu_percent,
         "target_rss_bytes": memory.get("rss_bytes"),
         "target_vms_bytes": memory.get("vms_bytes"),
@@ -1083,12 +1067,12 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
         f"{BackgroundColors.GREEN}[DEBUG] Memory watcher started. Target PID:"
         f" {BackgroundColors.CYAN}{args.target_pid}{Style.RESET_ALL}"
     )  # Log watcher start
-    process, identity_status, _ = get_target_process(
+    pinned, identity_status, started = get_target_process(
         args.target_pid, args.target_create_time
     )  # Resolve target once before loop
-    if process is not None:  # Prime CPU percent for non-blocking deltas
+    if pinned is not None:  # Prime CPU percent for non-blocking deltas
         try:  # Protect CPU priming
-            process.cpu_percent(interval=None)  # Prime psutil CPU percent baseline
+            pinned.cpu_percent(interval=None)  # Prime psutil CPU percent baseline
         except Exception:  # Ignore CPU priming failure
             pass  # Continue without CPU baseline
     while True:  # Sample until target terminal condition is confirmed
@@ -1102,11 +1086,11 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
             )  # Record observed phase transition
             last_phase_event_id = current_event_id  # Remember emitted phase event ID
         process, identity_status, actual_create_time = get_target_process(
-            args.target_pid, args.target_create_time
+            args.target_pid, started if pinned is not None else args.target_create_time
         )  # Resolve target for this sample
         if process is None:  # Target is absent or no longer matches identity
             if missing_since is None:  # Record first disappearance only once
-                missing_since = time.time()  # Store disappearance timestamp
+                missing_since = time.monotonic()  # Store disappearance timestamp
                 final_status = identity_status or "target_disappeared"  # Store final disappearance status
                 emit_phase_event(
                     run_dir,
@@ -1114,15 +1098,18 @@ def run_memory_watcher(args: argparse.Namespace) -> None:  # Run the independent
                     phase_state,
                     {"status": final_status, "actual_create_time": actual_create_time},
                 )  # Record target terminal event
-            if time.time() - missing_since >= max(
+            if time.monotonic() - missing_since >= max(
                 0.0, float(args.keep_after_target_exit_seconds)
             ):  # Wait configured grace period after disappearance
                 break  # Exit watcher loop after terminal grace period
             time.sleep(max(0.1, float(args.sample_interval_seconds)))  # Sleep before re-reading terminal state
             continue  # Continue terminal grace loop
         missing_since = None  # Reset disappearance timer while target exists
+        # psutil stores the CPU delta baseline on the Process instance.
+        if pinned is None:
+            pinned, started = process, actual_create_time
         sample, child_rows, sample_error = build_sample_record(
-            args, process, phase_state, phase_error
+            args, pinned, phase_state, phase_error
         )  # Build one sample record
         append_jsonl(memory_samples_path, sample)  # Write memory sample row
         for gpu_sample in gpu_sampler.sample():
