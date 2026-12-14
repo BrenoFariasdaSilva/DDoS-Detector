@@ -218,3 +218,49 @@ def test_hpo_reuse_and_recovery(inputs, capfd):
         assert set(frame.hyperparameters_enabled) == {False, True}
     with patch.object(run_dispatch, "execute_runs", side_effect=AssertionError("repeat fit")):
         _execute(cfg, source, True)
+
+
+def test_sparse_inline_and_late_refusal(inputs, monkeypatch, capfd):
+    """Preserve only durable work across a rejected fit and retry in numeric sparse order."""
+    from dataclasses import replace
+    from utils.stacking.run_budget import AdmissionError
+    from utils.stacking.run_resources import Reservations
+
+    cfg, source, _ = inputs
+    cfg["stacking"]["augmentation_ratios"] = [0.25]
+    monkeypatch.setattr(run_scheduler, "_interpreter_bytes", lambda: 3 * 2**30)
+    estimate = Reservations.estimate
+
+    def refuse_second(self, key, *measurements):
+        demand = estimate(self, key, *measurements)
+        if measurements and key[2] == 0.25:
+            return replace(demand, fit_bytes=4 * 2**30)
+        return demand
+
+    with patch.object(Reservations, "estimate", refuse_second), pytest.raises(AdmissionError, match="memory"):
+        _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert [event["run_id"] for event in events if event["state"] == "committed"] == [2]
+    assert not any(event["state"] in ("completed", "finalized") for event in events)
+    assert events[-1]["state"] == "cleanup"
+    assert not list(source.parent.rglob("FeatureSource_*"))
+    _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert [(e["run_id"], e["inline"]) for e in events if e["state"] == "reserved"] == [(2, True), (6, True)]
+    assert [e["run_id"] for e in events if e["state"] == "fit"] == [2, 6, 6]
+    assert [e["run_id"] for e in events if e["state"] == "finalized"] == [2, 6]
+    fits = [e["resources"]["details"] for e in events if e["state"] == "phase_granted" and e["train_rows"]]
+    assert [fit["synthetic_quota"] for fit in fits] == [24, 0, 24]
+    assert all(fit["quota_source"] == "observed" for fit in fits)
+
+
+def test_preflight_refuses_empty_storage_before_read(inputs, monkeypatch):
+    """Reject a full snapshot filesystem without opening a CSV or starting a worker."""
+    from utils.stacking import run_resources
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    monkeypatch.setattr(run_resources, "probe", lambda *args: run_scheduler.RunBudget(2**31, 0, 1))
+    with patch.object(pd, "read_csv", side_effect=AssertionError("raw input opened")):
+        with pytest.raises(AdmissionError, match="Snapshot disk capacity"):
+            _execute(cfg, source, True)

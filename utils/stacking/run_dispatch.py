@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+import json
 from pathlib import Path
+from time import monotonic
 
 from utils.stacking.worker_planning_history import timing_key, timing_scope
 from utils.stacking import combined_orchestration, separate_orchestration
@@ -17,6 +19,7 @@ from utils.stacking.historical_hpo import recover
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.run_artifacts import ArtifactReads, evaluating_run, preparing_inputs
 from utils.stacking.run_inputs import Population, RunView
+from utils.stacking.run_resources import Dimensions, Reservations, bind_resources, preflight, storage_paths
 from utils.stacking.runtime_planning import add_explicit_metadata
 from utils.stacking.run_scheduler import RunTask, emit, execute_runs, report_phase, write_event
 
@@ -150,7 +153,7 @@ def _revision(path: str) -> tuple:
 class Scope:
     """One owner per combined dataset or separate input file."""
 
-    def __init__(self, reference, attacks, owner, config, runtime, feature_names=None):
+    def __init__(self, reference, attacks, owner, config, runtime, dimensions, feature_names=None):
         """Isolate all cache and plan state for one source population."""
         self.reference = reference
         self.attacks = attacks
@@ -158,6 +161,7 @@ class Scope:
         self.owner = owner
         self.config = config
         self.runtime = runtime
+        self.dimensions = dimensions
         self.feature_names = feature_names
         self.execution_id = runtime.ensure_execution_id(config)
         self.grids: dict[int, Grid] = {}
@@ -185,6 +189,7 @@ class Scope:
         )
         maps = {enabled: models for enabled, models, _ in hp_runs}
         bind_task_models(tasks, maps, rt.serialize_effective_estimator_parameters)
+        bind_resources(tasks, maps, rt.serialize_effective_estimator_parameters)
         members = {}
         for task, item in zip(tasks, selection.plan, strict=True):
             feature, optimized, ratio, classifier = item
@@ -195,6 +200,9 @@ class Scope:
             if self.attacks is None and optimized and config["stacking"].get("hpo_sources_by_feature"):
                 group = base
             members[item[:3]] = tuple(group)
+            task["ensemble_parameters"] = {
+                name: json.loads(rt.serialize_effective_estimator_parameters(member)) for name, member in group.items()
+            }
             model = rt.build_evaluation_stacking_model(group, config=config)
             bind_task_models([task], {optimized: {classifier: model}}, rt.serialize_effective_estimator_parameters)
         parameters: dict = next((params for enabled, _, params in hp_runs if enabled), {})
@@ -216,6 +224,18 @@ class Scope:
         if not needed:
             return
         first = needed[0]
+        started = monotonic()
+        emit(
+            self.execution_id,
+            0,
+            "synthetic_needed",
+            runs=len(needed),
+            original_rows=self.dimensions.rows,
+            dtype=self.dimensions.dtype,
+            width=len(first.features),
+            synthetic_rows=None,
+        )
+        preflight(self.reference, self.config, self.runtime)
         if any(grid.synthetic != first.synthetic or grid.features != first.features for grid in needed):
             raise ValueError("Incompatible synthetic input scopes across selected runs")
         rt = self.runtime
@@ -245,7 +265,15 @@ class Scope:
         )
         if source is None or source.empty:
             raise ValueError("Required synthetic population is unavailable")
-        emit(self.execution_id, 0, "synthetic_ready", files=len(first.synthetic))
+        self.dimensions = self.dimensions.augmented(source)
+        emit(
+            self.execution_id,
+            0,
+            "synthetic_ready",
+            files=len(first.synthetic),
+            elapsed_seconds=monotonic() - started,
+            **vars(self.dimensions),
+        )
 
     def _load(self, run: int) -> dict:
         """Reuse unchanged validated snapshots. A concurrent change requires locked reconciliation."""
@@ -385,14 +413,16 @@ class Scope:
         """Stage once, reconcile each partition and reserve resources only for misses."""
         if not self.grids:
             return
+        started = monotonic()
         self._prepare_synthetic()
         population = Population.publish(self.owner)
         population.verify()
         artifacts.verify()
         self.runtime.gc.collect()
         shared = sum(p.stat().st_size for p in population.directory.rglob("*") if p.is_file())
-        emit(self.execution_id, 0, "staging_released", shared_bytes=shared)
+        emit(self.execution_id, 0, "staging_released", shared_bytes=shared, elapsed_seconds=monotonic() - started)
         tasks = []
+        reservations = {}
         for run, grid in self.grids.items():
             pending = self._pending(run)
             if not pending:
@@ -411,17 +441,22 @@ class Scope:
                 artifacts,
                 self.estimates[run],
             )
-            # Train/test, scaling, feature selection and estimator copies are private.
-            matrix = population.sample_count * (8 * len(grid.features) + 64)
-            augmented = 1 + max((item[2] or 0) for item in pending)
-            private = int(matrix * (3 + 3 * augmented))
-            scratch = int(matrix * (2 + 2 * augmented))
-            tasks.append(RunTask(run, work, private, scratch))
+            metadata = any(
+                item[3] == "StackingClassifier" or self.runtime.is_lstm_classifier_name(item[3]) for item in pending
+            )
+            reservations[run] = Reservations(grid, self.dimensions, metadata)
+            tasks.append(reservations[run].build(run, work))
+
+        def refine(task, key, train_rows, test_rows, dtype):
+            planner = reservations[task.run_id]
+            demand = planner.phase(planner.estimate(key, train_rows, test_rows, dtype))
+            demand.details["maximum_pending_ratio"] = task.details["maximum_pending_ratio"]
+            return demand
 
         def refresh(task: RunTask) -> RunTask | None:
             population.verify()
             artifacts.verify()
-            before = self.revisions[task.run_id]
+            before = self.revisions.get(task.run_id)
             self._load(task.run_id)
             if before == self.revisions[task.run_id]:
                 return task
@@ -430,7 +465,10 @@ class Scope:
                 return None
             if not set(pending).issubset(task.payload.pending):
                 raise RuntimeError(f"Run {task.run_id} lost committed cache evidence while waiting")
-            return replace(task, payload=replace(task.payload, pending=pending, estimates=self.estimates[task.run_id]))
+            remaining = set(pending)
+            ordered = [key for key in task.payload.pending if key in remaining]
+            work = replace(task.payload, pending=ordered, estimates=self.estimates[task.run_id])
+            return reservations[task.run_id].build(task.run_id, work)
 
         for grid in self.grids.values():
             publish_runtime_plan(
@@ -448,6 +486,8 @@ class Scope:
                 _evaluate,
                 config=self.config,
                 refresh=refresh,
+                refine=refine,
+                output_dir=storage_paths(self.reference, self.config, self.runtime)[1],
                 scratch_dir=str(population.directory),
                 shared_bytes=shared,
                 execution_id=self.execution_id,
@@ -469,12 +509,22 @@ def _scope(holder, paths, reference, attacks, signatures, config, runtime, featu
     owner = None
     execution_id = runtime.ensure_execution_id(config)
     try:
+        started = monotonic()
         frame = holder.pop()
+        preflight(reference, config, runtime, int(frame.memory_usage(deep=False).sum()))
         distribution = runtime.compute_class_distribution(frame, "attack_type") if attacks is not None else None
+        dimensions = Dimensions.original(frame, distribution)
         owner = CombinedDatasetSession(frame, paths, directory, signatures, distribution)
         del frame
-        emit(execution_id, 0, "original_ready", files=len(paths))
-        scope = Scope(reference, attacks, owner, config, runtime, features)
+        emit(
+            execution_id,
+            0,
+            "original_ready",
+            files=len(paths),
+            elapsed_seconds=monotonic() - started,
+            **vars(dimensions),
+        )
+        scope = Scope(reference, attacks, owner, config, runtime, dimensions, features)
         with preparing_inputs() as reads:
             yield scope
         scope.dispatch(reads)
@@ -518,6 +568,7 @@ def separate_runs(input_path, ids, config, runtime):
     )
     methods = config["stacking"].get("methods", {})
     for index, file in enumerate(files, 1):
+        preflight(file, config, runtime)
         signatures = source_signatures([file])
         frame, features = runtime.load_and_preprocess_dataset(file, None, config=config)
         if frame is None:

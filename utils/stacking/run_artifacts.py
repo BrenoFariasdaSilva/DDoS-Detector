@@ -67,18 +67,19 @@ def combined_inputs(paths, config, runtime):
     from utils.stacking.run_selection import selected_run_ids
 
     settings = config.get("stacking", {})
-    if (
-        not selected_run_ids(config)
-        or not settings.get("methods", {}).get("hyperparameter_optimization", True)
-        or settings.get("automl_only")
-        or any(config["evaluation"].get("feature_set_workers", {}).values())
-    ):
+    if not selected_run_ids(config) or any(config["evaluation"].get("feature_set_workers", {}).values()):
+        yield
+        return
+    from utils.stacking.run_resources import preflight
+
+    reference = runtime.resolve_combined_files_dataset_identity(paths)
+    preflight(reference, config, runtime)
+    if not settings.get("methods", {}).get("hyperparameter_optimization", True) or settings.get("automl_only"):
         yield
         return
     from tempfile import TemporaryDirectory
     from utils.stacking.dataset_hpo import artifact_paths
 
-    reference = runtime.resolve_combined_files_dataset_identity(paths)
     with TemporaryDirectory() as directory, preparing_inputs() as reads:
         required = set()
         for table in artifact_paths(reference, config):

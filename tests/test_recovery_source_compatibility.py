@@ -30,7 +30,7 @@ ALLOCATION_GUARDS = {
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('e2e8fab3cbe8bf135d70b2e3747b6a586f3250adf5a2d7b95254631778915d7c', 7),
+    'utils/stacking/classifier_execution.py': ('7c04fb4311139333bf3cacf7a0ae9e9e141dbdfeaf8d5b5ebd35fef5ecfd2c97', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
@@ -464,8 +464,8 @@ def test_delivery_edits_match_reviewed_source_ast(name):
         else DELIVERY_SOURCE_EDITS['modules'][name]['baseline_ast_sha256']
     )
     if name == 'utils/stacking/classifier_execution.py':
-        # Result delivery now follows verified cache publication.
-        expected = '8ccce21e28db134d2a58bf35bea47d1e582827d51bb411ec798c480d6a6b2a51'
+        # Check fit grants after recovery and deliver results after verified cache publication.
+        expected = '6fc28829f15ff1eb70548c8c761575b938eb45eb888e19a883a192ca1a0a7b84'
     assert _digest(restored) == expected
 
 
