@@ -264,3 +264,48 @@ def test_preflight_refuses_empty_storage_before_read(inputs, monkeypatch):
     with patch.object(pd, "read_csv", side_effect=AssertionError("raw input opened")):
         with pytest.raises(AdmissionError, match="Snapshot disk capacity"):
             _execute(cfg, source, True)
+
+
+def test_ensemble_projection_keeps_recovered_members_and_scoped_parameters():
+    """Use eligible models even after a member's individual result has committed."""
+    from sklearn.neighbors import KNeighborsClassifier
+    from sklearn.tree import DecisionTreeClassifier
+    from utils.stacking.run_forecast import forecast
+
+    config = stacking.get_default_config()
+    config["evaluation"]["n_jobs"] = 1
+    feature = "Full Features"
+    models = {"KNN": KNeighborsClassifier(n_neighbors=7), "Decision Tree": DecisionTreeClassifier(max_depth=3)}
+    maps = {True: {"__hpo_by_feature__": {feature: models}}}
+    common = dict(
+        feature_set=feature,
+        hyperparameters_enabled=True,
+        augmentation_ratio=None,
+        execution_mode="combined_files",
+        expected_n_features=3,
+    )
+    tasks = [dict(common, classifier_name=name) for name in ("KNN", "StackingClassifier")]
+    summary = dict(
+        dataset="fixture",
+        run=2,
+        eligible=2,
+        planned_recovered=1,
+        pending=1,
+        unresolved=0,
+        incompatible_tasks=0,
+        plan_complete=True,
+    )
+    result = forecast(
+        summary,
+        [{"status": "recovered"}, {"status": "pending"}],
+        tasks,
+        maps,
+        list("abc"),
+        100,
+        ["A", "B"],
+        config,
+        stacking,
+    )
+    assert list(tasks[-1]["ensemble_parameters"]) == ["KNN"]
+    assert tasks[-1]["ensemble_parameters"]["KNN"]["n_neighbors"] == 7
+    assert result.candidates[0].details["model_workspace_bytes"]["meta_probabilities"] == 80 * 2 * 8 * 2

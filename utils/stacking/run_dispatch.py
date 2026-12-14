@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-import json
 from pathlib import Path
 from time import monotonic
 
@@ -19,7 +18,14 @@ from utils.stacking.historical_hpo import recover
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.run_artifacts import ArtifactReads, evaluating_run, preparing_inputs
 from utils.stacking.run_inputs import Population, RunView
-from utils.stacking.run_resources import Dimensions, Reservations, bind_resources, preflight, storage_paths
+from utils.stacking.run_resources import (
+    Dimensions,
+    Reservations,
+    bind_resources,
+    ensemble_group,
+    preflight,
+    storage_paths,
+)
 from utils.stacking.runtime_planning import add_explicit_metadata
 from utils.stacking.run_scheduler import RunTask, emit, execute_runs, report_phase, write_event
 
@@ -192,17 +198,11 @@ class Scope:
         bind_resources(tasks, maps, rt.serialize_effective_estimator_parameters)
         members = {}
         for task, item in zip(tasks, selection.plan, strict=True):
-            feature, optimized, ratio, classifier = item
+            _, optimized, _, classifier = item
             if classifier != "StackingClassifier":
                 continue
-            base = rt.models_for_feature(maps[optimized], feature)
-            group, _, _ = rt.filter_models_for_plan_group(base, selection.plan, feature, optimized, ratio)
-            if self.attacks is None and optimized and config["stacking"].get("hpo_sources_by_feature"):
-                group = base
+            group = ensemble_group(task, selection.plan, maps, config, rt)
             members[item[:3]] = tuple(group)
-            task["ensemble_parameters"] = {
-                name: json.loads(rt.serialize_effective_estimator_parameters(member)) for name, member in group.items()
-            }
             model = rt.build_evaluation_stacking_model(group, config=config)
             bind_task_models([task], {optimized: {classifier: model}}, rt.serialize_effective_estimator_parameters)
         parameters: dict = next((params for enabled, _, params in hp_runs if enabled), {})

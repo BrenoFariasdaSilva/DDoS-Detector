@@ -7,7 +7,7 @@ import json
 
 from utils.stacking.run_budget import AdmissionError, Reservation, RunTask, decide, probe
 from utils.stacking.run_demand import POLICY, estimate_fit
-from utils.stacking.run_resources import bind_resources, storage_paths
+from utils.stacking.run_resources import bind_resources, ensemble_group, storage_paths
 from utils.stacking.run_scheduler import _interpreter_bytes, _lane_cpus
 from utils.stacking.run_selection import selected_run_ids
 
@@ -39,7 +39,12 @@ def forecast(summary, records, tasks, maps, names, count, attacks, config, runti
     settings = config["stacking"].get("memory_management", {})
     spill = settings.get("spill_full_feature_arrays_after_full_eval", True)
     include_metadata = any(t["classifier_name"] in ("LSTM", "StackingClassifier") for t in pending)
+    plan = [
+        (t["feature_set"], t["hyperparameters_enabled"], t["augmentation_ratio"], t["classifier_name"]) for t in tasks
+    ]
     for task in pending:
+        if task["classifier_name"] == "StackingClassifier":
+            ensemble_group(task, plan, maps, config, runtime)
         demand = estimate_fit(
             task,
             rows=count,

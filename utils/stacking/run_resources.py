@@ -20,6 +20,19 @@ def bind_resources(tasks, maps, serialize):
             task["resource_parameters"] = json.loads(serialize(model))
 
 
+def ensemble_group(task, plan, maps, config, runtime):
+    """Resolve the evaluator's eligible ensemble members, including per-feature overrides."""
+    feature, optimized = task["feature_set"], task["hyperparameters_enabled"]
+    base = models_for_feature(maps[optimized], feature)
+    group, _, _ = runtime.filter_models_for_plan_group(base, plan, feature, optimized, task["augmentation_ratio"])
+    if task["execution_mode"] == "separate_files" and optimized and config["stacking"].get("hpo_sources_by_feature"):
+        group = base
+    task["ensemble_parameters"] = {
+        name: json.loads(runtime.serialize_effective_estimator_parameters(member)) for name, member in group.items()
+    }
+    return group
+
+
 def storage_paths(reference, config, runtime):
     """Resolve probe targets without creating results or cleaning spill directories."""
     settings = config["stacking"]
