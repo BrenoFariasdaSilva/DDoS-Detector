@@ -445,6 +445,19 @@ class DynamicRunDiagnosticTests(ReadOnlyDiagnosticTestCase):
         stacking.save_cache_result_entry(str(self.source), row, config)
         return Path(stacking.get_cache_file_path(str(self.source), config))
 
+    def test_only_the_header_is_shared_across_selected_runs(self):
+        """Read the header once per inspection and preserve unknown population status."""
+        self.config["evaluation"]["experiment_run_workers"] = {2: 1, 6: 1}
+        with self.forbidden_operations(), mock.patch.object(pd, "read_csv", wraps=pd.read_csv) as reader:
+            for attempt in (1, 2):
+                result = cache_recovery.run(self.config, stacking, emit=False)
+                self.assertEqual(reader.call_count, attempt)
+                self.assertEqual(reader.call_args.kwargs, {"nrows": 0})
+                self.assertEqual(result["resources"]["selected_run_ids"], [2, 6])
+                for run in result["resources"]["runs"]:
+                    self.assertEqual(run["status"], "unknown")
+                    self.assertIsNone(run["minimum_modeled_memory_bytes"])
+
     def test_fresh_and_empty_cache_directory_are_read_only(self):
         for count in (1, 3, 5, 10):
             report = self.report(count)

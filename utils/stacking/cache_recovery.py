@@ -31,6 +31,7 @@ from utils.stacking.grid_planning import select_configured_grid
 from utils.stacking import run_forecast
 from utils.stacking.planning import models_for_feature
 from utils.stacking.runtime_planning import add_explicit_metadata
+from utils.stacking.run_artifacts import preparing_inputs, read_artifact
 from utils.stacking.synthetic_inputs import find_data_augmentation_file
 
 FIELDS = (
@@ -202,7 +203,7 @@ def _population(reference, rows, mode, runtime):
         names = runtime.feature_columns_without_lstm_metadata(
             [
                 column
-                for column in runtime.pd.read_csv(reference, nrows=0).columns
+                for column in read_artifact(runtime.pd.read_csv, reference, nrows=0).columns
                 if column not in ("attack_type", "Label", "label")
             ]
         )
@@ -514,11 +515,14 @@ def run(config, runtime, *, emit=True):
                 population_rows.extend(cache.values())
                 snapshots.append((current, cache))
             forecasts = []
-            for current, cache in snapshots:
-                summary, records, projection = _run(reference, mode, current, runtime, population_rows, cache, paths)
-                reports.append(summary)
-                details.extend(records)
-                forecasts.append(projection)
+            with preparing_inputs():
+                for current, cache in snapshots:
+                    summary, records, projection = _run(
+                        reference, mode, current, runtime, population_rows, cache, paths
+                    )
+                    reports.append(summary)
+                    details.extend(records)
+                    forecasts.append(projection)
             resources.extend(run_forecast.project(forecasts, reference, config, runtime))
     result = {
         "runs": reports,
