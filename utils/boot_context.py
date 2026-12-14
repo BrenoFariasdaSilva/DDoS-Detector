@@ -446,6 +446,56 @@ def _layout(
     return roots, claims, extra_inputs
 
 
+def _selected_stacking_inputs(
+    config: dict, options: dict, manifest: dict[str, str], parents: set[Path], selectors: dict, cwd: Path
+) -> set[Path]:
+    """Bind optional scientific inputs that live outside ordinary dataset discovery."""
+    from utils.stacking.dataset_metadata import resolve_format_extension
+    from utils.stacking.run_selection import parse_workers, selected_run_ids
+
+    override = _value(options, '--experiment-run-workers')
+    selected = any(parse_workers(override).values()) if override is not None else bool(selected_run_ids(config))
+    if not selected:
+        return set()
+    stack = config.get('stacking', {})
+    methods = stack.get('methods', {})
+    paths = config.get('paths', {})
+    inputs: set[Path] = set()
+    if _enabled(
+        options,
+        '--enable-hyperparameters',
+        '--disable-hyperparameters',
+        methods.get('hyperparameter_optimization', True),
+    ):
+        # Disabled feature modes can still supply validated parameter transfers.
+        configured = config.get('hyperparameters_optimization', {}).get('artifact_paths', {})
+        for parent in parents:
+            for key, relative in selectors.items():
+                path = _path(configured.get(key, parent / 'Feature_Analysis' / relative), cwd)
+                inputs.update((path, path.with_suffix(path.suffix + '.hpo-provenance.json')))
+    if _enabled(
+        options, '--enable-augmentation', '--disable-augmentation', methods.get('augmentation', True)
+    ) and _enabled(
+        options,
+        '--test-augmentation',
+        '--no-test-augmentation',
+        config.get('execution', {}).get('test_data_augmentation', False),
+    ):
+        folder = Path(paths.get('data_augmentation_dir', 'Data_Augmentation')) / paths.get(
+            'data_augmentation_sample_dir', 'Samples'
+        )
+        extension = resolve_format_extension(
+            _value(options, '--augmentation-file-format') or stack.get('augmentation_file_format', 'csv')
+        )
+        suffix = stack.get('data_augmentation_suffix', '_data_augmented')
+        for filename in manifest:
+            if '#symlink-target' not in filename:
+                source = Path(filename)
+                sample = source.parent / folder / f'{source.stem}{suffix}{extension}'
+                inputs.update((sample, sample.with_suffix('.provenance.json')))
+    return inputs
+
+
 def _selector_sources(
     name: str, config: dict, roots: list[Path], manifest: dict[str, str], options: dict, cwd: Path
 ) -> tuple[dict[str, str | None], list[dict]]:
@@ -473,10 +523,12 @@ def _selector_sources(
         enabled = set(config.get(name, {}).get('feature_sets', ['full']))
     if _value(options, '--feature-sets') is not None:
         enabled = set(str(_value(options, '--feature-sets')).split(','))
-    relative = {key: value for key, value in relative.items() if key in enabled}
     parents = {root if root.is_dir() else root.parent for root in roots}
     parents.update(Path(value).parent for value in manifest if '#symlink-target' not in value)
     candidates: set[Path] = set()
+    if name == 'stacking':
+        candidates.update(_selected_stacking_inputs(config, options, manifest, parents, relative, cwd))
+    relative = {key: value for key, value in relative.items() if key in enabled}
     search_roots: set[Path] = set()
     hpo_paths = config.get('hyperparameters_optimization', {}).get('artifact_paths', {})
     for parent in parents:

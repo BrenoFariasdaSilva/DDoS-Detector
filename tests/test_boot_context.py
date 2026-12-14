@@ -631,3 +631,34 @@ def test_private_provider_must_match_the_original_process(checkout, tmp_path, mo
     monkeypatch.setenv('DDOS_TELEGRAM_RELAY_PRODUCER', 'another-host')
     with pytest.raises(boot_context.ContextError, match='private notification provider'):
         capture(checkout)
+
+
+@pytest.mark.parametrize('changed', ['selection', 'synthetic', 'provenance', 'selector'])
+def test_selected_stacking_replay_authenticates_inputs_and_preserves_output_ownership(checkout, changed):
+    config = {'evaluation': {'experiment_run_workers': {2: 1}}}
+    config_file = checkout / 'config.yaml'
+    config_file.write_text('evaluation: {experiment_run_workers: {2: 1}}\n')
+    arguments = ['--dataset-path', 'data', '--test-augmentation', '--feature-sets', 'full']
+    sample = checkout / 'data/Data_Augmentation/Samples/input_data_augmented.csv'
+    sample.parent.mkdir(parents=True)
+    sample.write_text('feature,label\n1,0\n2,1\n')
+    provenance = sample.with_suffix('.provenance.json')
+    selector = checkout / 'data/Feature_Analysis/PCA/PCA_Results.csv.hpo-provenance.json'
+    first = capture(checkout, 'stacking', config, arguments)
+    override = arguments + ['--experiment-run-workers', '1=1,6=1']
+    second = capture(checkout, 'stacking', config, override)
+    assert second['argv'][-2:] == override[-2:]
+    assert first['output_claims'] == second['output_claims']
+    cleared = capture(checkout, 'stacking', config, arguments + ['--experiment-run-workers', '2=0'])
+    assert str(sample) not in cleared['provider_manifest']
+    for context in (first, second):
+        assert context['provider_manifest'][str(sample)]
+        assert context['provider_manifest'][str(provenance)] is None
+        assert context['provider_manifest'][str(selector)] is None
+        boot_context.validate_context(context, checkout)
+    path = {'selection': config_file, 'synthetic': sample, 'provenance': provenance, 'selector': selector}[changed]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('changed\n')
+    for context in (first, second):
+        with pytest.raises(boot_context.ContextError, match='provider changed'):
+            boot_context.validate_context(context, checkout)

@@ -11,6 +11,7 @@ import sys
 from typing import Any, List, Optional, Protocol
 
 from utils.telegram_control import SkipCommand
+from utils.stacking.run_selection import selected_run_ids
 
 
 def _recovery_notice(kind: str, **fields: Any) -> None:
@@ -507,6 +508,10 @@ def schedule_oom_restart_if_needed(
                 if not oom_delta.get('confirmed')
                 else 'no attributable worker OOM victim evidence'
             )
+        elif len(selected_run_ids(config)) > 1:
+            # The feature worker restart protocol only encodes four dimensions.
+            # Appending its skip rule would suppress valid work on every sibling.
+            decision["restart_reason"] = "cannot scope a feature-worker OOM skip rule to one selected run"
         else:  # Continue only after fresh OOM evidence.
             _recovery_notice(
                 'confirmed_oom',
