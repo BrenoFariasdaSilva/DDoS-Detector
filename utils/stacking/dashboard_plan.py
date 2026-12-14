@@ -7,7 +7,7 @@ from utils.dashboard_metadata import publish_metadata
 from utils.stacking.run_metrics import parse_logical_run_filename, statistics_root
 
 
-def plan_records(eligible, skipped, family, run, mode, attacks, identity_builder):
+def plan_records(eligible, skipped, family, run, mode, attacks, identity_builder, *, resource_pending=()):
     """Use the production cache key builder for both eligible and skipped combinations."""
     records = []
     for combinations, skip in ((eligible, False), (skipped, True)):
@@ -17,18 +17,19 @@ def plan_records(eligible, skipped, family, run, mode, attacks, identity_builder
             if mode == "combined_files":
                 source += " Combined Files" if ratio is None else "_CombinedFiles"
             identity = identity_builder(mode, source, experiment, ratio, attacks, feature, classifier, optimized)
-            records.append(
-                {
-                    "cache_family": family,
-                    "cache_identity": list(identity),
-                    "experiment_run": run,
-                    "skip": skip,
-                }
-            )
+            record = {
+                "cache_family": family,
+                "cache_identity": list(identity),
+                "experiment_run": run,
+                "skip": skip,
+            }
+            if not skip and (feature, optimized, ratio, classifier) in resource_pending:
+                record["resource_pending"] = True
+            records.append(record)
     return records
 
 
-def publish_runtime_plan(runtime, file, config, eligible, skip_summary, mode, attacks):
+def publish_runtime_plan(runtime, file, config, eligible, skip_summary, mode, attacks, *, resource_pending=()):
     """Best-effort sidecar for a started nonempty plan; never authorize execution."""
     if not eligible:
         return False
@@ -48,6 +49,7 @@ def publish_runtime_plan(runtime, file, config, eligible, skip_summary, mode, at
             mode,
             attacks,
             runtime.build_resume_cache_key,
+            resource_pending=resource_pending,
         )
         if len(records) > 50000:
             return False

@@ -78,6 +78,9 @@ def _fixture(tmp_path, mode, maximum=2, config_suffix='.yaml', enabled=None):
                 raise MemoryError('controlled startup allocation failure')
             if mode == 'ordinary-marker':
                 raise RuntimeError('ordinary second-attempt failure')
+            if mode == 'partial':
+                from utils.stacking.run_outcome import PartialExit
+                raise PartialExit()
             if mode == 'bare-status':
                 raise SystemExit(86)
             if mode == 'foreign-worker-marker':
@@ -349,3 +352,13 @@ def test_run_selection_replayed_verbatim_after_coordinator_oom(tmp_path):
     assert rows[1]["argv"][1:5] == list(arguments)
     assert "--skip-combination" not in rows[1]["argv"]
     assert events[-1]["event"] == "recovered"
+
+
+def test_partial_admission_does_not_relaunch_or_report_a_recovery(tmp_path):
+    completed, rows, events = _run(tmp_path, 'partial')
+    assert completed.returncode == 3
+    assert len(rows) == 1
+    assert events[-1]["event"] == "partial" and events[-1]["exit_status"] == 3
+    assert not any(
+        event["event"] in {"completed", "recovered", "confirmed_oom", "restart_scheduled"} for event in events
+    )

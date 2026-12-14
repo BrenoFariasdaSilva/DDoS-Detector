@@ -77,6 +77,26 @@ def test_exact_eligible_denominator_and_out_of_plan():
     assert result["outside_plan_runs"] == [2]
 
 
+def test_unresolved_identity_stays_pending_without_affecting_other_evidence():
+    item = plan([("A", False), ("B", False), ("C", True)])
+    item["records"][0]["resource_pending"] = True
+    rows = [observation(model) for model in ("A", "B", "C")]
+    before = json.dumps([item, rows])
+    result = reconcile_plan(item, rows, source_path=SOURCE)
+    assert result["eligible"] == 2 and result["completed_eligible"] == 1
+    assert [row["status"] for row in result["rows"]] == ["planned_not_observed", "completed", "completed"]
+    assert result["rows"][0]["source_artifact"] is None
+    assert json.dumps([item, rows]) == before
+
+
+@pytest.mark.parametrize("pending,skip", [("true", False), (True, True)])
+def test_invalid_resource_pending_marker_is_rejected(pending, skip):
+    item = plan([("A", skip)])
+    item["records"][0]["resource_pending"] = pending
+    with pytest.raises(ValueError, match="resource status"):
+        reconcile_plan(item, [observation("A")], source_path=SOURCE)
+
+
 def test_missing_metric_is_not_completed():
     result = reconcile_plan(plan([("A", False)]), [observation("A", score="")], source_path=SOURCE)
     assert result["rows"][0]["status"] == "missing_metric"

@@ -651,6 +651,10 @@ def supervise(
             if cancel_status:
                 report('cancelled', exit_status=cancel_status)
                 return cancel_status
+            if script == 'stacking' and status == 3 and not confirmed:
+                # The coordinator already reported per-run incomplete counts.
+                report('partial', child_pid=failed_pid, exit_status=status, reason='Unresolved Stacking work')
+                return cancel_status or status
             report(
                 'confirmed_oom' if confirmed else 'unrecoverable_failure',
                 child_pid=failed_pid,

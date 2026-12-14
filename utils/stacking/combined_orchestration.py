@@ -9,6 +9,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from typing import Any
 
+from utils.stacking.run_outcome import batch, current_outcomes
 from utils.stacking.runtime_recovery import log_pipeline_failure
 from utils.stacking.run_artifacts import combined_inputs
 from contextlib import ExitStack
@@ -1246,6 +1247,7 @@ def execute_combined_files_augmentation(
     return None  # Signal success
 
 
+@batch
 def execute_both_mode_pipeline(
     files_to_process,
     local_dataset_name,
@@ -1288,6 +1290,7 @@ def execute_both_mode_pipeline(
             f" Classification Pipeline{_runtime.Style.RESET_ALL}\n"
         )  # Print separate files evaluation step header
 
+        prior = current_outcomes().observed_pending
         for file_idx, file in enumerate(
             files_to_process, start=1
         ):  # Iterate each file independently to avoid data leakage between files
@@ -1311,9 +1314,14 @@ def execute_both_mode_pipeline(
         # evaluation loading
         _runtime.gc.collect()
 
+        after_separate = current_outcomes().observed_pending
         print(
-            f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ Separate files evaluation pipeline"
-            f" complete{_runtime.Style.RESET_ALL}\n"
+            f"Separate files evaluation incomplete | Pending: {after_separate-prior}"
+            if after_separate > prior
+            else (
+                f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ Separate files evaluation"
+                f" pipeline complete{_runtime.Style.RESET_ALL}\n"
+            )
         )  # Print separate files evaluation completion message
 
         print(
@@ -1374,16 +1382,24 @@ def execute_both_mode_pipeline(
             _runtime.gc.collect()  # Force garbage collection to reclaim memory from combined files evaluation
 
             print(
-                f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ Combined files evaluation"
-                f" pipeline complete{_runtime.Style.RESET_ALL}\n"
+                "Combined files evaluation incomplete"
+                if current_outcomes().observed_pending > after_separate
+                else (
+                    f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ Combined files evaluation"
+                    f" pipeline complete{_runtime.Style.RESET_ALL}\n"
+                )
             )  # Print combined files evaluation completion message
 
         print(
             f"\n{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}{'='*100}{_runtime.Style.RESET_ALL}"
         )  # Print final separator
         print(
-            f"{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ BOTH MODE COMPLETE: Separate Files and"
-            f" Combined Files pipelines finished{_runtime.Style.RESET_ALL}"
+            "Both-mode evaluation incomplete"
+            if current_outcomes().observed_pending > prior
+            else (
+                f"{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}✓ BOTH MODE COMPLETE: Separate Files"
+                f" and Combined Files pipelines finished{_runtime.Style.RESET_ALL}"
+            )
         )  # Print both mode completion message
         print(
             f"{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}{'='*100}{_runtime.Style.RESET_ALL}\n"
@@ -1396,6 +1412,7 @@ def execute_both_mode_pipeline(
         raise
 
 
+@batch
 def execute_combined_files_mode_pipeline(
     files_to_process,
     local_dataset_name,

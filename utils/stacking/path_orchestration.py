@@ -4,6 +4,7 @@ Entry-point adapters retain public signatures and resolve live dependencies at
 call time. This module does not import the entry point or own its state.
 """
 
+from utils.stacking.run_outcome import batch
 from utils.stacking.runtime_recovery import log_pipeline_failure
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 
@@ -56,6 +57,7 @@ def determine_files_to_process(csv_file, input_path, config, *, _runtime):
         raise
 
 
+@batch
 def execute_binary_mode_pipeline(files_to_process, local_dataset_name, config, *, _runtime):
     """
     Execute separate files evaluation classification pipeline only.
@@ -100,6 +102,7 @@ def execute_binary_mode_pipeline(files_to_process, local_dataset_name, config, *
         raise
 
 
+@batch
 def process_files_in_path(input_path, dataset_name, config, *, _runtime):
     """
     Processes all files in a given input path including file discovery and dataset combination.
@@ -208,6 +211,7 @@ def process_files_in_path(input_path, dataset_name, config, *, _runtime):
         raise
 
 
+@batch
 def process_dataset_paths(dataset_name, paths, config, *, _runtime):
     """
     Processes all paths for a given dataset.

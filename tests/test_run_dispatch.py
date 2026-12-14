@@ -247,17 +247,19 @@ def test_sparse_inline_and_late_refusal(inputs, monkeypatch, capfd):
     with patch.object(Reservations, "estimate", refuse_second), pytest.raises(AdmissionError, match="memory"):
         _execute(cfg, source, True)
     events = _events(capfd.readouterr().out)
-    assert [event["run_id"] for event in events if event["state"] == "committed"] == [2]
+    assert [event["run_id"] for event in events if event["state"] == "committed"] == [2, 6]
+    assert [event["run_id"] for event in events if event["state"] == "resource_deferred"] == [2, 6]
+    assert [event["run_id"] for event in events if event["state"] == "incomplete"] == [2, 6]
     assert not any(event["state"] in ("completed", "finalized") for event in events)
     assert events[-1]["state"] == "cleanup"
     assert not list(source.parent.rglob("FeatureSource_*"))
     _execute(cfg, source, True)
     events = _events(capfd.readouterr().out)
     assert [(e["run_id"], e["inline"]) for e in events if e["state"] == "reserved"] == [(2, True), (6, True)]
-    assert [e["run_id"] for e in events if e["state"] == "fit"] == [2, 6, 6]
+    assert [e["run_id"] for e in events if e["state"] == "fit"] == [2, 6]
     assert [e["run_id"] for e in events if e["state"] == "finalized"] == [2, 6]
     fits = [e["resources"]["details"] for e in events if e["state"] == "phase_granted" and e["train_rows"]]
-    assert [fit["synthetic_quota"] for fit in fits] == [24, 0, 24]
+    assert [fit["synthetic_quota"] for fit in fits] == [24, 24]
     assert all(fit["quota_source"] == "observed" for fit in fits)
 
 
@@ -413,6 +415,387 @@ def test_selected_notifications_are_owned_and_correlated(inputs, monkeypatch, ca
     assert current() is None
 
 
+def _deny(monkeypatch, predicate, *, preparation=False, reason="memory"):
+    """Change only a bound, never mock the admission result, fit, lock or cache."""
+    from dataclasses import replace
+    from utils.stacking.run_resources import Reservations
+
+    base = Reservations.estimate
+
+    def estimate(self, key, *measurements):
+        demand = base(self, key, *measurements)
+        if bool(measurements) != preparation and predicate(self.grid, key):
+            if preparation:
+                return replace(demand, preparation_bytes=4 * 2**30)
+            if reason == "unknown":
+                return replace(demand, details={**demand.details, "confidence": "unknown"})
+            return replace(demand, fit_bytes=4 * 2**30)
+        return demand
+
+    monkeypatch.setattr(Reservations, "estimate", estimate)
+
+
+@pytest.mark.parametrize("ratio", [None, 0.25, 0.5])
+def test_only_unaffordable_group_is_deferred(inputs, monkeypatch, capfd, ratio):
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"].update(
+        augmentation_ratios=[0.25, 0.5],
+        enabled_classifiers=["Decision Tree", "KNN"],
+        sort_pending_by_elapsed_time=False,
+    )
+    _deny(monkeypatch, lambda grid, key: key[2] == ratio, preparation=True)
+    with pytest.raises(AdmissionError, match="Pending: 2"):
+        _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    deferred = [event for event in events if event["state"] == "resource_deferred"]
+    assert {event["phase_key"][-1] for event in deferred} == {"Decision Tree", "KNN"}
+    assert all(e["attempt"] == 2 and e["phase_key"][2] == ratio and e["phase"] == "prepare" for e in deferred)
+    assert sum(e["state"] == "resource_retry" for e in events) == 1
+    assert sum(e["state"] == "fit" for e in events) == 4
+    assert sum(e["state"] == "committed" for e in events) == 4
+    assert not any(e["state"] in {"completed", "finalized"} for e in events)
+    (cache,) = source.parent.rglob("Cache*Run_6.csv")
+    assert len(pd.read_csv(cache)) == 4
+
+
+def test_partial_single_identity_keeps_ensemble_plan_and_replays_scientifically(inputs, monkeypatch, capfd):
+    """An unavailable standalone member remains part of a feasible ensemble."""
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"].update(enabled_classifiers=["Decision Tree", "KNN"], sort_pending_by_elapsed_time=False)
+    cfg["stacking"]["methods"].update(augmentation=False, stacking=True)
+    _execute(cfg, source, True)
+    capfd.readouterr()
+    (cache,) = source.parent.rglob("Cache*Run_6.csv")
+    baseline = pd.read_csv(cache)
+    assert len(baseline) == 3
+    cache.unlink()
+    Path(str(cache) + ".bak").unlink()
+    with monkeypatch.context() as scoped:
+        _deny(scoped, lambda grid, key: key[-1] == "Decision Tree")
+        with pytest.raises(AdmissionError, match="Pending: 1"):
+            _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert [json.loads(e["identity"])[-1] for e in events if e["state"] == "committed"] == ["KNN", "StackingClassifier"]
+    (deferred,) = [e for e in events if e["state"] == "resource_deferred"]
+    assert deferred["attempt"] == 2 and deferred["run_id"] == 6 and deferred["phase"] == "fit"
+    assert deferred["resources"]["required_memory_bytes"] > deferred["resources"]["available_memory_bytes"]
+    assert not any(e["state"] == "fit" and e["identity"] == deferred["identity"] for e in events)
+    (plan,) = source.parent.rglob("*.plan_meta.json")
+    records = json.loads(plan.read_text())["records"]
+    assert len([row for row in records if not row["skip"]]) == 3
+    assert any(row["cache_identity"] == json.loads(deferred["identity"]) and not row["skip"] for row in records)
+    assert len(pd.read_csv(cache)) == 2
+    _execute(cfg, source, True)
+    replay = _events(capfd.readouterr().out)
+    assert [e["identity"] for e in replay if e["state"] == "fit"] == [deferred["identity"]]
+    assert any(e["state"] == "finalized" and e["verified"] == 3 and not e["pending"] for e in replay)
+    restored = pd.read_csv(cache)
+    cols = [
+        "model_name",
+        "n_samples_train",
+        "n_samples_test",
+        "accuracy",
+        "weighted_f1_score",
+        "per_class_f1_scores",
+        "features_list",
+        "hyperparameters",
+    ]
+    pd.testing.assert_frame_equal(
+        baseline[cols].sort_values("model_name").reset_index(drop=True),
+        restored[cols].sort_values("model_name").reset_index(drop=True),
+        check_exact=True,
+    )
+
+
+def test_incomplete_plan_rejects_stale_dashboard_metrics_until_resume(inputs, monkeypatch, capfd):
+    """A prior compatible lookup key does not prove completion for a larger population."""
+    from Dashboards.research.methodology_coverage import reconcile_plan
+    from Dashboards.research.runtime_coverage import runtime_coverage
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"]["methods"]["augmentation"] = False
+    cfg["stacking"]["cache_statistics"]["enabled"] = True
+    _execute(cfg, source, True)
+    capfd.readouterr()
+    (cache,) = source.parent.rglob("Cache*Run_6.csv")
+    (observations,) = source.parent.rglob("Observations.csv")
+    (plan,) = source.parent.rglob("*.plan_meta.json")
+    original_cache = cache.read_bytes()
+    original_report = observations.read_bytes()
+
+    def check_snapshot(pending):
+        snapshot = json.loads(plan.read_text())
+        (record,) = [row for row in snapshot["records"] if not row["skip"]]
+        assert ("resource_pending" in record) is pending
+        frame = pd.read_csv(observations, dtype=str, keep_default_na=False)
+        matrix = runtime_coverage(snapshot, frame, str(plan), str(observations))
+        assert matrix.status.tolist() == ["pending" if pending else "completed"]
+        report = reconcile_plan(snapshot, frame.to_dict("records"), source_path=str(observations))
+        assert report["eligible"] == 1 and report["completed_eligible"] == int(not pending)
+
+    check_snapshot(False)
+    pd.concat([pd.read_csv(source)] * 2, ignore_index=True).to_csv(source, index=False)
+    with monkeypatch.context() as scoped:
+        _deny(scoped, lambda *_: True)
+        with pytest.raises(AdmissionError, match="Pending: 1"):
+            _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    (partial,) = [e for e in events if e["state"] == "incomplete"]
+    assert partial["verified"] == 0 and partial["dashboard_plan_published"] is True
+    assert cache.read_bytes() == original_cache and observations.read_bytes() == original_report
+    check_snapshot(True)
+    _execute(cfg, source, True)
+    assert sum(e["state"] == "committed" for e in _events(capfd.readouterr().out)) == 1
+    check_snapshot(False)
+
+
+def test_concurrent_commit_supersedes_persistent_refusal(inputs, monkeypatch, capfd):
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"]["methods"].update(augmentation=False)
+    _execute(cfg, source, True)
+    capfd.readouterr()
+    (cache,) = source.parent.rglob("Cache*Run_6.csv")
+    backup = Path(str(cache) + ".bak")
+    committed = cache.read_bytes()
+    cache.unlink()
+    backup.unlink()
+    _deny(monkeypatch, lambda *_: True)
+    write = run_dispatch.write_event
+
+    def deliver(event):
+        write(event)
+        if event["state"] == "isolation_denied":
+            cache.write_bytes(committed)
+            backup.write_bytes(committed)
+
+    monkeypatch.setattr(run_dispatch, "write_event", deliver)
+    _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    (finalized,) = [event for event in events if event["state"] == "finalized"]
+    assert finalized["verified"] == finalized["recovered"] == 1
+    assert finalized["committed"] == 0
+    assert not any(event["state"] in {"resource_deferred", "fit", "committed", "incomplete"} for event in events)
+
+
+@pytest.mark.parametrize("failure", ["corrupt", "publish", "probe", "cancel"])
+def test_unrelated_failures_never_become_deferrals(inputs, monkeypatch, capfd, failure):
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {2: 1}
+    cfg["stacking"]["methods"].update(augmentation=False)
+    write = run_dispatch.write_event
+
+    def deliver(event):
+        if failure == "publish" and event["state"] == "resource_deferred":
+            raise OSError("evidence-write")
+        if failure == "corrupt" and event["state"] == "resource_retry":
+            source.write_text("changed\n")
+        write(event)
+
+    monkeypatch.setattr(run_dispatch, "write_event", deliver)
+    if failure in ("probe", "cancel"):
+
+        def evaluate(task):
+            if failure == "cancel":
+                raise KeyboardInterrupt
+            raise AdmissionError("unrelated scientific refusal")
+
+        monkeypatch.setattr(run_dispatch, "_evaluate", evaluate)
+    else:
+        _deny(monkeypatch, lambda *_: True)
+    errors = {"corrupt": RuntimeError, "publish": OSError, "probe": AdmissionError, "cancel": KeyboardInterrupt}
+    with pytest.raises(errors[failure]):
+        _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert not any(
+        event["state"] in {"fit", "committed", "resource_deferred", "incomplete", "finalized"} for event in events
+    )
+    assert not list(source.parent.rglob("FeatureSource_*"))
+
+
+def test_transient_isolated_pressure_gets_one_fresh_retry(inputs, monkeypatch, capfd):
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {2: 1}
+    cfg["stacking"]["methods"].update(augmentation=False)
+    denials = iter([True, False])
+    _deny(monkeypatch, lambda *_: next(denials))
+    _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    counts = Counter(event["state"] for event in events)
+    assert (
+        counts["phase_denied"]
+        == counts["resource_retry"]
+        == counts["fit"]
+        == counts["committed"]
+        == counts["finalized"]
+        == 1
+    )
+    assert not counts["resource_deferred"] and not counts["incomplete"]
+
+
+def test_real_main_reports_partial_across_separate_files(inputs, monkeypatch, capfd):
+    from unittest.mock import Mock
+    from utils.stacking.run_context import current, telegram_message
+    from utils.stacking.run_outcome import PartialExit
+
+    cfg, source, _ = inputs
+    second = source.with_name("other.csv")
+    second.write_bytes(source.read_bytes())
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"]["methods"].update(augmentation=False)
+    cfg["execution"].update(execution_mode="separate_files", dataset_path=None, test_data_augmentation=False)
+    cfg["dataset"] = {"datasets": {"fixture": [str(source.parent)]}}
+    cfg["memory_watcher"]["enabled"] = False
+    cfg["stacking"]["combined_files_evaluation"] = False
+    _deny(monkeypatch, lambda grid, key: grid.tasks[0]["dataset"] == str(source), reason="unknown")
+    monkeypatch.setattr(stacking, "determine_files_to_process", lambda *args, **kwargs: [str(source), str(second)])
+    monkeypatch.setattr(stacking, "acquire_model_retention_session_lock", Mock())
+    monkeypatch.setattr(stacking, "setup_telegram_bot", Mock())
+    monkeypatch.setattr(stacking.telegram_module, "EXECUTION_ID", None)
+    monkeypatch.setattr(stacking, "TELEGRAM_BOT", Mock())
+    monkeypatch.setattr(stacking, "set_threads_limit_based_on_ram", Mock())
+    monkeypatch.setattr(stacking, "log_resolved_configuration", Mock())
+    monkeypatch.setattr(stacking, "record_recovery_completion", Mock(side_effect=AssertionError("false completion")))
+    monkeypatch.setattr(stacking, "_accept_telegram_message", Mock(return_value=True))
+    notices: list[tuple[int, str]] = []
+
+    def send(bot, messages, *args, **kwargs):
+        ctx = current()
+        if ctx and isinstance(messages, str):
+            notices.append((ctx.run_id, telegram_message(messages)))
+
+    monkeypatch.setattr(stacking, "_send_telegram_message", send)
+    with pytest.raises(PartialExit) as caught:
+        stacking.main(config=cfg)
+    assert caught.value.code == 3
+    output = capfd.readouterr().out
+    events = _events(output)
+    assert "Program finished." not in output
+    assert [e["dataset"] for e in events if e["state"] == "incomplete"] == [str(source)]
+    assert [e["dataset"] for e in events if e["state"] == "finalized"] == [str(second)]
+    assert [e["dataset"] for e in events if e["state"] == "committed"] == [str(second)]
+    (partial,) = [e for e in events if e["state"] == "partial"]
+    assert partial["committed"] == 1 and partial["recovered"] == 0
+    assert partial["eligible"] == 2 and partial["verified"] == partial["pending"] == partial["unsupported"] == 1
+    assert any(run == 6 and "Experiment Run: 6" in text and "Pending: 1" in text for run, text in notices)
+    assert any(run == 0 and "Incomplete Stacking execution" in text and "Verified: 1" in text for run, text in notices)
+    assert not any("Finished Classifiers" in text for _, text in notices)
+
+
+def test_spawned_refusal_only_affects_the_matching_run(inputs, monkeypatch, capfd):
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, _ = inputs
+    cfg["stacking"]["methods"].update(augmentation=False)
+    _deny(monkeypatch, lambda grid, key: grid.tasks[0]["experiment_run"] == 2)
+    with pytest.raises(AdmissionError, match="Verified: 1"):
+        _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert sorted(e["run_id"] for e in events if e["state"] == "active" and e["role"] == "Evaluator") == [2, 6]
+    for state in ("fit", "committed", "completed", "finalized"):
+        assert [e["run_id"] for e in events if e["state"] == state] == [6]
+    for state in ("resource_retry", "resource_deferred", "incomplete"):
+        assert [e["run_id"] for e in events if e["state"] == state] == [2]
+    assert not list(source.parent.rglob("Cache*Run_2.csv"))
+
+
+def test_lost_commit_on_retry_is_fatal(inputs, monkeypatch, capfd):
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"].update(augmentation_ratios=[0.25], sort_pending_by_elapsed_time=False)
+    _deny(monkeypatch, lambda grid, key: key[2] == 0.25)
+    write = run_dispatch.write_event
+
+    def lose_commit(event):
+        write(event)
+        if event["state"] == "resource_retry":
+            (cache,) = source.parent.rglob("Cache*Run_6.csv")
+            cache.unlink()
+            Path(str(cache) + ".bak").unlink()
+
+    monkeypatch.setattr(run_dispatch, "write_event", lose_commit)
+    with pytest.raises(RuntimeError, match="lost committed cache evidence"):
+        _execute(cfg, source, True)
+    assert not any(
+        e["state"] in {"resource_deferred", "incomplete", "finalized"} for e in _events(capfd.readouterr().out)
+    )
+
+
+@pytest.mark.parametrize("combined", [False, True])
+def test_cold_pca_retry_preserves_sibling_and_future_warm_transform(inputs, monkeypatch, request, combined):
+    """Compare real KNN input, predictions and RNG consumption across a denied earlier classifier."""
+    import shutil
+
+    from sklearn.decomposition import PCA
+    from sklearn.neighbors import KNeighborsClassifier
+
+    from utils.stacking.run_budget import AdmissionError
+
+    state = np.random.get_state()
+    request.addfinalizer(lambda: np.random.set_state(state))
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"].update(enabled_classifiers=["Logistic Regression", "KNN"], sort_pending_by_elapsed_time=False)
+    cfg["stacking"]["methods"].update(augmentation=False, feature_selection=True)
+    cfg["stacking"]["feature_sets_config"].update(use_full=False, use_pca=True)
+    rng = np.random.default_rng(9876)
+    frame = pd.DataFrame(rng.standard_normal((800, 96)), columns=[f"f{i}" for i in range(96)])
+    frame["Label"] = [0, 1] * 400
+    frame.to_csv(source, index=False)
+    table = source.parent / "Feature_Analysis/PCA/PCA_Results.csv"
+    table.parent.mkdir(parents=True)
+    table.write_text("n_components,cv_f1_score\n7,0.9\n")
+    seen, predictions, transforms = [], [], []
+    fit, predict, transform = KNeighborsClassifier.fit, KNeighborsClassifier.predict, PCA.transform
+
+    def record_fit(self, X, y):
+        seen.append(X.tobytes())
+        return fit(self, X, y)
+
+    def record_predictions(self, X):
+        result = predict(self, X)
+        predictions.append(result.tobytes())
+        return result
+
+    def record_transform(self, X):
+        result = transform(self, X)
+        if len(X) == 640:
+            transforms.append(result.tobytes())
+        return result
+
+    monkeypatch.setattr(KNeighborsClassifier, "fit", record_fit)
+    monkeypatch.setattr(KNeighborsClassifier, "predict", record_predictions)
+    monkeypatch.setattr(PCA, "transform", record_transform)
+    np.random.seed(32)
+    _execute(cfg, source, combined)
+    expected = pickle.dumps(np.random.get_state())
+    shutil.rmtree(source.parent / "Stacking")
+    np.random.seed(32)
+    with monkeypatch.context() as denied:
+        _deny(denied, lambda grid, key: key[-1] == "Logistic Regression")
+        with pytest.raises(AdmissionError):
+            _execute(cfg, source, combined)
+    assert len(seen) == 2 and seen[0] == seen[1]
+    assert len(predictions) == 2 and predictions[0] == predictions[1]
+    assert pickle.dumps(np.random.get_state()) == expected
+    assert not transforms
+    shutil.rmtree(source.parent / "Stacking/Cache_Results")
+    with patch.object(PCA, "fit_transform", side_effect=AssertionError("unexpected cold fit")) as cold:
+        _execute(cfg, source, combined)
+    cold.assert_not_called()
+    assert len(seen) == 3 and transforms == [seen[2]]
+
+
 def _pca_worker(directory, retry):
     """Verify a real randomized SVD with different caller RNG state on a spawned retry."""
     from sklearn.decomposition import PCA
@@ -473,3 +856,32 @@ def test_spawned_pca_retry_validates_run_group_and_projection(tmp_path):
     path.write_text("{")
     with pytest.raises(RuntimeError, match="integrity"):
         _pca_worker(tmp_path, True)
+
+
+@pytest.mark.parametrize("augmented_first", [False, True])
+def test_isolated_original_does_not_reserve_unopened_candidate_pool(inputs, monkeypatch, capfd, augmented_first):
+    """A blocked augmented group must not deny the feasible original in either order."""
+    from utils.stacking.run_budget import AdmissionError
+
+    cfg, source, synthetic = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {6: 1}
+    cfg["stacking"].update(augmentation_ratios=[0.25], sort_pending_by_elapsed_time=False)
+    pd.concat([pd.read_csv(synthetic)] * 250, ignore_index=True).to_csv(synthetic, index=False)
+    if augmented_first:
+        normal = run_dispatch.Scope._pending
+
+        def augmented(self, run):
+            return sorted(normal(self, run), key=lambda key: key[2] is None)
+
+        monkeypatch.setattr(run_dispatch.Scope, "_pending", augmented)
+    monkeypatch.setattr(run_scheduler, "_budget", lambda *a: run_scheduler.RunBudget(2**20, 2**31, 2))
+    with pytest.raises(AdmissionError, match="Pending: 1"):
+        _execute(cfg, source, True)
+    events = _events(capfd.readouterr().out)
+    assert [e["phase_key"][2] for e in events if e["state"] == "resource_deferred"] == [0.25]
+    assert [
+        e["resources"]["details"]["synthetic_rows"]
+        for e in events
+        if e["state"] == "phase_granted" and e["phase"] == "fit"
+    ] == [None]
+    assert sum(e["state"] == "committed" for e in events) == 1
