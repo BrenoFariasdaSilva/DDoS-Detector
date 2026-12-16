@@ -6,7 +6,9 @@
 
 <div align="center">
 
-**DDoS-Detector** is an open-source, high-performance Python research framework for large-scale, reproducible DDoS detection and multi-class network attack classification, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
+**An End-to-End Machine Learning Framework for DDoS Attack Detection and Reproducible Research**
+
+**DDoS-Detector** is an open-source, end-to-end machine learning framework implemented in Python for large-scale DDoS attack detection, multi-class network attack classification, and reproducible scientific research, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
 
 It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 16 supported individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
 
@@ -44,6 +46,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 [![Merged PRs](https://img.shields.io/github/issues-search/BrenoFariasdaSilva/DDoS-Detector?query=is%3Apr%20is%3Amerged&label=merged%20PRs&color=blue)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/pulls?q=is%3Apr+is%3Amerged)
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
 ![Domain](https://img.shields.io/badge/Domain-DDoS%20Detection-b21d41)
+![Framework](https://img.shields.io/badge/Framework-End--to--End%20ML-2563EB)
 <a href="https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=badge"><img src="https://gitdiagram.com/diagram-badge.svg" alt="Architecture diagram" height="20"></a>
 ![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
 ![Classifiers](https://img.shields.io/badge/Classifiers-16%20Individual%20%2B%20Stacking-0984e3)
@@ -100,7 +103,9 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 ## Introduction
 
-DDoS-Detector is a modular Python framework for evaluating DDoS detection pipelines on flow-based datasets such as CICDDoS2019 and CIC-IDS-2017. It focuses on reproducible experiments: CSV outputs include metrics, feature-set identity, runtime fields, and hardware metadata where supported by the executing module.
+DDoS-Detector is a modular, end-to-end machine learning research framework for evaluating DDoS detection and network traffic classification on flow-based datasets such as CICDDoS2019 and CIC-IDS-2017. It integrates dataset preparation, feature engineering, synthetic data generation, model optimization, training, evaluation, explainability, and statistical analysis in a configurable experimental environment. CSV outputs include metrics, feature-set identity, runtime fields, and hardware metadata where supported by the executing module.
+
+End-to-end refers to the experimental research lifecycle, not a claim of production-ready real-time detection or deployment. Supported capabilities are distinct from completed or independently validated experiments.
 
 Configuration is centralized in `config.yaml`, with script defaults and CLI flags as fallbacks or overrides. `config.yaml.example` mirrors the same structure for portable setup.
 
