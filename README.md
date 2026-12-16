@@ -1232,11 +1232,11 @@ If you use DDoS-Detector in your research, cite:
 
 ```bibtex
 @misc{softwareDDoS-Detector:2025,
-  title = {A Framework for DDoS Attack Detection Using Hyperparameter Optimization, WGAN-GP-Based Data Augmentation, Feature Extraction via Genetic Algorithms, RFE, PCA, Extra Trees, Ensemble Classifiers, and Multi-Dataset Evaluation},
-  author = {Breno Farias da Silva},
+  title = {{DDoS-Detector}: An End-to-End Machine Learning Framework for {DDoS} Attack Detection and Reproducible Research},
+  author = {da Silva, Breno Farias},
   year = {2025},
-  howpublished = {https://github.com/BrenoFariasdaSilva/DDoS-Detector},
-  note = {Accessed on October 6, 2026}
+  howpublished = {\url{https://github.com/BrenoFariasdaSilva/DDoS-Detector}},
+  note = {Open-source software}
 }
 ```
 
