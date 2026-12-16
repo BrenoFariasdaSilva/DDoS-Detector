@@ -26,6 +26,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 <div align="center">
 
+![Framework](https://img.shields.io/badge/Framework-End--to--End%20ML-2563EB)
 ![Lines Of Code](https://raw.githubusercontent.com/BrenoFariasdaSilva/DDoS-Detector/image-data/badge.svg)
 ![GitHub Code Size in Bytes](https://img.shields.io/github/languages/code-size/BrenoFariasdaSilva/DDoS-Detector)
 ![GitHub Commits](https://img.shields.io/github/commit-activity/t/BrenoFariasdaSilva/DDoS-Detector/main)
@@ -46,7 +47,6 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 [![Merged PRs](https://img.shields.io/github/issues-search/BrenoFariasdaSilva/DDoS-Detector?query=is%3Apr%20is%3Amerged&label=merged%20PRs&color=blue)](https://github.com/BrenoFariasdaSilva/DDoS-Detector/pulls?q=is%3Apr+is%3Amerged)
 ![Language](https://img.shields.io/badge/Language-Python-3776AB)
 ![Domain](https://img.shields.io/badge/Domain-DDoS%20Detection-b21d41)
-![Framework](https://img.shields.io/badge/Framework-End--to--End%20ML-2563EB)
 <a href="https://gitdiagram.com/brenofariasdasilva/ddos-detector?utm_source=readme&utm_medium=badge"><img src="https://gitdiagram.com/diagram-badge.svg" alt="Architecture diagram" height="20"></a>
 ![Feature Selection](https://img.shields.io/badge/Feature%20Selection-PCA%20%7C%20RFE%20%7C%20GA%20%7C%20Extra%20Trees-237b7c)
 ![Classifiers](https://img.shields.io/badge/Classifiers-16%20Individual%20%2B%20Stacking-0984e3)
