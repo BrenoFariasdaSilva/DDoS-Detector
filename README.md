@@ -63,7 +63,9 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 - [DDoS-Detector. ](#ddos-detector-)
   - [Table of Contents](#table-of-contents)
   - [Introduction](#introduction)
+  - [End-to-End Machine Learning Lifecycle](#end-to-end-machine-learning-lifecycle)
   - [Architecture](#architecture)
+    - [Framework Architecture](#framework-architecture)
     - [Methodology-to-Code Workflow](#methodology-to-code-workflow)
   - [Features/Capabilities](#featurescapabilities)
     - [Supported Classifiers](#supported-classifiers)
@@ -109,9 +111,76 @@ End-to-end refers to the experimental research lifecycle, not a claim of product
 
 Configuration is centralized in `config.yaml`, with script defaults and CLI flags as fallbacks or overrides. `config.yaml.example` mirrors the same structure for portable setup.
 
+## End-to-End Machine Learning Lifecycle
+
+The framework covers nine conceptual stages, from dataset preparation to scientific reporting.
+
+```mermaid
+flowchart TD
+    A["01 · Dataset Engineering<br/>Conversion · Profiling · Compatibility"] --> B["02 · Data Preprocessing<br/>Cleaning · Scaling · Label Encoding · Splitting"]
+    B --> C["03 · Feature Engineering<br/>GA · RFE · PCA · Extra Trees"]
+    C --> D["04 · Data Augmentation<br/>Conditional WGAN-GP"]
+    D --> E["05 · Model Optimization<br/>HPO · Optuna AutoML"]
+    E --> F["06 · Model Training<br/>16 Supported ML/DL Classifiers · Stacking"]
+    F --> G["07 · Model Evaluation<br/>Metrics · Confusion Matrices"]
+    G --> H["08 · Explainable AI<br/>SHAP · LIME"]
+    H --> I["09 · Scientific Analysis and Reporting<br/>Repeated-run Statistics · Dashboards · Publication Exports"]
+    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    class A,B,C data
+    class D,E,F ml
+    class G,H,I science
+```
+
+The ordering is conceptual, not a mandatory execution sequence. Individual modules can execute independently; augmentation, HPO, AutoML, stacking and explainability are configurable. AutoML may perform its own model training and evaluation.
+
 ## Architecture
 
-This diagram maps the paper's dataset-configurable methodology to the current code. Solid arrows follow the original-data experiment path; dashed arrows show optional tools, artifact handoffs, or software extensions. The separate dashed box contains capabilities excluded from the historical 99-configuration original-only snapshot. It is not a statement of coverage in the current result caches. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
+### Framework Architecture
+
+```mermaid
+flowchart TB
+    INPUT[("Network Traffic Datasets")] --> DATA
+    subgraph DATA["Data Engineering"]
+        direction LR
+        A["Dataset Engineering"] --> B["Preprocessing"] --> C["Feature Engineering"]
+    end
+    subgraph ML["Machine Learning"]
+        direction LR
+        D["Optional Augmentation"] --> E["Model Configuration"] --> F["Training"]
+    end
+    subgraph SCI["Scientific Evaluation"]
+        direction LR
+        G["Evaluation"] --> I["Statistical Analysis"]
+        G -.-> H["Optional XAI"]
+    end
+    DATA --> ML --> SCI
+    subgraph INFRA["Cross-Cutting Computational Infrastructure"]
+        J["CPU/GPU Management · Parallel Execution"]
+        K["Persistent Caching · Checkpoint Recovery"]
+        L["OOM Recovery · Memory-Efficient Processing"]
+        M["Experiment Provenance · Progress and Notifications"]
+    end
+    INFRA -.- DATA
+    INFRA -.- ML
+    INFRA -.- SCI
+    SCI --> OUT["Scientific Results"]
+    OUT --> DASH["Interactive Dashboards"]
+    OUT --> EXPORT["CSV / LaTeX Publication Exports"]
+    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef infra fill:#f1f5f9,stroke:#64748b,color:#334155
+    class INPUT,A,B,C data
+    class D,E,F ml
+    class G,H,I,OUT,DASH,EXPORT science
+    class J,K,L,M infra
+```
+
+Dashed connections indicate optional paths or shared infrastructure. Recovery and resource-management capabilities depend on the entry point, configuration and platform; see [Usage](#usage).
+
+The following methodology-to-code diagram maps the paper's dataset-configurable methodology to the repository modules. Solid arrows indicate conceptual execution or data relationships; dashed arrows show optional tools, artifact handoffs, or software extensions. It is not a statement of coverage in the current result caches. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
 
 ### Methodology-to-Code Workflow
 
@@ -234,9 +303,9 @@ class node_dashboard_app,node_inventory,node_readers,node_research_views,node_ta
 
 **Reading the arrows:** Solid arrows are the conceptual original-data path, not direct Python imports. Dashed arrows are optional execution paths, artifact handoffs, or configuration inputs. The standalone feature scripts write selector results under `Feature_Analysis/`; `stacking.py` reads GA/RFE/Extra Trees feature names and the PCA component count, then fits or reuses its *own* PCA transformer on the training partition. It applies each representation to the matching test matrix without fitting the scaler or PCA on that held-out partition. An explicit feature list is supported by the repository, outside the five paper representations. By default, trained artifacts are stored under dataset-local `Stacking/Models/`, run caches and per-run report bundles under `Stacking/Cache_Results/`, and result CSVs under `Feature_Analysis/` or the configured stacking output directory.
 
-The 10-fold CV in this diagram belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
+The 10-fold CV used in the methodology belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
 
-The dashed block describes **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV without making its own train/test split; pass a pre-isolated training CSV to enforce the generator's boundary. The current `stacking.py` augmentation integration adds selected synthetic rows to the original training partition and evaluates against the original held-out test data. The December 14 snapshot in [RESULTS.md](RESULTS.md) includes 405 original-only and 79 augmented-training observations, all from individual classifiers. Stacking meta-classifiers, AutoML and SVM have no result rows in this snapshot. The stored observations do not, by themselves, prove generator-training isolation or identical split membership.
+The primary augmentation experiment uses **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV without making its own train/test split; pass a pre-isolated training CSV to enforce the generator's boundary. The current `stacking.py` augmentation integration adds selected synthetic rows to the original training partition and evaluates against the original held-out test data. The December 14 snapshot in [RESULTS.md](RESULTS.md) includes 405 original-only and 79 augmented-training observations, all from individual classifiers. Stacking meta-classifiers, AutoML and SVM have no result rows in this snapshot. The stored observations do not, by themselves, prove generator-training isolation or identical split membership.
 
 `dataset_descriptor.py` is an optional diagnostic tool, and `main.py` is a separate evaluator; neither is called by the `stacking.py` paper-trace path. The configured dataset paths are examples, not a CICDDoS2019 requirement. Reusing a trained model or feature mask on another dataset requires matching predictor and label semantics; configurable ingestion alone does not establish cross-dataset transfer.
 
