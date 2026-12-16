@@ -67,6 +67,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
   - [Architecture](#architecture)
     - [Framework Architecture](#framework-architecture)
     - [Methodology-to-Code Workflow](#methodology-to-code-workflow)
+    - [Experimental Methodology](#experimental-methodology)
   - [Features/Capabilities](#featurescapabilities)
     - [Supported Classifiers](#supported-classifiers)
   - [Setup](#setup)
@@ -87,6 +88,10 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
   - [Usage](#usage)
     - [Stacking training augmentation](#stacking-training-augmentation)
     - [Automatic OOM recovery](#automatic-oom-recovery)
+      - [Select independent Stacking runs](#select-independent-stacking-runs)
+      - [Identify a run during execution](#identify-a-run-during-execution)
+      - [Check resource capacity before selecting runs](#check-resource-capacity-before-selecting-runs)
+    - [Interpreting Stacking memory](#interpreting-stacking-memory)
     - [Automatic recovery after Linux reboot](#automatic-recovery-after-linux-reboot)
       - [Recovery management](#recovery-management)
       - [Explicit Telegram recovery events](#explicit-telegram-recovery-events)
@@ -310,6 +315,43 @@ The primary augmentation experiment uses **training-only** WGAN-GP augmentation.
 `dataset_descriptor.py` is an optional diagnostic tool, and `main.py` is a separate evaluator; neither is called by the `stacking.py` paper-trace path. The configured dataset paths are examples, not a CICDDoS2019 requirement. Reusing a trained model or feature mask on another dataset requires matching predictor and label semantics; configurable ingestion alone does not establish cross-dataset transfer.
 
 Ancillary modules: `training_progress.py` and `classifier_eta.py` report progress and estimates; `utils/stacking/planning.py` builds experiment plans; `utils/stacking/run_metrics.py` aggregates run caches; `utils/stacking/shap.py` implements SHAP helpers. `Makefile` launches scripts independently.
+
+### Experimental Methodology
+
+The following diagram summarizes configurable experimental choices. The original held-out test partition is the primary evaluation reference; optional augmented-test evaluation is a separate context.
+
+```mermaid
+flowchart TD
+    A[("Network Traffic Dataset")] --> B["Dataset Preparation"] --> S["Training / Testing Split"]
+    S --> TRAIN["Original Training Partition"]
+    S --> TEST["Original Held-Out Test Partition"]
+    TRAIN --> FIT["Fit Training-Scoped Transformations"]
+    FIT --> FS["Feature Representations<br/>Full · GA · RFE · PCA · Extra Trees"]
+    FIT -.-> TF["Apply Matching Fitted Transformations"]
+    TEST --> TF
+    FS --> AUG["Training Strategies<br/>Original-only or Configured Synthetic Ratios"]
+    TRAIN -.-> GAN["WGAN-GP<br/>Pre-isolated Training Input"]
+    GAN -.-> AUG
+    AUG --> OPT["Default or Optimized Hyperparameters"]
+    OPT --> MODELS["Individual Classifiers · Optional Stacking / AutoML"]
+    MODELS --> EVAL["Held-Out Evaluation"]
+    TF --> EVAL
+    EVAL --> METRICS["Classification Metrics · Confusion Matrices"]
+    EVAL -.-> XAI["Optional Explainable AI"]
+    METRICS --> STATS["Repeated-Run Statistical Analysis"]
+    STATS --> REPORT["Scientific Reporting"]
+    XAI -.-> REPORT
+    REPORT --> DASH["Dashboards"]
+    REPORT --> EXPORT["Publication Exports"]
+    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    class A,B,S,TRAIN,TEST,FIT,FS,TF data
+    class AUG,GAN,OPT,MODELS ml
+    class EVAL,METRICS,XAI,STATS,REPORT,DASH,EXPORT science
+```
+
+This is a conceptual design, not proof of a fully nested or leakage-free selection procedure. Standalone selector and generator artifacts have their own provenance and must be checked for training isolation. Synthetic ratios are configurable; the original-only control is 0%, and supported nested-selection additions include 5%, 10%, 15%, 25%, 50%, 75% and 100% relative to original training rows. See [Stacking training augmentation](#stacking-training-augmentation) and [Results](#results) for actual recorded coverage.
 
 ## Features/Capabilities
 
