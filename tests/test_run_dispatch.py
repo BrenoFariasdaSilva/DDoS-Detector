@@ -1064,9 +1064,13 @@ def test_restart_after_verified_write_before_notification(inputs, capfd):
 @pytest.mark.parametrize("barrier", ["PCA Components", "LSTM", "StackingClassifier", None])
 def test_backfill_candidates_preserve_dependencies_and_bound_lookahead(barrier):
     """A coupled group ends the search. Unseeded and unsupported estimators cannot jump the queue."""
-    from types import SimpleNamespace
+    from unittest.mock import Mock
 
-    pending = [("GA Features", False, None, name) for name in ("XGBoost", "KNN", "Decision Tree", "Random Forest")]
+    from utils.stacking.grid_planning import GridPlan
+
+    pending: GridPlan = [
+        ("GA Features", False, None, name) for name in ("XGBoost", "KNN", "Decision Tree", "Random Forest")
+    ]
     pending.extend(("Full Features", False, i / 10, "KNN") for i in range(1, 8))
     members = {}
     if barrier == "PCA Components":
@@ -1075,8 +1079,8 @@ def test_backfill_candidates_preserve_dependencies_and_bound_lookahead(barrier):
         pending[4] = (*pending[4][:3], barrier)
         if barrier == "StackingClassifier":
             members[pending[4][:3]] = ("KNN",)
-    tasks = {key: {} for key in pending}
+    tasks: dict = {key: {} for key in pending}
     tasks[pending[0]]["resource_parameters"] = {"random_state": 42}
-    work = SimpleNamespace(pending=pending, members=members)
+    work = Mock(spec=run_dispatch.Evaluation, pending=pending, members=members)
     eligible = list(run_dispatch._independent_candidates(work, tasks))
     assert eligible == pending[:2] + ([] if barrier else pending[4:9])
