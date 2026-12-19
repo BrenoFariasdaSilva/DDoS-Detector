@@ -667,7 +667,8 @@ def test_cancel_excludes_running_work_without_implicit_termination(registry, tmp
     assert registry.read(record['run_id'])['state'] == 'cancelled'
 
 
-def test_cancel_one_controller_job_does_not_terminate_another(registry, tmp_path):
+@pytest.mark.parametrize('all_runs', [False, True])
+def test_stop_controller_jobs_by_scope(registry, tmp_path, all_runs):
     first = tmp_path / 'first'
     second = tmp_path / 'second'
     first.mkdir()
@@ -695,13 +696,14 @@ def test_cancel_one_controller_job_does_not_terminate_another(registry, tmp_path
     deadline = time.monotonic() + 5
     while not all(registry.read(record['run_id'])['started'] for record in records) and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert recovery._stop_experiments(registry, {str(REPO / 'main.py')}) == 0
+    entries = set() if all_runs else {str(REPO / 'main.py')}
+    assert recovery._stop_experiments(registry, entries, all_runs=all_runs) == 0
     for thread in threads:
         thread.join(timeout=5)
         assert not thread.is_alive()
     assert results[records[0]['run_id']] == 130
-    assert results[records[1]['run_id']] == 0
-    assert registry.read(records[1]['run_id'])['state'] == 'completed'
+    assert results[records[1]['run_id']] == (130 if all_runs else 0)
+    assert registry.read(records[1]['run_id'])['state'] == ('cancelled' if all_runs else 'completed')
 
 
 def test_all_real_entrypoints_reach_early_shared_hook_and_imports_remain_inert():
@@ -1227,7 +1229,7 @@ def stop_make(registry, tmp_path):
     runner = tmp_path / 'runner'
     runner.write_text(
         '#!/bin/sh\nexec "$TEST_PYTHON" -c \'\n'
-        'import os, sys\n'
+        'import os, sys, psutil\n'
         'from pathlib import Path\n'
         'from utils import boot_recovery as r, boot_registry as b\n'
         'assert sys.argv[1:3] == ["-m", "utils.boot_recovery"]\n'
@@ -1338,3 +1340,39 @@ def test_stop_reports_preserved_overlapping_owner(registry, tmp_path, capsys):
     assert recovery._stop_experiments(registry, {str(REPO / 'main.py')}) == 2
     assert second in capsys.readouterr().err
     assert registry.read(second) == other
+
+
+@pytest.mark.parametrize('args', [(), ('ARGS=',)])
+def test_stop_all_is_explicit_and_scoped(registry, tmp_path, stop_make, args):
+    keys = [managed_run(registry, tmp_path, name) for name in ('main.py', 'stacking.py')]
+    other_repo = tmp_path / 'other'
+    other = Registry(registry.path.parent / scope_identity(other_repo, 'test-host'), other_repo, 'test-host')
+    other_repo.mkdir()
+    foreign = enroll(other, other_repo)
+    before = registry.records()
+    assert stop_make('stop-all-experiments', 'ARGS=main.py', 'ARGS=').returncode != 0
+    assert stop_make('stop-experiments', 'ARGS=missing.py', 'ARGS=main.py').returncode != 0
+    assert stop_make('stop-experiments', 'stop-all-experiments').returncode != 0
+    for invalid in ('main.py', 'main.py stacking.py', '--', '--retry', '   ', '$(EMPTY)'):
+        with pytest.raises(ValueError):
+            recovery.management(['stop-all-experiments', invalid])
+        assert stop_make('stop-all-experiments', f'ARGS={invalid}').returncode != 0
+        assert registry.records() == before
+    with pytest.raises(ValueError):
+        recovery._stop_experiments(registry, {str(REPO / 'main.py')}, all_runs=True)
+    for _ in range(2):
+        result = stop_make('stop-all-experiments', *args)
+        assert result.returncode == 0, result.stderr
+        assert all(registry.read(key)['state'] == 'cancelled' for key in keys)
+        assert other.read(foreign['run_id'])['state'] == 'registered'
+
+
+def test_stop_all_refuses_foreign_account(registry, tmp_path, monkeypatch):
+    key = managed_run(registry, tmp_path, 'stacking.py')
+    original = registry.read(key)
+    uid = os.getuid()
+    with monkeypatch.context() as patch:
+        patch.setattr(os, 'getuid', lambda: uid + 1)
+        with pytest.raises(ValueError, match='owned by this account'):
+            recovery._stop_experiments(registry, set(), all_runs=True)
+    assert registry.read(key) == original

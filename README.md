@@ -1131,6 +1131,15 @@ Selective termination never implicitly stops all runs. It cancels matching unfin
 automatic restart and checks that output claims have cleared. Other runs, artifacts, logs and history are preserved.
 A failure means you should inspect the reported conflict or remaining owner before relaunching.
 
+To stop every managed experiment for this user and checkout, including stale registrations, run
+
+```bash
+make stop-all-experiments
+```
+
+This dedicated command rejects nonempty arguments, including filenames. It preserves experimental artifacts
+and recovery history, prevents automatic restart and leaves other users and checkouts alone.
+
 These Make targets call the same tested CLI, forward `ARGS`, propagate failures and do not install dependencies
 or start training as a side effect of diagnostics:
 

@@ -1312,14 +1312,14 @@ def _script_entries(repo: Path, arguments: list[str]) -> set[str]:
     return entries
 
 
-def _stop_experiments(registry: Registry, entries: set[str]) -> int:
+def _stop_experiments(registry: Registry, entries: set[str], *, all_runs: bool = False) -> int:
     """Close admission before requesting shutdown, then let each owner reap its children."""
-    if not entries:
-        raise ValueError('select at least one script')
+    if all_runs == bool(entries):
+        raise ValueError('select scripts or explicitly request all experiments')
     selected = []
     with registry.lock('admission'), registry.lock('registry'):
         for record in registry.records():
-            if record['context']['entry'] not in entries:
+            if not all_runs and record['context']['entry'] not in entries:
                 continue
             run_id = record['run_id']
             if record['state'] in TERMINAL and not (registry.claim_held(run_id) or cleanup_barrier(record)):
@@ -1379,9 +1379,27 @@ def _stop_experiments(registry: Registry, entries: set[str]) -> int:
 def management(argv: list[str] | None = None) -> int:
     """Keep diagnostics read-only; administrative controls persist explicitly."""
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] == 'stop-experiments':
+    if argv and argv[0] in {'stop-experiments', 'stop-all-experiments'}:
         repo = Path(__file__).resolve().parents[1]
-        entries = _script_entries(repo, argv[2:] if argv[1:2] == ['--'] else argv[1:])
+        all_runs = argv[0] == 'stop-all-experiments'
+        arguments = argv[1:]
+        if arguments[:1] == ['--']:
+            # Make strips leading spaces and hides earlier assignments. Verify its original ARGS.
+            import psutil
+
+            try:
+                raw = [arg[5:] for arg in psutil.Process(os.getppid()).cmdline() if arg.startswith('ARGS=')]
+            except psutil.Error as error:
+                raise ValueError('cannot verify Make arguments') from error
+            if len(raw) != 1 or len(arguments) != 2 or raw[0].lstrip(' \t') != arguments[1]:
+                raise ValueError('supply a single literal ARGS assignment')
+            arguments = raw
+        if all_runs:
+            if arguments and arguments != ['']:
+                raise ValueError('stop-all-experiments does not accept arguments')
+            entries: set[str] = set()
+        else:
+            entries = _script_entries(repo, arguments)
         if sys.platform != 'linux':
             print('No managed boot experiments on this platform.')
             return 0
@@ -1391,7 +1409,7 @@ def management(argv: list[str] | None = None) -> int:
         if not state.exists():
             print('No matching managed experiments.')
             return 0
-        return _stop_experiments(Registry(state, repo, host, create=False), entries)
+        return _stop_experiments(Registry(state, repo, host, create=False), entries, all_runs=all_runs)
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
