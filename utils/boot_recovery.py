@@ -672,7 +672,9 @@ def verified_group_member(member: dict[str, Any], group: int) -> bool:
     try:
         pid = member['pid']
         return (
-            process_identity(pid) == member['start']
+            group != os.getpgrp()
+            and member['start'] is not None
+            and process_identity(pid) == member['start']
             and os.getpgid(pid) == group
             and os.getsid(pid) == member.get('sid', group)
         )
@@ -1026,6 +1028,9 @@ def run_record(registry: Registry, run_id: str, *, replay: bool, stop: threading
                     )
                     deadline = time.monotonic() + handoff['delay']
                     while time.monotonic() < deadline and not interrupted and not cancelled:
+                        if registry.read(run_id).get('terminate_requested'):
+                            cancelled = True
+                            break
                         time.sleep(min(0.1, max(0, deadline - time.monotonic())))
                     continue
                 if record['context'].get('script_name') == 'genetic_algorithm' and status in {75, 78, 79}:
@@ -1223,7 +1228,7 @@ def recover(
                     identity = record['run_id']
                     if run_id is not None and identity != run_id:
                         continue
-                    if identity in active:
+                    if identity in active or record['state'] in TERMINAL:
                         continue
                     if len(occupied) >= capacity:
                         if (
@@ -1287,8 +1292,125 @@ def recovery_admission(
     return occupied, min(limits, default=1)
 
 
+def _script_entries(repo: Path, arguments: list[str]) -> set[str]:
+    entries = set()
+    for name in ' '.join(arguments).split():
+        path = Path(name)
+        entry = (repo / path).resolve()
+        if (
+            name.endswith(('/', '/.'))
+            or path.is_absolute()
+            or '..' in path.parts
+            or entry != repo / path
+            or entry.suffix != '.py'
+            or not entry.is_file()
+        ):
+            raise ValueError(f'invalid repository script: {name}')
+        entries.add(str(entry))
+    if not entries:
+        raise ValueError('stop-experiments requires at least one script filename in ARGS')
+    return entries
+
+
+def _stop_experiments(registry: Registry, entries: set[str], *, all_runs: bool = False) -> int:
+    """Close admission before requesting shutdown, then let each owner reap its children."""
+    if all_runs == bool(entries):
+        raise ValueError('select scripts or explicitly request all experiments')
+    selected = []
+    with registry.lock('admission'), registry.lock('registry'):
+        for record in registry.records():
+            if not all_runs and record['context']['entry'] not in entries:
+                continue
+            run_id = record['run_id']
+            if record['state'] in TERMINAL and not (registry.claim_held(run_id) or cleanup_barrier(record)):
+                if record['state'] != 'cancelled' or not any(
+                    member['boot'] == boot_identity() and verified_group_member(member, member['pgid'])
+                    for member in record.get('owned_groups', [])
+                ):
+                    continue
+            if record['state'] not in TERMINAL:
+                record['state'] = 'cancelled'
+            record.update(
+                terminate_requested=True,
+                accept_children=False,
+                cleanup_blocked=bool(record.get('owned_groups')),
+                reason='explicit management cancellation',
+            )
+            registry.write(run_id, record)
+            selected.append(record)
+    if not selected:
+        print('No matching managed experiments.')
+        return 0
+
+    deadline = time.monotonic() + 30
+    failed = False
+    for record in selected:
+        run_id = record['run_id']
+        while registry.claim_held(run_id) and time.monotonic() < deadline:
+            if (
+                record['boot'] == boot_identity()
+                and record.get('owner_start')
+                and process_identity(record['owner_pid']) != record['owner_start']
+            ):
+                break
+            time.sleep(0.1)
+        # Orphans may outlive both the supervisor and its inherited descriptor.
+        current = registry.read(run_id)
+        if cleanup_barrier(current):
+            cleanup_owned_groups(registry, current)
+        with registry.lock('admission'):
+            current = registry.read(run_id)
+            if registry.claim_held(run_id) or cleanup_barrier(current) or current['state'] not in TERMINAL:
+                print(f'{run_id}: cannot verify shutdown or ownership release', file=sys.stderr)
+                failed = True
+                continue
+            if current.get('cleanup_blocked'):
+                registry.update(run_id, cleanup_blocked=False)
+            try:
+                check_output_ownership(registry, current)
+            except ValueError as error:
+                print(f'{run_id}: {error}', file=sys.stderr)
+                failed = True
+                continue
+            print(f"{run_id}: {current['state']} {current['context']['entry']}")
+    return 2 if failed else 0
+
+
 def management(argv: list[str] | None = None) -> int:
     """Keep diagnostics read-only; administrative controls persist explicitly."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in {'stop-experiments', 'stop-all-experiments'}:
+        repo = Path(__file__).resolve().parents[1]
+        all_runs = argv[0] == 'stop-all-experiments'
+        arguments = argv[1:]
+        if arguments[:1] == ['--']:
+            # Make strips leading spaces and hides earlier assignments. Verify its original ARGS.
+            import psutil
+
+            try:
+                raw = [arg[5:] for arg in psutil.Process(os.getppid()).cmdline() if arg.startswith('ARGS=')]
+            except psutil.Error as error:
+                raise ValueError('cannot verify Make arguments') from error
+            if len(raw) != 1 or len(arguments) != 2 or raw[0].lstrip(' \t') != arguments[1]:
+                raise ValueError('supply a single literal ARGS assignment')
+            arguments = raw
+        if all_runs:
+            if arguments and arguments != ['']:
+                raise ValueError('stop-all-experiments does not accept arguments')
+            entries: set[str] = set()
+        else:
+            entries = _script_entries(repo, arguments)
+        if sys.platform != 'linux':
+            print('No managed boot experiments on this platform.')
+            return 0
+        host = host_identity()
+        state = state_path(repo, host)
+        bind_state_root(state, host, create=False)
+        if not state.exists():
+            print('No matching managed experiments.')
+            return 0
+        return _stop_experiments(Registry(state, repo, host, create=False), entries, all_runs=all_runs)
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         'action',

@@ -1119,6 +1119,27 @@ uninstalling recovery does not terminate an already running experiment.
 
 #### Recovery management
 
+Stop managed Linux experiments in this checkout for the current user by exact repository-relative script path.
+
+```bash
+make stop-experiments ARGS="stacking.py"
+make stop-experiments ARGS="stacking.py main.py"
+```
+
+At least one filename is required. Missing, empty, whitespace-only or invalid input fails before any cancellation.
+Selective termination never implicitly stops all runs. It cancels matching unfinished registrations, prevents
+automatic restart and checks that output claims have cleared. Other runs, artifacts, logs and history are preserved.
+A failure means you should inspect the reported conflict or remaining owner before relaunching.
+
+To stop every managed experiment for this user and checkout, including stale registrations, run
+
+```bash
+make stop-all-experiments
+```
+
+This dedicated command rejects nonempty arguments, including filenames. It preserves experimental artifacts
+and recovery history, prevents automatic restart and leaves other users and checkouts alone.
+
 These Make targets call the same tested CLI, forward `ARGS`, propagate failures and do not install dependencies
 or start training as a side effect of diagnostics:
 
