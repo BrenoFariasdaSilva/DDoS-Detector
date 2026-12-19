@@ -543,9 +543,12 @@ class Scope:
         if not self.grids:
             return
         started = monotonic()
+        if self.attacks is not None and self.runtime.sequential_combined_reuse_enabled(self.config):
+            self.dimensions = replace(self.dimensions, mapped_splits=True)
         original_dimensions = self.dimensions
         self._prepare_synthetic()
         population = Population.publish(self.owner)
+        self.dimensions = replace(self.dimensions, candidate_metadata_bytes=population.candidate_metadata_bytes)
         population.verify()
         artifacts.verify()
         self.runtime.gc.collect()

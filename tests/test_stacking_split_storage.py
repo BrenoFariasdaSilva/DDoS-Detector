@@ -171,3 +171,107 @@ def test_positions_are_kept_only_for_a_sequence_consumer(tmp_path, sequence):
     finally:
         splits.close()
         owner.close()
+
+
+@pytest.mark.parametrize("dtype,width", [("float64", 68), ("float32", 17), ("float64", 9)])
+def test_mapped_split_bounds_scaler_workspace_with_exact_training_statistics(tmp_path, monkeypatch, dtype, width):
+    """Exercise noncontiguous tiles, missing values and a final singleton remainder."""
+    rows = 16387
+    raw = np.random.default_rng(207).normal(size=(rows, width)).astype(dtype)
+    raw[:, 0] = 5
+    raw[::29, 1] = np.nan
+    raw[::2, -1] += 1e9
+    frame = pd.DataFrame(raw, columns=[f"x{n}" for n in range(width)])
+    frame["target"] = np.resize(["A", "B", "C"], rows)
+    train, test = train_test_split(np.arange(rows), test_size=0.2, random_state=42, stratify=frame.target)
+    expected = StandardScaler().fit(raw[train])
+    fits = []
+    fit = StandardScaler.fit
+
+    def observed(self, values, *args, **kwargs):
+        fits.append(values.shape)
+        return fit(self, values, *args, **kwargs)
+
+    monkeypatch.setattr(StandardScaler, "fit", observed)
+    monkeypatch.setattr(stacking, "write_memory_phase_event", lambda *a, **k: None)
+    monkeypatch.setattr(stacking, "verbose_output", lambda *a, **k: None)
+    config = {"stacking": {"memory_management": {"spill_min_array_nbytes": 0}}, "evaluation": {"random_state": 42}}
+    session = CombinedDatasetSession(frame, [], tmp_path)
+    owner = CombinedRunSplits(session, 1, 42, frame.columns[:-1], False)
+    try:
+        result = owner.get(lambda data, _: stacking.prepare_evaluation_data_splits(data.pop(), config=config), False)
+        actual = result[4]
+        assert type(expected) is type(actual) and vars(expected).keys() == vars(actual).keys()
+        for key in vars(expected):
+            np.testing.assert_array_equal(getattr(actual, key), getattr(expected, key), strict=True)
+        for matrix, indices in zip(result[:2], (train, test), strict=True):
+            assert matrix.tobytes() == expected.transform(raw[indices]).tobytes()
+        assert sum(columns for _, columns in fits) == width
+        assert all(n == len(train) and 2 <= columns <= 8 for n, columns in fits)
+    finally:
+        owner.close()
+        session.close()
+
+
+@pytest.mark.parametrize("feature", ["GA Features", "Extra Trees Features"])
+def test_sole_subset_releases_full_input_before_selected_spill(monkeypatch, feature):
+    """An independent ordered subset no longer needs the full source mapping."""
+    names = [f"x{i}" for i in range(68)]
+    selected = names[50:10:-2]
+    matrix = np.arange(12 * 68).reshape(12, 68)
+    source = {"X_train_scaled": matrix[:9], "X_test_scaled": matrix[9:], "spilled_to_memmap": True}
+    calls = []
+
+    def spill(arrays, *args, **kwargs):
+        calls.append((arrays["X_train_scaled"].shape, bool(source)))
+
+    monkeypatch.setattr(stacking, "maybe_spill_feature_source_arrays", spill)
+    outputs = list(
+        stacking.iterate_feature_sets_sequentially(
+            source, names, selected, None, None, selected, "fixture", {}, {}, target_feature_mode=feature
+        )
+    )
+    assert len(outputs) == 1 and outputs[0][3] == selected
+    np.testing.assert_array_equal(outputs[0][1], matrix[:9, 50:10:-2])
+    np.testing.assert_array_equal(outputs[0][2], matrix[9:, 50:10:-2])
+    assert calls[-1] == ((9, 20), False)
+
+
+def test_staged_compact_target_cost_includes_sidecars_at_zero_ratio(tmp_path):
+    """The dictionary and mapped codes remain available for later ratios."""
+    from utils.stacking.run_demand import estimate_fit
+    from utils.stacking.run_inputs import Population, RunView
+
+    frame = pd.DataFrame(
+        {
+            "x": np.arange(20000, dtype=np.float64),
+            stacking.LSTM_SOURCE_FILE_COLUMN: "source",
+            stacking.LSTM_ROW_ORDER_COLUMN: np.arange(20000),
+            "target": np.resize(["A", "B"], 20000),
+        }
+    )
+    session = CombinedDatasetSession(frame, [], tmp_path)
+    dimensions = Dimensions.original(frame, None).augmented(session.get_synthetic([], lambda: frame, ["x"], 1, 500))
+    population = Population.publish(session)
+    view = RunView(population, True)
+    try:
+        source = view.synthetic
+        minimum = source.labels.codes.nbytes + source.source_codes.nbytes + source.row_order.nbytes
+        observed = population.candidate_metadata_bytes
+        assert observed is not None and minimum < observed < len(frame) * 72
+        options = dict(vars(dimensions), candidate_metadata_bytes=observed)
+        demand = estimate_fit({"classifier_name": "KNN"}, width=1, config={}, **options)
+        assert demand.details["metadata_bytes"] == dimensions.metadata_bytes + observed
+        assert demand.details["synthetic_quota"] == 0
+    finally:
+        view.close()
+        session.close()
+
+
+def test_numeric_provenance_cannot_qualify_a_smaller_split_for_tiled_scaling():
+    """The split excludes the integer index that promotes the frame to float64."""
+    frame = pd.DataFrame(
+        {"x": np.arange(2, dtype=np.float32), stacking.LSTM_ROW_ORDER_COLUMN: np.arange(2), "target": ["A", "B"]}
+    )
+    observed = Dimensions.original(frame, None)
+    assert observed.dtype == "float64" and not observed.column_gather

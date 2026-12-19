@@ -417,6 +417,8 @@ def estimate_fit(
     train_rows: int | None = None,
     test_rows: int | None = None,
     fit_dtype: str | None = None,
+    mapped_splits: bool = False,
+    candidate_metadata_bytes: int | None = None,
 ) -> FitDemand:
     """Plan one pending tuple; exact train_rows includes synthetic_quota.
 
@@ -486,7 +488,14 @@ def estimate_fit(
     metadata = metadata_bytes or rows * 72
     # A staged synthetic pool stays open across groups, including those at
     # ratio zero. Candidate string sizes can differ from the original labels.
-    metadata += pool * max(72, ceil(metadata_bytes / max(1, rows)))
+    metadata_source = "original_sample_and_pool_allowance" if metadata_bytes else "short_string_allowance"
+    if disk_backed and pool > 0 and candidate_metadata_bytes is not None:
+        if candidate_metadata_bytes < pool * 2:
+            raise ValueError("Staged metadata cannot hold all candidate codes")
+        metadata_source = "staged_candidate_dictionary"
+        metadata += candidate_metadata_bytes
+    else:
+        metadata += pool * max(72, ceil(metadata_bytes / max(1, rows)))
     original_sidecar = rows * 16 if include_metadata else 0
     split_fixed = metadata + original_sidecar + 8 * rows
     sidecar = 16 * count if include_metadata else 0
@@ -500,6 +509,14 @@ def estimate_fit(
         "split": split_fixed + raw + gather_workspace + rows * 8 * 4 + original_sidecar,
         "scale": split_fixed + raw + original * width * 9 + (base if source.kind != "f" else 0),
     }
+    if mapped_splits and combined and column_gather and raw >= threshold and source.name in ("float32", "float64"):
+        from utils.stacking.split_storage import SCALER_COLUMNS
+
+        # All training rows per tile. Include centered doubles and a mask,
+        # plus the copy and second mask used by nansum for missing values.
+        # Transform's finite check may allocate a full-width boolean mask.
+        tile = original * min(width, SCALER_COLUMNS) * 18
+        phases["scale"] = split_fixed + raw + max(tile, max(original, test) * width)
     if column_gather:
         # sklearn stratifies through sorted positions, permutations, and
         # two Python lists of NumPy indices before converting back to intp.
@@ -557,12 +574,7 @@ def estimate_fit(
     if source_spill:
         phases["spill_source"] = fixed + full + source_spill
     if selected_spill:
-        phases["spill_selected"] = (
-            fixed
-            + selected_bytes
-            + selected_spill
-            + (full if feature in ("GA Features", "Extra Trees Features") else 0)
-        )
+        phases["spill_selected"] = fixed + selected_bytes + selected_spill
     preparation = max(phases.values())
     preparation_peak = max(phases, key=lambda phase: phases[phase])
     model = _estimate_model(task, config, train, test, selected, classes, fit.itemsize, preliminary)
@@ -632,6 +644,7 @@ def estimate_fit(
         "execution_mode": mode,
         "feature_set": feature,
         "classifier": task.get("classifier_name"),
+        "hyperparameters_enabled": task.get("hyperparameters_enabled"),
         "original_resident_bytes": raw,
         "candidate_resident_bytes": resident - raw,
         "estimator_jobs": parameters.get("n_jobs"),
@@ -657,7 +670,7 @@ def estimate_fit(
         "column_gather": column_gather,
         "gather_workspace_bytes": gather_workspace,
         "metadata_bytes": metadata,
-        "metadata_source": "original_sample_and_pool_allowance" if metadata_bytes else "short_string_allowance",
+        "metadata_source": metadata_source,
         "full_matrix_bytes": full,
         "selected_matrix_bytes": selected_bytes,
         "phase_bytes": phases,

@@ -220,6 +220,9 @@ def iterate_feature_sets_sequentially(
                             "X_test_scaled": X_test_extra_trees,
                             "spilled_to_memmap": False,
                         }  # Transfer selected matrix ownership.
+                        _runtime.cleanup_feature_source_arrays(
+                            feature_source_arrays, config=config
+                        )  # The ordered subsets own their buffers. Release the full mappings before spilling.
                         _runtime.maybe_spill_feature_source_arrays(
                             extra_trees_evaluation_arrays, file, config=config
                         )  # Spill selected matrices through existing lifecycle.
@@ -229,9 +232,6 @@ def iterate_feature_sets_sequentially(
                         X_test_extra_trees = extra_trees_evaluation_arrays[
                             "X_test_scaled"
                         ]  # Use retained Extra Trees test matrix.
-                        _runtime.cleanup_feature_source_arrays(
-                            feature_source_arrays, config=config
-                        )  # Close and delete full source mappings before fitting.
                     # Yield Extra Trees feature matrices.
                     yield (
                         "Extra Trees Features",
@@ -279,14 +279,14 @@ def iterate_feature_sets_sequentially(
                             "X_test_scaled": X_test_ga,
                             "spilled_to_memmap": False,
                         }  # Transfer selected matrix ownership.
+                        _runtime.cleanup_feature_source_arrays(
+                            feature_source_arrays, config=config
+                        )  # The ordered subsets own their buffers. Release the full mappings before spilling.
                         _runtime.maybe_spill_feature_source_arrays(
                             ga_evaluation_arrays, file, config=config
                         )  # Spill selected matrices through existing lifecycle.
                         X_train_ga = ga_evaluation_arrays["X_train_scaled"]  # Use retained GA training matrix.
                         X_test_ga = ga_evaluation_arrays["X_test_scaled"]  # Use retained GA test matrix.
-                        _runtime.cleanup_feature_source_arrays(
-                            feature_source_arrays, config=config
-                        )  # Close and delete full source mappings before fitting.
                     yield "GA Features", X_train_ga, X_test_ga, ga_actual_features, None  # Yield GA feature matrices.
                 finally:
                     _runtime.cleanup_feature_source_arrays(
