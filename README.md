@@ -765,8 +765,10 @@ An inline run temporarily uses the coordinator PID. Linux short names such as
 Inspect `ps -eLo pid,ppid,tid,nlwp,comm,args -ww` and group threads by process.
 Use the recovery registry and process start identity for ownership decisions.
 
-Structured `[RUN]` events retain their original fields. Schema 2 adds scope, role, phase
-and attempt. For a fit or durable commit, join the serialized cache identity with the
+The console and detached log show one line per lifecycle event, for example
+`[RUN 2][WAITING]` or `[RUN 1][PREDICTION]`. For machine consumers, the
+`execute_runs(on_event=...)` callback receives schema 2 dictionaries with scope,
+role, phase and attempt. For a fit or durable commit, join the serialized cache identity with the
 dataset and run ID. Run zero is shared. Counts of verified commits are distinct from
 recovered rows. A projected worker count describes a candidate, while active workers
 and admitted reservations describe the scheduler's state at the decision.
@@ -820,7 +822,7 @@ eligible synthetic rows, dtypes, accelerator capacity and the pending order can 
 the original-only experiments, prepend `0||` to the quoted skip expression. A process name
 containing `AugOnly` has no effect on selection.
 
-During execution, inspect `[RUN]` JSON records for the execution ID, run ID, PID and dataset.
+During execution, use the structured event fields for the execution ID, run ID, PID and dataset.
 Run 0 identifies preparation or cleanup. An early disk check covers mandatory snapshots.
 The owner validates cache evidence before loading a needed synthetic pool. A fully recovered run
 requires no evaluation grant. Each pending group needs permission to prepare its split and
@@ -844,6 +846,21 @@ Elapsed-time ordering ranks pending classifiers within each feature, hyperparame
 and ratio group. Groups retain first-seen order for preparation reuse, with the ensemble
 last inside its group. The fastest estimate across groups need not be first.
 
+When memory blocks a concurrent run, the elapsed-time scheduler can try a smaller
+assignment for the first pending identity, then inspect up to eight later slots in
+that run. This requires reusable combined preprocessing. Only independent CPU models
+on fixed features qualify. The search stops at PCA, LSTM or an ensemble group.
+The coordinator checks preparation and fit before dispatch and checks each allocation
+again in the worker. A single original-only assignment can leave the synthetic pool
+closed. After one such assignment, the coordinator reconciles durable results and
+returns to the original queue. The canonical CSV order stays unchanged.
+
+For large file-backed float32 and float64 splits, scaling fits up to eight columns
+at a time using all training rows in order. The assembled scaler still transforms
+the full matrix. GA and Extra Trees can release full mappings before spilling their
+independent selected arrays. The planner counts compact synthetic labels and
+provenance from the staged files when their representation is known.
+
 With one evaluation job, multiclass Gradient Boosting can still use up to four
 class workers. KNN can request native threads, and neural models can start loaders.
 These claims estimate potential CPU use. Check `quota_cpus`, `required_cpus` and
@@ -856,9 +873,12 @@ verify site limits separately. Unplanned files and changing quotas can still cau
 write failures. The forest archive bound assumes uncompressed binary trees and
 atomic publication. Small compressed archives cannot predict worst-case disk usage.
 
-A completed fit can still have a long prediction ahead. Spawned evaluators report
-`prediction`, a heartbeat every minute during prediction, then `metrics`. Only
-`committed` confirms a verified cache write. For dense float64 brute-force KNN,
+A completed fit can still have a long prediction ahead. Training, prediction and
+admission waits share `evaluation.training_progress_interval_minutes` (default 15).
+Override it with a positive finite value such as `--training-progress-interval-minutes 2.5`.
+Phase changes appear immediately. During a blocking prediction the heartbeat reports
+elapsed time and marks row progress unavailable. It sends no Telegram notification.
+Only `committed` confirms a verified cache write. For dense float64 brute-force KNN,
 the coordinator counts the training matrix once when the fitted array shares its
 buffer, both inputs are C-contiguous and explainability is disabled. Prediction
 workspace and persistence remain reserved. This does not guarantee overlap.
@@ -944,7 +964,7 @@ The subsequent 131,226,100 KiB total and 100,616,400 KiB available imply 83.441 
 host-only headroom at a 90% threshold, before checking cgroups and outstanding commitments.
 Neither sample determines the next fit's peak or whether another evaluator fits.
 
-At preparation and fit decisions, inspect these `resources` fields in `[RUN]` JSON.
+At preparation and fit decisions, inspect these `resources` fields in the event callback.
 
 - `memory.processes` lists the coordinator and owned run evaluators. Inline execution lists
   its host process once for the current run. `memory.aggregate` deduplicates leaders by TGID
