@@ -157,6 +157,30 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
                     [completed[i] for i in sorted(completed)],
                 )
 
+    def test_verbose_cache_order_after_successful_publication(self):
+        config = {"stacking": {"experiment_run": 1}, "execution": {"verbose": True}}
+        plan = [(f"Feature Set {i}", False, None, f"Model {i}") for i in (1, 2)]
+
+        def reconcile(expected, items=plan):
+            with mock.patch.object(stacking, "verbose_output") as output:
+                prepare_cache_order("dataset.csv", items, "separate_files", None, config, stacking)
+                output.assert_called_once_with(f"[CACHE ORDER] Run 1: {expected}", config=config)
+
+        reconcile("empty")
+        cache_frame(make_cache_result(2), make_cache_result(1)).to_csv(self.cache_path, index=False)
+        with (
+            mock.patch.object(stacking, "persist_cache_dataframe_atomically", side_effect=OSError),
+            mock.patch.object(stacking, "verbose_output") as output,
+        ):
+            with self.assertRaises(OSError):
+                prepare_cache_order("dataset.csv", plan, "separate_files", None, config, stacking)
+            output.assert_not_called()
+        reconcile("reordered")
+        reconcile("already ordered")
+        Path(self.backup_path).unlink()
+        reconcile("reconciled")
+        reconcile("unverified", [])
+
     def test_resume_preserves_unselected_rows_and_exact_values(self):
         rows = [make_cache_result(i) for i in (3, 1, 2, 0)]
         frame = cache_frame(*rows)
