@@ -89,6 +89,8 @@ Remember, the quality of your commits and their messages significantly affects t
 
 ### Step 3: Submit Your Contribution
 
+If your PR [materially changes the experimental architecture](AGENTS.md#experimental-architecture-in-pull-requests), [regenerate and verify the diagram](docs/architecture/README.md) and include both the JSON and HTML in the PR.
+
 After making your changes, you're ready to contribute them back to the original project.
 
 1. **Push to GitHub**: Push your changes to your fork on GitHub.

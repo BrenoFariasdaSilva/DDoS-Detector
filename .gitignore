@@ -34,6 +34,9 @@ Icon? # match Icon<CR>
 **/logs/*
 !.assets/*
 
+# Local Archify drafts, evidence and review receipts
+/.archify/
+
 # Ignore the Data Files
 *.csv
 *.json
