@@ -13,12 +13,11 @@ import threading  # Run low-overhead heartbeat reporting beside blocking fits.
 import time  # Measure elapsed training time with a monotonic clock.
 from typing import Any, Callable, Optional  # Define progress context and callback type hints.
 from contextvars import Context, copy_context
-from utils.stacking.run_context import current
+from utils.stacking.run_context import DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES, current
 from utils.stacking import run_eta
 from utils.stacking.run_sinks import owned_thread
 from xgboost.callback import TrainingCallback  # Use XGBoost's public boosting-round callback API.
 
-DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES = 15.0  # Define the single built-in recurring training-progress default.
 DEFAULT_TRAINING_PROGRESS_INTERVAL_SECONDS = (
     DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES * 60.0
 )  # Convert the built-in fallback once for the seconds-based reporter boundary.

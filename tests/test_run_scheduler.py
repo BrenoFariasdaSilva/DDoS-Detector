@@ -9,6 +9,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -164,6 +165,38 @@ class SchedulerTests(unittest.TestCase):
             budget=options.pop('budget', RunBudget(100, 20, 2)),
             **options,
         )
+
+    def test_unavailable_inline_reporter_preserves_evaluation(self):
+        """Failure to start an optional reporter must not interrupt prediction."""
+
+        def predict(task):
+            report_phase('prediction')
+            report_phase('metrics')
+            report_commit('done')
+
+        with patch.object(threading.Thread, 'start', side_effect=RuntimeError("can't start new thread")):
+            self.schedule(self.tasks[:1], predict)
+        self.assertEqual(self.runs('committed'), [2])
+
+    def test_inline_prediction_timer_stops_before_metrics(self):
+        """An isolated evaluator has no polling coordinator to report progress."""
+        seen = threading.Event()
+
+        def observe(event):
+            self.events.append(event)
+            if event['state'] == 'heartbeat':
+                seen.set()
+
+        def predict(task):
+            report_phase('prediction')
+            self.assertTrue(seen.wait(1))
+            report_phase('metrics')
+            self.assertEqual(self.events[-1]['state'], 'metrics')
+            report_commit('done')
+
+        config = {'evaluation': {'training_progress_interval_minutes': 0.01 / 60}}
+        self.schedule(self.tasks[:1], predict, config=config, on_event=observe)
+        self.assertEqual([e['state'] for e in self.events[-3:]], ['metrics', 'committed', 'completed'])
 
     def test_drained_prefix_is_inactive_after_tail_refusal(self) -> None:
         """A refused continuation cannot keep a finished evaluator in the active count."""
@@ -381,8 +414,8 @@ class SchedulerTests(unittest.TestCase):
             if 2 in self.runs('committed') and 1 in self.runs('heartbeat'):
                 payload[2].set()
 
-        with patch.object(scheduler, '_PREDICTION_HEARTBEAT_SECONDS', 0.1):
-            self.schedule(tasks, _deferred_prediction, on_event=observe)
+        config = {'evaluation': {'training_progress_interval_minutes': 0.1 / 60}}
+        self.schedule(tasks, _deferred_prediction, on_event=observe, config=config)
         beats = [e for e in self.events if e['state'] == 'heartbeat']
         self.assertTrue(beats)
         self.assertTrue(all(e['phase'] == 'prediction' and e['reserved_private_bytes'] == 40 for e in beats))
@@ -471,3 +504,58 @@ class SchedulerTests(unittest.TestCase):
                 self.schedule([task], classifier, budget=None)
         self.assertEqual(self.runs('failed'), [2])
         self.assertFalse(self.runs('committed') or self.runs('completed'))
+
+
+def test_prediction_and_wait_cadence():
+    """Ignore byte jitter, preserve new reasons, and never replay missed ticks."""
+    progress = scheduler._Progress({})
+    for run, reason in ((1, 'prediction'), (2, 'memory capacity')):
+        assert progress.update(run, (reason,), 0) == 0
+        for now in (60, 899):
+            assert progress.update(run, (reason,), now) is None
+        assert progress.update(run, (reason,), 900) == 900
+        assert progress.update(run, (reason,), 1800) == 1800
+        assert progress.update(run, (reason,), 4100) == 4100
+        assert progress.update(run, (reason,), 4101) is None
+        assert progress.update(run, ('scratch capacity',), 4102) == 0
+        progress.clear(run)
+        assert progress.update(run, (reason,), 4103) == 0
+
+
+def test_human_lifecycle(capsys):
+    """Expose only bounded labels and simultaneous capacity observations."""
+    from utils.stacking.run_context import scope
+    from utils.stacking.run_sinks import contextual_streams
+
+    with scope(run_id=1, phase='evaluation'), contextual_streams():
+        scheduler.emit(
+            'private',
+            1,
+            'heartbeat',
+            phase='prediction',
+            elapsed_seconds=900,
+            identity='["combined","private","test",0.5,[], "optimized","Full Features","KNN"]',
+        )
+        scheduler.emit(
+            'private',
+            2,
+            'waiting',
+            reason='memory capacity',
+            retry='two seconds',
+            resources=dict(
+                required_memory_bytes=155872094848,
+                available_memory_bytes=115897382912,
+                details=dict(peak_phase='scale', classifier='XGBoost', feature_set='GA Features', augmentation_ratio=0),
+            ),
+        )
+        scheduler.emit('private', 1, 'committed', committed=1)
+    output = capsys.readouterr().out
+    assert 'private' not in output and '{' not in output
+    prediction, waiting, committed = output.splitlines()
+    assert (
+        prediction
+        == '[RUN 1][PREDICTION] KNN | Full Features | Optimized | 50% | Elapsed 15m | Row progress unavailable'
+    )
+    assert waiting.startswith('[RUN 2][WAITING] XGBoost | GA Features | 0% | Scaling')
+    assert 'Need 145.167 GiB | Available 107.938 GiB | Short 37.229 GiB' in waiting
+    assert committed == '[RUN 1][COMMITTED] Committed 1'

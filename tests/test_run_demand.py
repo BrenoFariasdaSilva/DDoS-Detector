@@ -451,3 +451,21 @@ def test_prediction_admission_with_bounded_mapped_scaling():
             reduction = initial - first.private_bytes + original.preparation_bytes - peer.preparation_bytes
             assert result["required_memory_bytes"] == required - reduction
     assert result["required_memory_bytes"] - available == 23_923_233_296
+
+
+def test_wait_names_first_pending_classifier_in_group():
+    """Keep the planned first fit visible when siblings share preparation."""
+    from types import SimpleNamespace
+    from utils.stacking.run_resources import Dimensions, Reservations
+
+    keys = [("GA Features", True, None, name) for name in ("XGBoost", "KNN")]
+    tasks = [
+        dict(classifier_name=key[3], feature_set=key[0], hyperparameters_enabled=True, expected_n_features=20)
+        for key in keys
+    ]
+    grid = SimpleNamespace(selection=SimpleNamespace(plan=keys), tasks=tasks, features=range(68), config={})
+    planner = Reservations(grid, Dimensions(100, "float64", 2, 0), False)
+    work = planner.build(2, SimpleNamespace(pending=keys))
+    assert work.details["classifier"] == "XGBoost"
+    assert work.details["hyperparameters_enabled"]
+    assert work.phases[keys[1]].details["classifier"] == "KNN"

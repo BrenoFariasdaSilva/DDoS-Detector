@@ -193,7 +193,9 @@ class Reservations:
                 resident_bytes=max(demand.resident_bytes, previous.resident_bytes if previous else 0),
                 accelerator_bytes=0,
                 details={
-                    **demand.details,
+                    # The first pending classifier opens the group. Later
+                    # siblings contribute to the maximum, not its identity.
+                    **(previous.details if previous else demand.details),
                     "output_bytes": 0,
                     "phase": "prepare",
                     "peak_phase": demand.details["preparation_peak_phase"],

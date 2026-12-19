@@ -17,8 +17,21 @@ from utils.stacking.run_artifacts import preparing_inputs, read_artifact
 from utils.stacking.run_inputs import Population, RunView
 
 
+@pytest.fixture(autouse=True)
+def capture_lifecycle(monkeypatch):
+    """Mirror the structured sink into test capture alongside the normal rendered output."""
+    render = run_scheduler.write_event
+
+    def capture(event):
+        render(event)
+        print("TEST_EVENT " + json.dumps(event))
+
+    monkeypatch.setattr(run_dispatch, "write_event", capture)
+    monkeypatch.setattr(run_scheduler, "write_event", capture)
+
+
 def _events(output):
-    return [json.loads(line.split("[RUN] ", 1)[1]) for line in output.splitlines() if "[RUN] {" in line]
+    return [json.loads(line.split("TEST_EVENT ", 1)[1]) for line in output.splitlines() if "TEST_EVENT {" in line]
 
 
 @pytest.fixture

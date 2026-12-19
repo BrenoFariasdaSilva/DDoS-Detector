@@ -400,6 +400,7 @@ class Scope:
             if event["identity"] in seen:
                 return  # A later model filename update is part of the same experiment.
             seen.add(event["identity"])
+            event["eligible"] = len(self.grids[run].selection.plan)
             self.revisions.pop(run, None)
         event.update(
             dataset=self.reference,

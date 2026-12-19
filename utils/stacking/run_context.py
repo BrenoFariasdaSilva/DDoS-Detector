@@ -11,6 +11,8 @@ from typing import Any
 
 from utils.stacking.process_titles import base_title, process_title
 
+DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES = 15.0
+
 
 @dataclass(frozen=True)
 class RunContext:
@@ -151,3 +153,79 @@ def telegram_message(text: str) -> str:
     label = f"Experiment Run: {value.run_id}" if value.run_id else "[COORDINATOR]"
     phase = f"[{value.phase.upper()}] | " if value.phase else ""
     return f"{label} | {phase}{_description(value)}{text}"
+
+
+def _candidate(event: dict, details: dict) -> list[str]:
+    """Use the durable identity when available, otherwise the priced proposal."""
+    identity = event.get("identity")
+    if isinstance(identity, str) and identity.startswith("["):
+        try:
+            _, _, _, ratio, _, mode, feature, classifier = json.loads(identity)
+        except ValueError:
+            return []
+        mode = str(mode).capitalize()
+    else:
+        feature = details.get("feature_set")
+        classifier = details.get("classifier")
+        ratio = details.get("augmentation_ratio")
+        optimized = details.get("hyperparameters_enabled")
+        if key := event.get("phase_key"):
+            feature, optimized, ratio = key[:3]
+            if len(key) == 4:
+                classifier = key[3]
+        if not feature and not classifier:
+            return []
+        mode = ("Optimized" if optimized else "Default") if optimized is not None else ""
+    percent = 0 if ratio in (None, "None") else float(ratio) * 100
+    return [label for label in (classifier, feature, mode, f"{percent:g}%") if label]
+
+
+def _capacity(size: int) -> str:
+    """Keep small, nonzero deficits visible when GiB rounding would hide them."""
+    return f"{size:,} B" if 0 < size < 2**20 else f"{size / 2**30:.3f} GiB"
+
+
+def lifecycle_message(event: dict) -> str:
+    """Render a single local line without dumping keys, paths or nested resource evidence."""
+    run = event["run_id"]
+    label = f"RUN {run}" if run else "COORDINATOR"
+    state = event["state"]
+    phase = event["phase"] if state == "heartbeat" else state
+    resources = event.get("resources", {})
+    details = resources.get("details", event)
+    parts = _candidate(event, details)
+    if state in ("phase_granted", "phase_denied"):
+        parts.append(event["phase"].capitalize())
+    reason = event.get("reason")
+    if reason:
+        if peak := details.get("peak_phase"):
+            parts.append("Scaling" if peak == "scale" else str(peak).replace("_", " ").title())
+        parts.append(str(reason)[:160])
+        resource = str(reason).partition(" ")[0]
+        needed = resources.get(f"required_{resource}_bytes")
+        available = resources.get(f"available_{resource}_bytes")
+        if needed is not None and available is not None:
+            for key, value in (("Need", needed), ("Available", available), ("Short", max(0, needed - available))):
+                parts.append(f"{key} {_capacity(value)}")
+        elif resource == "CPU" or resource.endswith("_inodes"):
+            unit = "cpus" if resource == "CPU" else resource
+            parts.append(f"Need {resources.get('required_' + unit)} | Available {resources.get('available_' + unit)}")
+    if phase == "prediction" and event.get("reserved_private_bytes") is not None:
+        parts.append(f"Reserved {_capacity(event['reserved_private_bytes'])}")
+        if shared := event.get("shared_input_bytes"):
+            parts.append(f"Reused {_capacity(shared)}")
+    if elapsed := event.get("elapsed_seconds"):
+        minutes, seconds = divmod(int(elapsed), 60)
+        if minutes:
+            parts.append(f"Elapsed {minutes}m" + (f" {seconds}s" if seconds else ""))
+        else:
+            parts.append(f"Elapsed {elapsed:.3g}s")
+    if state == "heartbeat":
+        parts.append("Row progress unavailable")
+    if state == "waiting":
+        parts.append(f"Retry on {event['retry']}")
+    if state in ("classified", "committed", "finalized", "incomplete", "partial"):
+        for field in ("eligible", "recovered", "committed", "pending", "deferred", "verified"):
+            if field in event:
+                parts.append(f"{field.title()} {event[field]}")
+    return " ".join(f"[{label}][{phase.upper()}] {' | '.join(parts)}".split())
