@@ -1,0 +1,786 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "DDoS-Detector experimental architecture",
+    "locale": "en",
+    "output": "docs/architecture/experimental-path/index.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
+      "revision": "8b64920ff0a0183d0de5cfad6ab41d4df0e98d50"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "config",
+      "type": "external",
+      "label": "Configuration",
+      "sublabel": "config.yaml and CLI flags",
+      "sources": [
+        {
+          "path": "stacking.py",
+          "line": 11917,
+          "end_line": 11923
+        }
+      ]
+    },
+    {
+      "id": "converter",
+      "type": "backend",
+      "label": "Dataset converter",
+      "sublabel": "Independent CLI \u00b7 optional",
+      "detail": "dataset_converter.py has its own CLI and converts supported inputs into dataset files; stacking reads configured dataset paths independently.",
+      "sources": [
+        {
+          "path": "dataset_converter.py",
+          "line": 2932,
+          "end_line": 2958
+        }
+      ]
+    },
+    {
+      "id": "datasets",
+      "type": "database",
+      "label": "Dataset files",
+      "sublabel": "Original trainable inputs",
+      "sources": [
+        {
+          "path": "stacking.py",
+          "line": 11757,
+          "end_line": 11767
+        },
+        {
+          "path": "utils/stacking/path_orchestration.py",
+          "line": 32,
+          "end_line": 52
+        }
+      ]
+    },
+    {
+      "id": "featurescripts",
+      "type": "backend",
+      "label": "Feature analysis CLIs",
+      "sublabel": "GA \u00b7 PCA \u00b7 RFE \u00b7 Extra Trees",
+      "detail": "Independent feature analysis entry points produce artifacts that stacking may load when configured and present.",
+      "sources": [
+        {
+          "path": "genetic_algorithm.py",
+          "line": 9641
+        },
+        {
+          "path": "pca.py",
+          "line": 2823
+        },
+        {
+          "path": "rfe.py",
+          "line": 3061
+        }
+      ]
+    },
+    {
+      "id": "featurefiles",
+      "type": "database",
+      "label": "Feature artifacts",
+      "sublabel": "Feature_Analysis files",
+      "sources": [
+        {
+          "path": "utils/stacking/feature_artifact_loading.py",
+          "line": 47,
+          "end_line": 79
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1194,
+          "end_line": 1199
+        }
+      ]
+    },
+    {
+      "id": "wgan",
+      "type": "backend",
+      "label": "WGAN-GP CLI",
+      "sublabel": "Independent \u00b7 optional producer",
+      "sources": [
+        {
+          "path": "wgangp.py",
+          "line": 12808,
+          "end_line": 12834
+        },
+        {
+          "path": "wgangp.py",
+          "line": 13984,
+          "end_line": 14010
+        }
+      ]
+    },
+    {
+      "id": "synthetic",
+      "type": "database",
+      "label": "Synthetic samples",
+      "sublabel": "Data_Augmentation/Samples",
+      "sources": [
+        {
+          "path": "wgangp.py",
+          "line": 12845,
+          "end_line": 12865
+        },
+        {
+          "path": "stacking.py",
+          "line": 2860,
+          "end_line": 2870
+        }
+      ]
+    },
+    {
+      "id": "runner",
+      "type": "backend",
+      "label": "Stacking runner",
+      "sublabel": "Main experiment entry point",
+      "detail": "CLI and programmatic entry points merge configuration, dispatch datasets and execution modes. A cache-recovery-only mode bypasses normal training.",
+      "sources": [
+        {
+          "path": "stacking.py",
+          "line": 11904,
+          "end_line": 11943
+        },
+        {
+          "path": "stacking.py",
+          "line": 11459,
+          "end_line": 11469
+        },
+        {
+          "path": "stacking.py",
+          "line": 11693,
+          "end_line": 11697
+        }
+      ]
+    },
+    {
+      "id": "preprocess",
+      "type": "backend",
+      "label": "Preprocess and split",
+      "sublabel": "Clean \u00b7 encode \u00b7 scale",
+      "detail": "Loads original or combined data, removes zero-variance features, then fits preprocessing on original data and creates original train/test splits. Empty or unusable datasets are skipped.",
+      "sources": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1397,
+          "end_line": 1452
+        },
+        {
+          "path": "utils/stacking/dataset_training_data.py",
+          "line": 69,
+          "end_line": 94
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "type": "backend",
+      "label": "Feature and model plan",
+      "sublabel": "Modes \u00b7 subsets \u00b7 hyperparameters",
+      "sources": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 770,
+          "end_line": 790
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1208,
+          "end_line": 1210
+        }
+      ]
+    },
+    {
+      "id": "augment",
+      "type": "backend",
+      "label": "Training augmentation",
+      "sublabel": "Conditional ratio experiments",
+      "detail": "Only when test_data_augmentation is enabled and synthetic input exists. Synthetic rows join training after the original split and preprocessing fit; original held-out test data remains the evaluation target.",
+      "sources": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1216,
+          "end_line": 1229
+        },
+        {
+          "path": "utils/stacking/dataset_training_data.py",
+          "line": 95,
+          "end_line": 106
+        }
+      ]
+    },
+    {
+      "id": "train",
+      "type": "backend",
+      "label": "Model training",
+      "sublabel": "Classifiers and stacking",
+      "sources": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 828,
+          "end_line": 845
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 676,
+          "end_line": 715
+        }
+      ]
+    },
+    {
+      "id": "eval",
+      "type": "backend",
+      "label": "Evaluation",
+      "sublabel": "Original holdout \u00b7 metrics",
+      "sources": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1235,
+          "end_line": 1255
+        },
+        {
+          "path": "stacking.py",
+          "line": 8126,
+          "end_line": 8152
+        }
+      ]
+    },
+    {
+      "id": "xai",
+      "type": "backend",
+      "label": "Explainability",
+      "sublabel": "Optional SHAP \u00b7 LIME \u00b7 importance",
+      "detail": "Enabled by explainability.enabled. Jobs are dispatched for completed original-only classifier results, not augmented experiments; the runner waits for pending jobs before final reporting.",
+      "sources": [
+        {
+          "path": "utils/stacking/explainability_pipeline.py",
+          "line": 965,
+          "end_line": 1002
+        },
+        {
+          "path": "utils/stacking/explainability_pipeline.py",
+          "line": 1333,
+          "end_line": 1357
+        },
+        {
+          "path": "stacking.py",
+          "line": 11799,
+          "end_line": 11801
+        }
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "Result and model cache",
+      "sublabel": "Resume rows \u00b7 fitted artifacts",
+      "detail": "Completed classifier results are persisted into primary and backup cache files; fitted PCA/model artifacts have separate compatibility and recovery checks.",
+      "sources": [
+        {
+          "path": "utils/stacking/cache_storage.py",
+          "line": 626,
+          "end_line": 655
+        },
+        {
+          "path": "utils/stacking/cache_storage.py",
+          "line": 796,
+          "end_line": 819
+        },
+        {
+          "path": "utils/stacking/model_artifacts.py",
+          "line": 457,
+          "end_line": 575
+        }
+      ]
+    },
+    {
+      "id": "resource",
+      "type": "security",
+      "label": "Resource admission",
+      "sublabel": "CPU \u00b7 memory \u00b7 scratch budgets",
+      "detail": "The runner starts a memory watcher and sets thread limits; run admission checks capacity before scheduling work. Pending resources can produce partial completion.",
+      "sources": [
+        {
+          "path": "stacking.py",
+          "line": 11726,
+          "end_line": 11727
+        },
+        {
+          "path": "stacking.py",
+          "line": 11788,
+          "end_line": 11790
+        },
+        {
+          "path": "utils/stacking/run_budget.py",
+          "line": 330,
+          "end_line": 370
+        }
+      ]
+    },
+    {
+      "id": "reports",
+      "type": "database",
+      "label": "Experiment outputs",
+      "sublabel": "CSV \u00b7 plots \u00b7 XAI artifacts",
+      "sources": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1254,
+          "end_line": 1255
+        },
+        {
+          "path": "utils/stacking/reporting_pipeline.py",
+          "line": 484
+        },
+        {
+          "path": "utils/stacking/explainability_pipeline.py",
+          "line": 1010,
+          "end_line": 1024
+        }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "type": "frontend",
+      "label": "Results dashboard",
+      "sublabel": "Independent Streamlit reader",
+      "sources": [
+        {
+          "path": "Dashboards/launcher.py",
+          "line": 91,
+          "end_line": 110
+        },
+        {
+          "path": "Dashboards/app.py",
+          "line": 52,
+          "end_line": 69
+        }
+      ]
+    },
+    {
+      "id": "baseline",
+      "type": "backend",
+      "label": "Baseline main.py",
+      "sublabel": "Independent classifier CLI",
+      "detail": "Separate experimental entry point: reads configured datasets and optional feature files, trains/evaluates models and produces its own summary.",
+      "sources": [
+        {
+          "path": "main.py",
+          "line": 2377,
+          "end_line": 2389
+        },
+        {
+          "path": "main.py",
+          "line": 2421,
+          "end_line": 2459
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "config",
+      "to": "runner",
+      "label": "Merge file + CLI",
+      "citations": [
+        {
+          "path": "stacking.py",
+          "line": 11917,
+          "end_line": 11923
+        }
+      ]
+    },
+    {
+      "from": "converter",
+      "to": "datasets",
+      "label": "Optional conversion",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "dataset_converter.py",
+          "line": 2987,
+          "end_line": 2993
+        }
+      ]
+    },
+    {
+      "from": "datasets",
+      "to": "runner",
+      "label": "Configured paths",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "stacking.py",
+          "line": 11757,
+          "end_line": 11767
+        }
+      ]
+    },
+    {
+      "from": "runner",
+      "to": "preprocess",
+      "label": "Dispatch by mode",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "stacking.py",
+          "line": 11792,
+          "end_line": 11797
+        },
+        {
+          "path": "utils/stacking/path_orchestration.py",
+          "line": 174,
+          "end_line": 199
+        }
+      ]
+    },
+    {
+      "from": "preprocess",
+      "to": "plan",
+      "label": "Clean data + features",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1194,
+          "end_line": 1210
+        }
+      ]
+    },
+    {
+      "from": "featurescripts",
+      "to": "featurefiles",
+      "label": "Optional feature outputs",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "genetic_algorithm.py",
+          "line": 8393,
+          "end_line": 8410
+        },
+        {
+          "path": "pca.py",
+          "line": 2217,
+          "end_line": 2230
+        },
+        {
+          "path": "extratrees.py",
+          "line": 1639,
+          "end_line": 1641
+        }
+      ]
+    },
+    {
+      "from": "featurefiles",
+      "to": "plan",
+      "label": "Load if available",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1194,
+          "end_line": 1199
+        }
+      ]
+    },
+    {
+      "from": "plan",
+      "to": "train",
+      "label": "Original-only baseline",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1235,
+          "end_line": 1252
+        }
+      ]
+    },
+    {
+      "from": "wgan",
+      "to": "synthetic",
+      "label": "Generate samples",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "wgangp.py",
+          "line": 12831,
+          "end_line": 12834
+        },
+        {
+          "path": "wgangp.py",
+          "line": 12845,
+          "end_line": 12865
+        }
+      ]
+    },
+    {
+      "from": "synthetic",
+      "to": "augment",
+      "label": "Optional source",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "stacking.py",
+          "line": 2860,
+          "end_line": 2870
+        }
+      ]
+    },
+    {
+      "from": "plan",
+      "to": "augment",
+      "label": "If augmentation enabled",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1216,
+          "end_line": 1229
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1273,
+          "end_line": 1286
+        }
+      ]
+    },
+    {
+      "from": "preprocess",
+      "to": "augment",
+      "label": "Original split first",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_training_data.py",
+          "line": 69,
+          "end_line": 106
+        }
+      ]
+    },
+    {
+      "from": "augment",
+      "to": "train",
+      "label": "Synthetic training rows",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_training_data.py",
+          "line": 97,
+          "end_line": 106
+        }
+      ]
+    },
+    {
+      "from": "train",
+      "to": "eval",
+      "label": "Fitted models",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1235,
+          "end_line": 1252
+        }
+      ]
+    },
+    {
+      "from": "preprocess",
+      "to": "eval",
+      "label": "Original held-out test",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_training_data.py",
+          "line": 69,
+          "end_line": 94
+        },
+        {
+          "path": "utils/stacking/explainability_pipeline.py",
+          "line": 979,
+          "end_line": 982
+        }
+      ]
+    },
+    {
+      "from": "eval",
+      "to": "cache",
+      "label": "Persist completed result",
+      "citations": [
+        {
+          "path": "utils/stacking/cache_storage.py",
+          "line": 626,
+          "end_line": 655
+        }
+      ]
+    },
+    {
+      "from": "cache",
+      "to": "plan",
+      "label": "Resume compatible work",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 812,
+          "end_line": 825
+        }
+      ]
+    },
+    {
+      "from": "eval",
+      "to": "xai",
+      "label": "If enabled + original only",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "stacking.py",
+          "line": 8155,
+          "end_line": 8172
+        },
+        {
+          "path": "utils/stacking/explainability_pipeline.py",
+          "line": 1351,
+          "end_line": 1357
+        }
+      ]
+    },
+    {
+      "from": "eval",
+      "to": "reports",
+      "label": "Metrics + comparisons",
+      "variant": "emphasis",
+      "citations": [
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1254,
+          "end_line": 1255
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 1136
+        }
+      ]
+    },
+    {
+      "from": "xai",
+      "to": "reports",
+      "label": "XAI artifacts",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "utils/stacking/explainability_pipeline.py",
+          "line": 1010,
+          "end_line": 1024
+        }
+      ]
+    },
+    {
+      "from": "runner",
+      "to": "resource",
+      "label": "Watch + limit",
+      "citations": [
+        {
+          "path": "stacking.py",
+          "line": 11726,
+          "end_line": 11727
+        },
+        {
+          "path": "stacking.py",
+          "line": 11788,
+          "end_line": 11790
+        }
+      ]
+    },
+    {
+      "from": "resource",
+      "to": "train",
+      "label": "Admit capacity",
+      "citations": [
+        {
+          "path": "utils/stacking/run_dispatch.py",
+          "line": 721,
+          "end_line": 735
+        },
+        {
+          "path": "utils/stacking/run_budget.py",
+          "line": 330,
+          "end_line": 370
+        }
+      ]
+    },
+    {
+      "from": "reports",
+      "to": "dashboard",
+      "label": "Read produced results",
+      "citations": [
+        {
+          "path": "Dashboards/app.py",
+          "line": 52,
+          "end_line": 69
+        }
+      ]
+    },
+    {
+      "from": "datasets",
+      "to": "baseline",
+      "label": "Separate path",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "main.py",
+          "line": 2409,
+          "end_line": 2429
+        }
+      ]
+    },
+    {
+      "from": "featurefiles",
+      "to": "baseline",
+      "label": "Optional selection",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "main.py",
+          "line": 2321,
+          "end_line": 2323
+        }
+      ]
+    },
+    {
+      "from": "baseline",
+      "to": "reports",
+      "label": "Own summaries",
+      "variant": "dashed",
+      "citations": [
+        {
+          "path": "main.py",
+          "line": 2453,
+          "end_line": 2461
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Read the primary path",
+      "items": [
+        "Solid emphasized arrows show stacking's original-data evaluation path.",
+        "Dashed arrows mark optional inputs, conditional experiments, and independent scripts; they do not imply automatic invocation."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Guards and alternate outcomes",
+      "items": [
+        "Missing or empty dataset inputs can be skipped before training.",
+        "Synthetic rows join only training after the original split; XAI runs only for original-only results when enabled.",
+        "A cache-recovery-only mode bypasses normal training; pending resources can end a run partially."
+      ]
+    }
+  ]
+}
