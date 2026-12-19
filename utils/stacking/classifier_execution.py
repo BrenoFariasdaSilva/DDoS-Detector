@@ -9,6 +9,7 @@ avoid retaining large inputs in compatibility-wrapper frames.
 
 from contextlib import ExitStack
 from functools import partial
+from utils.stacking import run_eta
 from utils.stacking.run_context import at_fit_entry, encode, scope
 from utils.stacking.cache_identity import ResumeCache, bind_task_models, select_result
 from utils.stacking.classifier_result_reporting import EvaluationState, report_evaluation
@@ -611,6 +612,7 @@ def recover_cached_individual_classifier_result(
     expected_feature_names=None,
     expected_n_samples_train=None,
     expected_n_samples_test=None,
+    pending_run_duration_tasks=None,
     *,
     _runtime,
 ):
@@ -722,9 +724,10 @@ def recover_cached_individual_classifier_result(
     cached_msg, telegram_msg = _runtime.build_cached_telegram_result_messages(
         cached_result, feature_set_name, model_name, augmentation_ratio, hyperparameters_enabled, execution_mode_str
     )  # Build established recovered-result messages from the persisted row
+    run_eta.remove_eta_pending_run_experiment_task(pending_run_duration_tasks, current_combination)
     print(cached_msg)  # Print a full metrics summary for the recovered cached classifier
     _runtime.send_telegram_message(
-        _runtime.TELEGRAM_BOT, telegram_msg
+        _runtime.TELEGRAM_BOT, telegram_msg + run_eta.fields(run_eta.snapshot("Cache persistence", "Recovered"))
     )  # Send the provenance-aware recovered individual-classifier result
 
     progress_bar.update(1)  # Advance progress bar even for skipped cached evaluations
@@ -1031,6 +1034,7 @@ def run_individual_classifiers_for_feature_set(
             pending_run_duration_tasks if pending_run_duration_tasks is not None else pending_sequential_duration_tasks
         )  # Prefer run-wide pending state when caller supplies it.
 
+        pending = run_eta.sequential_pending(_runtime, active_pending_duration_tasks)
         for task, (model_name, model) in zip(
             sequential_duration_tasks, individual_models.items(), strict=True
         ):  # Iterate over each individual model sequentially to prevent loky deadlock
@@ -1052,6 +1056,7 @@ def run_individual_classifiers_for_feature_set(
             )
             experiment.close()
             experiment.enter_context(scope(identity=encode(key), phase="evaluation"))
+            experiment.enter_context(run_eta.experiment_progress(_runtime, task, pending))
             latest = cache_dict
             if isinstance(cache_dict, ResumeCache):
                 reservation, latest = reserve_evaluation(task, cache_ref_file, config, attack_types_combined, _runtime)
@@ -1074,14 +1079,12 @@ def run_individual_classifiers_for_feature_set(
                 expected_feature_names=subset_feature_names,
                 expected_n_samples_train=cache_train_count,
                 expected_n_samples_test=cache_test_count,
+                pending_run_duration_tasks=active_pending_duration_tasks,
             )  # Recover only rows produced with the same active data shape and ordered features.
             if recovered:  # Skip recomputation when cache recovery succeeds
                 if reservation is not None:
                     reservation.close()
                     reservation = None
-                _runtime.remove_eta_pending_run_experiment_task(
-                    active_pending_duration_tasks, current_combination - 1
-                )  # Remove recovered work from future pending-run ETA.
                 _runtime.log_training_phase(
                     name, model_name, "Cache persistence", "Recovered", hyperparameters_enabled, augmentation_ratio
                 )  # Record contextual durable cache recovery without implying retraining.
@@ -1106,9 +1109,7 @@ def run_individual_classifiers_for_feature_set(
                 )  # Explain the exact persisted classifier when its compatible artifact exists.
                 continue  # Move to next model because this one has already been recovered
             _request_fit((name, hyperparameters_enabled, augmentation_ratio, model_name), X_train_values, X_test_values)
-            eta_pending_run_experiments_label = _runtime.build_eta_pending_run_experiments_label(
-                active_pending_duration_tasks
-            )  # Include current classifier and later pending classifiers.
+            eta_pending_run_experiments_label = pending()  # Include current classifier and later pending classifiers.
             _runtime.log_training_phase(
                 name, model_name, "Model preparation", "Started", hyperparameters_enabled, augmentation_ratio
             )  # Mark contextual estimator cloning and artifact identity preparation.
@@ -1229,7 +1230,6 @@ def run_individual_classifiers_for_feature_set(
                             {
                                 "feature_set": name,
                                 "global_id": current_combination,
-                                "initial_eta": "unavailable",
                                 "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
                             },
                             rerun_training_tasks_by_global_id,
@@ -1249,7 +1249,7 @@ def run_individual_classifiers_for_feature_set(
                             "feature_set": name,
                             "global_id": task_global_id,
                             "eta": eta_label,
-                            "estimated_finish_time": _runtime.format_estimated_finish_time_suffix(eta_seconds),
+                            "progress": run_eta.periodic_snapshot(),
                             "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
                         },
                         rerun_training_tasks_by_global_id,
@@ -1413,10 +1413,10 @@ def run_individual_classifiers_for_feature_set(
             if reservation is not None:
                 reservation.close()
                 reservation = None
-            training_ram_stats.publish()
             _runtime.remove_eta_pending_run_experiment_task(
                 active_pending_duration_tasks, current_combination
             )  # Remove persisted work from future pending-run ETA.
+            training_ram_stats.publish()
             retention_matrix_prefix = _runtime.persist_per_run_confusion_matrix_artifacts_safely(
                 result_entry, model_y_test, metrics[7], label_encoder.classes_, cache_ref_file, config
             )  # Persist all four per-run matrices from the existing prediction vector.
@@ -1655,6 +1655,39 @@ def run_stacking_evaluation_for_feature_set(
             hyperparameters_enabled,
         )  # Build the full resume cache key for the stacking classifier
         experiment.enter_context(scope(identity=encode(resume_key), phase="evaluation"))
+        stacking_duration_task = {
+            "feature_set": name,
+            "global_id": current_combination,
+            "canonical_total": total_steps,
+            "total_combinations": total_steps,
+            "feature_local_position": current_combination,
+            "feature_local_total": total_steps,
+            "hyperparameters_enabled": bool(hyperparameters_enabled),
+            "augmentation_ratio": augmentation_ratio,
+            "classifier_name": "StackingClassifier",
+            "experiment_mode": experiment_mode,
+            "data_source_label": data_source_label,
+            "experiment_id": experiment_id,
+            "experiment_run": _runtime.get_current_experiment_run(config),
+            "execution_mode": execution_mode_str,
+            "dataset": file,
+            "expected_n_features": X_train_n_cols,
+            "expected_feature_names": list(subset_feature_names),
+            "expected_n_samples_train": len(y_train),
+            "expected_n_samples_test": len(y_test),
+            "requires_model_artifact": False,
+        }  # Store exact stacking cache identity and observed current shapes.
+        active_pending_duration_tasks = (
+            pending_run_duration_tasks if pending_run_duration_tasks is not None else [stacking_duration_task]
+        )  # Prefer run-wide pending state when caller supplies it.
+        pending = run_eta.sequential_pending(_runtime, active_pending_duration_tasks)
+        experiment.enter_context(
+            run_eta.experiment_progress(
+                _runtime,
+                stacking_duration_task,
+                pending,
+            )
+        )
         if cache_dict or isinstance(cache_dict, ResumeCache):
             expected = {
                 "experiment_run": _runtime.get_current_experiment_run(config),
@@ -1706,16 +1739,15 @@ def run_stacking_evaluation_for_feature_set(
                     hyperparameters_enabled,
                     execution_mode_str,
                 )  # Build established recovered stacking messages from the persisted row
+                _runtime.remove_eta_pending_run_experiment_task(active_pending_duration_tasks, current_combination)
                 print(cached_msg)  # Print a full metrics summary for the recovered cached stacking classifier
                 _runtime.send_telegram_message(
-                    _runtime.TELEGRAM_BOT, telegram_msg
+                    _runtime.TELEGRAM_BOT,
+                    telegram_msg + run_eta.fields(run_eta.snapshot("Cache persistence", "Recovered")),
                 )  # Send the provenance-aware recovered stacking-classifier result
 
                 progress_bar.update(1)  # Advance progress bar even for skipped cached evaluations
                 current_combination += 1  # Advance the global combination counter for skipped evaluations
-                _runtime.remove_eta_pending_run_experiment_task(
-                    pending_run_duration_tasks, current_combination - 1
-                )  # Remove recovered stacking work from future pending-run ETA.
                 _runtime.log_training_phase(
                     name,
                     "StackingClassifier",
@@ -1748,6 +1780,12 @@ def run_stacking_evaluation_for_feature_set(
                     current_combination,
                 )  # Return the cached stacking result entry without re-running the evaluation
 
+        _runtime.annotate_previous_run_durations(
+            [stacking_duration_task], cache_ref_file or file, config, attack_types_combined, cache_dict
+        )  # Resolve stacking historical label once before this fit.
+        previous_stacking_duration_label = stacking_duration_task.get(
+            "previous_run_duration_label", "unavailable"
+        )  # Read immutable display label for progress output.
         _request_fit((name, hyperparameters_enabled, augmentation_ratio, "StackingClassifier"), X_train_df, X_test_df)
         _runtime.log_training_phase(
             name, "StackingClassifier", "Model preparation", "Started", hyperparameters_enabled, augmentation_ratio
@@ -1837,40 +1875,7 @@ def run_stacking_evaluation_for_feature_set(
         training_eta_callback = _runtime.cast(
             _runtime.Optional[_runtime.Callable[[str, _runtime.Optional[float]], None]], None
         )  # Route sequential stacking ETA only when its training start is eligible.
-        stacking_duration_task = {
-            "feature_set": name,
-            "global_id": current_combination,
-            "canonical_total": total_steps,
-            "total_combinations": total_steps,
-            "feature_local_position": current_combination,
-            "feature_local_total": total_steps,
-            "hyperparameters_enabled": bool(hyperparameters_enabled),
-            "augmentation_ratio": augmentation_ratio,
-            "classifier_name": "StackingClassifier",
-            "experiment_mode": experiment_mode,
-            "data_source_label": data_source_label,
-            "experiment_id": experiment_id,
-            "experiment_run": _runtime.get_current_experiment_run(config),
-            "execution_mode": execution_mode_str,
-            "dataset": file,
-            "expected_n_features": X_train_n_cols,
-            "expected_feature_names": list(subset_feature_names),
-            "expected_n_samples_train": len(y_train),
-            "expected_n_samples_test": len(y_test),
-            "requires_model_artifact": False,
-        }  # Store exact stacking cache identity and observed current shapes.
-        _runtime.annotate_previous_run_durations(
-            [stacking_duration_task], cache_ref_file or file, config, attack_types_combined, cache_dict
-        )  # Resolve stacking historical label once before this fit.
-        previous_stacking_duration_label = stacking_duration_task.get(
-            "previous_run_duration_label", "unavailable"
-        )  # Read immutable display label for progress output.
-        active_pending_duration_tasks = (
-            pending_run_duration_tasks if pending_run_duration_tasks is not None else [stacking_duration_task]
-        )  # Prefer run-wide pending state when caller supplies it.
-        eta_pending_stacking_label = _runtime.build_eta_pending_run_experiments_label(
-            active_pending_duration_tasks
-        )  # Include current stacking task until persistence completes.
+        eta_pending_stacking_label = pending()  # Include current stacking task until persistence completes.
         if config.get("telegram", {}).get("enabled", True):  # Match worker start/ETA coverage for real sequential fits.
             rerun_training_task = {
                 "feature_set": name,
@@ -1904,7 +1909,6 @@ def run_stacking_evaluation_for_feature_set(
                         {
                             "feature_set": name,
                             "global_id": current_combination,
-                            "initial_eta": "unavailable",
                             "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
                         },
                         rerun_training_tasks_by_global_id,
@@ -1924,7 +1928,7 @@ def run_stacking_evaluation_for_feature_set(
                         "feature_set": name,
                         "global_id": task_global_id,
                         "eta": eta_label,
-                        "estimated_finish_time": _runtime.format_estimated_finish_time_suffix(eta_seconds),
+                        "progress": run_eta.periodic_snapshot(),
                         "worker_resource_snapshot": _runtime.worker_instant_snapshot(),
                     },
                     rerun_training_tasks_by_global_id,
@@ -2015,7 +2019,6 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.persist_cache_result_entry(
             cache_ref_file, stacking_result_entry, cache_dict, config=config
         )  # Persist this atomic stacking result immediately and register its resume identity
-        stacking_ram_stats.publish()
         try:  # Attempt to generate metric plots for stacking model
             file_path_obj = _runtime.Path(file)  # Create Path object for the dataset file
             feature_analysis_dir = (
@@ -2034,6 +2037,7 @@ def run_stacking_evaluation_for_feature_set(
         _runtime.remove_eta_pending_run_experiment_task(
             active_pending_duration_tasks, current_combination
         )  # Remove persisted stacking work from future pending-run ETA.
+        stacking_ram_stats.publish()
         retention_matrix_prefix = _runtime.persist_per_run_confusion_matrix_artifacts_safely(
             stacking_result_entry, y_test, s_y_pred, label_encoder.classes_, cache_ref_file, config
         )  # Persist all four per-run matrices from the existing stacking prediction vector.
@@ -3034,6 +3038,7 @@ def evaluate_feature_process_augmented_training_task(
             hyperparameters_enabled=task["hyperparameters_enabled"],
             augmentation_ratio=task["augmentation_ratio"],
             training_eta_callback=eta_callback,
+            estimated_training_seconds=_runtime.resolve_pending_task_duration(task),
             cancellation_checker=cancellation_checker,
             local_combination_index=task.get("feature_local_position"),
             local_combination_total=task.get("feature_local_total"),

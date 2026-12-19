@@ -1,7 +1,153 @@
 """Display-only pending experiment ETA for sequential and spawned Stacking workers."""
 
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from time import monotonic
 from typing import Any, List, Optional
+
+
+@dataclass
+class ExperimentProgress:
+    """Attempt-local timing. Only formatted values cross the worker queue."""
+
+    runtime: Any
+    task: dict
+    pending: Callable[[], str]
+    started: Optional[float]
+    fit_started: Optional[float] = None
+    periodic: Optional[dict] = None
+    worker_state: Optional[dict] = None
+
+    def position(self) -> tuple:
+        return (
+            self.task.get("eta_position", self.task.get("feature_local_position")),
+            self.task.get("eta_total", self.task.get("feature_local_total")),
+        )
+
+    def begin_fit(self) -> None:
+        self.fit_started = monotonic()
+
+    def snapshot(self, phase: str, status: str) -> dict:
+        runtime, task = self.runtime, self.task
+        now = monotonic()
+        elapsed = (
+            runtime.calculate_execution_time(max(0, now - self.started)) if self.started is not None else "unavailable"
+        )
+        source = "unavailable"
+        scope = "remaining experiment"
+        seconds: Optional[float] = None
+        if status == "Recovered" and phase == "Cache persistence":
+            elapsed = "unavailable"
+            scope = "cached result"
+            seconds, source = 0, "recovered"
+        elif (phase == "Explainability" and status in ("Skipped", "Completed")) or (
+            phase == "Experiment" and status == "Completed"
+        ):
+            seconds, source = 0, "completed"
+        elif (phase in ("Model preparation", "Training") and status in ("Started", "Completed")) or (
+            phase == "Training"
+            and status == "Skipped (persisted model)"
+            and task.get("experiment_mode") == "legacy_original_training_augmented_testing"
+            and not self.worker_state
+        ):
+            # Historical elapsed_time_s stops at prediction, before metrics and persistence.
+            total = runtime.resolve_pending_task_duration(task)
+            spent = max(0, now - self.fit_started) if self.fit_started is not None else 0
+            seconds = remaining_seconds(total, spent)
+            if seconds is not None:
+                scope = "remaining experiment (through prediction)"
+                source = historical_source(runtime, task)
+        label = runtime.calculate_execution_time(seconds) if seconds is not None else "unavailable"
+        return {
+            "elapsed": elapsed,
+            "position": self.position(),
+            "eta": "<1s" if label == "0s" and seconds else label,
+            "previous_run_duration_label": task.get("previous_run_duration_label", "unavailable"),
+            "eta_pending_run_experiments_label": (
+                resolve_eta_pending_run_experiments_label(
+                    self.worker_state,
+                    persisted_id=task["global_id"],
+                    format_eta_pending_run_experiments_label=runtime.format_eta_pending_run_experiments_label,
+                )
+                if self.worker_state is not None and phase == "Cache persistence" and status == "Completed"
+                else self.pending()
+            ),
+            "estimated_finish_time": (
+                runtime.format_estimated_finish_time_suffix(seconds) or " | Estimated Finish Time: unavailable"
+            ),
+            "scope": scope,
+            "source": source,
+        }
+
+
+def remaining_seconds(total: Optional[float], elapsed: float) -> Optional[float]:
+    """An exhausted historical estimate does not establish completion."""
+    return total - elapsed if total is not None and total > elapsed else None
+
+
+def historical_source(runtime: Any, task: dict) -> str:
+    """Follow resolve_pending_task_duration precedence without promoting a fallback."""
+    if runtime.resolve_runtime_elapsed_seconds(task.get("previous_run_duration_seconds")) is not None:
+        return "previous run"
+    if task.get("eta_runtime_estimate_source") == "classifier_average":
+        return "classifier average"
+    return "historical combination runtime estimate"
+
+
+progress: ContextVar[Optional[ExperimentProgress]] = ContextVar("experiment_progress", default=None)
+
+
+@contextmanager
+def experiment_progress(runtime: Any, task: dict, pending: Callable[[], str]) -> Iterator[ExperimentProgress]:
+    """Restore the enclosing attempt on success, skip, cancellation or failure."""
+    value = ExperimentProgress(runtime, task, pending, monotonic())
+    token = progress.set(value)
+    try:
+        yield value
+    finally:
+        progress.reset(token)
+
+
+def snapshot(phase: str, status: str) -> dict:
+    """Freeze the event before dispatch, independently of future worker activity."""
+    active = progress.get()
+    return active.snapshot(phase, status) if active else {}
+
+
+def periodic_snapshot() -> dict:
+    """The reporter invokes its notification callback synchronously under the report lock."""
+    active = progress.get()
+    return (active.periodic or {}) if active else {}
+
+
+def fields(event: dict, *, initial: bool = False) -> str:
+    """Render the same snapshot for detached logs and result notifications."""
+    elapsed = f" | Elapsed: {event.get('elapsed', 'unavailable')}"
+    return (
+        f"{' | Initial' if initial else elapsed + ' |'} ETA: {event.get('eta', 'unavailable')}"
+        f" | Previous Run Duration: {event.get('previous_run_duration_label', 'unavailable')}"
+        f" | ETA Pending Run Experiments: {event.get('eta_pending_run_experiments_label', 'unavailable')}"
+        f"{elapsed if initial else ''}"
+        f"{event.get('estimated_finish_time') or ' | Estimated Finish Time: unavailable'}"
+        f" | ETA scope: {event.get('scope', 'remaining experiment')} | ETA Source: {event.get('source', 'unavailable')}"
+    )
+
+
+def sequential_pending(runtime: Any, tasks: Optional[list]) -> Callable[[], str]:
+    """The cache-filtered list only shrinks. Reuse its label across phases and recovered rows."""
+    count = -1
+    label = "unavailable"
+
+    def pending() -> str:
+        nonlocal count, label
+        if tasks is not None and len(tasks) != count:
+            label = runtime.build_eta_pending_run_experiments_label(tasks)
+            count = len(tasks)
+        return label
+
+    return pending
 
 
 def _pending_work(durations: Iterable[Optional[float]]) -> tuple[float, int]:
@@ -113,7 +259,10 @@ def create_eta_pending_run_experiments_state(
 
 
 def resolve_eta_pending_run_experiments_label(
-    state: Optional[dict], *, format_eta_pending_run_experiments_label: Callable[[Optional[float], int], str]
+    state: Optional[dict],
+    *,
+    persisted_id: Optional[int] = None,
+    format_eta_pending_run_experiments_label: Callable[[Optional[float], int], str],
 ) -> str:
     """
     Resolve the current pending-run duration label from shared or absent state.
@@ -124,9 +273,17 @@ def resolve_eta_pending_run_experiments_label(
     if state is None:  # Preserve unavailable when no pending state exists.
         return "unavailable"  # Return required unavailable marker.
     with state["lock"]:  # Read shared counters consistently.
-        return format_eta_pending_run_experiments_label(
-            float(state["total_seconds"].value), int(state["unknown_count"].value)
-        )  # Format shared pending state.
+        seconds = float(state["total_seconds"].value)
+        unknown = int(state["unknown_count"].value)
+        # The result message precedes the worker's terminal transition and retention cleanup.
+        if (
+            persisted_id is not None
+            and 0 <= persisted_id < len(state["remaining"])
+            and state["remaining"][persisted_id]
+        ):
+            seconds = max(0, seconds - state["durations"][persisted_id])
+            unknown -= state["unknowns"][persisted_id]
+        return format_eta_pending_run_experiments_label(seconds, unknown)
 
 
 def finish_eta_pending_run_experiment(state: Optional[dict], task: dict) -> None:

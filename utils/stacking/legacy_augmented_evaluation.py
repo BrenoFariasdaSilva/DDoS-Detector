@@ -1,5 +1,6 @@
 """Evaluate sampled augmented rows against persisted original-trained models."""
 
+from utils.stacking import run_eta
 from utils.stacking.cache_identity import bind_task_models, select_result
 from utils.stacking.classifier_result_reporting import EvaluationState
 from collections.abc import Callable
@@ -145,6 +146,7 @@ def evaluate_legacy_augmented_data(
     current_combination,
     all_results,
     *,
+    pending_run_duration_tasks=None,
     _runtime: LegacyAugmentedEvaluationRuntime,
 ) -> dict:
     """Load original-only artifacts and publish results in the selected grid order."""
@@ -173,6 +175,8 @@ def evaluate_legacy_augmented_data(
     evaluation_models = list(individual_models.items()) + (
         [('StackingClassifier', stacking_model)] if plan.stacking_enabled else []
     )
+    pending = run_eta.sequential_pending(_runtime, pending_run_duration_tasks)
+    planned = {row["global_id"]: row for row in pending_run_duration_tasks or []}
     for name in plan.feature_mode_names:
         subset_feature_names = selected_features_by_mode[name]
         expected_transformer = (
@@ -211,25 +215,32 @@ def evaluate_legacy_augmented_data(
                 _runtime.serialize_effective_estimator_parameters,
             )
             candidate = select_result(cache_dict, key, task)
-            recovered, current_combination = _runtime.recover_cached_individual_classifier_result(
-                {key: candidate} if candidate is not None else {},
-                execution_mode_str,
-                data_source_label,
-                experiment_mode,
-                augmentation_ratio,
-                attack_types_combined,
-                name,
-                model_name,
-                all_results,
-                current_combination,
-                total_steps,
-                progress_bar,
-                hyperparameters_enabled=hyperparameters_enabled,
-                expected_n_features=len(subset_feature_names),
-                expected_feature_names=subset_feature_names,
-                expected_n_samples_train=original_train_count,
-                expected_n_samples_test=len(y_augmented_raw),
+            display = dict(
+                planned.get(current_combination, {}),
+                feature_local_position=current_combination,
+                feature_local_total=total_steps,
             )
+            with run_eta.experiment_progress(_runtime, display, pending):
+                recovered, current_combination = _runtime.recover_cached_individual_classifier_result(
+                    {key: candidate} if candidate is not None else {},
+                    execution_mode_str,
+                    data_source_label,
+                    experiment_mode,
+                    augmentation_ratio,
+                    attack_types_combined,
+                    name,
+                    model_name,
+                    all_results,
+                    current_combination,
+                    total_steps,
+                    progress_bar,
+                    hyperparameters_enabled=hyperparameters_enabled,
+                    expected_n_features=len(subset_feature_names),
+                    expected_feature_names=subset_feature_names,
+                    expected_n_samples_train=original_train_count,
+                    expected_n_samples_test=len(y_augmented_raw),
+                    pending_run_duration_tasks=pending_run_duration_tasks,
+                )
             if recovered:
                 continue
             combination_header = _runtime.build_telegram_combination_header(
@@ -322,48 +333,49 @@ def evaluate_legacy_augmented_data(
                 _runtime.time.perf_counter() - preprocessing_started_at
             )  # Stop augmented preprocessing timer before model prediction.
             training_ram_stats = EvaluationState()
-            if model_name == "StackingClassifier":
-                metrics = _runtime.evaluate_stacking_classifier(
-                    loaded_model,
-                    None,
-                    None,
-                    X_augmented_df,
-                    y_augmented,
-                    config=config,
-                    training_ram_stats=training_ram_stats,
-                    fit_model=False,
-                    notification_context=combination_header,
-                    feature_set=name,
-                    hyperparameters_enabled=hyperparameters_enabled,
-                    augmentation_ratio=augmentation_ratio,
-                    local_combination_index=current_combination,
-                    local_combination_total=total_steps,
-                    class_labels=artifact_bundle["label_encoder"].classes_,
-                )  # Report persisted stacking evaluation with fitted encoder order.
-                classifier_type = "Stacking"
-            else:
-                metrics = _runtime.evaluate_individual_classifier(
-                    loaded_model,
-                    model_name,
-                    None,
-                    None,
-                    X_augmented_model,
-                    y_augmented,
-                    file,
-                    artifact_bundle["scaler"],
-                    subset_feature_names,
-                    artifact_feature_set,
-                    config=config,
-                    training_ram_stats=training_ram_stats,
-                    fit_model=False,
-                    notification_context=combination_header,
-                    hyperparameters_enabled=hyperparameters_enabled,
-                    augmentation_ratio=augmentation_ratio,
-                    local_combination_index=current_combination,
-                    local_combination_total=total_steps,
-                    class_labels=artifact_bundle["label_encoder"].classes_,
-                )  # Report persisted individual evaluation with fitted encoder order.
-                classifier_type = "Individual"
+            with run_eta.experiment_progress(_runtime, display, pending):
+                if model_name == "StackingClassifier":
+                    metrics = _runtime.evaluate_stacking_classifier(
+                        loaded_model,
+                        None,
+                        None,
+                        X_augmented_df,
+                        y_augmented,
+                        config=config,
+                        training_ram_stats=training_ram_stats,
+                        fit_model=False,
+                        notification_context=combination_header,
+                        feature_set=name,
+                        hyperparameters_enabled=hyperparameters_enabled,
+                        augmentation_ratio=augmentation_ratio,
+                        local_combination_index=current_combination,
+                        local_combination_total=total_steps,
+                        class_labels=artifact_bundle["label_encoder"].classes_,
+                    )  # Report persisted stacking evaluation with fitted encoder order.
+                    classifier_type = "Stacking"
+                else:
+                    metrics = _runtime.evaluate_individual_classifier(
+                        loaded_model,
+                        model_name,
+                        None,
+                        None,
+                        X_augmented_model,
+                        y_augmented,
+                        file,
+                        artifact_bundle["scaler"],
+                        subset_feature_names,
+                        artifact_feature_set,
+                        config=config,
+                        training_ram_stats=training_ram_stats,
+                        fit_model=False,
+                        notification_context=combination_header,
+                        hyperparameters_enabled=hyperparameters_enabled,
+                        augmentation_ratio=augmentation_ratio,
+                        local_combination_index=current_combination,
+                        local_combination_total=total_steps,
+                        class_labels=artifact_bundle["label_encoder"].classes_,
+                    )  # Report persisted individual evaluation with fitted encoder order.
+                    classifier_type = "Individual"
             phase_runtime_fields = _runtime.build_runtime_phase_fields(
                 config,
                 name,
@@ -408,6 +420,7 @@ def evaluate_legacy_augmented_data(
                 config,
                 _runtime=_runtime,
             )
+            run_eta.remove_eta_pending_run_experiment_task(pending_run_duration_tasks, current_combination)
             training_ram_stats.publish()
             all_results[(name, model_name)] = result_entry
             progress_bar.update(1)

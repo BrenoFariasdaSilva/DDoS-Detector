@@ -1,11 +1,15 @@
 """Regression coverage for display-only historical ETA and pending accounting."""
 
+import datetime
+import io
+import queue
 import multiprocessing as mp
 import pickle
 import unittest
 from unittest.mock import patch
 
 import stacking
+from utils.stacking import run_eta
 
 FILE = "Datasets/ETA/"
 PAYLOAD = {
@@ -55,6 +59,107 @@ def row(item, seconds):
 
 
 class StackingETARegressionTests(unittest.TestCase):
+    def test_lifecycle_scopes_and_overrun(self):
+        item = dict(task(2, "KNN"), previous_run_duration_seconds=90, previous_run_duration_label="1m 30s")
+        with (
+            patch.object(run_eta, "monotonic", return_value=10) as clock,
+            run_eta.experiment_progress(stacking, item, lambda: "3m 0s") as active,
+        ):
+            active.begin_fit()
+            clock.return_value = 20
+            fitted = active.snapshot("Training", "Completed")
+            self.assertEqual((fitted["eta"], fitted["source"]), ("1m 20s", "previous run"))
+            for phase, status in [
+                ("Prediction", "Completed"),
+                ("Training", "Failed"),
+                ("Metrics", "Completed"),
+                ("Model export", "Completed"),
+                ("Explainability", "Scheduled"),
+            ]:
+                event = active.snapshot(phase, status)
+                self.assertEqual(event["eta"], "unavailable")
+                self.assertIn("Estimated Finish Time: unavailable", run_eta.fields(event))
+                self.assertIn("ETA Pending Run Experiments: 3m 0s", run_eta.fields(event))
+            clock.return_value = 99.5
+            self.assertEqual(active.snapshot("Training", "Completed")["eta"], "<1s")
+            clock.return_value = 100
+            for value in [90, None, 0, -1, float("inf"), float("nan"), "bad"]:
+                item["previous_run_duration_seconds"] = value
+                self.assertEqual(active.snapshot("Training", "Completed")["eta"], "unavailable")
+            recovered = active.snapshot("Cache persistence", "Recovered")
+            self.assertEqual((recovered["eta"], recovered["elapsed"]), ("0s", "unavailable"))
+            self.assertEqual(active.snapshot("Explainability", "Skipped")["eta"], "0s")
+        self.assertIsNone(run_eta.progress.get())
+
+    def test_queued_start_and_first_periodic_notification_keep_worker_snapshot(self):
+        item = dict(
+            task(2, "KNN"),
+            experiment_run=2,
+            feature_local_position=2,
+            feature_local_total=3,
+            eta_runtime_estimate_s=86460,
+            eta_runtime_estimate_source="specific",
+        )
+        state = stacking.create_eta_pending_run_experiments_state(mp.get_context("spawn"), [item])
+        payload = dict(feature_set=item["feature_set"], eta_pending_run_experiments_state=state)
+        events: queue.Queue = queue.Queue()
+        stream = io.StringIO()
+        wall_clock = datetime.datetime
+        with (
+            patch.object(stacking, "build_feature_process_active_worker_status", return_value={}),
+            patch.object(stacking, "datetime", wraps=datetime) as local,
+            patch("utils.stacking.worker_events.worker_instant_snapshot", return_value={}),
+            run_eta.experiment_progress(
+                stacking, item, lambda: stacking.resolve_eta_pending_run_experiments_label(state)
+            ) as active,
+        ):
+            local.timedelta = datetime.timedelta
+            local.datetime.now.return_value = wall_clock(
+                2026, 12, 31, 23, 59, tzinfo=stacking.ZoneInfo(stacking.SAO_PAULO_TIMEZONE_NAME)
+            )
+            stacking.publish_feature_process_training_start_event(item, payload, events, {})
+            active.worker_state = state
+            self.assertEqual(
+                active.snapshot("Cache persistence", "Completed")["eta_pending_run_experiments_label"], "0s"
+            )
+            with patch("training_progress.time.monotonic", side_effect=[0, 10]):
+                with stacking.TrainingProgress(
+                    item["feature_set"],
+                    "KNN",
+                    stacking.calculate_execution_time,
+                    total_units=3,
+                    unit_label="Stage",
+                    output_stream=stream,
+                    report_interval_seconds=1,
+                    estimated_finish_suffix_callback=stacking.format_estimated_finish_time_suffix,
+                    eta_callback=lambda label, seconds: stacking.publish_feature_process_training_eta_event(
+                        item, payload, events, label, seconds, {}
+                    ),
+                ) as reporter:
+                    reporter.report_unit(1)
+        stacking.finish_eta_pending_run_experiment(state, item)
+        eligible: set = set()
+        with (
+            run_eta.experiment_progress(stacking, task(2, "SVM"), lambda: "another run"),
+            patch.object(stacking, "accept_telegram_message", return_value=True) as send,
+        ):
+            stacking.send_feature_process_training_start_notification(
+                events.get_nowait(), {2: item}, 3, set(), eligible, {}
+            )
+            update = events.get_nowait()
+            notified: set = set()
+            for _ in range(2):
+                stacking.send_feature_process_training_eta_notification(update, {2: item}, 3, notified, eligible)
+        start, periodic = [call.args[1] for call in send.call_args_list]
+        self.assertIn("Initial ETA: 1d 0h 1m 0s", start)
+        self.assertIn("Estimated Finish Time: 00h:00m-02/01/2027", start)
+        self.assertIn("ETA scope: remaining experiment", start)
+        for text in [periodic, stream.getvalue()]:
+            self.assertIn("ETA: 20s", text)
+            self.assertIn("ETA scope: active fit | ETA Source: completed units", text)
+            self.assertIn("ETA Pending Run Experiments: 1d 0h 1m 0s", text)
+            self.assertIn("Estimated Finish Time: 23h:59m-31/12/2026", text)
+
     def test_first_run_uses_current_cache_without_changing_previous_run_label(self):
         tasks = [task(1, "Gradient Boosting"), task(2, "KNN", 0.5)]
         cache = {

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DELIVERY_SOURCE_EDITS = json.loads((ROOT / 'tests/fixtures/telegram_notification_source_edits.json').read_text())
 
 ALLOCATION_GUARDS = {
-    'stacking.py': ('1c1f705351cc7ca073276ffa30b6fbc8f33176fe25bfcc962991c1b6d5f1d8f9', 5),
+    'stacking.py': ('06b6d6b0a4a117a9a4f1da75a1650339a2f4c5c57ab12fedc019bf77d1b50653', 5),
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
@@ -30,13 +30,13 @@ ALLOCATION_GUARDS = {
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',
         12,
     ),
-    'utils/stacking/classifier_execution.py': ('b2265abc8e9649e5dd59d48334f0973af1d118d1a746278959cf91d85eb75270', 7),
+    'utils/stacking/classifier_execution.py': ('7ddf10d48c422b8fce1bc49fe8a03444df80424ac93fb8b80b595a590e0275bc', 7),
     'utils/stacking/confusion_matrix_publication.py': (
         '3482776cf0341a118373d570f4e48153c5223d31538cbd456e9bd95071126615',
         1,
     ),
     'utils/stacking/dataset_discovery.py': ('a4c36f77e752f3627a7260d9c58720390fffd4e9f7f3517da7445f591f467b5f', 2),
-    'utils/stacking/dataset_evaluation.py': ('3a16202d93a130abbca500f76710defa863dbc721206f6f8d2ac8dc24684ed0c', 1),
+    'utils/stacking/dataset_evaluation.py': ('dd3257c01cef6787dbc0b516792b322a6296d043412d8b71b553d8946d2c540f', 1),
     'utils/stacking/dataset_evaluation_plan.py': (
         'b0da3f1f60837d95005f2538518b0c5f46f0cec5543db2096076a2b84421aa96',
         1,
@@ -72,7 +72,7 @@ ALLOCATION_GUARDS = {
         4,
     ),
     'utils/stacking/statistics_cache.py': ('21498406bfe4a2f32eabc5b3fc7280304c29fc07e4a3126601678b094d75cb98', 0),
-    'utils/stacking/worker_lifecycle.py': ('2be7b8780be2e0414029d62a56156c0276759cc8f8f48a66f63cd70a46ed52b1', 3),
+    'utils/stacking/worker_lifecycle.py': ('4c52b1922a01be796976d644b25f33cf7327fa681e6504596b433c971b407746', 3),
 }
 
 SOURCE_BASELINES = {
@@ -465,7 +465,7 @@ def test_delivery_edits_match_reviewed_source_ast(name):
     )
     if name == 'utils/stacking/classifier_execution.py':
         # Check fit grants after recovery and deliver results after verified cache publication.
-        expected = 'ebe505d7df03913a052c68bdde3e6b1b1e452433eda53d24b0546b949cd4d1ca'
+        expected = '916967c4a823d496f6ee6c0e91977b3f1609c05c8cf74f1d3d73ddb94148baa3'
     assert _digest(restored) == expected
 
 

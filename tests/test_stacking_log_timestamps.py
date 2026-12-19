@@ -349,7 +349,7 @@ class StackingLogTimestampTests(
             any("Traceback (most recent call last)" in line for line in lines)
         )  # Preserve readable multiline failures
 
-    def test_telegram_payload_remains_unmodified(
+    def test_telegram_payload_keeps_result_and_excludes_log_timestamp(
         self,
     ):  # Verify logger timestamps never enter Telegram message construction
         task = {
@@ -381,10 +381,11 @@ class StackingLogTimestampTests(
             )  # Send one application-level completion attempt
         telegram_body = telegram_send.call_args.args[1]  # Read the untouched Telegram message content
         self.assertEqual(
-            telegram_body,
+            telegram_body.split(" | Elapsed:")[0],
             "Finished combination 4/240: Random Forest - Run 1 - GA Features - Default Hyperparameters - Original"
             " Training Data with weighted F1: 0.75 in 1m 5s",
         )  # Preserve exact current Telegram wording with run identity, training-data label, and weighted F1
+        self.assertIn("ETA Pending Run Experiments: unavailable", telegram_body)
         self.assertIsNone(
             TIMESTAMP_PREFIX_PATTERN.match(telegram_body)
         )  # Exclude the new runtime-log prefix from Telegram payloads

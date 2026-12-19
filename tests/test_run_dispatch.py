@@ -416,6 +416,9 @@ def test_selected_notifications_are_owned_and_correlated(inputs, monkeypatch, ca
     grants = [e for e in _events(capfd.readouterr().out) if e["state"] == "phase_granted"]
     assert grants and all(e["resources"]["active_workers"] == 1 for e in grants)
     inline = [ctx for ctx, line in notices if "[TRAINING START]" in line]
+    resumed = [line for _, line in notices if "[TRAINING START]" in line]
+    assert all("ETA Pending Run Experiments:" in line for line in resumed)
+    assert [line.split("Local combination: ")[1].split(" |")[0] for line in resumed] == ["3/4", "4/4"]
     assert [(ctx.run_id, ctx.role) for ctx in inline] == [(6, "Inline")] * 2
     assert current() is None
 

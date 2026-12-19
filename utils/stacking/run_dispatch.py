@@ -380,6 +380,15 @@ class Scope:
                 is True
             )
 
+    def _pending_label(self, run: int) -> str:
+        estimates = self.estimates.get(run)
+        if estimates is None:
+            return "unavailable"
+        committed = self.committed.get(run, ())
+        return self.runtime.build_eta_pending_run_experiments_label(
+            [entry for key, entry in estimates.items() if self.identities[run, key] not in committed]
+        )
+
     def _event(self, event: dict) -> None:
         """Invalidate only committed partitions and reconcile them from disk before export."""
         run = event["run_id"]
@@ -402,7 +411,9 @@ class Scope:
         if event["state"] in ("active", "failed", "cancelled") and self.runtime.TELEGRAM_BOT is not None:
             with run_scope(run_id=run, phase=event["state"], attempt=event["attempt"]):
                 self.runtime.send_telegram_message(
-                    self.runtime.TELEGRAM_BOT, f"{self.mode} | {event['role']} {event['state']} | {self.reference}"
+                    self.runtime.TELEGRAM_BOT,
+                    f"{self.mode} | {event['role']} {event['state']} | {self.reference}"
+                    f" | ETA Pending Run Experiments: {self._pending_label(run)}",
                 )
 
     def _pending(self, run: int) -> GridPlan:
@@ -563,6 +574,11 @@ class Scope:
             # this assignment, including a cache refresh or narrowed retry.
             inputs = self.dimensions if any(item[2] is not None for item in work.pending) else original_dimensions
             planner = Reservations(self.grids[run], inputs, needs_metadata(work.pending))
+            # The scheduled slice can shrink on resume. Keep display counters on the eligible grid.
+            total = len(self.grids[run].tasks)
+            recovered = total - len(work.estimates)
+            for position, item in enumerate(work.pending, start=recovered + 1):
+                work.estimates[item].update(eta_position=position, eta_total=total)
             reservations[run] = planner
             return planner.build(run, work)
 
@@ -750,7 +766,8 @@ class Scope:
                             self.runtime.TELEGRAM_BOT,
                             f"{self.mode} | {self.reference} | Verified {counts['verified']}/{counts['eligible']}"
                             f" | Pending: {counts['pending']} | Deferred: {counts['deferred']}"
-                            f" | Unsupported: {counts['unsupported']} | Reasons: {counts['reasons']}",
+                            f" | Unsupported: {counts['unsupported']} | Reasons: {counts['reasons']}"
+                            f" | ETA Pending Run Experiments: {self._pending_label(run)}",
                         )
                 continue
             with run_scope(run_id=run, phase="finalized"):
@@ -759,7 +776,8 @@ class Scope:
                 if self.runtime.TELEGRAM_BOT is not None and run in self.committed:
                     self.runtime.send_telegram_message(
                         self.runtime.TELEGRAM_BOT,
-                        f"Run {run} finalized | {self.reference} | Verified commits: {len(self.committed[run])}",
+                        f"Run {run} finalized | {self.reference} | Verified commits: {len(self.committed[run])}"
+                        f" | ETA Pending Run Experiments: {self.runtime.build_eta_pending_run_experiments_label([])}",
                     )
 
 

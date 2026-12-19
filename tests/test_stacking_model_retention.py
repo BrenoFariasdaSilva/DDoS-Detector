@@ -277,7 +277,7 @@ class HistoricalPruningTests(unittest.TestCase):
             self.prune(apply=True)
         self.assertTrue(model.is_file())
 
-    def run_sequential(self, cache, *, keep=False):
+    def run_sequential(self, cache, *, keep=False, models=None):
         # Direct evaluator calls need the source binding normally supplied by orchestration.
         self.config = self.config
         self.config['stacking']['keep_trained_models'] = keep
@@ -291,7 +291,7 @@ class HistoricalPruningTests(unittest.TestCase):
         ):
             return stacking.run_individual_classifiers_for_feature_set(
                 'Full Features',
-                {'Random Forest': RandomForestClassifier(n_estimators=3, n_jobs=1, random_state=42)},
+                models or {'Random Forest': RandomForestClassifier(n_estimators=3, n_jobs=1, random_state=42)},
                 train,
                 self.y_train,
                 test,
@@ -313,13 +313,56 @@ class HistoricalPruningTests(unittest.TestCase):
                 'Label',
                 [str(self.source)],
                 self.feature_names,
-                1,
+                len(models) if models else 1,
                 1,
                 mock.Mock(),
                 config=self.config,
                 cache_dict=cache,
                 cache_ref_file=str(self.source),
             )
+
+    def test_short_knn_fit_reports_remaining_prediction_before_first_heartbeat(self):
+        import io
+        from contextlib import redirect_stdout
+        from sklearn.neighbors import KNeighborsClassifier
+
+        def history(tasks, *args):
+            for task in tasks:
+                task.update(eta_runtime_estimate_s=120, eta_runtime_estimate_source="classifier_average")
+
+        self.config["telegram"]["enabled"] = True
+        models = {
+            "Random Forest": RandomForestClassifier(n_estimators=2, n_jobs=1, random_state=42),
+            "KNN": KNeighborsClassifier(n_neighbors=1),
+        }
+        with (
+            redirect_stdout(io.StringIO()) as stream,
+            mock.patch("utils.stacking.run_eta.monotonic", return_value=100),
+            mock.patch.object(stacking, "annotate_previous_run_durations", history),
+            mock.patch.object(stacking, "send_telegram_message"),
+            mock.patch.object(stacking, "accept_telegram_message", return_value=True) as sender,
+        ):
+            self.run_sequential({}, models=models)
+        rows = [line for line in stream.getvalue().splitlines() if "[TRAINING]" in line]
+        starts = [call.args[1] for call in sender.call_args_list if "[TRAINING START]" in call.args[1]]
+        self.assertEqual(len(starts), 2)
+        self.assertFalse(any("Status: Active" in line for line in rows))
+        fitted = next(line for line in rows if "Classifier: KNN" in line and "Phase: Training" in line)
+        with self.subTest("fit"):
+            self.assertIn("[2/2][TRAINING]", fitted)
+            self.assertIn("Status: Completed", fitted)
+            self.assertIn("Worker CPU:", fitted)
+        for message in [starts[1], fitted]:
+            with self.subTest(message=message):
+                self.assertIn("ETA: 2m 0s", message)
+                self.assertIn("ETA scope: remaining experiment", message)
+                self.assertIn("ETA Source: classifier average", message)
+                self.assertIn("Previous Run Duration: unavailable", message)
+                self.assertIn("ETA Pending Run Experiments: 2m 0s (estimated serial work at snapshot)", message)
+                self.assertRegex(message, r"Estimated Finish Time: [0-9]{2}h:")
+        for line in rows:
+            self.assertIn(" | ETA: ", line)
+        self.assertIn("ETA Pending Run Experiments: 0s", rows[-1])
 
     def test_sequential_disk_forest_discard_and_cache_resume(self):
         cache: dict[Any, Any] = {}

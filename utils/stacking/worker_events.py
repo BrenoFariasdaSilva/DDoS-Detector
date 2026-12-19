@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.stacking import run_eta
 from collections.abc import Callable
 from typing import Any
 from typing import Optional
@@ -50,7 +51,10 @@ def publish_feature_process_training_start_event(
     :param status_queue: Multiprocessing lifecycle queue.
     :return: None.
     """
-    task["eta_pending_run_experiments_label"] = resolve_eta_pending_run_experiments_label(
+    event = run_eta.snapshot("Training", "Started")
+    task["eta_pending_run_experiments_label"] = event.get(
+        "eta_pending_run_experiments_label"
+    ) or resolve_eta_pending_run_experiments_label(
         process_payload.get("eta_pending_run_experiments_state")
     )  # Capture pending-run estimate while current task remains pending.
     status_queue.put(
@@ -59,7 +63,8 @@ def publish_feature_process_training_start_event(
             "feature_set": process_payload["feature_set"],
             "global_id": task["global_id"],
             "event": "training_start",
-            "initial_eta": "unavailable",
+            "initial_eta": event.get("eta", "unavailable"),
+            "progress": event,
             "pid": os.getpid(),
             "worker_resource_snapshot": worker_instant_snapshot(),
             **build_feature_process_task_status_fields(task),
@@ -89,6 +94,7 @@ def publish_feature_process_training_eta_event(
     :param eta_label: Factual ETA label emitted by the training progress reporter.
     :return: None.
     """
+    event = run_eta.periodic_snapshot()
     status_queue.put(
         {
             "status": "training_eta",
@@ -96,7 +102,10 @@ def publish_feature_process_training_eta_event(
             "global_id": task["global_id"],
             "event": "training_eta",
             "eta": eta_label,
-            "estimated_finish_time": format_estimated_finish_time_suffix(eta_seconds),
+            "progress": event,
+            "estimated_finish_time": (
+                event.get("estimated_finish_time") or format_estimated_finish_time_suffix(eta_seconds)
+            ),
             "pid": os.getpid(),
             "worker_resource_snapshot": worker_instant_snapshot(),
             **build_feature_process_task_status_fields(task),

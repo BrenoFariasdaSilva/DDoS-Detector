@@ -14,6 +14,7 @@ import time  # Measure elapsed training time with a monotonic clock.
 from typing import Any, Callable, Optional  # Define progress context and callback type hints.
 from contextvars import Context, copy_context
 from utils.stacking.run_context import current
+from utils.stacking import run_eta
 from utils.stacking.run_sinks import owned_thread
 from xgboost.callback import TrainingCallback  # Use XGBoost's public boosting-round callback API.
 
@@ -273,7 +274,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
         :return: Active TrainingProgress instance.
         """
 
-        self._context = copy_context() if current() is not None else None
+        self._context = copy_context() if current() is not None or run_eta.progress.get() else None
         self.start_time = time.monotonic()  # Record a monotonic timestamp immediately before blocking training.
         self.last_report_time = (
             self.start_time
@@ -337,6 +338,29 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
             if not self.report_heartbeat():  # Emit only when this task's shared recurring interval is due.
                 continue  # Keep waiting when a recent unit callback already consumed this interval.
 
+    def _timing(self, elapsed, eta, seconds, source):
+        active = run_eta.progress.get()
+        historical = source == "historical combination runtime estimate"
+        event = {
+            "elapsed": elapsed,
+            "eta": "<1s" if eta == "0s" and seconds else eta,
+            "previous_run_duration_label": self.previous_run_duration_label,
+            "eta_pending_run_experiments_label": self.eta_pending_run_experiments_label,
+            "estimated_finish_time": self.estimated_finish_suffix(seconds),
+            "scope": "remaining experiment (through prediction)" if historical else "active fit",
+            "source": source,
+        }
+        if active:
+            event["position"] = active.position()
+            event["previous_run_duration_label"] = active.task.get(
+                "previous_run_duration_label", self.previous_run_duration_label
+            )
+            event["eta_pending_run_experiments_label"] = active.pending()
+            if historical:
+                event["source"] = run_eta.historical_source(active.runtime, active.task)
+            active.periodic = event
+        return run_eta.fields(event)
+
     def report_heartbeat(self) -> bool:  # Emit one active record when the task interval is due
         """
         Emit one rate-limited heartbeat for this classifier task.
@@ -379,6 +403,7 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                 total = (
                     int(self.total_units) if self.total_units is not None else 0
                 )  # Read the configured public unit total.
+                remaining_seconds: Optional[float]
                 if completed > 0 and total > completed:  # Prefer genuine public estimator units when available.
                     remaining_seconds = (elapsed_seconds / completed) * (
                         total - completed
@@ -386,11 +411,8 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     eta_label = self.duration_formatter(remaining_seconds)  # Format ETA from completed units.
                     eta_source = "completed units"
                 elif (
-                    self.estimated_total_seconds is not None and elapsed_seconds < self.estimated_total_seconds
-                ):  # Fall back to comparable cached runtime for heartbeat-only estimators.
-                    remaining_seconds = (
-                        self.estimated_total_seconds - elapsed_seconds
-                    )  # Report remaining time from historical total duration.
+                    remaining_seconds := run_eta.remaining_seconds(self.estimated_total_seconds, elapsed_seconds)
+                ) is not None:
                     eta_label = self.duration_formatter(remaining_seconds)  # Format historical-runtime ETA.
                     eta_source = "historical combination runtime estimate"
                 else:
@@ -398,14 +420,11 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     eta_label = "unavailable"  # Keep unavailable when no factual estimate exists.
                     eta_source = "unavailable"
                 stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
+                timing = self._timing(elapsed_label, eta_label, remaining_seconds, eta_source)
                 print(
                     f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier:"
-                    f" {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active | Elapsed:"
-                    f" {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} |"
-                    " ETA Pending Run Experiments:"
-                    f" {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | ETA"
-                    f" Source: {eta_source} | PID: {os.getpid()}{self.resource_suffix()}"
-                    f"{' | ETA scope: active fit' if self._context is not None else ''}",
+                    f" {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active{timing}"
+                    f" | PID: {os.getpid()}{self.resource_suffix()}",
                     file=self.output_stream,
                 )  # Write contextual heartbeat with factual ETA when units exist.
                 self.output_stream.flush()  # Flush every heartbeat immediately to detached logs.
@@ -477,14 +496,11 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     remaining_seconds
                 )  # Format the unit-based ETA through the caller's established formatter.
                 stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
+                timing = self._timing(elapsed_label, eta_label, remaining_seconds, "completed units")
                 print(
                     f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier:"
-                    f" {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active | Elapsed:"
-                    f" {elapsed_label} | ETA: {eta_label} | Previous Run Duration: {self.previous_run_duration_label} |"
-                    " ETA Pending Run Experiments:"
-                    f" {self.eta_pending_run_experiments_label}{self.estimated_finish_suffix(remaining_seconds)} | PID:"
-                    f" {os.getpid()}{self.resource_suffix()}"
-                    f"{' | ETA scope: active fit | ETA Source: completed units' if self._context is not None else ''}",
+                    f" {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active{timing}"
+                    f" | PID: {os.getpid()}{self.resource_suffix()}",
                     file=self.output_stream,
                 )  # Write one active ETA row for normal in-progress output.
                 self.output_stream.flush()  # Flush every emitted genuine progress record immediately to detached logs.
