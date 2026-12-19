@@ -133,6 +133,14 @@ def evaluating_run(directory: Path) -> Iterator[None]:
         _lane.reset(token)
 
 
+def requires_exclusive_fit(name: str, config: dict | None) -> bool:
+    """Share the actual model-lock policy with the read-only overlap projection."""
+    from utils.stacking.gradient_capacity import gradient_feature_fit_cap
+
+    accelerators = {"FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM", "StackingClassifier"}
+    return name in accelerators or bool(gradient_feature_fit_cap({"run": [{"classifier_name": name}]}, config or {}))
+
+
 @contextmanager
 def model_capacity(name: str, config: dict | None) -> Iterator[None]:
     """Serialize accelerator and high-variance tree fits across the active run processes."""
@@ -141,11 +149,9 @@ def model_capacity(name: str, config: dict | None) -> Iterator[None]:
         yield
         return
     import fcntl
-    from utils.stacking.gradient_capacity import gradient_feature_fit_cap
     from utils.stacking.run_scheduler import report_phase
 
-    accelerators = {"FT-Transformer", "Tabular ResNet", "ResNet18", "AutoEncoder", "LSTM", "StackingClassifier"}
-    limited = name in accelerators or gradient_feature_fit_cap({"run": [{"classifier_name": name}]}, config or {})
+    limited = requires_exclusive_fit(name, config)
     with (directory / "model.lock").open("a+b") as stream:
         # Ordinary CPU fits may overlap. A high-variance fit requires the entire fit budget.
         fcntl.flock(stream, fcntl.LOCK_EX if limited else fcntl.LOCK_SH)

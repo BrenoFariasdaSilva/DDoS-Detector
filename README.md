@@ -781,6 +781,34 @@ to the original rows. Summary shows the limiting phase and compact estimates. In
 `planned_recovered` separately from historical variants, incompatible entries and unresolved
 evidence. Missing population or class evidence can leave capacity unknown.
 
+For compact output use `--cache-recovery-only --cache-recovery-format summary`.
+It shows the first planned group, the first modeled solo candidate, counts and independent
+RAM, disk and accelerator maxima. Changing from `summary` to `json` or `csv` keeps the
+scientific selection. Save the JSON as `plan.json` and inspect individual limits with
+
+```bash
+jq '.resources | {selected_run_ids, forecast_counts, observations}' plan.json
+jq -r '.resources.runs[].experiments[] | select(.solo=="constrained" or .solo=="unknown") |
+  [.dataset,.execution_mode,.run,.global_id,.feature_set,.classifier,.augmentation_ratio,
+   .hyperparameters_enabled,.solo,.limiting_phase,.solo_reason] | @tsv' plan.json
+```
+
+Within `resources`, `forecast_schema: 2` adds `runs[].experiments` for non-recovered
+identities and `observations` keyed by each run's `observation_id`. Each experiment carries
+its zero-based run-local detail index, canonical ID, seed, schedule position, resume key,
+dimensions, phase breakdown and CPU, device, RAM and disk requirements. CSV appends
+`forecast_*` fields to the same rows, with observation details only on their first use.
+Historical variants and recovered hits do not receive pending forecasts.
+
+`feasible` means the modeled phases fit this observation. `conditional` needs additional
+evidence such as candidate supply. `constrained` identifies an isolated capacity refusal
+and `unknown` marks insufficient evidence. `excluded` records a cached-rerun restriction.
+The four pair checks compare preparation and fit to one identified peer in another run.
+`staggered` permits some combinations and `queued` means none fit. The separate legacy
+representatives describe example peaks. Actual scheduling uses fresh grants.
+The projection assumes a dense source gather until the staged layout is known and cannot
+measure the actual candidate pool or its metadata from the original row count.
+
 This inspection reads saved results, feature and HPO tables and, when needed, a CSV header.
 It does not load training matrices, start evaluators or reserve future capacity. The examples
 assume float64, recorded attack labels and requested quotas. Actual availability, class counts,
