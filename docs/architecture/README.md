@@ -17,32 +17,60 @@ later build time when it is finalized at its stable path.
 
 ## Regenerate after source changes
 
-1. Install or obtain Archify with its CLI and set `ARCHIFY_CLI` to the absolute
-   path of its `bin/archify.mjs`. Run these commands from the repository root.
+1. Use the [Archify 3.4.0 release](https://github.com/tt-a1i/archify/releases/tag/v3.4.0)
+   with Node.js 18 or later and Chrome or Chromium. If needed, download
+   `archify.zip` from that release and extract it outside the checkout.
+   The extracted `archify/` folder contains both the skill (`SKILL.md`) and
+   CLI (`bin/archify.mjs`). Read the skill and set `ARCHIFY_CLI` to the
+   absolute path of that CLI. If a prerequisite is unavailable, report the
+   affected stages and missing checks. Leave the HTML generation to Archify.
+
+   Run the commands below from the repository root with the source changes
+   committed. Use a fresh review directory for each finalization attempt.
+
 2. Retrace the current code and guards, starting with a fresh evidence draft:
 
    ```sh
    node "$ARCHIFY_CLI" draft architecture --repo-root . --brief "Trace dataset engineering, preprocessing, feature engineering, optional augmentation, training, evaluation, XAI, reporting, configuration, caching, checkpoints, resource management, and independent entry points"
    ```
 
-   Read the generated `EVIDENCE.md` and inspect the current source at each
-   relevant call, guard, write, and failure path. Update
-   `experimental-path/experimental-path.architecture.json`: revise nodes,
-   connections, conditions, citations, and `meta.repository.revision` to the
-   inspected 40-character commit. Rendering the old JSON again only redraws
-   its old architectural claims.
+   Read the generated `EVIDENCE.md` and trace calls, guards, writes and
+   failure paths in the current code. Update the nodes, connections,
+   conditions and citations in
+   `docs/architecture/experimental-path/experimental-path.architecture.json`.
+   Set `meta.repository.revision` to the full SHA of the source commit you
+   inspected (`git rev-parse HEAD` before committing the artifacts). The
+   diagram commit comes later. Recheck the diff and citations after each
+   subsequent source change or history rewrite. Retrace and regenerate if
+   the behavior, line ranges or reachable source revision changed.
+
 3. Finalize the updated source, which runs Archify validation, artifact and
    provenance checks, and a real-browser check:
 
    ```sh
-   node "$ARCHIFY_CLI" finalize architecture docs/architecture/experimental-path/experimental-path.architecture.json docs/architecture/experimental-path/index.html --repo-root . --quality showcase --json
+   mkdir -p .archify
+   review_dir=$(mktemp -d .archify/review.XXXXXXXX)
+   node "$ARCHIFY_CLI" finalize architecture docs/architecture/experimental-path/experimental-path.architecture.json docs/architecture/experimental-path/index.html --repo-root . --quality showcase --out-dir "$review_dir" --json
    ```
 
-   If finalizing a revised candidate after an earlier browser check against
-   the same HTML destination, add a fresh `--out-dir` for review receipts.
-   Commit only the editable JSON and HTML; Archify receipts can contain local
-   filesystem paths.
-4. After the change reaches `main`, check that the Pages workflow succeeded and
-   open the [deployed diagram](https://brenofariasdasilva.github.io/DDoS-Detector/).
-   Verify the viewer responds and a source citation opens the pinned GitHub
-   line range. The URL should not be considered live until deployment finishes.
+   Confirm that `validate`, `deliver`, `check` and `browser-check` passed.
+   Open the viewer and follow the changed arrows, including optional paths.
+   Check that citations open the intended lines. Include the JSON and HTML
+   together in the PR. Keep receipts local because they can contain local paths.
+
+4. After merge, check whether the source pin in the merged JSON is still
+   reachable from the upstream `main` branch. Replace `origin` below if the
+   upstream repository uses another remote name.
+
+   ```sh
+   git fetch origin main
+   pin=$(git show origin/main:docs/architecture/experimental-path/experimental-path.architecture.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).meta.repository.revision')
+   git merge-base --is-ancestor "$pin" origin/main
+   ```
+
+   A squash or rebase can leave the pin outside that history. If so,
+   retrace the landed source in a follow-up PR, pin a
+   reachable commit on `main`, and regenerate and validate both artifacts.
+   After the Pages workflow succeeds, open the
+   [deployed diagram](https://brenofariasdasilva.github.io/DDoS-Detector/)
+   and verify the viewer and its pinned source links.
