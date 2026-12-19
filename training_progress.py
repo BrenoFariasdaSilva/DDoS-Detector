@@ -358,7 +358,15 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
             if historical:
                 event["source"] = run_eta.historical_source(active.runtime, active.task)
             active.periodic = event
-        return run_eta.fields(event)
+        timing = run_eta.fields(event)
+        completed = self.latest_completed_units or 0
+        total = self.total_units or 0
+        if self.unit_label and 0 <= completed <= total and total > 0:
+            percent = f"{completed / total:.1%}"
+            if completed < total and percent == "100.0%":
+                percent = "<100%"
+            timing += f" | Completed {self.unit_label}s: {completed}/{total} ({percent})"
+        return timing
 
     def report_heartbeat(self) -> bool:  # Emit one active record when the task interval is due
         """
@@ -418,11 +426,10 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                     remaining_seconds = None  # Keep unavailable when no factual estimate exists.
                     eta_label = "unavailable"  # Keep unavailable when no factual estimate exists.
                     eta_source = "unavailable"
-                stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
                 timing = self._timing(elapsed_label, eta_label, remaining_seconds, eta_source)
                 print(
                     f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier:"
-                    f" {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active{timing}"
+                    f" {self.classifier_name}{self.combination_fields} | Status: Active{timing}"
                     f" | PID: {os.getpid()}{self.resource_suffix()}",
                     file=self.output_stream,
                 )  # Write contextual heartbeat with factual ETA when units exist.
@@ -494,11 +501,10 @@ class TrainingProgress:  # Report genuine public units or heartbeat-only activit
                 eta_label = self.duration_formatter(
                     remaining_seconds
                 )  # Format the unit-based ETA through the caller's established formatter.
-                stage_suffix = f" | Completed Stages: {completed}/{total}" if self.unit_label == "Stage" else ""
                 timing = self._timing(elapsed_label, eta_label, remaining_seconds, "completed units")
                 print(
                     f"{self.combination_prefix}[TRAINING] Feature Set: {self.feature_set} | Classifier:"
-                    f" {self.classifier_name}{self.combination_fields}{stage_suffix} | Status: Active{timing}"
+                    f" {self.classifier_name}{self.combination_fields} | Status: Active{timing}"
                     f" | PID: {os.getpid()}{self.resource_suffix()}",
                     file=self.output_stream,
                 )  # Write one active ETA row for normal in-progress output.
