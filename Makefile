@@ -320,6 +320,23 @@ dashboards-test: dashboard-dependencies
 
 
 # User-owned Linux recovery management; these targets never install dependencies.
+help:
+	@echo 'make stop-experiments ARGS="stacking.py main.py"  Stop managed runs by script (required)'
+
+ifneq ($(filter stop-experiments,$(MAKECMDGOALS)),)
+ifneq ($(MAKECMDGOALS),stop-experiments)
+$(error Run stop-experiments on its own)
+endif
+ifneq ($(origin ARGS),command line)
+$(error stop-experiments requires ARGS="stacking.py main.py")
+endif
+# Keep filenames literal across Make and shell expansion.
+override export ARGS := $(value ARGS)
+endif
+
+stop-experiments:
+	@exec "$(PYTHON)" -m utils.boot_recovery $@ -- "$$ARGS"
+
 boot-recovery-install:
 	@"$(PYTHON)" -m utils.boot_recovery install $(ARGS)
 
@@ -369,4 +386,4 @@ telegram-queue-service:
 telegram-relay-service:
 	@"$(PYTHON)" -m utils.telegram_relay serve $(ARGS)
 
-.PHONY: all check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup
+.PHONY: all help stop-experiments check-build check-syntax check-lint check-format check-types check-dependencies dev-dependencies clean comments_standardizer configuration_sections_standardizer dataset_converter dataset_descriptor dependencies download_datasets extratrees fix-style function_order_validator function_size_reporter functions_committer generate_requirements genetic_algorithm hyperparameters_optimization imports_placement imports_scanner main pca rfe stacking stacking-full telegram_bot readme_committer standalone_comments_cleaner unused_functions_finder wgangp dashboard dashboards dashboard-dependencies dashboards-test telegram-queue-status telegram-queue-logs telegram-queue-retry telegram-queue-legacy-audit telegram-queue-test telegram-queue-service telegram-relay-service boot-recovery-install boot-recovery-enable boot-recovery-disable boot-recovery-uninstall boot-recovery-status boot-recovery-logs boot-recovery-resume boot-recovery-cancel boot-recovery-test services-setup

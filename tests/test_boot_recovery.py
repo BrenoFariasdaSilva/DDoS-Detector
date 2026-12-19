@@ -673,6 +673,8 @@ def test_cancel_one_controller_job_does_not_terminate_another(registry, tmp_path
     first.mkdir()
     second.mkdir()
     records = [enroll(registry, path, code='import time\ntime.sleep(.5)\n') for path in (first, second)]
+    for record, script in zip(records, ('main.py', 'stacking.py')):
+        registry.update(record['run_id'], context={**record['context'], 'entry': str(REPO / script)})
     results = {}
     threads = [
         threading.Thread(
@@ -693,7 +695,7 @@ def test_cancel_one_controller_job_does_not_terminate_another(registry, tmp_path
     deadline = time.monotonic() + 5
     while not all(registry.read(record['run_id'])['started'] for record in records) and time.monotonic() < deadline:
         time.sleep(0.01)
-    registry.update(records[0]['run_id'], state='cancelled', terminate_requested=True)
+    assert recovery._stop_experiments(registry, {str(REPO / 'main.py')}) == 0
     for thread in threads:
         thread.join(timeout=5)
         assert not thread.is_alive()
@@ -1210,3 +1212,129 @@ def test_replay_child_restores_provider_without_changing_scientific_invocation(r
     assert restored['OMP_NUM_THREADS'] == '3'
     assert registry.read(record['run_id'])['context']['argv'] == original_argv
     assert dict(os.environ) == original
+
+
+def managed_run(registry, root, script):
+    directory = root / script
+    directory.mkdir()
+    record = enroll(registry, directory)
+    return registry.update(record['run_id'], context={**record['context'], 'entry': str(REPO / script)})['run_id']
+
+
+@pytest.fixture
+def stop_make(registry, tmp_path):
+    """Exercise Make and management with only the temporary registry reachable."""
+    runner = tmp_path / 'runner'
+    runner.write_text(
+        '#!/bin/sh\nexec "$TEST_PYTHON" -c \'\n'
+        'import os, sys\n'
+        'from pathlib import Path\n'
+        'from utils import boot_recovery as r, boot_registry as b\n'
+        'assert sys.argv[1:3] == ["-m", "utils.boot_recovery"]\n'
+        'r.host_identity = lambda: "test-host"\n'
+        'r.boot_identity = lambda: "boot-two"\n'
+        'r.state_path = lambda *_: Path(os.environ["TEST_STATE"])\n'
+        'r.bind_state_root = lambda *a, **kw: None\n'
+        'r.require_local_storage = b.require_local_storage = lambda _: None\n'
+        'sys.platform = "linux"\n'
+        'sys.exit(r.management(sys.argv[3:]))\n'
+        '\' "$@"\n'
+    )
+    runner.chmod(0o700)
+
+    def invoke(target, *args):
+        return subprocess.run(
+            ['make', target, f'PYTHON={runner}', *args],
+            cwd=REPO,
+            env={**os.environ, 'TEST_STATE': str(registry.path), 'TEST_PYTHON': sys.executable},
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    return invoke
+
+
+def test_selective_stop_rejects_every_invalid_list_before_writes(registry, tmp_path, stop_make):
+    managed_run(registry, tmp_path, 'stacking.py')
+    before = registry.records()
+    for args in (
+        [],
+        [''],
+        ['   '],
+        ['missing.py'],
+        ['stacking.py ../main.py'],
+        ['stacking.py *.py'],
+        ['stacking.py/'],
+        ['stacking.py missing.py'],
+        ['README.md'],
+        ['/tmp/main.py'],
+    ):
+        with pytest.raises(ValueError):
+            recovery.management(['stop-experiments', *args])
+        result = stop_make('stop-experiments', *(f'ARGS={arg}' for arg in args))
+        assert result.returncode != 0
+        assert registry.records() == before
+    with pytest.raises(ValueError):
+        recovery._stop_experiments(registry, set())
+
+
+def test_selective_stop_releases_only_exact_claims(registry, tmp_path, stop_make):
+    first, second, third = [managed_run(registry, tmp_path, name) for name in ('stacking.py', 'main.py', 'pca.py')]
+    result = stop_make('stop-experiments', 'ARGS=Dashboards/research/stacking.py')
+    assert result.returncode == 0
+    assert registry.read(first)['state'] == 'registered'
+    artifact = tmp_path / 'stacking.py' / 'checkpoint'
+    artifact.write_text('keep')
+    untouched = registry.read(second)
+    registry.update(first, state='deferred', started=True)
+    for _ in range(2):
+        result = stop_make('stop-experiments', 'ARGS=./stacking.py stacking.py')
+        assert result.returncode == 0, result.stderr
+        assert registry.read(first)['state'] == 'cancelled'
+        assert registry.read(second) == untouched
+        assert not recovery.prepare_replay(registry, first, 'boot-two')
+    assert artifact.read_text() == 'keep'
+    result = stop_make('stop-experiments', 'ARGS=main.py pca.py')
+    assert result.returncode == 0, result.stderr
+    assert all(registry.read(key)['state'] == 'cancelled' for key in (second, third))
+    assert enroll(registry, tmp_path / 'stacking.py')['run_id'] != first
+
+
+def test_stop_reports_unreleased_claim(registry, tmp_path, monkeypatch):
+    key = managed_run(registry, tmp_path, 'main.py')
+    with registry.lock(f'run-{key}'):
+        monkeypatch.setattr(recovery.time, 'monotonic', iter([0, 31]).__next__)
+        assert recovery._stop_experiments(registry, {str(REPO / 'main.py')}) == 2
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='kernel start ticks require Linux')
+def test_stop_cleans_verified_orphan_session(registry, tmp_path):
+    key = managed_run(registry, tmp_path, 'main.py')
+    with subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'], start_new_session=True) as child:
+        try:
+            group = dict(
+                pid=child.pid,
+                pgid=child.pid,
+                sid=child.pid,
+                start=recovery.process_identity(child.pid),
+                boot='boot-two',
+            )
+            registry.update(key, state='cancelled', boot='boot-two', owned_groups=[group])
+            assert recovery._stop_experiments(registry, {str(REPO / 'main.py')}) == 0
+            assert child.wait(timeout=2) == -signal.SIGTERM
+            assert not registry.read(key)['cleanup_blocked']
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+def test_stop_reports_preserved_overlapping_owner(registry, tmp_path, capsys):
+    first = managed_run(registry, tmp_path, 'main.py')
+    second = managed_run(registry, tmp_path, 'pca.py')
+    other = registry.read(second)
+    context = registry.read(first)['context']
+    registry.update(first, context={**context, 'output_claims': other['context']['output_claims']})
+    assert recovery._stop_experiments(registry, {str(REPO / 'main.py')}) == 2
+    assert second in capsys.readouterr().err
+    assert registry.read(second) == other
