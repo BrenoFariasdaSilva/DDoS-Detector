@@ -118,7 +118,10 @@ def test_process_trace_and_durable_resume(inputs, combined, capfd):
         assert set(frame.experiment_run) == {run}
         assert set(frame.n_samples_test) == {24}
         assert set(frame.n_samples_train) == {96, 120, 144, 168, 192}
+        assert frame.augmentation_ratio.tolist() == [0.0, 0.25, 0.5, 0.75, 1.0]
     first = caches[0].read_bytes()
+    for path in (caches[0], Path(str(caches[0]) + ".bak")):
+        original(path, dtype=str, keep_default_na=False).iloc[::-1].to_csv(path, index=False)
     caches[1].unlink()  # The backup alone is authoritative.
     with patch.object(run_dispatch, "execute_runs", side_effect=AssertionError("cached run launched")):
         for _ in range(2):
@@ -126,6 +129,8 @@ def test_process_trace_and_durable_resume(inputs, combined, capfd):
             recovered = _events(capfd.readouterr().out)
             assert [event["recovered"] for event in recovered if event["state"] == "classified"] == [5, 5]
             assert not any(event["state"] == "synthetic_ready" for event in recovered)
+            for path in caches:
+                assert original(path).augmentation_ratio.tolist() == [0.0, 0.25, 0.5, 0.75, 1.0]
     cfg["evaluation"]["experiment_run_workers"] = {6: 1}
     cfg["stacking"]["enabled_classifiers"].append("KNN")
     _execute(cfg, source, combined)

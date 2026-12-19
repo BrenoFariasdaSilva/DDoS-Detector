@@ -17,6 +17,7 @@ from unittest import mock  # Provide deterministic failure injection.
 import numpy as np  # Provide compact evaluation-flow fixtures.
 import pandas as pd  # Build cache fixtures and inject serialization failures.
 
+from utils.stacking.cache_storage import prepare_cache_order
 from utils.stacking.cache_schema import (
     CACHE_COLUMNS,
     CACHE_SCHEMA_VERSION,
@@ -92,8 +93,11 @@ def run_process_cache_writer(cache_path: str, index: int, start_event: Any) -> N
             with mock.patch.object(
                 stacking, "send_exception_via_telegram"
             ):  # Prevent external notifications during deterministic tests.
+                config: dict = {"stacking": {}}
+                plan = [(f"Feature Set {i}", False, None, f"Model {i}") for i in reversed(range(6))]
+                prepare_cache_order("dataset.csv", plan, "separate_files", None, config, stacking)
                 stacking.save_cache_result_entry(
-                    "dataset.csv", make_cache_result(index), config={}
+                    "dataset.csv", make_cache_result(index), config=config
                 )  # Execute the complete locked production write path.
     except Exception:  # Report independent-process persistence failure through the process exit code.
         os._exit(1)  # Exit immediately with failure for deterministic parent assertions.
@@ -117,6 +121,59 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
         )  # Prevent external notifications during failure tests.
         self.telegram_patch.start()  # Activate notification isolation.
         self.addCleanup(self.telegram_patch.stop)  # Restore notification behavior after every test.
+
+    def test_late_original_and_augmented_results_follow_plan_after_each_write(self):
+        models = {"Model 2": None, "Model 1": None}
+        plan = stacking.build_evaluation_plan(
+            [(False, models, {}), (True, models, {})], [None, 0.6, 0.2], ["Feature Set 2", "Feature Set 1"], True
+        )
+        config: dict = {"stacking": {}}
+        prepare_cache_order("dataset.csv", plan, "separate_files", None, config, stacking)
+        completed = {}
+        for index in (12, 0, 35, 15, 2, 6, 1):
+            feature, optimized, ratio, model = plan[index]
+            row = dict(
+                make_cache_result(index),
+                experiment_id=f"slice-{optimized}-{ratio}",
+                feature_set=feature,
+                model_name=model,
+                classifier_type="Stacking" if model == "StackingClassifier" else "Individual",
+                hyperparameters_enabled=optimized,
+                hyperparameter_mode="Optimized Hyperparameters" if optimized else "Default Hyperparameters",
+            )
+            if ratio is not None:
+                row.update(
+                    experiment_mode="original_training_augmented_training",
+                    data_source=f"TrainingAugmented@{int(ratio * 100)}%",
+                    augmentation_ratio=ratio,
+                    data_augmentation_enabled=True,
+                )
+            stacking.save_cache_result_entry("dataset.csv", row, config=config)
+            completed[index] = stacking.build_cache_identity_from_row(row)
+            for path in (self.cache_path, self.backup_path):
+                actual = pd.read_csv(path, dtype=str, keep_default_na=False).to_dict("records")
+                self.assertEqual(
+                    [stacking.build_cache_identity_from_row(r) for r in actual],
+                    [completed[i] for i in sorted(completed)],
+                )
+
+    def test_resume_preserves_unselected_rows_and_exact_values(self):
+        rows = [make_cache_result(i) for i in (3, 1, 2, 0)]
+        frame = cache_frame(*rows)
+        frame["accuracy"] = "0.90000000000000001"
+        frame.to_csv(self.backup_path, index=False)
+        config: dict = {"stacking": {}}
+        plan = [(row["feature_set"], False, None, row["model_name"]) for row in rows]
+        for selection, expected in [(plan[1:3], [1, 2, 0, 3]), (plan, [3, 1, 2, 0])]:
+            prepare_cache_order("dataset.csv", selection, "separate_files", None, config, stacking)
+            actual = pd.read_csv(self.cache_path, dtype=str, keep_default_na=False)
+            self.assertEqual(actual.model_name.tolist(), [f"Model {i}" for i in expected])
+            self.assertEqual(len(stacking.load_cache_results("dataset.csv", config=config)), 4)
+            self.assertEqual(Path(self.cache_path).read_bytes(), Path(self.backup_path).read_bytes())
+            with mock.patch.object(stacking, "persist_cache_dataframe_atomically") as publish:
+                prepare_cache_order("dataset.csv", selection, "separate_files", None, config, stacking)
+                publish.assert_not_called()
+        pd.testing.assert_frame_equal(actual, frame.fillna("").astype(str))
 
     def read_cache(self, path: str, config: Any = None) -> dict:
         """
@@ -572,6 +629,8 @@ class AtomicCacheRecoveryTests(unittest.TestCase):  # Group cache transaction an
             self.assertEqual(process.exitcode, 0)  # Require every independent writer to succeed.
         primary_cache = self.read_cache(self.cache_path)  # Validate and deserialize the final primary.
         backup_cache = self.read_cache(self.backup_path)  # Validate and deserialize the final backup.
+        for path in (self.cache_path, self.backup_path):
+            self.assertEqual(pd.read_csv(path).model_name.tolist(), [f"Model {i}" for i in reversed(range(6))])
         self.assertEqual(len(primary_cache), 6)  # Verify no unrelated concurrent update was lost.
         self.assertEqual(len(backup_cache), 6)  # Verify the backup mirrors the final committed primary snapshot.
         self.assertEqual(set(primary_cache), set(backup_cache))

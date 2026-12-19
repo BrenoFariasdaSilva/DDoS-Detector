@@ -13,6 +13,16 @@ def models_for_feature(mapping, feature_name):
 FEATURE_SET_WORKER_KEYS = ("full", "ga", "pca", "rfe", "extra_trees")  # Define supported persistent worker identities.
 
 
+def plan_identity(combination, mode, attacks, identity_builder):
+    """Map one planner combination to its persisted resume key."""
+    feature, optimized, ratio, classifier = combination
+    experiment = "original_only" if ratio is None else "original_training_augmented_training"
+    source = "Original" if ratio is None else f"TrainingAugmented@{int(float(ratio) * 100)}%"
+    if mode == "combined_files":
+        source += " Combined Files" if ratio is None else "_CombinedFiles"
+    return identity_builder(mode, source, experiment, ratio, attacks, feature, classifier, optimized)
+
+
 def build_evaluation_plan(
     hp_runs: List[Tuple[bool, dict, dict]],
     augmentation_modes: List[Optional[float]],

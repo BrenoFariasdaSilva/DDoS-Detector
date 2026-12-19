@@ -31,6 +31,7 @@ from utils.filesystem_sync import flush_and_sync, sync_directory
 from utils.stacking.dashboard_events import publish_cache_event
 from utils.stacking.statistics_export import refresh_cache_statistics
 from utils.stacking.canonical_cache import reconcile
+from utils.stacking.planning import plan_identity
 
 
 def get_cache_thread_lock(
@@ -729,6 +730,61 @@ def persist_exported_model_filename(
     return exported_model_filename  # Return the recorded basename for direct validation.
 
 
+def prepare_cache_order(reference, plan, mode, attacks, config, runtime):
+    """Bind the unfiltered plan once, before scheduling or dispatching workers."""
+    config["stacking"]["_cache_plan_positions"] = {
+        plan_identity(item, mode, attacks, runtime.build_resume_cache_key): index for index, item in enumerate(plan)
+    }
+    path = runtime.get_cache_file_path(reference, config=config)
+    if runtime.os.path.isfile(path) or runtime.os.path.isfile(runtime.get_cache_backup_path(path)):
+        _merge_and_publish(reference, path, runtime.get_current_experiment_run(config), config, runtime)
+
+
+def _merge_and_publish(reference, path, run, config, runtime, new_row=None):
+    """Reconcile and order the latest snapshots under the same lock as publication."""
+    with runtime.cache_file_lock(path, exclusive=True):
+        snapshots, failures = read_cache_pair(path, config, run, runtime.read_validated_cache_file)
+        for source, error in failures.values():
+            print(f"[CACHE RECOVERY] Using the valid sibling of {source}: {error}")
+        primary = snapshots["canonical"][1] if "canonical" in snapshots else None
+        backup = snapshots["canonical_backup"][1] if "canonical_backup" in snapshots else None
+        if snapshots:
+            frame, cache = runtime.merge_valid_cache_snapshots(
+                primary, backup, config=config, expected_experiment_run=run, source_path=path
+            )
+            if new_row is not None:
+                frame = runtime.deduplicate_cache_dataframe(
+                    runtime.pd.DataFrame.from_records(
+                        [*frame.to_dict("records"), *new_row.to_dict("records")], columns=list(cache_columns(config))
+                    )
+                )
+        elif new_row is None:
+            return
+        else:
+            frame = new_row
+        if new_row is not None:
+            cache = runtime.deserialize_cache_dataframe(frame)
+        if coalesce_cache(cache).conflicts:
+            raise InvalidCacheRecordError(f"Conflicting completed cache measurements for {path}")
+
+        positions = config.get("stacking", {}).get("_cache_plan_positions")
+        if positions:
+            dataset = runtime.os.path.abspath(reference)
+
+            def order(row):
+                identity = runtime.build_cache_identity_from_row(row)
+                rank = positions.get(identity) if runtime.os.path.abspath(row["dataset"]) == dataset else None
+                return (len(positions) if rank is None else rank, identity, result_variant(row)[:-1])
+
+            keys = [order(row) for row in frame.to_dict("records")]
+            frame = frame.iloc[sorted(range(len(keys)), key=keys.__getitem__)].reset_index(drop=True)
+        if new_row is None and frame.equals(primary) and frame.equals(backup):
+            return
+        runtime.persist_cache_dataframe_atomically(
+            path, frame, primary, backup, config=config, expected_experiment_run=run
+        )
+
+
 def save_cache_result_entry(
     csv_path,
     result_entry,
@@ -771,32 +827,7 @@ def save_cache_result_entry(
         )  # Normalize the new row to the canonical cache schema
 
         try:  # Merge and persist under one lock spanning the complete read-modify-write transaction.
-            with _runtime.cache_file_lock(
-                cache_path, exclusive=True
-            ):  # Prevent stale snapshots and concurrent replacement across threads and processes.
-                snapshots, failures = read_cache_pair(cache_path, config, run_index, _runtime.read_validated_cache_file)
-                for path, error in failures.values():
-                    print(f"[CACHE RECOVERY] Using the valid sibling of {path}: {error}")
-                primary = snapshots.get("canonical")
-                backup = snapshots.get("canonical_backup")
-                primary_df = primary[1] if primary else None
-                backup_df = backup[1] if backup else None
-                if snapshots:
-                    existing_df, _ = _runtime.merge_valid_cache_snapshots(
-                        primary_df, backup_df, config=config, expected_experiment_run=run_index, source_path=cache_path
-                    )
-                else:
-                    existing_df = row_df.iloc[:0]
-
-                combined_df = _runtime.pd.DataFrame.from_records(
-                    [*existing_df.to_dict("records"), *row_df.to_dict("records")], columns=list(cache_columns(config))
-                )
-                combined_df = _runtime.deduplicate_cache_dataframe(combined_df)
-                if coalesce_cache(_runtime.deserialize_cache_dataframe(combined_df)).conflicts:
-                    raise InvalidCacheRecordError(f"Conflicting completed cache measurements for {cache_path}")
-                _runtime.persist_cache_dataframe_atomically(
-                    cache_path, combined_df, primary_df, backup_df, config=config, expected_experiment_run=run_index
-                )  # Publish primary and backup through the centralized transaction path.
+            _merge_and_publish(csv_path, cache_path, run_index, config, _runtime, row_df)
         except Exception as e:  # If any cache write operation fails
             if isinstance(e, (UnsupportedCacheSchemaError, InvalidCacheRecordError)):
                 raise
