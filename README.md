@@ -142,6 +142,8 @@ The ordering is conceptual, not a mandatory execution sequence. Individual modul
 
 ## Architecture
 
+**Interactive, source-backed architecture:** [Open the Archify diagram](https://brenofariasdasilva.github.io/DDoS-Detector/) ([editable JSON](docs/architecture/experimental-path/experimental-path.architecture.json), [regeneration guide](docs/architecture/README.md)). It distinguishes the stacking experiment path from optional augmentation and XAI, and shows the independently run dataset, feature, WGAN-GP, baseline, and dashboard entry points. GitHub Pages publishes the interactive HTML after this change reaches `main`; [the repository HTML file](docs/architecture/experimental-path/index.html) is available for download and local viewing before deployment.
+
 ### Framework Architecture
 
 ```mermaid
