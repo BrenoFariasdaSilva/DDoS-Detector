@@ -919,9 +919,12 @@ def log_training_phase(
         resource_suffix = format_training_resource_suffix(
             worker_instant_snapshot(), allow_worker_cpu=False
         )  # Resolve already-collected resource suffix.
+        active = run_eta.progress.get()
+        prefix = format_training_combination_prefix(*active.position()) if active else ""
+        timing = run_eta.fields(run_eta.snapshot(phase, status))
         print(
-            f"[TRAINING] Feature Set: {feature_label} | Classifier: {classifier_name}{combination_fields} | Phase:"
-            f" {phase} | Status: {status} | PID: {os.getpid()}{resource_suffix}"
+            f"{prefix}[TRAINING] Feature Set: {feature_label} | Classifier: {classifier_name}{combination_fields} |"
+            f" Phase: {phase} | Status: {status}{timing} | PID: {os.getpid()}{resource_suffix}"
         )  # Write one contextual newline-delimited phase record.
         sys.stdout.flush()  # Flush the phase record immediately for detached SSH runs.
     except Exception:  # Ignore an unavailable output stream during lifecycle reporting.
@@ -987,6 +990,9 @@ def build_training_progress(
                 format_training_resource_suffix(resource_sampler.sample(), allow_worker_cpu=True)
             }"  # Read active worker count and already-collected resource data for progress rows.
 
+    active = run_eta.progress.get()
+    if active:
+        local_combination_index, local_combination_total = active.position()
     return TrainingProgress(
         feature_set,
         classifier_name,
@@ -1037,8 +1043,12 @@ def fit_classifier_with_progress(
         from utils.stacking.run_scheduler import report_phase
 
         report_phase("fit")
+    from utils.stacking import run_eta
     from utils.stacking.run_context import announce_fit
 
+    active = run_eta.progress.get()
+    if active:
+        active.begin_fit()
     announce_fit()
     return classifier_execution.fit_classifier_with_progress(
         model,
@@ -8188,6 +8198,7 @@ def recover_cached_individual_classifier_result(
     expected_feature_names=None,
     expected_n_samples_train=None,
     expected_n_samples_test=None,
+    pending_run_duration_tasks=None,
 ):  # Recover a cached classifier result only when its evaluated data shape matches.
     """Delegate to :func:`classifier_execution.recover_cached_individual_classifier_result` with the active runtime."""
     return classifier_execution.recover_cached_individual_classifier_result(
@@ -8208,6 +8219,7 @@ def recover_cached_individual_classifier_result(
         expected_feature_names,
         expected_n_samples_train,
         expected_n_samples_test,
+        pending_run_duration_tasks,
         _runtime=sys.modules[__name__],
     )
 
@@ -10917,15 +10929,23 @@ def process_feature_process_task(
     task: dict, process_payload: dict, model_maps: dict, resource_state: dict, status_queue: Any, status_state: dict
 ) -> None:  # Process one matrix-free task under a complete combination reservation
     """Delegate to :func:`experiment_transaction.process_feature_process_task` using the active domain dependencies."""
-    return experiment_transaction.process_feature_process_task(
-        task,
-        process_payload,
-        model_maps,
-        resource_state,
-        status_queue,
-        status_state,
-        _runtime=sys.modules[__name__],
-    )
+
+    from utils.stacking import run_eta
+
+    def pending():
+        return resolve_eta_pending_run_experiments_label(process_payload.get("eta_pending_run_experiments_state"))
+
+    with run_eta.experiment_progress(sys.modules[__name__], task, pending) as active:
+        active.worker_state = process_payload.get("eta_pending_run_experiments_state")
+        return experiment_transaction.process_feature_process_task(
+            task,
+            process_payload,
+            model_maps,
+            resource_state,
+            status_queue,
+            status_state,
+            _runtime=sys.modules[__name__],
+        )
 
 
 def run_feature_set_process_worker(

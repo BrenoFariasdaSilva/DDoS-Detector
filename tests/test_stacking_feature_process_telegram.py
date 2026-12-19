@@ -345,7 +345,7 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
             )  # Send one restored completion body
         self.assertTrue(sent)  # Consume the one delivery attempt
         self.assertEqual(
-            telegram_send.call_args.args[1],
+            telegram_send.call_args.args[1].split(" | Elapsed:")[0],
             "Finished combination 4/240: Random Forest - Run 1 - GA Features - Default Hyperparameters - Original"
             " Training Data with weighted F1: 0.769859173861937 in 26m 3s",
         )  # Preserve current wording with dynamic plan, training-data label, weighted F1, and persisted values
@@ -395,8 +395,9 @@ class FeatureProcessTelegramTests(unittest.TestCase):  # Verify persistent per-r
         self.assertIn(
             "[TRAINING START] Started Random Forest classifier training | Run 1 - PCA - Default Hyperparameters -"
             " Original Training Data | Local combination: 13/100 | Global combination: 13/320 | Initial ETA:"
-            " unavailable | Previous Run Duration: unavailable | ETA Pending Run Experiments: unavailable | Worker"
-            " CPU:",
+            " unavailable | Previous Run Duration: unavailable | ETA Pending Run Experiments: unavailable | Elapsed:"
+            " unavailable | Estimated Finish Time: unavailable | ETA scope: remaining experiment | ETA Source:"
+            " unavailable | Worker CPU:",
             telegram_send.call_args.args[1],
         )  # Preserve current start message fields
         self.assertEqual(notified, {13})  # Reserve the exact start identity

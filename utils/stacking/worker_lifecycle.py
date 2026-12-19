@@ -7,6 +7,7 @@ Ownership cells are single-element lists consumed immediately on entry; they
 avoid retaining large inputs in compatibility-wrapper frames.
 """
 
+from utils.stacking import run_eta
 from utils.oom_supervisor import exit_if_coordinator_memory_exhaustion as _exit_if_coordinator_memory_exhaustion
 from typing import Optional
 
@@ -423,15 +424,22 @@ def execute_feature_set_processes(
         prefix = _runtime.format_feature_process_progress(
             task, status_state, pid=_runtime.os.getpid()
         )  # Build dynamic cache-first status from shared counters
+        cached_progress = run_eta.ExperimentProgress(
+            _runtime,
+            task,
+            lambda: _runtime.resolve_eta_pending_run_experiments_label(eta_pending_run_experiments_state),
+            time.monotonic(),
+        ).snapshot("Cache persistence", "Recovered")
+        timing = run_eta.fields(cached_progress)
         print(
             f"{prefix} Cache recovery completed | Feature Set={task['feature_set']} |"
             f" Classifier={task['classifier_name']} |"
             f" Hyperparameters={'Optimized' if task['hyperparameters_enabled'] else 'Default'} | Augmentation"
             f" Ratio={task['augmentation_ratio']} |"
-            f" Testing={'Original' if task['augmentation_ratio'] is None else 'Augmented'}"
+            f" Testing={'Original' if task['augmentation_ratio'] is None else 'Augmented'}{timing}"
         )  # Report valid cached combination without data loading
         _runtime.send_feature_process_result_notification(
-            task,
+            dict(task, progress=cached_progress),
             _runtime.build_feature_process_notification_result(cached_results[task["global_id"]]),
             "cached",
             len(tasks),

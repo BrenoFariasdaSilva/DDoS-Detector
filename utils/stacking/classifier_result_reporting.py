@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from utils.stacking import run_eta
 from collections.abc import Callable
 from colorama import Style
 from pathlib import Path
@@ -28,9 +29,13 @@ class EvaluationState(dict):
 def report_evaluation(state, message, telegram_message, *, send, bot):
     """Defer cache-backed results while preserving standalone evaluation reporting."""
 
+    active = run_eta.progress.get()
+
     def publish():
-        print(message)
-        send(bot, telegram_message)
+        event = active.snapshot("Cache persistence", "Completed") if active else {}
+        suffix = run_eta.fields(event) if event else ""
+        print(message + suffix)
+        send(bot, telegram_message + suffix)
 
     if isinstance(state, EvaluationState):
         state.notification = publish

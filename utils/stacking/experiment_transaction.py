@@ -5,6 +5,7 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+from utils.stacking import run_eta
 from collections.abc import Callable
 from typing import Any, Protocol
 from utils.lstm_sequences import indexed_sequences
@@ -557,6 +558,11 @@ def publish_feature_process_result_event(
             "global_id": task["global_id"],
             "event": event,
             "notification_result": notification_result,
+            "progress": (
+                run_eta.snapshot("Cache persistence", "Recovered")
+                if event == "cached"
+                else run_eta.snapshot("Experiment", "Completed")
+            ),
             "comparison_suffix": comparison_suffix,
             "pid": _runtime.os.getpid(),
         }

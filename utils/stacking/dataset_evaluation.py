@@ -881,6 +881,7 @@ def evaluate_on_dataset(
                 total_steps,
                 current_combination,
                 all_results,
+                pending_run_duration_tasks=pending_run_duration_tasks,
                 _runtime=_runtime,
             )
 

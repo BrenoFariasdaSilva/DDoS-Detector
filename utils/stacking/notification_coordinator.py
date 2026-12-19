@@ -5,6 +5,7 @@ domain. The entry point remains their owner; lookups stay live so callbacks,
 mutable process state, and tests retain their existing semantics.
 """
 
+from utils.stacking import run_eta
 from collections.abc import Callable
 from contextlib import nullcontext
 
@@ -175,6 +176,9 @@ def notify_new_best_result_if_applicable(
         _runtime.NEW_BEST_RESULTS_BY_DATASET[dataset_identity] = _runtime.copy.deepcopy(
             result_entry
         )  # Update best state exactly once for this completed row.
+    timing = result_entry.get("progress") or run_eta.snapshot("Cache persistence", "Completed")
+    if timing:
+        message += run_eta.fields(timing)
     print(
         f"{_runtime.BackgroundColors.BOLD}{_runtime.BackgroundColors.GREEN}{message}{_runtime.Style.RESET_ALL}"
     )  # Emit clear terminal notification with existing colors.
@@ -286,27 +290,21 @@ def build_feature_process_training_start_message(
         include_model=False,
         experiment_run=task["experiment_run"],
     )  # Build configuration identity without trailing classifier.
+    event = task.get("progress") or dict(task, eta=eta_label)
     local_position = task.get("feature_local_position")  # Read feature-local plan position when present.
     local_total = task.get("feature_local_total")  # Read feature-local plan total when present.
+    local_position, local_total = event.get("position", (local_position, local_total))
     local_label = (
         f"{local_position}/{local_total}" if local_position is not None and local_total is not None else "unavailable"
     )  # Format local position without inventing missing data.
-    previous_duration_label = str(
-        task.get("previous_run_duration_label", "unavailable") or "unavailable"
-    )  # Read resolved historical duration label.
-    eta_pending_label = str(
-        task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable"
-    )  # Read pending-run historical duration label.
-    resource_suffix = (  # Format start-time worker and resource suffix.
-        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{
-            _runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=False)
-        }"
+    resource_suffix = (
+        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}"
+        f"{_runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=False)}"
     )
-    return (  # Return compact start notification.
+    return (
         f"[TRAINING START] Started {task['classifier_name']} classifier training | {combination_header} | Local"
-        f" combination: {local_label} | Global combination: {_counter(task, dynamic_total)} | Initial"
-        f" ETA: {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments:"
-        f" {eta_pending_label}{resource_suffix}"
+        f" combination: {local_label} | Global combination: {_counter(task, dynamic_total)}"
+        f"{run_eta.fields(event, initial=True)}{resource_suffix}"
     )
 
 
@@ -328,9 +326,6 @@ def build_feature_process_training_eta_message(
     :return: Human-readable Telegram message body.
     """
 
-    combination_prefix = _runtime.format_training_combination_prefix(
-        task.get("feature_local_position"), task.get("feature_local_total")
-    )  # Reuse the feature-local combination prefix shown in detached training logs.
     combination_header = _runtime.build_telegram_combination_header(
         task["feature_set"],
         task["classifier_name"],
@@ -339,35 +334,23 @@ def build_feature_process_training_eta_message(
         include_model=False,
         experiment_run=task["experiment_run"],
     )  # Build configuration identity without trailing classifier.
+    event = task.get("progress") or dict(task, eta=eta_label)
     local_position = task.get("feature_local_position")  # Read feature-local plan position when present.
     local_total = task.get("feature_local_total")  # Read feature-local plan total when present.
+    local_position, local_total = event.get("position", (local_position, local_total))
     local_label = (
         f"{local_position}/{local_total}" if local_position is not None and local_total is not None else "unavailable"
     )  # Format local position without inventing missing data.
-    previous_duration_label = str(
-        task.get("previous_run_duration_label", "unavailable") or "unavailable"
-    )  # Read resolved historical duration label.
-    eta_pending_label = str(
-        task.get("eta_pending_run_experiments_label", "unavailable") or "unavailable"
-    )  # Read pending-run historical duration label.
-    resource_suffix = (  # Format active worker, ETA resource suffix, and finish timestamp from already-collected data.
-        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}{
-            _runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=True)
-        }{str(task.get('estimated_finish_time') or '')}"
+    resource_suffix = (
+        f"{_runtime.format_active_workers_suffix(task.get('active_workers'), task.get('runnable_workers'))}"
+        f"{_runtime.format_training_resource_suffix(resource_snapshot, allow_worker_cpu=True)}"
     )
-    # Return compact ETA notification.
+    combination_prefix = _runtime.format_training_combination_prefix(local_position, local_total)
+    prefix = f"{combination_prefix} " if combination_prefix else ""
     return (
-        f"{combination_prefix} [TRAINING ETA] {task['classifier_name']} training ETA is now available |"
+        f"{prefix}[TRAINING ETA] {task['classifier_name']} training ETA is now available |"
         f" {combination_header} | Local combination: {local_label} | Global combination:"
-        f" {_counter(task, dynamic_total)} | ETA: {eta_label} | Previous Run Duration:"
-        f" {previous_duration_label} | ETA Pending Run Experiments: {eta_pending_label}{resource_suffix}"
-        if combination_prefix
-        else (
-            f"[TRAINING ETA] {task['classifier_name']} training ETA is now available | {combination_header} | Local"
-            f" combination: {local_label} | Global combination: {_counter(task, dynamic_total)} | ETA:"
-            f" {eta_label} | Previous Run Duration: {previous_duration_label} | ETA Pending Run Experiments:"
-            f" {eta_pending_label}{resource_suffix}"
-        )
+        f" {_counter(task, dynamic_total)}{run_eta.fields(event)}{resource_suffix}"
     )
 
 
@@ -388,7 +371,7 @@ def send_feature_process_training_start_notification(
     :param tasks_by_global_id: Authoritative evaluation-plan task mapping.
     :param dynamic_total: Actual evaluation-plan length.
     :param notified_training_start_global_ids: Coordinator-owned training-start identity set.
-    :param training_start_unavailable_global_ids: Coordinator-owned identities whose start ETA was unavailable.
+    :param training_start_unavailable_global_ids: Coordinator-owned starts eligible for the first periodic estimate.
     :param notification_acknowledgements: Per-feature shared acknowledgement values.
     :return: True when a training-start event was handled.
     """
@@ -404,9 +387,20 @@ def send_feature_process_training_start_notification(
             return True  # Treat malformed start event as handled for deterministic worker release.
         if global_id in notified_training_start_global_ids:  # Suppress duplicate start events inside one coordinator.
             return True  # Avoid a second start delivery attempt for one combination.
-        eta_label = str(status.get("initial_eta") or "unavailable")  # Use only worker-supplied factual ETA text.
+        event = status.get("progress") or run_eta.snapshot("Training", "Started")
+        if not event and status.get("initial_eta") in (None, "unavailable"):
+            event = run_eta.ExperimentProgress(
+                _runtime,
+                task,
+                lambda: status.get(
+                    "eta_pending_run_experiments_label", task.get("eta_pending_run_experiments_label", "unavailable")
+                ),
+                None,
+            ).snapshot("Training", "Started")
+        eta_label = str(event.get("eta") or status.get("initial_eta") or "unavailable")
         message_task = {
             **task,
+            "progress": event,
             "active_workers": status.get("active_workers"),
             "runnable_workers": status.get("runnable_workers"),
         }  # Add live worker count without mutating the plan.
@@ -421,7 +415,9 @@ def send_feature_process_training_start_notification(
                 accepted = _runtime.accept_telegram_message(_runtime.TELEGRAM_BOT, telegram_msg)
             if accepted is True:
                 notified_training_start_global_ids.add(global_id)  # Suppress only durably accepted duplicates.
-                if eta_label == "unavailable":
+                if (
+                    event or eta_label == "unavailable"
+                ):  # Preserve the first periodic follow-up after a historical start.
                     training_start_unavailable_global_ids.add(global_id)
         except Exception:  # Preserve existing Telegram failure isolation under patched senders.
             pass  # Keep training flow valid when notification delivery fails.
@@ -450,7 +446,7 @@ def send_feature_process_training_eta_notification(
     :param tasks_by_global_id: Authoritative evaluation-plan task mapping.
     :param dynamic_total: Actual evaluation-plan length.
     :param notified_training_eta_global_ids: Coordinator-owned training-ETA identity set.
-    :param training_start_unavailable_global_ids: Coordinator-owned identities whose start ETA was unavailable.
+    :param training_start_unavailable_global_ids: Coordinator-owned starts eligible for the first periodic estimate.
     :return: True when a training-ETA event was handled.
     """
 
@@ -462,8 +458,8 @@ def send_feature_process_training_eta_notification(
         return True  # Treat malformed ETA event as handled without external notification.
     if (
         global_id not in training_start_unavailable_global_ids
-    ):  # Send ETA only after a start notification reported unavailable.
-        return True  # Suppress ETA when start already had factual ETA or no start was sent.
+    ):  # Send ETA only for starts eligible for a periodic follow-up.
+        return True  # Suppress ETA without a qualifying start.
     if global_id in notified_training_eta_global_ids:  # Suppress duplicate ETA events inside one coordinator.
         return True  # Avoid a second ETA delivery attempt for one training attempt.
     if (
@@ -475,6 +471,7 @@ def send_feature_process_training_eta_notification(
         "active_workers": status.get("active_workers"),
         "runnable_workers": status.get("runnable_workers"),
         "estimated_finish_time": status.get("estimated_finish_time"),
+        "progress": status.get("progress") or run_eta.periodic_snapshot(),
     }  # Add live worker count and ETA finish time without mutating the plan.
     resource_snapshot = status.get("worker_resource_snapshot") or {}  # Read latest already-collected resource snapshot.
     telegram_msg = _runtime.build_feature_process_training_eta_message(
@@ -574,6 +571,7 @@ def send_feature_process_result_notification(
             task["hyperparameters_enabled"],
             task["execution_mode"],
         )  # Reuse the existing cache message construction
+    telegram_msg += run_eta.fields(result_entry.get("progress") or task.get("progress") or {})
     accepted = False
     try:  # Isolate Telegram transport from completed scientific work
         with _notification_scope(task, _runtime):
@@ -643,6 +641,7 @@ def handle_feature_process_result_notification(
         task = tasks_by_global_id.get(global_id)  # Resolve the event through the authoritative dynamic plan
         if task is None or task.get("feature_set") != feature_set_name:  # Reject unknown or cross-feature result events
             return True  # Mark malformed notification event as deterministically handled
+        notification_result = dict(notification_result, progress=status.get("progress"))
         notification_result["comparison_suffix"] = str(
             status.get("comparison_suffix") or ""
         )  # Attach ephemeral comparison text for Telegram only.
