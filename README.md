@@ -739,7 +739,9 @@ Clear positive selections before cached reruns, statistics-only runs or model pr
 
 Combined mode prepares one population. Separate mode prepares one file at a time.
 The coordinator validates results and backups per ID, shares read-only input snapshots and
-orders pending experiments within each run. It skips fully cached runs and can evaluate a single
+orders pending experiments within each run. Verbose `[CACHE ORDER]` reports the
+on-disk result separately from `[PENDING SORT]`. A reconciled pair needed a repair
+even though the merged rows were in order. The coordinator skips fully cached runs and can evaluate a single
 remaining run inline. Final reports still use committed results. Multiple runs use spawned
 processes on Linux and macOS. Disable feature-set workers for multiple runs. A single selected
 combined run can use the existing feature-set pool. Independent feature pools each require at
@@ -852,8 +854,18 @@ verify site limits separately. Unplanned files and changing quotas can still cau
 write failures. The forest archive bound assumes uncompressed binary trees and
 atomic publication. Small compressed archives cannot predict worst-case disk usage.
 
-When reservations conflict, look for `waiting` or `fallback`. A refused concurrent phase
-unwinds before the owner retries in isolation. In a selected run, the first isolated
+A completed fit can still have a long prediction ahead. Spawned evaluators report
+`prediction`, a heartbeat every minute during prediction, then `metrics`. Only
+`committed` confirms a verified cache write. For dense float64 brute-force KNN,
+the coordinator counts the training matrix once when the fitted array shares its
+buffer, both inputs are C-contiguous and explainability is disabled. Prediction
+workspace and persistence remain reserved. This does not guarantee overlap.
+
+When reservations conflict, look for `waiting` or `fallback`. The coordinator checks
+queued work on phase changes, worker exit and a two-second deadline. After a memory
+refusal, a worker unwinds and exits. If its preparation and denied phase now fit
+alongside a peer, the coordinator can retry it once after checking the cache.
+Otherwise it retries in isolation. In a selected run, the first isolated
 refusal triggers `resource_retry`, durable cache reconciliation and a fresh check. A
 narrower assignment can release the candidate pool or sequence metadata needed only by
 later groups. A second isolated refusal (`isolation_denied`) leaves the affected fit or
