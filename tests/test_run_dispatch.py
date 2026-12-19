@@ -893,3 +893,129 @@ def test_isolated_original_does_not_reserve_unopened_candidate_pool(inputs, monk
         if e["state"] == "phase_granted" and e["phase"] == "fit"
     ] == [None]
     assert sum(e["state"] == "committed" for e in events) == 1
+
+
+def _hold_prediction(release, task):
+    """Hold a real fitted model until the peer has durably filled a different hole."""
+    predict = stacking.predict_knn
+
+    def wait_for_peer(*args, **kwargs):
+        if task.run_id == 1 and not release.wait(30):
+            raise TimeoutError("No peer commit during prediction")
+        return predict(*args, **kwargs)
+
+    with patch.object(stacking, "predict_knn", wait_for_peer):
+        run_dispatch._evaluate(task)
+
+
+def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capfd):
+    """Only a verified shared training buffer can fit the second preparation under this ceiling."""
+    from functools import partial
+    import multiprocessing as mp
+
+    cfg, source, synthetic = inputs
+    cfg["stacking"].update(enabled_classifiers=["KNN"], experiment_runs=5, augmentation_ratios=[0.25, 0.5])
+    for path in (source, synthetic):
+        frame = pd.read_csv(path)
+        for i in range(17):
+            frame.insert(0, f"x{i}", frame.a + i)
+        frame.to_csv(path, index=False)
+    expected = {}
+    for run in (1, 2):
+        cfg["evaluation"]["experiment_run_workers"] = {run: 1}
+        _execute(cfg, source, True)
+        (cache,) = source.parent.rglob(f"Cache*Run_{run}.csv")
+        expected[cache] = pd.read_csv(cache)
+        rows = pd.read_csv(cache, dtype=str, keep_default_na=False)
+        for path in (cache, Path(str(cache) + ".bak")):
+            rows.iloc[[1, 0] if run == 1 else [1]].to_csv(path, index=False)
+    capfd.readouterr()
+    cfg["evaluation"]["experiment_run_workers"] = {1: 1, 2: 1}
+    release = mp.get_context("spawn").Event()
+    events: list[dict] = []
+
+    def schedule(tasks, evaluate, **options):
+        first, second = tasks
+        peer = second.private_bytes + second.resident_bytes
+        fit = first.phases[first.payload.pending[0]].private_bytes
+        ceiling = max(first.private_bytes + first.resident_bytes, fit)
+        sink = options["on_event"]
+
+        def observe(event):
+            nonlocal ceiling
+            events.append(event)
+            sink(event)
+            if event["state"] == "phase_granted" and event["phase"] == "fit" and event["run_id"] == 1:
+                ceiling = event["resources"]["private_bytes"] + peer - 1
+            if event["state"] == "reserved" and event["run_id"] == 2:
+                ceiling = 2**31
+            if event["state"] == "committed":
+                for cache in expected:
+                    with stacking.cache_file_lock(str(cache), exclusive=False):
+                        rows = pd.read_csv(cache)
+                        assert rows.augmentation_ratio.tolist() == sorted(rows.augmentation_ratio)
+                        assert cache.read_bytes() == Path(str(cache) + ".bak").read_bytes()
+                if event["run_id"] == 2:
+                    release.set()
+
+        options["on_event"] = observe
+        monkeypatch.setattr(run_scheduler, "_budget", lambda *args: run_scheduler.RunBudget(ceiling, 2**31, 2))
+        monkeypatch.setattr(run_scheduler, "_interpreter_bytes", lambda: 0)
+        run_scheduler.execute_runs(tasks, partial(_hold_prediction, release), **options)
+
+    monkeypatch.setattr(run_dispatch, "execute_runs", schedule)
+    _execute(cfg, source, True)
+    fits = [e for e in events if e["state"] == "fit"]
+    assert Counter(e["run_id"] for e in fits) == {1: 1, 2: 2}
+    assert len({e["pid"] for e in fits}) == 2
+
+    def position(run, state):
+        return next(i for i, event in enumerate(events) if event["run_id"] == run and event["state"] == state)
+
+    prediction = position(1, "prediction")
+    assert events[prediction]["shared_input_bytes"] == 144 * 20 * 8
+    assert prediction < position(2, "reserved") < position(2, "committed") < position(1, "metrics")
+    assert set(source.parent.rglob("Cache*Run_*.csv")) == set(expected)
+    for cache, baseline in expected.items():
+        actual = pd.read_csv(cache)
+        assert cache.read_bytes() == Path(str(cache) + ".bak").read_bytes()
+        fields = [
+            c for c in baseline.columns.tolist() if c not in ("experiment_id", "Hardware") and not c.endswith("_time_s")
+        ]
+        pd.testing.assert_frame_equal(actual[fields], baseline[fields], check_exact=True)
+
+
+def test_shared_training_input_requires_direct_evidence(tmp_path):
+    """Copies, conversions and later snapshots retain the complete estimate."""
+    from sklearn.neighbors import KNeighborsClassifier
+    from utils.stacking.individual_evaluation import _shared_input
+    from utils.stacking.run_artifacts import evaluating_run
+
+    train = np.arange(400, dtype=float).reshape(20, 20)
+    test = train[:3].copy()
+    model = KNeighborsClassifier().fit(train, np.arange(20) % 2)
+    assert not _shared_input(model, train, test, {})
+    with evaluating_run(tmp_path):
+        assert _shared_input(model, train, test, {})
+        assert not _shared_input(model, train.copy(), test, {})
+        assert not _shared_input(model, train, np.asfortranarray(test), {})
+        assert not _shared_input(model, train, test.astype("float32"), {})
+        assert not _shared_input(model, train, test, {"explainability": {"enabled": True}})
+
+
+def test_restart_after_verified_write_before_notification(inputs, capfd):
+    """The durable pair remains authoritative if the evaluator never reports its commit."""
+    cfg, source, _ = inputs
+    cfg["evaluation"]["experiment_run_workers"] = {2: 1}
+    cfg["stacking"].update(augmentation_ratios=[0.25], sort_pending_by_elapsed_time=False)
+    with patch.object(run_scheduler, "report_commit", side_effect=KeyboardInterrupt), pytest.raises(KeyboardInterrupt):
+        _execute(cfg, source, True)
+    interrupted = _events(capfd.readouterr().out)
+    (cache,) = source.parent.rglob("Cache*Run_2.csv")
+    assert cache.read_bytes() == Path(str(cache) + ".bak").read_bytes()
+    assert pd.read_csv(cache).augmentation_ratio.tolist() == [0.0]
+    assert not any(e["state"] == "committed" for e in interrupted)
+    _execute(cfg, source, True)
+    resumed = _events(capfd.readouterr().out)
+    assert [e["phase_key"][2] for e in resumed if e["state"] == "phase_granted" and e["train_rows"]] == [0.25]
+    assert pd.read_csv(cache).augmentation_ratio.tolist() == [0.0, 0.25]

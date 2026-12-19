@@ -76,6 +76,24 @@ def _fit(task: RunTask) -> None:
     report_commit(f'tree-{task.run_id}')
 
 
+def _deferred_prediction(task: RunTask) -> None:
+    ready, deferred, persisted = task.payload
+    if task.run_id == 1:
+        request_phase(_LIGHT, train_rows=10, test_rows=2, dtype='float64')
+        ready.set()
+        if not deferred.wait(15):
+            raise TimeoutError('peer did not release its denied grant')
+        report_phase('prediction_shared_input')
+        if not persisted.wait(15):
+            raise TimeoutError('peer remained deferred during prediction')
+        report_commit('first')
+    else:
+        if not ready.wait(15):
+            raise TimeoutError('first fit did not start')
+        request_phase(_HEAVY, train_rows=10, test_rows=2, dtype='float64')
+        report_commit('second')
+
+
 def _infeasible(task: RunTask) -> None:
     request_phase(_HEAVY)
     report_commit('unsafe')
@@ -344,6 +362,33 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(observed.count((2, _HEAVY, 144, 24, 'float32')), 2)
         self.assertTrue((self.directory / 'heavy').exists())
         self.assertFalse(any(p.name.startswith('Stacking-Run-') for p in mp.active_children()))
+
+    @unittest.skipUnless(sys.platform in ('linux', 'darwin'), 'requires POSIX run workers')
+    def test_denied_fit_can_resume_after_peer_releases_duplicate_input(self):
+        """Restart a reaped evaluator once, during a peer's observable prediction."""
+        context = mp.get_context('spawn')
+        payload = (context.Event(), context.Event(), context.Event())
+        phases = {
+            _LIGHT: replace(_demand(70), details={'phase': 'fit', 'retained_input_bytes': 30}),
+            _HEAVY: _demand(60),
+        }
+        tasks = [RunTask(i, payload, 20, phases=phases) for i in (1, 2)]
+
+        def observe(event):
+            self.events.append(event)
+            if event['state'] == 'deferred':
+                payload[1].set()
+            if 2 in self.runs('committed') and 1 in self.runs('heartbeat'):
+                payload[2].set()
+
+        with patch.object(scheduler, '_PREDICTION_HEARTBEAT_SECONDS', 0.1):
+            self.schedule(tasks, _deferred_prediction, on_event=observe)
+        beats = [e for e in self.events if e['state'] == 'heartbeat']
+        self.assertTrue(beats)
+        self.assertTrue(all(e['phase'] == 'prediction' and e['reserved_private_bytes'] == 40 for e in beats))
+        self.assertEqual(self.runs('deferred'), [2])
+        self.assertEqual(self.runs('reserved'), [1, 2, 2])
+        self.assertEqual(self.runs('committed'), [2, 1])
 
     def test_pressure_rechecked_before_grant_and_never_swallowed(self) -> None:
         phases = {_GROUP: _demand(10), _LIGHT: _demand(25, 8)}
