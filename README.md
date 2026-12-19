@@ -6,7 +6,9 @@
 
 <div align="center">
 
-**DDoS-Detector** is an open-source, high-performance Python research framework for large-scale, reproducible DDoS detection and multi-class network attack classification, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
+**An End-to-End Machine Learning Framework for DDoS Attack Detection and Reproducible Research**
+
+**DDoS-Detector** is an open-source, end-to-end machine learning framework implemented in Python for large-scale DDoS attack detection, multi-class network attack classification, and reproducible scientific research, developed as part of master's research at the Federal University of Technology – Paraná (UTFPR).
 
 It integrates end-to-end dataset engineering, cross-dataset compatibility analysis, feature selection and dimensionality reduction (GA, RFE, PCA and Extra Trees), conditional WGAN-GP data augmentation, automated hyperparameter optimization, 16 supported individual machine and deep learning classifiers, stacking ensembles, Optuna-powered AutoML, and explainable AI (XAI).
 
@@ -24,6 +26,7 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 <div align="center">
 
+![Framework](https://img.shields.io/badge/Framework-End--to--End%20ML-2563EB)
 ![Lines Of Code](https://raw.githubusercontent.com/BrenoFariasdaSilva/DDoS-Detector/image-data/badge.svg)
 ![GitHub Code Size in Bytes](https://img.shields.io/github/languages/code-size/BrenoFariasdaSilva/DDoS-Detector)
 ![GitHub Commits](https://img.shields.io/github/commit-activity/t/BrenoFariasdaSilva/DDoS-Detector/main)
@@ -60,8 +63,11 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 - [DDoS-Detector. ](#ddos-detector-)
   - [Table of Contents](#table-of-contents)
   - [Introduction](#introduction)
+  - [End-to-End Machine Learning Lifecycle](#end-to-end-machine-learning-lifecycle)
   - [Architecture](#architecture)
+    - [Framework Architecture](#framework-architecture)
     - [Methodology-to-Code Workflow](#methodology-to-code-workflow)
+    - [Experimental Methodology](#experimental-methodology)
   - [Features/Capabilities](#featurescapabilities)
     - [Supported Classifiers](#supported-classifiers)
   - [Setup](#setup)
@@ -82,6 +88,10 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
   - [Usage](#usage)
     - [Stacking training augmentation](#stacking-training-augmentation)
     - [Automatic OOM recovery](#automatic-oom-recovery)
+      - [Select independent Stacking runs](#select-independent-stacking-runs)
+      - [Identify a run during execution](#identify-a-run-during-execution)
+      - [Check resource capacity before selecting runs](#check-resource-capacity-before-selecting-runs)
+    - [Interpreting Stacking memory](#interpreting-stacking-memory)
     - [Automatic recovery after Linux reboot](#automatic-recovery-after-linux-reboot)
       - [Recovery management](#recovery-management)
       - [Explicit Telegram recovery events](#explicit-telegram-recovery-events)
@@ -100,13 +110,82 @@ Detailed experimental results: [RESULTS.md](RESULTS.md).
 
 ## Introduction
 
-DDoS-Detector is a modular Python framework for evaluating DDoS detection pipelines on flow-based datasets such as CICDDoS2019 and CIC-IDS-2017. It focuses on reproducible experiments: CSV outputs include metrics, feature-set identity, runtime fields, and hardware metadata where supported by the executing module.
+DDoS-Detector is a modular, end-to-end machine learning research framework for evaluating DDoS detection and network traffic classification on flow-based datasets such as CICDDoS2019 and CIC-IDS-2017. It integrates dataset preparation, feature engineering, synthetic data generation, model optimization, training, evaluation, explainability, and statistical analysis in a configurable experimental environment. CSV outputs include metrics, feature-set identity, runtime fields, and hardware metadata where supported by the executing module.
+
+End-to-end refers to the experimental research lifecycle, not a claim of production-ready real-time detection or deployment. Supported capabilities are distinct from completed or independently validated experiments.
 
 Configuration is centralized in `config.yaml`, with script defaults and CLI flags as fallbacks or overrides. `config.yaml.example` mirrors the same structure for portable setup.
 
+## End-to-End Machine Learning Lifecycle
+
+The framework covers nine conceptual stages, from dataset preparation to scientific reporting.
+
+```mermaid
+flowchart TD
+    A["01 · Dataset Engineering<br/>Conversion · Profiling · Compatibility"] --> B["02 · Data Preprocessing<br/>Cleaning · Scaling · Label Encoding · Splitting"]
+    B --> C["03 · Feature Engineering<br/>GA · RFE · PCA · Extra Trees"]
+    C --> D["04 · Data Augmentation<br/>Conditional WGAN-GP"]
+    D --> E["05 · Model Optimization<br/>HPO · Optuna AutoML"]
+    E --> F["06 · Model Training<br/>16 Supported ML/DL Classifiers · Stacking"]
+    F --> G["07 · Model Evaluation<br/>Metrics · Confusion Matrices"]
+    G --> H["08 · Explainable AI<br/>SHAP · LIME"]
+    H --> I["09 · Scientific Analysis and Reporting<br/>Repeated-run Statistics · Dashboards · Publication Exports"]
+    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    class A,B,C data
+    class D,E,F ml
+    class G,H,I science
+```
+
+The ordering is conceptual, not a mandatory execution sequence. Individual modules can execute independently; augmentation, HPO, AutoML, stacking and explainability are configurable. AutoML may perform its own model training and evaluation.
+
 ## Architecture
 
-This diagram maps the paper's dataset-configurable methodology to the current code. Solid arrows follow the original-data experiment path; dashed arrows show optional tools, artifact handoffs, or software extensions. The separate dashed box contains capabilities excluded from the historical 99-configuration original-only snapshot. It is not a statement of coverage in the current result caches. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
+### Framework Architecture
+
+```mermaid
+flowchart TB
+    INPUT[("Network Traffic Datasets")] --> DATA
+    subgraph DATA["Data Engineering"]
+        direction LR
+        A["Dataset Engineering"] --> B["Preprocessing"] --> C["Feature Engineering"]
+    end
+    subgraph ML["Machine Learning"]
+        direction LR
+        D["Optional Augmentation"] --> E["Model Configuration"] --> F["Training"]
+    end
+    subgraph SCI["Scientific Evaluation"]
+        direction LR
+        G["Evaluation"] --> I["Statistical Analysis"]
+        G -.-> H["Optional XAI"]
+    end
+    DATA --> ML --> SCI
+    subgraph INFRA["Cross-Cutting Computational Infrastructure"]
+        J["CPU/GPU Management · Parallel Execution"]
+        K["Persistent Caching · Checkpoint Recovery"]
+        L["OOM Recovery · Memory-Efficient Processing"]
+        M["Experiment Provenance · Progress and Notifications"]
+    end
+    INFRA -.- DATA
+    INFRA -.- ML
+    INFRA -.- SCI
+    SCI --> OUT["Scientific Results"]
+    OUT --> DASH["Interactive Dashboards"]
+    OUT --> EXPORT["CSV / LaTeX Publication Exports"]
+    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef infra fill:#f1f5f9,stroke:#64748b,color:#334155
+    class INPUT,A,B,C data
+    class D,E,F ml
+    class G,H,I,OUT,DASH,EXPORT science
+    class J,K,L,M infra
+```
+
+Dashed connections indicate optional paths or shared infrastructure. Recovery and resource-management capabilities depend on the entry point, configuration and platform; see [Usage](#usage).
+
+The following methodology-to-code diagram maps the paper's dataset-configurable methodology to the repository modules. Solid arrows indicate conceptual execution or data relationships; dashed arrows show optional tools, artifact handoffs, or software extensions. It is not a statement of coverage in the current result caches. Repository inputs and evaluation modes can exceed the paper's ARFF/CSV/TXT/Parquet contract.
 
 ### Methodology-to-Code Workflow
 
@@ -229,13 +308,50 @@ class node_dashboard_app,node_inventory,node_readers,node_research_views,node_ta
 
 **Reading the arrows:** Solid arrows are the conceptual original-data path, not direct Python imports. Dashed arrows are optional execution paths, artifact handoffs, or configuration inputs. The standalone feature scripts write selector results under `Feature_Analysis/`; `stacking.py` reads GA/RFE/Extra Trees feature names and the PCA component count, then fits or reuses its *own* PCA transformer on the training partition. It applies each representation to the matching test matrix without fitting the scaler or PCA on that held-out partition. An explicit feature list is supported by the repository, outside the five paper representations. By default, trained artifacts are stored under dataset-local `Stacking/Models/`, run caches and per-run report bundles under `Stacking/Cache_Results/`, and result CSVs under `Feature_Analysis/` or the configured stacking output directory.
 
-The 10-fold CV in this diagram belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
+The 10-fold CV used in the methodology belongs to standalone selection and manual hyperparameter search (the latter supports multiple independently selected feature representations); the ordinary `stacking.py` individual-classifier grid performs a final fit and held-out evaluation, despite storing a `cv_method` description. Its optional `StackingClassifier` has its own 10-fold out-of-fold training, and AutoML uses configurable CV (five folds by default). Selector CSVs are separate studies: for example, the PCA component chooser can rank rows by `test_f1_score`, so the code does **not** prove a fully nested, training-only model-selection procedure. The active `hyperparameters_optimization.py` search fits scaler/PCA inside each fold, and LSTM fits them on optimizer rows before window construction; externally selected feature subsets may still introduce selection bias. `stacking.py` also removes zero-variance columns before the split and drops nonnumeric predictors rather than encoding them; its label encoder, scaler, and PCA fit are training-partition scoped.
 
-The dashed block describes **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV without making its own train/test split; pass a pre-isolated training CSV to enforce the generator's boundary. The current `stacking.py` augmentation integration adds selected synthetic rows to the original training partition and evaluates against the original held-out test data. The December 14 snapshot in [RESULTS.md](RESULTS.md) includes 405 original-only and 79 augmented-training observations, all from individual classifiers. Stacking meta-classifiers, AutoML and SVM have no result rows in this snapshot. The stored observations do not, by themselves, prove generator-training isolation or identical split membership.
+The primary augmentation experiment uses **training-only** WGAN-GP augmentation. The current `wgangp.py` trains on the supplied CSV without making its own train/test split; pass a pre-isolated training CSV to enforce the generator's boundary. The current `stacking.py` augmentation integration adds selected synthetic rows to the original training partition and evaluates against the original held-out test data. The December 14 snapshot in [RESULTS.md](RESULTS.md) includes 405 original-only and 79 augmented-training observations, all from individual classifiers. Stacking meta-classifiers, AutoML and SVM have no result rows in this snapshot. The stored observations do not, by themselves, prove generator-training isolation or identical split membership.
 
 `dataset_descriptor.py` is an optional diagnostic tool, and `main.py` is a separate evaluator; neither is called by the `stacking.py` paper-trace path. The configured dataset paths are examples, not a CICDDoS2019 requirement. Reusing a trained model or feature mask on another dataset requires matching predictor and label semantics; configurable ingestion alone does not establish cross-dataset transfer.
 
 Ancillary modules: `training_progress.py` and `classifier_eta.py` report progress and estimates; `utils/stacking/planning.py` builds experiment plans; `utils/stacking/run_metrics.py` aggregates run caches; `utils/stacking/shap.py` implements SHAP helpers. `Makefile` launches scripts independently.
+
+### Experimental Methodology
+
+The following diagram summarizes configurable experimental choices. The original held-out test partition is the primary evaluation reference; optional augmented-test evaluation is a separate context.
+
+```mermaid
+flowchart TD
+    A[("Network Traffic Dataset")] --> B["Dataset Preparation"] --> S["Training / Testing Split"]
+    S --> TRAIN["Original Training Partition"]
+    S --> TEST["Original Held-Out Test Partition"]
+    TRAIN --> FIT["Fit Training-Scoped Transformations"]
+    FIT --> FS["Feature Representations<br/>Full · GA · RFE · PCA · Extra Trees"]
+    FIT -.-> TF["Apply Matching Fitted Transformations"]
+    TEST --> TF
+    FS --> AUG["Training Strategies<br/>Original-only or Configured Synthetic Ratios"]
+    TRAIN -.-> GAN["WGAN-GP<br/>Pre-isolated Training Input"]
+    GAN -.-> AUG
+    AUG --> OPT["Default or Optimized Hyperparameters"]
+    OPT --> MODELS["Individual Classifiers · Optional Stacking / AutoML"]
+    MODELS --> EVAL["Held-Out Evaluation"]
+    TF --> EVAL
+    EVAL --> METRICS["Classification Metrics · Confusion Matrices"]
+    EVAL -.-> XAI["Optional Explainable AI"]
+    METRICS --> STATS["Repeated-Run Statistical Analysis"]
+    STATS --> REPORT["Scientific Reporting"]
+    XAI -.-> REPORT
+    REPORT --> DASH["Dashboards"]
+    REPORT --> EXPORT["Publication Exports"]
+    classDef data fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef ml fill:#ede9fe,stroke:#7c3aed,color:#4c1d95
+    classDef science fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    class A,B,S,TRAIN,TEST,FIT,FS,TF data
+    class AUG,GAN,OPT,MODELS ml
+    class EVAL,METRICS,XAI,STATS,REPORT,DASH,EXPORT science
+```
+
+This is a conceptual design, not proof of a fully nested or leakage-free selection procedure. Standalone selector and generator artifacts have their own provenance and must be checked for training isolation. Synthetic ratios are configurable; the original-only control is 0%, and supported nested-selection additions include 5%, 10%, 15%, 25%, 50%, 75% and 100% relative to original training rows. See [Stacking training augmentation](#stacking-training-augmentation) and [Results](#results) for actual recorded coverage.
 
 ## Features/Capabilities
 
@@ -1260,11 +1376,11 @@ If you use DDoS-Detector in your research, cite:
 
 ```bibtex
 @misc{softwareDDoS-Detector:2025,
-  title = {A Framework for DDoS Attack Detection Using Hyperparameter Optimization, WGAN-GP-Based Data Augmentation, Feature Extraction via Genetic Algorithms, RFE, PCA, Extra Trees, Ensemble Classifiers, and Multi-Dataset Evaluation},
-  author = {Breno Farias da Silva},
+  title = {{DDoS-Detector}: An End-to-End Machine Learning Framework for {DDoS} Attack Detection and Reproducible Research},
+  author = {da Silva, Breno Farias},
   year = {2025},
-  howpublished = {https://github.com/BrenoFariasdaSilva/DDoS-Detector},
-  note = {Accessed on October 6, 2026}
+  howpublished = {\url{https://github.com/BrenoFariasdaSilva/DDoS-Detector}},
+  note = {Open-source software}
 }
 ```
 
