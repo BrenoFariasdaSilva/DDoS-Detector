@@ -129,7 +129,7 @@ def scale_and_split(
             y if isinstance(y, _runtime.pd.Series) else _runtime.pd.Series(y)
         )  # Normalize target to pandas Series only when needed
 
-        from utils.stacking.split_storage import Predictors
+        from utils.stacking.split_storage import Predictors, fit_split_scaler
 
         if isinstance(X, Predictors):
             X_values = X
@@ -227,7 +227,7 @@ def scale_and_split(
         )  # Publish scaling start
         scaler = _runtime.StandardScaler()  # Initialize the StandardScaler
 
-        scaler.fit(X_train)  # Same fit and fitted scaler parameters.
+        fit_split_scaler(scaler, X_train)
         X_train_scaled = _runtime.np.asarray(
             scaler.transform(X_train, copy=False)
         )  # Split owns this array; safely reuse it.

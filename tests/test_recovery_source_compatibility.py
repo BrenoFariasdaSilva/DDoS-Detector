@@ -36,7 +36,7 @@ ALLOCATION_GUARDS = {
         1,
     ),
     'utils/stacking/dataset_discovery.py': ('a4c36f77e752f3627a7260d9c58720390fffd4e9f7f3517da7445f591f467b5f', 2),
-    'utils/stacking/dataset_evaluation.py': ('dd3257c01cef6787dbc0b516792b322a6296d043412d8b71b553d8946d2c540f', 1),
+    'utils/stacking/dataset_evaluation.py': ('830e3b4a5edffe9b645f8700d5771a378c5af908cf4d7e0fbe29c2683a609004', 1),
     'utils/stacking/dataset_evaluation_plan.py': (
         'b0da3f1f60837d95005f2538518b0c5f46f0cec5543db2096076a2b84421aa96',
         1,
@@ -62,7 +62,7 @@ ALLOCATION_GUARDS = {
     ),
     'utils/stacking/model_artifacts.py': ('7534f2116fa9aa5f54d3f1573e442df4d17073dce3e1ea4962890f3053e895b4', 9),
     'utils/stacking/path_orchestration.py': ('392f3585633ba8f55be4d90b7f5c589cadac18b363d587e1e0598bbcb8318afd', 2),
-    'utils/stacking/preprocessing_pipeline.py': ('108ec030b45d8b16af4bccd63bd115de056efd28a0a1bf451b8399e3aae1f0cd', 2),
+    'utils/stacking/preprocessing_pipeline.py': ('71322aa6c6eed81045f88e699aa1dc1499a0bc52e5e6ee73bb0adeb4a85d5996', 2),
     'utils/stacking/reporting_pipeline.py': ('42de09e9f1acdd7b0d41b21908307bef22ed0b9035097fac2132eb061f6567a6', 2),
     'utils/stacking/result_metadata.py': ('604b9c6555fba3390083219114ecb546dccadf420057495ffa1a91d79948937b', 3),
     'utils/stacking/result_serialization.py': ('074c61d1dfeac8a8a40e3bf21f7a2d69b660b11fa53862c492f8338ec2ede4e3', 8),

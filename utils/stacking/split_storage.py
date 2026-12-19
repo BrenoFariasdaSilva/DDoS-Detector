@@ -117,3 +117,39 @@ def predictors(frame: Any, columns: list, config: dict) -> Any:
         max(1, int(settings.get("process_memmap_chunk_rows", 100000))),
         int(settings.get("spill_min_array_nbytes", 1 << 30) or 0),
     )
+
+
+SCALER_COLUMNS = 8
+
+
+def fit_split_scaler(scaler: Any, train: np.ndarray) -> None:
+    """Bound dense scaler scratch without streaming or resampling training rows.
+
+    StandardScaler reduces each column independently. Keep axis zero strided
+    throughout, including inside sklearn's centered residuals. A singleton
+    tile would instead let NumPy switch to a pairwise contiguous reduction.
+    """
+    width = train.shape[1]
+    if not isinstance(train, np.memmap) or width <= SCALER_COLUMNS or not train.flags.c_contiguous:
+        scaler.fit(train)
+        return
+
+    # Every fit receives the complete original training partition for its
+    # columns. Preserve the standard fitted object for full-width transforms,
+    # including augmentation and serialized model recovery.
+    parts = []
+    counts = []
+    start = 0
+    while start < width:
+        stop = min(width, start + SCALER_COLUMNS)
+        if width - stop == 1:
+            stop -= 1
+        part = type(scaler)().fit(train[:, start:stop])
+        parts.append(part)
+        counts.append(np.broadcast_to(part.n_samples_seen_, (stop - start,)))
+        start = stop
+    scaler.n_features_in_ = width
+    seen = np.concatenate(counts)
+    scaler.n_samples_seen_ = seen[0] if np.ptp(seen) == 0 else seen
+    for key in ("mean_", "var_", "scale_"):
+        setattr(scaler, key, np.concatenate([getattr(part, key) for part in parts]))

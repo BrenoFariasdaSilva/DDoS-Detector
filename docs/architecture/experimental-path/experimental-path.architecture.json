@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "8b64920ff0a0183d0de5cfad6ab41d4df0e98d50"
+      "revision": "6e34024fe82cc6301707166d0eb3ff40da054bd6"
     }
   },
   "layout": {
@@ -164,17 +164,22 @@
       "type": "backend",
       "label": "Preprocess and split",
       "sublabel": "Clean \u00b7 encode \u00b7 scale",
-      "detail": "Loads original or combined data, removes zero-variance features, then fits preprocessing on original data and creates original train/test splits. Empty or unusable datasets are skipped.",
+      "detail": "Split original rows before fitting the scaler. On wide, contiguous mapped splits, each fit uses up to eight columns and every training row in order. The complete scaler transforms both partitions before training augmentation.",
       "sources": [
-        {
-          "path": "utils/stacking/dataset_evaluation.py",
-          "line": 1397,
-          "end_line": 1452
-        },
         {
           "path": "utils/stacking/dataset_training_data.py",
           "line": 69,
           "end_line": 94
+        },
+        {
+          "path": "utils/stacking/preprocessing_pipeline.py",
+          "line": 221,
+          "end_line": 237
+        },
+        {
+          "path": "utils/stacking/split_storage.py",
+          "line": 122,
+          "end_line": 155
         }
       ]
     },
@@ -304,22 +309,22 @@
       "type": "security",
       "label": "Resource admission",
       "sublabel": "CPU \u00b7 memory \u00b7 scratch budgets",
-      "detail": "The runner starts a memory watcher and sets thread limits; run admission checks capacity before scheduling work. Pending resources can produce partial completion.",
+      "detail": "Admission checks shared inputs, private memory, CPU, devices and storage. A memory wait can allow one smaller assignment in the same run. The coordinator restores the pending queue after that evaluator exits. Unresolved work can leave a partial run.",
       "sources": [
-        {
-          "path": "stacking.py",
-          "line": 11726,
-          "end_line": 11727
-        },
-        {
-          "path": "stacking.py",
-          "line": 11788,
-          "end_line": 11790
-        },
         {
           "path": "utils/stacking/run_budget.py",
           "line": 330,
           "end_line": 370
+        },
+        {
+          "path": "utils/stacking/run_scheduler.py",
+          "line": 886,
+          "end_line": 919
+        },
+        {
+          "path": "utils/stacking/run_scheduler.py",
+          "line": 945,
+          "end_line": 960
         }
       ]
     },
@@ -450,8 +455,19 @@
           "path": "utils/stacking/dataset_evaluation.py",
           "line": 1194,
           "end_line": 1210
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 210,
+          "end_line": 237
+        },
+        {
+          "path": "utils/stacking/dataset_evaluation.py",
+          "line": 267,
+          "end_line": 290
         }
-      ]
+      ],
+      "detail": "For a sole GA or Extra Trees subset, release the full mappings once the selected columns have their own buffers, before spilling the subset."
     },
     {
       "from": "featurescripts",
@@ -627,8 +643,14 @@
           "path": "utils/stacking/dataset_evaluation.py",
           "line": 812,
           "end_line": 825
+        },
+        {
+          "path": "utils/stacking/run_dispatch.py",
+          "line": 670,
+          "end_line": 695
         }
-      ]
+      ],
+      "detail": "After a worker exits, reconcile changed results against the run\u2019s pending identities. Keep the original order for remaining work and reject lost commit evidence."
     },
     {
       "from": "eval",
@@ -698,19 +720,25 @@
     {
       "from": "resource",
       "to": "train",
-      "label": "Admit capacity",
+      "label": "Check preparation and fit",
       "citations": [
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 721,
-          "end_line": 735
+          "line": 74,
+          "end_line": 88
         },
         {
-          "path": "utils/stacking/run_budget.py",
-          "line": 330,
-          "end_line": 370
+          "path": "utils/stacking/run_dispatch.py",
+          "line": 611,
+          "end_line": 640
+        },
+        {
+          "path": "utils/stacking/run_dispatch.py",
+          "line": 778,
+          "end_line": 794
         }
-      ]
+      ],
+      "detail": "For elapsed-time scheduling with reusable combined splits, check the head and up to eight later slots. Only independent CPU fits qualify. Stop at PCA, LSTM or an ensemble group. Each phase still requires admission."
     },
     {
       "from": "reports",
@@ -779,7 +807,7 @@
       "items": [
         "Missing or empty dataset inputs can be skipped before training.",
         "Synthetic rows join only training after the original split; XAI runs only for original-only results when enabled.",
-        "A cache-recovery-only mode bypasses normal training; pending resources can end a run partially."
+        "Recovery-only mode skips training. A resource wait can admit one independent experiment before the original queue resumes."
       ]
     }
   ]

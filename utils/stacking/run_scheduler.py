@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ctypes
-import json
+import math
 import multiprocessing as mp
 import os
 import signal
@@ -14,7 +14,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
-from contextvars import ContextVar
+from contextvars import Context, ContextVar
 from dataclasses import dataclass, fields, is_dataclass, replace
 from multiprocessing.connection import Connection, wait
 from multiprocessing.process import BaseProcess
@@ -27,8 +27,16 @@ from threadpoolctl import threadpool_limits
 from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom
 from utils.oom_supervisor import is_memory_exhaustion
 from utils.stacking.memory_telemetry import creation_time, owned_snapshot
+from utils.stacking.run_artifacts import requires_exclusive_fit
 from utils.stacking.process_titles import base_title, process_title, thread_target
-from utils.stacking.run_context import RunContext, current, scope
+from utils.stacking.cli_config import validate_training_progress_interval_minutes
+from utils.stacking.run_context import (
+    DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES,
+    RunContext,
+    current,
+    lifecycle_message,
+    scope,
+)
 from utils.stacking.run_budget import (
     RunBudget as RunBudget,
     RunTask as RunTask,
@@ -47,7 +55,6 @@ from utils.stacking.run_budget import (
 if TYPE_CHECKING:
     from utils.stacking.run_demand import FitDemand
 
-_PREDICTION_HEARTBEAT_SECONDS = 60
 
 Request = tuple[tuple, int | None, int | None, str | None]
 Grant = Callable[[Request], bool]
@@ -106,9 +113,34 @@ def emit(execution_id: str, run_id: int, state: str, *, on_event: EventSink | No
 
 
 def write_event(event: dict) -> None:
-    """Keep each JSON record and its newline together when child streams share stdout."""
-    sys.stdout.write('[RUN] ' + json.dumps(event, sort_keys=True) + '\n')
+    """Send a complete, already scoped line through the existing timestamped log sink."""
+    Context().run(sys.stdout.write, lifecycle_message(event) + '\n')
     sys.stdout.flush()
+
+
+class _Progress:
+    """One monotonic cadence per waiting or predicting run, independent of admission retries."""
+
+    def __init__(self, config: dict):
+        key = 'training_progress_interval_minutes'
+        minutes = config.get('evaluation', {}).get(key, DEFAULT_TRAINING_PROGRESS_INTERVAL_MINUTES)
+        self.interval = 60 * validate_training_progress_interval_minutes(minutes, f'evaluation.{key}', math=math)
+        self.timers: dict[int, tuple[tuple, float, float]] = {}
+
+    def update(self, run: int, signature: tuple, now: float) -> float | None:
+        """Return elapsed phase seconds at a transition or one due update, skipping missed ticks."""
+        previous = self.timers.get(run)
+        start = now
+        if previous and previous[0] == signature:
+            _, start, last = previous
+            if now - last < self.interval:
+                return None
+        self.timers[run] = signature, start, now
+        return now - start
+
+    def clear(self, run: int) -> None:
+        """Drop the previous phase even when the same identity retries."""
+        self.timers.pop(run, None)
 
 
 def report_commit(identity: str) -> None:
@@ -289,7 +321,8 @@ class _Lane:
     failure: str = ''
     oom: bool = False
     delivery: Delivery | None = None
-    heartbeat: float | None = None
+    prediction: str | None = None
+    granted_key: tuple | None = None
 
 
 @contextmanager
@@ -445,6 +478,7 @@ def execute_runs(
     budget: RunBudget | None = None,
     output_dir: str | Path | None = None,
     refine: Callable[[RunTask, tuple, int, int, str], FitDemand] | None = None,
+    alternatives: Callable[[RunTask], Iterable[tuple[tuple, RunTask, RunTask]]] | None = None,
     on_drained: Callable[[RunTask], RunTask | None] | None = None,
     on_refusal: Callable[[RunTask, tuple | None, dict], RunTask | None] | None = None,
 ) -> None:
@@ -461,7 +495,9 @@ def execute_runs(
 
     attempts: dict[int, int] = {}
     roles: dict[int, str] = {}
-    last_wait: dict[int, tuple] = {}
+    active: dict[int, _Lane] = {}
+    parked: dict[int, RunTask] = {}
+    progress = _Progress(config)
     revision = 0
     started: set[int] = set()
 
@@ -492,23 +528,28 @@ def execute_runs(
                     private_bytes=current_task.private_bytes - duplicate,
                     details={**current_task.details, 'retained_input_bytes': 0},
                 )
-                lane.heartbeat = time.monotonic() + _PREDICTION_HEARTBEAT_SECONDS
+                lane.prediction = details.get('identity', '')
+                progress.update(run_id, ('prediction', lane.prediction), time.monotonic())
                 details.update(
                     shared_input_bytes=duplicate, reserved_private_bytes=lane.current.private_bytes + overhead
                 )
             state = 'prediction'
-        elif state in ('metrics', 'phase_granted', 'committed') and run_id in active:
-            active[run_id].heartbeat = None
+        elif state not in ('waiting', 'heartbeat'):
+            progress.clear(run_id)
+            if run_id in active:
+                active[run_id].prediction = None
         if state in ('phase_granted', 'prediction', 'committed', 'completed', 'deferred'):
             revision += 1
         if state == 'waiting':
             # Poll capacity without flooding logs or repeatedly reading queued caches.
-            signature = (details.get('reason'), revision)
-            if last_wait.get(run_id) == signature:
-                return
-            last_wait[run_id] = signature
             resources = details['resources']
             candidate = resources['details']
+            fields = ('feature_set', 'classifier', 'hyperparameters_enabled', 'augmentation_ratio', 'peak_phase')
+            signature = (details['reason'], *(candidate.get(key) for key in fields))
+            elapsed = progress.update(run_id, signature, time.monotonic())
+            if elapsed is None:
+                return
+            details['elapsed_seconds'] = elapsed
             details.update(
                 phase=candidate.get('phase', 'waiting'),
                 retry='phase change, worker exit or two seconds',
@@ -516,14 +557,14 @@ def execute_runs(
                     key: value for key, value in resources.items() if key not in ('details', 'evidence', 'memory')
                 },
             )
-            details['resources']['details'] = {
-                key: candidate.get(key) for key in ('feature_set', 'classifier', 'augmentation_ratio', 'peak_phase')
-            }
+            details['resources']['details'] = {key: candidate.get(key) for key in fields}
         if state == 'active':
             started.add(run_id)
         elif state in ('completed', 'runnable_finished', 'deferred', 'failed', 'cancelled'):
             started.discard(run_id)
         details.update(attempt=attempts.get(run_id, 1), role=roles.get(run_id, 'Coordinator'))
+        if state == 'completed' and run_id in parked:
+            state = 'slice_completed'
         emit(execution_id, run_id, state, on_event=on_event, **details)
 
     for task in pending:
@@ -532,9 +573,9 @@ def execute_runs(
         notify(task.run_id, 'pending')
     overhead = (budget.interpreter_bytes if budget else _interpreter_bytes()) if requested > 1 else 0
     coordinator_created = creation_time(os.getpid())
-    active: dict[int, _Lane] = {}
     retry: dict[int, RunTask] = {}
-    denied_memory: dict[int, RunTask] = {}
+    denied_memory: dict[int, tuple[tuple, RunTask]] = {}
+    restarted: set[int] = set()
 
     def admission(
         task: RunTask,
@@ -668,9 +709,10 @@ def execute_runs(
         current, result = phase(lane.task, request, lane.process.pid, initial=lane.baseline, accelerator_free=available)
         if result['allowed']:
             lane.current = current
+            lane.granted_key = request[0]
             return True
-        if result['reason'] == 'memory capacity' and attempts[current.run_id] == 1:
-            denied_memory[current.run_id] = current
+        if result['reason'] == 'memory capacity' and current.run_id not in restarted and current.run_id not in parked:
+            denied_memory[current.run_id] = request[0], current
         # Keep the previous allocation until the worker has unwound and exited.
         return False
 
@@ -716,8 +758,47 @@ def execute_runs(
         denied: dict = {}
         denied_key: tuple | None = None
 
+        # The coordinator blocks inside inline evaluation. Only this path needs a thread.
+        stop = threading.Event()
+        reporter: threading.Thread | None = None
+
+        def stop_reporting() -> None:
+            nonlocal reporter
+            if reporter is not None:
+                stop.set()
+                reporter.join()
+                reporter = None
+
+        def inline_report(state: str, identity: str) -> None:
+            nonlocal reporter
+            stop_reporting()
+            notify(task.run_id, state, **({'identity': identity} if identity else {}))
+            if state not in ('prediction', 'prediction_shared_input'):
+                return
+            start = time.monotonic()
+            stop.clear()
+
+            def tick() -> None:
+                while not stop.wait(min(progress.interval, threading.TIMEOUT_MAX)):
+                    notify(
+                        task.run_id,
+                        'heartbeat',
+                        phase='prediction',
+                        identity=identity,
+                        elapsed_seconds=time.monotonic() - start,
+                    )
+
+            thread = threading.Thread(target=tick, name='Stacking-Inline-Prediction', daemon=True)
+            try:
+                thread.start()
+            except RuntimeError:
+                notify(task.run_id, 'warning', reason='Inline prediction heartbeat unavailable')
+                return
+            reporter = thread
+
         def inline_grant(request: Request) -> bool:
             nonlocal denied_key
+            stop_reporting()
             try:
                 _, decision = phase(task, request, os.getpid(), initial=initial, inline=True)
             except Exception as error:
@@ -733,7 +814,7 @@ def execute_runs(
             _evaluate(
                 task,
                 evaluate,
-                lambda state, key: notify(task.run_id, state, **({'identity': key} if key else {})),
+                inline_report,
                 inline_grant,
                 label(task, 'Inline'),
                 base_title(),
@@ -752,6 +833,8 @@ def execute_runs(
         except BaseException as exc:
             notify(task.run_id, 'cancelled' if isinstance(exc, KeyboardInterrupt) else 'failed', reason=str(exc))
             raise
+        finally:
+            stop_reporting()
         return None
 
     def sequential(task: RunTask) -> None:
@@ -774,7 +857,7 @@ def execute_runs(
                 raise RuntimeError('isolated retry changed run identity')
             task = replacement
 
-    def heartbeat(lane: _Lane) -> None:
+    def heartbeat(lane: _Lane, elapsed: float) -> None:
         """Observe a long prediction without issuing or extending a grant."""
         try:
             snapshot = admission(lane.current, pid=lane.process.pid, baseline=lane.baseline)
@@ -784,6 +867,8 @@ def execute_runs(
             lane.task.run_id,
             'heartbeat',
             phase='prediction',
+            elapsed_seconds=elapsed,
+            identity=lane.prediction,
             pid=lane.process.pid,
             reserved_private_bytes=lane.current.private_bytes + overhead,
             required_memory_bytes=snapshot.get('required_memory_bytes'),
@@ -792,7 +877,46 @@ def execute_runs(
             feature_set=lane.current.details.get('feature_set'),
             augmentation_ratio=lane.current.details.get('augmentation_ratio'),
         )
-        lane.heartbeat = time.monotonic() + _PREDICTION_HEARTBEAT_SECONDS
+
+    # A short assignment is never the owner of the pending queue. Reconcile
+    # the original after its worker exits, even if a later grant was denied.
+    bypassed: set[int] = set()
+    choices: dict[int, tuple[RunTask, list[tuple[tuple, RunTask, RunTask]]]] = {}
+
+    def backfill(task: RunTask, blocked: RunTask, result: dict) -> RunTask | None:
+        """Inspect a bounded list once per queue revision. Never grant from a forecast."""
+        run = task.run_id
+        if alternatives is None or run in bypassed or result['reason'] != 'memory capacity':
+            return None
+        if any(
+            lane.granted_key and len(lane.granted_key) == 4 and requires_exclusive_fit(lane.granted_key[3], config)
+            for lane in active.values()
+        ):
+            return None
+        if run not in choices or choices[run][0] is not task:
+            choices[run] = task, list(alternatives(task))
+        # Peers, including shared pages, remain charged. This bound only
+        # rejects impossible proposals. Both phases still need fresh checks.
+        remaining = result['available_memory_bytes'] - result['unconsumed_private_bytes'] + blocked.private_bytes
+        for key, proposal, fit in choices[run][1]:
+            if proposal.run_id != run or fit.run_id != run or key not in proposal.phases:
+                raise ValueError('invalid backfill identity')
+            # An identical combination can share an advisory lock across runs.
+            if any(lane.granted_key == key for lane in active.values()):
+                continue
+            if run in denied_memory and denied_memory[run][0] == key:
+                continue
+            if max(proposal.private_bytes + proposal.resident_bytes, fit.private_bytes) > remaining:
+                continue
+            if not admission(proposal)['allowed'] or not admission(fit)['allowed']:
+                continue
+            _check_payload(proposal.payload)
+            parked[run] = task
+            bypassed.add(run)
+            del choices[run]
+            notify(run, 'backfill', phase_key=key, reason=result['reason'])
+            return proposal
+        return None
 
     def parallel(first: RunTask) -> None:
         baseline = capture_oom_baseline()
@@ -804,7 +928,11 @@ def execute_runs(
                     while selected is not None:
                         result = admission(selected)
                         if not result['allowed']:
-                            pending.appendleft(selected)
+                            original = parked.pop(selected.run_id, selected)
+                            if selected.run_id in denied_memory:
+                                retry[selected.run_id] = original
+                            else:
+                                pending.appendleft(original)
                             notify(selected.run_id, 'waiting', reason=result['reason'], resources=result)
                             if not active:
                                 retry[selected.run_id] = pending.popleft()
@@ -824,9 +952,19 @@ def execute_runs(
                         readers = [lane.reader for lane in active.values() if not lane.reader.closed]
                         wait([*readers, *(lane.process.sentinel for lane in active.values())], timeout=0.25)
                         _reap(active, baseline, notify, grant, retry)
+                        for run in sorted(parked.keys() - active.keys(), reverse=True):
+                            if run in denied_memory:
+                                retry[run] = parked.pop(run)
+                            else:
+                                retry.pop(run, None)
+                                pending.appendleft(parked.pop(run))
                         for lane in active.values():
-                            if lane.heartbeat is not None and time.monotonic() >= lane.heartbeat:
-                                heartbeat(lane)
+                            if lane.prediction is not None:
+                                elapsed = progress.update(
+                                    lane.task.run_id, ('prediction', lane.prediction), time.monotonic()
+                                )
+                                if elapsed is not None:
+                                    heartbeat(lane, elapsed)
                         if (pending or retry) and (revision != previous or time.monotonic() >= deadline):
                             break
                     check()
@@ -841,24 +979,51 @@ def execute_runs(
         # both the denied peak and startup now fit. Every phase still needs a grant.
         while retry:
             run = min(retry)
-            denied = denied_memory.get(run)
-            if denied is None:
+            if run not in denied_memory:
                 return None
-            for candidate in (denied, retry[run]):
+            key, denied = denied_memory[run]
+            task = retry[run]
+            if alternatives is not None:
+                updated = refreshed(task)
+                if updated is None:
+                    del retry[run], denied_memory[run]
+                    continue
+                task = retry[run] = updated
+            checks = (denied, task) if key in task.phases else (task,)
+            for candidate in checks:
                 result = admission(candidate)
                 if not result['allowed']:
+                    if proposal := backfill(task, candidate, result):
+                        del retry[run]
+                        return proposal
                     notify(run, 'waiting', reason=result['reason'], resources=result)
                     return None
             del denied_memory[run]
+            restarted.add(run)
             if selected := refreshed(retry.pop(run)):
                 return selected
         while pending:
-            result = admission(pending[0])
-            if not result['allowed']:
-                notify(pending[0].run_id, 'waiting', reason=result['reason'], resources=result)
-                break
-            if selected := refreshed(pending.popleft()):
-                return selected
+            task = pending[0]
+            result = admission(task)
+            if result['allowed']:
+                if selected := refreshed(pending.popleft()):
+                    return selected
+                continue
+            if alternatives is not None and result['reason'] == 'memory capacity':
+                updated = refreshed(task)
+                if updated is None:
+                    pending.popleft()
+                    continue
+                if updated is not task:
+                    task = pending[0] = updated
+                    result = admission(task)
+                    if result['allowed']:
+                        return pending.popleft()
+                if proposal := backfill(task, task, result):
+                    pending.popleft()
+                    return proposal
+            notify(task.run_id, 'waiting', reason=result['reason'], resources=result)
+            break
         return None
 
     try:

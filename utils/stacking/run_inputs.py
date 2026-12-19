@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+import sys
 from typing import Any
 
 import joblib
@@ -26,21 +27,30 @@ class Population:
     disk_shape: tuple = ()
     disk_dtype: str = ""
     columns: tuple = ()
+    candidate_metadata_bytes: int | None = None
 
     @classmethod
     def publish(cls, owner: CombinedDatasetSession) -> "Population":
         """Publish the existing matrix in place and spill only its remaining metadata."""
         source = owner.synthetic
         shape, dtype, columns = (), "", ()
+        metadata_bytes = None
         if isinstance(source, DiskSyntheticSource):
             if source.matrix is None:
                 raise RuntimeError("Cannot share a closed synthetic pool")
             shape, dtype, columns = source.matrix.shape, source.matrix.dtype.str, source.columns
             import pandas as pd
-            from utils.stacking.augmentation_selection import compact_labels
+            from utils.stacking.augmentation_selection import CandidateLabels, compact_labels
 
             targets = compact_labels(source.labels, np=np, pd=pd)
-            joblib.dump((targets, source.source_codes, source.row_order), owner.directory / "metadata.joblib")
+            path = owner.directory / "metadata.joblib"
+            joblib.dump((targets, source.source_codes, source.row_order), path)
+            # Charge every mapped code and provenance byte, plus the decoded
+            # string dictionary. An object sidecar needs the legacy allowance.
+            if isinstance(targets, CandidateLabels) and all(
+                sidecar is None or not sidecar.dtype.hasobject for sidecar in (source.source_codes, source.row_order)
+            ):
+                metadata_bytes = path.stat().st_size + targets.values.nbytes + sum(map(sys.getsizeof, targets.values))
             close_matrix(source.matrix)
             source.matrix = source.labels = source.source_codes = source.row_order = None
         elif source is not None:
@@ -58,6 +68,7 @@ class Population:
             shape,
             dtype,
             columns,
+            metadata_bytes,
         )
 
     def verify(self) -> None:

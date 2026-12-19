@@ -339,7 +339,7 @@ def register_pipeline_options(parser, validate_cached_rerun_count, validate_max_
         dest='training_progress_interval_minutes',
         type=float,
         default=None,
-        help='Recurring classifier training-progress interval in positive finite minutes (default: 15)',
+        help='Training, prediction and waiting progress interval in positive finite minutes (default: 15)',
     )  # Add the minutes-based progress interval override
     parser.add_argument(
         '--low-memory',

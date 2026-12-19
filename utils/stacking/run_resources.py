@@ -94,6 +94,8 @@ class Dimensions:
     synthetic_dtype: str = "float64"
     disk_backed: bool = False
     column_gather: bool = False
+    mapped_splits: bool = False
+    candidate_metadata_bytes: int | None = None
 
     @classmethod
     def original(cls, frame, distribution):
@@ -108,7 +110,15 @@ class Dimensions:
             and len(numeric.columns)
             and all(isinstance(dtype, np.dtype) and dtype.kind in "iuf" for dtype in numeric.dtypes)
         )
-        return cls(len(frame), frame_dtype(frame), classes, metadata, column_gather=gather)
+        from classifiers.lstm import LSTM_ROW_ORDER_COLUMN, LSTM_SOURCE_FILE_COLUMN
+
+        # A numeric provenance index can promote the frame even when the
+        # actual gathered predictors are narrower or require conversion.
+        dtype = frame_dtype(frame)
+        if gather:
+            columns = [c for c in numeric if str(c) not in (LSTM_SOURCE_FILE_COLUMN, LSTM_ROW_ORDER_COLUMN)]
+            gather = bool(columns and numeric[columns].to_numpy(copy=False).dtype == np.dtype(dtype))
+        return cls(len(frame), dtype, classes, metadata, column_gather=gather)
 
     def augmented(self, source):
         """Identify the actual staged pool, independent of a particular training quota."""
@@ -183,7 +193,9 @@ class Reservations:
                 resident_bytes=max(demand.resident_bytes, previous.resident_bytes if previous else 0),
                 accelerator_bytes=0,
                 details={
-                    **demand.details,
+                    # The first pending classifier opens the group. Later
+                    # siblings contribute to the maximum, not its identity.
+                    **(previous.details if previous else demand.details),
                     "output_bytes": 0,
                     "phase": "prepare",
                     "peak_phase": demand.details["preparation_peak_phase"],

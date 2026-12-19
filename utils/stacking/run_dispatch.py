@@ -71,6 +71,23 @@ class Evaluation:
     log_path: str | None = None
 
 
+def _independent_candidates(work: Evaluation, tasks: dict):
+    """Limit a bypass to the next eight slots with fixed features and independent estimator state."""
+    for key in work.pending[:9]:
+        feature, _, _, name = key
+        # A cold PCA cache, a sequence sidecar or an ensemble couples adjacent evaluations.
+        if feature == "PCA Components" or name == "LSTM" or key[:3] in work.members:
+            break
+        if feature not in ("Full Features", "GA Features", "RFE Features", "Extra Trees Features"):
+            continue
+        if name in ("KNN", "Nearest Centroid"):
+            yield key
+        elif name in ("Decision Tree", "XGBoost") and isinstance(
+            tasks[key].get("resource_parameters", {}).get("random_state"), int
+        ):
+            yield key
+
+
 def _models(runtime, config, parameters):
     defaults = runtime.get_models(config=config)
     runs: list[tuple[bool, dict, dict]] = [(False, defaults, {})]
@@ -400,6 +417,7 @@ class Scope:
             if event["identity"] in seen:
                 return  # A later model filename update is part of the same experiment.
             seen.add(event["identity"])
+            event["eligible"] = len(self.grids[run].selection.plan)
             self.revisions.pop(run, None)
         event.update(
             dataset=self.reference,
@@ -543,9 +561,12 @@ class Scope:
         if not self.grids:
             return
         started = monotonic()
+        if self.attacks is not None and self.runtime.sequential_combined_reuse_enabled(self.config):
+            self.dimensions = replace(self.dimensions, mapped_splits=True)
         original_dimensions = self.dimensions
         self._prepare_synthetic()
         population = Population.publish(self.owner)
+        self.dimensions = replace(self.dimensions, candidate_metadata_bytes=population.candidate_metadata_bytes)
         population.verify()
         artifacts.verify()
         self.runtime.gc.collect()
@@ -561,7 +582,7 @@ class Scope:
             elapsed_seconds=monotonic() - started,
         )
         tasks = []
-        reservations = {}
+        planners = {}
         tails: dict[int, list] = {}
 
         def needs_metadata(keys):
@@ -569,18 +590,54 @@ class Scope:
                 item[3] == "StackingClassifier" or self.runtime.is_lstm_classifier_name(item[3]) for item in keys
             )
 
-        def build(run, work):
+        def planner_for(run, work):
             # Match the exact inputs RunView and CombinedRunSplits open for
             # this assignment, including a cache refresh or narrowed retry.
             inputs = self.dimensions if any(item[2] is not None for item in work.pending) else original_dimensions
-            planner = Reservations(self.grids[run], inputs, needs_metadata(work.pending))
+            metadata = needs_metadata(work.pending)
+            key = (run, inputs, metadata)
+            if key not in planners:
+                planners[key] = Reservations(self.grids[run], inputs, metadata)
+            return planners[key]
+
+        def build(run, work):
             # The scheduled slice can shrink on resume. Keep display counters on the eligible grid.
             total = len(self.grids[run].tasks)
             recovered = total - len(work.estimates)
             for position, item in enumerate(work.pending, start=recovered + 1):
                 work.estimates[item].update(eta_position=position, eta_total=total)
-            reservations[run] = planner
-            return planner.build(run, work)
+            return planner_for(run, work).build(run, work)
+
+        def alternatives(task):
+            """Price one independent identity at a time, including every input it will open."""
+            work = task.payload
+            if (
+                work.attacks is None
+                or not work.config["stacking"].get("sort_pending_by_elapsed_time")
+                or resolve_policy(work.config).enabled
+                or not self.runtime.sequential_combined_reuse_enabled(work.config)
+                or len(work.pending) < 2
+            ):
+                return
+            run = task.run_id
+            bound = planner_for(run, work).tasks
+            for key in _independent_candidates(work, bound):
+                # Keep the complete timing history and canonical cache positions.
+                # A single original-only evaluation never opens the candidate pool.
+                estimates = work.estimates.copy()
+                estimates[key] = dict(estimates[key], eta_position=estimates[work.pending[0]]["eta_position"])
+                single = replace(work, pending=[key], estimates=estimates)
+                proposal = planner_for(run, single).build(run, single)
+                fit = proposal.phases[key]
+                if fit.accelerator_bytes or fit.details["confidence"] != "modeled":
+                    continue
+                yield key, proposal, replace(
+                    proposal,
+                    private_bytes=fit.private_bytes,
+                    resident_bytes=fit.resident_bytes,
+                    scratch_bytes=proposal.scratch_bytes + fit.scratch_bytes,
+                    details=fit.details,
+                )
 
         for run, grid in self.grids.items():
             with run_scope(run_id=run, phase="planning"):
@@ -605,7 +662,7 @@ class Scope:
             tasks.append(build(run, work))
 
         def refine(task, key, train_rows, test_rows, dtype):
-            planner = reservations[task.run_id]
+            planner = planner_for(task.run_id, task.payload)
             demand = planner.phase(planner.estimate(key, train_rows, test_rows, dtype))
             demand.details["maximum_pending_ratio"] = task.details["maximum_pending_ratio"]
             return demand
@@ -726,6 +783,7 @@ class Scope:
                     config=self.config,
                     refresh=refresh,
                     refine=refine,
+                    alternatives=alternatives,
                     on_refusal=refused,
                     on_drained=drained,
                     output_dir=storage_paths(self.reference, self.config, self.runtime)[1],

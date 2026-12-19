@@ -397,3 +397,75 @@ def test_stacking_nested_cv_includes_concurrent_member_and_fold_copies():
     assert pair["fold_copies"] == 4 * serial["fold_copies"]
     assert many["fold_copies"] == 20 * serial["fold_copies"]
     assert pair["base_fits"] > 2 * serial["base_fits"]
+
+
+def test_prediction_admission_with_bounded_mapped_scaling():
+    """Replay refusals without applying the verified retained-input credit twice."""
+    from utils.stacking.run_budget import Reservation
+
+    options = dict(metadata_bytes=8_084_179_416, column_gather=True)
+    original = fixture("XGBoost", "GA Features", **options)
+    current = fixture("XGBoost", "GA Features", **options, mapped_splits=True)
+    assert original.preparation_bytes == 67_899_644_376
+    assert current.details["phase_bytes"]["scale"] == 49_666_411_176
+    assert current.details["preparation_peak_phase"] == "subset"
+    assert current.preparation_bytes == 51_848_165_736
+    assert current.resident_bytes == original.resident_bytes == 26_492_732_544
+    assert current.scratch_bytes == original.scratch_bytes
+    overhead = 655_634_432
+    active = fixture(
+        "KNN",
+        "Full Features",
+        0.5,
+        **options,
+        config={"models": {"knn": {"n_neighbors": 11, "weights": "distance", "n_jobs": 1}}},
+        mapped_splits=True,
+    )
+    assert active.preparation_bytes == 55_595_676_376
+    assert active.fit_bytes == 91_959_727_464
+    prediction = active.fit_bytes - active.details["retained_input_bytes"]
+    assert prediction + overhead == 60_824_083_496
+    for available, required, initial, credit in (
+        (116_417_513_472, 164_476_890_160, 67_899_644_376, 0),
+        (115_943_802_880, 164_408_073_264, 67_899_644_376, 68_816_896),
+        (116_011_665_408, 187_663_373_248, active.fit_bytes, 0),
+        (115_897_382_912, 155_872_094_848, prediction, 0),
+    ):
+        preparing = initial == original.preparation_bytes
+        for peer in (original, current):
+            first = RunTask(
+                1,
+                None,
+                active.preparation_bytes if preparing and peer is current else initial,
+                resident_bytes=active.resident_bytes if preparing else 0,
+                details={"original_resident_bytes": original.resident_bytes},
+            )
+            second = RunTask(2, None, peer.preparation_bytes, resident_bytes=peer.resident_bytes)
+            result = decide(
+                second,
+                budget=RunBudget(available, 250 * GIB, 64),
+                overhead=overhead,
+                active=[Reservation(first, overhead, credit)],
+            )
+            assert result["reason"] == "memory capacity"
+            reduction = initial - first.private_bytes + original.preparation_bytes - peer.preparation_bytes
+            assert result["required_memory_bytes"] == required - reduction
+    assert result["required_memory_bytes"] - available == 23_923_233_296
+
+
+def test_wait_names_first_pending_classifier_in_group():
+    """Keep the planned first fit visible when siblings share preparation."""
+    from types import SimpleNamespace
+    from utils.stacking.run_resources import Dimensions, Reservations
+
+    keys = [("GA Features", True, None, name) for name in ("XGBoost", "KNN")]
+    tasks = [
+        dict(classifier_name=key[3], feature_set=key[0], hyperparameters_enabled=True, expected_n_features=20)
+        for key in keys
+    ]
+    grid = SimpleNamespace(selection=SimpleNamespace(plan=keys), tasks=tasks, features=range(68), config={})
+    planner = Reservations(grid, Dimensions(100, "float64", 2, 0), False)
+    work = planner.build(2, SimpleNamespace(pending=keys))
+    assert work.details["classifier"] == "XGBoost"
+    assert work.details["hyperparameters_enabled"]
+    assert work.phases[keys[1]].details["classifier"] == "KNN"

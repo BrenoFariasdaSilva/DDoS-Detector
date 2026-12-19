@@ -17,8 +17,21 @@ from utils.stacking.run_artifacts import preparing_inputs, read_artifact
 from utils.stacking.run_inputs import Population, RunView
 
 
+@pytest.fixture(autouse=True)
+def capture_lifecycle(monkeypatch):
+    """Mirror the structured sink into test capture alongside the normal rendered output."""
+    render = run_scheduler.write_event
+
+    def capture(event):
+        render(event)
+        print("TEST_EVENT " + json.dumps(event))
+
+    monkeypatch.setattr(run_dispatch, "write_event", capture)
+    monkeypatch.setattr(run_scheduler, "write_event", capture)
+
+
 def _events(output):
-    return [json.loads(line.split("[RUN] ", 1)[1]) for line in output.splitlines() if "[RUN] {" in line]
+    return [json.loads(line.split("TEST_EVENT ", 1)[1]) for line in output.splitlines() if "TEST_EVENT {" in line]
 
 
 @pytest.fixture
@@ -908,7 +921,8 @@ def _hold_prediction(release, task):
         run_dispatch._evaluate(task)
 
 
-def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capfd):
+@pytest.mark.parametrize("blocked_head", [False, True])
+def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capfd, blocked_head):
     """Only a verified shared training buffer can fit the second preparation under this ceiling."""
     from functools import partial
     import multiprocessing as mp
@@ -928,15 +942,32 @@ def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capf
         expected[cache] = pd.read_csv(cache)
         rows = pd.read_csv(cache, dtype=str, keep_default_na=False)
         for path in (cache, Path(str(cache) + ".bak")):
-            rows.iloc[[1, 0] if run == 1 else [1]].to_csv(path, index=False)
+            rows.iloc[[1, 0] if run == 1 else [2 if blocked_head else 1]].to_csv(path, index=False)
     capfd.readouterr()
     cfg["evaluation"]["experiment_run_workers"] = {1: 1, 2: 1}
+    if blocked_head:
+        # The first missing group has a preparation peak above the shared budget.
+        from dataclasses import replace
+        from utils.stacking.run_resources import Reservations
+
+        estimate = Reservations.estimate
+
+        def costly_original(self, key, *args):
+            demand = estimate(self, key, *args)
+            if stacking.get_current_experiment_run(self.grid.config) == 2 and key[2] is None:
+                return replace(demand, preparation_bytes=2**30)
+            return demand
+
+        monkeypatch.setattr(Reservations, "estimate", costly_original)
     release = mp.get_context("spawn").Event()
     events: list[dict] = []
 
     def schedule(tasks, evaluate, **options):
         first, second = tasks
-        peer = second.private_bytes + second.resident_bytes
+        peer = min(
+            [second.private_bytes + second.resident_bytes]
+            + [proposal.private_bytes + proposal.resident_bytes for _, proposal, _ in options["alternatives"](second)]
+        )
         fit = first.phases[first.payload.pending[0]].private_bytes
         ceiling = max(first.private_bytes + first.resident_bytes, fit)
         sink = options["on_event"]
@@ -946,8 +977,11 @@ def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capf
             events.append(event)
             sink(event)
             if event["state"] == "phase_granted" and event["phase"] == "fit" and event["run_id"] == 1:
-                ceiling = event["resources"]["private_bytes"] + peer - 1
-            if event["state"] == "reserved" and event["run_id"] == 2:
+                if not blocked_head:
+                    ceiling = event["resources"]["private_bytes"] + peer - 1
+            if blocked_head and event["state"] == "prediction" and event["run_id"] == 1:
+                ceiling = 2**29
+            if not blocked_head and event["state"] == "reserved" and event["run_id"] == 2:
                 ceiling = 2**31
             if event["state"] == "committed":
                 for cache in expected:
@@ -956,6 +990,7 @@ def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capf
                         assert rows.augmentation_ratio.tolist() == sorted(rows.augmentation_ratio)
                         assert cache.read_bytes() == Path(str(cache) + ".bak").read_bytes()
                 if event["run_id"] == 2:
+                    ceiling = 2**31
                     release.set()
 
         options["on_event"] = observe
@@ -967,7 +1002,12 @@ def test_prediction_admits_peer_with_independent_holes(inputs, monkeypatch, capf
     _execute(cfg, source, True)
     fits = [e for e in events if e["state"] == "fit"]
     assert Counter(e["run_id"] for e in fits) == {1: 1, 2: 2}
-    assert len({e["pid"] for e in fits}) == 2
+    assert len({e["pid"] for e in fits}) == (3 if blocked_head else 2)
+    ratios = [
+        e["phase_key"][2] for e in events if e["state"] == "phase_granted" and e["phase"] == "fit" and e["run_id"] == 2
+    ]
+    assert ratios == ([0.25, None] if blocked_head else [None, 0.5])
+    assert sum(event["state"] == "backfill" for event in events) == int(blocked_head)
 
     def position(run, state):
         return next(i for i, event in enumerate(events) if event["run_id"] == run and event["state"] == state)
@@ -1019,3 +1059,28 @@ def test_restart_after_verified_write_before_notification(inputs, capfd):
     resumed = _events(capfd.readouterr().out)
     assert [e["phase_key"][2] for e in resumed if e["state"] == "phase_granted" and e["train_rows"]] == [0.25]
     assert pd.read_csv(cache).augmentation_ratio.tolist() == [0.0, 0.25]
+
+
+@pytest.mark.parametrize("barrier", ["PCA Components", "LSTM", "StackingClassifier", None])
+def test_backfill_candidates_preserve_dependencies_and_bound_lookahead(barrier):
+    """A coupled group ends the search. Unseeded and unsupported estimators cannot jump the queue."""
+    from unittest.mock import Mock
+
+    from utils.stacking.grid_planning import GridPlan
+
+    pending: GridPlan = [
+        ("GA Features", False, None, name) for name in ("XGBoost", "KNN", "Decision Tree", "Random Forest")
+    ]
+    pending.extend(("Full Features", False, i / 10, "KNN") for i in range(1, 8))
+    members = {}
+    if barrier == "PCA Components":
+        pending[4] = (barrier, False, None, "KNN")
+    elif barrier:
+        pending[4] = (*pending[4][:3], barrier)
+        if barrier == "StackingClassifier":
+            members[pending[4][:3]] = ("KNN",)
+    tasks: dict = {key: {} for key in pending}
+    tasks[pending[0]]["resource_parameters"] = {"random_state": 42}
+    work = Mock(spec=run_dispatch.Evaluation, pending=pending, members=members)
+    eligible = list(run_dispatch._independent_candidates(work, tasks))
+    assert eligible == pending[:2] + ([] if barrier else pending[4:9])

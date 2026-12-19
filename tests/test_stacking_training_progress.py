@@ -645,9 +645,14 @@ class TrainingProgressTests(unittest.TestCase):  # Group deterministic training 
         )  # Build the deterministic no-progress baseline.
         observed = clone(baseline)  # Build the independent progress-enabled estimator.
         baseline.fit(self.X_train, self.y_train)  # Fit the baseline once without progress integration.
-        output = self.fit_with_output(observed, "XGBoost")  # Fit through the public XGBoost callback path.
+        with mock.patch.object(training_progress, "time") as clock:
+            clock.monotonic.side_effect = range(8)  # Advance one second per public round regardless of host load.
+            output = self.fit_with_output(observed, "XGBoost")
         self.assertNotIn("ETA: unavailable", output)  # Require no unavailable ETA from genuine callback path.
-        self.assertNotIn("Status: Active", output)  # Require genuine callbacks instead of heartbeat-only reporting.
+        self.assertEqual(output.count("Status: Active"), 6)
+        self.assertEqual(output.count("ETA Source: completed units"), 6)
+        for completed in range(1, 7):
+            self.assertEqual(output.count(f"Completed Rounds: {completed}/7 ({completed / 7:.1%})"), 1)
         self.assertIsNone(
             observed.get_params(deep=False).get("callbacks")
         )  # Require temporary callback removal from estimator identity.
