@@ -33,6 +33,7 @@ from utils.stacking.run_budget import (
     RunBudget as RunBudget,
     RunTask as RunTask,
     Reservation,
+    AdmissionError,
     accelerator_available,
     decide as decide,
     observed_private,
@@ -45,6 +46,8 @@ from utils.stacking.run_budget import (
 
 if TYPE_CHECKING:
     from utils.stacking.run_demand import FitDemand
+
+_PREDICTION_HEARTBEAT_SECONDS = 60
 
 Request = tuple[tuple, int | None, int | None, str | None]
 Grant = Callable[[Request], bool]
@@ -286,6 +289,7 @@ class _Lane:
     failure: str = ''
     oom: bool = False
     delivery: Delivery | None = None
+    heartbeat: float | None = None
 
 
 @contextmanager
@@ -474,7 +478,28 @@ def execute_runs(
 
     def notify(run_id: int, state: str, **details: Any) -> None:
         nonlocal revision
-        if state in ('phase_granted', 'committed', 'completed', 'deferred'):
+        if state in ('prediction', 'prediction_shared_input'):
+            lane = active.get(run_id)
+            if lane is not None:
+                current_task = lane.current
+                # All fit peaks contain both live inputs and retained model state.
+                # Keep distance chunks, votes, metrics and publication workspace reserved.
+                duplicate = 0
+                if state == 'prediction_shared_input' and current_task.details.get('phase') == 'fit':
+                    duplicate = current_task.details.get('retained_input_bytes', 0)
+                lane.current = replace(
+                    current_task,
+                    private_bytes=current_task.private_bytes - duplicate,
+                    details={**current_task.details, 'retained_input_bytes': 0},
+                )
+                lane.heartbeat = time.monotonic() + _PREDICTION_HEARTBEAT_SECONDS
+                details.update(
+                    shared_input_bytes=duplicate, reserved_private_bytes=lane.current.private_bytes + overhead
+                )
+            state = 'prediction'
+        elif state in ('metrics', 'phase_granted', 'committed') and run_id in active:
+            active[run_id].heartbeat = None
+        if state in ('phase_granted', 'prediction', 'committed', 'completed', 'deferred'):
             revision += 1
         if state == 'waiting':
             # Poll capacity without flooding logs or repeatedly reading queued caches.
@@ -482,6 +507,18 @@ def execute_runs(
             if last_wait.get(run_id) == signature:
                 return
             last_wait[run_id] = signature
+            resources = details['resources']
+            candidate = resources['details']
+            details.update(
+                phase=candidate.get('phase', 'waiting'),
+                retry='phase change, worker exit or two seconds',
+                resources={
+                    key: value for key, value in resources.items() if key not in ('details', 'evidence', 'memory')
+                },
+            )
+            details['resources']['details'] = {
+                key: candidate.get(key) for key in ('feature_set', 'classifier', 'augmentation_ratio', 'peak_phase')
+            }
         if state == 'active':
             started.add(run_id)
         elif state in ('completed', 'runnable_finished', 'deferred', 'failed', 'cancelled'):
@@ -497,6 +534,7 @@ def execute_runs(
     coordinator_created = creation_time(os.getpid())
     active: dict[int, _Lane] = {}
     retry: dict[int, RunTask] = {}
+    denied_memory: dict[int, RunTask] = {}
 
     def admission(
         task: RunTask,
@@ -631,6 +669,8 @@ def execute_runs(
         if result['allowed']:
             lane.current = current
             return True
+        if result['reason'] == 'memory capacity' and attempts[current.run_id] == 1:
+            denied_memory[current.run_id] = current
         # Keep the previous allocation until the worker has unwound and exited.
         return False
 
@@ -734,6 +774,26 @@ def execute_runs(
                 raise RuntimeError('isolated retry changed run identity')
             task = replacement
 
+    def heartbeat(lane: _Lane) -> None:
+        """Observe a long prediction without issuing or extending a grant."""
+        try:
+            snapshot = admission(lane.current, pid=lane.process.pid, baseline=lane.baseline)
+        except (AdmissionError, OSError, ValueError, psutil.Error):
+            snapshot = {}
+        notify(
+            lane.task.run_id,
+            'heartbeat',
+            phase='prediction',
+            pid=lane.process.pid,
+            reserved_private_bytes=lane.current.private_bytes + overhead,
+            required_memory_bytes=snapshot.get('required_memory_bytes'),
+            available_memory_bytes=snapshot.get('available_memory_bytes'),
+            classifier=lane.current.details.get('classifier'),
+            feature_set=lane.current.details.get('feature_set'),
+            augmentation_ratio=lane.current.details.get('augmentation_ratio'),
+        )
+        lane.heartbeat = time.monotonic() + _PREDICTION_HEARTBEAT_SECONDS
+
     def parallel(first: RunTask) -> None:
         baseline = capture_oom_baseline()
         with _cancellation() as check:
@@ -764,7 +824,10 @@ def execute_runs(
                         readers = [lane.reader for lane in active.values() if not lane.reader.closed]
                         wait([*readers, *(lane.process.sentinel for lane in active.values())], timeout=0.25)
                         _reap(active, baseline, notify, grant, retry)
-                        if pending and not retry and (revision != previous or time.monotonic() >= deadline):
+                        for lane in active.values():
+                            if lane.heartbeat is not None and time.monotonic() >= lane.heartbeat:
+                                heartbeat(lane)
+                        if (pending or retry) and (revision != previous or time.monotonic() >= deadline):
                             break
                     check()
                     selected = next_candidate() if active else None
@@ -774,7 +837,22 @@ def execute_runs(
                     notify(run_id, 'cancelled')
 
     def next_candidate() -> RunTask | None:
-        while pending and not retry:
+        # A deferred worker has exited. Allow one concurrent restart only if
+        # both the denied peak and startup now fit. Every phase still needs a grant.
+        while retry:
+            run = min(retry)
+            denied = denied_memory.get(run)
+            if denied is None:
+                return None
+            for candidate in (denied, retry[run]):
+                result = admission(candidate)
+                if not result['allowed']:
+                    notify(run, 'waiting', reason=result['reason'], resources=result)
+                    return None
+            del denied_memory[run]
+            if selected := refreshed(retry.pop(run)):
+                return selected
+        while pending:
             result = admission(pending[0])
             if not result['allowed']:
                 notify(pending[0].run_id, 'waiting', reason=result['reason'], resources=result)
@@ -785,7 +863,7 @@ def execute_runs(
 
     try:
         while pending or retry:
-            # Drain peers before replay. Isolated refusals are terminal unless
+            # Remaining retries run alone. Isolated refusals are terminal unless
             # the owner reconciles durable rows and returns bounded work.
             replay = bool(retry)
             first = retry.pop(min(retry)) if replay else pending.popleft()
@@ -798,7 +876,8 @@ def execute_runs(
                 if pair['allowed']:
                     parallel(selected)
                     continue
-                notify(pending[0].run_id, 'waiting', reason=pair['reason'], resources=pair)
+                waiting = pending[0] if one['allowed'] else selected
+                notify(waiting.run_id, 'waiting', reason=pair['reason'], resources=pair)
                 # A standalone preparation can become a smaller fit. Retain a
                 # separate coordinator so grants and capacity stay observable.
                 if (

@@ -45,6 +45,7 @@ class _Model:
     retained: int
     device: str = "cpu"
     accelerator: int = 0
+    retained_input: int = 0
 
     @property
     def peak(self) -> int:
@@ -195,7 +196,11 @@ def _model(
         # Brute force distance chunks vs. tree traversal; no dense all-pairs assumption.
         block = max(train * 8, int(get_config()["working_memory"] * MIB))
         distances = min(train * test * 8, block * jobs)
-        return _Model({"distance_chunks": distances, "neighbors_votes": test * k * 24}, n * max(item, 8) + train * 24)
+        return _Model(
+            {"distance_chunks": distances, "neighbors_votes": test * k * 24},
+            n * max(item, 8) + train * 24,
+            retained_input=n * item,
+        )
     if name == "SVM":
         # libsvm may retain all observations as support vectors. Probability
         # calibration adds another fit on a subset and a second kernel cache.
@@ -659,6 +664,7 @@ def estimate_fit(
         "peak_phase": max(phases, key=lambda phase: phases[phase]),
         "model_workspace_bytes": model.work,
         "retained_model_bytes": model.retained,
+        "retained_input_bytes": model.retained_input,
         "output_bytes": output_reservation,
         "future_fit_disk_bytes": future_fit_disk,
         "forest_archive_bytes": archive.scratch,

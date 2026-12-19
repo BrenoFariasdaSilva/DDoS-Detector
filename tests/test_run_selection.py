@@ -234,8 +234,11 @@ def test_detached_full_recipe_preserves_both_owner_filters(tmp_path):
         "--enable-augmentation --test-augmentation --disable-model-recovery --disable-explainability "
         "--sort-pending-by-elapsed-time"
     )
-    for index, expression in enumerate((OWNER_FILTER, "0||" + OWNER_FILTER)):
-        workers = "" if not index else " --experiment-run-workers 2=1,6=1"
+    target = OWNER_FILTER.replace("svm||", "svm||gradient_boosting||")
+    for index, expression in enumerate((OWNER_FILTER, "0||" + OWNER_FILTER, target)):
+        workers = ("", " --experiment-run-workers 2=1,6=1", " --experiment-run-workers 1=1,2=1")[index]
+        if index == 2:
+            args = args.replace("CIC0112-AugOnly", "CIC0112-Runs12-AugOnly")
         logfile = f"{label}-{index}.log"
         subprocess.run(
             [
@@ -273,13 +276,13 @@ def test_detached_full_recipe_preserves_both_owner_filters(tmp_path):
         ]
         assert argv[-1] == expression
         config = _merged({}, *argv[1:])
-        assert selection.experiment_run_ids(config) == ((2, 6) if index else range(1, 6))
+        assert selection.experiment_run_ids(config) == (range(1, 6), (2, 6), (1, 2))[index]
         assert config["stacking"]["skip_combinations"] == [expression]
         plan = [("Full Features", False, None, "KNN"), ("Full Features", False, 0.25, "KNN")]
         eligible, _ = stacking.apply_skip_combination_rules(
             plan, config["stacking"]["compiled_skip_combinations"], "CLI"
         )
-        assert eligible == plan[index:]
+        assert eligible == plan[1 if index == 1 else 0 :]
 
 
 def test_programmatic_entry_replaces_yaml_before_logging(tmp_path, monkeypatch):

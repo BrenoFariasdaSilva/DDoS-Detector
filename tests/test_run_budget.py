@@ -151,3 +151,46 @@ def test_unsupported_estimate_is_never_a_resource_grant():
     result = decide(task, budget=RunBudget(1024, 1024, 4))
     assert result['reason'] == 'unknown demand'
     assert 'unregistered' in str(ledger.refusal(2, result))
+
+
+def test_recorded_preparation_and_fit_headroom():
+    """Replay logged commitments. Only the original map is shared between preparations."""
+    raw = 26_492_732_544
+    overhead = 170_016_768
+    prepare = RunTask(1, None, 67_899_644_376, resident_bytes=27_366_332_544, details={'original_resident_bytes': raw})
+    peer = RunTask(2, None, prepare.private_bytes, resident_bytes=raw)
+    fit = RunTask(1, None, 91_959_727_464)
+    for task, active, credit, available, required, reserved, resident in (
+        (peer, prepare, 0, 116840065024, 163505654832, 136139322288, 27366332544),
+        (prepare, None, 0, 116840065024, 95435993688, 68069661144, 27366332544),
+        (prepare, None, 73007104, 116348835840, 95362986584, 68069661144, 27366332544),
+        (peer, prepare, 73007104, 116341897216, 163432647728, 136139322288, 27366332544),
+        (fit, None, 0, 115954145280, 92129744232, 92129744232, 0),
+        (peer, fit, 0, 115952896000, 186692137920, 160199405376, 26492732544),
+    ):
+        result = decide(
+            task,
+            budget=RunBudget(available, 0, 64),
+            overhead=overhead,
+            observed=credit if active is None else 0,
+            active=[Reservation(active, overhead, credit)] if active else [],
+        )
+        assert result['required_memory_bytes'] == required
+        assert result['reserved_private_bytes'] == reserved
+        assert result['credited_private_bytes'] == credit
+        assert result['resident_bytes'] == resident
+        assert result['allowed'] == (active is None)
+
+
+def test_anonymous_dirty_intersection_can_be_empty(monkeypatch):
+    """Even a fresh, owned process can have no provable private overlap."""
+    report = dict(
+        tgid=17, started=12.0, rss_source='smaps_rollup', rss_bytes=100, anonymous_bytes=40, private_dirty_bytes=55
+    )
+    monkeypatch.setattr(ledger.sys, 'platform', 'linux')
+    monkeypatch.setattr(ledger, 'sample_process', lambda *args, **kwargs: report)
+    monkeypatch.setattr(ledger, 'is_fresh', lambda report: True)
+    assert ledger.observed_private(17, expected_start=12.0) == 0
+    report['anonymous_bytes'] = 70
+    assert ledger.observed_private(17, expected_start=12.0) == 25
+    assert ledger.observed_private(17, expected_start=13.0) == 0

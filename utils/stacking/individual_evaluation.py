@@ -10,6 +10,28 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 
+def _shared_input(model, train, test, config) -> bool:
+    """Confirm a single dense buffer with no query conversion or later explanation snapshot."""
+    from utils.stacking.run_artifacts import in_run_lane
+
+    if not in_run_lane() or config.get("explainability", {}).get("enabled", False):
+        return False
+    import numpy as np
+    from sklearn.neighbors import KNeighborsClassifier
+
+    if type(model) is not KNeighborsClassifier or getattr(model, "_fit_method", None) != "brute":
+        return False
+    fitted = getattr(model, "_fit_X", None)
+    return (
+        fitted is not None
+        and all(isinstance(x, np.ndarray) and x.ndim == 2 and x.flags.c_contiguous for x in (train, fitted, test))
+        and train.shape == fitted.shape
+        and train.shape[1] == test.shape[1]
+        and train.dtype == fitted.dtype == test.dtype == np.float64
+        and fitted.ctypes.data == train.ctypes.data
+    )
+
+
 class IndividualEvaluationRuntime(Protocol):
     """Structural contract for live domain collaborators."""
 
@@ -252,6 +274,10 @@ def evaluate_individual_classifier(
         _runtime.log_training_phase(
             feature_set, model_name, "Prediction", "Started", hyperparameters_enabled, augmentation_ratio
         )  # Mark contextual prediction as distinct from model training.
+        if fit_model:
+            from utils.stacking.run_scheduler import report_phase
+
+            report_phase("prediction_shared_input" if _shared_input(model, X_train, X_test, config) else "prediction")
         prediction_started_at = _runtime.time.perf_counter()  # Start prediction-only phase timer.
 
         def check_rf_prediction_cancelled():
@@ -300,6 +326,8 @@ def evaluate_individual_classifier(
         _runtime.log_training_phase(
             feature_set, model_name, "Metrics", "Started", hyperparameters_enabled, augmentation_ratio
         )  # Mark contextual metric computation as separate phase.
+        if fit_model:
+            report_phase("metrics")
         acc, prec, rec, f1, fpr, fnr, macro_f1, per_class_f1 = _runtime.compute_classification_metrics(
             y_test, y_pred, class_labels=class_labels
         )  # Compute canonical metrics once from the existing prediction vector.

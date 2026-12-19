@@ -736,8 +736,11 @@ def prepare_cache_order(reference, plan, mode, attacks, config, runtime):
         plan_identity(item, mode, attacks, runtime.build_resume_cache_key): index for index, item in enumerate(plan)
     }
     path = runtime.get_cache_file_path(reference, config=config)
+    run = runtime.get_current_experiment_run(config)
+    status = "empty"
     if runtime.os.path.isfile(path) or runtime.os.path.isfile(runtime.get_cache_backup_path(path)):
-        _merge_and_publish(reference, path, runtime.get_current_experiment_run(config), config, runtime)
+        status = _merge_and_publish(reference, path, run, config, runtime)
+    runtime.verbose_output(f"[CACHE ORDER] Run {run}: {status}", config=config)
 
 
 def _merge_and_publish(reference, path, run, config, runtime, new_row=None):
@@ -759,7 +762,7 @@ def _merge_and_publish(reference, path, run, config, runtime, new_row=None):
                     )
                 )
         elif new_row is None:
-            return
+            return "empty"
         else:
             frame = new_row
         if new_row is not None:
@@ -768,7 +771,8 @@ def _merge_and_publish(reference, path, run, config, runtime, new_row=None):
             raise InvalidCacheRecordError(f"Conflicting completed cache measurements for {path}")
 
         positions = config.get("stacking", {}).get("_cache_plan_positions")
-        if positions:
+        status = "unverified" if len(frame) else "empty"
+        if positions and len(frame):
             dataset = runtime.os.path.abspath(reference)
 
             def order(row):
@@ -777,12 +781,16 @@ def _merge_and_publish(reference, path, run, config, runtime, new_row=None):
                 return (len(positions) if rank is None else rank, identity, result_variant(row)[:-1])
 
             keys = [order(row) for row in frame.to_dict("records")]
-            frame = frame.iloc[sorted(range(len(keys)), key=keys.__getitem__)].reset_index(drop=True)
+            indices = sorted(range(len(keys)), key=keys.__getitem__)
+            if new_row is None:
+                status = "reordered" if any(i != j for i, j in enumerate(indices)) else "already ordered"
+            frame = frame.iloc[indices].reset_index(drop=True)
         if new_row is None and frame.equals(primary) and frame.equals(backup):
-            return
+            return status
         runtime.persist_cache_dataframe_atomically(
             path, frame, primary, backup, config=config, expected_experiment_run=run
         )
+        return "reconciled" if status == "already ordered" else status
 
 
 def save_cache_result_entry(
