@@ -23,8 +23,8 @@ ALLOCATION_GUARDS = {
     'utils/stacking/artifact_context.py': ('983326f85cc1b4f43de610cb1cb8aac9d473c382cdd9ccde077bf27b3836a815', 1),
     'utils/stacking/automl_pipeline.py': ('834e5116c7313059126f40205fa3bfb6d2b8bd236ef2c78625ba78de5f50e2e3', 6),
     'utils/stacking/best_result_messages.py': ('06e756eaf84411927969bf7eafad5d08d6ab4bd3fc0c34c0948295c7a4cadc5e', 1),
-    # The fixed cache reader owns allocation escapes for all snapshot consumers.
-    'utils/stacking/cache_storage.py': ('5eb9f824cf1e225a10e90a50a258c31fe1382a390928372da1e17a7cead49b4d', 3),
+    # Plan-ordered cache publication preserves all three allocation guards.
+    'utils/stacking/cache_storage.py': ('8a1db3173f0e416a40a35d5172b189428711ee6fa7f1b5bd979e879d3cf5a7e1', 3),
     # Reviewed HPO routing/provenance changes; all allocation escapes remain required.
     'utils/stacking/classifier_hyperparameters.py': (
         'b07f68b8596c5a4b077e750e255bd344a41ad6f500744511a018292751e5ab6d',

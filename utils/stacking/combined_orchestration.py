@@ -17,11 +17,13 @@ from utils.stacking.run_context import grid_scope
 from utils.stacking.run_selection import apply_selection, selected_run_ids
 from utils.stacking.pending_sort import resolve_policy
 from utils.stacking.cache_identity import matching_grid_cache
+from utils.stacking.cache_storage import prepare_cache_order
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking import separate_orchestration
 from utils.stacking.combined_grid_execution import execute_combined_grid
 from utils.stacking.grid_planning import (
     load_cached_rerun_grid,
+    refresh_rerun_caches,
     log_skipped_grid_combinations,
     report_cache_aware_grid,
     select_configured_grid,
@@ -207,21 +209,7 @@ def process_combined_files_evaluation(
             "/"
         )  # Use directory path text without trailing separator for path APIs.
 
-        model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
-        if model_recovery_enabled and not config.get("stacking", {}).get("automl_only", False):  # Gate recovery.
-            recovery_runs = (  # Restrict recovery to caches used by this loaded combined population.
-                _runtime.discover_cache_artifact_run_numbers(combined_dataset_reference, config=config)
-                if rerun_cached_experiments
-                else [_runtime.get_current_experiment_run(config)]
-            )
-            _runtime.recover_loaded_cache_model_metrics(  # Reuse normal data before planning consumes its reference.
-                combined_dataset_reference,
-                _data_session.load_original() if _planning is not None else combined_files_df,
-                original_files_list,
-                attack_types_list,
-                config,
-                recovery_runs,
-            )
+        recovery_config = config
         source_rerun_cache = None  # Initialize absent source cache for normal execution.
         ordering_rerun_cache = None  # Initialize absent ordering cache for normal execution.
         destination_rerun_cache = None  # Initialize absent destination cache for normal execution.
@@ -415,6 +403,38 @@ def process_combined_files_evaluation(
             ),
         )
         evaluation_plan, skip_summary = selection.plan, selection.skip_summary
+        if evaluation_plan:
+            prepare_cache_order(
+                combined_dataset_reference, selection.full_plan, "combined_files", attack_types_list, config, _runtime
+            )
+            model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
+            if model_recovery_enabled:
+                if rerun_cached_experiments:
+                    # Recover source runs from the original seeds, before destination-run derivation.
+                    recovery_config = {
+                        **recovery_config,
+                        "stacking": {
+                            **recovery_config["stacking"],
+                            "_cache_plan_positions": config["stacking"]["_cache_plan_positions"],
+                        },
+                    }
+                recovery_runs = (  # Restrict recovery to caches used by this loaded combined population.
+                    _runtime.discover_cache_artifact_run_numbers(combined_dataset_reference, config=recovery_config)
+                    if rerun_cached_experiments
+                    else [_runtime.get_current_experiment_run(config)]
+                )
+                _runtime.recover_loaded_cache_model_metrics(  # Reuse normal data after binding the plan.
+                    combined_dataset_reference,
+                    _data_session.load_original() if _data_session is not None else combined_files_df_holder[0],
+                    original_files_list,
+                    attack_types_list,
+                    recovery_config,
+                    recovery_runs,
+                )
+            if rerun_cached_experiments and model_recovery_enabled:
+                source_rerun_cache, ordering_rerun_cache, destination_rerun_cache = refresh_rerun_caches(
+                    combined_dataset_reference, config, destination_run, _runtime
+                )
         only_rules, only_summary = selection.only_rules, selection.only_summary
         feature_mode_names = list(
             dict.fromkeys(item[0] for item in evaluation_plan)

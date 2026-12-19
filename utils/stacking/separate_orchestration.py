@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from utils.stacking.augmentation_recovery import restore_cached_ratio_group
+from utils.stacking.cache_storage import prepare_cache_order
 from utils.stacking.dashboard_plan import publish_runtime_plan
 from utils.stacking.pending_metric_order import preserve_model_order
 from contextlib import ExitStack
@@ -17,6 +18,7 @@ from utils.stacking.grid_planning import (
     HyperparameterRuns,
     compare_augmented_grid_results,
     load_cached_rerun_grid,
+    refresh_rerun_caches,
     log_skipped_grid_combinations,
     report_cache_aware_grid,
     select_configured_grid,
@@ -253,30 +255,6 @@ def _run_separate_dataset(
             df_original, feature_names = _planning.owner.load_original(), _planning.feature_names
         if df_original is None:  # Skip files that cannot be loaded
             return  # Move to the next file
-        model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
-        if model_recovery_enabled:  # Run historical model recovery only when explicitly enabled.
-            recovery_runs = (  # Restrict recovery to caches used by this loaded separate-file population.
-                _runtime.discover_cache_artifact_run_numbers(file, config=config)
-                if rerun_cached_experiments
-                else [_runtime.get_current_experiment_run(config)]
-            )
-            _runtime.recover_loaded_cache_model_metrics(  # Reuse normal data before grid evaluation.
-                file, df_original, [file], None, config, recovery_runs
-            )
-        if rerun_cached_experiments and model_recovery_enabled:  # Refresh views after enabled maintenance.
-            source_rerun_cache, source_runs = _runtime.load_cached_rerun_source_cache(
-                file, config=config
-            )  # Synchronize the source union without another dataset load.
-            if destination_run > 2:  # Refresh prior-run ordering metadata when that generation is active.
-                ordering_config = _runtime.build_experiment_run_config(
-                    config, destination_run - 1
-                )  # Resolve the established ordering run.
-                ordering_rerun_cache = (
-                    _runtime.load_cache_results(file, config=ordering_config, notify_discovery=False) or None
-                )  # Synchronize ordering rows after recovery.
-            destination_rerun_cache = _runtime.load_cache_results(
-                file, config=config, notify_discovery=False
-            )  # Synchronize destination membership rows after recovery.
         ga_sel, rfe_sel, extra_trees_sel = _runtime.sanitize_and_verify_feature_selections(
             ga_sel, rfe_sel, extra_trees_sel, feature_names, config=config
         )  # Normalize artifacts before grid counting so the denominator matches assembled feature modes
@@ -314,6 +292,22 @@ def _run_separate_dataset(
         )
         historical_modes = feature_mode_names
         evaluation_plan, skip_summary = selection.plan, selection.skip_summary
+        if evaluation_plan:
+            prepare_cache_order(file, selection.full_plan, "separate_files", None, config, _runtime)
+            model_recovery_enabled = config.get("stacking", {}).get("model_recovery", False)  # Read recovery state.
+            if model_recovery_enabled:  # Run historical model recovery only when explicitly enabled.
+                recovery_runs = (  # Restrict recovery to caches used by this loaded separate-file population.
+                    _runtime.discover_cache_artifact_run_numbers(file, config=config)
+                    if rerun_cached_experiments
+                    else [_runtime.get_current_experiment_run(config)]
+                )
+                _runtime.recover_loaded_cache_model_metrics(  # Reuse normal data before grid evaluation.
+                    file, df_original, [file], None, config, recovery_runs
+                )
+            if rerun_cached_experiments and model_recovery_enabled:
+                source_rerun_cache, ordering_rerun_cache, destination_rerun_cache = refresh_rerun_caches(
+                    file, config, destination_run, _runtime
+                )
         only_rules, only_summary = selection.only_rules, selection.only_summary
         feature_mode_names = list(
             dict.fromkeys(item[0] for item in evaluation_plan)

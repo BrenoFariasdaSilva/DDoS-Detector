@@ -13,6 +13,7 @@ class ConfiguredGrid:
     """Eligible combinations and the rules and counts used for reporting."""
 
     plan: GridPlan
+    full_plan: GridPlan
     only_rules: tuple
     only_summary: dict
     skip_rules: tuple
@@ -57,6 +58,17 @@ def load_cached_rerun_grid(
     )
 
 
+def refresh_rerun_caches(reference, config, destination_run, runtime):
+    """Refresh rerun membership and ordering after model recovery has committed rows."""
+    source, _ = runtime.load_cached_rerun_source_cache(reference, config=config)
+    ordering = None
+    if destination_run > 2:
+        prior = runtime.build_experiment_run_config(config, destination_run - 1)
+        ordering = runtime.load_cache_results(reference, config=prior, notify_discovery=False) or None
+    destination = runtime.load_cache_results(reference, config=config, notify_discovery=False)
+    return source, ordering, destination
+
+
 def select_configured_grid(
     hp_runs: HyperparameterRuns,
     augmentation_ratios: list[float],
@@ -73,8 +85,8 @@ def select_configured_grid(
     warn: Callable[[str], None],
 ) -> ConfiguredGrid:
     """Apply allowlist then skip rules before consulting any cached results."""
-    canonical = build_plan(hp_runs, [None] + list(augmentation_ratios), feature_modes, stacking_enabled)
-    canonical = retain_ensemble(canonical, config.get("stacking", {}).get("stacking_only", False))
+    full_plan = build_plan(hp_runs, [None] + list(augmentation_ratios), feature_modes, stacking_enabled)
+    canonical = retain_ensemble(full_plan, config.get("stacking", {}).get("stacking_only", False))
     only_rules = tuple(config.get("stacking", {}).get("compiled_only_combinations", ()))
     only_source = config.get("stacking", {}).get("only_combinations_source", "Default")
     canonical, only_summary = apply_only(canonical, only_rules, only_source)
@@ -86,7 +98,7 @@ def select_configured_grid(
     skip_rules = tuple(config.get("stacking", {}).get("compiled_skip_combinations", ()))
     skip_source = config.get("stacking", {}).get("skip_combinations_source", "Default")
     eligible, skip_summary = apply_skip(canonical, skip_rules, skip_source, get_run(config))
-    return ConfiguredGrid(eligible, only_rules, only_summary, skip_rules, skip_summary)
+    return ConfiguredGrid(eligible, full_plan, only_rules, only_summary, skip_rules, skip_summary)
 
 
 def log_skipped_grid_combinations(

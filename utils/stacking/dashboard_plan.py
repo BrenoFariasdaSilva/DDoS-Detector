@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from utils.dashboard_metadata import publish_metadata
+from utils.stacking.planning import plan_identity
 from utils.stacking.run_metrics import parse_logical_run_filename, statistics_root
 
 
@@ -11,19 +12,15 @@ def plan_records(eligible, skipped, family, run, mode, attacks, identity_builder
     """Use the production cache key builder for both eligible and skipped combinations."""
     records = []
     for combinations, skip in ((eligible, False), (skipped, True)):
-        for feature, optimized, ratio, classifier in combinations:
-            experiment = "original_only" if ratio is None else "original_training_augmented_training"
-            source = "Original" if ratio is None else f"TrainingAugmented@{int(float(ratio) * 100)}%"
-            if mode == "combined_files":
-                source += " Combined Files" if ratio is None else "_CombinedFiles"
-            identity = identity_builder(mode, source, experiment, ratio, attacks, feature, classifier, optimized)
+        for combination in combinations:
+            identity = plan_identity(combination, mode, attacks, identity_builder)
             record = {
                 "cache_family": family,
                 "cache_identity": list(identity),
                 "experiment_run": run,
                 "skip": skip,
             }
-            if not skip and (feature, optimized, ratio, classifier) in resource_pending:
+            if not skip and combination in resource_pending:
                 record["resource_pending"] = True
             records.append(record)
     return records

@@ -1343,6 +1343,12 @@ resume and `--cache-recovery-only` use the same reader and matcher. Recovery-onl
 files untouched. Missing runs start empty, and a header outside the fixed format is reported as
 an error. Results excluded by the current experiment selection remain stored.
 
+Normal resume and each completed write place results in canonical plan order, including
+skipped combinations. Rows outside the plan follow in stable identity order. Recovery and
+completion order do not affect placement. Scheduling with `--sort-pending-by-elapsed-time`
+remains independent. Existing caches are reordered under the run lock without retraining,
+new arguments or manual migration.
+
 ### Completed model retention
 
 By default, completed classifier binaries are omitted only after their cache row and per-run confusion-matrix evidence are durable, all metrics validate, and no configured consumer requires the fitted artifact. The fitted instance is still used for prediction and metrics. PCA and AutoML artifacts are unaffected. Use `--keep-trained-models` (or `stacking.keep_trained_models: true`) to retain completed classifiers; `--discard-completed-models` restores the default. Historical model recovery, skip-train reuse, baseline explainability, explicit artifact requirements, unknown modes, and incomplete evidence retain the model.
