@@ -27,6 +27,7 @@ from threadpoolctl import threadpool_limits
 from utils.oom_restart import capture_oom_baseline, capture_unreaped_oom
 from utils.oom_supervisor import is_memory_exhaustion
 from utils.stacking.memory_telemetry import creation_time, owned_snapshot
+from utils.stacking.run_artifacts import requires_exclusive_fit
 from utils.stacking.process_titles import base_title, process_title, thread_target
 from utils.stacking.cli_config import validate_training_progress_interval_minutes
 from utils.stacking.run_context import (
@@ -321,6 +322,7 @@ class _Lane:
     oom: bool = False
     delivery: Delivery | None = None
     prediction: str | None = None
+    granted_key: tuple | None = None
 
 
 @contextmanager
@@ -476,6 +478,7 @@ def execute_runs(
     budget: RunBudget | None = None,
     output_dir: str | Path | None = None,
     refine: Callable[[RunTask, tuple, int, int, str], FitDemand] | None = None,
+    alternatives: Callable[[RunTask], Iterable[tuple[tuple, RunTask, RunTask]]] | None = None,
     on_drained: Callable[[RunTask], RunTask | None] | None = None,
     on_refusal: Callable[[RunTask, tuple | None, dict], RunTask | None] | None = None,
 ) -> None:
@@ -493,6 +496,7 @@ def execute_runs(
     attempts: dict[int, int] = {}
     roles: dict[int, str] = {}
     active: dict[int, _Lane] = {}
+    parked: dict[int, RunTask] = {}
     progress = _Progress(config)
     revision = 0
     started: set[int] = set()
@@ -559,6 +563,8 @@ def execute_runs(
         elif state in ('completed', 'runnable_finished', 'deferred', 'failed', 'cancelled'):
             started.discard(run_id)
         details.update(attempt=attempts.get(run_id, 1), role=roles.get(run_id, 'Coordinator'))
+        if state == 'completed' and run_id in parked:
+            state = 'slice_completed'
         emit(execution_id, run_id, state, on_event=on_event, **details)
 
     for task in pending:
@@ -568,7 +574,8 @@ def execute_runs(
     overhead = (budget.interpreter_bytes if budget else _interpreter_bytes()) if requested > 1 else 0
     coordinator_created = creation_time(os.getpid())
     retry: dict[int, RunTask] = {}
-    denied_memory: dict[int, RunTask] = {}
+    denied_memory: dict[int, tuple[tuple, RunTask]] = {}
+    restarted: set[int] = set()
 
     def admission(
         task: RunTask,
@@ -702,9 +709,10 @@ def execute_runs(
         current, result = phase(lane.task, request, lane.process.pid, initial=lane.baseline, accelerator_free=available)
         if result['allowed']:
             lane.current = current
+            lane.granted_key = request[0]
             return True
-        if result['reason'] == 'memory capacity' and attempts[current.run_id] == 1:
-            denied_memory[current.run_id] = current
+        if result['reason'] == 'memory capacity' and current.run_id not in restarted and current.run_id not in parked:
+            denied_memory[current.run_id] = request[0], current
         # Keep the previous allocation until the worker has unwound and exited.
         return False
 
@@ -870,6 +878,46 @@ def execute_runs(
             augmentation_ratio=lane.current.details.get('augmentation_ratio'),
         )
 
+    # A short assignment is never the owner of the pending queue. Reconcile
+    # the original after its worker exits, even if a later grant was denied.
+    bypassed: set[int] = set()
+    choices: dict[int, tuple[RunTask, list[tuple[tuple, RunTask, RunTask]]]] = {}
+
+    def backfill(task: RunTask, blocked: RunTask, result: dict) -> RunTask | None:
+        """Inspect a bounded list once per queue revision. Never grant from a forecast."""
+        run = task.run_id
+        if alternatives is None or run in bypassed or result['reason'] != 'memory capacity':
+            return None
+        if any(
+            lane.granted_key and len(lane.granted_key) == 4 and requires_exclusive_fit(lane.granted_key[3], config)
+            for lane in active.values()
+        ):
+            return None
+        if run not in choices or choices[run][0] is not task:
+            choices[run] = task, list(alternatives(task))
+        # Peers, including shared pages, remain charged. This bound only
+        # rejects impossible proposals. Both phases still need fresh checks.
+        remaining = result['available_memory_bytes'] - result['unconsumed_private_bytes'] + blocked.private_bytes
+        for key, proposal, fit in choices[run][1]:
+            if proposal.run_id != run or fit.run_id != run or key not in proposal.phases:
+                raise ValueError('invalid backfill identity')
+            # An identical combination can share an advisory lock across runs.
+            if any(lane.granted_key == key for lane in active.values()):
+                continue
+            if run in denied_memory and denied_memory[run][0] == key:
+                continue
+            if max(proposal.private_bytes + proposal.resident_bytes, fit.private_bytes) > remaining:
+                continue
+            if not admission(proposal)['allowed'] or not admission(fit)['allowed']:
+                continue
+            _check_payload(proposal.payload)
+            parked[run] = task
+            bypassed.add(run)
+            del choices[run]
+            notify(run, 'backfill', phase_key=key, reason=result['reason'])
+            return proposal
+        return None
+
     def parallel(first: RunTask) -> None:
         baseline = capture_oom_baseline()
         with _cancellation() as check:
@@ -880,7 +928,11 @@ def execute_runs(
                     while selected is not None:
                         result = admission(selected)
                         if not result['allowed']:
-                            pending.appendleft(selected)
+                            original = parked.pop(selected.run_id, selected)
+                            if selected.run_id in denied_memory:
+                                retry[selected.run_id] = original
+                            else:
+                                pending.appendleft(original)
                             notify(selected.run_id, 'waiting', reason=result['reason'], resources=result)
                             if not active:
                                 retry[selected.run_id] = pending.popleft()
@@ -900,6 +952,12 @@ def execute_runs(
                         readers = [lane.reader for lane in active.values() if not lane.reader.closed]
                         wait([*readers, *(lane.process.sentinel for lane in active.values())], timeout=0.25)
                         _reap(active, baseline, notify, grant, retry)
+                        for run in sorted(parked.keys() - active.keys(), reverse=True):
+                            if run in denied_memory:
+                                retry[run] = parked.pop(run)
+                            else:
+                                retry.pop(run, None)
+                                pending.appendleft(parked.pop(run))
                         for lane in active.values():
                             if lane.prediction is not None:
                                 elapsed = progress.update(
@@ -921,24 +979,51 @@ def execute_runs(
         # both the denied peak and startup now fit. Every phase still needs a grant.
         while retry:
             run = min(retry)
-            denied = denied_memory.get(run)
-            if denied is None:
+            if run not in denied_memory:
                 return None
-            for candidate in (denied, retry[run]):
+            key, denied = denied_memory[run]
+            task = retry[run]
+            if alternatives is not None:
+                updated = refreshed(task)
+                if updated is None:
+                    del retry[run], denied_memory[run]
+                    continue
+                task = retry[run] = updated
+            checks = (denied, task) if key in task.phases else (task,)
+            for candidate in checks:
                 result = admission(candidate)
                 if not result['allowed']:
+                    if proposal := backfill(task, candidate, result):
+                        del retry[run]
+                        return proposal
                     notify(run, 'waiting', reason=result['reason'], resources=result)
                     return None
             del denied_memory[run]
+            restarted.add(run)
             if selected := refreshed(retry.pop(run)):
                 return selected
         while pending:
-            result = admission(pending[0])
-            if not result['allowed']:
-                notify(pending[0].run_id, 'waiting', reason=result['reason'], resources=result)
-                break
-            if selected := refreshed(pending.popleft()):
-                return selected
+            task = pending[0]
+            result = admission(task)
+            if result['allowed']:
+                if selected := refreshed(pending.popleft()):
+                    return selected
+                continue
+            if alternatives is not None and result['reason'] == 'memory capacity':
+                updated = refreshed(task)
+                if updated is None:
+                    pending.popleft()
+                    continue
+                if updated is not task:
+                    task = pending[0] = updated
+                    result = admission(task)
+                    if result['allowed']:
+                        return pending.popleft()
+                if proposal := backfill(task, task, result):
+                    pending.popleft()
+                    return proposal
+            notify(task.run_id, 'waiting', reason=result['reason'], resources=result)
+            break
         return None
 
     try:

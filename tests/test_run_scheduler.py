@@ -95,6 +95,15 @@ def _deferred_prediction(task: RunTask) -> None:
         report_commit('second')
 
 
+def _backfill_fit(task: RunTask) -> None:
+    """Use the same pending identity after its lighter sibling completes."""
+    if len(task.payload) == 4:
+        request_phase(task.payload[3], train_rows=10, test_rows=2, dtype='float64')
+        report_commit('alternative')
+    else:
+        _deferred_prediction(task)
+
+
 def _infeasible(task: RunTask) -> None:
     request_phase(_HEAVY)
     report_commit('unsafe')
@@ -422,6 +431,37 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.runs('deferred'), [2])
         self.assertEqual(self.runs('reserved'), [1, 2, 2])
         self.assertEqual(self.runs('committed'), [2, 1])
+
+    @unittest.skipUnless(sys.platform in ('linux', 'darwin'), 'requires POSIX run workers')
+    def test_backfill_after_fit_refusal_preserves_original(self):
+        """A denied fit exits before a different identity starts. The original remains first on resume."""
+        context = mp.get_context('spawn')
+        payload = (context.Event(), context.Event(), context.Event())
+        other = (*_GROUP, 'KNN')
+        phases = {_LIGHT: _demand(70), _HEAVY: _demand(60), other: _demand(25)}
+        tasks = [RunTask(i, payload, 20, phases=phases) for i in (1, 2)]
+
+        def alternatives(task):
+            self.assertEqual(task.run_id, 2)
+            # Refuse the same combination lock, a shared preparation bottleneck and an unaffordable fit.
+            for key, prepare, fit in ((_LIGHT, 20, 20), (other, 31, 20), (other, 20, 31), (other, 20, 25)):
+                proposal = replace(task, payload=(*payload, key), private_bytes=prepare)
+                yield key, proposal, replace(proposal, private_bytes=fit)
+
+        def observe(event):
+            self.events.append(event)
+            if event['state'] == 'deferred':
+                payload[1].set()
+            if event.get('identity') == 'alternative':
+                payload[2].set()
+
+        self.schedule(tasks, _backfill_fit, on_event=observe, alternatives=alternatives)
+        self.assertEqual(self.runs('backfill'), [2])
+        self.assertEqual(self.runs('phase_denied'), [2])
+        self.assertEqual(self.runs('slice_completed'), [2])
+        self.assertEqual(
+            [e['identity'] for e in self.events if e['state'] == 'committed'], ['alternative', 'first', 'second']
+        )
 
     def test_pressure_rechecked_before_grant_and_never_swallowed(self) -> None:
         phases = {_GROUP: _demand(10), _LIGHT: _demand(25, 8)}
