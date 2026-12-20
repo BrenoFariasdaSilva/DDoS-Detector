@@ -65,7 +65,7 @@ class BundleTests(unittest.TestCase):
             metadata = json.loads((folder / "manifest.json").read_text())
             prepared = datetime.fromisoformat(metadata["prepared_utc"])
             self.assertEqual(prepared.tzinfo, timezone.utc)
-            self.assertEqual(folder.name, f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{index['sha256'][:16]}")
+            self.assertEqual(folder.name, f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-full-{index['sha256'][:16]}")
         self.assertEqual((first / bundle.ARCHIVE).read_bytes(), (second / bundle.ARCHIVE).read_bytes())
         dest = self.base / "restore"
         bundle.restore(first, dest)
@@ -164,6 +164,7 @@ class BundleTests(unittest.TestCase):
             folder = self.pack(content=content, companion=True)
             index = json.loads((folder / "manifest.json").read_text())
             self.assertEqual(index["mode"], content)
+            self.assertTrue(folder.name.endswith(f"Z-{content}-{index['sha256'][:16]}"))
             expected = {str(p.relative_to(self.root)) for p in runs}
             if content == "full":
                 expected.update(f"{self.name}/{name}" for name in full_only)

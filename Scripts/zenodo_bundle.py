@@ -520,7 +520,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT, content="
             raise ValueError("Zenodo record file limits exceeded")
         log("Verifying archive and file checksums...")
         restore(folder, None)
-        final = output / f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{checksum[:16]}"
+        final = output / f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{content}-{checksum[:16]}"
         if os.path.lexists(final):
             raise FileExistsError(f"Snapshot already exists: {final}")
         folder.rename(final)

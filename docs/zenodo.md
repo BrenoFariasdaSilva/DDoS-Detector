@@ -36,8 +36,8 @@ and review opaque files and the manifest before sharing. An archive that
 passes integrity checks still needs publication review.
 
 Each invocation prepares one private local snapshot in the Git-ignored repository directory
-`Bundle/<UTC date and time>-<first 16 archive SHA-256 digits>/`.
-For example, `Bundle/2026-12-20T174035.123456Z-b8374a73153e668e/` sorts by
+`Bundle/<UTC date and time>-<mode>-<first 16 archive SHA-256 digits>/`.
+For example, `Bundle/2026-12-20T174035.123456Z-results-only-b8374a73153e668e/` sorts by
 the manifest's `prepared_utc` time, including microseconds. Repeated builds
 keep the same hash for identical archive bytes. Existing folders keep their
 names and remain restorable. An exact name collision stops the build.
