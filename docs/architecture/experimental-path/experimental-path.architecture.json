@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "6e34024fe82cc6301707166d0eb3ff40da054bd6"
+      "revision": "7d4f8998c5d6929b4ea148973884dba4c0985bc6"
     }
   },
   "layout": {
@@ -313,18 +313,18 @@
       "sources": [
         {
           "path": "utils/stacking/run_budget.py",
-          "line": 330,
-          "end_line": 370
+          "line": 334,
+          "end_line": 374
         },
         {
           "path": "utils/stacking/run_scheduler.py",
-          "line": 886,
-          "end_line": 919
+          "line": 900,
+          "end_line": 958
         },
         {
           "path": "utils/stacking/run_scheduler.py",
-          "line": 945,
-          "end_line": 960
+          "line": 984,
+          "end_line": 999
         }
       ]
     },
@@ -384,6 +384,30 @@
           "path": "main.py",
           "line": 2421,
           "end_line": 2459
+        }
+      ]
+    },
+    {
+      "id": "bundle",
+      "type": "backend",
+      "label": "Local result bundles",
+      "sublabel": "TAR + Zstandard \u00b7 SHA-256",
+      "detail": "Independent Make targets select one dataset or all discovered datasets. Changed inputs or broken report dependencies abort preparation. Restore checks ordered parts, archive and member hashes before exposing a fresh tree.",
+      "sources": [
+        {
+          "path": "Makefile",
+          "line": 395,
+          "end_line": 398
+        },
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 318,
+          "end_line": 347
+        },
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 392,
+          "end_line": 430
         }
       ]
     }
@@ -646,8 +670,8 @@
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 670,
-          "end_line": 695
+          "line": 666,
+          "end_line": 691
         }
       ],
       "detail": "After a worker exits, reconcile changed results against the run\u2019s pending identities. Keep the original order for remaining work and reject lost commit evidence."
@@ -724,18 +748,18 @@
       "citations": [
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 74,
-          "end_line": 88
+          "line": 75,
+          "end_line": 89
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 611,
-          "end_line": 640
+          "line": 607,
+          "end_line": 636
         },
         {
           "path": "utils/stacking/run_dispatch.py",
-          "line": 778,
-          "end_line": 794
+          "line": 774,
+          "end_line": 790
         }
       ],
       "detail": "For elapsed-time scheduling with reusable combined splits, check the head and up to eight later slots. Only independent CPU fits qualify. Stop at PCA, LSTM or an ensemble group. Each phase still requires admission."
@@ -790,6 +814,51 @@
           "end_line": 2461
         }
       ]
+    },
+    {
+      "to": "bundle",
+      "label": "Package stable results",
+      "citations": [
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 247,
+          "end_line": 258
+        },
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 174,
+          "end_line": 201
+        },
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 274,
+          "end_line": 302
+        }
+      ],
+      "from": "reports"
+    },
+    {
+      "to": "dashboard",
+      "label": "Optional verified copies",
+      "detail": "DASHBOARD=1 also copies eligible reader inputs. The viewer must be pointed at the companion directory separately.",
+      "citations": [
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 287,
+          "end_line": 301
+        },
+        {
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 418,
+          "end_line": 430
+        },
+        {
+          "path": "Makefile",
+          "line": 303,
+          "end_line": 311
+        }
+      ],
+      "from": "bundle"
     }
   ],
   "cards": [

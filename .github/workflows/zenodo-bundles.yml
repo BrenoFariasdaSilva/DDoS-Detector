@@ -1,0 +1,17 @@
+name: Zenodo bundles
+on:
+  pull_request:
+    paths: ['Makefile', 'Scripts/zenodo_bundle.py', 'tests/test_zenodo_bundle.py', 'Dashboards/catalog.py', '.github/workflows/zenodo-bundles.yml']
+permissions:
+  contents: read
+jobs:
+  roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y lsof zstd
+      - run: zstd --version && python -W error -m unittest discover -s tests -p test_zenodo_bundle.py
