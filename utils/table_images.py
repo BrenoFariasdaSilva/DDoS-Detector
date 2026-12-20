@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -82,6 +83,16 @@ def _ensure_package() -> None:
 
 
 def _install_chromium() -> None:
+    if sys.platform.startswith("linux"):
+        from importlib.metadata import version
+
+        try:
+            release = platform.freedesktop_os_release()
+        except OSError:
+            release = {}
+        # Playwright 1.58 has no Chromium download for Ubuntu 26.04.
+        if release.get("ID") == "ubuntu" and release.get("VERSION_ID") == "26.04" and version("playwright") == "1.58.0":
+            raise RuntimeError("No managed build for Ubuntu 26.04 with Playwright 1.58.0")
     _log(f"Installing Chromium into {browser_directory()}")
     _run([sys.executable, "-m", "playwright", "install", "chromium"], 600)
 
@@ -155,6 +166,8 @@ def _browser_subprocess(html: Path, output: Path, timeout_ms: int, backend: str)
 
 def _probe(backend: str) -> None:
     """Check actual Chromium launch and PNG screenshot, not merely importability."""
+    if backend == "managed" and not any(browser_directory().glob("chromium*")):
+        raise RuntimeError("Chromium has not been installed in this environment")
     with tempfile.TemporaryDirectory(prefix="ddos-table-probe-") as directory:
         html = Path(directory) / "table.html"
         png = Path(directory) / "table.png"

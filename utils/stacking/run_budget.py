@@ -125,6 +125,7 @@ def probe(config: dict, scratch_dir: str | Path, output_dir: str | Path | None =
         'sampled_at': datetime.now(timezone.utc).isoformat(timespec='milliseconds'),
         'sampled_monotonic': time.monotonic(),
         'pressure_scope': 'host_and_visible_cgroups',
+        'memory_limiter': 'host',
         'host_used_bytes': memory.total - memory.available,
         'host_headroom_bytes': max(0, available),
         'host_available_bytes': memory.available,
@@ -143,7 +144,10 @@ def probe(config: dict, scratch_dir: str | Path, output_dir: str | Path | None =
             if limit is not None and limit != 'max':
                 if current is None or not current.isdecimal() or not limit.isdecimal():
                     raise AdmissionError(f'Cannot verify usage for finite cgroup {name}')
-                available = min(available, int(int(limit) * fraction) - int(current))
+                headroom = int(int(limit) * fraction) - int(current)
+                if headroom < available:
+                    available = headroom
+                    evidence["memory_limiter"] = f"cgroup[{len(groups)}].{name}"
         if fields["cpu.max"] is not None:
             values = fields["cpu.max"].split()
             if len(values) != 2 or not values[1].isdecimal() or not int(values[1]):

@@ -1,6 +1,8 @@
 """Regression coverage for shared browser provisioning and atomic PNG output."""
 
 import ast
+from contextlib import redirect_stdout
+from io import StringIO
 import os
 from pathlib import Path
 import shutil
@@ -93,11 +95,20 @@ class TableImagesTests(unittest.TestCase):
         with (
             patch.object(images, 'browser_directory', return_value=self.directory),
             patch.object(images, '_prepare_browser', side_effect=RuntimeError('no privileges')) as setup,
+            redirect_stdout(StringIO()) as output,
         ):
             self.assertEqual(images.ensure_table_images(), 'native')
             self.assertEqual(images.ensure_table_images(), 'native')
             setup.assert_called_once()
             self.assertEqual(images.render_table_image(self.styled, self.output), 'native')
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                '[TABLE IMAGES] Browser setup unavailable: no privileges',
+                '[TABLE IMAGES] WARNING: using verified browser-free PNG rendering; CSS styling may differ',
+                f'[TABLE IMAGES] Saved {self.output} (native)',
+            ],
+        )
         with Image.open(self.output) as img:
             self.assertEqual(img.format, 'PNG')
             self.assertGreater(img.width, 100)
@@ -107,8 +118,19 @@ class TableImagesTests(unittest.TestCase):
         with (
             patch.object(images, 'ensure_table_images', return_value='managed'),
             patch.object(images, '_browser_subprocess', side_effect=RuntimeError('browser removed')),
+            redirect_stdout(StringIO()) as output,
         ):
             self.assertEqual(images.render_table_image(self.styled, self.output), 'native')
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                (
+                    '[TABLE IMAGES] WARNING: Chromium export failed for result.png; using browser-free renderer:'
+                    ' browser removed'
+                ),
+                f'[TABLE IMAGES] Saved {self.output} (native)',
+            ],
+        )
         images._verify_png(self.output)
         self.assertEqual(list(self.output.parent.iterdir()), [self.output])
 
@@ -148,7 +170,10 @@ class TableImagesTests(unittest.TestCase):
             ensure.assert_not_called()
 
     def test_cli_install_commands_use_active_interpreter(self):
-        with patch.object(images, '_run') as run:
+        with (
+            patch.object(images, '_run') as run,
+            patch.object(images.platform, 'freedesktop_os_release', return_value={}),
+        ):
             images._install_chromium()
             self.assertEqual(run.call_args.args[0], [sys.executable, '-m', 'playwright', 'install', 'chromium'])
         with (
@@ -159,6 +184,23 @@ class TableImagesTests(unittest.TestCase):
             images._ensure_package()
             self.assertEqual(run.call_args.args[0][:5], [sys.executable, '-m', 'pip', 'install', '--no-user'])
             self.assertIn(images._package_requirement(), run.call_args.args[0])
+
+    def test_unsupported_download_uses_verified_system_browser(self):
+        release = {'ID': 'ubuntu', 'VERSION_ID': '26.04'}
+        with (
+            patch.object(images, 'browser_directory', return_value=self.directory),
+            patch.object(images, '_ensure_package'),
+            patch.object(sys, 'platform', 'linux'),
+            patch.object(images.platform, 'freedesktop_os_release', return_value=release),
+            patch('importlib.metadata.version', return_value='1.58.0'),
+            patch.object(images, '_run') as command,
+            patch.object(images, '_system_backends', return_value=iter(['channel:chrome'])),
+            patch.object(images, '_browser_subprocess') as render,
+        ):
+            self.assertEqual(images._prepare_browser(), 'channel:chrome')
+            command.assert_not_called()
+            render.assert_called_once()
+            self.assertEqual(render.call_args.args[-1], 'channel:chrome')
 
     def test_dependency_setup_wired_to_every_exporter(self):
         for name in EXPORTERS:

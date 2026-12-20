@@ -191,7 +191,7 @@ def test_detached_launcher_returns_while_fixture_is_running(tmp_path: Path) -> N
     finally:
         release.touch()
     deadline = time.monotonic() + 3
-    while "complete" not in log_file.read_text(encoding="utf-8") and time.monotonic() < deadline:
+    while "complete\n" not in log_file.read_text(encoding="utf-8") and time.monotonic() < deadline:
         time.sleep(0.01)
     assert log_file.read_text(encoding="utf-8") == "previous\nready\ncomplete\n"
 

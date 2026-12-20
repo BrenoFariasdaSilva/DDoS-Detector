@@ -87,6 +87,7 @@ def test_host_affinity_and_all_cgroup_ancestors(monkeypatch, tmp_path):
     (child / 'cpu.max').write_text('max 100000')
     result = probe({}, tmp_path)
     assert result.memory_bytes == 200
+    assert result.evidence["memory_limiter"] == "cgroup[1].memory.high"
     assert result.cpus == 2
     assert result.evidence['affinity_cpus'] == 6
     assert result.evidence['cgroups'][1]['memory.peak'] == '450'

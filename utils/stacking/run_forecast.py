@@ -11,7 +11,7 @@ import psutil
 from utils.stacking import phase_forecast as phases
 from utils.stacking.run_budget import AdmissionError, Reservation, RunTask, cpu_claim, decide, probe
 from utils.stacking.run_demand import POLICY, estimate_fit
-from utils.stacking.run_resources import bind_resources, ensemble_group, storage_paths
+from utils.stacking.run_resources import bind_resources, ensemble_group, sequence_groups, storage_paths
 from utils.stacking.run_scheduler import _interpreter_bytes, _lane_cpus
 from utils.stacking.run_selection import selected_run_ids
 
@@ -71,10 +71,12 @@ def forecast(summary, records, tasks, maps, names, count, attacks, config, runti
     bind_resources(pending, maps, runtime.serialize_effective_estimator_parameters)
     settings = config["stacking"].get("memory_management", {})
     spill = settings.get("spill_full_feature_arrays_after_full_eval", True)
-    include_metadata = any(t["classifier_name"] in ("LSTM", "StackingClassifier") for t in pending)
     plan = [
         (t["feature_set"], t["hyperparameters_enabled"], t["augmentation_ratio"], t["classifier_name"]) for t in tasks
     ]
+    groups = sequence_groups(
+        (t["feature_set"], t["hyperparameters_enabled"], t["augmentation_ratio"], t["classifier_name"]) for t in pending
+    )
     for task, experiment in zip(pending, joined, strict=True):
         if task["classifier_name"] == "StackingClassifier" and "ensemble_parameters" not in task:
             ensemble_group(task, plan, maps, config, runtime)
@@ -86,7 +88,8 @@ def forecast(summary, records, tasks, maps, names, count, attacks, config, runti
             config=config,
             preliminary=True,
             disk_backed=spill,
-            include_metadata=include_metadata,
+            include_metadata=bool(groups),
+            sequence_group=(task["feature_set"], task["hyperparameters_enabled"], task["augmentation_ratio"]) in groups,
         )
         # Peak live demand, with source pages charged at preparation only.
         prepare = demand.preparation_bytes + demand.resident_bytes

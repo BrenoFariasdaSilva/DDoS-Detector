@@ -165,7 +165,7 @@ def run_feature_process_probe(
 
 def run_combination_lock_probe(
     task, process_payload, status_queue
-):  # Report only after acquiring one production combination reservation
+):  # Signal readiness before attempting the production reservation
     """
     Acquire and report one production combination reservation.
 
@@ -175,6 +175,7 @@ def run_combination_lock_probe(
     :return: None.
     """
 
+    status_queue.put("ready")  # Separate interpreter startup from the lock contention window.
     combination_lock = stacking.acquire_feature_process_combination_lock(
         task, process_payload
     )  # Wait for the exact production combination reservation
@@ -2463,18 +2464,24 @@ class FeatureSetProcessTests(unittest.TestCase):  # Group persistent feature-set
                 name="Stacking-Combination-Lock-Probe",
             )  # Start one independent contender for the same combination
             child.start()  # Begin the child lock acquisition attempt
-            try:  # Prove the child remains blocked until the coordinator releases the reservation
-                with self.assertRaises(queue.Empty):  # Require no premature acquisition evidence
-                    status_queue.get(timeout=0.3)  # Wait briefly while the parent still owns the reservation
-            finally:  # Release the parent reservation under every focused test outcome
-                parent_lock.close()  # Allow the blocked child to acquire the exact combination
-            evidence = status_queue.get(timeout=10.0)  # Receive child acquisition only after parent release
-            child.join(10.0)  # Reap the spawned contender deterministically
-            self.assertEqual(child.exitcode, 0)  # Require successful post-release child completion
-            self.assertNotEqual(evidence["pid"], os.getpid())  # Require a real independent OS process acquisition
-            child.close()  # Release the reaped process handle
-            status_queue.close()  # Stop accepting focused status records
-            status_queue.join_thread()  # Join the focused queue feeder deterministically
+            try:
+                self.assertEqual(status_queue.get(timeout=60.0), "ready")
+                with self.assertRaises(queue.Empty):
+                    status_queue.get(timeout=0.3)
+                parent_lock.close()
+                evidence = status_queue.get(timeout=10.0)
+                child.join(10.0)
+                self.assertEqual(child.exitcode, 0)
+                self.assertNotEqual(evidence["pid"], os.getpid())
+            finally:
+                if not parent_lock.closed:
+                    parent_lock.close()
+                if child.is_alive():
+                    child.terminate()
+                    child.join(10.0)
+                child.close()
+                status_queue.close()
+                status_queue.join_thread()
 
 
 if __name__ == "__main__":  # Support direct focused test execution
