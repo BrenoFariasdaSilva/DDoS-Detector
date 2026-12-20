@@ -110,6 +110,27 @@ def inventory(root, names):
     return entries
 
 
+def verify_inventory(before, after):
+    changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+    # Finder can rewrite its excluded metadata and update the parent directory during compression.
+    for name in sorted(changed):
+        if not name.endswith("/.DS_Store") or not all(
+            stat.S_ISREG(state[name][0]) for state in (before, after) if name in state
+        ):
+            continue
+        changed.remove(name)
+        parent = str(Path(name).parent)
+        if parent in changed and parent in before and parent in after:
+            old, new = before[parent], after[parent]
+            if stat.S_ISDIR(old[0]) and old[0] == new[0] and old[2:4] == new[2:4]:
+                changed.remove(parent)
+    if changed:
+        # Prefer the affected file over its parent directory's timestamp.
+        name = min(changed, key=lambda path: (stat.S_ISDIR((before.get(path) or after[path])[0]), path))
+        action = "added" if name not in before else "removed" if name not in after else "modified"
+        raise ValueError(f"Results changed during packaging ({action}): {name}")
+
+
 def exclusion(p, mode):
     dirs = {d.lower() for d in p.parts[1:-1]}
     name = p.name.lower()
@@ -345,8 +366,10 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
             shutil.copyfile(root / name, dest)
             if digest(dest) != included[name]["sha256"]:
                 raise ValueError(f"Dashboard copy changed: {name}")
-        if inventory(root, names) != state or discover(root, dataset, report=False) != names:
-            raise ValueError("Results changed during packaging")
+        current = discover(root, dataset, report=False)
+        if current != names:
+            raise ValueError(f"Dataset selection changed during packaging: {sorted(set(current) ^ set(names))}")
+        verify_inventory(state, inventory(root, names))
         prepared = datetime.now(timezone.utc)
         index = dict(
             selected=names,

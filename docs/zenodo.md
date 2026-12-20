@@ -67,7 +67,12 @@ deployment or record creation takes place.
 Use a quiet local filesystem with reliable inode and nanosecond change metadata.
 The packer checks visible writers with lsof before and after, compares sorted
 inventories (mode, device, inode, size, modification and change times), and
-verifies every archived byte against preflight SHA-256. This detects concurrent
+verifies every archived byte against preflight SHA-256. The manifest lists
+exclusions as observed at preflight. A regular Finder `.DS_Store` file can
+appear, change or disappear during packaging. Only its own changes and the
+associated parent directory size and timestamp changes are ignored. The
+parent mode, device, inode and all other entries are still checked.
+On a mismatch the error identifies a changed relative path. This detects concurrent
 changes within the observed scope. It cannot establish experiment completion
 or detect invisible writers reliably on remote filesystems. Wait for a quiet
 interval if it fails. It never stops or locks a producer. Temporary directories

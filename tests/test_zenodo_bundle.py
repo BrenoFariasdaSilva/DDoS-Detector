@@ -159,6 +159,70 @@ class BundleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.pack()
 
+    def test_finder_changes_during_compression(self):
+        finder = self.cache.parent / ".DS_Store"
+        original = bundle.split
+
+        def change(*args):
+            result = original(*args)
+            if not finder.exists():
+                finder.write_bytes(b"initial")
+            elif finder.read_bytes() == b"initial":
+                finder.write_bytes(b"updated")
+            else:
+                finder.unlink()
+            return result
+
+        with patch.object(bundle, "split", change):
+            for existed in (False, True, True):
+                folder = self.pack()
+                index = json.loads((folder / "manifest.json").read_text())
+                self.assertEqual(str(finder.relative_to(self.root)) in index["excluded"], existed)
+                self.assertEqual(list(index["included"]), [str(self.cache.relative_to(self.root))])
+        self.assertFalse(finder.exists())
+
+    def test_inventory_reports_result_changes_alongside_finder(self):
+        finder = self.cache.parent / ".DS_Store"
+        before = bundle.inventory(self.root, [self.name])
+        finder.touch()
+        result = self.cache.parent / "results.csv"
+        result.write_bytes(b"score\n1\n")
+        after = bundle.inventory(self.root, [self.name])
+        with self.assertRaisesRegex(ValueError, "added.*results.csv"):
+            bundle.verify_inventory(before, after)
+        with self.assertRaisesRegex(ValueError, "removed.*results.csv"):
+            bundle.verify_inventory(after, before)
+
+    def test_finder_exception_rejects_links_and_parent_replacement(self):
+        finder = self.cache.parent / ".DS_Store"
+        before = bundle.inventory(self.root, [self.name])
+        finder.symlink_to(self.cache)
+        with self.assertRaisesRegex(ValueError, "added.*DS_Store"):
+            bundle.verify_inventory(before, bundle.inventory(self.root, [self.name]))
+        finder.unlink()
+        finder.touch()
+        after = bundle.inventory(self.root, [self.name])
+        parent = str(self.cache.parent.relative_to(self.root))
+        mode, size, device, inode, mtime, ctime = after[parent]
+        after[parent] = (mode, size, device, inode + 1, mtime, ctime)
+        with self.assertRaisesRegex(ValueError, "modified.*Cache_Results"):
+            bundle.verify_inventory(before, after)
+
+    def test_selection_change_during_packaging(self):
+        original = bundle.split
+
+        def add_dataset(*args):
+            result = original(*args)
+            (self.root / "New dataset").mkdir()
+            return result
+
+        with (
+            patch.object(bundle, "split", add_dataset),
+            self.assertRaisesRegex(ValueError, "selection changed.*New dataset"),
+        ):
+            self.pack()
+        self.assertFalse(list(self.out.iterdir()))
+
     def test_failure_cleanup(self):
         with patch.object(bundle.shutil, "disk_usage") as usage:
             usage.return_value.free = 0
@@ -172,7 +236,7 @@ class BundleTests(unittest.TestCase):
             return result
 
         with patch.object(bundle, "split", change):
-            with self.assertRaisesRegex(ValueError, "changed"):
+            with self.assertRaisesRegex(ValueError, "modified.*Run_1.csv"):
                 self.pack()
         self.assertFalse(list(self.out.iterdir()))
         (self.dataset / "active.sqlite3-wal").touch()
