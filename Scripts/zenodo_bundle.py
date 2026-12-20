@@ -320,11 +320,11 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
         manifest = folder / "manifest.json"
         manifest.write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
         size = manifest.stat().st_size + sum(part["size"] for part in parts)
-        print(f"Record bytes {size}, additional allowance required {max(0,size-LIMIT)}, files {len(parts)+1}/100")
+        print(f"Record bytes {size}, additional allowance required {max(0, size - LIMIT)}, files {len(parts)+1}/100")
         if len(parts) >= 100 or manifest.stat().st_size > LIMIT:
             raise ValueError("Zenodo record file limits exceeded")
         restore(folder, None)
-        final = output / f"{checksum[:16]}-{folder.name.split('-',1)[1]}"
+        final = output / f"{checksum[:16]}-{folder.name.split('-', 1)[1]}"
         folder.rename(final)
         print("Verified", final)
         return final
