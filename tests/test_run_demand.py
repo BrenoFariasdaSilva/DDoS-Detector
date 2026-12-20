@@ -469,3 +469,69 @@ def test_wait_names_first_pending_classifier_in_group():
     assert work.details["classifier"] == "XGBoost"
     assert work.details["hyperparameters_enabled"]
     assert work.phases[keys[1]].details["classifier"] == "KNN"
+
+
+def test_mapped_pair_with_shared_original_labels():
+    """Sweep rounded incident headroom with illustrative overhead and staged dictionary sizes."""
+    from utils.stacking.run_budget import Reservation
+
+    overhead = round(0.1496 * GIB)
+    for shared in (False, True):
+        options = dict(
+            metadata_bytes=ORIGINAL * (48 if shared else 166) + (4096 if shared else 0),
+            column_gather=True,
+            mapped_splits=True,
+            candidate_metadata_bytes=LOADED * 14 + 2048,
+            config={"models": {"knn": {"n_neighbors": 11, "weights": "distance", "n_jobs": 1}}},
+        )
+        active = fixture("KNN", "Full Features", 0.5, **options)
+        peer = fixture("XGBoost", "GA Features", **options)
+        assert active.details["train_rows"] == 58_439_850
+        assert active.details["retained_input_bytes"] == 58_439_850 * 68 * 8
+        first = RunTask(
+            1,
+            None,
+            active.preparation_bytes,
+            resident_bytes=active.resident_bytes,
+            details={"original_resident_bytes": active.details["original_resident_bytes"]},
+        )
+        prediction = RunTask(1, None, active.fit_bytes - active.details["retained_input_bytes"])
+        second = RunTask(2, None, peer.preparation_bytes, resident_bytes=peer.resident_bytes)
+        for lane, expected, available in (
+            (first, 111.677, [108.790]),
+            (prediction, 115.122, [i / 1000 for i in range(105742, 105826)]),
+        ):
+
+            def check(limit):
+                return decide(
+                    second,
+                    budget=RunBudget(limit, 250 * GIB, 64),
+                    overhead=overhead,
+                    active=[Reservation(lane, overhead)],
+                )
+
+            required = check(0)["required_memory_bytes"]
+            if not shared:
+                assert round(required / GIB, 3) == expected
+            assert all(check(round(value * GIB))["allowed"] == shared for value in available)
+            assert [check(required + delta)["allowed"] for delta in (-1, 0, 1)] == [False, True, True]
+        assert peer.fit_bytes < peer.preparation_bytes + peer.resident_bytes
+
+
+@pytest.mark.parametrize("widths", [(68, 1), (1, 68)])
+def test_group_reports_largest_preparation_not_last_sibling(widths):
+    """Keep the head identity but report the limiting subset allocation."""
+    from types import SimpleNamespace
+    from utils.stacking.run_resources import Dimensions, Reservations
+
+    keys = [("GA Features", False, None, name) for name in ("XGBoost", "KNN")]
+    tasks = [
+        dict(classifier_name=key[3], feature_set=key[0], expected_n_features=width)
+        for key, width in zip(keys, widths, strict=True)
+    ]
+    grid = SimpleNamespace(selection=SimpleNamespace(plan=keys), tasks=tasks, features=range(68), config={})
+    planner = Reservations(grid, Dimensions(ORIGINAL, "float64", 13, 0, column_gather=True, mapped_splits=True), False)
+    work = planner.build(2, SimpleNamespace(pending=keys))
+    assert work.details["classifier"] == "XGBoost"
+    assert work.details["peak_phase"] == "subset"
+    assert work.details["phase_bytes"]["subset"] == work.private_bytes

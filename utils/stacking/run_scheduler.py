@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import math
 import multiprocessing as mp
 import os
@@ -557,7 +558,13 @@ def execute_runs(
                     key: value for key, value in resources.items() if key not in ('details', 'evidence', 'memory')
                 },
             )
-            details['resources']['details'] = {key: candidate.get(key) for key in fields}
+            components = ('metadata_bytes', 'full_matrix_bytes', 'selected_matrix_bytes', 'phase_bytes')
+            details['resources']['details'] = {key: candidate.get(key) for key in (*fields, *components)}
+            details['resources']['evidence'] = {
+                key: resources['evidence'].get(key)
+                for key in ('threshold_percent', 'host_headroom_bytes', 'memory_limiter', 'cgroups')
+            }
+            logging.getLogger(__name__).debug('Run %s admission %s', run_id, details['resources'])
         if state == 'active':
             started.add(run_id)
         elif state in ('completed', 'runnable_finished', 'deferred', 'failed', 'cancelled'):
@@ -643,6 +650,7 @@ def execute_runs(
             requested_workers=requested,
             admitted_workers=len(active) + int(inline and result['allowed']),
             projected_workers=len(peers) + 1,
+            peer_private_bytes={r.task.run_id: r.task.private_bytes + r.overhead for r in peers},
             active_workers=len(started),
         )
         return result
@@ -892,29 +900,54 @@ def execute_runs(
             lane.granted_key and len(lane.granted_key) == 4 and requires_exclusive_fit(lane.granted_key[3], config)
             for lane in active.values()
         ):
+            result['backfill_reason'] = 'exclusive fit'
             return None
         if run not in choices or choices[run][0] is not task:
             choices[run] = task, list(alternatives(task))
         # Peers, including shared pages, remain charged. This bound only
         # rejects impossible proposals. Both phases still need fresh checks.
         remaining = result['available_memory_bytes'] - result['unconsumed_private_bytes'] + blocked.private_bytes
+        result['backfill_remaining_bytes'] = remaining
+        attempts: list[dict] = []
+        result['backfill_attempts'] = attempts
+        if not choices[run][1]:
+            result['backfill_reason'] = 'no independent modeled candidate'
         for key, proposal, fit in choices[run][1]:
             if proposal.run_id != run or fit.run_id != run or key not in proposal.phases:
                 raise ValueError('invalid backfill identity')
+            attempt = dict(
+                key=key,
+                prepare_bytes=proposal.private_bytes + proposal.resident_bytes,
+                fit_bytes=fit.private_bytes + fit.resident_bytes,
+            )
+            attempts.append(attempt)
             # An identical combination can share an advisory lock across runs.
             if any(lane.granted_key == key for lane in active.values()):
+                attempt['reason'] = 'combination lock'
                 continue
             if run in denied_memory and denied_memory[run][0] == key:
+                attempt['reason'] = 'previously denied'
                 continue
             if max(proposal.private_bytes + proposal.resident_bytes, fit.private_bytes) > remaining:
+                attempt['reason'] = 'memory lower bound'
                 continue
-            if not admission(proposal)['allowed'] or not admission(fit)['allowed']:
+            decision = admission(proposal)
+            attempt['phase'] = 'prepare'
+            if decision['allowed']:
+                attempt['phase'] = 'fit'
+                decision = admission(fit)
+            attempt.update(
+                reason=decision['reason'],
+                required_bytes=decision['required_memory_bytes'],
+                available_bytes=decision['available_memory_bytes'],
+            )
+            if not decision['allowed']:
                 continue
             _check_payload(proposal.payload)
             parked[run] = task
             bypassed.add(run)
             del choices[run]
-            notify(run, 'backfill', phase_key=key, reason=result['reason'])
+            notify(run, 'backfill', phase_key=key, reason=result['reason'], attempts=attempts)
             return proposal
         return None
 

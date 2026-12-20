@@ -419,6 +419,7 @@ def estimate_fit(
     fit_dtype: str | None = None,
     mapped_splits: bool = False,
     candidate_metadata_bytes: int | None = None,
+    candidate_row_bytes: int = 0,
 ) -> FitDemand:
     """Plan one pending tuple; exact train_rows includes synthetic_quota.
 
@@ -426,7 +427,9 @@ def estimate_fit(
     by staged supply. No extrapolation from CSV counts to eligible observations.
     A metadata-only diagnostic with missing dimensions is explicitly unresolved.
     """
-    if min(rows, width, classes, metadata_bytes) < 0 or (synthetic_rows is not None and synthetic_rows < 0):
+    if min(rows, width, classes, metadata_bytes, candidate_row_bytes) < 0 or (
+        synthetic_rows is not None and synthetic_rows < 0
+    ):
         raise ValueError("Negative resource dimensions")
     unknown = not (rows and width and classes)
     if unknown and not preliminary:
@@ -488,14 +491,14 @@ def estimate_fit(
     metadata = metadata_bytes or rows * 72
     # A staged synthetic pool stays open across groups, including those at
     # ratio zero. Candidate string sizes can differ from the original labels.
-    metadata_source = "original_sample_and_pool_allowance" if metadata_bytes else "short_string_allowance"
+    metadata_source = "original_metadata_and_pool_allowance" if metadata_bytes else "short_string_allowance"
     if disk_backed and pool > 0 and candidate_metadata_bytes is not None:
         if candidate_metadata_bytes < pool * 2:
             raise ValueError("Staged metadata cannot hold all candidate codes")
         metadata_source = "staged_candidate_dictionary"
         metadata += candidate_metadata_bytes
     else:
-        metadata += pool * max(72, ceil(metadata_bytes / max(1, rows)))
+        metadata += pool * max(72, candidate_row_bytes, ceil(metadata_bytes / max(1, rows)))
     original_sidecar = rows * 16 if include_metadata else 0
     split_fixed = metadata + original_sidecar + 8 * rows
     sidecar = 16 * count if include_metadata else 0

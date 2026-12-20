@@ -275,3 +275,36 @@ def test_numeric_provenance_cannot_qualify_a_smaller_split_for_tiled_scaling():
     )
     observed = Dimensions.original(frame, None)
     assert observed.dtype == "float64" and not observed.column_gather
+
+
+def test_original_metadata_counts_shared_objects_after_reopen(tmp_path):
+    """Charge repeated pointers and distinct strings, including a long value beyond the first chunk."""
+    import sys
+    from utils.stacking.run_inputs import Population, RunView
+
+    rows = 12000
+    source = "source-" * 16
+    labels = ["label-" * 10] * rows
+    labels[-1] = "tail" * 10000
+    frame = pd.DataFrame({"x": np.arange(rows), stacking.LSTM_SOURCE_FILE_COLUMN: source, "target": labels})
+    session = CombinedDatasetSession(frame, [], tmp_path)
+    view = RunView(Population.publish(session), False)
+    try:
+        reopened = view.load_original()
+        assert frame.equals(reopened)
+        objects = reopened.select_dtypes(include="object")
+        distinct = {id(value): value for column in objects for value in objects[column]}
+        assert len(distinct) == 3
+        pointers = objects.memory_usage(index=False).sum()
+        estimate = Dimensions.original(frame, None).metadata_bytes
+        assert estimate == 3 * pointers + sum(map(sys.getsizeof, distinct.values()))
+        assert estimate < objects.memory_usage(index=False, deep=True).sum()
+    finally:
+        view.close()
+        session.close()
+
+
+def test_original_metadata_never_deduplicates_equal_distinct_strings():
+    """Equal labels from independent reads can require separate objects."""
+    frame = pd.DataFrame({"x": range(5000), "target": [str(i % 10) * 100 for i in range(5000)]})
+    assert Dimensions.original(frame, None).metadata_bytes >= frame.target.memory_usage(index=False, deep=True)

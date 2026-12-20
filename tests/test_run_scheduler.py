@@ -457,6 +457,12 @@ class SchedulerTests(unittest.TestCase):
 
         self.schedule(tasks, _backfill_fit, on_event=observe, alternatives=alternatives)
         self.assertEqual(self.runs('backfill'), [2])
+        attempts = next(e['attempts'] for e in self.events if e['state'] == 'backfill')
+        self.assertEqual(
+            [a['reason'] for a in attempts],
+            ['combination lock', 'memory lower bound', 'memory lower bound', ''],
+        )
+        self.assertEqual(attempts[-1]['fit_bytes'], 25)
         self.assertEqual(self.runs('phase_denied'), [2])
         self.assertEqual(self.runs('slice_completed'), [2])
         self.assertEqual(
