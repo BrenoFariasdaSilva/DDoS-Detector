@@ -14,4 +14,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y lsof zstd
+      - run: python -m pip install -c requirements.txt colorama
       - run: zstd --version && python -W error -m unittest discover -s tests -p test_zenodo_bundle.py

@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 from collections import Counter
@@ -18,6 +19,13 @@ from pathlib import Path
 
 from Dashboards.catalog import classify
 
+try:
+    from colorama import Style
+except ImportError:
+    RESET = ""
+else:
+    RESET = Style.RESET_ALL
+
 LIMIT = 50_000_000_000
 BLOCK = 1024 * 1024
 PRIVATE = re.compile(
@@ -26,6 +34,21 @@ PRIVATE = re.compile(
     re.I | re.ASCII,
 )
 ARCHIVE = "results.tar.zst"
+
+
+class BackgroundColors:
+    CYAN = "\033[96m"
+    GREEN = "\033[92m"
+    YELLOW = "\033[93m"
+    RED = "\033[91m"
+    BOLD = "\033[1m"
+
+
+def log(message, color=BackgroundColors.CYAN, *, error=False):
+    stream = sys.stderr if error else sys.stdout
+    if RESET and stream.isatty() and not os.getenv("NO_COLOR"):
+        message = f"{color}{message}{RESET}"
+    print(message, file=stream, flush=True)
 
 
 def safe(name):
@@ -51,9 +74,9 @@ def discover(root, dataset, *, report=True):
         raise ValueError("Datasets must be an ordinary directory")
     names = sorted(p.name for p in root.iterdir() if not p.is_symlink() and p.is_dir() and not p.name.startswith("."))
     if report:
-        print(f"\nDatasets ({len(names)} discovered)")
+        log(f"\nDatasets ({len(names)} discovered)", BackgroundColors.BOLD + BackgroundColors.CYAN)
         for name in names:
-            print(f"  - {name}")
+            log(f"  - {name}")
     if not names:
         raise ValueError("No eligible datasets")
     if dataset is not None and dataset not in names:
@@ -61,7 +84,7 @@ def discover(root, dataset, *, report=True):
     selected = names if dataset is None else [dataset]
     if report:
         selection = f"All {len(names)} datasets" if dataset is None else dataset
-        print(f"  Selected: {selection}", flush=True)
+        log(f"  Selected: {selection}", BackgroundColors.GREEN)
     return selected
 
 
@@ -212,14 +235,14 @@ def plan(root, names):
                 raise ValueError(f"Excluded Statistics manifest: {name}")
             dashboard.add(name)
             dashboard.update(statistics(root, name, included))
-    print("\nInventory")
-    print("  No open writers detected")
-    print(f"  Included files: {len(included):,}")
+    log("\nInventory", BackgroundColors.BOLD + BackgroundColors.CYAN)
+    log("  No open writers detected", BackgroundColors.GREEN)
+    log(f"  Included files: {len(included):,}", BackgroundColors.GREEN)
     for ext, count in sorted(Counter(Path(k).suffix for k in included).items()):
-        print(f"    {count:>7,}  {ext}")
-    print(f"  Excluded files: {len(excluded):,}")
+        log(f"    {count:>7,}  {ext}")
+    log(f"  Excluded files: {len(excluded):,}", BackgroundColors.YELLOW)
     for reason, count in Counter(v["reason"] for v in excluded.values()).most_common():
-        print(f"    {count:>7,}  {reason}")
+        log(f"    {count:>7,}  {reason}", BackgroundColors.YELLOW)
     return state, included, excluded, sorted(dashboard)
 
 
@@ -290,10 +313,10 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
         + 16 * BLOCK
     )
     free = shutil.disk_usage(output).free
-    print("\nDisk space")
-    print(f"  Selected results    {format_size(total)}")
-    print(f"  Estimated maximum   {format_size(bound)}")
-    print(f"  Available           {format_size(free)}", flush=True)
+    log("\nDisk space", BackgroundColors.BOLD + BackgroundColors.CYAN)
+    log(f"  Selected results    {format_size(total)}")
+    log(f"  Estimated maximum   {format_size(bound)}")
+    log(f"  Available           {format_size(free)}")
     if free < bound:
         raise ValueError("Insufficient disk space")
 
@@ -312,7 +335,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
 
     with tempfile.TemporaryDirectory(dir=output, prefix=".preparing-") as tmp:
         folder = Path(tmp)
-        print(f"\nCompressing with Zstandard level {level}...", flush=True)
+        log(f"\nCompressing with Zstandard level {level}...")
         parts, checksum = pipeline(
             ["--single-thread", f"-{level}"], write_tar, lambda stream: split(stream, folder, limit)
         )
@@ -324,6 +347,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
                 raise ValueError(f"Dashboard copy changed: {name}")
         if inventory(root, names) != state or discover(root, dataset, report=False) != names:
             raise ValueError("Results changed during packaging")
+        prepared = datetime.now(timezone.utc)
         index = dict(
             selected=names,
             included=included,
@@ -338,7 +362,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
             zstd=version,
             revision=revision,
             started_utc=started,
-            prepared_utc=datetime.now(timezone.utc).isoformat(),
+            prepared_utc=prepared.isoformat(),
             scope="Selected dataset trees, pre/post inventory and file hashes; private review required",
         )
         manifest = folder / "manifest.json"
@@ -347,23 +371,31 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
         size = manifest.stat().st_size + compressed
         if len(parts) >= 100 or manifest.stat().st_size > LIMIT:
             raise ValueError("Zenodo record file limits exceeded")
-        print("Verifying archive and file checksums...", flush=True)
+        log("Verifying archive and file checksums...")
         restore(folder, None)
-        final = output / f"{checksum[:16]}-{folder.name.split('-', 1)[1]}"
+        final = output / f"{prepared:%Y-%m-%dT%H%M%S.%fZ}-{checksum[:16]}"
+        if os.path.lexists(final):
+            raise FileExistsError(f"Snapshot already exists: {final}")
         folder.rename(final)
-        print("\nVerified bundle")
-        print(f"  Original files      {format_size(total)}")
-        print(f"  Compressed archive  {format_size(compressed)}")
+        log("\nVerified bundle", BackgroundColors.BOLD + BackgroundColors.GREEN)
+        log(f"  Original files      {format_size(total)}")
+        log(f"  Compressed archive  {format_size(compressed)}")
         saved = total - compressed
         if total:
             label = "Space saved" if saved >= 0 else "Size increase"
-            print(f"  {label:<20}{format_size(abs(saved))} ({abs(saved) / total:.2%})")
+            log(
+                f"  {label:<20}{format_size(abs(saved))} ({abs(saved) / total:.2%})",
+                BackgroundColors.GREEN if saved >= 0 else BackgroundColors.YELLOW,
+            )
         else:
-            print("  Space saved         N/A (empty input)")
-        print(f"  Record size         {format_size(size)} including manifest")
-        print(f"  Extra quota needed  {format_size(max(0, size - LIMIT))}")
-        print(f"  Record files        {len(parts) + 1} / 100")
-        print(f"\nOutput: {final}\n")
+            log("  Space saved         N/A (empty input)", BackgroundColors.YELLOW)
+        log(f"  Record size         {format_size(size)} including manifest")
+        log(
+            f"  Extra quota needed  {format_size(max(0, size - LIMIT))}",
+            BackgroundColors.YELLOW if size > LIMIT else BackgroundColors.GREEN,
+        )
+        log(f"  Record files        {len(parts) + 1} / 100")
+        log(f"\nOutput: {final}\n", BackgroundColors.GREEN)
         return final
 
 
@@ -470,4 +502,5 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError, KeyError) as error:
-        raise SystemExit(f"Bundle failed: {error}") from error
+        log(f"Bundle failed: {error}", BackgroundColors.RED, error=True)
+        raise SystemExit(1) from error
