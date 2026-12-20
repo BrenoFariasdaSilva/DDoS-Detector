@@ -177,6 +177,20 @@ class BundleTests(unittest.TestCase):
                 bundle.restore(self.base, self.base / "new")
             self.assertFalse((self.base / "new").exists())
 
+    def test_size_units_and_output_boundary(self):
+        for size, expected in [
+            (0, "0 B"),
+            (999, "999 B"),
+            (1500, "1.50 kB"),
+            (2_500_000, "2.50 MB"),
+            (7_252_051_478, "7.25 GB"),
+            (1_000_000_000_000, "1.00 TB"),
+        ]:
+            self.assertEqual(bundle.format_size(size), expected)
+        self.out.symlink_to(self.root)
+        with self.assertRaisesRegex(ValueError, "outside Datasets"):
+            self.pack()
+
     def test_make(self):
         repo = Path(__file__).resolve().parents[1]
         env = dict(
@@ -198,6 +212,25 @@ class BundleTests(unittest.TestCase):
 
         single = make("dataset", "DATASET=" + self.name)
         self.assertEqual(single.returncode, 0, single.stderr)
+        self.assertIn("Size increase", single.stdout)
+        self.assertIn("Output: Bundle/", single.stdout)
+        self.assertFalse((self.base / ".local").exists())
+        self.cache.write_bytes(b"accuracy\n" + b"0.8\n" * 10000)
+        result = make("all")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("discovered)"), 1)
+        for section in ("Inventory", "Disk space", "Verified bundle"):
+            self.assertIn(f"\n\n{section}\n", result.stdout)
+        folder = self.base / result.stdout.split("Output: ")[1].strip()
+        self.assertEqual(folder.parent, self.base / "Bundle")
+        ratio = 1 - (folder / bundle.ARCHIVE).stat().st_size / self.cache.stat().st_size
+        self.assertIn(f"({ratio:.2%})", result.stdout)
+        self.assertIn("Space saved", result.stdout)
+        self.assertIn("40.01 kB", result.stdout)
+        self.cache.unlink()
+        empty = make("all")
+        self.assertEqual(empty.returncode, 0, empty.stderr)
+        self.assertIn("N/A (empty input)", empty.stdout)
         self.assertNotEqual(make("dataset").returncode, 0)
         self.root.rename(self.base / "gone")
         for mode in ("dataset", "all"):

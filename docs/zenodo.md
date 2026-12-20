@@ -12,8 +12,10 @@ make zenodo-bundle-all
 make zenodo-bundle-all DASHBOARD=1 ZSTD_LEVEL=3
 ```
 
-Each invocation prepares one private local snapshot under
-`~/.local/share/ddos-zenodo/<archive SHA-256 prefix>-<unique suffix>/`.
+Each invocation prepares one private local snapshot in the Git-ignored repository directory
+`Bundle/<archive SHA-256 prefix>-<unique suffix>/`.
+Sizes use decimal units (1 GB = 1,000 MB). Space saved compares the full sizes of included files with the compressed archive across all parts. It excludes the manifest and optional dashboard copy.
+
 The two targets select one exact name or all visible, ordinary immediate
 subdirectories of Datasets, including incomplete and empty ones. Names must
 be portable POSIX paths without backslashes or colons. Make variables are
@@ -87,7 +89,7 @@ before trusting its hashes. Choose a new destination outside Datasets with
 space for the uncompressed results. Its parent must exist.
 
 ```sh
-python3 -m Scripts.zenodo_bundle restore "$HOME/.local/share/ddos-zenodo/<snapshot>" "$HOME/restored-results"
+python3 -m Scripts.zenodo_bundle restore "Bundle/<snapshot>" "$HOME/restored-results"
 ```
 
 Above 50,000,000,000 compressed bytes the archive is split at that byte

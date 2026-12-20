@@ -35,17 +35,33 @@ def safe(name):
     return path
 
 
-def discover(root, dataset):
+def format_size(size: int) -> str:
+    if size < 1000:
+        return f"{size} B"
+    value = size / 1000
+    for unit in ("kB", "MB", "GB", "TB", "PB", "EB"):
+        if value < 999.995:
+            break
+        value /= 1000
+    return f"{value:,.2f} {unit}"
+
+
+def discover(root, dataset, *, report=True):
     if root.is_symlink() or not root.is_dir():
         raise ValueError("Datasets must be an ordinary directory")
     names = sorted(p.name for p in root.iterdir() if not p.is_symlink() and p.is_dir() and not p.name.startswith("."))
-    print("Discovered", names, flush=True)
+    if report:
+        print(f"\nDatasets ({len(names)} discovered)")
+        for name in names:
+            print(f"  - {name}")
     if not names:
         raise ValueError("No eligible datasets")
     if dataset is not None and dataset not in names:
         raise ValueError("Set DATASET to exactly one discovered directory name")
     selected = names if dataset is None else [dataset]
-    print("Selected", selected, flush=True)
+    if report:
+        selection = f"All {len(names)} datasets" if dataset is None else dataset
+        print(f"  Selected: {selection}", flush=True)
     return selected
 
 
@@ -196,8 +212,14 @@ def plan(root, names):
                 raise ValueError(f"Excluded Statistics manifest: {name}")
             dashboard.add(name)
             dashboard.update(statistics(root, name, included))
-    print("No open writers detected. Included formats", dict(Counter(Path(k).suffix for k in included)))
-    print("Exclusions", dict(Counter(v["reason"] for v in excluded.values())))
+    print("\nInventory")
+    print("  No open writers detected")
+    print(f"  Included files: {len(included):,}")
+    for ext, count in sorted(Counter(Path(k).suffix for k in included).items()):
+        print(f"    {count:>7,}  {ext}")
+    print(f"  Excluded files: {len(excluded):,}")
+    for reason, count in Counter(v["reason"] for v in excluded.values()).most_common():
+        print(f"    {count:>7,}  {reason}")
     return state, included, excluded, sorted(dashboard)
 
 
@@ -247,6 +269,8 @@ def pipeline(options, feed, consume):
 def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
     if not 1 <= level <= 9:
         raise ValueError("ZSTD_LEVEL must be 1 through 9")
+    if output.is_symlink() or output.resolve().is_relative_to(root.resolve()):
+        raise ValueError("Bundle output must be an ordinary directory outside Datasets")
     started = datetime.now(timezone.utc).isoformat()
     names = discover(root, dataset)
     version = subprocess.check_output(["zstd", "--version"], text=True).strip()
@@ -256,10 +280,6 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
     state, included, excluded, dashboard = plan(root, names)
     if not companion:
         dashboard = []
-    if output.resolve().is_relative_to(root.resolve()) or output.resolve().is_relative_to(
-        Path(__file__).resolve().parents[1]
-    ):
-        raise ValueError("Choose an output directory outside the repository and Datasets")
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     total = sum(v["size"] for v in included.values())
     bound = (
@@ -270,7 +290,10 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
         + 16 * BLOCK
     )
     free = shutil.disk_usage(output).free
-    print(f"{total} result bytes, conservative estimate {bound}, free {free}", flush=True)
+    print("\nDisk space")
+    print(f"  Selected results    {format_size(total)}")
+    print(f"  Estimated maximum   {format_size(bound)}")
+    print(f"  Available           {format_size(free)}", flush=True)
     if free < bound:
         raise ValueError("Insufficient disk space")
 
@@ -289,6 +312,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
 
     with tempfile.TemporaryDirectory(dir=output, prefix=".preparing-") as tmp:
         folder = Path(tmp)
+        print(f"\nCompressing with Zstandard level {level}...", flush=True)
         parts, checksum = pipeline(
             ["--single-thread", f"-{level}"], write_tar, lambda stream: split(stream, folder, limit)
         )
@@ -298,7 +322,7 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
             shutil.copyfile(root / name, dest)
             if digest(dest) != included[name]["sha256"]:
                 raise ValueError(f"Dashboard copy changed: {name}")
-        if inventory(root, names) != state or discover(root, dataset) != names:
+        if inventory(root, names) != state or discover(root, dataset, report=False) != names:
             raise ValueError("Results changed during packaging")
         index = dict(
             selected=names,
@@ -319,14 +343,27 @@ def pack(root, output, dataset, level=3, companion=False, limit=LIMIT):
         )
         manifest = folder / "manifest.json"
         manifest.write_text(json.dumps(index, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
-        size = manifest.stat().st_size + sum(part["size"] for part in parts)
-        print(f"Record bytes {size}, additional allowance required {max(0, size - LIMIT)}, files {len(parts)+1}/100")
+        compressed = sum(part["size"] for part in parts)
+        size = manifest.stat().st_size + compressed
         if len(parts) >= 100 or manifest.stat().st_size > LIMIT:
             raise ValueError("Zenodo record file limits exceeded")
+        print("Verifying archive and file checksums...", flush=True)
         restore(folder, None)
         final = output / f"{checksum[:16]}-{folder.name.split('-', 1)[1]}"
         folder.rename(final)
-        print("Verified", final)
+        print("\nVerified bundle")
+        print(f"  Original files      {format_size(total)}")
+        print(f"  Compressed archive  {format_size(compressed)}")
+        saved = total - compressed
+        if total:
+            label = "Space saved" if saved >= 0 else "Size increase"
+            print(f"  {label:<20}{format_size(abs(saved))} ({abs(saved) / total:.2%})")
+        else:
+            print("  Space saved         N/A (empty input)")
+        print(f"  Record size         {format_size(size)} including manifest")
+        print(f"  Extra quota needed  {format_size(max(0, size - LIMIT))}")
+        print(f"  Record files        {len(parts) + 1} / 100")
+        print(f"\nOutput: {final}\n")
         return final
 
 
@@ -422,7 +459,7 @@ def main():
     else:
         pack(
             Path("Datasets"),
-            Path.home() / ".local/share/ddos-zenodo",
+            Path("Bundle"),
             None if args.command == "all" else os.getenv("DATASET", ""),
             int(os.getenv("ZSTD_LEVEL", "3")),
             os.getenv("DASHBOARD") == "1",

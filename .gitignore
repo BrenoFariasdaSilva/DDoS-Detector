@@ -295,3 +295,6 @@ __marimo__/
 /prompts/
 /Prompt/
 /Prompts/
+
+# Local Zenodo snapshots and temporary archives
+/Bundle/
