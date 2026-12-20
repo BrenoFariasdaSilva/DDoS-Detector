@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "7d4f8998c5d6929b4ea148973884dba4c0985bc6"
+      "revision": "1791b9ce04c1e234a318cfdc4783440cae11367b"
     }
   },
   "layout": {
@@ -391,8 +391,8 @@
       "id": "bundle",
       "type": "backend",
       "label": "Local result bundles",
-      "sublabel": "TAR + Zstandard \u00b7 SHA-256",
-      "detail": "Independent Make targets select one dataset or all discovered datasets. Changed inputs or broken report dependencies abort preparation. Restore checks ordered parts, archive and member hashes before exposing a fresh tree.",
+      "sublabel": "Bundle/ \u00b7 TAR + Zstandard",
+      "detail": "The Make targets select one dataset or all discovered datasets. Changed inputs or broken report dependencies abort preparation. Only verified archives become snapshots under Bundle/. Savings compare included files with compressed parts. Restore checks hashes before exposing a fresh tree.",
       "sources": [
         {
           "path": "Makefile",
@@ -401,13 +401,13 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 318,
-          "end_line": 347
+          "line": 344,
+          "end_line": 366
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 392,
-          "end_line": 430
+          "line": 435,
+          "end_line": 466
         }
       ]
     }
@@ -821,18 +821,18 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 247,
-          "end_line": 258
+          "line": 190,
+          "end_line": 214
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 174,
-          "end_line": 201
+          "line": 269,
+          "end_line": 284
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 274,
-          "end_line": 302
+          "line": 300,
+          "end_line": 326
         }
       ],
       "from": "reports"
@@ -844,13 +844,13 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 287,
-          "end_line": 301
+          "line": 319,
+          "end_line": 325
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 418,
-          "end_line": 430
+          "line": 460,
+          "end_line": 466
         },
         {
           "path": "Makefile",
