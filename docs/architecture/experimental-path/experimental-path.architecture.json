@@ -8,7 +8,7 @@
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/BrenoFariasdaSilva/DDoS-Detector",
-      "revision": "1791b9ce04c1e234a318cfdc4783440cae11367b"
+      "revision": "307bef4345e9517151d54080c985734f5057d2c3"
     }
   },
   "layout": {
@@ -392,7 +392,7 @@
       "type": "backend",
       "label": "Local result bundles",
       "sublabel": "Bundle/ \u00b7 TAR + Zstandard",
-      "detail": "The Make targets select one dataset or all discovered datasets. Changed inputs or broken report dependencies abort preparation. Only verified archives become snapshots under Bundle/. Savings compare included files with compressed parts. Restore checks hashes before exposing a fresh tree.",
+      "detail": "The Make targets select one dataset or all eligible datasets, skipping system metadata directories. Only verified archives become dated snapshots under Bundle/. Restore checks hashes before exposing a fresh tree.",
       "sources": [
         {
           "path": "Makefile",
@@ -401,13 +401,13 @@
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 344,
-          "end_line": 366
+          "line": 450,
+          "end_line": 462
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 435,
-          "end_line": 466
+          "line": 550,
+          "end_line": 581
         }
       ]
     }
@@ -821,21 +821,22 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 190,
-          "end_line": 214
+          "line": 91,
+          "end_line": 128
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 269,
-          "end_line": 284
+          "line": 141,
+          "end_line": 201
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 300,
-          "end_line": 326
+          "line": 423,
+          "end_line": 432
         }
       ],
-      "from": "reports"
+      "from": "reports",
+      "detail": "Exclude operating system metadata. Ignore changes to those files and associated parent timestamps and sizes. Active result writers, changed results, broken reports or a changed selection stop packaging."
     },
     {
       "to": "dashboard",
@@ -844,18 +845,18 @@
       "citations": [
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 319,
-          "end_line": 325
+          "line": 294,
+          "end_line": 318
         },
         {
           "path": "Scripts/zenodo_bundle.py",
-          "line": 460,
-          "end_line": 466
+          "line": 423,
+          "end_line": 428
         },
         {
-          "path": "Makefile",
-          "line": 303,
-          "end_line": 311
+          "path": "Scripts/zenodo_bundle.py",
+          "line": 575,
+          "end_line": 581
         }
       ],
       "from": "bundle"
