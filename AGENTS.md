@@ -2,6 +2,21 @@
 
 Do not commit changes without the user's explicit authorization. Ask for clarification before making uncertain changes.
 
+## Mandatory task branch workflow
+
+- Never work directly on `main`. Before the first edit, inspect the working tree and worktrees, then create or switch to a dedicated task branch. Verify the active branch before editing, staging or committing. This applies to documentation and configuration changes too.
+- Use `<type>/<short-kebab-case-description>` for task branches, such as `fix/bundle-output`, `feat/result-export` or `docs/branch-workflow`. Use Conventional Commits style for commit subjects and issue and PR titles. Never include AI or assistant branding in branch names, commits, issues or PRs.
+- Integrate changes into `main` only through an authorized pull request. Never commit or push directly to `main`. These rules do not grant permission to commit, publish or merge.
+
+### Mandatory cleanup after every task PR merge
+
+1. Confirm the PR merged into `main`. Fetch the remote, verify the merge is on `origin/main` and confirm the task branch tips have no changes beyond the reviewed PR head. For squash or rebase merges, check the PR merge record and integrated changes.
+2. Return the primary checkout to `main` and fast-forward it to `origin/main`. Inspect `git worktree list` and remove every clean temporary worktree created for the task with `git worktree remove`.
+3. Delete the task branch both locally and on the remote. If the remote already deleted it, remove any stale remote-tracking reference for that branch.
+4. Verify the task branch is absent with `git branch --list` and `git ls-remote --heads`. Confirm no task worktrees remain and local `main` matches `origin/main`. Report any incomplete cleanup explicitly.
+
+Preserve unrelated branches, worktrees and files, including the `image-data` branch. Never discard unmerged commits or unsaved work to finish cleanup. If cleanup is unsafe, preserve the affected work and report the specific blocker.
+
 ## Experimental architecture in pull requests
 
 When preparing or reviewing a PR, inspect the actual source diff from the merge base to the PR head. Include pending edits when preparing a PR. Compare the behavior before and after the change with the [interactive diagram](docs/architecture/experimental-path/index.html).
