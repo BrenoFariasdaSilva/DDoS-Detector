@@ -50,12 +50,15 @@ class BundleTests(unittest.TestCase):
         checkpoint.write_bytes(os.urandom(5000))
         for file in ("run.log", "raw.csv", "key.lock", ".DS_Store", "run.csv.bak", "unknown.xyz", "results.csv"):
             (self.dataset / file).write_bytes(b"/Users/example/private")
+        (self.dataset / "measurements.xyz").write_bytes(b"measurements")
         (self.dataset / "link").symlink_to(self.cache)
-        first = self.pack(companion=True)
-        second = self.pack()
+        first = self.pack(companion=True, content="full")
+        second = self.pack(content="full")
         index = json.loads((first / "manifest.json").read_text())
         self.assertEqual(index["selected"], ["A", self.name])
         self.assertEqual(len(index["excluded"]), 8)
+        self.assertIn(f"{self.name}/unknown.xyz", index["excluded"])
+        self.assertIn(f"{self.name}/measurements.xyz", index["included"])
         self.assertEqual((index["level"], index["threads"]), (3, 1))
         self.assertLess(first.name, second.name)
         for folder in (first, second):
@@ -111,11 +114,67 @@ class BundleTests(unittest.TestCase):
             "Feature_Analysis/GA/ga_progress/id_gen.pkl",
             "Data_Augmentation/Samples/run.quality.json",
         ):
+            self.assertIsNone(bundle.exclusion(Path("Test") / name, 0o100600, "full"))
+        for name in (
+            "Feature_Analysis/RFE/Models/run-features.json",
+            "Feature_Analysis/GA/Models/run-params.json",
+            "Data_Augmentation/Checkpoints/run_metrics_history.json",
+        ):
             self.assertIsNone(bundle.exclusion(Path("Test") / name, 0o100600))
         for name in ("Converted/input.csv", "Data_Augmentation/Samples/run.csv", "Stacking/raw.csv"):
             self.assertTrue(bundle.exclusion(Path("Test") / name, 0o100600))
         with self.cache.open("ab"), self.assertRaisesRegex(ValueError, "writer"):
             self.pack()
+
+    def test_content_modes_preserve_run_results(self):
+        stacking = self.cache.parent.parent
+        runs = [
+            self.cache,
+            self.cache.with_suffix(".csv.bak"),
+            self.cache.with_name("Cache-Dataset-Stacking_Classifiers_Results_Run_2.csv"),
+            self.cache.with_name("Cache-Dataset-Stacking_Classifiers_Results_Run_73.csv.bak"),
+            stacking / "Stacking_Classifiers_CombinedFiles_Results_Run_1.csv.bak",
+            self.cache.parent / "Run_Metrics.csv",
+        ]
+        for i, path in enumerate(runs):
+            path.write_text(f"experiment_run,accuracy\n{i},0.8\n")
+        full_only = [
+            "Stacking/Cache_Results/estimator.joblib",
+            "Stacking/Models/classifier.json",
+            "Stacking/weights.PLK",
+            "Feature_Analysis/Models/model.pkl",
+            "Feature_Analysis/GA/ga_progress/generation.pickle",
+            "Data_Augmentation/Checkpoints/generator.pt",
+            "Data_Augmentation/Samples/train_data_augmented.csv",
+            "Converted/training.csv",
+            "Converted/split_cache_test0.2.pkl",
+            "Feature_Analysis/GA/ga_progress/ga-worker-1/X.npy",
+            "results/model.onnx",
+        ]
+        for name in full_only:
+            path = self.dataset / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"opaque")
+        self.cache.with_suffix(".csv.lock").touch()
+        (stacking / "unrelated.csv.bak").touch()
+        (stacking / "results.csv").write_bytes(b"X" * (bundle.BLOCK - 2) + b"API_KEY=example")
+        (self.dataset / "config.yaml").touch()
+        (self.dataset / ".DS_Store").touch()
+        for content in ("results-only", "full"):
+            folder = self.pack(content=content, companion=True)
+            index = json.loads((folder / "manifest.json").read_text())
+            self.assertEqual(index["mode"], content)
+            expected = {str(p.relative_to(self.root)) for p in runs}
+            if content == "full":
+                expected.update(f"{self.name}/{name}" for name in full_only)
+            self.assertEqual(set(index["included"]), expected)
+            self.assertEqual(len(index["excluded"]), 5 + (len(full_only) if content == "results-only" else 0))
+            self.assertIn(str(self.cache.relative_to(self.root)), index["dashboard"])
+            self.assertFalse(any(f"{self.name}/{name}" in index["dashboard"] for name in full_only))
+            restored = self.base / content
+            bundle.restore(folder, restored)
+            for name in expected:
+                self.assertEqual((restored / name).read_bytes(), (self.root / name).read_bytes())
 
     def test_parts(self):
         parts, _ = bundle.split(io.BytesIO(b"abcdefgh"), self.base, 4)
@@ -341,6 +400,7 @@ class BundleTests(unittest.TestCase):
             GIT_DIR=str(subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], text=True).strip()),
         )
         env.pop("DATASET", None)
+        env.pop("MODE", None)
 
         def make(target, *args):
             return subprocess.run(
@@ -354,11 +414,19 @@ class BundleTests(unittest.TestCase):
         single = make("dataset", "DATASET=" + self.name)
         self.assertEqual(single.returncode, 0, single.stderr)
         self.assertNotIn("\033[", single.stdout)
+        self.assertIn("Content: results-only", single.stdout)
         self.assertIn("Size increase", single.stdout)
+        for target in ("all", "dataset"):
+            full = make(target, "DATASET=" + self.name, "MODE=full")
+            self.assertEqual(full.returncode, 0, full.stderr)
+            self.assertIn("Content: full", full.stdout)
+            bad = make(target, "DATASET=" + self.name, "MODE=typo")
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("MODE must be", bad.stderr)
         self.assertIn("Output: Bundle/", single.stdout)
         self.assertFalse((self.base / ".local").exists())
         self.cache.write_bytes(b"accuracy\n" + b"0.8\n" * 10000)
-        result = make("all")
+        result = make("all", "MODE=results-only")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count("discovered)"), 1)
         for section in ("Inventory", "Disk space", "Verified bundle"):

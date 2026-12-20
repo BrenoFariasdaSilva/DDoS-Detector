@@ -242,7 +242,11 @@ def exclusion(p, mode, content="results-only"):
         return "unrelated backup"
     if content == "full":
         return None
-    if MODEL_SUFFIXES.intersection(Path(name).suffixes) or dirs & {
+    if MODEL_SUFFIXES.intersection(Path(name).suffixes):
+        return "model or training artifact"
+    if "feature_analysis" in dirs and name.endswith(("-features.json", "-params.json")):
+        return None
+    if dirs & {
         "model",
         "models",
         "saved_models",
@@ -344,10 +348,8 @@ def plan(root, names, content):
         reason = exclusion(p, mode, content)
         if not reason:
             safe(name)
-            sha = digest(
-                root / name,
-                p.name.lower().endswith((".csv", ".csv.bak", ".json", ".jsonl", ".txt", ".yaml", ".yml", ".ini")),
-            )
+            opaque = p.suffix.lower() in MODEL_SUFFIXES or p.suffix.lower() in {".png", ".jpg", ".jpeg", ".sqlite3"}
+            sha = digest(root / name, screen=not opaque)
             if not sha:
                 reason = "possible credential or machine identifier; review privately"
         if reason:
